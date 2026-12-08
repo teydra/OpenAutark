@@ -136,7 +136,7 @@ test('a named target is the pick however low its confidence – no number decide
 });
 
 test('unsure work with a space goes to that space\'s lead, and the line says so; without a space the personal manager', async () => {
-  const h = company((request) => ({ outcome: 'none_fit', confidence: 0.8, reason: 'Code or words – both fit.', second: { choice: h.label('Jonas')(request), reason: 'Jonas – maybe code.' } }));
+  const h = company((request) => ({ none: true, confidence: 0.8, reason: 'Code or words – both fit.', second: { choice: h.label('Jonas')(request), reason: 'Jonas – maybe code.' } }));
   h.org.add(agent('ag_mara', 'Mara', { role: 'Head of Shop', template: 'head', createdAt: 3, spaceId: 'sp_shop', instructions: SYSTEM_MD('Mara', 'I run the shop.') }));
   const inSpace = await h.route({ title: 'Check the shop texts', spaceId: 'sp_shop' });
   assert.equal(inSpace.assigneeId, 'ag_mara');
@@ -276,4 +276,43 @@ test('LLM way, explain: the caller\'s instructions follow the generic lines; the
   assert.deepEqual([answer.choice, answer.reason, answer.second], ['A', 'A – fits.', { choice: 'B', reason: 'B – close.' }]);
   const empty = await backend.decide(request, new AbortController().signal).then(() => new LlmDecisionBackend(async () => ({ text: '', structured: { choice: 'A', confidence: 0.9, reason: '', second: { choice: '', reason: '' } }, by: 'm' })).decide(request, new AbortController().signal));
   assert.deepEqual([empty.reason, empty.second], [undefined, undefined]);
+});
+
+test('a pick that times out is asked once more and never written as "Unsure": the line says the router did not answer, and no pick is recorded', async () => {
+  const h = company(() => ({ by: 'timeout', outcome: 'unsure' }));
+  const task = await h.route({ title: 'Send the customer the download link' });
+  assert.equal(h.asked.length, 2, 'asked twice');
+  assert.equal(task.assigneeId, 'ag_lukas');
+  assert.match(h.lines(task.id)[0]!.text, /→ Lukas · Not placed – the router did not answer \(timeout ×2\)\. Lukas \(personal manager\) places it\.$/);
+  assert.equal(task.ledger.routed, undefined, 'no answer is no pick: a later give is no misroute');
+});
+
+test('the second try\'s answer is the pick; an unknown answer or no model is no "Unsure" either', async () => {
+  let calls = 0;
+  const h = company((request) => (++calls === 1 ? { by: 'timeout' } : { choice: h.label('Konrad')(request), confidence: 0.9, reason: 'Konrad – GitHub is Software & Product.' }));
+  const task = await h.route({ title: 'Send the customer the download link' });
+  assert.deepEqual([task.assigneeId, task.ledger.routed?.why], ['ag_konrad', 'Konrad – GitHub is Software & Product.']);
+  let n = 0;
+  const other = company(() => (++n === 1 ? { by: 'none' } : { by: 'b', outcome: 'unsure' }));
+  const lost = await other.route({ title: 'Something' });
+  assert.match(other.lines(lost.id)[0]!.text, /Not placed – the router did not answer \(no model answered, then unreadable answer\)\./);
+});
+
+test('decision hub: a "none" is marked as the model\'s answer; an unknown option is not; a deadline that ends the chain is logged', async () => {
+  const warned: Array<[string, Record<string, unknown> | undefined]> = [];
+  const log = { debug() {}, info() {}, warn: (message: string, data?: Record<string, unknown>) => { warned.push([message, data]); }, error() {} };
+  let choice = NONE_OPTION;
+  let hangs = false;
+  const hub = new DecisionHub({ log: log as never, backends: [{ id: 'slow', available: () => true, decide: async () => (hangs ? new Promise<DecisionResult>(() => {}) : { choice, confidence: 0.3, by: 'slow' }) }] });
+  const ask: DecisionRequest = { purpose: 'route', type: 'choice', question: 'Who?', options: ['a', 'b'] };
+  assert.equal((await hub.decide(ask)).none, true, 'also when unsure of it');
+  choice = 'somebody';
+  assert.equal((await hub.decide(ask)).none, undefined);
+  hangs = true;
+  const alive = setTimeout(() => {}, 5_000); // the hub's deadline timer keeps no process running
+  try {
+    assert.equal((await hub.decide({ ...ask, timeoutMs: 20 })).by, 'timeout');
+  } finally { clearTimeout(alive); }
+  const [message, data] = warned.at(-1)!;
+  assert.deepEqual([message, data?.purpose, data?.tried], ['decision timed out', 'route', ['slow']]);
 });

@@ -217,3 +217,24 @@ test('in the decision hub the plan answers the router’s pick with the task’s
     globalThis.fetch = real;
   }
 });
+
+test('a picture whose smaller copy is slow does not take the pick: the request still goes in time, with the picture as it is', async () => {
+  const { s } = services();
+  const bytes = Buffer.from('a phone screenshot');
+  const id = 'c'.repeat(64);
+  const shot = path.join(TEMP.dir, id);
+  writeFileSync(shot, bytes);
+  const ref = { id, name: 'screen.jpg', mime: 'image/jpeg', size: bytes.length, width: 746, height: 1600 };
+  Object.assign(s as object, {
+    files: { get: () => ref, local: async () => shot, path: () => shot },
+    paths: { temp: path.join(TEMP.dir, 'slow') },
+    // The live case scaled down (08.12.2026): the copy fails at its own job limit, after the plan's whole time is over.
+    host: { media: { image: () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Preparing the image took longer than 20 s.')), 1_800)) } },
+  });
+  const { calls, deps } = scripted();
+  const run = leanRunner(() => s, deps);
+  const answer = await run({ purpose: 'decision', system: 'S', prompt: 'P', files: [id], deadlineMs: 2_000 }); // the plan's share: 1.2 s
+  assert.equal(answer.text, 'a1');
+  const parts = calls[0].body.input[0].content as Array<{ type: string; image_url?: string }>;
+  assert.equal(parts[1].image_url, `data:image/jpeg;base64,${bytes.toString('base64')}`);
+});

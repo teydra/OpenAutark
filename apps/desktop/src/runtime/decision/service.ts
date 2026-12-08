@@ -11,7 +11,8 @@
 // Task router 07.12.2026: a request may bring its own instructions (redacted like the context), a larger context
 // (contextChars, at most 40k) and `explain` – then a choice keeps the backend's one-line reason and its second option, mapped
 // back to the caller's text like the choice (an unknown second, "none" or the pick itself is left out).
-// 08.12.2026: a picked "none" keeps both too – it is a caller's one "none of these" answer (the task router: the manager decides).
+// 08.12.2026: a picked "none" keeps both too – it is a caller's one "none of these" answer (the task router: the manager decides) –
+// and is marked `none`, so a caller can tell it from no answer; a deadline that ends the chain is logged with the ways tried.
 
 import type { DecisionOutcome, DecisionRequest, DecisionResult, DecisionService, Logger } from '../contracts.ts';
 import { NONE_OPTION, type DecisionBackend } from './types.ts';
@@ -80,10 +81,12 @@ export class DecisionHub implements DecisionService {
 
   private async single(request: DecisionRequest, original: string[], deadline?: AbortSignal): Promise<DecisionResult> {
     const startedAt = performance.now();
+    const tried: string[] = []; // for the log when the deadline ends the chain: the last one was still running
     const ways: Way<DecisionResult>[] = this.options.backends.map((backend) => ({
       name: backend.id,
       skip: () => (backend.available(request) ? undefined : 'not available'),
       run: async (signal) => {
+        tried.push(backend.id);
         const left = request.timeoutMs === undefined ? request : { ...request, timeoutMs: Math.max(1, Math.round(request.timeoutMs - (performance.now() - startedAt))) };
         return this.validate(await backend.decide(left, signal), request, original);
       },
@@ -100,6 +103,7 @@ export class DecisionHub implements DecisionService {
         for (const miss of error.misses) if (miss.error !== undefined) this.options.log?.warn('decision backend failed', { backend: miss.way, purpose: request.purpose, error: String(miss.error) });
         return NO_ANSWER;
       }
+      if (!request.signal?.aborted) this.options.log?.warn('decision timed out', { purpose: request.purpose, tried, ms: Math.round(performance.now() - startedAt) });
       return TIMED_OUT; // the request's deadline or its caller's stop ended the chain (decide maps a stop to STOPPED)
     }
   }
@@ -115,7 +119,7 @@ export class DecisionHub implements DecisionService {
       const back = (label: string) => original.find((option) => option.trim().toLowerCase() === label.toLowerCase()) ?? label;
       const choice = back(options[index]);
       const why = request.explain ? explained(raw, options, original, choice, back) : {};
-      if (options[index] === NONE_OPTION && !original.includes(NONE_OPTION)) return { confidence, by: raw.by, outcome: sure(confidence, 'none_fit'), ...why };
+      if (options[index] === NONE_OPTION && !original.includes(NONE_OPTION)) return { confidence, by: raw.by, outcome: sure(confidence, 'none_fit'), none: true, ...why };
       return { choice, confidence, by: raw.by, outcome: sure(confidence, 'choice'), ...why };
     }
     if (request.type === 'predicate') return typeof raw.value === 'boolean' ? { value: raw.value, confidence, by: raw.by } : { confidence: 0, by: raw.by };

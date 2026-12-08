@@ -7,10 +7,12 @@
 //    (router/context.ts) – with the similar open work and the company picture, under resources/prompts/router.md; the
 //    task's own pictures and documents go along (engines/lean-codex.ts reads them). A sure
 //    pick carries its one-line why (Receiver.routed): it stands in the handoff line of the task's room, the pick in
-//    ledger.routed. The router's "none" (the decision hub's own option) or no answer → the lead of the task's space,
+//    ledger.routed. The router's "none" (the decision hub's own option) → the lead of the task's space,
 //    else the personal manager (owners.ts responsibleManager), with what is unclear, the closest target and the rule in the
-//    line – unsure is the model's choice, never a confidence under a threshold (replay 08.12.2026); no model or fewer than two → the
-//    same rules without a line; no agent at all → the giver keeps it (an agent or a colleague) or it lands on the person's
+//    line – unsure is the model's choice, never a confidence under a threshold (replay 08.12.2026). No answer (timeout, no
+//    model, unreadable, an error) is logged and asked once more; then the same manager places it and the line says the
+//    router did not answer – never "Unsure", and no ledger.routed: it was no pick (08.12.2026; not left to the watcher's
+//    hourly pass, which would come late). No model or fewer than two → the same rules without a line; no agent at all → the giver keeps it (an agent or a colleague) or it lands on the person's
 //    own list. A paused agent is no choice – its work would stand;
 //  - row first, owner after (owner 07.12.2026): "team" – from the Tasks page, a typed line, tasks.add, a give – is stored at
 //    once as a 'team' row (create.ts, giveToTeam); the watcher places it (watch.ts place → placeTask), the one way a task
@@ -48,12 +50,14 @@ import '../contracts/open-fs.ts';
 /**
  * Why the router placed work (task router, 07.12.2026): its one-line reason and which model answered; on the unsure path
  * (the router chose "none" – replay 08.12.2026: a confidence number never told right from wrong) the reason says
- * what is unclear and `second` is the closest target with why – the manager who got it decides.
+ * what is unclear and `second` is the closest target with why – the manager who got it decides. `failed`: the router gave
+ * no answer at all; `why` then names the causes and the manager places the work.
  */
 export interface Routed {
   why: string;
   by: string;
   unsure?: true;
+  failed?: true;
   /** Unsure: who decides and by which rule – the lead of the task's space, else the personal manager. */
   rule?: 'space' | 'personal';
   second?: { id: string; why?: string };
@@ -63,8 +67,10 @@ export interface Routed {
 export type Receiver = { kind: 'agent'; id: string; routed?: Routed } | { kind: 'human'; id?: string; routed?: Routed } | { kind: 'team'; team?: string };
 
 const SELF = new Set(['me', 'self', 'myself']);
-/** One routing call: a few seconds; past this the personal manager places the work. */
+/** One routing call: a few seconds; past this it counts as no answer. */
 const PICK_TIMEOUT_MS = 30_000;
+/** A pick without an answer is asked once more. */
+const PICK_ATTEMPTS = 2;
 const PICK_QUESTION = 'Who gets this work? I pick the target that gets it done best and fastest.';
 
 /** The receiver an id names ("me" is the giver; HUMAN_ID the person; per_… a colleague; else an agent). */
@@ -145,8 +151,8 @@ function routerInstructions(s: TaskServiceImpl['s']): string {
  * "team": the one owner the task router picks now (task router, 07.12.2026, owner: "richtige Intelligenz"): one decision
  * with explain over every target's card (router/context.ts – role, "## My role", open work, chats), the similar open work
  * and the company picture, under resources/prompts/router.md. A named target is the pick, with its one-line why (`routed`);
- * the hub's "none" or no answer → the manager, with what is unclear and the closest target (`routed.unsure`) – never a
- * random agent. The task's own row (row first, owner after) is no "similar work" of itself (`task.id`).
+ * the hub's "none" → the manager, with what is unclear and the closest target (`routed.unsure`); no answer twice → the
+ * manager too, said as such (`routed.failed`) – never a random agent. The task's own row (row first, owner after) is no "similar work" of itself (`task.id`).
  * `team` (the composer's team label) narrows it to that team's agents. Without a model or with fewer than two targets the
  * rules decide as before. Never undefined: the personal manager, else the giver (an agent), else the person.
  */
@@ -165,29 +171,42 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
   let ready = false;
   try { ready = Boolean(s.decisions?.available()); } catch { ready = false; }
   if (!ready || targets.length < 2) return fallback();
-  try {
+  const ask = async () => {
     const picture = await readCompanyPicture(s).catch(() => '');
-    const result = await s.decisions!.decide({
+    return s.decisions!.decide({
       purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
       question: PICK_QUESTION, instructions: routerInstructions(s),
       options: targets.map((target) => target.label),
       context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, targets, picture),
       ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
     });
-    const byLabel = (label?: string) => targets.find((target) => target.label === label?.trim());
-    const pick = byLabel(result.choice);
-    const second = byLabel(result.second?.choice);
-    // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) or
-    // no answer – never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
-    if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
-    return fallback({
-      why: result.reason?.trim() ?? '', by: result.by, unsure: true,
-      ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
-    });
-  } catch (error) {
-    s.log?.warn('picking a task owner failed', { error: String(error) });
-    return fallback();
+  };
+  const byLabel = (label?: string) => targets.find((target) => target.label === label?.trim());
+  const missed: string[] = [];
+  while (missed.length < PICK_ATTEMPTS) {
+    const started = s.clock.now();
+    let cause = 'error';
+    let failure: string | undefined;
+    try {
+      const result = await ask();
+      const pick = byLabel(result.choice);
+      const second = byLabel(result.second?.choice);
+      // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) –
+      // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
+      if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
+      if (result.none) return fallback({
+        why: result.reason?.trim() ?? '', by: result.by, unsure: true,
+        ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
+      });
+      cause = result.by === 'timeout' ? 'timeout' : result.by === 'none' ? 'no model answered' : 'unreadable answer';
+    } catch (error) {
+      failure = String(error);
+    }
+    missed.push(cause);
+    s.log?.warn('router pick got no answer', { taskId: task.id, attempt: missed.length, cause, ms: s.clock.now() - started, ...(failure ? { error: failure } : {}) });
   }
+  const causes = new Set(missed).size === 1 ? `${missed[0]} ×${missed.length}` : missed.join(', then ');
+  return fallback({ why: causes, by: 'none', failed: true });
 }
 
 /** The rules' owner when the router does not place it: the personal manager, a colleague's agent, the giver, the person. */
@@ -204,19 +223,21 @@ function ruleOwner(t: TaskServiceImpl, by: string, manager: Agent | undefined, t
 /**
  * The router's line for the task's room (with the handoff): a sure pick's why as the router wrote it; unsure, who decides,
  * what is unclear and the closest target ("Unsure – Lukas (personal manager) decides: no clear request. Closest: Konrad
- * (voice input is the app).").
+ * (voice input is the app)."); without any answer, that and who places it ("Not placed – …").
  */
 export function routeLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, receiver: string, routed: Routed): string {
-  if (!routed.unsure) return routed.why;
+  if (!routed.unsure && !routed.failed) return routed.why;
   const who = `${nameOf(s, receiver)}${routed.rule === 'space' ? ' (lead of this space)' : routed.rule === 'personal' ? ' (personal manager)' : ''}`;
+  if (routed.failed) return `Not placed – the router did not answer (${routed.why}). ${who} places it.`;
   const why = routed.why.trim().replace(/[.!]+$/, '');
   const near = routed.second;
   const closest = near ? ` Closest: ${nameOf(s, near.id)}${near.why ? ` (${near.why.replace(/^[^–]*?\s[–-]\s+/, '').replace(/\.$/, '')})` : ''}.` : '';
   return `Unsure – ${who} ${why ? `decides: ${why}.` : 'places it.'}${closest}`;
 }
 
-/** Records the router's pick on a task being given or made (`ledger.routed`; the line itself stands in the task's room). */
+/** Records the router's pick on a task being given or made (`ledger.routed`; the line itself stands in the task's room) – no answer is no pick. */
 export function markRouted(draft: Task, receiver: string, routed: Routed, now: number, s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>): void {
+  if (routed.failed) { const { routed: _old, ...ledger } = draft.ledger; draft.ledger = ledger; return; }
   const why = routeLine(s, receiver, routed);
   draft.ledger = { ...draft.ledger, routed: { to: receiver, at: now, why, ...(routed.unsure ? { unsure: true } : {}) } };
 }
