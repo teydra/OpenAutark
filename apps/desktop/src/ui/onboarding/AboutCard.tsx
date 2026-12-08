@@ -18,17 +18,22 @@
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
 // 07.12.2026 (Vera, task 3.1.83): a "Language" choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
 // it writes only profile.language, the team's internal language stays in Settings › AI.
+// 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
+// answers with – routing.preview, no turn and nothing spent. No answer, no line; Start never waits; a Start error takes it.
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company, language), security and library.publish, or
 // draws the tour.
 
 import { useState } from 'preact/hooks';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
-import { settings, updateSettings } from '../lib/store.ts';
+import { modelShortName } from '../lib/model-name.ts';
+import { useRoutePreview } from '../lib/route-preview.ts';
+import { agents, models, settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
 import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
+import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
 import { hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
@@ -61,6 +66,8 @@ export function AboutCard() {
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
+  const route = useRoutePreview(managerAgent(agents.value)?.id, undefined, [models.value], false); // asked anew when the catalog changes
+  const model = modelShortName(route?.modelId);
 
   const canStart = busy === null && hasCompany(company);
   const start = async () => {
@@ -120,7 +127,7 @@ export function AboutCard() {
         <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>
       </label>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
-      <StatusLine text={error} tone="error" />
+      <StatusLine text={error ?? (model && `Your Manager answers with ${model}.`)} tone={error ? 'error' : undefined} />
     </Card>
   );
 }
