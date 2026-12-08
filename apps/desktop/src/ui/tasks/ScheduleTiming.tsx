@@ -1,4 +1,5 @@
 // The same timing and history in each existing schedule row. Dates use the UI's local zone.
+// Owns: the run labels and time formatting. Never: loads or calculates schedule times.
 import type { Schedule, ScheduleRun } from '../../shared/model/tasks.ts';
 import { fullDate, locale, resetTime, time } from '../lib/format.ts';
 import { scheduleState, type ScheduleState } from './schedule-state.ts';
