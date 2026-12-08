@@ -36,6 +36,7 @@ import { _electron as electron } from 'playwright-core';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
+import { shortModelName } from '../../src/ui/chat/live-text.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
@@ -310,9 +311,10 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await about.waitFor({ timeout: 15_000 });
   assert.equal((await settings()).onboarding.step, 'about');
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 2');
-  // The card's one line: the model routing picks for the Manager now (the demo model here), by its catalog name.
+  // The card's one line: the model routing picks for the Manager now (the demo model here), by its short name –
+  // the catalog name without the vendor word, as the composer's model chip says it ("Claude Opus 5.5" → "Opus 5.5").
   const { modelId } = await rpc.call('routing.preview', { agentId: manager.id });
-  const modelName = (await rpc.call('models.list')).find((model) => model.id === modelId).name;
+  const modelName = shortModelName((await rpc.call('models.list')).find((model) => model.id === modelId).name);
   await page.waitForFunction((text) => document.querySelector('[data-card="first-run-about"] .first-run-status')?.textContent === text, `Your Manager answers with ${modelName}.`, { timeout: 30_000 });
   const start = about.getByRole('button', { name: 'Start' });
   const company = about.getByLabel('Company', { exact: true });
