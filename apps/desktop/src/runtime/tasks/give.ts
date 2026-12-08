@@ -69,8 +69,6 @@ export type Receiver = { kind: 'agent'; id: string; routed?: Routed } | { kind: 
 const SELF = new Set(['me', 'self', 'myself']);
 /** One routing call: a few seconds; past this it counts as no answer. */
 const PICK_TIMEOUT_MS = 30_000;
-/** A pick without an answer is asked once more. */
-const PICK_ATTEMPTS = 2;
 const PICK_QUESTION = 'Who gets this work? I pick the target that gets it done best and fastest.';
 
 /** The receiver an id names ("me" is the giver; HUMAN_ID the person; per_… a colleague; else an agent). */
@@ -182,31 +180,27 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
     });
   };
   const byLabel = (label?: string) => targets.find((target) => target.label === label?.trim());
-  const missed: string[] = [];
-  while (missed.length < PICK_ATTEMPTS) {
-    const started = s.clock.now();
-    let cause = 'error';
-    let failure: string | undefined;
-    try {
-      const result = await ask();
-      const pick = byLabel(result.choice);
-      const second = byLabel(result.second?.choice);
-      // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) –
-      // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
-      if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
-      if (result.none) return fallback({
-        why: result.reason?.trim() ?? '', by: result.by, unsure: true,
-        ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
-      });
-      cause = result.by === 'timeout' ? 'timeout' : result.by === 'none' ? 'no model answered' : 'unreadable answer';
-    } catch (error) {
-      failure = String(error);
-    }
-    missed.push(cause);
-    s.log?.warn('router pick got no answer', { taskId: task.id, attempt: missed.length, cause, ms: s.clock.now() - started, ...(failure ? { error: failure } : {}) });
+  // One try: the decision hub already retries and walks its backends inside this deadline (Vera on #398).
+  const started = s.clock.now();
+  let cause = 'error';
+  let failure: string | undefined;
+  try {
+    const result = await ask();
+    const pick = byLabel(result.choice);
+    const second = byLabel(result.second?.choice);
+    // A target the router names is its pick, however sure it says it is. Unsure is its own "none" (router.md names when) –
+    // never a number under a threshold: the confidence barely tracked right or wrong (replay 08.12.2026).
+    if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
+    if (result.none) return fallback({
+      why: result.reason?.trim() ?? '', by: result.by, unsure: true,
+      ...(second ? { second: { id: second.id, ...(result.second?.reason ? { why: result.second.reason } : {}) } } : {}),
+    });
+    cause = result.by === 'timeout' ? 'timeout' : result.by === 'none' ? 'no model answered' : 'unreadable answer';
+  } catch (error) {
+    failure = String(error);
   }
-  const causes = new Set(missed).size === 1 ? `${missed[0]} ×${missed.length}` : missed.join(', then ');
-  return fallback({ why: causes, by: 'none', failed: true });
+  s.log?.warn('router pick got no answer', { taskId: task.id, cause, ms: s.clock.now() - started, ...(failure ? { error: failure } : {}) });
+  return fallback({ why: cause, by: 'none', failed: true });
 }
 
 /** The rules' owner when the router does not place it: the personal manager, a colleague's agent, the giver, the person. */

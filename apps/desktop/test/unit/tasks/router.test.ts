@@ -278,24 +278,22 @@ test('LLM way, explain: the caller\'s instructions follow the generic lines; the
   assert.deepEqual([empty.reason, empty.second], [undefined, undefined]);
 });
 
-test('a pick that times out is asked once more and never written as "Unsure": the line says the router did not answer, and no pick is recorded', async () => {
+test('a pick that times out is never written as "Unsure": asked once, the line says the router did not answer, and no pick is recorded', async () => {
   const h = company(() => ({ by: 'timeout', outcome: 'unsure' }));
   const task = await h.route({ title: 'Send the customer the download link' });
-  assert.equal(h.asked.length, 2, 'asked twice');
+  assert.equal(h.asked.length, 1, 'one try: the hub retries inside its own deadline');
   assert.equal(task.assigneeId, 'ag_lukas');
-  assert.match(h.lines(task.id)[0]!.text, /→ Lukas · Not placed – the router did not answer \(timeout ×2\)\. Lukas \(personal manager\) places it\.$/);
+  assert.match(h.lines(task.id)[0]!.text, /→ Lukas · Not placed – the router did not answer \(timeout\)\. Lukas \(personal manager\) places it\.$/);
   assert.equal(task.ledger.routed, undefined, 'no answer is no pick: a later give is no misroute');
 });
 
-test('the second try\'s answer is the pick; an unknown answer or no model is no "Unsure" either', async () => {
-  let calls = 0;
-  const h = company((request) => (++calls === 1 ? { by: 'timeout' } : { choice: h.label('Konrad')(request), confidence: 0.9, reason: 'Konrad – GitHub is Software & Product.' }));
-  const task = await h.route({ title: 'Send the customer the download link' });
-  assert.deepEqual([task.assigneeId, task.ledger.routed?.why], ['ag_konrad', 'Konrad – GitHub is Software & Product.']);
-  let n = 0;
-  const other = company(() => (++n === 1 ? { by: 'none' } : { by: 'b', outcome: 'unsure' }));
-  const lost = await other.route({ title: 'Something' });
-  assert.match(other.lines(lost.id)[0]!.text, /Not placed – the router did not answer \(no model answered, then unreadable answer\)\./);
+test('no model or an unknown answer is no "Unsure" either: the line names the cause', async () => {
+  const none = company(() => ({ by: 'none' }));
+  const a = await none.route({ title: 'Something' });
+  assert.match(none.lines(a.id)[0]!.text, /Not placed – the router did not answer \(no model answered\)\./);
+  const odd = company(() => ({ by: 'b', outcome: 'unsure' }));
+  const b = await odd.route({ title: 'Something' });
+  assert.match(odd.lines(b.id)[0]!.text, /Not placed – the router did not answer \(unreadable answer\)\./);
 });
 
 test('decision hub: a "none" is marked as the model\'s answer; an unknown option is not; a deadline that ends the chain is logged', async () => {
