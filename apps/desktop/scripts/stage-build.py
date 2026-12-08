@@ -50,7 +50,7 @@ def main():
     if sys.argv[1] not in {'upload', 'screenshots'}:
         raise RuntimeError('Unknown build storage action.')
     directory = Path('test-results' if evidence else 'dist')
-    allowed = {'.png', '.json'} if evidence else {'.exe', '.AppImage', '.dmg', '.zip', '.yml', '.blockmap'}
+    allowed = {'.png', '.json'} if evidence else {'.exe', '.AppImage', '.deb', '.dmg', '.zip', '.yml', '.blockmap'}
     files = sorted(p for p in directory.iterdir() if p.is_file() and p.suffix in allowed
                    and p.name != 'builder-debug.yml') if directory.exists() else []
     if not files:
