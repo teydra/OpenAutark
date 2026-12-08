@@ -180,7 +180,10 @@ test('a part tells "all": its other parts only; itself it cannot address', async
   const out = await r.tell({ to: 'all', text: 'I own src/api – keep out of it.' }, r.turnOf(a));
   assert.deepEqual(out.data?.told.map((item: { idx: number }) => item.idx), [2, 3]);
   assert.deepEqual(r.told.map((item) => item.runId), [r.laneOf(b), r.laneOf(c)]);
-  assert.equal(r.told[0].text, 'My part #1 “A” tells me: I own src/api – keep out of it.');
+  assert.equal(r.told[0].text, 'My other part #1 “A” tells me: I own src/api – keep out of it.');
+  const one = await r.tell({ to: 3, text: 'v2 is the API to check.' }, r.turnOf(b)); // 08.12.2026: one part straight to another
+  assert.deepEqual(one.data?.told, [{ idx: 3, note: 'it reads it at its next step' }]);
+  assert.deepEqual(r.told.at(-1), { runId: r.laneOf(c), text: 'My other part #2 “B” tells me: v2 is the API to check.' });
   const self = await r.tell({ to: 1, text: 'x' }, r.turnOf(a));
   assert.ok(self.failed && /That part is me/.test(self.text));
 });
