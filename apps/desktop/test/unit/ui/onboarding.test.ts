@@ -44,7 +44,7 @@ function chat(id: string, createdAt: number, agentIds: Array<string | { id: stri
   return { id, title: id, createdAt, settings: {}, members, ...extra } as unknown as ConversationSummary;
 }
 
-test('managerAgent: the personal manager (manager template first, then top-level, oldest first), never archived', () => {
+test('managerAgent: the personal manager (top-level first, then the manager template, oldest first), never archived', () => {
   const list = [
     agent('worker', { createdAt: 1 }),
     agent('sub-manager', { template: 'manager', managerId: 'boss', createdAt: 2 }),
@@ -54,7 +54,7 @@ test('managerAgent: the personal manager (manager template first, then top-level
   ];
   // B-078 (D15): the seed is the Personal manager (template 'manager'); a department head in mode manager beside it is not it.
   assert.equal(managerAgent(list)?.id, 'boss-2');
-  assert.equal(managerAgent(list.filter((a) => a.id !== 'boss-2'))?.id, 'sub-manager', 'the template counts before the top level');
+  assert.equal(managerAgent(list.filter((a) => a.id !== 'boss-2'))?.id, 'boss', 'the top level counts before the template');
   assert.equal(managerAgent([agent('worker'), agent('head', { mode: 'manager', createdAt: 5 }), agent('head-2', { mode: 'manager', createdAt: 2, managerId: 'head' })])?.id, 'head', 'no template: the top-level mode manager');
   assert.equal(managerAgent([agent('worker')]), undefined);
 });
@@ -106,9 +106,9 @@ test('Start calls onboarding.start without params and opens the Manager\'s chat'
   assert.deepEqual(route.value, { view: 'chat', id: 'cv_first' }, "the Manager's chat opens");
 });
 
-test('About you asks only the name and the company – kept in the draft over a remount – and no permission question', () => {
+test('About you asks for name, company and language, but not permissions', () => {
   const card = readFileSync(path.join(root, 'src/ui/onboarding/AboutCard.tsx'), 'utf8');
-  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]), ['Your name', 'Company']);
+  assert.deepEqual([...card.matchAll(/<(?:span|label) class="field-label"[^>]*>(.*?)<\/(?:span|label)>/g)].map((match) => match[1]), ['Your name', 'Company', 'Language']);
   assert.doesNotMatch(card, /<textarea|firstTask/, 'no first-request field');
   assert.match(card, /useState\(draft\.name \?\? profile\?\.name \?\? ''\)/, 'a remount (desktop ↔ phone shell) starts from the draft');
   assert.match(card, /draft\.company = next/, 'every change is kept in the draft');

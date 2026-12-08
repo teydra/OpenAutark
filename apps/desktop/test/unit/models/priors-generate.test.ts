@@ -10,8 +10,9 @@ import path from 'node:path';
 import { Priors, relCostOfPrices } from '../../../src/runtime/models/priors.ts';
 import { feedCopy } from '../../../src/runtime/models/priors-feed.ts';
 import {
-  AA_URL, ATTRIBUTION, baseOf, buildFeed, effortOf, fetchAa, KEY_ENV, parseAaPage, readJudgment, SHIPPED, stemOf,
+  AA_URL, aaIndexTable, ATTRIBUTION, buildFeed, fetchAa, KEY_ENV, offPrice, parseAaPage, readJudgment, SHIPPED, stemOf,
 } from '../../../../../scripts/model-priors/generate.mts';
+import { baseOf, effortOf } from '../../../src/runtime/models/aa-names.ts';
 import { tempDir } from '../store/helpers.ts';
 
 const SCRIPT = path.resolve(import.meta.dirname, '../../../../../scripts/model-priors/generate.mts');
@@ -54,14 +55,14 @@ test('the built file: our judgement unchanged, AA prices on the models AA lists,
   const copy = feedCopy(feed);
   assert.ok(copy, 'the app takes it');
   const prior = (model: string) => copy.forModel(model)!;
-  // picked by the entry's default effort: Opus high (54), Sol medium (48); prices the same on every variant
+  // prices by the entry's default effort (the same on every variant); the AA index is the best variant's: Opus 58, Sol 51
   assert.deepEqual([prior('claude-opus-5-5').priceInputPerM, prior('claude-opus-5-5').priceOutputPerM, prior('claude-opus-5-5').priceCachedInputPerM], [4, 20, 0.2]);
   // review 2, 17.11.2026: the read price our judgement carries is the CLI's own (measured), so AA's cached price never
   // replaces it – it raised company-2's repaired Opus figure from $1,943 to $2,883; a model without one takes AA's
-  assert.ok(report.includes('claude-opus-5-5*: smarts 94 · AA index 54 (high) · price 4/20 (cached 0.2) → 4/20 (cached 0.2)'), report.join('\n'));
+  assert.ok(report.includes('claude-opus-5-5*: smarts 94 · AA 58 · price 4/20 (cached 0.2) → 4/20 (cached 0.2)'), report.join('\n'));
   assert.equal(prior('gpt-6.1-sol').priceCachedInputPerM, 0.2, 'Sol has no read price of ours: it takes AA\'s');
   assert.equal(prior('claude-opus-5-5').priceCacheWritePerM, 8, 'the write price passes through the generator');
-  assert.ok(report.some((line) => line.startsWith('gpt-6.1-sol*: smarts 93 · AA index 48 (medium) · price – → 2/10')));
+  assert.ok(report.some((line) => line.startsWith('gpt-6.1-sol*: smarts 93 · AA 51 · price – → 2/10')));
   // a hand-set relCost gives way to the prices
   assert.equal(shipped.forModel('gpt-6.1-sol')!.relCost, 0.3);
   assert.equal(prior('gpt-6.1-sol').relCost, relCostOfPrices(2, 10));
@@ -129,4 +130,27 @@ test('the command: a recorded answer needs --out, the key never reaches output o
   } finally {
     temp.cleanup();
   }
+});
+
+test('08.12.2026: one AA index table – the best effort variant per model base, unrated models included; a wild AA price is kept out', () => {
+  const rows = pages.flatMap(parseAaPage);
+  const table = aaIndexTable(rows);
+  const best = (base: string) => Math.max(...rows.filter((row) => row.bases.includes(base) && row.intelligence !== undefined).map((row) => row.intelligence!));
+  assert.equal(table.claudeopus55, best('claudeopus55'));
+  assert.equal(table.gpt61sol, best('gpt61sol'));
+  const { feed, report } = buildFeed({ judgment, pages, today: '2026-12-08' });
+  assert.deepEqual(feed.aaIndex, table);
+  assert.ok(feed.$source.includes('intelligence index'));
+  const copy = feedCopy(feed)!;
+  assert.equal(copy.aaIndexOf('claude-opus-5-5'), table.claudeopus55, 'the app finds it by the engine id');
+  assert.ok(report.some((line) => line.startsWith(`claude-opus-5-5*: smarts 94 · AA ${table.claudeopus55} · `)), report.join('\n'));
+  // a price 5x away from our verified one is a wrong match: ours stays, the report says why
+  const opus = judgment.models.find((entry) => entry.match === 'claude-opus-5-5*')!;
+  assert.match(offPrice(opus, { name: 'Claude Opus 5.5 Mini', bases: ['claudeopus55'], input: 0.5, output: 2.5 }) ?? '', /input 0\.5 against our 4/);
+  assert.equal(offPrice(opus, { name: 'Claude Opus 5.5', bases: ['claudeopus55'], input: 5, output: 25 }), undefined);
+  const wild = [{ data: [{ name: 'Claude Opus 5.5 (High)', slug: 'claude-opus-5-5-high', evaluations: { artificial_analysis_intelligence_index: 52 }, pricing: { price_1m_input_tokens: 40, price_1m_output_tokens: 200 } }] }];
+  const kept = buildFeed({ judgment, pages: wild, today: '2026-12-08' });
+  const entry = kept.feed.models.find((model) => model.match === 'claude-opus-5-5*')!;
+  assert.deepEqual([entry.priceInputPerM, entry.priceOutputPerM], [4, 20]);
+  assert.ok(kept.report.some((line) => line.includes('AA price kept out')));
 });

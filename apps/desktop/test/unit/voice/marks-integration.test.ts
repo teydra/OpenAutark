@@ -1,7 +1,7 @@
 // B-082 integration: the hidden marks reach the agent on every path that shows a person's whole line – a line folded
 // into a running turn (agents/dispatch-steer.ts, MARKS_LEGEND once) – and never sit on words they were not made for
 // (a condensed line, context/ledger/marks.ts); a person's recording whose hearing failed can be heard again
-// (people/rpc-voice.ts) and a call line goes `live`.
+// (people/rpc-voice.ts) and a call line goes `live`. c1 (08.12.2026): a line dictated whole reads ⟦Diktat⟧…⟦/Diktat⟧ once.
 // Owns: these assertions only. Never: real timers, engines, audio or network.
 
 import { test } from 'node:test';
@@ -10,9 +10,10 @@ import { fixture } from '../context/fixture.ts';
 import { mid, ledgerSetup } from '../context/ledger-fixture.ts';
 import { peopleRig } from '../people/rig.ts';
 import { steerInput } from '../../../src/runtime/agents/dispatch-steer.ts';
-import { agentBody } from '../../../src/runtime/context/render.ts';
+import { agentBody, renderMessages } from '../../../src/runtime/context/render.ts';
+import { renderContext } from '../../../src/runtime/context/delta.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
-import { MARKS_LEGEND, markedForAgent, type TextMarks } from '../../../src/shared/voice/marks.ts';
+import { DICTATION_CLOSE, DICTATION_OPEN, MARKS_LEGEND, markedForAgent, type TextMarks } from '../../../src/shared/voice/marks.ts';
 
 const SAID = 'Send the offer to Teydra by three';
 const MARKS: TextMarks = { uncertain: [{ start: 18, end: 24, pct: 55, alts: [{ t: 'Tedra', pct: 30 }] }] };
@@ -59,4 +60,26 @@ test('person: a call line goes `live`; a recording whose hearing failed can be a
     assert.deepEqual(asked.at(-1), { fileId: ref.id, language: undefined, live: true });
     await assert.rejects(client.call('voice.transcribe', { fileId: ref.id }), /once/, 'heard: not again');
   } finally { rig.cleanup(); }
+});
+
+test('c1: a line dictated whole carries one dictation mark and the legend; typed, mixed and live lines as before', () => {
+  const f = fixture();
+  const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: 'human' });
+  const send = (body: string, extra: Record<string, unknown> = {}) => f.chats.send({ conversationId: chat.id, body, authorId: 'human', ...extra });
+  const spoken = send('Mach mir einen Würfel für den Elternabend', { speech: { source: 'endpoint' } });
+  assert.equal(agentBody(spoken), `${DICTATION_OPEN}Mach mir einen Würfel für den Elternabend${DICTATION_CLOSE}`);
+  const lines = renderMessages(renderContext(f.services, f.vid.id), [spoken], { images: false }).lines.join('\n');
+  assert.ok(lines.includes(`${DICTATION_OPEN}Mach mir einen Würfel für den Elternabend${DICTATION_CLOSE}`), lines);
+  assert.equal(lines.split(MARKS_LEGEND).length - 1, 1, 'the legend explains the mark');
+
+  const unsure = send(SAID, { speech: { source: 'endpoint' }, marks: MARKS }); // whole and unsure: one tag around, the mark inside
+  assert.equal(agentBody(unsure), `${DICTATION_OPEN}${markedForAgent(SAID, MARKS)}${DICTATION_CLOSE}`);
+  const mixed = send('Hallo Felix, bitte den Würfel', { speech: { source: 'endpoint' }, marks: { dictated: [{ start: 13, end: 29 }] } });
+  assert.equal(agentBody(mixed), `Hallo Felix, ${DICTATION_OPEN}bitte den Würfel${DICTATION_CLOSE}`, 'a partly typed line keeps its own tag');
+  const heard = send('Ruf Lena an', { meta: { dictation: { fileId: 'f1' } } }); // a recording heard into its body
+  assert.equal(agentBody(heard), `${DICTATION_OPEN}Ruf Lena an${DICTATION_CLOSE}`);
+
+  assert.equal(agentBody(send('Mach mir einen Würfel')), 'Mach mir einen Würfel', 'typed: no mark');
+  assert.equal(agentBody(send('Ja, mach das', { speech: { source: 'endpoint', live: true } })), 'Ja, mach das', 'a live call line has its call note');
+  assert.equal(agentBody(send('Ruf Lena an', { meta: { dictation: { fileId: 'f2', failed: true } } })), 'Ruf Lena an', 'not heard: no mark');
 });

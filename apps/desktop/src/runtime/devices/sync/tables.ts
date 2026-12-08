@@ -26,7 +26,7 @@ import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
-import { TaskRepo, toTask } from '../../tasks/repo.ts';
+import { TaskRepo } from '../../tasks/repo.ts';
 import { droppedLoginFiles, removeLoginFiles } from './login-cleanup.ts';
 import { SpaceRepo } from '../../store/spaces.ts';
 import { ScheduleRepo } from '../../schedules/repo.ts';
@@ -40,6 +40,7 @@ import { planFrom } from './employee.ts';
 import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
+import { toTask } from '../../../shared/model/from-row.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -286,7 +287,7 @@ const sameLogin = (db: Db, row: Wire): boolean => db.all<{ email: string | null;
   || (Boolean(row.email) && other.email === row.email));
 
 const accounts: Table = {
-  name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'this_pc_only', 'plan_voice'], soft: ['home'], retract: true,
+  name: 'accounts', skip: ['state', 'limits', 'cooling_until', 'checked_at', 'device_id', 'this_pc_only', 'plan_voice', 'check_message'], soft: ['home'], retract: true,
   // A plan's login travels (kinds/logins.ts), also one this PC found in a CLI's default home; its home on another PC is that
   // PC's own folder for it (or the default home of a CLI with one sign-in per PC), and a login the other PC has itself
   // stays one account there. What else a PC found (an environment key, a local model server) stays on it.

@@ -1,24 +1,26 @@
-// A call as one bubble in the chat log (its row's meta.call, runtime/calls/call-log.ts – the same on every device).
-// B-085: the bubble is a compact card – a round phone mark (green while it rings or runs), "Call with Ava" / B-081's
-// "Call from Ava", "21:24 · 3 lines", on the right "Ringing / Missed / Declined / Running" or how long it ran
-// (call-card-model.ts), and a "Transcript" caret under it that opens the whole transcript, both sides (open from the
-// start while the call runs). The card's accessible name is callTitle ("Call from Ava · 21:24 · missed"). The rows its
-// lines name are folded into it (message-rows.ts) and show here as themselves – in full, with files and their run line
-// – in the lines' order; a line whose row this device has not loaded shows the words the call row keeps (callEntries).
-// Calls rebuilt (DESIGN 07.12.2026 §2.7): an ended call shows its summary under the row (call-card-model.ts summaryLines).
-// Owns: the card, the disclosure and the transcript's order. Never: loads or copies a second log; renders a message
-// itself (MessageItem).
+// A call as one item in the chat log (its row's meta.call, runtime/calls/call-log.ts – the same on every device).
+// 1.4.7679 (owner 07.12.2026, "Betrachte das Design von Dot … lass dich inspirieren"; Felix's mock 2): calm, like Dot – a
+// card with the phone, "Call ended" left and "20:52 · 0:48" right (call-card-model.ts itemHead; green while it rings or
+// runs), the call's summary in two lines ("Summarizing…" for a minute after the end, itemSummary) and "Transcript". No
+// transcript in the chat (3.1.91: a call's lines are the call's, message-rows.ts folds them here): a tap opens its own
+// sheet, "Call with Emil · Today 20:55 · 48s", with the whole transcript – the rows of its lines in full where this device
+// has them, else the words the call row keeps (callEntries) – and the call's details (who was in, the voice, stops,
+// verdicts). A running call's tap brings its call screen back instead. The item's accessible name is callTitle.
+// Owns: the item and the sheet. Never: loads or copies a second log; renders a message itself (MessageItem).
 
 import { useState } from 'preact/hooks';
 import { callRecord, callState } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
+import { Dialog } from '../../lib/dialog.tsx';
 import { Icon } from '../../lib/ui.tsx';
 import { time } from '../../lib/format.ts';
 import { chatTitle } from '../../lib/chat-naming.ts';
 import { agentMap, conversationMap, knownAgentMap } from '../../lib/store.ts';
+import { inCallOpen } from '../../calls/call-live-store.ts';
+import { useNow } from '../../calls/InCall.tsx';
 import { MessageItem } from '../MessageItem.tsx';
 import { callEntries } from '../message-rows.ts';
-import { callEnd, callHeading, callMeta, callTitle, summaryLines } from './call-card-model.ts';
+import { callTitle, itemHead, itemSummary, sheetTitle, summaryLines } from './call-card-model.ts';
 import { callLinkLost } from './call-link.ts';
 
 const nameOf = (agentId: string) => knownAgentMap.value.get(agentId)?.name;
@@ -29,41 +31,53 @@ const nameOf = (agentId: string) => knownAgentMap.value.get(agentId)?.name;
 export function CallTranscript(props: { messages: Message[] }) {
   const row = props.messages[0];
   const call = row ? callRecord(row) : undefined;
-  const [open, setOpen] = useState(call?.endedAt === undefined);
+  const [open, setOpen] = useState(false);
+  const now = useNow();
   if (!row || !call) return null;
-  const now = Date.now();
   const state = callState(call, now);
   const lost = callLinkLost.value; // link down: a ringing or running call's state is unknown (Connection lost), the row writes no end
-  const unknown = lost && (state === 'ringing' || state === 'running'); // not live (no green), not ended either: the phone mark stays
   const live = (state === 'ringing' || state === 'running') && !lost;
   const chat = conversationMap.value.get(row.conversationId);
-  const entries = callEntries(props.messages);
-  const summary = summaryLines(call.summary); // Calls rebuilt §2.7: who was in, listened, the voice and cost, stops, verdicts
+  const summary = itemSummary(call, now);
+  const head = itemHead(call, now, lost);
+  const running = state === 'running' && !lost;
+  const tap = () => { if (running) inCallOpen.value = call.id; else setOpen(true); };
   return (
-    <section class="call-transcript" data-message-id={row.id} data-state={state}
-      aria-label={callTitle(call, now, call.ring ? agentMap.value.get(call.ring.by)?.name : undefined, lost)}>
-      <div class="call-row-card">
-        <div class="call-row">
-          <span class={`call-row-mark${live ? ' live' : ''}`} aria-hidden="true"><Icon name={live || unknown ? 'phone' : 'phone-disconnect'} size={18} /></span>
-          <span class="call-row-words">
-            <span class="call-row-title">{callHeading(call, nameOf, chat ? chatTitle(chat) : undefined)}</span>
-            <span class="call-row-meta tabular">{callMeta(call, now)}</span>
-          </span>
-          <span class={`call-row-end tabular${live ? ' live' : ''}`}>{callEnd(call, now, lost)}</span>
-        </div>
-        {summary.length > 0 && <ul class="call-summary">{summary.map((line) => <li key={line}>{line}</li>)}</ul>}
-        <button type="button" class="call-transcript-toggle" aria-expanded={open} title={call.name} onClick={() => setOpen(!open)}>
-          <Icon name={open ? 'caret-down' : 'caret-right'} size={11} /><span>Transcript</span>
-        </button>
-      </div>
-      {open && <div class="call-transcript-body">
-        {!entries.length && <p class="muted">Nothing said yet.</p>}
-        {entries.map(({ line, message }, index) => (message
-          ? <MessageItem key={message.id} message={message} />
-          : <p key={line.messageId ?? index} class="call-line" data-from={line.from.startsWith('agent:') ? 'agent' : 'person'}>
-            <strong>{line.name}</strong> <time class="muted tabular">{time(line.at)}</time><br />{line.text}
-          </p>))}
-      </div>}
+    <section class="call-transcript" data-message-id={row.id} data-state={state}>
+      <button type="button" class={`call-item${live ? ' live' : ''}`} onClick={tap}
+        aria-label={callTitle(call, now, call.ring ? agentMap.value.get(call.ring.by)?.name : undefined, lost)}>
+        <span class="call-item-head">
+          <Icon name="phone" size={15} />
+          <span class="call-item-state" data-state={state}>{head.state}</span>
+          <span class="call-item-when tabular">{head.when}</span>
+        </span>
+        {summary && <span class={`call-item-summary${call.summary?.text ? '' : ' muted'}`}>{summary}</span>}
+        <span class="call-item-link">{running ? 'Back to call' : 'Transcript'}</span>
+      </button>
+      {open && <Dialog open={open} onClose={() => setOpen(false)} class="call-transcript-sheet" width={520}
+        title={sheetTitle(call, nameOf, chat ? chatTitle(chat) : undefined, now)}>
+        <CallSheetBody messages={props.messages} />
+      </Dialog>}
     </section>
+  );
+}
+
+/** The sheet: the call's details, then every line said in it, both sides. */
+function CallSheetBody(props: { messages: Message[] }) {
+  const call = props.messages[0] ? callRecord(props.messages[0]) : undefined;
+  if (!call) return null;
+  const entries = callEntries(props.messages);
+  const details = summaryLines(call.summary); // who was in, listened, the voice and cost, stops, verdicts
+  return (
+    <div class="call-sheet-transcript">
+      {call.summary?.text && <p class="call-sheet-summary">{call.summary.text}</p>}
+      {details.length > 0 && <ul class="call-summary">{details.map((line) => <li key={line}>{line}</li>)}</ul>}
+      {!entries.length && <p class="muted">Nothing said.</p>}
+      {entries.map(({ line, message }, index) => (message
+        ? <MessageItem key={message.id} message={message} />
+        : <p key={line.messageId ?? index} class="call-line" data-from={line.from.startsWith('agent:') ? 'agent' : 'person'}>
+          <strong>{line.name}</strong> <time class="muted tabular">{time(line.at)}</time><br />{line.text}
+        </p>))}
+    </div>
   );
 }

@@ -51,6 +51,9 @@ import { repairNotesOf } from '../../shared/blocks/parse.ts';
 import { takeTurnRead } from '../chat/turn-reads.ts';
 import { awaitsAnswer, journalAnswer } from './publishing.ts';
 import { addressedSeqs } from '../chat/addressed.ts';
+import { roomOf } from '../tasks/thread.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
+import type { Task } from '../../shared/model/tasks.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
 import { healsItself, isOutage } from './outages.ts';
@@ -64,7 +67,7 @@ import { recordStart } from './session-key.ts'; // S2
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
 import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
-import { effectful, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
+import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
@@ -139,6 +142,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let paused = false; // an account outage: no failure, no line – the run is cut and its work goes on
   let idle = false; // 04.12.2026: the final text held <idle/> (chatBlocks) – runtime/idle/turn-end.ts reads it
   let unanswered: string | undefined; // 04.12.2026: the person's line this turn left unanswered – an open loop
+  // How far this turn's own chat reached the model (hadTo: a line only offered is read again); turn.lastSeq: the input that ran.
+  const had = Math.max(turn.lastSeq, hadTo(request.control, conversationId, conversationId));
   // B-050 round 4: how far chat.read showed this turn its own chat completely – seen, like its input, once it ends done.
   const readTo = takeTurnRead(services, request.runId, conversationId);
 
@@ -151,7 +156,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     new SessionStore(services.db).save({
       agentId, conversationId: thread, engine: turn.engine.id, accountId: turn.account.id,
       ref: result.session.ref, generation: result.session.generation,
-      cursorSeq: stop === 'done' ? Math.max(turn.lastSeq, request.control.steeredSeq, readTo) : plan.memberCursor,
+      cursorSeq: stop === 'done' ? Math.max(had, readTo) : plan.memberCursor,
       contextTokens: attempt.usage.contextTokens, model: turn.route.modelId, updatedAt: services.clock.now(),
       promptKey: unproven ? turn.session?.promptKey ?? turn.promptKey : turn.promptKey, mode: plan.mode.key, // SES2: the prompt and tools this session runs with
     });
@@ -176,7 +181,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const { blocks, rest, idle: marked } = chatBlocks(answer, { final: true });
     idle = marked;
     const mimicked = onlyCallRecords(rest); // BEFUND §3: a turn that "called" a tool by writing its record ran nothing
-    const cursor = Math.max(turn.lastSeq, request.control.steeredSeq);
+    const cursor = had;
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
     let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when it addressed none
     services.db.tx(() => {
@@ -193,8 +198,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp).
       const seen = Math.max(cursor, readTo);
       if (conversationId && member && seen > plan.memberCursor) services.chats.markRead(conversationId, agentId, seen);
-      for (const [chatId, folded] of request.control.others ?? []) { // one context: lines folded in are seen
-        if (chatId !== conversationId && folded.seq > 0) services.chats.markRead(chatId, agentId, folded.seq);
+      for (const chatId of request.control.others?.keys() ?? []) { // one context: lines folded in are seen
+        const seq = hadTo(request.control, chatId, conversationId);
+        if (chatId !== conversationId && seq > 0) services.chats.markRead(chatId, agentId, seq);
       }
       if (where && (body || files.length)) {
         finalMessage = services.chats.postAgentMessage(where, agentId, request.runId, {
@@ -342,8 +348,9 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
 /**
  * The safety net's chat: where the newest person's line this turn received stands – a new line of its wake's chat
  * (memberCursor, cursor] – every unseen one when the input moved no cursor – or one folded in from another chat – when the
- * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts):
- * one it merely read – to the manager before it joined, to another responder, to a colleague – never makes its text public.
+ * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts), or
+ * the person's request in a task's room for that task's current agent owner (taskRequest): one it merely read – to the
+ * manager before it joined, to another responder, to a colleague – never makes its text public.
  */
 export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): string | undefined {
   const agentId = plan.agent.id;
@@ -351,16 +358,39 @@ export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agen
   for (const [chatId, folded] of request.control.others ?? []) {
     if (chatId === plan.conversationId || folded.seq <= 0) continue;
     const from = services.chats.members(chatId).find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
-    ranges.push([chatId, from, folded.seq]);
+    ranges.push([chatId, from, hadTo(request.control, chatId, plan.conversationId)]);
   }
   let newest: { chatId: string; at: number } | undefined;
   for (const [chatId, from, to] of ranges) {
     if (to <= from || !isMember(services, chatId, agentId)) continue;
     const own = addressedSeqs(services, agentId, chatId);
-    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && own.has(message.seq) && awaitsAnswer(message, agentId)).at(-1);
+    const asked = taskRequest(services, agentId);
+    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && (own.has(message.seq) || asked(message)) && awaitsAnswer(message, agentId)).at(-1);
     if (line && (!newest || line.createdAt >= newest.at)) newest = { chatId, at: line.createdAt }; // a tie: the line folded in later
   }
   return newest?.chatId;
+}
+
+/**
+ * 07.12.2026 (Sara's first-task test on 0.3.35: a task typed on the Tasks page ended "Done" with its answer only in the run
+ * log): the person's request in a task's room is its current agent owner's own. Their words stand there without a delivery
+ * (tasks/quick.ts firstLine – the owner hears of the task once), so no addressed mark names them. Read here, from what every
+ * PC holds (the task row and the line – a stored mark is local and would not follow an owner change or a turn on another
+ * PC): a text line carrying task T (Message.taskId) in T's room, by the person who made or gave T, is the line of T's agent
+ * owner now – after a hand-over too: that owner owes the answer there. Other people's lines stay out (15.11.2026).
+ */
+function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string): (message: Message) => boolean {
+  const tasks = new Map<string, Task | undefined>();
+  const taskOf = (id: string) => {
+    if (!tasks.has(id)) { try { tasks.set(id, services.tasks?.get(id)); } catch { tasks.set(id, undefined); } }
+    return tasks.get(id);
+  };
+  return (message) => {
+    if (message.kind !== 'text' || !message.taskId || !isHumanActor(message.authorId)) return false;
+    const task = taskOf(message.taskId);
+    return task !== undefined && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
+      && (message.authorId === task.createdBy || message.authorId === task.assignedBy);
+  };
 }
 
 function summaryOf(text: string | undefined): string | undefined {

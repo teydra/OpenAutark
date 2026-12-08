@@ -25,6 +25,7 @@ import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingC
 import type { Desktop } from './desktop.ts';
 import { copyMacKeyring } from './mac-keyring-copy.ts';
 import { applyKeyringName } from './keyring-name.ts';
+import { addedPasswordStore } from './linux-keyring.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
 import { applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
@@ -130,6 +131,11 @@ if (!launch) {
     app.quit();
   });
 } else {
+  // 3.1.81: before 'ready', so the system keyring is asked also on a desktop Chromium does not know (linux-keyring.ts).
+  if (process.platform === 'linux') {
+    const passwordStore = addedPasswordStore(process.platform, process.env, app.commandLine.hasSwitch('password-store'));
+    if (passwordStore) app.commandLine.appendSwitch('password-store', passwordStore);
+  }
   const composition = import('./desktop.ts'); // loaded only for a start that goes on (resolves before 'ready')
   composition.catch(() => {}); // a failed load is reported below, once ready
   const restarted = launch.notice ?? (flags.restarted ? 'restarted' : undefined);

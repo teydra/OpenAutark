@@ -21,6 +21,7 @@ function toAccount(row: Row): Account {
     ...(bool(row.this_pc_only) ? { thisPcOnly: true } : {}), // 17.11.2026: stays on this PC (not synced)
     ...(bool(row.plan_voice) ? { planVoice: true } : {}), // 07.12.2026 calls P4b: its ChatGPT plan may speak in calls (unofficial)
     ...(row.hold ? { hold: json<Account['hold']>(row.hold, undefined) } : {}), // 06.12.2026: switched itself off (a payment problem)
+    ...(row.check_message ? { checkMessage: String(row.check_message) } : {}), // 07.12.2026: why its check fails here
   };
 }
 
@@ -38,17 +39,17 @@ export class AccountRepo {
   }
 
   save(a: Account): Account {
-    this.db.run(`INSERT INTO accounts (id, provider, label, auth, home, base_url, secret_id, env_var, state, plan, email, limits, cooling_until, priority, enabled, detected, device_id, created_at, checked_at, credits, extra_usage, this_pc_only, hold, plan_voice)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    this.db.run(`INSERT INTO accounts (id, provider, label, auth, home, base_url, secret_id, env_var, state, plan, email, limits, cooling_until, priority, enabled, detected, device_id, created_at, checked_at, credits, extra_usage, this_pc_only, hold, plan_voice, check_message)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, label = excluded.label, auth = excluded.auth, home = excluded.home,
         base_url = excluded.base_url, secret_id = excluded.secret_id, env_var = excluded.env_var, state = excluded.state, plan = excluded.plan,
         email = excluded.email, limits = excluded.limits, cooling_until = excluded.cooling_until, priority = excluded.priority,
         enabled = excluded.enabled, detected = excluded.detected, device_id = excluded.device_id,
-        checked_at = excluded.checked_at, credits = excluded.credits, extra_usage = excluded.extra_usage, this_pc_only = excluded.this_pc_only, hold = excluded.hold, plan_voice = excluded.plan_voice`, [
+        checked_at = excluded.checked_at, credits = excluded.credits, extra_usage = excluded.extra_usage, this_pc_only = excluded.this_pc_only, hold = excluded.hold, plan_voice = excluded.plan_voice, check_message = excluded.check_message`, [
       a.id, a.provider, a.label, a.auth, a.home ?? null, a.baseUrl ?? null, a.secretId ?? null, a.envVar ?? null, a.state, a.plan ?? null,
       a.email ?? null, a.limits ? toJson(a.limits) : null, a.coolingUntil ?? null, a.priority, int(a.enabled), int(a.detected),
       a.deviceId ?? null, a.createdAt, a.checkedAt ?? null, int(a.credits === true), int(a.extraUsage === true), int(a.thisPcOnly === true),
-      a.hold ? toJson(a.hold) : null, int(a.planVoice === true),
+      a.hold ? toJson(a.hold) : null, int(a.planVoice === true), a.checkMessage ?? null,
     ]);
     return a;
   }

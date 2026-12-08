@@ -6,7 +6,7 @@
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
 import type { FloorSettings, FloorState } from './call-floor.ts';
-import type { CallState } from './call.ts';
+import type { CallRing, CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
 
 // ------------------------------------------------------------------ who is in the call
@@ -68,6 +68,7 @@ export interface VoiceEngineOffer {
   available: boolean;
   /** Why not available ("paid use is off", "2 calls already run on this login"). */
   why?: string;
+  off?: true; // not switched on by the person (no plan turned on for calls, realtime voice off): never a voice they expect
 }
 
 export interface CallVoiceState {
@@ -162,6 +163,8 @@ export const CALL_CAPTION_LINES = 6;
 
 /** What the call bubble shows after the end (DESIGN §2.7): stored on the call row (CallRecord.summary) by the hub at the call's end. */
 export interface CallSummary {
+  /** 1.4.7679 (Dot): what the call was about and what came out, ≤ 2 short lines – the call item shows it (call-end.ts). */
+  text?: string;
   /** Names of the agents that were in, and of those that only listened. */
   in: string[];
   listened: string[];
@@ -262,11 +265,7 @@ export interface LiveVoiceSession {
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
-  /**
-   * The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about
-   * 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller;
-   * close() still ends the session at once. Engines without it close at once.
-   */
+  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; close() still ends the session at once. Engines without it close at once. */
   drain?(maxMs: number): Promise<void>;
   close(): void;
 }
@@ -289,10 +288,7 @@ export interface CallLiveHub {
   setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
   setGate(callId: string, gate: { pending: boolean }): void;
   setPeople(callId: string, people: CallPersonState[]): void;
-  /**
-   * VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared
-   * voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`.
-   */
+  /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
   /** The voice finished an answer as this agent (answerDone) – the listener pass's second moment (call-floor.ts, F2). */
@@ -367,6 +363,8 @@ export interface RecentCall {
   agents: string[];
   /** The end verdict in one line ("Konrad: moves the build to the server"). */
   outcome?: string;
+  /** 3.1.91 (a PC on 0.3.36+; older ones leave these out): the call's row (its item, where a tap opens the chat), an agent's ring (what callState reads) and a running call's devices ("S23 and teydra-server"). */
+  itemId?: string; ring?: Pick<CallRing, 'until' | 'answeredAt' | 'declined'>; devices?: string;
 }
 
 // ------------------------------------------------------------------ settings (Settings.calls, shared/model/system.ts)
@@ -420,11 +418,13 @@ declare module '../api/methods.ts' {
     /** P3. The Calls page. */
     'calls.recent': { params: { limit?: number }; result: { calls: RecentCall[] } };
     /** P4. Which voice engines can run for a call in this chat now, and which Auto picks. */
-    'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId } };
+    'calls.engines': { params: { conversationId: string }; result: { engines: VoiceEngineOffer[]; auto: VoiceEngineId; expected?: VoiceEngineId } };
     /** P4. webrtc engines: the device's SDP offer → the provider's answer (the runtime creates the call with its credentials). */
     'calls.voiceOffer': { params: { callId: string; sdp: string; renew?: boolean }; result: { sdp: string } };
     /** P4. Fallback when the runtime has no sideband: the device relays the provider's data-channel events. */
     'calls.voiceEvents': { params: { callId: string; events: unknown[] }; result: { ok: true } };
+    /** 3.1.100. The live voice the call should run on did not start on this device: the one line why (in the call and the log). */
+    'calls.voiceMiss': { params: { conversationId: string; engine: VoiceEngineId; why: string; callId?: string }; result: { line: string } };
     /** P4. The Audio Port's address; rotate: a new token (returned once). */
     'calls.audioPort': { params: { rotate?: boolean }; result: { on: boolean; url?: string; token?: string } };
   }

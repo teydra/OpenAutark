@@ -4,7 +4,8 @@ import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import type { SplitService } from '../../../src/runtime/contracts.ts';
-import { TurnMemoryGate, availableMemory, cachedMac, forgetMacReading, parseVmStat, startHeadroom } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { TurnMemoryGate, startHeadroom } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { MemoryReadings, parseVmStat } from '../../../src/runtime/system/memory-reading.ts';
 import { SplitWaits } from '../../../src/runtime/splits/wait.ts';
 import type { Split } from '../../../src/shared/model/splits.ts';
 
@@ -206,17 +207,20 @@ test('vm_stat output in another format is not trusted', () => {
 });
 
 test('the default memory reading is a positive number on this host', () => {
-  assert.ok(availableMemory() > 0);
+  assert.ok(new MemoryReadings({ platform: process.platform, now: () => performance.now() }).available() > 0);
 });
 
-test('the vm_stat reading is shared for three seconds, then taken again', () => {
-  forgetMacReading();
+test('the vm_stat reading is shared for three seconds, then taken again; a broken one falls back to freemem', () => {
+  let now = 10_000;
   let reads = 0;
-  const read = () => { reads++; return reads * 1000; };
-  assert.equal(cachedMac(10_000, read), 1000);
-  assert.equal(cachedMac(11_000, read), 1000);
-  assert.equal(cachedMac(12_999, read), 1000);
-  assert.equal(cachedMac(13_000, read), 2000);
+  const mac = new MemoryReadings({ platform: 'darwin', now: () => now, vmStat: () => { reads++; return VM_STAT; }, freemem: () => 1 });
+  const bytes = (15168 + 101500 + 3000) * 16384;
+  assert.equal(mac.available(), bytes);
+  now = 11_000; assert.equal(mac.available(), bytes);
+  now = 12_999; assert.equal(mac.available(), bytes);
+  assert.equal(reads, 1);
+  now = 13_000; mac.available();
   assert.equal(reads, 2);
-  forgetMacReading();
+  assert.equal(new MemoryReadings({ platform: 'darwin', now: () => 0, vmStat: () => undefined, freemem: () => 7 }).available(), 7);
+  assert.equal(new MemoryReadings({ platform: 'linux', now: () => 0, vmStat: () => VM_STAT, freemem: () => 9 }).available(), 9, 'vm_stat is read on macOS only');
 });

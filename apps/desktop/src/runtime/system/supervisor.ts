@@ -16,7 +16,7 @@
 // its grace is an info line, and its end lists no processes (152 of 267 kill warnings were the two Claude check processes).
 // Never: decides *what* or *how many* to run (engines/accounts and the dispatcher do) or polls – timers are per lease and reset by activity.
 
-import { spawn as nodeSpawn } from 'node:child_process';
+import { spawn as nodeSpawn } from '../../host/child-process.ts';
 import type { Readable, Writable } from 'node:stream';
 
 /** The part of ChildProcess the runtime uses (fakes in tests implement just this). */

@@ -66,7 +66,7 @@ import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
 import { takeNextModel, takeNextRoute } from './next-route.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache } from '../engines/shared.ts';
-import type { AttemptResult, RoutedTurn, TurnOutcome, TurnPlan, TurnRequest } from './turn-types.ts';
+import { hadTo, type AttemptResult, type RoutedTurn, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 
 /** True when the agent is a current member of the chat. */
 function isMember(services: RuntimeServices, conversationId: string, agentId: string): boolean {
@@ -138,10 +138,15 @@ export function mergeAttempts(first: AttemptResult, second: AttemptResult): Atte
  * input's cursor – and reports what it runs on (AgentActivity's model, modelName, effort, engine;
  * dispatch-runs.ts re-emits the activity). Every path that builds the turn – route time, session
  * renewal or rebuild, failover, a later re-route – goes through here, so the shown model never lags.
+ * No `await` may come between this and engine.run() (turn-attempt.ts runAttempt): onRoute queues a microtask that offers the
+ * lines refused before the turn had its engine (dispatcher.ts), and by then run() must be collecting them for its first
+ * request – else they wait for the 2 s retry and miss it.
  */
 export function bindTurn(request: TurnRequest, turn: RoutedTurn): void {
   request.control.engine = turn.engine;
   request.control.lastSeq = turn.lastSeq;
+  // A rebuilt turn's input holds the lines of its chat an earlier attempt was only offered: they count with the input now.
+  for (const lines of request.control.unconfirmed ?? []) if (lines.conversationId === request.conversationId && lines.upTo <= turn.lastSeq) request.control.unconfirmed!.delete(lines);
   try { request.onRoute?.(liveRoute(turn, turn.route.temperature)); } catch { /* cosmetic */ } // B-080: the account too; B-083: the temperature (turnRoute)
 }
 
@@ -192,11 +197,9 @@ export class TurnExecutor {
     if (!plan.split && plan.nextModelAt !== undefined) takeNextModel(services.db, plan.agent.id, plan.nextModelAt); // the model I asked for had its boundary (or ran at once)
 
     // 13.11.2026: what the run writes into chats – its <chat> blocks, posted as they arrive (agents/chat-out.ts)
-    // 06.12.2026 (pre-send look): what of a chat this turn has seen – its input and steered lines in its own chat, the lines folded in from others.
+    // 06.12.2026 (pre-send look): what of a chat this turn has seen (turn-types.ts hadTo); none of it: undefined, the read cursor counts.
     const ownChat = plan.conversationId;
-    const seenSeq = (chatId: string): number | undefined => chatId === ownChat
-      ? Math.max(request.control.lastSeq, request.control.steeredSeq)
-      : request.control.others?.get(chatId)?.seq;
+    const seenSeq = (chatId: string): number | undefined => hadTo(request.control, chatId, ownChat) || undefined;
     const unseen = noteSeen(request.runId, seenSeq); // chat.send's look reads it (agents/pre-send.ts); a turn that throws is dropped with the oldest
     const out = new ChatOutbox(services, {
       agentId: plan.agent.id, runId: request.runId, seenSeq, wakeOnHold: !plan.split,

@@ -18,7 +18,7 @@ import { SHARED_VOICE, type AudioSource, type LiveVoiceEvents, type LiveVoiceSes
 import type { FloorInput } from '../../../shared/model/call-floor.ts';
 import { spokenMeta } from '../../../shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { quiet } from '../call-row.ts';
+import { onlyAccountName, quiet } from '../call-row.ts';
 import { agentNote } from '../realtime/setup.ts';
 import { voiceFor, type CallLive, type LiveEntry } from './hub.ts';
 import { personSource } from './stop-detector.ts';
@@ -77,7 +77,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   return {
     heardPartial: (text, source) => { if (hears() && text.trim()) hub.heardPartial(entry, text.trim(), source); },
     heard: (text, source) => {
-      if (!hears() || !text.trim()) return;
+      if (!hears() || !text.trim() || onlyAccountName(hub.services(), text)) return;
       storeHeard(hub, entry, text.trim(), source); // before the hub acts on it: the chat shows the line, then what followed
       hub.heard(entry, text.trim(), source);
     },

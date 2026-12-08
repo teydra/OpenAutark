@@ -1,7 +1,7 @@
 // Update state machine around electron-updater (port of legacy updates.cjs, same states and
 // restart rules) – event/timer driven: one re-armed check timer and one restart timer while a
 // downloaded update waits for a safe point (timers.ts). No 1 s ticks. Where the app cannot
-// install by itself (macOS without mac-self-update.ts) apply() opens the download in the browser
+// install by itself (macOS without mac-self-update.ts, a Linux .deb) apply() opens the download in the browser
 // instead (manual-download.ts); apply() also retries an 'error' state. A failure's text names the
 // operation that failed (check, download, restart; a failed open says so itself), and a failed
 // background check while a found update is offered keeps the offer (the next check retries).
@@ -57,6 +57,8 @@ export interface UpdateServiceOptions extends TimerHooks {
   platform: string;
   arch: string;
   version: string;
+  /** A Linux .deb install (host/package-format.ts): the package manager owns the app, so it never downloads or installs by itself. */
+  deb?: boolean;
   autoDownload(): boolean;
   /** Collects the live facts for the restart gate (renderer, idle, runtime). */
   facts(): Promise<GateFacts>;
@@ -114,8 +116,8 @@ export class UpdateService {
       status: options.packaged && options.enabled ? 'idle' : 'development',
       version: options.version,
       percent: 0,
-      automaticInstall: options.platform !== 'darwin' || updater.installsItself === true, // macOS builds are ad hoc signed: self-update or manual download
-      downloadURL: downloadURL(options.platform, options.arch) ?? undefined,
+      automaticInstall: !options.deb && (options.platform !== 'darwin' || updater.installsItself === true), // macOS builds are ad hoc signed: self-update or manual download; a .deb: always manual
+      downloadURL: downloadURL(options.platform, options.arch, options.deb) ?? undefined,
     };
     updater.autoDownload = false;
     updater.autoInstallOnAppQuit = false;

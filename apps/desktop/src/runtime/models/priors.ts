@@ -18,6 +18,7 @@ import path from 'node:path';
 import type { Effort, ModelCaps, ModelInfo } from '../../shared/model/providers.ts';
 import { normalizeEffort, normalizeEfforts } from './efforts.ts';
 import { compareVersions, familyOf } from './family.ts';
+import { baseOf } from './aa-names.ts';
 
 export interface PriorEntry {
   match: string;
@@ -53,6 +54,8 @@ export interface PriorsData {
   version: string;
   categories: Record<string, string>;
   models: PriorEntry[];
+  /** 08.12.2026 (model ratings feed): Artificial Analysis' intelligence index per model base (aa-names.ts baseOf) – the best effort variant – for every model AA rates; only the daily feed carries it. Beside our smarts, never replacing them. */
+  aaIndex?: Record<string, number>;
 }
 
 /** Task categories the router knows (mode files use exactly these strings). */
@@ -115,7 +118,7 @@ export class Priors {
 
   /**
    * The entry of the newest curated version of the model's family when the model is newer than all of them, without the
-   * predecessor's name and prices (and the relative cost derived from them); undefined otherwise.
+   * predecessor's name, prices (and the relative cost derived from them) and note; undefined otherwise.
    */
   forNewer(model: string): PriorEntry | undefined {
     if (!this.newest) {
@@ -138,8 +141,17 @@ export class Priors {
     delete inherited.priceOutputPerM;
     delete inherited.priceCachedInputPerM;
     delete inherited.priceCacheWritePerM;
+    delete inherited.note; // our practice line is about the predecessor
     if (priced) delete inherited.relCost;
     return inherited;
+  }
+
+  /** AA's intelligence index of a model (its id as the engine lists it, e.g. "gpt-6.2-sol" or "anthropic/claude-opus-5-5"), from the feed's table; undefined when AA rates no model of that base. */
+  aaIndexOf(model: string): number | undefined {
+    const table = this.data.aaIndex;
+    if (!table) return undefined;
+    const bare = model.slice(model.lastIndexOf('/') + 1);
+    return table[baseOf(bare)];
   }
 
   /** First entry whose pattern matches the provider model id (or `provider:model`). */
@@ -180,10 +192,16 @@ export class Priors {
         ...(smarts !== undefined ? { smarts } : {}),
       });
     }
+    const aaIndex: Record<string, number> = {};
+    const table = raw.aaIndex && typeof raw.aaIndex === 'object' && !Array.isArray(raw.aaIndex) ? raw.aaIndex as Record<string, unknown> : {};
+    for (const [base, index] of Object.entries(table)) {
+      if (/^[a-z0-9]{1,80}$/.test(base) && typeof index === 'number' && Number.isFinite(index) && index > 0 && index <= 100) aaIndex[base] = Math.round(index * 10) / 10;
+    }
     return new Priors({
       version: typeof raw.version === 'string' ? raw.version : 'unknown',
       categories: raw.categories && typeof raw.categories === 'object' ? raw.categories as Record<string, string> : {},
       models,
+      ...(Object.keys(aaIndex).length ? { aaIndex } : {}),
     });
   }
 

@@ -12,6 +12,7 @@
 // stale only past RESERVE_MS + STALE_MS. The quota details the person opens (refreshAll) read every plan as before. A plan
 // that comes to the front (the next one ran out or cools) is read at once: every account.upserted re-arms the timer,
 // and the new front plan is due by the working cadence (monitor-timer.test.ts, Noah's review 24.11.2026).
+// Account changes publish the new quota list immediately: signed-out and removed plans must not keep a badge while idle.
 // B-044: these background reads ask Codex for its banked resets' count only (excludeResetCreditDetails);
 // the credit details come with the reads the person asks for – checkNow (a sign-in, a used reset) and
 // refreshAll (the quota details or Settings › Models opened), which also reads a Codex plan
@@ -72,8 +73,8 @@ export function isStale(limits: AccountLimits, now: number, staleMs = STALE_MS):
 }
 
 /**
- * Quota rail entries: every enabled plan with its short name (B-078, shared/model/plan-names.ts), weekly headroom, all
- * windows and the stale flag. Feedback 16.11.2026 (F24): a switched-off plan runs no turn here, so its last reading
+ * Quota rail entries: enabled plans not known to be signed out, with their short names (B-078,
+ * shared/model/plan-names.ts), weekly headroom, all windows and the stale flag. Feedback 16.11.2026 (F24): a switched-off plan runs no turn here, so its last reading
  * (headroom it cannot give) is not shown – the rail said "plenty left" while every turn here waited.
  * `reserveStaleMs`: the stale age of a plan that is not its engine's next (read at the reserve cadence while working).
  */
@@ -83,7 +84,7 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
     const first = selectCandidates(accounts, engine, now)[0];
     if (first) active.add(first.id);
   }
-  const plans = accounts.filter((account) => account.enabled && isPlanProvider(account.provider));
+  const plans = accounts.filter((account) => account.enabled && account.state !== 'needs_login' && isPlanProvider(account.provider));
   const names = planNames(plans, PROVIDER_LABELS);
   return plans.map((account) => {
     const weekly = weeklyWindow(account.limits, now);
@@ -91,8 +92,8 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
     return {
       accountId: account.id, provider: account.provider, label: account.label, ...(name ? { name } : {}), active: active.has(account.id),
       weeklyRemainingPercent: weekly ? Math.max(0, 100 - weekly.usedPercent) : undefined, weeklyResetsAt: weekly?.resetsAt,
-      // in reserve: read, but at the reserve cadence – a signed-out plan is not read at all, its readings age as before
-      limits: account.limits && { ...account.limits, stale: isStale(account.limits, now, active.has(account.id) || account.state === 'needs_login' ? staleMs : Math.max(staleMs, reserveStaleMs)) },
+      // in reserve: read, but at the reserve cadence
+      limits: account.limits && { ...account.limits, stale: isStale(account.limits, now, active.has(account.id) ? staleMs : Math.max(staleMs, reserveStaleMs)) },
     };
   });
 }
@@ -142,9 +143,9 @@ export class AccountMonitor {
       if (run.accountId && ENDED.has(run.status)) this.afterTurn(run.accountId);
       this.activity();
     });
-    const accountOff = this.deps.bus.on('account.upserted', () => this.arm());
+    const accountOff = this.deps.bus.on('account.upserted', () => { this.publish(); this.arm(); });
     const removedOff = this.deps.bus.on('account.removed', ({ id }) => {
-      this.attempted.delete(id); this.failures.delete(id); this.arm();
+      this.attempted.delete(id); this.failures.delete(id); this.publish(); this.arm();
     });
     this.off = () => { runOff(); accountOff(); removedOff(); };
     this.published = sentKey(this.summaries()); // what usage.list answers now: only a change is sent

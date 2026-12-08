@@ -13,6 +13,7 @@
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallDelta } from '../../../shared/model/call-live.ts';
+import { FREE_VOICE_NAME } from '../../../shared/model/free-voice.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -43,7 +44,7 @@ interface Section { from: number; at: number; runId?: string; read?: true; relay
 
 const ENGINE_LABEL: Record<string, string> = {
   'codex-live': 'ChatGPT Live on the plan, unofficial', 'gpt-live': 'GPT-Live · API key', 'gpt-realtime': 'GPT Realtime · API key',
-  'gemini-live': 'Gemini Live · API key', talker: 'Free voice',
+  'gemini-live': 'Gemini Live · API key', talker: FREE_VOICE_NAME,
 };
 
 export interface BridgeDeps {

@@ -103,11 +103,9 @@ test('"Live voice with my ChatGPT plan": at setup, on a plan added later, and in
     .some((node) => node.getAttribute('aria-label') === name && node.getAttribute('aria-checked') === on), [`${LABEL}: ${label}`, String(value)], { timeout: 10_000 });
   const calls = () => page.evaluate(() => window.__wfVoice.calls);
 
-  // 1. The first run's AI card (a fresh profile starts on the choice card; "Set up my team" plays the video – Esc closes it).
+  // 1. The first run's AI card (a fresh profile starts on the choice card; "Set up my team" goes directly to the AI card).
   await page.locator('.first-run-card[data-card="first-run-choice"]').waitFor({ timeout: 20_000 });
   await page.locator('button.first-run-choice', { hasText: 'Set up my team' }).click();
-  await page.locator('dialog.tour-dialog[open]').waitFor({ timeout: 10_000 });
-  await page.keyboard.press('Escape');
   const ai = page.locator('.first-run-card[data-card="first-run-ai"]');
   await ai.waitFor({ timeout: 15_000 });
   const setupCodex = ai.locator('.account-row.provider-codex').first();

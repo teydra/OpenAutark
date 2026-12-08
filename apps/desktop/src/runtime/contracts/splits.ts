@@ -61,7 +61,7 @@ export interface SplitService {
   stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string): number;
   list(q: { agentId?: string; parentRunId?: string; groupId?: string; conversationId?: string; active?: boolean; limit?: number }): SplitGroupView[];
   get(splitId: string): { split: SplitView; group: SplitGroupView } | undefined;
-  /** Starts ready splits up to the agent's runningPerAgent (event-driven: after create / afterParentTurn / a lane's end, onLaneFree). */
+  /** Starts ready splits up to the agent's parts at once (settings ai.partsAtOnce) (event-driven: after create / afterParentTurn / a lane's end, onLaneFree). */
   pump(): void;
   /** Boot recovery: running splits queued again or failed, pending groups started or stopped, then pump. */
   reconcile(): void;
@@ -79,7 +79,7 @@ declare module '../contracts.ts' {
     splits?: SplitService;
   }
   interface Dispatcher {
-    /** B-057: start a split turn on its own lane `<agentId>#<splitId>` at once; 'busy' = the agent's runningPerAgent reached, its lane still ending, or turns may not start now (retry on onLaneFree). */
+    /** B-057: start a split turn on its own lane `<agentId>#<splitId>` at once; 'busy' = the agent's parts at once (settings ai.partsAtOnce) reached, its lane still ending, or turns may not start now (retry on onLaneFree). */
     startSplit?(input: { agentId: string; splitId: string }): 'started' | 'busy' | 'refused';
     /** B-057: running split lanes of an agent (all when omitted). */
     splitLanes?(agentId?: string): SplitLane[];

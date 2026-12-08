@@ -15,6 +15,7 @@
 import { signal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import type { Message } from '../../shared/model/chat.ts';
+import { previewable } from '../../shared/model/call.ts';
 import { rpc } from './rpc.ts';
 import { byPlace, isSending, newestStoredSeq, placedLocally, withSending } from './chat-order.ts';
 import { readsLocal } from './local-store.ts';
@@ -44,12 +45,12 @@ export function messagesFor(conversationId: string): Signal<Message[]> {
   return list;
 }
 
-/** The newest non-silent line of a chat's list – the one source of every preview (`last` of the summary, a line that came since, or a line on its way). Reactive, also before the list exists. */
+/** The newest line of a chat's list that can be its preview (shared/model/call.ts previewable: no silent line, no call's line, a call's item) – the one source of every preview (`last` of the summary, a line that came since, or a line on its way). Reactive, also before the list exists. */
 export function newestLine(conversationId: string): Message | undefined {
   void listsVersion.value;
   const list = messages.get(conversationId)?.value;
   if (!list) return undefined;
-  for (let i = list.length - 1; i >= 0; i--) if (!list[i].silent) return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (previewable(list[i])) return list[i];
   return undefined;
 }
 
@@ -77,6 +78,16 @@ export function newEpoch(): void {
 export function onListChange(fn: (conversationId: string) => void): () => void {
   listHooks.add(fn);
   return () => { listHooks.delete(fn); };
+}
+
+/** In a phone app: the person read a chat up to a line here (markRead) – each hook returns how to take it back. */
+type ReadHook = (conversationId: string, lineId: string) => () => void;
+const readHooks = new Set<ReadHook>();
+
+/** Called when the person reads a chat in a phone app (pwa/local-page.ts shows the mark before the PC's unit comes). */
+export function onRead(fn: ReadHook): () => void {
+  readHooks.add(fn);
+  return () => { readHooks.delete(fn); };
 }
 
 function listChanged(conversationId: string): void {
@@ -248,7 +259,13 @@ export async function loadOlder(conversationId: string): Promise<number> {
  */
 export function markRead(conversationId: string, atLeast = 0): Promise<unknown> {
   const newest = newestStored(conversationId);
-  if (readsLocal()) return newest ? rpc.call('chats.markRead', { id: conversationId, messageId: newest.id }) : Promise.resolve();
+  if (readsLocal()) {
+    if (!newest) return Promise.resolve();
+    // 08.12.2026 (FCMXDOK0): the phone's list shows its read mark at once – the PC's 'reads' unit only confirms it; a call
+    // that fails takes it back (pwa/local-page.ts readHere), so the phone never shows read what the PC does not know.
+    const back = [...readHooks].map((fn) => fn(conversationId, newest.id));
+    return rpc.call('chats.markRead', { id: conversationId, messageId: newest.id }).catch((error: unknown) => { for (const undo of back) undo(); throw error; });
+  }
   const seq = Math.max(newest?.seq ?? 0, atLeast);
   return seq > 0 ? rpc.call('chats.markRead', { id: conversationId, seq }) : Promise.resolve();
 }

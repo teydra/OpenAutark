@@ -234,6 +234,8 @@ export interface AccountCheck {
   email?: string;
   limits?: AccountLimits;
   message?: string;
+  /** With state 'error': the engine's program is not on this PC (a plan's is then installed, accounts/cli-installs.ts). */
+  missing?: true;
 }
 
 /**
@@ -256,8 +258,10 @@ export interface Engine {
    */
   checkAccount(account: Account, options?: { details?: boolean; background?: boolean }): Promise<AccountCheck>;
   run(input: EngineTurnInput): Promise<EngineTurnResult>;
-  /** Steer a running turn with extra input (important messages). */
-  steer?(runId: string, text: string): Promise<boolean>;
+  /** Steer a running turn with extra input (important messages); `taken`: see steerConfirms. */
+  steer?(runId: string, text: string, taken?: () => void): Promise<boolean>;
+  /** steer()'s true only says the text was offered; `taken` is called once a model request has it. Absent: true is intake. */
+  readonly steerConfirms?: boolean;
   /**
    * B-080 (model.set now): the running turn goes on with `model` (provider id) at `effort` from its next request, and the
    * turn's events say so ('model' – when, per engine, its comment says); false when it cannot (no turn running here, not
@@ -299,6 +303,8 @@ export interface Engine {
   fork?(input: EngineForkInput): Promise<EngineForkResult>;
   /** B-057 (splits/release.ts): a released split session leaves a shared process's memory (Codex app-server: thread/unsubscribe); its stored history stays for the session sweep. Never starts a process. */
   unload?(account: Account, ref: string): Promise<void>;
+  /** 08.12.2026 (agents/memory-relief.ts): while turns wait for memory, processes the engine keeps without work in them end; resolves to how many. Never touches a running turn or starts a process. */
+  releaseIdle?(): Promise<number>;
   /** Live test C4 ("Stop all work", agents/work-stop.ts): every background command the engine's loaded sessions left running ends (Codex: thread/backgroundTerminals/clean). Never starts a process; resolves to the sessions cleaned. */
   stopBackground?(): Promise<number>;
   /**

@@ -11,7 +11,8 @@
 // next context, and model.set as the way to name another, which then stays my start model (or runs at once with now:
 // true); a start model of mine that cannot run now says so, with the stand-in rule (router.ts D3). A limited line
 // says until when (unfit.ts backAt). B-083 (live 09.11.): a line names whether the model takes a temperature
-// (model-facts.ts temperatureTag).
+// (model-facts.ts temperatureTag). 08.12.2026 (model ratings feed): a line also carries the Artificial Analysis index
+// ("AA n") and our own practice line ("ours: …", the prior's note) – from the priors in use, the daily feed adopted into them.
 // Owns: this selection and its text. Never: changes state, routes a turn, or lists a chat model outside the policy band
 // (decisions and embeddings list what is connected for that use).
 
@@ -35,7 +36,7 @@ import { preferTier, runnableAccounts } from './pool.ts';
 import { effortRange, priceText, signed, sourceOf, strengthOverview, temperatureTag } from './model-facts.ts';
 
 export const MAX_MODELS = 30;
-export const MAX_CHARS = 2500;
+export const MAX_CHARS = 4000;
 export const NO_MODELS_TEXT = 'No model is connected yet. The person adds a plan, an API key or a local server in Settings → Models.';
 
 export interface ModelListInput {
@@ -55,7 +56,7 @@ const STATE_TEXT: Record<Exclude<State, 'ok'>, string> = {
   limited: 'limited right now', 'paid-off': `would cost money, and paid use is off (${PAID_SETTING})`, none: 'no usable account',
 };
 
-const LEGEND = 'fit = strength -1…+1 for this work · $in/$out = API list price per 1M tokens (a plan costs nothing per turn while its quota lasts) · smarts = overall capability 0…100';
+const LEGEND = 'fit = strength -1…+1 for this work · $in/$out = API list price per 1M tokens (a plan costs nothing per turn while its quota lasts) · smarts = overall capability 0…100 (ours) · AA = Artificial Analysis intelligence index at the strongest effort (artificialanalysis.ai) · ours = what we found it good and not good for';
 
 export function modelList(input: ModelListInput): string {
   const s = input.services;
@@ -163,6 +164,8 @@ function lineOf(entry: Entry, category: string, explicit: boolean, pinned: { id:
   const price = priceText(model); // B-078: the real list price and smarts instead of the relative cost
   if (price) parts.push(price);
   if (model.smarts !== undefined) parts.push(`smarts ${model.smarts}`);
+  if (model.aaIndex !== undefined) parts.push(`AA ${model.aaIndex}`);
+  if (model.note) parts.push(`ours: ${model.note}`);
   const temperature = temperatureTag(model); // B-083
   if (temperature) parts.push(temperature);
   if (entry.state !== 'ok') parts.push(entry.text ?? STATE_TEXT[entry.state]);

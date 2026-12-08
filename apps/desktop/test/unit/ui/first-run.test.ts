@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import {
-  CARDS, TOUR_STEP, firstRunShown, hasCompany, libraryPatch, nextStep, noUsableModel, previousStep, profilePatch, stepText,
+  CARDS, TOUR_STEP, asksPaidUse, firstRunShown, hasCompany, libraryPatch, nextStep, noUsableModel, previousStep, profilePatch, stepText,
 } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
@@ -45,6 +45,8 @@ test('About you writes the trimmed name and company, only what changed', () => {
   assert.deepEqual(profilePatch({ name: 'Ada', company: 'X' }, 'Ada', 'Y'), { company: 'Y' });
   assert.equal(profilePatch({ name: 'Ada', company: '' }, ' Ada', ''), undefined, 'nothing changed: no write');
   assert.equal(profilePatch(undefined, 'a'.repeat(300), '')?.name?.length, 120, 'within the setting\'s limit');
+  assert.deepEqual(profilePatch({ name: 'Ada', company: 'X', language: 'de-AT' }, 'Ada', 'X', 'fr'), { language: 'fr' }, 'a new language is written');
+  assert.equal(profilePatch({ name: 'Ada', company: 'X', language: 'de-AT' }, 'Ada', 'X', 'de'), undefined, "Deutsch left as it was keeps 'de-AT'");
 });
 
 test('the public-library tick writes only a change: left ticked nothing, unticked publish false', () => {
@@ -66,6 +68,26 @@ test('no usable model: a loaded list decides, else a connected account that can 
     account({ state: 'needs_login' }), account({ state: 'error' }), account({ enabled: false }),
   ]), true, 'signed out, broken and off serve no chat');
   assert.equal(noUsableModel([], [account({ provider: 'kimi-cli' })]), false, 'a plan CLI on the ACP engine runs turns like any other');
+});
+
+test('08.12.2026: a key billed per use asks for paid use while it is off; the AI card\'s Yes switches it on', () => {
+  const routing = (allowPaidFallback: boolean) => ({ routing: { allowPaidFallback } }) as Pick<Settings, 'routing'>;
+  const key = account({ provider: 'anthropic', auth: 'api_key' });
+  assert.equal(asksPaidUse([key], routing(false)), true, 'an API key');
+  assert.equal(asksPaidUse([account({ provider: 'openai', auth: 'env' })], routing(false)), true, 'a key from the environment');
+  assert.equal(asksPaidUse([account({ plan: 'api' })], routing(false)), true, 'a CLI signed in with an API key');
+  assert.equal(asksPaidUse([account(), key], routing(false)), false, 'a key beside a plan: the plan answers, and Yes would let paid use in over it');
+  assert.equal(asksPaidUse([account({ provider: 'ollama', auth: 'local' }), key], routing(false)), false, 'a key beside a local server: the server answers');
+  assert.equal(asksPaidUse([], routing(false)), false, 'no account yet');
+  assert.equal(asksPaidUse([key], routing(true)), false, 'allowed already');
+  assert.equal(asksPaidUse([account(), account({ provider: 'ollama', auth: 'local' })], routing(false)), false, 'a plan and a local server cost nothing per use');
+  assert.equal(asksPaidUse([account({ provider: 'anthropic', auth: 'api_key', enabled: false })], routing(false)), false, 'switched off');
+  assert.equal(asksPaidUse([key], null), false, 'settings not loaded yet');
+  assert.equal(asksPaidUse([account({ provider: 'elevenlabs', auth: 'api_key' })], routing(false)), false, 'a lone voice/image key runs no turn: allowing would not start the team');
+  assert.equal(asksPaidUse([account({ provider: 'fal', auth: 'api_key' }), key], routing(false)), true, 'a media key beside the paid chat key changes nothing');
+  const ai = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AiCard.tsx'), 'utf8');
+  assert.match(ai, /PAID_KEY_QUESTION = 'This key is billed per use\. Allow Autark to use it\?'/);
+  assert.match(ai, /asksPaidUse\(accounts\.value, settings\.value\) && \(\s*<Row label=\{PAID_KEY_QUESTION\}>\s*<ActionButton [^>]*label="Yes"[\s\S]*?updateSettings\(\{ routing: \{ allowPaidFallback: true \} \}\)/);
 });
 
 test('the first run has only the AI and About cards: the voice, team, key-dialog and setup-notice files are gone', () => {

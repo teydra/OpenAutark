@@ -39,6 +39,7 @@ import { chatOverview } from './chat-overview.ts'; // 13.11.2026: "## My chats"
 import { toldLatelySection } from './told-lately.ts'; // 06.12.2026: "## Told the person lately"
 import { modelsFactsLine } from './setup-facts.ts';
 import { SPLIT_SKIP, activeSplitsLine, splitFacts, splitSection } from './split-section.ts'; // B-057
+import { originLines, siblingLines } from '../splits/live-lines.ts'; // 08.12.2026 (Stanislaus 07.12. 23:29): parts' live lines
 import { alwaysLines, alwaysSet } from '../knowledge/always.ts';
 import { homeSection } from '../agent-core/prompt.ts'; // B-044: the home project and its skills (names + descriptions)
 import { engineName, environmentNow, ownFileTools } from './environment.ts'; // disk, companies and PCs, sign-ins, connected apps
@@ -150,6 +151,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['chats', () => chatOverview(services, agent.id, conversationId)],
     ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
     ['splits', () => (split ? '' : activeSplitsLine(services, agent.id, input.thread, conversationId))], // B-057 R1-4: its split groups still at work (B-080: from every chat, this thread's first)
+    ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)
     ['home', () => homeSection(services, agent, mode?.key, ownFileTools(services, input.route?.engine))], // B-044: the home project turns start in and the skills found there
     ['pinned', () => pinnedSection(services, agent, zone, reach, mode)],

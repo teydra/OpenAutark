@@ -1,10 +1,11 @@
 {
   "name": "autark",
   "productName": "Autark",
-  "version": "0.3.35",
+  "version": "0.3.36",
   "private": true,
   "description": "Local-first AI workforce: agents, chats, tasks and a calm to-do list",
   "author": "Teydra",
+  "homepage": "https://github.com/teydra/OpenAutark",
   "license": "Apache-2.0",
   "type": "module",
   "main": "app/main.cjs",
@@ -148,12 +149,40 @@
     },
     "linux": {
       "target": [
-        "AppImage"
+        "AppImage",
+        "deb"
       ],
       "artifactName": "autark-linux-x64.${ext}",
       "category": "Office",
       "icon": "assets/icon.png",
       "extraFiles": [{ "from": "resources/linux/com.teydralab.workforce.metainfo.xml", "to": "usr/share/metainfo/com.teydralab.workforce.metainfo.xml" }]
+    },
+    "deb": {
+      "maintainer": "Teydra Lab <official@teydralab.com>",
+      "vendor": "Teydra Lab",
+      "synopsis": "A small AI company on your own PC",
+      "packageCategory": "utils",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libgbm1",
+        "libasound2t64 | libasound2"
+      ],
+      "recommends": [
+        "libayatana-appindicator3-1 | libappindicator3-1",
+        "gnome-keyring"
+      ],
+      "fpm": [
+        "resources/linux/com.teydralab.workforce.metainfo.xml=/usr/share/metainfo/com.teydralab.workforce.metainfo.xml",
+        "assets/linux-icon-512.png=/usr/share/icons/hicolor/512x512/apps/autark.png"
+      ]
     }
   }
 }

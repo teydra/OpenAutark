@@ -138,18 +138,106 @@ test('VOICE: a sentence later than LATE_MS after it is due goes to the device vo
     play: async (_samples, _rate, ended) => { setTimeout(ended, 0); return () => {}; },
   }, { play: (text, _reading, ended) => { fallback.push(text); ended(); }, stop: () => {} }, { lateMs: 20 });
   let ended = 0;
+  engine.play('Hallo.', {}, () => { ended++; }); // 3.1.96: the voice answers once – it is warm from then on
+  answer();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(ended, 1);
   engine.play('Das ist der erste Satz für den Test. Das ist der zweite Satz für den Test.', {}, () => { ended++; });
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.deepEqual(fallback, ['Das ist der erste Satz für den Test. Das ist der zweite Satz für den Test.'], 'the whole line, at once');
-  assert.equal(ended, 1);
+  assert.equal(ended, 2);
   answer(); // the PC's late sentence is dropped
   await tick();
   engine.play('Kurz.', {}, () => { ended++; });
   assert.equal(asked.at(-1), 'Kurz.', 'a late line rests nothing: the next one asks the PC');
   answer();
   await new Promise((resolve) => setTimeout(resolve, 10));
-  assert.equal(ended, 2);
+  assert.equal(ended, 3);
   assert.equal(fallback.length, 1, 'read by the PC in time');
+});
+
+/** 3.1.96: a PC voice answered by hand (`answer` the newest ask), a clock, and a device voice that has voices only when `voices` says. */
+function slowVoice(options: { voices: () => boolean }) {
+  let clock = 0;
+  const asked: string[] = [];
+  const answers: Array<(ok: boolean) => void> = [];
+  const played: number[] = [];
+  const fallback: string[] = [];
+  const heard: boolean[] = [];
+  let voicesChanged: (() => void) | undefined;
+  const engine = localVoiceEngine({
+    active: () => true,
+    now: () => clock,
+    heard: (spoken) => { heard.push(spoken); },
+    speak: ({ text }) => { asked.push(text); return new Promise((resolve, reject) => { answers.push((ok) => (ok ? resolve({ audio: Buffer.from([0, 0]).toString('base64'), sampleRate: 24_000, durationMs: 1 }) : reject(new Error('No local voice is downloaded on this PC')))); }); },
+    play: async (samples, _rate, ended) => { played.push(samples.length); setTimeout(ended, 0); return () => {}; },
+  }, {
+    play: (text, _reading, ended) => { fallback.push(text); ended(); },
+    stop: () => {},
+    canSpeak: options.voices,
+    onVoices: (listener) => { voicesChanged = listener; return () => { if (voicesChanged === listener) voicesChanged = undefined; }; },
+  }, { lateMs: 20, restMs: 60_000 });
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  return { engine, asked, played, fallback, heard, wait, answer: (ok = true) => answers.at(-1)!(ok), advance: (ms: number) => { clock += ms; }, voicesChanged: () => voicesChanged?.() };
+}
+
+test('3.1.96 (Sara, mute calls): with no system voice a slow PC voice is waited for – never handed to a voice that cannot speak', async () => {
+  const s = slowVoice({ voices: () => false });
+  let ended = 0;
+  s.engine.play('Hallo.', {}, () => { ended++; }); // warm it first: the late rule would apply to a warm voice
+  s.answer();
+  await s.wait(10);
+  s.engine.play('Das ist ein langer Satz unter Last.', {}, () => { ended++; });
+  await s.wait(60); // three times LATE_MS: the voice is still busy
+  assert.deepEqual(s.fallback, [], 'no hand-over to speechSynthesis without voices (it fails at once: synthesis-failed)');
+  assert.equal(ended, 1, 'the line still waits');
+  s.answer();
+  await s.wait(10);
+  assert.deepEqual([s.played.length, ended], [2, 2], 'the PC voice read it, late but heard');
+  assert.ok(!s.heard.includes(false), 'no "cannot speak" notice for a slow voice');
+});
+
+test('3.1.96: system voices that load late (voiceschanged) take over a late sentence then; a cold voice is always waited for', async () => {
+  let voices = false;
+  const s = slowVoice({ voices: () => voices });
+  let ended = 0;
+  s.engine.play('Erster Satz nach dem Laden.', {}, () => { ended++; });
+  voices = true;
+  await s.wait(60);
+  assert.deepEqual(s.fallback, [], 'cold: the model loads with this sentence – no device voice for it even where one exists');
+  s.answer();
+  await s.wait(10);
+  assert.equal(ended, 1);
+  voices = false;
+  s.engine.play('Zweiter Satz, der zu spät kommt.', {}, () => { ended++; });
+  await s.wait(40);
+  assert.deepEqual(s.fallback, [], 'warm and late, but no voice here yet');
+  voices = true;
+  s.voicesChanged();
+  await s.wait(5);
+  assert.deepEqual(s.fallback, ['Zweiter Satz, der zu spät kommt.'], 'the voices came: the late sentence goes to them at once');
+  assert.equal(ended, 2);
+  s.advance(5 * 60_000 + 1); // unused 5 min: the runtime unloaded the model – cold again
+  s.engine.play('Dritter Satz nach langer Pause.', {}, () => { ended++; });
+  await s.wait(60);
+  assert.equal(s.fallback.length, 1, 'cold again: waited for');
+  s.answer();
+  await s.wait(10);
+  assert.equal(ended, 3);
+});
+
+test('3.1.96: a line no voice here can read ends at once and says so (heard false) – no rest, the next line asks the PC again; a heard line clears it', async () => {
+  const s = slowVoice({ voices: () => false });
+  let ended = 0;
+  s.engine.play('Das kann niemand vorlesen.', {}, () => { ended++; });
+  s.answer(false); // refused: no voice on the PC yet
+  await s.wait(5);
+  assert.deepEqual([ended, s.fallback, s.heard], [1, [], [false]], 'ended unread, nothing handed to a mute voice');
+  s.engine.play('Jetzt geht es wieder.', {}, () => { ended++; });
+  assert.equal(s.asked.at(-1), 'Jetzt geht es wieder.', 'no rest without a device voice: the PC is asked again');
+  s.answer();
+  await s.wait(10);
+  assert.deepEqual([ended, s.heard], [2, [false, true]], 'read aloud: the notice goes');
 });
 
 test('VOICE: a refused call rests the PC voice for restMs – those lines go straight to the device voice', async () => {

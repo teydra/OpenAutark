@@ -10,7 +10,7 @@
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { nameOf } from './give.ts';
+import { nameOf } from './names.ts';
 
 /** Who took the task from its agent, and how: ended it (done or dropped), gave it to `to`, or removed it (tasks/owners.ts only). */
 export interface Taken {

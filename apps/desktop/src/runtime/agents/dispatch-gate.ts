@@ -25,8 +25,9 @@ import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../accounts/failure.ts';
 import { paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import { companyPlansOnly } from '../routing/company-plans.ts';
-import { DueTimer, REAL_DUE_TIMERS } from '../people/due-timer.ts';
+import { DueTimer } from '../people/due-timer.ts';
 import type { Timers } from '../flow/timers.ts';
+import { realTimers } from '../flow/timers.ts';
 
 declare module '../contracts.ts' {
   interface Dispatcher {
@@ -55,7 +56,7 @@ export class AccountGate {
   private offs: Array<() => void> = [];
 
   /** `open`: these held agents can run now (the dispatcher pumps them and fires the split lanes). */
-  constructor(services: () => RuntimeServices, open: (agentIds: string[]) => void, timers: Timers = REAL_DUE_TIMERS) {
+  constructor(services: () => RuntimeServices, open: (agentIds: string[]) => void, timers: Timers = realTimers) {
     this.services = services;
     this.open = open;
     this.timer = new DueTimer(timers, () => this.services().clock.now(), () => this.check());

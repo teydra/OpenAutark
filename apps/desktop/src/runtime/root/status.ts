@@ -39,6 +39,8 @@ import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, t
 import { syncHealth } from '../devices/sync/health.ts';
 import { PHONE_RELAY_SHARE, RELAY_DAY_BUDGET } from '../devices/rendezvous/phone-traffic.ts';
 import { checkInFacts } from '../idle/presence.ts';
+import { LONG_WAIT_MS, type MemoryWaitState } from '../agents/dispatch-memory.ts'; // 08.12.2026
+import { appsText } from '../system/memory-reading.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
@@ -60,7 +62,7 @@ export interface StatusLine { word: StatusWord; part: string; reason: string }
 
 /** What the app knows now; a part whose source could not be read is absent (and has no line). */
 export interface StatusFacts {
-  engines?: Array<{ name: string; state: AccountState; hold?: string }>;
+  engines?: Array<{ name: string; state: AccountState; hold?: string; why?: string }>;
   retries?: number;
   /** identity-sync P9: the other devices of the company, each with its link state and since when (root/status-devices.ts). */
   devices?: DeviceFact[];
@@ -84,7 +86,26 @@ export interface StatusFacts {
   sync?: SyncFact[];
   /** 04.12.2026: the names of the agents open and not running (not stuck), and of the stuck ones (runtime/idle/presence.ts). */
   checkIns?: { open: string[]; stuck: string[] };
+  /** 08.12.2026: turns waiting for memory at least LONG_WAIT_MS (agents/dispatch-memory.ts state). */
+  memory?: MemoryWaitState;
   problems: Problem[];
+}
+
+/** What holds the turns, in the words of the gate's own reason (agents/dispatch-memory.ts short()). */
+const MEMORY_SHORT: Record<NonNullable<MemoryWaitState['short']>, string> = {
+  ram: 'RAM is full', commit: "Windows' commit limit is nearly used up", pressure: 'the system reports memory pressure',
+};
+
+function memoryLine(wait: MemoryWaitState): StatusLine {
+  const minutes = Math.max(1, Math.round(wait.waitedMs / 60_000));
+  const numbers = [
+    ...(wait.short ? [MEMORY_SHORT[wait.short]] : []),
+    `${(wait.freeMiB / 1024).toFixed(1)} GB RAM free`,
+    ...(wait.commitUsedPct !== undefined ? [`commit ${Math.round(wait.commitUsedPct)} % used`] : []),
+  ];
+  const relieved = wait.relieved ? `; Autark already closed ${wait.relieved}` : '';
+  const apps = wait.apps?.length ? `; biggest other apps: ${appsText(wait.apps)} – ask the person to close one` : '';
+  return line('waits', 'Memory', `${plural(wait.waiting, 'turn')} wait${wait.waiting === 1 ? 's' : ''} for free memory, the oldest ${minutes} min (${numbers.join(', ')}) – each starts by itself when memory frees${relieved}${apps}`);
 }
 
 const line = (word: StatusWord, part: string, reason: string): StatusLine => ({ word, part, reason });
@@ -107,8 +128,9 @@ function engineLines(engines: NonNullable<StatusFacts['engines']>): StatusLine[]
   const bad: StatusLine[] = [];
   for (const account of engines) {
     const others = engines.some((other) => other !== account && usable(other.state) && !other.hold);
+    const why = account.why ? ` (${account.why.replace(/\.$/, '')})` : ''; // 07.12.2026: what its check said
     if (account.state === 'needs_login') bad.push(line('needs you', part, `${account.name}: sign-in lapsed – accounts.sign_in starts it, the person finishes it`));
-    else if (account.state === 'error') bad.push(others ? line('fallback', part, `${account.name}: error – the other accounts take its turns`) : line('needs you', part, `${account.name}: error and no other account runs`));
+    else if (account.state === 'error') bad.push(others ? line('fallback', part, `${account.name}: error${why} – the other accounts take its turns`) : line('needs you', part, `${account.name}: error${why} and no other account runs`));
     else if (account.hold || account.state === 'cooling') bad.push(line('waits', part, `${account.name}: ${account.hold ?? 'cooling'}`));
     else okNames.push(account.name);
   }
@@ -192,6 +214,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   const out: StatusLine[] = [];
   if (facts.boot) out.push(bootLine(facts.boot));
   if (facts.engines) out.push(...engineLines(facts.engines));
+  if (facts.memory) out.push(memoryLine(facts.memory)); // 08.12.2026: before the retries – it is why work waits
   if (facts.retries !== undefined) out.push(facts.retries ? line('waits', 'Work waiting to retry', `${plural(facts.retries, 'wake')} – each runs again by itself`) : line('ok', 'Work waiting to retry', 'none'));
   if (facts.devices?.length || facts.commOnlyHomes?.length) out.push(...deviceLines(facts.devices ?? [], facts.commOnlyHomes));
   if (facts.sync?.length) out.push(syncLine(facts.sync));
@@ -278,7 +301,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
     const zone = profileZone(s);
     return s.accounts.list().filter((account) => account.enabled !== false && account.state !== 'disabled').map((account) => {
       const hold = holdState(account, now, zone);
-      return { name: cleanLabel(account.label, account.email), state: account.state, ...(hold ? { hold } : {}) };
+      return { name: cleanLabel(account.label, account.email), state: account.state, ...(hold ? { hold } : {}), ...(account.checkMessage ? { why: account.checkMessage } : {}) };
     });
   });
   // Einfach-Runde 2 point 3: work waiting by itself – a turn's wake that went back (agents/dispatch-runs.ts) and a due wake the
@@ -306,6 +329,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.files = quiet(() => { const list = openFileProblems.list().map(({ label, problem }) => ({ label, problem })); return list.length ? list : undefined; });
   facts.numbers = quiet(() => (s.numbers ? s.numbers.self() ?? {} : undefined));
   facts.checkIns = quiet(() => (s.org && s.tasks && s.wakes ? checkInFacts(s) : undefined)); // 04.12.2026: the idle mark's check-ins
+  facts.memory = quiet(() => { const wait = s.memoryWaits?.(); return wait && wait.waitedMs >= LONG_WAIT_MS ? wait : undefined; }); // 08.12.2026: the gate's one threshold
   facts.disk = quiet(() => {
     const free = (sources.disk ?? freeBytes)(s.paths.data);
     return free !== undefined && free < DISK_TELL_BYTES ? { freeGb: Math.floor((free / GB) * 10) / 10 } : undefined;

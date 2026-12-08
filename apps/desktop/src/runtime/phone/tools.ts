@@ -26,9 +26,11 @@ import type { PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
 import { phoneFileCopy, type PhoneFileArgs, type PhoneFileStep } from './files.ts';
 import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
+import type { MaintenancePhone } from './drivers.ts';
+import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, validatePhoneWait, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 
-type Phone = PhoneDriver & PhoneWireless & { fileStep?: PhoneFileStep };
+type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & { fileStep?: PhoneFileStep };
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 const WAIT_FIELDS = {
@@ -334,6 +336,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
   });
 
   return [
+    ...maintenanceTools(adb),
     ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, wait, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

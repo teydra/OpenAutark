@@ -84,7 +84,6 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
   const files = [...(input.attachments ?? []), ...(quote?.attachments ?? [])];
   const tasks: TaskView[] = [];
   const failed: string[] = [];
-  let assistantId: string | undefined;
   let first: unknown;
   for (const [index, todo] of list.entries()) {
     const line: QuickInput = {
@@ -97,12 +96,11 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
       const made = await quickCreate(s, line, by);
       if (quote) quoteOnce(s, made.task.id, quote);
       tasks.push(view(made.task));
-      assistantId = made.assistantId ?? assistantId;
     } catch (error) {
       first ??= error;
       failed.push(todo.title);
     }
   }
   if (!tasks.length) throw first;
-  return { tasks, ...(assistantId ? { assistantId } : {}), failed };
+  return { tasks, failed };
 }

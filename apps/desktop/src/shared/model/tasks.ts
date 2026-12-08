@@ -16,6 +16,7 @@
 import type { UiBlock } from '../blocks/catalog.ts';
 import type { Attachment } from './chat.ts';
 import type { Origin } from './origin.ts';
+import { HUMAN_ID } from '../ids.ts';
 
 export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped';
 
@@ -23,8 +24,16 @@ export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped';
 export type TaskKind = 'quest' | 'todo';
 export const TASK_KINDS: readonly TaskKind[] = ['quest', 'todo'];
 
-/** 'team' is only on rows an older PC still sends: the watcher gives such a task an owner (runtime/tasks/watch.ts). */
+/** 'team': stored, not yet placed – the watcher gives such a row its owner (runtime/tasks/watch.ts place). */
 export type AssigneeKind = 'team' | 'agent' | 'human';
+
+/**
+ * Who owns a task, as an id: the one reading. The person is stored without an id (never 'human'); an agent row without
+ * one has no owner ('').
+ */
+export function ownerOf(task: { assigneeKind: AssigneeKind; assigneeId?: string }): string {
+  return task.assigneeId ?? (task.assigneeKind === 'agent' ? '' : HUMAN_ID);
+}
 
 export type Verification = 'reported_by_human' | 'claimed_by_agent' | 'verified';
 
@@ -222,13 +231,9 @@ export function pausedWait(who: string, since: number): TaskWait {
   return { on: 'paused', who, why: 'Paused', since };
 }
 
-/** The words an older PC still writes for a pause – a wait on the person "Paused by you": read as paused, never written. */
-const OLD_PAUSE = 'Paused by you';
-
-/** A paused task: a wait on 'paused' – or, on a row an older PC sends, the old words on a wait on the person. */
+/** A paused task: a wait on 'paused'. */
 export function isPaused(task: Pick<Task, 'status' | 'waitingOn'>): boolean {
-  const wait = task.waitingOn;
-  return task.status === 'waiting' && (wait?.on === 'paused' || (wait?.on === 'who' && wait.why === OLD_PAUSE));
+  return task.status === 'waiting' && task.waitingOn?.on === 'paused';
 }
 
 // ---------------------------------------------------------------- schedules
@@ -251,6 +256,13 @@ export interface ScheduleSpec {
   catchUp?: 'once' | 'all' | 'skip'; // what to do with fires missed while the PC was off
 }
 
+export interface ScheduleRun {
+  plannedAt: number;
+  handledAt: number;
+  status: 'wake-queued' | 'sent' | 'missed' | 'skipped' | 'failed';
+  reason?: string;
+}
+
 export interface Schedule {
   id: string;
   ownerId: string; // 'human' or agent id
@@ -262,18 +274,15 @@ export interface Schedule {
   payload: { body?: string; note?: string; mentions?: string[]; priority?: 'normal' | 'important'; silent?: boolean; ultra?: true }; // silent (B-050 K4): a quiet scheduled message; ultra (B-057): Ultra suggested for it
   nextAt?: number;
   lastAt?: number;
+  /** Read only: up to three upcoming times, starting with the next armed (or displayed) occurrence. */
+  nextRuns?: number[];
+  /** Read only: attempts recorded on this PC, newest first. */
+  recentRuns?: ScheduleRun[];
   runs: number;
+  /** Still runs (neither paused nor ended). Owner 21.11.2026: what no longer runs reaches an agent only when it asks. */
   active: boolean;
   pausedBy?: string; // B-044: who paused it ('human' or an agent id); only the person resumes what the person paused
   createdAt: number;
-}
-
-/**
- * A schedule that still runs: neither paused nor ended (a one-off that fired, its runs used up). Owner 21.11.2026: what
- * no longer runs reaches an agent only when it asks for it – its context and its default lists hold the running ones.
- */
-export function stillRuns(schedule: Pick<Schedule, 'active'>): boolean {
-  return schedule.active;
 }
 
 // ---------------------------------------------------------------- mini-app to-dos (addition F01)

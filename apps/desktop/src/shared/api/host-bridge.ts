@@ -31,7 +31,8 @@ export type PowerEvent = 'resume' | 'suspend' | 'lock' | 'unlock' | 'online' | '
 
 /** Ops the runtime may ask the host for, with argument and result types. */
 export interface HostOps {
-  'storage.ready': { args: Record<string, never>; result: { available: boolean } };
+  /** Not available: `reason` is one plain line for the repair screen. */
+  'storage.ready': { args: Record<string, never>; result: { available: true } | { available: false; reason: string } };
   encrypt: { args: { plain: string }; result: { cipher: Uint8Array } };
   decrypt: { args: { cipher: Uint8Array }; result: { plain: string } };
   /** Native notification; result.clicked is true when the user clicked it (false on close/timeout). */
@@ -44,12 +45,18 @@ export interface HostOps {
   };
   displays: { args: Record<string, never>; result: { displays: Array<{ index: number; width: number; height: number; scale: number; primary: boolean }> } };
   idleSeconds: { args: Record<string, never>; result: { seconds: number } };
+  /** 08.12.2026: this PC's memory in KB (Chromium's reading; Windows: swapTotal/swapFree = commit limit / commit available). */
+  'memory.info': { args: Record<string, never>; result: { totalKb: number; freeKb: number; swapTotalKb?: number; swapFreeKb?: number } };
+  /** 08.12.2026: main frees its own memory while turns wait – hidden browser pages go (main/workspace-browser.ts relieve). */
+  'memory.relieve': { args: Record<string, never>; result: { tabs: number } };
   /** Starts a power-save blocker; release it with `releaseAwake`. */
   keepAwake: { args: { reason: string }; result: { id: number } };
   releaseAwake: { args: { id: number }; result: { ok: true } };
   setBadge: { args: { count: number }; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
   'repair.fresh': { args: { schema?: number }; result: { ok: true } };
+  /** Repair only: main answers, then quits and opens this company again. */
+  'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
   'repair.downloads': { args: Record<string, never>; result: { path: string } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
@@ -143,7 +150,7 @@ export type HostOp = keyof HostOps;
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
   'keepAwake', 'releaseAwake', 'setBadge',
-  'repair.fresh', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
+  'repair.fresh', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058
@@ -153,6 +160,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'sideCast', 'sideInput', 'sideNav', // B-076
   'app.install', // B-080
   'app.update', // 19.11.2026
+  'memory.info', 'memory.relieve', // 08.12.2026
 ];
 
 export interface AppInfo {

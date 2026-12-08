@@ -81,7 +81,7 @@ export interface OrgService {
   require(id: string): Agent;
   /** The agent's instructions: its SYSTEM.md now ('' without one) – the one place they live (agent-core). */
   instructions(id: string): string;
-  create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; createdBy: string }): Agent;
+  create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; home?: string; createdBy: string }): Agent;
   /** `patch.instructions`: the whole new SYSTEM.md, written before the row is saved. */
   update(id: string, patch: AgentPatch): Agent;
   archive(id: string): void;
@@ -291,13 +291,15 @@ export interface WakeQueue {
 }
 
 export interface Scheduler {
-  create(input: Omit<Schedule, 'id' | 'nextAt' | 'lastAt' | 'runs' | 'active' | 'pausedBy' | 'createdAt'> & { active?: boolean }): Schedule;
+  create(input: Omit<Schedule, 'id' | 'nextAt' | 'lastAt' | 'nextRuns' | 'recentRuns' | 'runs' | 'active' | 'pausedBy' | 'createdAt'> & { active?: boolean }): Schedule;
   /** `by` ('human' or an agent id): a pause records it; an agent cannot resume what the person paused (B-044). */
   update(id: string, patch: Partial<Pick<Schedule, 'conversationId' | 'title' | 'spec' | 'payload' | 'active'>>, by?: string): Schedule;
   remove(id: string): void;
   list(filter?: { conversationId?: string; ownerId?: string; taskId?: string }): Schedule[];
   /** Re-arm the single timer (called after changes, resume, clock jumps). */
   arm(): void;
+  /** A job of the runtime's own on that timer: first at `at`, then `everyMs` after each run ended. Returns its removal. */
+  every(everyMs: number, at: number, run: () => Promise<unknown>): () => void;
   /** Next fire time for a spec (pure; used by UI previews and validation). */
   next(spec: Schedule['spec'], after: number): number | undefined;
   // --- additions (A2)
@@ -417,6 +419,8 @@ export interface RuntimeServices {
   wakes: WakeQueue;
   scheduler: Scheduler;
   dispatcher: Dispatcher;
+  /** 08.12.2026: the turn gate's waits for memory now (agents/dispatch-memory.ts) – STATUS.md's Memory line reads it. */
+  memoryWaits?: () => import('./agents/dispatch-memory.ts').MemoryWaitState | undefined;
   context: ContextService;
   subconscious: Subconscious;
   decisions: DecisionService;

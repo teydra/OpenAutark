@@ -36,6 +36,11 @@ export function linkOf(record: Device | undefined): Link | undefined {
   return record.joinedAs === 'employee' ? { kind: 'employer' } : { kind: 'ceo' };
 }
 
+/** Whether this PC is an employee's seat: linked now to the PC of the company it joined as an employee (the one seat check). */
+export function isSeat(db: RuntimeServices['db']): boolean {
+  return links(db).some(({ link }) => link.kind === 'employer');
+}
+
 /** Whether `id` is one of the CEO's own PCs linked here (the one CEO check). */
 export function isCeoPc(db: RuntimeServices['db'], id: string): boolean {
   return linkOf(new DevicesRepo(db).get(id))?.kind === 'ceo';
@@ -157,8 +162,23 @@ export function firesHere(services: Pick<RuntimeServices, 'db' | 'org'> & Partia
   let agent = false;
   try { agent = Boolean(services.org.get(ownerId)); } catch { agent = false; }
   if (agent) return !homeElsewhere(services, ownerId); // P6c: where the lease is – a takeover moves it (takeover.ts)
+  return firstOwnPc(services);
+}
+
+type PcDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'clock' | 'devices'>>;
+
+/** Whether this PC has the smallest id among the CEO's own PCs that are not gone. */
+function firstOwnPc(services: PcDeps): boolean {
   const self = selfId(services.db);
   return links(services.db).every(({ record, link }) => link.kind !== 'ceo' || record.id > self || gone(services, record));
+}
+
+/**
+ * Whether this PC does what the company needs done once: the watcher's rings and ownerless rows – the task router's
+ * picks – and the company picture (router/digest.ts). One of the CEO's own PCs (firstOwnPc), never an employee's PC.
+ */
+export function companyHere(services: PcDeps): boolean {
+  return !isSeat(services.db) && firstOwnPc(services);
 }
 
 /**

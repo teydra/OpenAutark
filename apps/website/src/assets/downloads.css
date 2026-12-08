@@ -66,3 +66,12 @@
 .dl__other .ic { width: 16px; height: 16px; }
 .plat-facts div:nth-child(5) { grid-column: 1 / -1; padding-left: 0; border-left: 0; border-top: 1px solid var(--line); }
 .plat-hash { font-size: 12px; overflow-wrap: anywhere; }
+
+/* Linux: the click steps right under the download button; the terminal way (also on /access/) stays closed until asked for. */
+.prose.linux-start { flex-basis: 100%; max-width: none; margin-top: 22px; } /* a full row, so it stands under the button */
+.linux-start > * { max-width: 44em; }
+.prose.linux-start h2 { font-size: clamp(24px, 2.6vw, 32px); }
+.more-ways summary { cursor: pointer; padding: 10px 0; color: var(--ink); }
+.more-ways[open] summary { margin-bottom: 6px; }
+.more-ways p + p { margin-top: .9em; }
+.more-ways .btn { --bh: 44px; }

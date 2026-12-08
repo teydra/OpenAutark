@@ -219,6 +219,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     },
     sideBrowser: call => sideDriver.call(call), // B-055 F1: checks every field itself
     sideView: { cast: args => caster.cast(args), input: args => caster.input(args), nav: args => caster.nav(args) }, // B-076
+    memory: { read: () => process.getSystemMemoryInfo(), relieve: () => workspaceBrowser?.relieve() ?? 0 }, // 08.12.2026: the turn gate's commit reading and relief (host-services.ts)
     window: {
       focused: () => appWindow?.focused ?? false,
       show: () => appWindow?.show(),

@@ -74,6 +74,12 @@ export interface HostServicesDeps extends TimerHooks {
     navigate(request: NavigateRequest): void;
   };
   onBadge?(count: number): void; // tray tooltip
+  /**
+   * 08.12.2026 (runtime/system/memory-reading.ts, agents/memory-relief.ts): this PC's memory as Chromium reads it
+   * (process.getSystemMemoryInfo – on Windows swapTotal/swapFree are the commit limit and the commit still available), and
+   * main's own relief while turns wait (hidden pages of the person's browser go, workspace-saver.ts): how many went. Missing = 'unavailable'.
+   */
+  memory?: { read(): { total: number; free: number; swapTotal?: number; swapFree?: number }; relieve(): number };
   /** B-072: opens a company on this PC (companies.ts checks the args); missing = 'unavailable' (a test profile). */
   openCompany?(args: HostOps['company.open']['args']): HostOps['company.open']['result'];
   /** 16.11.2026: takes a company off this PC (company-remove.ts checks the args); missing = 'unavailable' (a test profile). */
@@ -83,6 +89,7 @@ export interface HostServicesDeps extends TimerHooks {
   /** 19.11.2026: this PC's Update button pressed from another of the owner's PCs (updates-wiring.ts updateNow): its updater's verdict (E4). */
   update?(): Promise<HostOps['app.update']['result']>;
   repairFresh?(schema?: number): void;
+  repairRelaunch?(): void;
   repairDownloads?(): string;
   /** Default process.platform (tests set it). */
   platform?: NodeJS.Platform;
@@ -133,7 +140,10 @@ export class HostServices {
   async handle(request: HostRequest): Promise<unknown> {
     const args = request.args as Record<string, unknown>;
     switch (request.op) {
-      case 'storage.ready': return { available: !(await this.storageProblem()) };
+      case 'storage.ready': {
+        const reason = await this.storageProblem();
+        return (reason ? { available: false, reason } : { available: true }) satisfies Result<'storage.ready'>;
+      }
       case 'encrypt': return this.encrypt(args as Args<'encrypt'>);
       case 'decrypt': return this.decrypt(args as Args<'decrypt'>);
       case 'notify': return this.notify(args as Args<'notify'>);
@@ -142,6 +152,12 @@ export class HostServices {
       case 'screenshot': return this.screenshot(args as Args<'screenshot'>);
       case 'displays': return { displays: this.deps.capture.displays() } satisfies Result<'displays'>;
       case 'idleSeconds': return { seconds: Math.max(0, Math.floor(this.deps.idleSeconds())) } satisfies Result<'idleSeconds'>;
+      case 'memory.info': case 'memory.relieve': { // 08.12.2026
+        if (!this.deps.memory) throw new WorkforceError('unavailable', 'Memory readings are not available in this window.');
+        if (request.op === 'memory.relieve') return { tabs: this.deps.memory.relieve() } satisfies Result<'memory.relieve'>;
+        const { total, free, swapTotal, swapFree } = this.deps.memory.read();
+        return { totalKb: total, freeKb: free, ...(swapTotal !== undefined ? { swapTotalKb: swapTotal, swapFreeKb: swapFree } : {}) } satisfies Result<'memory.info'>;
+      }
       case 'keepAwake': return this.keepAwake(args as Args<'keepAwake'>);
       case 'releaseAwake': return this.releaseAwake(args as Args<'releaseAwake'>);
       case 'setBadge': return this.setBadge(args as Args<'setBadge'>);
@@ -172,6 +188,10 @@ export class HostServices {
         if (!this.deps.repairFresh) throw new WorkforceError('unavailable', 'Starting fresh is not available here.');
         this.deps.repairFresh(typeof args.schema === 'number' && Number.isSafeInteger(args.schema) ? args.schema : undefined);
         return { ok: true } satisfies Result<'repair.fresh'>;
+      case 'repair.relaunch':
+        if (!this.deps.repairRelaunch) throw new WorkforceError('unavailable', 'Opening Autark again is not available here.');
+        this.deps.repairRelaunch();
+        return { ok: true } satisfies Result<'repair.relaunch'>;
       case 'repair.downloads':
         if (!this.deps.repairDownloads) throw new WorkforceError('unavailable', 'Downloads is not available here.');
         return { path: this.deps.repairDownloads() } satisfies Result<'repair.downloads'>;

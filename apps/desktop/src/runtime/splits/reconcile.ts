@@ -48,7 +48,7 @@ export const PUT_BACKS = 3;
 export interface SplitRecovery { requeued: number; finished: number; failed: number; started: number; stopped: number }
 
 /**
- * Boot (main.ts): the interrupted runs whose recovery notes (tasks/recover-notes.ts) go to their agents – without split runs.
+ * Boot (main.ts): the interrupted runs whose recovery notes (system/install-record.ts) go to their agents – without split runs.
  * A crash-cut part is put back above and its next run sees what the cut attempt did (turn-prepare.ts previousAttempt); its
  * main self never made those calls (live test L7: a chat-free 'retry' wake had the parent search for its parts' commands).
  * Splits never spend, send or publish (split-lock.ts), so no "Did this happen?" to-do is lost.

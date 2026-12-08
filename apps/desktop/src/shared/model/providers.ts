@@ -109,6 +109,9 @@ export interface Account {
   /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan for a payment problem.
    *  Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
   hold?: AccountHold;
+  /** 07.12.2026: while state is 'error', why the last check on this PC failed ("Claude Code is not installed.") – one
+   *  short line without addresses or user names (runtime/accounts/failure.ts checkReason). Per PC: it is not synced. */
+  checkMessage?: string;
   /** Calls rebuilt (DESIGN 07.12.2026 §0.1): calls may use this ChatGPT login for live voice – unofficial (not an OpenAI-offered
    *  way, may stop working), off unless the person switches it on in Settings › Accounts. Codex accounts only. */
   planVoice?: true;
@@ -153,6 +156,10 @@ export interface ModelInfo {
   relCost?: number;
   /** B-078 (D16): overall capability 0..100 (curated priors); undefined when the priors do not rate the model. */
   smarts?: number;
+  /** 08.12.2026: Artificial Analysis' intelligence index (the daily model rating feed), beside our smarts; undefined when AA lists no such model. */
+  aaIndex?: number;
+  /** 08.12.2026: our own practice line for the model ("Good for: … Not for: …", the priors' note). */
+  note?: string;
   /** B-078 (D16): the API list price (curated, else the daily OpenRouter list); undefined when unknown. */
   price?: ModelPrice;
   /** Category → prior strength in [-1, 1] (curated priors + learned outcomes). */

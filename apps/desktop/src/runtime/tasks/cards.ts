@@ -17,12 +17,13 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import { CARD_CHANGED, CARD_GONE, askQuestion, questionOf, waitingCards, type WaitingCard } from '../../shared/model/waiting-cards.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { recordChange } from './changes.ts';
-import { nameOf, tell } from './give.ts';
+import { tell } from './give.ts';
 import { threadOf } from './thread.ts';
+import { nameOf } from './names.ts';
 
 export const MAX_CARD_TASKS = 1000;
 
@@ -33,8 +34,7 @@ export interface CardAnswer {
   decline?: boolean; // "Decline"
 }
 
-const ownerOf = (task: Task): string => task.assigneeKind === 'agent' ? task.assigneeId ?? '' : task.assigneeId ?? HUMAN_ID;
-const isAskOf = (task: Task, by: string) => task.kind !== 'quest' && task.assigneeKind === 'human' && (task.assigneeId ?? HUMAN_ID) === by && task.createdBy !== by;
+const isAskOf = (task: Task, by: string) => task.kind !== 'quest' && task.assigneeKind === 'human' && ownerOf(task) === by && task.createdBy !== by;
 
 function cardTasks(t: TaskServiceImpl, ids: readonly string[], by: string) {
   if (!ids.length || ids.length > MAX_CARD_TASKS) throw new WorkforceError('bad_request', `A card holds 1 to ${MAX_CARD_TASKS} tasks.`);
@@ -173,7 +173,7 @@ export function droppedAsk(task: Task, by: string): boolean {
 
 /** The question back to whoever needed the answer (see the header). */
 export function askBackLine(s: Parameters<typeof nameOf>[0], task: Task, by: string): string {
-  const person = nameOf(s, task.assigneeId ?? HUMAN_ID);
+  const person = nameOf(s, ownerOf(task));
   const dropper = by === task.createdBy ? '' : ` by ${nameOf(s, by)}`;
   const why = task.result?.summary?.trim();
   return `My ask to ${person} "${excerpt(task.title, 120)}" was dropped${dropper} without their answer${why ? ` (${excerpt(why, 200)})` : ''}. `

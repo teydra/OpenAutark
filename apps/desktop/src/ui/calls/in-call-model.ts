@@ -8,6 +8,7 @@
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
 
 import { callLength } from '../../shared/model/call.ts';
+import { FREE_VOICE_NAME } from '../../shared/model/free-voice.ts';
 import type { CallAgentState, CallCaptionLine, CallLiveState, CallVoiceState } from '../../shared/model/call-live.ts';
 
 /** The agents the voice speaks for: the lead first, then in the order they came in. */
@@ -90,7 +91,7 @@ export function gateLine(state: Pick<CallLiveState, 'gate'>): string | undefined
 }
 
 const ENGINE_NAMES: Record<CallVoiceState['engine'], string> = {
-  'codex-live': 'ChatGPT Live', 'gpt-live': 'GPT-Live', 'gpt-realtime': 'Realtime', 'gemini-live': 'Gemini Live', talker: 'Free voice',
+  'codex-live': 'ChatGPT Live', 'gpt-live': 'GPT-Live', 'gpt-realtime': 'Realtime', 'gemini-live': 'Gemini Live', talker: FREE_VOICE_NAME,
 };
 
 /**

@@ -204,7 +204,7 @@ export class CallLive implements CallLiveHub {
     };
     try {
       const rowId = callRowId(s, entry.state.conversationId, entry.state.callId);
-      if (rowId) writeCallRow(s, rowId, (record) => ({ ...record, summary }));
+      if (rowId) writeCallRow(s, rowId, (record) => ({ ...record, summary: { ...record.summary, ...summary } })); // the end's text and verdicts may be there first
     } catch (error) {
       s.log.warn('call summary not written', { callId: entry.state.callId, error: String(error) });
     }

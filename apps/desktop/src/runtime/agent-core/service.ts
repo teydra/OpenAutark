@@ -145,11 +145,14 @@ export class AgentCore {
     return isCoreFolderName(agentId) && this.store.safeCheck(agentId).kind === 'ok';
   }
 
+  /** OrgService hook before a hire: the same home validation as for an existing agent. */
+  resolveHome(value: string): string | undefined { return this.homes.resolve(value); }
+
   /** OrgService hook after a hire: the new agent's folder with its first SYSTEM.md (a failure is a notice; the text stays in use while the app runs). */
-  created(agent: Agent, instructions: string): void {
+  created(agent: Agent, instructions: string, home?: string): void {
     if (!isCoreFolderName(agent.id)) return;
     this.store.state(agent.id).text = canonical(instructions);
-    this.store.writeFolder(agent, systemText(instructions));
+    this.store.writeFolder(agent, systemText(instructions), home);
   }
 
   /** HUMAN.md's text for the prompt ('' without one). */
@@ -208,7 +211,7 @@ export class AgentCore {
   setHome(agentId: string, value: string | undefined): AgentHome | undefined {
     const agent = this.deps.org().require(agentId);
     if (!this.deps.paths || !isCoreFolderName(agentId)) throw new WorkforceError('conflict', 'This agent has no agent folder, so it cannot have a home project.');
-    const dir = value === undefined ? undefined : this.homes.resolve(value);
+    const dir = value === undefined ? undefined : this.resolveHome(value);
     if (dir !== undefined && agent.archivedAt !== undefined) throw new WorkforceError('conflict', 'Restore this agent first.', { details: { id: agentId } });
     if (dir === this.homes.stored(agentId)) return this.homes.state(agentId);
     try { this.store.writeManifest(agent, { home: dir }); } catch (error) {

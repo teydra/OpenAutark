@@ -10,13 +10,13 @@ import { SHEET_BELOW, SPOTLIGHT_STEPS, holeOf, isTarget, keyStep, passOver, plac
 const VIEW = { width: 1280, height: 800 };
 const BUBBLE = { width: 320, height: 120 };
 
-test('five short steps on existing selectors, the last one only with its action text (B-083: the Ultra switch is gone)', () => {
-  assert.equal(SPOTLIGHT_STEPS.length, 5);
+test('six short steps on existing selectors, feedback first (3.1.83), the last one only with its action text', () => {
+  assert.equal(SPOTLIGHT_STEPS.length, 6);
   assert.deepEqual(SPOTLIGHT_STEPS.map((step) => step.selector), [
-    '.frame-header [data-cell="call"]', '[data-cell="workspace"]', '.composer .composer-plus',
+    '[data-cell="feedback"]', '.frame-header [data-cell="call"]', '[data-cell="workspace"]', '.composer .composer-plus',
     '.composer .send-button', '.status-note .status-action',
   ]);
-  assert.equal(SPOTLIGHT_STEPS[4]!.text, 'Security settings');
+  assert.equal(SPOTLIGHT_STEPS[5]!.text, 'Security settings');
   for (const step of SPOTLIGHT_STEPS) {
     assert.doesNotMatch(step.selector, /data-tour/);
     assert.ok(step.body.length <= 140, `${step.title} stays short`);

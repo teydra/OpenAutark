@@ -171,13 +171,7 @@
   .chat-live::after { content: attr(data-names); }
 }
 
-/* a call in the log is an event line like .status-line.toggle (size, colour, caret column, hover); call.css owns the
-   call row itself (.call-transcript, the card and the toggle's place in it) */
-.call-transcript-toggle { display: flex; align-items: center; gap: 8px; width: fit-content; max-width: 100%; min-height: 24px; padding: 0 6px 0 2px; border-radius: 6px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; text-align: left; }
-.call-transcript-toggle:hover { background: var(--hover); color: var(--secondary); }
-.call-transcript-toggle > span { min-width: 0; overflow-wrap: anywhere; }
-.call-transcript-toggle > time { flex: none; opacity: .8; font-size: calc(11px * var(--ui-text, 1)); }
-.call-transcript-body { padding: 8px 0 0 19px; border-left: 1px solid var(--line); }
+/* a call's line as its transcript sheet shows it when this device has no row for it (call.css owns the call item) */
 .call-line { margin: 0 0 8px; font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .call-line time { font-size: calc(11px * var(--ui-text, 1)); }
 

@@ -243,6 +243,21 @@ test('25.11.2026: no account address or name reaches a recognizer as its hint �
   assert.equal(context.vocabulary, 'Workforce, Teydra');
 });
 
+test('08.12.2026: a transcript that only spells a login\'s name is no speech – a dictation is empty, a file has no usable text', async () => {
+  const logins = [{ id: 'acc_p', label: 'Codex', email: 'lernraummuster@example.com' }];
+  const hear = (said: string) => {
+    const run = setup({ functions: { stt: 'compatible:whisper-large-v3' }, respond: () => new Response(JSON.stringify({ text: said }), { status: 200 }) });
+    (run.services.accounts as unknown as { list: () => unknown[] }).list = () => logins;
+    return run.transcriber;
+  };
+  assert.deepEqual(await hear('Muster Lernraum.').transcribe({ fileId: FILE_ID }), { text: '', by: 'service' });
+  assert.deepEqual(await hear('lernraum muster').transcribe({ fileId: FILE_ID }), { text: '', by: 'service' });
+  assert.deepEqual(await hear('Codex.').transcribe({ fileId: FILE_ID }), { text: '', by: 'service' }, 'the login\'s label too');
+  await assert.rejects(hear('Muster Lernraum.').hearFile(FILE_ID, FILE), /no usable text/);
+  assert.equal((await hear('Ich war heute bei Muster Lernraum.').transcribe({ fileId: FILE_ID })).text, 'Ich war heute bei Muster Lernraum.', 'a real sentence stays');
+  assert.equal((await hear('Lernraum.').transcribe({ fileId: FILE_ID })).text, 'Lernraum.', 'a part of the name is a word, not the name');
+});
+
 test('24.11.2026: a WAV dictation piece without voice reaches no recognizer – neither the plan nor a service – and is no words', async () => {
   const heardBy: string[] = [];
   const hear = (bytes: Uint8Array) => {

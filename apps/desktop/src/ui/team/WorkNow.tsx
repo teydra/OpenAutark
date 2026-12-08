@@ -23,7 +23,7 @@ import { Icon } from '../lib/ui.tsx';
 import { activity, agentName, conversationMap, tasks } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
-import { chatTitle } from '../lib/chat-naming.ts';
+import { UNKNOWN_TASK, chatTitle, taskTitle } from '../lib/chat-naming.ts';
 import { relative, time } from '../lib/format.ts';
 import { modelShortName, nameWithSource } from '../lib/model-name.ts';
 import { canOpenChat, openTask } from '../tasks/jump.ts';
@@ -55,7 +55,7 @@ function Card(props: { card: NowCard; agentId: string; onJump: (runId: string) =
   const run: AgentActivity | undefined = card.run;
   const name = agentName(agentId);
   const chat = run?.conversationId ? conversationMap.value.get(run.conversationId) : undefined;
-  const task = run?.taskId ? everyTask(tasks.value).get(run.taskId) : undefined; // a to-do in a quest too
+  const onTask = run?.taskId ? taskTitle(run.taskId) : undefined; // named even once the turn has ended its task
   // "Opus 5.5 · Claude Code · High" – F05: where it runs after the name
   const model = run ? withTemperature(modelLine({ ...run, modelName: nameWithSource(run.modelName?.trim() || modelShortName(run.model) || '', run.model) }), shownOf(run)) : '';
   const note = run ? doingText(run) : partsWorking(card.parts.length, card.parts[0]?.split?.of ?? card.parts.length);
@@ -73,8 +73,8 @@ function Card(props: { card: NowCard; agentId: string; onJump: (runId: string) =
           ? <button type="button" class="work-link" onClick={() => go.chat(chat.id)}><Icon name="chat-circle" size={14} /><span>{chatTitle(chat)}</span></button>
           : <span class="work-link static"><Icon name="chat-circle" size={14} /><span>{chatTitle(chat)}</span></span>)}
         {run?.taskId && (can('tasks.get')
-          ? <button type="button" class="work-link" onClick={() => openTask(run.taskId!)}><Icon name="list-checks" size={14} /><span>{task?.title ?? 'Task'}</span></button>
-          : <span class="work-link static"><Icon name="list-checks" size={14} /><span>{task?.title ?? 'Task'}</span></span>)}
+          ? <button type="button" class="work-link" onClick={() => openTask(run.taskId!)}><Icon name="list-checks" size={14} /><span>{onTask ?? UNKNOWN_TASK}</span></button>
+          : <span class="work-link static"><Icon name="list-checks" size={14} /><span>{onTask ?? UNKNOWN_TASK}</span></span>)}
         {run && !chat && !run.taskId && run.origin?.label && <span class="work-link static">{run.origin.label}</span>}
         {model && <span class="work-card-model tabular" title={model}>{model}</span>}
       </div>

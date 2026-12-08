@@ -58,14 +58,16 @@ const SINCE_CHARS = 9000;
 /**
  * What the mind (mind.ts) reads of a chat: the lines after `afterSeq`, oldest first – or, the first time it reads this chat, its
  * recent lines (RECENT_LINES) – as "Name: text", the agent's own lines named as its, each cut at MIND_LINE_CHARS (a person's at
- * PERSON_CHARS), within SINCE_CHARS (the person's lines always go along); and the newest seq read. Redacted.
+ * PERSON_CHARS), within SINCE_CHARS (the person's lines always go along); the person's own lines among them apart (`person`, no
+ * outside contact's: the only ground a note of a go-ahead may stand on, grounds.ts – 08.12.2026); and the newest seq read. Redacted.
  */
-export function chatSince(services: RuntimeServices, input: { agentId: string; conversationId: string; afterSeq?: number }): { lines: string[]; seq?: number } {
+export function chatSince(services: RuntimeServices, input: { agentId: string; conversationId: string; afterSeq?: number }): { lines: string[]; person: string[]; seq?: number } {
   const redact = redactor(services);
   const messages = input.afterSeq === undefined
     ? services.chats.messages(input.conversationId, { limit: RECENT_LINES })
     : services.chats.messages(input.conversationId, { afterSeq: input.afterSeq, limit: SINCE_LIMIT });
   const lines: string[] = [];
+  const own: string[] = [];
   let used = 0;
   for (const message of [...messages].reverse()) {
     if (message.kind === 'status' || !message.body.trim()) continue;
@@ -76,10 +78,11 @@ export function chatSince(services: RuntimeServices, input: { agentId: string; c
     const line = `${name}: ${body.length > max ? `${body.slice(0, max)} …` : body}`;
     if (lines.length > 0 && used + line.length > SINCE_CHARS && !person) continue;
     lines.unshift(line);
+    if (person && message.authorKind === 'human') own.unshift(body); // an outside contact's words grant nothing here
     used += line.length;
   }
   const seq = messages.reduce<number | undefined>((top, message) => (top === undefined || message.seq > top ? message.seq : top), input.afterSeq);
-  return { lines, ...(seq !== undefined ? { seq } : {}) };
+  return { lines, person: own, ...(seq !== undefined ? { seq } : {}) };
 }
 
 /** The chat that goes along with the main AI's own call ('recent' also before a turn's routing call). */

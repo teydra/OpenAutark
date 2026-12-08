@@ -15,7 +15,8 @@
 // Owns: that order and the "drained" flag, binding electron to the updater wrapper. Never: talks to
 // electron-updater's download or install directly (the Updater is injected) or relaunches without the drain.
 
-import { spawn } from 'node:child_process';
+import { spawn } from '../host/child-process.ts';
+import { installedFromDeb } from '../host/package-format.ts';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -37,6 +38,8 @@ export interface DesktopUpdatesDeps extends TimerHooks {
   platform: string;
   arch: string;
   version: string;
+  /** A Linux .deb install: updates are offered as a download of the new package; no install from a file either. Default: this install's own marker. */
+  deb?: boolean;
   autoDownload(): boolean;
   renderer: { readonly rendererReady: boolean; prepareRestart(timeoutMs: number): Promise<boolean> };
   idleSeconds(): number;
@@ -75,7 +78,8 @@ export async function loadUpdater(quit: (launch: HelperLaunch) => void, log?: (l
   if (!updater) throw new Error('The updater is not available.');
   if (process.platform === 'win32') allowInstallerRetry(updater);
   if (process.platform === 'darwin') return selfUpdatingMac(updater, log, args);
-  if (process.platform === 'win32' || process.platform === 'linux') await relaunchingHelper(updater, quit, log, args);
+  // A .deb install only checks (UpdateService never asks it to download or install), so it needs no relaunch helper.
+  if (process.platform === 'win32' || (process.platform === 'linux' && !installedFromDeb())) await relaunchingHelper(updater, quit, log, args);
   return updater;
 }
 
@@ -220,6 +224,7 @@ export function inactiveUpdater(): Updater {
 export class DesktopUpdates {
   readonly service: UpdateService;
   private readonly deps: DesktopUpdatesDeps;
+  private readonly deb: boolean;
   private quitCommitted = false; // before-quit reached with a drained runtime; do not resume work
   private drained = false; // runtime already stopped for the installer
   private paused = false; // runtime paused by system.prepareRestart
@@ -228,12 +233,14 @@ export class DesktopUpdates {
 
   constructor(deps: DesktopUpdatesDeps) {
     this.deps = deps;
+    this.deb = deps.deb ?? installedFromDeb(deps.platform);
     this.service = new UpdateService(deps.updater, {
       packaged: deps.packaged,
       enabled: deps.enabled,
       platform: deps.platform,
       arch: deps.arch,
       version: deps.version,
+      deb: this.deb,
       autoDownload: deps.autoDownload,
       facts: () => this.facts(),
       prepareInstall: (to) => this.prepareInstall(to),
@@ -329,12 +336,13 @@ export class DesktopUpdates {
    * B-080 (host op app.install – app.install / system.install): a build from a file installs the way an update does – the
    * file must exist, then the same drain, then the relaunch helper with this installer (Windows: its Setup .exe; Linux:
    * the AppImage moved over $APPIMAGE) and quit. macOS refuses. A helper that cannot start resumes the app; any refusal
-   * before it tells the runtime (system.prepareRestart {cancel}), which answers the install record it kept (tasks/recover-notes.ts).
+   * before it tells the runtime (system.prepareRestart {cancel}), which answers the install record it kept (system/install-record.ts).
    */
   async installFile(installer: string): Promise<void> {
     const own = this.deps.install;
     try {
       if (!own || this.deps.platform === 'darwin') throw new WorkforceError('unavailable', 'This app cannot install a build from a file here.');
+      if (this.deb) throw new WorkforceError('unavailable', 'This app was installed from a .deb package, so it cannot replace itself. Open the new .deb file to install it.');
       if (!(own.exists ?? existsSync)(installer)) throw new WorkforceError('not_found', 'The installer file does not exist.');
       const logFile = path.join(own.logs, HELPER_LOG);
       const launch = this.deps.platform === 'win32' ? windowsHelper({ pid: own.pid, installer, exe: own.exe, logFile, args: own.args })

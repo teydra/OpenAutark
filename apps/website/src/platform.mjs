@@ -34,7 +34,7 @@ const facts = {
     title: `Download ${site.name} for Linux`,
     h1: `${site.name} for <em>Linux.</em>`,
     lead: 'One AppImage for x64. Free, no account, nothing to install system-wide.',
-    needs: ['Linux x64, a working Chromium sandbox and a running system keyring. Needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. glibc 2.32 or newer.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Computer control runs over AT-SPI; mouse and keyboard input work on X11 only.'],
+    needs: ['Linux x64, a working Chromium sandbox and a running system keyring. Needs libnss3 and libasound2, no libfuse2 needed. glibc 2.32 or newer. Without a keyring, secrets cannot be stored; there is no plain-text fallback.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Computer control runs over AT-SPI; mouse and keyboard input work on X11 only.'],
     check: `sha256sum ${files.linux}`,
     update: 'One click on the small update icon replaces the AppImage and starts it again.',
   },
@@ -61,11 +61,15 @@ const facts = {
 // Describe the Chrome and Android prompts before visitors download the APK.
 const androidLite = () => `<p class="small plat-hero__alt" data-chrome-note style="flex-basis:100%;max-width:38em;margin:10px 0 0">Autark for Android: chat with your team, tasks, voice and calls, connected to your PC. Chrome will ask whether to keep the file: tap <em>Download anyway</em>. Android may recommend a scan: tap <em>Scan app</em>, wait about a minute, then tap <em>Install</em>.</p><p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><strong>Phone control</strong> is not part of this download. Developers can install the full version with adb: <a href="${site.url}/get/android-full" data-dl="android-full">/get/android-full</a>.</p>`;
 
+// Linux: a downloaded AppImage needs one permission switch before a double-click starts it, so the click steps stand right
+// under the button. They are the page's only install steps (#steps).
+const linuxStart = () => `<div class="prose linux-start" id="steps"><h2>Open ${site.name} without a terminal</h2>${installSteps.linux()}</div>`;
+
 function bigButton(p, rel) {
   if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the iPhone app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
   const v = rel[p.id];
   const meta = v ? `<span class="btn__meta"${p.id === 'windows' ? ' data-rel="windows-meta"' : ''}>v${esc(v.version)} · ${v.sizeMb} MB</span>` : '';
-  return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}`;
+  return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}${p.id === 'linux' ? linuxStart() : ''}`;
 }
 
 function fileFacts(p, rel) {
@@ -84,7 +88,7 @@ function fileFacts(p, rel) {
 
 function platformPage(p, rel) {
   const f = facts[p.id];
-  const steps = installSteps[p.id]({ glibc: true });
+  const steps = installSteps[p.id]();
   const slug = `download/${p.id}`;
   const v = rel[p.id];
   const description = p.file
@@ -117,12 +121,12 @@ ${p.id === 'windows' ? `<aside class="wrap" aria-labelledby="next-h" style="marg
   <div class="wrap">
     ${fileFacts(p, rel)}
     <div class="layout-doc" style="margin-top:clamp(40px,6vw,72px)">
-      <nav class="toc" aria-label="On this page"><b>On this page</b><a href="#needs">What you need</a><a href="#steps">${p.file ? 'Install' : 'Set it up'}</a>${f.check ? '<a href="#verify">Check the file</a>' : ''}<a href="#updates">Updates</a><a href="#other">Other devices</a></nav>
+      <nav class="toc" aria-label="On this page"><b>On this page</b><a href="#needs">What you need</a>${p.id === 'linux' ? '' : `<a href="#steps">${p.file ? 'Install' : 'Set it up'}</a>`}${f.check ? '<a href="#verify">Check the file</a>' : ''}<a href="#updates">Updates</a><a href="#other">Other devices</a></nav>
       <div class="prose">
         <h2 id="needs">What you need</h2>
         <ul>${f.needs.map((n) => `<li>${n}</li>`).join('')}</ul>
-        <h2 id="steps">${p.file ? `Install on ${p.os}` : 'Set it up'}</h2>
-        ${steps}${f.after ? `
+        ${p.id === 'linux' ? '' : `<h2 id="steps">${p.file ? `Install on ${p.os}` : 'Set it up'}</h2>
+        ${steps}`}${f.after ? `
         <p>${f.after}</p>` : ''}
         ${f.note ? `<div class="callout">${icon('spark')}<div>${f.note}</div></div>` : ''}
         ${f.check ? `<h2 id="verify">Check the file</h2>

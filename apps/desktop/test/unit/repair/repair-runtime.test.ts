@@ -225,3 +225,20 @@ test('version opening is confined to official GitHub pages; browser failure fall
   assert.deepEqual(await call('repair.download', { version: null, asset: false }), { direct: false });
   assert.equal(opened.at(-1), 'https://github.com/teydra/OpenAutark/releases');
 });
+
+test('without a keyring, Try again opens the whole app anew: a runtime restart would get the same cached answer', async (t) => {
+  const setup = failedUpgrade(t);
+  const before = readFileSync(setup.journal.file, 'utf8');
+  let relaunches = 0;
+  setup.host.repairRelaunch = async () => { relaunches++; };
+  const problem: StartProblem = { code: 'keyring_unavailable', detail: 'No system keyring is available.', version: '0.9.0', at: 1 };
+  const repair = startRepairRuntime({ dataDir: setup.dir, version: '0.9.0', host: setup.host, journal: setup.journal, problem });
+  t.after(() => repair.close());
+  const call = client((connection) => repair.attach(connection));
+  assert.deepEqual(await call('repair.retry'), { ok: true });
+  assert.equal(relaunches, 1);
+  assert.equal(setup.restarts(), 0, 'no runtime-only restart');
+  assert.equal(readFileSync(setup.journal.file, 'utf8'), before, 'the boot journal is not touched');
+  await assert.rejects(call('repair.retry'), /Already working on it/, 'one relaunch per click');
+  assert.equal(relaunches, 1);
+});

@@ -31,7 +31,7 @@ import { taskViews } from './views.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { answerByReply } from './reply-answer.ts';
-import { giveTask, nameOf, receiverOf, type GiveInput } from './give.ts';
+import { giveTask, receiverOf, type GiveInput } from './give.ts';
 import { applyUndo, recordChange, undoable } from './changes.ts';
 import { checkKind, checkMove, checkReopen } from './quests.ts';
 import { dropThread, threadEvent } from './thread.ts';
@@ -41,6 +41,7 @@ import '../contracts/people.ts';
 import { checklistLedger, readChecklist, readPlan, settleItems, type PlanItem } from '../../shared/model/task-plan.ts';
 import { handOverItem, runAgain } from './checklist.ts';
 import { answerCard, laterCard, type CardAnswer } from './cards.ts';
+import { nameOf } from './names.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
   & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'ownership'>>;
@@ -281,7 +282,7 @@ export class TaskServiceImpl implements TaskService {
     const entry = undoable(current, now, changeId);
     if (!entry) throw new WorkforceError('not_found', 'There is nothing to undo here (a change can be undone for 24 hours).', { details: { taskId: id } });
     if (isFinished(current.status) && entry.before.status !== undefined && !isFinished(entry.before.status as Task['status'])) checkReopen(this, current);
-    const task = this.mutate(id, (draft) => applyUndo(draft, entry, by, this.nameOf(by), now));
+    const task = this.mutate(id, (draft) => applyUndo(draft, entry, by, nameOf(this.s, by), now));
     const view = this.emit(task);
     if (isFinished(current.status) && !isFinished(task.status)) this.life.changed(current, task, by); // the owner hears that it is open again
     else if (!isFinished(current.status) && isFinished(task.status)) this.life.finished(task, by);
@@ -303,7 +304,7 @@ export class TaskServiceImpl implements TaskService {
 
   remove(id: string, by: string): void {
     const task = this.require(id);
-    const parts = this.partsOf(id); // its to-dos go with it (ON DELETE CASCADE)
+    const parts = this.repo.children(id); // its to-dos go with it (ON DELETE CASCADE)
     this.repo.delete(id);
     this.life.removed(task, by, parts);
     for (const gone of [task, ...parts]) dropThread(this.s, gone.id); // its room goes with it, and each part's thread from before one log (P4)
@@ -368,26 +369,9 @@ export class TaskServiceImpl implements TaskService {
     return taskViews(this.repo, (conversationId?: string) => conversationId ? chatTitleFor(this.s, conversationId, HUMAN_ID) : '', id => this.activity.running(id), tasks);
   }
 
-  /** Every task under `id` (its to-dos – and, on rows from before the quests, theirs), breadth first, at most 500. */
-  private partsOf(id: string): Task[] {
-    const out: Task[] = [];
-    const seen = new Set([id]);
-    for (const queue = [id]; queue.length && out.length < 500;) {
-      for (const part of this.repo.children(queue.shift()!)) {
-        if (!seen.has(part.id)) { seen.add(part.id); out.push(part); queue.push(part.id); }
-      }
-    }
-    return out;
-  }
-
   /** Quiet event line about a task in its room (tasks/thread.ts) – every task; a to-do of a quest's in the quest's (P4). */
   line(task: Task, line: StatusLine, by: string): void {
     threadEvent({ ...this.s, tasks: this }, task.id, line, by);
-  }
-
-  nameOf(id: string): string {
-    if (isPersonId(id)) return this.s.people?.nameOf(id) ?? 'Former colleague';
-    return id === HUMAN_ID ? 'You' : this.s.org?.get(id)?.name ?? id;
   }
 
   dispose(): void {

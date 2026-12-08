@@ -66,9 +66,11 @@ tells the AI.
   `companies.ts` (several companies per installation, §3; leaving or deleting one: `company-remove.ts`),
   `host-services.ts` (notifications with their sound, §4.2),
   `updates/*` (electron-updater state machine; on macOS, where Squirrel.Mac refuses an ad-hoc signed app, an own
-  self-update `updates/mac-self-update.ts`), `keyring-name.ts` (a data folder moved from the old name keeps that name
+  self-update `updates/mac-self-update.ts`; a Linux `.deb` install – `host/package-format.ts` – only offers the new
+  `.deb` as a download), `keyring-name.ts` (a data folder moved from the old name keeps that name
   for the OS keyring in `<data>/keyring-name` until `ready`; the folder itself is moved by an older release – data still
-  in the old folder gets the 0.3.14 advice, §3 Database), `launcher*.ts` ("Start with Windows" = keep agents running:
+  in the old folder gets the 0.3.14 advice, §3 Database), `linux-keyring.ts` (outside KDE a start asks the Secret
+  Service also on a desktop Chromium does not know), `launcher*.ts` ("Start with Windows" = keep agents running:
   one per-user Task Scheduler task, `run-state.json`, `next-due.json`), `protocols/*` (`app://`, `wf-sandbox://`,
   `wf-file://`), `session-guards.ts` (microphone only for our page while armed), `workspace-*.ts` and `side-driver/`
   (§10), `media-analyzer*.ts` and `media-preview*.ts` (keyframes, audio decode, image prep, video previews – two
@@ -281,7 +283,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   task, no origin, no call) ride along in the same turn (`dispatch-groups.ts ridersOf`, `agents/turn-riders.ts`): their
   lines arrive under their own chat label, their cursors move and their wakes end only when the turn ends done. A person's
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
-  At most one running turn per agent on its main lane and four splits per agent (`SPLIT_LIMITS.runningPerAgent`);
+  At most one running turn per agent on its main lane and up to `ai.partsAtOnce` splits per agent (Settings › AI, 1–100, default 8; `splits/at-once.ts`);
   there is no fixed global slot count. The dispatcher holds additional main/split turns while available RAM is below
   the greater of 1.5 GiB and 15% of system RAM (with a short reserve for recent starts). One turn still starts when none
   runs, and a parent waiting for parts can start one needed part at a time under pressure. No running work is stopped.
@@ -549,12 +551,10 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   through it, so any later change of the task system reaches every input by itself.
 * **The one intake of a person's line** (`tasks/quick.ts quickCreate`, the function – Einfach-Runde 2 removed its own RPC;
   every input reaches it through `tasks.addLine`, the chat's `/todo` (`ui/chat/composer/slash.ts`) too, and a calendar
-  slot through `calendar/add.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}`. The line stands at once as the person's own chat-free to-do (title = first line, notes
-  = the rest, a plain Done), in the picked quest, at the time they confirmed; then their assistant (`day/assistant.ts
-  wakeAssistant`) is woken once with the line, the time phrases in it they did not confirm (`shared/text/when.ts
-  findTimes`) and the open work it is about (`tasks/related.ts relatedWork`), and sorts it – person, agent or both as two
-  to-dos in one quest, the quest, an open time – each change one event line in the thread. An "Only me" line (default:
-  `settings.day.aiHelps` off; the line's own choice wins) is sorted too and never handed on. `target` (Send to…) hands it
+  slot through `calendar/add.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}`. The line stands at once as a chat-free to-do (title = first line, notes
+  = the rest, a plain Done), in the picked quest, at the time they confirmed. A line that names nobody is stored as 'team'
+  and placed by the router (`tasks/give.ts`); one with a confirmed time or "Only me" (default: `settings.day.aiHelps`
+  off; the line's own choice wins) stays the person's and wakes nobody. `target` (Send to…) hands it
   straight to an agent, branch, team or colleague (`handOver`). A retry with the same `clientId` answers the first to-do.
   `day.add`, `todos.add` and the old quick routing are gone.
 * **The agent's four task commands** (`tools/builtin/tasks.ts`, `tasks-list.ts`, `tasks-remind.ts`, `tasks-util.ts`; all
@@ -1679,6 +1679,13 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   model connected, a small chat model of what is connected stands in, and every surface says so: `models.uses` gives
   the note "No decision model yet – <model>, a chat model, answers these calls", the state `setup` and the action "Set
   up with AI". Agents hand a bounded choice to it with the `decide` tool (2–255 options → choice, none fit, or unsure).
+* **The lean ChatGPT-plan call** (07.12.2026, `engines/lean-codex.ts`): one Responses request on the plan login to the
+  endpoint the Codex CLI talks to – our instructions and our input, `tools: []`, nothing stored, no session. A task's
+  pictures go as images, its documents as cut text. Measured on one small routing question: `codex exec` 16,662 input
+  tokens, stripped as far as it goes 2,324, this request 58. The endpoint is undocumented, so it is only a preferred way:
+  the task router's picks (purpose `route`) take it first while the Decisions use is on `auto` and a plan has quota left
+  (`routing/helper-default.ts` `helperPlans`); otherwise, and after any failure, the decision model answers the same
+  question. Never an API key.
 * **One model system – providers, keys, models, ten uses** (`shared/model/models-uses.ts`, `routing/uses-settings.ts`,
   `shared/model/providers-connect.ts`; owner 01.11.: provider, then API key, then the models to choose, in one simple
   system). A connection is a provider plus a key (or a plan found on this PC, or a local server); every connection lists
@@ -2329,7 +2336,8 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   handshake, 4003 otherwise –,
   then the same frames, keepalive 30 s) – and else through the meeting server's tunnel. Settings ›
   Devices › Connection shows each phone's way and its bytes direct and via the server today (`rendezvous/phone-traffic.ts`,
-  `RelayState.phones`; one "phone traffic" log line per day; a phone whose tunnel bytes today pass a quarter of the
+  `RelayState.phones`; one "phone traffic" log line per day, which alone also has each phone's time direct and via the
+  tunnel (`directMs`/`relayMs`) and the day's `directShare` in percent; a phone whose tunnel bytes today pass a quarter of the
   server's daily budget per device is one `fallback` line in STATUS.md). **No WebRTC on phones** (02.12.2026,
   identity-sync §6 answer 4; it ran from 16.11.2026, F25): a phone links by a stored or seen address directly, else
   through the tunnel – phones move only data. WebRTC stays PC ↔ PC (`rendezvous/pc-rtc.ts` with the guards of
@@ -3433,7 +3441,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | wf terminal client | `runtime/wf-cli/*`, the agents' shim `runtime/engines/wf-shim.ts` |
 | Feedback mailbox and team inbox | `runtime/feedback/*` (`inbox.ts` the fetch and tombstones, `letter.ts` checks an opened letter), `runtime/wf-cli/feedback.ts` (`wf feedback list/show/mark`), `ui/feedback/FeedbackInbox.tsx`, `resources/feedback/{receiver.json,firestore.rules,firebase.json}` |
 | Release environment | `code/scripts/desktop-release/` (tools and preflight only), `apps/desktop/scripts/package-desktop.mjs`, `scripts/nsis-build.mjs` |
-| Native release CI | `release-from-compiled.yml` packages Linux and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
+| Native release CI | `release-from-compiled.yml` packages Linux (AppImage and `.deb`; `linux-deb.yml` checks the `.deb` on pull requests that touch packaging) and macOS from the release-tag checkout; the runner archives the tracked desktop tree as `compiled-vX.Y.Z.zip` and uploads it and the tested binaries into an unpublished draft. No local ZIP or digest input. Windows uses `windows-release-unpacked.yml` and stays locally signed and packaged. |
 
 ## 15. Build, run, test
 

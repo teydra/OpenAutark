@@ -7,12 +7,14 @@
 //     Not now on the agent the floor already brought in (next) also sends it back to the background.
 //   calls.invite – the person's "+ Add": agents in (by 'person'), colleagues of the call's chat rung into it.
 //     Both ways in ask calls-chat.ts mayJoin: the person's tap adds a group's missing member first; a 1:1 stays two.
-//   calls.recent – the Calls page: the newest call rows of every chat, with who was in and the end verdict.
+//   calls.recent – the Calls page: the newest call rows of every chat, with who was in and the end verdict; since 3.1.91
+//     also each call's item (its row id), its ring and the devices in it – fields added in place, the name kept, so a phone
+//     that talks to an older PC still gets its list (a renamed method would answer 'Unknown method' there).
 // The person's own devices only (this PC's window and their paired devices – callDevice), as every calls.* method.
 // Owns: those methods' params and scope. Never: the Gate's or the ring policy's logic (runtime/calls/live).
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { callRecord, callState } from '../../../shared/model/call.ts';
+import { callDeviceNames, callRecord, callState } from '../../../shared/model/call.ts';
 import type { CallInviteResult, RecentCall } from '../../../shared/model/call-live.ts';
 import { activeAgents, mayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
@@ -51,10 +53,16 @@ export function recentCalls(services: HandlerContext['services'], limit: number)
     const names = (record.agents ?? []).map((agentId) => quiet(() => services.org.get(agentId)?.name, undefined) ?? agentId);
     const verdicts = record.summary?.verdicts;
     const outcome = verdicts ? Object.entries(verdicts).map(([name, verdict]) => `${name}: ${verdict}`).join(' · ').slice(0, 200) : undefined;
+    const state = callState(record, now);
+    const ring = record.ring;
     out.push({
       callId: record.id, conversationId: message.conversationId, title: quiet(() => services.chats.get(message.conversationId)?.title, undefined) ?? '',
-      startedAt: record.startedAt, ...(record.endedAt !== undefined ? { endedAt: record.endedAt } : {}), state: callState(record, now),
+      startedAt: record.startedAt, ...(record.endedAt !== undefined ? { endedAt: record.endedAt } : {}), state,
       agents: record.summary?.in.length ? record.summary.in : names, ...(outcome ? { outcome } : {}),
+      // 3.1.91: the Calls page – the call's item to open, how it rang, who is in it now (older clients read none of these)
+      itemId: message.id,
+      ...(ring ? { ring: { until: ring.until, ...(ring.answeredAt !== undefined ? { answeredAt: ring.answeredAt } : {}), ...(ring.declined ? { declined: ring.declined } : {}) } } : {}),
+      ...(state === 'running' ? { devices: callDeviceNames(record) } : {}),
     });
   }
   return out;

@@ -29,7 +29,7 @@
 // only (its result type and every caller stay as they are).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
+import { HOME_MAX_CHARS, MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
@@ -124,10 +124,14 @@ export function register(table: HandlerTable): void {
       spaceId: { type: ['string', 'null'] },
       instructions: { type: ['string', 'null'] },
       mode: { type: ['string', 'null'] },
+      home: { type: ['string', 'null'], maxLength: HOME_MAX_CHARS, description: 'Home project folder on this PC (local owner only).' },
     },
   } }, (params, ctx) => {
     const who = actorOf(ctx);
     const hire = hireInput(params, who.id);
+    if (hire.home !== undefined && ctx.scope.kind !== 'owner') {
+      throw new WorkforceError('forbidden', 'Choose the home folder in the app on this PC.');
+    }
     if (!who.person) return homeOnOwnPcs(ctx.services, ctx.services.org.create(hire), { by: HUMAN_ID, hire: true, reason: 'at home on the person\'s own PCs' });
     const managerId = hire.managerId === undefined ? undefined : who.real(hire.managerId);
     const agent = ctx.services.org.create({ ...hire, managerId: managerId && !isHumanActor(managerId) ? managerId : undefined });
@@ -238,7 +242,7 @@ export async function stopShown(services: StopServices, runId: string, shown?: {
 /** agents.create's params → the hire made by `createdBy`. */
 export function hireInput(params: unknown, createdBy: string): Parameters<HandlerContext['services']['org']['create']>[0] {
   const o = input(params);
-  onlyKeys(o, ['name', 'template', 'role', 'managerId', 'spaceId', 'instructions', 'mode']);
+  onlyKeys(o, ['name', 'template', 'role', 'managerId', 'spaceId', 'instructions', 'mode', 'home']);
   return {
     name: optText(o, 'name', { max: 80 }),
     template: optText(o, 'template', { max: 80 }),
@@ -247,6 +251,7 @@ export function hireInput(params: unknown, createdBy: string): Parameters<Handle
     spaceId: optId(o, 'spaceId'),
     instructions: optText(o, 'instructions', { max: MAX_SYSTEM_MD, allowEmpty: true, multiline: true }),
     mode: optText(o, 'mode', { max: 60 }),
+    home: optText(o, 'home', { max: HOME_MAX_CHARS }),
     createdBy,
   };
 }

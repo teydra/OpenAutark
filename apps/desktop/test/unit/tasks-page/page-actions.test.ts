@@ -22,14 +22,14 @@ let nextFailed: string[] = [];
   if (method !== 'tasks.addLine') return view(0, String(params.text ?? 'T'));
   const failed = nextFailed;
   nextFailed = [];
-  return { tasks: String(params.text).split('\n').filter((title) => !failed.includes(title)).map((title, index) => view(index + 1, title)), assistantId: 'ag_paula', failed };
+  return { tasks: String(params.text).split('\n').filter((title) => !failed.includes(title)).map((title, index) => view(index + 1, title)), failed };
 };
-const { sendLine, moveToQuest, rename, setImportant, setTime, told } = await import('../../../src/ui/tasks/page-actions.ts');
+const { sendLine, moveToQuest, rename, setImportant, setTime } = await import('../../../src/ui/tasks/page-actions.ts');
 
 const FILE = { fileId: 'f'.repeat(64), name: 'receipt.pdf', mime: 'application/pdf', size: 3 };
 const todo = { id: 'task_edit0001', rev: 7 } as Task;
 
-test('one tasks.addLine call for the whole text: raw text, the choice, the slot, whom it goes to, Only me, the files; the assistant told once', async () => {
+test('one tasks.addLine call for the whole text: raw text, the choice, the slot, whom it goes to, Only me, the files', async () => {
   calls.length = 0;
   const choice = { picked: 'morgen', dropped: new Set(['freitag']) };
   const sent = await sendLine('Milch kaufen\nAnna anrufen morgen', choice, { target: { kind: 'agent', id: 'ag_mira' }, private: false, files: [FILE] }, 5);
@@ -40,7 +40,6 @@ test('one tasks.addLine call for the whole text: raw text, the choice, the slot,
   assert.deepEqual([only.text, only.quest, only.target, only.private, only.attachments, only.slotAt, only.picked, only.dropped],
     ['Milch kaufen\nAnna anrufen morgen', undefined, { kind: 'agent', id: 'ag_mira' }, false, [{ fileId: FILE.fileId, name: 'receipt.pdf' }], 5, 'morgen', ['freitag']]);
   assert.match(String(only.clientId), /^up_/, 'one idempotency key for the send');
-  assert.deepEqual(told.value?.ids, ['task_00000001', 'task_00000002']);
 });
 
 test('the titles that did not stand are given back; a call that failed whole gives undefined', async () => {

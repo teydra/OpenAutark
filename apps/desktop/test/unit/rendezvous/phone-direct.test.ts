@@ -188,6 +188,41 @@ test('phone traffic: one line per day (at the first count of the next day and at
   assert.equal(lines[1].data?.day, '2026-11-17');
 });
 
+test('phone traffic: time per way – direct wins while one is open, a midnight splits it, the line names the day\'s direct share', () => {
+  const lines: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  const log: Logger = { ...silentLog, info: (message, data) => { lines.push({ message, data }); } };
+  const at = (h: number, m = 0, day = 7) => new Date(2026, 11, day, h, m).getTime();
+  let now = at(22);
+  const traffic = new PhoneTraffic(log, () => now);
+  const relayA = traffic.opened('dev_a', 'relay'); // 22:00 tunnel only
+  now = at(22, 30);
+  const directA = traffic.opened('dev_a', 'direct'); // 22:30 direct too: direct wins
+  now = at(23);
+  relayA();
+  now = at(23, 10);
+  directA(); // dev_a: 30 min relay, 40 min direct
+  const relayB = traffic.opened('dev_b', 'relay'); // 23:10 → past midnight
+  now = at(0, 20, 8);
+  traffic.add('dev_b', 'relay', 100); // the first count of the new day writes the day before
+  assert.equal(lines.length, 1);
+  assert.deepEqual(lines[0].data?.phones, [
+    { deviceId: 'dev_a', direct: 0, relay: 0, directMs: 40 * 60_000, relayMs: 30 * 60_000 },
+    { deviceId: 'dev_b', direct: 0, relay: 0, directMs: 0, relayMs: 50 * 60_000 },
+  ], 'dev_b gets only its time up to midnight');
+  assert.equal(lines[0].data?.directShare, 33, '40 of 120 connected minutes ran direct');
+  now = at(0, 50, 8);
+  relayB();
+  traffic.flush();
+  assert.deepEqual(lines[1].data?.phones, [{ deviceId: 'dev_b', direct: 0, relay: 100, directMs: 0, relayMs: 50 * 60_000 }], 'from midnight on to its close');
+  assert.equal(lines[1].data?.directShare, 0);
+  const open = traffic.opened('dev_c', 'direct');
+  now = at(1, 0, 8);
+  traffic.flush();
+  traffic.flush();
+  assert.deepEqual((lines.at(-1)?.data?.phones as Array<{ deviceId: string }>).find((p) => p.deviceId === 'dev_c'), { deviceId: 'dev_c', direct: 0, relay: 0, directMs: 10 * 60_000, relayMs: 0 }, 'a channel still open at shutdown counts to that moment, once');
+  open();
+});
+
 test('phone traffic: a phone past its share of the meeting server\'s daily tunnel budget is marked and told once; the next day clears it and tells again', async () => {
   let now = new Date(2026, 11, 2, 9, 0).getTime();
   let told = 0;

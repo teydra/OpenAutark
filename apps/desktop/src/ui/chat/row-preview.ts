@@ -7,7 +7,9 @@
 // working), otherwise it stays empty.
 // Owns: the line's text. Never: markup, fetching older messages.
 
+import { callRecord } from '../../shared/model/call.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { itemLine } from './call/call-card-model.ts';
 import { previewText } from '../../shared/text/chat-names.ts';
 import { plainPreview } from '../lib/format.ts';
 import { newestLine } from '../lib/store.ts';
@@ -17,6 +19,8 @@ export function rowPreview(chat: ConversationSummary, nameOf: (id: string) => st
   const last = newestLine(chat.id);
   if (chat.draft) return `Draft: ${plainPreview(chat.draft, 120)}`;
   if (!last) return '';
+  const call = callRecord(last); // 3.1.91: a call is one item – "Call ended · 0:48", never one of its lines
+  if (call) return itemLine(call, Date.now());
   const text = last.state === 'streaming' ? '' : plainPreview(previewText(last.body, last.attachments), 120);
   if (!text) return live?.() ?? '';
   const name = last.authorId === 'human' || last.authorId === 'system' ? undefined : nameOf(last.authorId);
