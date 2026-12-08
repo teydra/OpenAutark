@@ -7,11 +7,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { signal } from '@preact/signals';
-import type { Account, DetectionReport } from '../../../src/shared/model/providers.ts';
+import { signInStopped, type Account, type DetectionReport } from '../../../src/shared/model/providers.ts';
 import { accounts } from '../../../src/ui/lib/store.ts';
 import { clearPlanSignInError, planFlow } from '../../../src/ui/onboarding/plan-status.ts';
 import {
-  GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_TEXT, SIGN_IN_WAIT_MS, START_WAIT_MS, cliMissing, installTooLong, signInTimedOut, startPlanSetup, startTooLong,
+  GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_TEXT, START_WAIT_MS, cliMissing, installTooLong, startPlanSetup, startTooLong,
   type PlanEnv, type PlanProvider, type PlanRpc, type PlanView,
 } from '../../../src/ui/onboarding/plan-setup.ts';
 
@@ -21,33 +21,35 @@ const report = (clis: DetectionReport['clis']): DetectionReport => ({ clis, loca
 const missing = (provider: PlanProvider) => report([{ provider }]);
 const installed = (provider: PlanProvider) => report([{ provider, path: `C:/bin/${provider}.exe` }]);
 const SIGN_IN_URL = 'https://auth.openai.com/oauth/authorize?state=test';
+/** The page accounts.login hands back when the person asks for it again. */
+const RENEWED_URL = 'https://auth.openai.com/oauth/authorize?state=renewed';
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 async function until(check: () => boolean, label: string): Promise<void> {
   for (let i = 0; i < 100 && !check(); i += 1) await flush();
   assert.ok(check(), label);
 }
 
-/** A flow over fake runtime calls, a real signal, a fake timer and a fake focus. */
+/** A flow over fake runtime calls, real signals and a fake focus (its listener lives exactly as long as the browser wait). */
 function harness(options: { accounts?: Account[]; report?: DetectionReport | null; rpc?: Partial<PlanRpc> } = {}) {
   const accounts = signal<Account[]>(options.accounts ?? []);
   const calls: Array<[string, unknown]> = [];
   const views: PlanView[] = [];
-  const timers: Array<{ ms: number; fire: () => void; cancelled: boolean }> = [];
+  const failures = signal<Record<string, { message: string; at: number }>>({});
   const focus = new Set<() => void>();
+  let waits = 0;
   const record = <T>(name: string, arg: unknown, answer: () => Promise<T>) => { calls.push([name, arg]); return answer(); };
   const rpc: PlanRpc = {
     install: (provider) => record('install', provider, () => options.rpc?.install?.(provider) ?? Promise.resolve({ ok: true })),
     add: (provider) => record<Awaited<ReturnType<PlanRpc['add']>>>('add', provider, () => options.rpc?.add?.(provider) ?? Promise.resolve({ ...account('acc_new', provider, { state: 'needs_login' }), signInUrl: SIGN_IN_URL })),
     recheck: () => record('recheck', undefined, () => Promise.resolve({})),
-    login: (id) => record('login', id, () => Promise.resolve({ started: true })),
+    login: (id) => record('login', id, () => Promise.resolve({ started: true, url: RENEWED_URL })),
   };
   const env: PlanEnv = {
-    rpc, accounts, report: () => options.report ?? null,
-    timer: (ms, fire) => { const entry = { ms, fire, cancelled: false }; timers.push(entry); return () => { entry.cancelled = true; }; },
-    focus: (fire) => { focus.add(fire); return () => { focus.delete(fire); }; },
+    rpc, accounts, report: () => options.report ?? null, failures,
+    focus: (fire) => { waits += 1; focus.add(fire); return () => { focus.delete(fire); }; },
     show: (view) => views.push(view),
   };
-  return { accounts, calls, views, timers, focus, env };
+  return { accounts, calls, views, focus, failures, waits: () => waits, env };
 }
 
 test('Codex plan installs a missing CLI, adds a sign-in and finishes on the signed-in event without an answer test', async () => {
@@ -59,8 +61,7 @@ test('Codex plan installs a missing CLI, adds a sign-in and finishes on the sign
   assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex']]);
   const waiting = h.views.at(-1)!;
   assert.deepEqual([waiting.step, waiting.text, waiting.url], ['sign-in', SIGN_IN_TEXT, SIGN_IN_URL]);
-  assert.equal(h.timers.length, 1);
-  assert.equal(h.timers[0].ms, SIGN_IN_WAIT_MS);
+  assert.equal(h.waits(), 1);
   assert.equal(h.focus.size, 1);
   [...h.focus][0]();
   assert.deepEqual(h.calls.at(-1), ['recheck', undefined]);
@@ -72,7 +73,6 @@ test('Codex plan installs a missing CLI, adds a sign-in and finishes on the sign
   assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex'], ['recheck', undefined]]);
   const done = h.views.at(-1)!;
   assert.deepEqual([done.step, done.text, done.tone, done.url], ['done', 'Codex account signed in', 'ok', undefined]);
-  assert.equal(h.timers[0].cancelled, true);
   assert.equal(h.focus.size, 0);
 });
 
@@ -87,7 +87,7 @@ test('both plan buttons add a new account in every existing account state, then 
       for (let click = 1; click <= 2; click += 1) {
         const before = h.accounts.peek();
         const flow = startPlanSetup(provider, h.env);
-        await until(() => h.timers.length === click, `${provider}/${state}: click ${click} starts a sign-in`);
+        await until(() => h.waits() === click, `${provider}/${state}: click ${click} starts a sign-in`);
         assert.deepEqual(h.calls, Array.from({ length: click }, () => ['add', provider]), 'every click adds; existing accounts are never checked or signed in');
         h.accounts.value = [...before, account(`acc_new_${click}`, provider)];
         assert.deepEqual(await flow.done, { ok: true, accountId: `acc_new_${click}` });
@@ -95,7 +95,6 @@ test('both plan buttons add a new account in every existing account state, then 
         assert.equal(h.accounts.peek()[0], existing, 'the existing account stays untouched');
       }
       assert.equal(h.focus.size, 0);
-      assert.ok(h.timers.every((timer) => timer.cancelled));
     }
   }
 });
@@ -103,7 +102,7 @@ test('both plan buttons add a new account in every existing account state, then 
 test('a sign-in without a printed page keeps the inert link cell', async () => {
   const h = harness({ rpc: { add: async () => account('acc_new', 'codex', { state: 'needs_login' }) } });
   const flow = startPlanSetup('codex', h.env);
-  await until(() => h.timers.length === 1, 'waiting');
+  await until(() => h.focus.size === 1, 'waiting');
   assert.equal(h.views.at(-1)!.url, undefined);
   flow.cancel();
   await flow.done;
@@ -124,7 +123,7 @@ test('a sign-in already completed by the add result or an earlier event skips th
       return account('acc_new', 'claude', { state: eventFirst ? 'needs_login' : 'ok' });
     };
     assert.deepEqual(await startPlanSetup('claude', h.env).done, { ok: true, accountId: 'acc_new' });
-    assert.equal(h.timers.length, 0);
+    assert.equal(h.waits(), 0);
     assert.equal(h.views.at(-1)!.text, 'Claude account signed in');
   }
 });
@@ -132,7 +131,7 @@ test('a sign-in already completed by the add result or an earlier event skips th
 test('Claude Free is a completed sign-in even though the account cannot run agents', async () => {
   const h = harness();
   const flow = startPlanSetup('claude', h.env);
-  await until(() => h.timers.length === 1, 'waiting');
+  await until(() => h.focus.size === 1, 'waiting');
   h.accounts.value = [account('acc_new', 'claude', { state: 'error', plan: 'free' })];
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
   assert.equal(h.views.at(-1)!.text, 'Claude account signed in');
@@ -142,28 +141,28 @@ test('Claude Free is a completed sign-in even though the account cannot run agen
 test('a passing status-check error keeps waiting for the sign-in event', async () => {
   const h = harness();
   const flow = startPlanSetup('codex', h.env);
-  await until(() => h.timers.length === 1, 'waiting');
+  await until(() => h.focus.size === 1, 'waiting');
   h.accounts.value = [account('acc_new', 'codex', { state: 'error' })];
   await flush();
   assert.equal(h.views.at(-1)!.step, 'sign-in');
-  assert.equal(h.timers[0].cancelled, false);
+  assert.equal(h.focus.size, 1, 'still waiting');
   h.accounts.value = [account('acc_new', 'codex', { state: 'cooling' })];
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
   assert.deepEqual(h.calls, [['add', 'codex']]);
 });
 
-test('sign-in timeout says how long it waited, offers "Start again" and cleans up listeners', async () => {
+test('the runtime\'s stop ends the wait with its reason and "Start again"; the card keeps no clock of its own (Vera 08.12.2026)', async () => {
   const h = harness();
   const flow = startPlanSetup('codex', h.env);
-  await until(() => h.timers.length === 1, 'waiting');
-  h.timers[0].fire();
+  await until(() => h.focus.size === 1, 'waiting');
   const text = 'Sign-in stopped after waiting 5 minutes.';
-  assert.equal(signInTimedOut(SIGN_IN_WAIT_MS), text);
+  assert.equal(signInStopped(5 * 60_000), text);
+  h.failures.value = { acc_new: { message: text, at: 1 } }; // account.sign_in_failed from the runtime's clock
   assert.deepEqual(await flow.done, { ok: false, reason: 'sign-in', message: text });
   const last = h.views.at(-1)!;
   assert.deepEqual([last.text, last.tone, last.url, last.retry], [text, 'error', undefined, true]);
   assert.equal(h.focus.size, 0);
-  flow.again(); // after the end: nothing
+  assert.equal(await flow.again(), undefined, 'after the end: nothing');
   assert.deepEqual(h.calls, [['add', 'codex']]);
   const shown = h.views.length;
   h.accounts.value = [account('acc_new', 'codex')];
@@ -172,18 +171,15 @@ test('sign-in timeout says how long it waited, offers "Start again" and cleans u
   assert.deepEqual(h.calls, [['add', 'codex']]);
 });
 
-test('opening the sign-in page again starts the wait over, here and in the runtime (Sara 08.12.2026)', async () => {
+test('opening the sign-in page again asks the runtime and opens the page it hands back (Sara, Vera 08.12.2026)', async () => {
   const h = harness();
   const flow = startPlanSetup('codex', h.env);
-  await until(() => h.timers.length === 1, 'waiting');
-  flow.again(); // 39 s before the end
-  assert.equal(h.timers[0].cancelled, true, 'the old wait is gone');
-  assert.equal(h.timers.length, 2);
-  assert.equal(h.timers[1].ms, SIGN_IN_WAIT_MS, 'a full wait again');
-  assert.deepEqual(h.calls.at(-1), ['login', 'acc_new'], 'the runtime hears it too');
+  await until(() => h.focus.size === 1, 'waiting');
+  assert.equal(await flow.again(), RENEWED_URL, 'the page accounts.login returns, not the one the card holds');
+  assert.deepEqual(h.calls.at(-1), ['login', 'acc_new'], 'the runtime starts its wait over');
+  assert.equal(h.focus.size, 1, 'still waiting');
   h.accounts.value = [account('acc_new', 'codex')];
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
-  assert.equal(h.timers[1].cancelled, true);
 });
 
 test('a late sign-in clears only its own expired error, and retrying clears it immediately', async () => {
@@ -192,11 +188,11 @@ test('a late sign-in clears only its own expired error, and retrying clears it i
   accounts.value = [waiting];
   try {
     const flow = startPlanSetup('claude', { ...h.env, accounts, show: (view) => { planFlow.value = { running: null, view }; } });
-    await until(() => h.timers.length === 1, 'waiting for the browser');
-    h.timers[0].fire();
+    await until(() => h.focus.size === 1, 'waiting for the browser');
+    h.failures.value = { acc_new: { message: signInStopped(5 * 60_000), at: 1 } };
     await flow.done;
     const error = planFlow.peek().view;
-    assert.equal(error?.text, signInTimedOut(SIGN_IN_WAIT_MS));
+    assert.equal(error?.text, signInStopped(5 * 60_000));
     const other = account('acc_other', 'claude');
     accounts.value = [waiting, other];
     assert.equal(planFlow.peek().view, error, 'a different login with the same provider did not fix this one');
@@ -228,12 +224,11 @@ test('install failure shows its error and adds nothing; Claude uses its own inst
 test('cancel while waiting stops the flow and shows nothing more', async () => {
   const h = harness();
   const flow = startPlanSetup('codex', h.env);
-  await until(() => h.timers.length === 1, 'waiting');
+  await until(() => h.focus.size === 1, 'waiting');
   const shown = h.views.length;
   flow.cancel();
   assert.deepEqual(await flow.done, { ok: false, reason: 'cancelled', message: '' });
   assert.equal(h.views.length, shown);
-  assert.equal(h.timers[0].cancelled, true);
   assert.equal(h.focus.size, 0);
 });
 
@@ -250,7 +245,7 @@ test('cancelling during installation stops before adding the account', async () 
 test('a removed sign-in ends the wait', async () => {
   const h = harness();
   const flow = startPlanSetup('codex', h.env);
-  await until(() => h.timers.length === 1, 'waiting');
+  await until(() => h.focus.size === 1, 'waiting');
   h.accounts.value = [account('acc_new', 'codex', { state: 'needs_login' })];
   h.accounts.value = [];
   assert.deepEqual(await flow.done, { ok: false, reason: 'sign-in', message: 'The sign-in was removed – try again.' });
@@ -271,7 +266,6 @@ test('AF-024: a refused sign-in ends the flow with its reason, also one that arr
   } } });
   const flow = startPlanSetup('antigravity', { ...h.env, failures });
   assert.deepEqual(await flow.done, { ok: false, reason: 'sign-in', message: 'Google refused it.' });
-  assert.ok(h.timers.every((timer) => timer.cancelled));
   assert.equal(h.focus.size, 0);
 });
 

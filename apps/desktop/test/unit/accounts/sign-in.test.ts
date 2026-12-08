@@ -7,7 +7,8 @@
 
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LOGIN_MS, SignIns } from '../../../src/runtime/accounts/sign-in.ts';
+import { AWAY_MS, LOGIN_MS, SignIns } from '../../../src/runtime/accounts/sign-in.ts';
+import { SIGN_IN_ENDED } from '../../../src/shared/model/providers.ts';
 import { account, fakeFinder, fakeSpawn, testSupervisor, tick } from '../engines/fakes.ts';
 
 /** SignIns with fake CLIs; each account check waits until the test ends it. */
@@ -72,4 +73,43 @@ test('the person asking for the page again starts the 5-minute stop over; an age
   await tick();
   assert.equal(h.calls[0].child.killed, true, 'five minutes after the person\'s last call it stops');
   await h.service.dispose();
+});
+
+test('the runtime is the sign-in\'s one clock: a stop or a CLI that quit says why; one that worked says nothing (Vera 08.12.2026)', async (t) => {
+  mock.timers.enable({ apis: ['setTimeout'] });
+  t.after(() => mock.timers.reset());
+  const settle = async () => { for (let i = 0; i < 10; i += 1) await tick(); };
+  const { spawn, calls } = fakeSpawn();
+  let state = 'needs_login';
+  const failed: Array<[string, string]> = [];
+  const service = new SignIns({
+    finder: fakeFinder({ codex: '/bin/codex' }), supervisor: testSupervisor(spawn), env: {}, now: () => 0, urlWaitMs: 0,
+    label: (provider) => provider, check: async () => {}, state: () => state as never, failed: (id, message) => { failed.push([id, message]); },
+  });
+  await service.login(account({ id: 'acc_clock' }));
+  mock.timers.tick(LOGIN_MS);
+  await settle();
+  assert.equal(calls[0].child.killed, true);
+  assert.deepEqual(failed, [['acc_clock', 'Sign-in stopped after waiting 5 minutes.']], 'the stop names its real duration');
+
+  await service.login(account({ id: 'acc_quit' }));
+  calls[1].child.exit(1);
+  await settle();
+  assert.deepEqual(failed.at(-1), ['acc_quit', SIGN_IN_ENDED], 'a CLI that quit early is no silent wait either');
+
+  state = 'ok';
+  await service.login(account({ id: 'acc_ok' }));
+  calls[2].child.exit(0);
+  await settle();
+  assert.equal(failed.length, 2, 'a sign-in that worked reports nothing');
+
+  state = 'needs_login';
+  await service.login(account({ id: 'acc_far' }), true, true); // from the phone: the device code lives 15 minutes
+  mock.timers.tick(LOGIN_MS);
+  await settle();
+  assert.equal(calls[3].child.killed, false, 'an away sign-in waits longer');
+  mock.timers.tick(AWAY_MS - LOGIN_MS);
+  await settle();
+  assert.deepEqual(failed.at(-1), ['acc_far', 'Sign-in stopped after waiting 15 minutes.']);
+  await service.dispose();
 });

@@ -11,7 +11,8 @@ import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
 import { GEMINI_NEEDS_NODE, installCli } from '../../../src/runtime/accounts/install.ts';
 import { loginDir, onePerPc } from '../../../src/runtime/accounts/cli-homes.ts';
 import type { ExecutableFinder } from '../../../src/runtime/accounts/executables.ts';
-import { ACP_PROVIDERS, GEMINI_PERSONAL_SIGN_IN_GONE, acpArgs, acpHomeEnv, signInMethod, signInRefusal } from '../../../src/runtime/engines/acp/providers.ts';
+import { ACP_PROVIDERS, ACP_SIGN_IN_MS, GEMINI_PERSONAL_SIGN_IN_GONE, acpArgs, acpHomeEnv, signInMethod, signInRefusal, startAuthentication } from '../../../src/runtime/engines/acp/providers.ts';
+import { signInStopped } from '../../../src/shared/model/providers.ts';
 import { INITIALIZE_TIMEOUT_MS } from '../../../src/runtime/engines/acp/protocol.ts';
 import { hubToolOf } from '../../../src/runtime/engines/acp/updates.ts';
 import { createEngineRegistry, type EngineRegistry } from '../../../src/runtime/engines/registry.ts';
@@ -188,4 +189,18 @@ test('quota: a Gemini API 429 hands over the wait and the daily flag, never the 
     assert.doesNotMatch(JSON.stringify(error.data), /do-not-copy|RESOURCE_EXHAUSTED/);
     return true;
   });
+});
+
+test('antigravity: a Google sign-in nobody finished says how long it waited, like Codex and Claude (Vera 08.12.2026)', async () => {
+  const methods = [{ id: 'oauth-personal', name: 'Log in with Google' }];
+  for (const [answer, end] of [
+    ['timeout', { ok: false, message: signInStopped(ACP_SIGN_IN_MS) }],
+    [false, { ok: false }],
+    [true, { ok: true }],
+  ] as const) {
+    const port = { authMethods: async () => methods, authenticate: async () => answer };
+    const { done } = await startAuthentication(port, { id: 'acc_g', provider: 'antigravity' } as never, ACP_PROVIDERS.antigravity);
+    assert.deepEqual(await done, end, String(answer));
+  }
+  assert.equal(signInStopped(ACP_SIGN_IN_MS), 'Sign-in stopped after waiting 5 minutes.');
 });

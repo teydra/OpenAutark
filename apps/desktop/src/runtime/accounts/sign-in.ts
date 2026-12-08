@@ -31,7 +31,7 @@ import os from 'node:os';
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
-import type { Account, ProviderId } from '../../shared/model/providers.ts';
+import { SIGN_IN_ENDED, signInStopped, type Account, type ProviderId } from '../../shared/model/providers.ts';
 import type { Lease, Supervisor } from '../system/supervisor.ts';
 import type { CliId, Executable, ExecutableFinder } from './executables.ts';
 import { openTerminal, type TerminalDeps } from './terminal-login.ts';
@@ -72,7 +72,7 @@ const noBrowser = (env: NodeJS.ProcessEnv): string => process.platform === 'win3
  * `away`/`code`/`paste` (B-091): a sign-in finished on another device, its one-time code, its page's code goes to stdin;
  * `ended`: the process ended and its account check is done; `wait`: starts a headless sign-in's stop timer over.
  */
-interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; away?: boolean; code?: string; paste?: true; ended?: Promise<void>; wait?: () => void }
+interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; away?: boolean; code?: string; paste?: true; ended?: Promise<Account['state'] | undefined>; wait?: () => void }
 export type SignInStart = { started: boolean; url?: string; code?: string; paste?: true };
 
 /** The variables that point a CLI at the account's own home (none for the default CLI home; Kimi Code's KIMI_CODE_HOME from the ACP table). */
@@ -90,6 +90,8 @@ export interface SignInDeps {
   label(provider: ProviderId): string;
   /** The account check after a sign-in (resolves when it is done). */
   check(id: string): Promise<void>;
+  /** A headless sign-in ended without the account working: account.sign_in_failed with its reason (service.ts). */
+  failed?(id: string, message: string): void;
   state(id: string): Account['state'] | undefined;
   /** Platform and PATH lookup for the terminal window (tests). */
   terminal?: Partial<Omit<TerminalDeps, 'supervisor'>>;
@@ -136,14 +138,22 @@ export class SignIns {
     const lease = await this.start(account, flow, 'login', exe, far);
     const entry = this.running.get(account.id);
     if (!flow.terminal && entry?.lease === lease) {
+      const stop = far ? AWAY_MS : LOGIN_MS;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let clocked = false;
       entry.wait = () => {
         clearTimeout(timer);
-        timer = setTimeout(() => { void lease.release(); }, far ? AWAY_MS : LOGIN_MS);
+        timer = setTimeout(() => { clocked = true; void lease.release(); }, stop);
         timer.unref?.();
       };
       entry.wait();
       void lease.exited.then(() => clearTimeout(timer));
+      // The one clock (Vera 08.12.2026): a sign-in that ended without the account working says why – the card waits for it.
+      void entry.ended?.then((state) => {
+        if (this.disposed || this.running.has(account.id)) return; // shut down, or a newer sign-in or sign-out took its place
+        if (state === undefined || state === 'ok' || state === 'cooling') return; // removed, or signed in
+        this.deps.failed?.(account.id, clocked ? signInStopped(stop) : SIGN_IN_ENDED);
+      });
     }
     return page ? this.started(account.id) : { started: true };
   }
@@ -242,7 +252,7 @@ export class SignIns {
     if (flow.terminal) this.open.set(account.id, { since: this.deps.now(), action });
     entry.ended = lease.exited.then(async () => {
       if (this.running.get(account.id)?.lease === lease) this.running.delete(account.id);
-      if (!this.disposed && (action === 'login' || flow.terminal)) await this.settle(account.id);
+      return !this.disposed && (action === 'login' || flow.terminal) ? this.settle(account.id) : undefined;
     });
     return lease;
   }
@@ -254,13 +264,14 @@ export class SignIns {
     return dir;
   }
 
-  /** Checks the account; an open terminal sign-in is confirmed once it shows (or the account is gone or off). */
-  private async settle(id: string): Promise<void> {
+  /** Checks the account and hands back its state then; an open terminal sign-in is confirmed once it shows (or the account is gone or off). */
+  private async settle(id: string): Promise<Account['state'] | undefined> {
     const entry = this.open.get(id);
     await this.deps.check(id).catch(() => undefined);
-    if (this.disposed) return; // shut down meanwhile
+    if (this.disposed) return undefined; // shut down meanwhile
     const state = this.deps.state(id);
     const reached = entry?.action === 'logout' ? state === 'needs_login' : state === 'ok' || state === 'cooling';
     if (entry && this.open.get(id) === entry && (reached || state === undefined || state === 'disabled')) this.open.delete(id);
+    return state;
   }
 }

@@ -9,6 +9,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import type { DetectionReport } from '../../shared/model/providers.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, signInFailures } from '../lib/store.ts';
+import { openExternal } from '../lib/platform.ts';
 import { Button } from '../lib/ui.tsx';
 import { PLAN_LABELS, PLAN_PROVIDERS, startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from './plan-setup.ts';
 import { planFlow } from './plan-status.ts';
@@ -19,7 +20,7 @@ const PLAN_RPC: PlanEnv['rpc'] = {
   recheck: () => rpc.call('accounts.detect'),
   login: (id) => rpc.call('accounts.login', { id }),
 };
-const timer: PlanEnv['timer'] = (ms, fire) => { const id = setTimeout(fire, ms); return () => clearTimeout(id); };
+const deadline: PlanEnv['deadline'] = (ms, fire) => { const id = setTimeout(fire, ms); return () => clearTimeout(id); };
 const focus: PlanEnv['focus'] = (fire) => {
   const onFocus = () => fire();
   window.addEventListener('focus', onFocus);
@@ -32,15 +33,20 @@ let rescan: (() => void) | null = null;
 /** The scan the last flow read, for "Start again". */
 let lastReport: () => DetectionReport | null = () => null;
 
-/** The person opened the sign-in page again: the running flow's wait starts over. */
-export function reopenPlan(): void { flow?.again(); }
+/**
+ * The person opened the sign-in page again (Vera 08.12.2026): the runtime starts the sign-in's wait over and hands back
+ * its page, which opens; `shown` (the page the card holds) only when none came back.
+ */
+export function reopenPlan(shown: string): void {
+  void (flow?.again() ?? Promise.resolve(undefined)).then((page) => openExternal(page ?? shown));
+}
 
 /** Starts the flow for `provider` (a running one is replaced). */
 function startPlan(provider: PlanProvider, report: () => DetectionReport | null): void {
   flow?.cancel();
   lastReport = report;
   planFlow.value = { running: provider };
-  const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, report, timer, deadline: timer, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
+  const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, report, deadline, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
   flow = handle;
   void handle.done.then((result) => {
     if (flow !== handle) return; // replaced by a newer flow
