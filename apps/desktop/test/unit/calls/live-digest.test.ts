@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import type { RunItem } from '../../../src/shared/model/runs.ts';
 import { DIGEST_EVERY_MS } from '../../../src/runtime/calls/live/digest.ts';
-import { PACK_TOKENS, VOICE_RULES, contextPack, roleOf, voiceInstructions } from '../../../src/runtime/calls/live/voice-context.ts';
+import { PACK_TOKENS, VOICE_RULES, roleOf, voiceBrief } from '../../../src/runtime/calls/live/voice-context.ts';
 import { estimateTokens } from '../../../src/runtime/calls/live/delta-render.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
 
@@ -80,14 +80,16 @@ test('the context pack stays within 3k tokens; the role within 1,500 characters;
   const role = roleOf(s.services, 'ag_ava');
   assert.ok(role.length <= 1_500 && role.startsWith('I build the release.'));
   assert.doesNotMatch(role, /What I have here|secret-ish/);
-  const pack = contextPack(s.hub, entry, s.digest);
+  const sections = voiceBrief(s.hub, entry, undefined, s.digest);
+  const section = (name: string) => sections.find((one) => one.name === name)?.text ?? '';
+  const pack = ['about', 'agents', 'chat'].map(section).filter(Boolean).join('\n\n');
   assert.ok(estimateTokens(pack) <= PACK_TOKENS, `${estimateTokens(pack)} tokens`);
   assert.match(pack, /### Ava/);
   assert.equal((pack.match(/"Task \d/g) ?? []).length, 5, 'its top 5 open tasks');
   assert.match(pack, /Line 39/, 'the newest chat lines stay');
-  const rules = voiceInstructions(s.hub, entry);
-  assert.match(rules, /^I am the live voice of Ava in a call with Lena\./);
-  for (const rule of VOICE_RULES) assert.ok(rules.includes(rule));
+  assert.deepEqual(sections.map((one) => one.name), ['self', 'rules', 'agents', 'chat']);
+  assert.match(section('self'), /^I am Ava, speaking live in a voice call .* with Lena\./);
+  for (const rule of VOICE_RULES) assert.ok(section('rules').includes(rule));
 });
 
 test('voice tools: agent_status reads the Digest, bring_in puts an agent of the chat in, pass_on next hands over', async () => {
