@@ -1,7 +1,8 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9/§9.3, package P4): the Audio Port and `wf call pipe` without a network
 // beyond 127.0.0.1 – the port refuses a wrong token or path, attaches a chat's call to a fake leg and a fake engine, frames
 // audio in 960-byte pieces both ways, passes the attach source on as the heard line's AudioSource, mutes and cuts at the
-// leg, ends on `end`; the control frames are read strictly; the pipe's options and its loudness check; G.711 round trip.
+// leg, ends on `end`; the control frames are read strictly; the pipe's options and its loudness check; G.711 round trip;
+// the runtime leg sends in real time however late its timer fires.
 // Owns: these checks. Never: a real engine, a real WebRTC leg or a token outside this test.
 
 import assert from 'node:assert/strict';
@@ -15,6 +16,7 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { clientFrame, Framer } from '../../../src/runtime/calls/audio-port/frames.ts';
 import { muLawByte, muLawSample, MuLaw8ToPcm24, Pcm24ToMuLaw8 } from '../../../src/runtime/calls/audio-port/g711.ts';
+import { RuntimeLeg } from '../../../src/runtime/calls/audio-port/rtc-leg.ts';
 import { AudioPortServer, requestToken, type PortLeg } from '../../../src/runtime/calls/audio-port/server.ts';
 import type { RealtimeCalls } from '../../../src/runtime/calls/realtime/session.ts';
 import { VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
@@ -239,4 +241,33 @@ test('P4-1: a socket voice carries only the person\'s own audio – a caller, an
     assert.match(await attach('person'), /a realtime session opens here/);
     assert.deepEqual(opened, [chat.id]);
   } finally { server.close(); }
+});
+
+test('the leg sends in real time though its 20 ms timer fires every 35 ms, and after a stall makes up half a second at most', async () => {
+  let clock = 1_000;
+  let fire = () => {};
+  const leg = new RuntimeLeg({ onAudio: () => undefined, now: () => clock, every: (_ms, run) => { fire = run; return { stop: () => undefined }; } });
+  // the peer offer() would make, as stand-ins: no WebRTC here, only the packets that leave
+  const sent: Uint8Array[] = [];
+  Object.assign(leg, {
+    pc: { setRemoteDescription: async () => undefined, close: async () => undefined },
+    track: { writeRtp: (packet: { payload: Uint8Array }) => sent.push(packet.payload) },
+    RtpHeader: class {},
+    RtpPacket: class { readonly payload: Uint8Array; constructor(_header: unknown, payload: Uint8Array) { this.payload = payload; } },
+  });
+  const run = (ms: number, step: number) => { for (let at = step; at <= ms; at += step) { clock += step; fire(); } };
+  await leg.answer('v=0 answer');
+  leg.send(pcm(24_000, () => 3_000)); // one second of sound, all at once
+  run(1_050, 35);
+  assert.equal(sent.length, 52, 'one packet per 20 ms that passed, not one per timer tick');
+  assert.equal(leg.pendingMs, 0, 'a second of audio left within a second');
+  assert.ok(sent[49].every((byte) => byte !== 0xff) && sent[50].every((byte) => byte === 0xff), '50 packets of sound, then silence');
+
+  sent.length = 0;
+  clock += 10_000; // the process stalled
+  fire();
+  assert.equal(sent.length, 25, 'no 10 s burst');
+  run(100, 20);
+  assert.equal(sent.length, 30, 'back to one packet per 20 ms');
+  leg.close();
 });
