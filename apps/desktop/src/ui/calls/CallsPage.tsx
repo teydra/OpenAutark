@@ -27,7 +27,7 @@ import { liveCalls } from '../chat/call/call-notices.ts';
 import { joinRoom, moveCallHere, talking } from '../chat/call/CallHeader.tsx';
 import { demo, inCallOpen, liveInChat, startScoped } from './call-live-store.ts';
 import { CallSheet } from './CallSheet.tsx';
-import { callSections, notCalledYet, variantOf, type CallEntry } from './calls-list-model.ts';
+import { callSections, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
 import { callsSeenAt, loadCalls, markCallsSeen, recentCalls, recentNote } from './calls-list-store.ts';
 import { useNow } from './InCall.tsx';
 import { acceptRing } from './IncomingCall.tsx';
@@ -135,7 +135,7 @@ function Uncalled(props: { chat: ConversationSummary }) {
   );
 }
 
-/** Every group has a standing voice room, including groups without any call history. */
+/** A room's row: who is in it now, and Join (or Open, and Move call here). Rooms show without any call history too. */
 function Room(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const title = chatTitle(chat);
@@ -181,9 +181,7 @@ export function CallsPage() {
   const nameOf = (id: string, fallback: string) => { const chat = chats.get(id); return chat ? chatTitle(chat) : fallback; };
   const sections = callSections(calls ?? [], (id) => chats.get(id), now, { seenAt, query, title: (id, call) => nameOf(id, call.title) });
   const others = notCalledYet(conversations.value, calls ?? [], { query, title: (chat) => nameOf(chat.id, '') }) as ConversationSummary[];
-  const rooms = conversations.value.filter((chat) => !chat.archivedAt && !chat.task && chat.settings.room || (!chat.archivedAt && !chat.task && variantOf(chat) === 'bar'))
-    .filter((chat) => !query.trim() || chatTitle(chat).toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => Number(!!b.settings.defaultRoom) - Number(!!a.settings.defaultRoom));
+  const rooms = roomList(conversations.value, { query, title: chatTitle });
   const empty = calls !== null && !sections.length && !others.length && !rooms.length;
   return (
     <div class="calls-page">

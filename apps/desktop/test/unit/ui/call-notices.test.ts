@@ -1,6 +1,6 @@
 // B-081: the status line's call lines (src/ui/chat/call/call-notices.ts, pure provider): a ring gives Accept (primary –
-// it opens the chat first when another one is open) and Decline; a call running on another device gives Take over and
-// Join (owner 19.11.2026: this device joins beside the others – it opens the chat first when another one is open); a call
+// it opens the chat first when another one is open) and Decline; a call running on another device gives Join, and Move call
+// here where the runtime allows it (owner 19.11.2026: this device joins beside the others – it opens the chat first when another one is open); a call
 // this device talks in and a ring whose time is over give nothing; never more than the line's two actions.
 // Owns: these assertions only. Never: audio or a runtime.
 

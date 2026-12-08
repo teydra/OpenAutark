@@ -15,9 +15,8 @@
 // Konrad 27.11.2026: its foot line says "AI voice (machine-generated)" for as long as the card shows (the local voice's licence).
 // 3.1.96: while this device found no voice for a line (device-speech.ts cannotSpeak) the status says so first, once – not per line.
 // Link down (call-link.ts): the status says "Connection lost" without a clock and the ring rests – the card never claims a running call it cannot know.
-// Calls rebuilt (DESIGN 07.12.2026 §2.4): when the call's live state is known, a wide chat docks the full in-call panel
-// (calls/InCall.tsx) at the right of its chat body and this card hides (call.css container query); a narrow chat keeps
-// the card, with "Stopped" while work is on hold. On the phone the call layer (calls/CallPill.tsx) shows it instead.
+// Calls v3 (08.12.2026): when the call's live state is known the global call bar shows it (calls/CallPill.tsx) and this card
+// draws nothing; it stays for a call without one (a runtime that sends no live state).
 // Owns: the card's markup, its clock and its level loop. Never: starts or ends audio itself, or decides a call's state.
 
 import { createPortal } from 'preact/compat';

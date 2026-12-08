@@ -2,9 +2,9 @@
 // line – nothing in the frame moves). One signal fed by the 'calls.live' event (topic chats) and loaded again after every
 // (re)connect – no polling –, and a pure provider:
 //   ringing:  "<Agent> calls · AI voice (machine-generated) · <why>"  [Accept] (opens the chat and answers, CallHeader.tsx answerCall) [Decline]
-//   running elsewhere (not talking on this device): "Call on <device> · <name>: <last line>"  [Take over] [Join]
+//   running elsewhere (not talking on this device): "Call on <device> · <name>: <last line>"  [Join] [Move call here]
 //   (owner 19.11.2026: Join brings this device in beside the others – CallHeader.tsx answerCall with join – and opens the
-//   call's chat first when another one is open, so its call card shows)
+//   call's chat first when another one is open, so its call card shows; calls v3: Move only where LiveCall.move says so)
 //   Team-Call 21.11.2026 – another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
 // While a call rings here a ring tone plays: one WebAudio two-tone pattern scheduled once on the audio timeline for the
 // ring's remaining time (no JS interval); it stops when the ring leaves the list or this device talks in that chat. The

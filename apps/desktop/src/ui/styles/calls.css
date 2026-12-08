@@ -262,8 +262,9 @@
 }
 
 /* The desktop call belongs to the window, not to the current chat. */
-.global-call-bar { position: fixed; z-index: 50; right: 16px; bottom: 16px; }
-.global-call-panel { width: min(380px, calc(100vw - 32px)); height: min(620px, calc(100vh - 32px)); box-shadow: var(--shadow-raised); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+/* under the header and the status line, and short enough to end above the composer: a call never covers what is typed or sent */
+.global-call-bar { position: fixed; z-index: 50; right: 16px; top: 100px; }
+.global-call-panel { width: min(380px, calc(100vw - 32px)); height: min(560px, calc(100vh - 260px)); box-shadow: var(--shadow-raised); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 .global-call-panel .in-call { height: 100%; }
 
-.call-pill-controls { display: flex; align-items: center; gap: 4px; background: var(--surface, #fff); border-radius: 24px; }
+.call-pill-controls { display: flex; align-items: center; gap: 4px; background: var(--surface); border-radius: 24px; }
