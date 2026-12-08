@@ -170,12 +170,14 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   if (!callable(chat)) return { id: CALL_CELL, placeholder: true };
   if (inCallHere(chat.id)) return { id: CALL_CELL, slot: <CallLeave chat={chat} /> };
   const live = liveCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
-  if (!live && !busy) return { id: CALL_CELL, slot: <CallStart chat={chat} /> }; // Calls rebuilt: the call sheet
+  // Groups have a standing voice room: join directly, without opening the ringing call sheet.
+  const group = !chat.settings.direct;
+  if (!live && !busy && !group) return { id: CALL_CELL, slot: <CallStart chat={chat} /> };
   const start = () => {
     setBusy(true);
     const started = live?.others ? answerCall(chat.id, live.callId, true) : startCall(chat.id, live?.callId); // Team-Call: another person's call is joined
     void started.catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   };
-  const label = live ? (live.state === 'ringing' ? 'Answer' : live.others ? 'Join' : 'Take over') : 'Call';
+  const label = live ? (live.state === 'ringing' ? 'Answer' : live.others ? 'Join' : 'Take over') : group ? 'Join' : 'Call';
   return { id: CALL_CELL, icon: 'phone', label, busy, class: 'call-cell call-start', onClick: start };
 }

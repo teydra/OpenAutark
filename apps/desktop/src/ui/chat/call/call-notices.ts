@@ -66,7 +66,7 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
     const text = call.others ? `Call with ${call.device ?? 'someone'}${last}` : `Call on ${call.device ?? 'another device'}${last}`;
     return {
       id: `call-on:${call.callId}`, tone: 'info', text, detail: call.last?.text, priority: NOTICE_PRIORITY.call,
-      actions: call.others ? [{ ...join, primary: true }] : [take, join],
+      actions: call.others ? [{ ...join, primary: true }] : [take],
     };
   });
   return [...ringing, ...elsewhere];

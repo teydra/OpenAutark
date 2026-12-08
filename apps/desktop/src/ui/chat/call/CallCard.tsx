@@ -36,7 +36,6 @@ import { realtimeChat, realtimePhase } from './realtime-call.ts';
 import { CallShare } from './CallShare.tsx';
 import { callShare, canShare, stopShare, toggleShare, type ShareKind } from './call-view.ts';
 import { callLinkLost } from './call-link.ts';
-import { isMobile } from '../../lib/store.ts';
 import { liveInChat } from '../../calls/call-live-store.ts';
 import { InCall } from '../../calls/InCall.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../composer/device-speech.ts';
@@ -102,7 +101,7 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
   const devices = call ? callDevices(call) : [];
   const live = liveInChat(chat.id); // Calls rebuilt: the call's live state, when the runtime sends one
   if (!host) return null;
-  if (live && isMobile.value) return null; // the phone shows the call full screen or as the pill (calls/CallPill.tsx)
+  if (live) return null; // The global call bar owns live call UI on every device; keep this component mounted for its cleanup.
 
   const agentId = call?.ring?.by ?? call?.agents?.[0];
   const name = (agentId && knownAgentMap.value.get(agentId)?.name) || chatTitle(chat);
