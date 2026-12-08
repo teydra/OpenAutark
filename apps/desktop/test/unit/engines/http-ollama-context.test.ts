@@ -10,11 +10,11 @@ import { sendJson, sendSse, serve } from './http-fixture.ts';
 
 test('window size: a power of two from 16k that fits prompt and answer, at most the model maximum', () => {
   assert.equal(contextSize(300, 262_144), 16_384);
-  assert.equal(contextSize(18_000, 262_144), 16_384, '7.2k tokens of prompt + 8k answer');
+  assert.equal(contextSize(14_000, 262_144), 16_384, '7k tokens of prompt (2 characters a token) + 8k answer');
   assert.equal(contextSize(180_000, 262_144), 131_072);
-  assert.equal(contextSize(300_000, 131_072), 131_072);
-  assert.equal(contextSize(60_000, 40_000), 32_768);
-  assert.equal(contextSize(75_000, 40_000), 40_000, 'capped at the maximum, not the next power of two');
+  assert.equal(contextSize(240_000, 131_072), 131_072);
+  assert.equal(contextSize(40_000, 40_000), 32_768);
+  assert.equal(contextSize(60_000, 40_000), 40_000, 'capped at the maximum, not the next power of two');
   assert.equal(contextSize(600_000, 131_072), undefined, 'does not fit');
   assert.equal(contextModelName('gemma4:12b', 32_768), 'autark-ctx/gemma4-12b:32k');
   assert.equal(contextModelName('library/Qwen3:30B-a3b', 40_000), 'autark-ctx/library-qwen3-30b-a3b:40000');
@@ -37,13 +37,14 @@ test('a turn runs on a window model that fits it, made once with num_ctx', async
   const acc = account({ provider: 'ollama', baseUrl: `${server.url}/v1` });
   const long = 'word '.repeat(6000); // ~30k characters: past Ollama's default 4096 tokens
   for (let i = 0; i < 2; i++) {
-    const result = await engine.run(turnInput({ account: acc, model: 'gemma4:12b', input: [{ type: 'text', text: long }] }).input);
+    const result = await engine.run(turnInput({ account: acc, model: 'gemma4:12b', effort: 'none', input: [{ type: 'text', text: long }] }).input);
     assert.equal(result.stop, 'done', JSON.stringify(result.error));
   }
   const sent = server.hits('/v1/chat/completions').map((hit) => hit.body.model);
   assert.deepEqual(sent, ['autark-ctx/gemma4-12b:32k', 'autark-ctx/gemma4-12b:32k']);
   const made = server.hits('/api/create');
   assert.equal(made.length, 1, 'made once, then reused');
+  assert.equal(server.hits('/v1/chat/completions')[0].body.reasoning_effort, 'none', 'a thinking model does not think on a fallback turn');
   assert.deepEqual(made[0].body, { model: 'autark-ctx/gemma4-12b:32k', from: 'gemma4:12b', parameters: { num_ctx: 32_768 }, stream: false });
   assert.deepEqual((await engine.listModels(acc)).map((m) => m.model), ['gemma4:12b'], 'the window models are not the person\'s');
 });

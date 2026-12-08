@@ -128,6 +128,8 @@ export class CompatibleEngine extends HttpEngine {
       throw new HttpEngineError({ code: 'unavailable', message: 'The model effort capabilities changed. Refresh the model list and retry.' });
     }
     Object.assign(body, compatibleReasoning(profile, input.effort));
+    // Ollama's thinking models (gemma4, qwen3) think unless told not to: 93 tokens and 74 s for "17*3" on a small PC, 3 and 6 s with this
+    if (provider === 'ollama' && input.effort === 'none') body.reasoning_effort = 'none';
     if (provider === 'openrouter') body.usage = { include: true }; // its own price per request (PR9)
     // B-078: the temperature the agent asked for (model.set) – a standard chat completions field (B-083: Gemini 3+ keeps 1.0,
     // a gateway's Claude and GPT ids follow their provider's rule)

@@ -11,14 +11,13 @@
 
 import { isRecord, num } from '../shared.ts';
 import { HttpEngineError, type FetchFn } from './common.ts';
+import { tokensOf } from '../../context/ledger/window.ts';
 
 /** The namespace of the derived models; model lists leave them out (they are this file's, not the person's). */
 export const CONTEXT_MODELS = 'autark-ctx/';
 const SMALLEST = 16_384;
 /** Room for the answer on top of the prompt – a thinking model's reasoning counts (gemma4: 1.8k for a one-word answer). */
 const ANSWER_TOKENS = 8192;
-/** Characters per token, low on purpose: English runs near 4, JSON, code and German near 3, numbers 2.4 (live 07.12.2026). */
-const CHARS_PER_TOKEN = 2.5;
 /** How long a server that could not name a model's window is taken at its word. */
 const UNTOLD_MS = 5 * 60_000;
 
@@ -28,7 +27,7 @@ export function isContextModel(name: string): boolean {
 
 /** The window for a request of `chars` characters: a power of two ≥ 16k, at most `max`; undefined when even `max` is short. */
 export function contextSize(chars: number, max: number): number | undefined {
-  const need = Math.ceil(chars / CHARS_PER_TOKEN) + ANSWER_TOKENS;
+  const need = tokensOf(chars) + ANSWER_TOKENS; // the platform's one unit (2 characters a token): numbers run 2.4 (live 07.12.2026)
   if (need > max) return undefined;
   let size = SMALLEST;
   while (size < need) size *= 2;
@@ -61,7 +60,7 @@ export class OllamaContext {
     if (shown.remote || !shown.max) return model;
     const size = contextSize(chars, shown.max);
     if (size === undefined) {
-      throw new HttpEngineError({ code: 'unavailable', message: `This turn (about ${Math.round(chars / CHARS_PER_TOKEN / 1000)}k tokens) is larger than ${model}'s context window (${Math.round(shown.max / 1000)}k tokens).` });
+      throw new HttpEngineError({ code: 'unavailable', message: `This turn (about ${Math.round(tokensOf(chars) / 1000)}k tokens) is larger than ${model}'s context window (${Math.round(shown.max / 1000)}k tokens).` });
     }
     const name = contextModelName(model, size);
     const key = `${root}\n${name}`;
