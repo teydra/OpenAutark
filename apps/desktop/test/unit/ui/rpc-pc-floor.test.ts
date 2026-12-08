@@ -12,7 +12,7 @@ import { OLDEST_PC, pcFits } from '../../../src/ui/lib/pc-floor.ts';
 
 test('pcFits: the floor and newer fit; older, unreadable or missing versions do not', () => {
   assert.equal(pcFits(OLDEST_PC), true);
-  assert.equal(pcFits('0.3.36-local.1'), true, 'a local build of the next release');
+  assert.equal(pcFits('0.3.37-local.1'), true, 'a local build of the next release');
   assert.equal(pcFits('1.0.0'), true);
   assert.equal(pcFits('0.3.20', '0.3.21'), false);
   assert.equal(pcFits('0.3.21-local.4', '0.3.21'), false, 'a build before its release');
@@ -20,7 +20,8 @@ test('pcFits: the floor and newer fit; older, unreadable or missing versions do 
   assert.equal(pcFits(undefined), false);
   assert.equal(pcFits('dev'), false);
   assert.equal(pcFits('0.3.34'), false, 'a PC before voice.engine: its settings would show Auto and refuse the Calls pick – the phone moves on');
-  assert.equal(pcFits('0.3.35'), true);
+  assert.equal(pcFits('0.3.35'), false, 'a PC before ai.partsAtOnce and the Grok/Kimi rows: their saves would be refused (audit 08.12.2026)');
+  assert.equal(pcFits('0.3.36'), true);
 });
 
 interface Frame { id?: number; method?: string; protocol?: number }
@@ -161,12 +162,7 @@ test('the floor turns only a PC\'s connection away, never the start of the bundl
   const users = readdirSync(ui, { recursive: true, encoding: 'utf8' })
     .filter((file) => /\.tsx?$/.test(file) && /from '[^']*pc-floor\.ts'/.test(readFileSync(new URL(file.split(path.sep).join('/'), ui), 'utf8')))
     .map((file) => file.split(path.sep).join('/'));
-  // Two Settings pages hide a row an older PC cannot save: each asks for that row's own release, never the floor.
-  assert.deepEqual(users.sort(), ['lib/rpc.ts', 'settings/AiPage.tsx', 'settings/ModelSetup.tsx'], 'the socket asks the floor');
-  for (const file of users.filter((name) => name !== 'lib/rpc.ts')) {
-    const source = readFileSync(new URL(file, ui), 'utf8');
-    assert.doesNotMatch(source, /outdated|OLDEST_PC|pcFits\([^,)]*\)/, `${file} names the release of its row`);
-  }
+  assert.deepEqual(users, ['lib/rpc.ts'], 'only the socket asks the floor');
   const rpc = readFileSync(new URL('lib/rpc.ts', ui), 'utf8');
   assert.equal((rpc.match(/pcFits\(/g) ?? []).length, 1, 'one check, in the version answer of a socket');
   assert.match(rpc, /if \(info && !pcFits\(info\.version\)\) \{[^}]*end\('PC too old'\)/s, 'a too old PC ends that socket only');

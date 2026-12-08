@@ -10,16 +10,14 @@
 // 07.12.2026: a login's e-mail address shows whole, on a found row, in its "Use" question and on the account row.
 // #28 (Autark-Plus): Settings (`everyPlan`) lists Grok Build and Kimi Code also while they are missing; with no button
 // below, their row installs the CLI and starts its sign-in (accounts.add). The first run's card lists them only when found.
-// A PC before 0.3.36 cannot install them (a phone's page, lib/pc-floor.ts): there too they show only when found.
 // Owns: this layout and its PC scan (accounts.detect, again after a plan flow). Never: a flow's steps (plan-setup.ts).
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { envKeyProvider, type DetectionReport, type FoundLogin } from '../../shared/model/providers.ts';
 import { choose } from '../lib/dialog.tsx';
-import { pcFits } from '../lib/pc-floor.ts';
 import { rpc } from '../lib/rpc.ts';
-import { accounts, loadModels, settings, systemInfo } from '../lib/store.ts';
+import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { PlanAgain, PlanButtons, reopenPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
@@ -154,7 +152,6 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
   const view = planFlow.value.view;
   const server = report?.localServers.find((found) => !accounts.value.some((account) => account.baseUrl === found.baseUrl));
   const running = useAccountsRunning();
-  const rowInstalls = props.everyPlan && pcFits(systemInfo.value?.version, '0.3.36'); // grok-cli, and Kimi Code's install
   return (
     <>
       {PC_CLIS.flatMap((provider) => {
@@ -164,7 +161,7 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
           .map((found) => <FoundRow key={found.key} found={found} cli={cli} onChanged={() => void scan()} />);
         if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />), ...offers];
         if (offers.length) return offers; // the offer says what the plan row would: signed in on this PC, not used here yet
-        return WITH_BUTTON.has(provider) || cli?.path || (rowInstalls && ROW_INSTALLS.has(provider)) ? [<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} />] : [];
+        return WITH_BUTTON.has(provider) || cli?.path || (props.everyPlan && ROW_INSTALLS.has(provider)) ?[<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} />] : [];
       })}
       {props.children}
       {report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}
