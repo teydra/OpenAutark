@@ -28,7 +28,7 @@ import { voiceAgent } from '../realtime/setup.ts';
 import { callPeople, LEG_PERSON, writePresent } from './call-people.ts';
 import { writeCallSummary } from './call-summary.ts';
 import { CallMouths } from './mouths.ts';
-import { StopDetector, defaultWords, personSource, type StopWords } from './stop-detector.ts';
+import { StopDetector, personSource, wordsFrom, type StopWords } from './stop-detector.ts';
 import { voiceSink } from './voice-events.ts';
 
 /** calls.state at most this often per call (coalesced). */
@@ -173,7 +173,7 @@ export class CallLive implements CallLiveHub {
     const entry: LiveEntry = {
       state, lines: [], nextSeq: 0, voices: new Map(), get session() { return this.ear === undefined ? undefined : this.voices.get(this.ear); }, afterStop: 0, skipFinal: false, stops: [], inEver: new Set(ins), listened: new Set(ids.filter((id) => !ins.has(id))), seen: new Set(), lastEmit: 0,
       detector: new StopDetector({
-        words: () => this.words(), now: () => this.now(), timers: this.deps.timers,
+        words: () => this.deps.words?.() ?? wordsFrom(quiet(() => this.s.settings.get().calls, undefined)), now: () => this.now(), timers: this.deps.timers,
         onHit: (verdict) => (verdict === 'stop' ? this.stopHit(entry, 'word') : this.parts?.resume(entry, 'word')),
       }),
     };
@@ -410,13 +410,6 @@ export class CallLive implements CallLiveHub {
     const entry = this.entries.get(callId);
     if (!entry) throw new Error(`No live call ${callId} on this PC.`);
     return entry;
-  }
-
-  private words(): StopWords {
-    if (this.deps.words) return this.deps.words();
-    const settings = quiet(() => this.s.settings.get(), undefined);
-    const base = defaultWords();
-    return { stop: settings?.calls?.stopWords?.length ? settings.calls.stopWords : base.stop, resume: settings?.calls?.resumeWords?.length ? settings.calls.resumeWords : base.resume };
   }
 
   person(): string {

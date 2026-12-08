@@ -46,6 +46,12 @@ export function defaultWords(): StopWords {
   return { stop: defaultCallWords(STOP_WORDS), resume: defaultCallWords(RESUME_WORDS) };
 }
 
+/** The words now: what the settings name (calls.stopWords / resumeWords), else the defaults. */
+export function wordsFrom(calls: { stopWords?: readonly string[]; resumeWords?: readonly string[] } | undefined): StopWords {
+  const base = defaultWords();
+  return { stop: calls?.stopWords?.length ? calls.stopWords : base.stop, resume: calls?.resumeWords?.length ? calls.resumeWords : base.resume };
+}
+
 /** Only the person's own voice may stop agents (§5.9: a port leg the user marked as their own voice is 'person'). */
 export function personSource(source: AudioSource): boolean {
   return source === 'person-mic' || source === 'person';
