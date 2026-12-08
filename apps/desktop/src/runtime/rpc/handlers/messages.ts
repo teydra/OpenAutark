@@ -41,13 +41,13 @@ const MAX_BODY = 100_000;
 const MAX_ATTACHMENTS = 20;
 /** messages.send's params – the person's line (an agent's own wf posts with the same keys, sendAsAgent). */
 const SEND_PARAMS = {
-  type: 'object', description: "model: the addressed agent's hint and the message's model tag; pin: true pins it for the tag; secrets: catalog handles; marks: dictation marks (B-082); speech: a line said live (SM8).",
+  type: 'object', description: "model: the addressed agent's hint and the message's model tag; pin: true pins it for the tag; secrets: catalog handles; marks: dictation marks (B-082); speech: a line said live (SM8); via: 'phone' for a line typed into the phone's use bubble.",
   properties: {
     conversationId: { type: 'string', maxLength: 128 }, body: { type: ['string', 'null'], maxLength: MAX_BODY },
     attachments: { type: ['array', 'null'], maxItems: MAX_ATTACHMENTS }, mentions: { type: ['array', 'null'], items: { type: 'string' }, maxItems: 50 },
     priority: { enum: ['normal', 'important', null] }, silent: { type: ['boolean', 'null'] }, replyTo: { type: ['string', 'null'], maxLength: 128 },
     model: { type: ['string', 'null'], maxLength: 200 }, effort: { enum: [...EFFORTS, 'auto', null] }, pin: { type: ['boolean', 'null'] },
-    clientId: { type: ['string', 'null'], maxLength: 100 }, speech: { type: ['object', 'null'] }, secrets: {}, ultra: { type: ['boolean', 'null'] }, marks: {},
+    clientId: { type: ['string', 'null'], maxLength: 100 }, speech: { type: ['object', 'null'] }, secrets: {}, ultra: { type: ['boolean', 'null'] }, marks: {}, via: { enum: ['phone', null] },
   },
   required: ['conversationId'], additionalProperties: false,
 };
@@ -188,6 +188,7 @@ export function registerMessages(table: HandlerTable): void {
     const pin = optBool(o, 'pin');
     if (pin && model === undefined) bad('pin', 'pin: true only together with a model');
     const ultra = optBool(o, 'ultra'); // B-057 (owner 30.10.2026): Ultra suggested for this one message – a hint, the agent decides
+    const via = optOneOf(o, 'via', ['phone'] as const); // the phone's use bubble: the agent reads where the line came from
     const mentions = optMemberIds(o, 'mentions', 50);
     // A line said live belongs to this device's call in the chat (the one speech.call names, else the open one, else a new
     // one – calls/call-log.ts). A plain one the call talker answers (calls/talker.ts), stored quiet until it passes it on.
@@ -204,7 +205,7 @@ export function registerMessages(table: HandlerTable): void {
       clientId: optText(o, 'clientId', { max: 100 }), authorId: HUMAN_ID, authorKind: 'human',
       speech: o.speech as SendMessageInput['speech'], // SM8: validated and capped by the chat service (chat/speech-meta.ts)
       marks: o.marks as SendMessageInput['marks'], // B-082: checked against the body there too (cleanMarks)
-      meta: { ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name, ...(relay ? { relay } : {}) } } : {}) },
+      meta: { ...(via ? { via } : {}), ...(secrets.length ? { secrets } : {}), ...(ultra ? { ultra: true as const } : {}), ...(callId && device ? { call: { id: callId, participant: `device:${device.key}`, name: device.name, ...(relay ? { relay } : {}) } } : {}) },
     });
     talks?.heard(message);
     // Writing joins the room (chat service); a room an agent hid moves to the main list too (C1).

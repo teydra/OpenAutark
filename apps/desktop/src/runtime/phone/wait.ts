@@ -6,7 +6,8 @@ import type { PhoneDriver, PhoneState, PhoneStepOptions } from './driver.ts';
 
 export const WAIT_CONDITIONS = ['unlocked', 'app', 'text', 'gone'] as const;
 export type PhoneWait = { for: typeof WAIT_CONDITIONS[number]; value?: string; timeoutS?: number };
-export type WaitResult = { met: boolean; afterMs: number; state?: PhoneState };
+/** `wrote`: ended early because the person wrote from the phone bubble – their line reaches the agent with this result. */
+export type WaitResult = { met: boolean; afterMs: number; state?: PhoneState; wrote?: true };
 
 export function validatePhoneWait(wait: PhoneWait): void {
   if (!WAIT_CONDITIONS.includes(wait.for)) throw new WorkforceError('bad_request', 'Choose unlocked, app, text or gone.');
@@ -55,6 +56,7 @@ export async function waitForPhone(driver: Pick<PhoneDriver, 'state' | 'uiTree'>
         const sample = await readWithin(signal, () => driver.state(serial, { ...step, signal }, wait.for === 'unlocked'));
         last = sample;
         serial = sample.serial; // never switch phones mid-wait
+        if (sample.wrote) return { ...result(false), wrote: true }; // steering holds their line until this call returns
         let hit = false;
         if (!lockLine(sample)) {
           if (wait.for === 'unlocked') hit = true;

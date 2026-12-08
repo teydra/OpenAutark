@@ -15,6 +15,8 @@ import { replayInput, saveRecording, inputSecretOf, type InputTarget } from '../
 import { withHandles, judgeHandles, handlesIn } from '../secrets/handles.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { PHONE_LINKED } from './linked.ts';
+import { findOrCreateDirect } from '../chat/direct.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the input recording.' };
@@ -43,8 +45,17 @@ export function screenNodes(tree: Pick<PhoneTree, 'nodes'>): ScreenNow['nodes'] 
   return out;
 }
 
+/** What every phone step carries about its run: the job, the agent's name for the bubble, and the person's 1:1 with
+ *  that agent for a line typed there – this PC picks it, never the phone. An agent unknown here (a linked PC's): none,
+ *  and the bubble takes no line. */
+export function phoneStep(ctx: ToolContext): PhoneStepOptions {
+  let chat: string | undefined;
+  try { chat = findOrCreateDirect(ctx.services, HUMAN_ID, ctx.agent.id); } catch { /* no 1:1 here */ }
+  return { signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name, ...(chat ? { chat } : {}) };
+}
+
 export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
-  const step = (ctx: ToolContext): PhoneStepOptions => ({ signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name });
+  const step = phoneStep;
   const nameOf = async (serial: string) => (await adb.devices().catch(() => [])).find((device) => device.serial === serial)?.model;
 
   const record = defineTool<{ name: string; description: string; serial?: string }>({

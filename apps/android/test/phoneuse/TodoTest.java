@@ -639,7 +639,7 @@ public final class TodoTest {
         check(put.contains("if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(") && put.contains("BubbleLock.body(text, BubbleLock.noted(choice, wasLocked))")
                 && put.indexOf("BubbleLock.shows(") < put.indexOf("outbox.put(")
                 && put.contains("body = BubbleChat.withNote(body, NO_SHOT_NOTE);") && button.contains("NO_SHOT_NOTE = \"(Sent from the bubble on Android 10 or older")); // Android 8–10: on the words' line
-        check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 3 + 1); // submit, the hold and openRoute
+        check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 4 + 1); // submit, the hold, openRoute and the use bubble's line
         String call = button.substring(button.indexOf("private void call()"), button.indexOf("private void openApp()"));
         check(call.indexOf("BubbleLock.calls(lockChoiceNow(), locked())") >= 0 && call.indexOf("BubbleLock.calls(") < call.indexOf("PhoneRoutes.call(headId)"));
         // the first opening asks once, never while locked; a choice in the panel only unlocked

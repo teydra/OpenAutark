@@ -57,6 +57,8 @@ export interface PhoneUseRequest {
   job?: string;
   /** The agent's name: the bubble reads "<by> is using this phone" (an older phone ignores it). */
   by?: string;
+  /** The person's 1:1 with that agent: what they type into the bubble goes there (messages.send, `via: 'phone'`). */
+  chat?: string;
 }
 
 export interface PhoneUseReply {

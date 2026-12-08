@@ -177,12 +177,12 @@ export class AppPhones implements PhoneDriver {
         throw new WorkforceError('unavailable', 'Waiting needs a newer Autark website build on this phone.');
       }
       throw error;
-    }) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown } | undefined;
+    }) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown; wrote?: unknown } | undefined;
     if (typeof sample?.interactive !== 'boolean' || typeof sample.locked !== 'boolean' || typeof sample.biometric !== 'boolean') {
       throw new WorkforceError('unavailable', 'The phone did not report its screen state.');
     }
     const pkg = str(sample.pkg, 200);
-    return { serial: device, interactive: sample.interactive, locked: sample.locked, biometric: sample.biometric, ...(pkg ? { front: { pkg, title: str(sample.title, 200) } } : {}) };
+    return { serial: device, interactive: sample.interactive, locked: sample.locked, biometric: sample.biometric, ...(sample.wrote === true ? { wrote: true as const } : {}), ...(pkg ? { front: { pkg, title: str(sample.title, 200) } } : {}) };
   }
 
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {
@@ -296,7 +296,7 @@ export class AppPhones implements PhoneDriver {
     const by = step?.by?.replace(/\s+/g, ' ').trim().slice(0, 60);
     return this.steps.call((id) => {
       if (step?.job) { this.used(step.job, deviceId); this.unidle(step.job); }
-      this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}) });
+      this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) });
     }, {
       id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },
       deadline: limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),

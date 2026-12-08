@@ -139,6 +139,17 @@ public final class BubbleTargetTest {
         check(button.contains("if (next == Look.PANEL) refreshHead();"), "every way into the panel shows the recipient");
         check(button.contains("key.startsWith(\"target.\")) main.post(this::refreshHead)"), "a chat opened in the app updates the head at once");
 
+        // The use bubble's line (owner 08.12.2026): with an agent on the phone, Send posts into the 1:1 the step named – never a task.
+        String link = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
+        check(link.contains("Json.str(request, \"chat\")"), "with an agent on the phone, the bubble's line goes into the 1:1 the step frame names");
+        String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
+        check(method(bubble, "private void send()").contains("person.wrote(to, words)") && method(bubble, "private void startTyping()").contains("to = chat;"), "Send goes to the holder the field was opened for");
+        check(method(bubble, "private void field(TextView words)").contains("BubbleChat.destination(german, toName)"), "the empty field names the agent");
+        String line = method(button, "    void line(String chat, String words, Runnable taken)");
+        check(line.contains("outbox.putLine(company, chat,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine"), "the line is a message, never a task");
+        String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
+        check(method(service, "private void personWrote(String chat, String words)").contains("reply.accept(SayChoices.cut(words))"), "the typed line answers a waiting question");
+
         System.out.println("BubbleTargetTest: " + assertions + " assertions passed");
     }
 }

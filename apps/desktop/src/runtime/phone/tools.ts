@@ -28,6 +28,7 @@ import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
+import { phoneStep } from './input-tools.ts';
 import { lockLine, validatePhoneWait, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 
 type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & { fileStep?: PhoneFileStep };
@@ -52,7 +53,7 @@ const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: where(ctx), reversible, external: false });
 
 export function phoneTools(adb: Phone): ToolDef[] {
-  const step = (ctx: ToolContext): PhoneStepOptions => ({ signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name });
+  const step = phoneStep;
   const withBubble = (ctx: ToolContext, bubble?: boolean): PhoneStepOptions => (bubble ? { ...step(ctx), bubble } : step(ctx));
 
   const waitOn = async (args: PhoneWait, serial: string | undefined, ctx: ToolContext, prefix = '') => {
@@ -60,9 +61,10 @@ export function phoneTools(adb: Phone): ToolDef[] {
     const result = await waitForPhone(adb, serial, args, step(ctx));
     const elapsed = Math.round(result.afterMs / 1000);
     const reason = !result.met && result.state ? lockLine(result.state) : undefined;
-    const message = result.met ? `Phone condition met after ${elapsed} s.` : `Phone condition not met after ${elapsed} s.`;
+    const message = result.wrote ? 'Stopped waiting: the person wrote from the phone bubble.'
+      : result.met ? `Phone condition met after ${elapsed} s.` : `Phone condition not met after ${elapsed} s.`;
     // A wait result is not a screen read, and is not proof of authentication.
-    return { ...text([prefix, message, reason].filter(Boolean).join('\n')), structured: { met: result.met, afterMs: result.afterMs } };
+    return { ...text([prefix, message, reason].filter(Boolean).join('\n')), structured: { met: result.met, afterMs: result.afterMs, ...(result.wrote ? { wrote: true } : {}) } };
   };
 
   const wait = defineTool<PhoneWait & { serial?: string }>({
@@ -308,7 +310,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       if (said.answer === 'yes') return args.waitFor ? waitOn(args.waitFor, said.serial, ctx, 'The person answered ✓.')
         : text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
       if (said.answer === 'no') return text('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
-      if (said.answer && said.answer !== 'none') return { ...text(`The person tapped "${said.answer}".`), structured: { answer: said.answer } };
+      if (said.answer && said.answer !== 'none') return { ...text(`The person ${buttons?.includes(said.answer) ? 'tapped' : 'wrote'} "${said.answer}".`), structured: { answer: said.answer } };
       return text('No answer within 60 s – the person did not tap. My phone steps run as usual.');
     },
   });

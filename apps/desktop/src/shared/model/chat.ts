@@ -252,6 +252,8 @@ export function directPair(settings: ConversationSettings, active: ReadonlyArray
 }
 
 export interface SendMessageInput {
+  /** A line typed into the phone's use bubble (the Android app): stored as meta.via. */
+  via?: 'phone';
   silent?: boolean; // quiet: lands in the history, wakes only @mentioned members, never unread or pushed
   pin?: boolean; // with `model`: pin it for the addressed agent instead of a hint (K6)
 }

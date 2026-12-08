@@ -67,7 +67,8 @@ final class SayChoices {
         return label;
     }
 
-    private static String cut(String label) {
+    /** At most LABEL_MAX code points, a longer one ending in "…". */
+    static String cut(String label) {
         if (label.codePointCount(0, label.length()) <= LABEL_MAX) return label;
         return label.substring(0, label.offsetByCodePoints(0, LABEL_MAX - 1)) + "…";
     }

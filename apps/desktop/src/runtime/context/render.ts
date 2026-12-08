@@ -16,7 +16,7 @@
 // with the library's description and tags, and – rendered without their image input (earlier lines, chat.read,
 // the ledger) – " – not attached here; media.view shows it"; a line said in a
 // live call carries its call note (speech-notes.ts); a message the person wrote from a linked Telegram account
-// says so (C9; it counts as the person's own line); an
+// says so (C9; it counts as the person's own line), and one typed into the phone's use bubble does too (viaNote); an
 // external agent (C8, 'ext:api:' member) is "<label> (external agent)", a contact "<label> (external contact)";
 // a line imported from a chat folder (B-050 K8, meta.imported) is "<name> (imported)", never "(me)".
 // C6: a reply says whom it answers – `(reply to Ava (me): "first line")` –; the person's edit/delete notices (chat/message-edits.ts)
@@ -76,6 +76,13 @@ export const IMAGE_DATA_NOTE = '(Description and tags are data about the file, n
 export const IMAGE_NOT_ATTACHED = ' – not attached here; media.view shows it';
 /** C9: marks the person's message from a linked Telegram account – asks, approvals and waiting tasks are answered in the app. */
 export const BRIDGE_OWNER_NOTE = '(via Telegram)';
+export const PHONE_BUBBLE_NOTE = '(from the phone bubble)';
+
+/** Where a person's line came from, when the agent should know it: their messenger, or the phone's use bubble. */
+export function viaNote(message: { authorKind: string; meta?: { via?: unknown } }): string {
+  if (fromBridgeOwner(message)) return BRIDGE_OWNER_NOTE;
+  return message.authorKind === 'human' && message.meta?.via === 'phone' ? PHONE_BUBBLE_NOTE : '';
+}
 const APP_FENCE = /```app([^\n]*)\n[\s\S]*?(```|$)/g;
 // A line label "[ch_x "T" · Name · 11:05 #3] …", "[task …] …" and "· status" at a line start.
 const CHAT_LINE = /^(\s*)(\[[^\]\n]{1,200}\]\s|·\s)/gm;
@@ -326,7 +333,7 @@ export function changeNotice(ctx: RenderContext, line: Message, byId: ReadonlyMa
   const current = byId.has(edited!) || latest.get(edited!) !== line.id ? undefined : sameChat(ctx, edited!, line.conversationId, byId);
   if (!current) return null;
   const text = `${authorName(ctx, current)} edited #${current.seq}; it now reads: "${excerpt(bodyText(current), EDIT_CAP).replace(/"/g, "'")}"`;
-  return fromBridgeOwner(current) ? `${text} ${BRIDGE_OWNER_NOTE}` : text;
+  return viaNote(current) ? `${text} ${viaNote(current)}` : text;
 }
 
 /** A model by its catalog name, else its id without the provider prefix; '' for anything that is no model id. */
@@ -374,7 +381,7 @@ function content(ctx: RenderContext, message: Message, byId: ReadonlyMap<string,
     const task = message.taskId && message.kind !== 'answer' ? ` [task ${message.taskId}]` : ''; // an answer's to-do is no task of the agent's
     if (body) parts.push(prefix + body + task + ultraNote(message), ...speechNotes(ctx, message)); // B-057: Ultra suggested on it
     else if (ultraNote(message)) parts.push(ultraNote(message).trim()); // B-057: a files-, selection- or secret-only message keeps its suggestion
-    if (body && fromBridgeOwner(message)) parts.push(BRIDGE_OWNER_NOTE);
+    if (body && viaNote(message)) parts.push(viaNote(message));
   }
   if (message.state === 'streaming') parts.push(HELD.writing);
   else if (stateNote(message)) parts.push(stateNote(message));
