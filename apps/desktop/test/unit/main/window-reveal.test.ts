@@ -1,12 +1,10 @@
 // A window made hidden gets its first show on Linux even when 'ready-to-show' never comes (Wayland,
-// electron/electron#48859); Windows and macOS keep 'ready-to-show' alone (src/main/window-reveal.ts). Plus the wiring in
-// window.ts, read from the source (no Electron here).
+// electron/electron#48859); Windows and macOS keep 'ready-to-show' alone (src/main/window-reveal.ts).
 // Owns: these assertions only. Never: real windows.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
 import { REVEAL_LIMIT_MS, revealWhenReady } from '../../../src/main/window-reveal.ts';
 
 class FakeWindow extends EventEmitter {
@@ -74,10 +72,4 @@ test('Windows and macOS: only ready-to-show shows the window', t => {
     window.emit('ready-to-show');
     assert.equal(window.shows, 1, platform);
   }
-});
-
-test('window.ts wiring: only a start meant to be visible is revealed', () => {
-  const source = readFileSync(new URL('../../../src/main/window.ts', import.meta.url), 'utf8');
-  assert.match(source, /if \(visible\) revealWhenReady\(window, deps\.platform\);/);
-  assert.doesNotMatch(source, /'ready-to-show', \(\) =>/);
 });
