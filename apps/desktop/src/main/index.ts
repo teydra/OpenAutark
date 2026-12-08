@@ -54,9 +54,6 @@ const companies = testData ? null : { first: company ? firstData : app.getPath('
 
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets a minimal Edit menu after ready
 protocol.registerSchemesAsPrivileged(PRIVILEGED_SCHEMES);
-// 3.1.81: before 'ready', so the system keyring is asked also on a desktop Chromium does not know (linux-keyring.ts).
-const passwordStore = addedPasswordStore(process.platform, process.env, app.commandLine.hasSwitch('password-store'));
-if (passwordStore) app.commandLine.appendSwitch('password-store', passwordStore);
 
 const flags = launchFlags(process.argv);
 const now = Date.now();
@@ -134,6 +131,11 @@ if (!launch) {
     app.quit();
   });
 } else {
+  // 3.1.81: before 'ready', so the system keyring is asked also on a desktop Chromium does not know (linux-keyring.ts).
+  if (process.platform === 'linux') {
+    const passwordStore = addedPasswordStore(process.platform, process.env, app.commandLine.hasSwitch('password-store'));
+    if (passwordStore) app.commandLine.appendSwitch('password-store', passwordStore);
+  }
   const composition = import('./desktop.ts'); // loaded only for a start that goes on (resolves before 'ready')
   composition.catch(() => {}); // a failed load is reported below, once ready
   const restarted = launch.notice ?? (flags.restarted ? 'restarted' : undefined);
