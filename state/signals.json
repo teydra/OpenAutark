@@ -1,7 +1,38 @@
 {
- "cursor": {},
- "ratings": {},
- "uses": {},
+ "cursor": {
+  "libshare": {
+   "at": "2026-12-08T11:58:55.160Z",
+   "doc": "projects/autark-feedback-7/databases/(default)/documents/libshare/0a321b96-67d3-435f-88d3-022c1d42d620"
+  },
+  "libsig": {
+   "at": "2026-12-08T14:10:04.285Z",
+   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/17efa335-5ccc-4445-bcff-bba17aa1b0d7"
+  }
+ },
+ "ratings": {
+  "firebase--davila7": {
+   "bc4cc20a7e2650f6": {
+    "stars": 2,
+    "note": "Mostly headings: no rule examples, no emulator test steps, nothing on deploying rules safely. Fine as a reminder that rules matter, not as a guide.",
+    "ts": 1796731120189
+   }
+  }
+ },
+ "uses": {
+  "firebase--davila7": [
+   "bc4cc20a7e2650f6"
+  ],
+  "openmotion-retro-print-poster": [
+   "192bfae5fbf07abc"
+  ]
+ },
  "hidden": {},
- "days": {}
+ "days": {
+  "2026-12-08": {
+   "bc4cc20a7e2650f6": {
+    "share": 1,
+    "rate": 1
+   }
+  }
+ }
 }
