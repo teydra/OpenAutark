@@ -291,7 +291,7 @@ export interface WakeQueue {
 }
 
 export interface Scheduler {
-  create(input: Omit<Schedule, 'id' | 'nextAt' | 'lastAt' | 'runs' | 'active' | 'pausedBy' | 'createdAt'> & { active?: boolean }): Schedule;
+  create(input: Omit<Schedule, 'id' | 'nextAt' | 'lastAt' | 'nextRuns' | 'recentRuns' | 'runs' | 'active' | 'pausedBy' | 'createdAt'> & { active?: boolean }): Schedule;
   /** `by` ('human' or an agent id): a pause records it; an agent cannot resume what the person paused (B-044). */
   update(id: string, patch: Partial<Pick<Schedule, 'conversationId' | 'title' | 'spec' | 'payload' | 'active'>>, by?: string): Schedule;
   remove(id: string): void;

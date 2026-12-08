@@ -10,7 +10,7 @@ const hour = 3_600_000;
 function setup() {
   const h = harness();
   h.org.add(agent('ag_tom', 'Tom'));
-  const reminder = (spec: ScheduleSpec) => h.scheduler.create({ ownerId: 'ag_tom', kind: 'reminder', title: 'Check in', spec });
+  const reminder = (spec: ScheduleSpec) => h.scheduler.create({ ownerId: 'ag_tom', kind: 'reminder', title: 'Check in', spec, payload: {} });
   return { ...h, reminder };
 }
 
