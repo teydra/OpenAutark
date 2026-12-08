@@ -49,7 +49,7 @@
 
 import { promises as fsp } from 'node:fs';
 import * as path from 'node:path';
-import type { Account, ProviderId } from '../../../shared/model/providers.ts';
+import { signInStopped, type Account, type ProviderId } from '../../../shared/model/providers.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { CliId, Executable, ExecutableFinder } from '../../accounts/executables.ts';
 import { runCli } from '../../accounts/cli.ts';
@@ -303,10 +303,13 @@ export async function probeSignedIn(input: {
   try { return await Promise.race([answer, late]); } finally { clearTimeout(timer); }
 }
 
-/** The ACP engine's sign-in hooks (AcpEngine.authMethods / authenticate). */
+/** How long an ACP sign-in (Google's browser OAuth) waits for the person – the one clock of that sign-in. */
+export const ACP_SIGN_IN_MS = 5 * 60_000;
+
+/** The ACP engine's sign-in hooks (AcpEngine.authMethods / authenticate; 'timeout': ACP_SIGN_IN_MS ran out). */
 export interface AcpSignInPort {
   authMethods(account: Account): Promise<AuthMethod[]>;
-  authenticate(account: Account, methodId?: string): Promise<boolean>;
+  authenticate(account: Account, methodId?: string): Promise<boolean | 'timeout'>;
 }
 
 /** How an agent's own sign-in ended: signed in, or not – with the agent's reason when it refused (AF-024). */
@@ -358,7 +361,7 @@ export async function startAuthentication(engine: unknown, account: Account, spe
   const method = signInMethod(spec, methods);
   if (!method) throw new WorkforceError('unavailable', `${spec.name} offers no sign-in Autark can start. Sign in once in ${spec.name} itself, then check again.`);
   const done = port.authenticate(account, method.id).then(
-    (ok): SignInEnd => (ok ? { ok: true } : { ok: false }),
+    (ok): SignInEnd => (ok === true ? { ok: true } : ok === 'timeout' ? { ok: false, message: signInStopped(ACP_SIGN_IN_MS) } : { ok: false }),
     (error: unknown): SignInEnd => (error instanceof Error && error.message ? { ok: false, message: signInRefusal(spec, error.message) } : { ok: false }),
   );
   return { done };
