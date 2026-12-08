@@ -196,8 +196,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const net = person && !mimicked && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: rest }) ? person : undefined;
       if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked });
       const closing = (chatId: string) => (mimicked || answeredAlready(services, { runId: request.runId, agentId, chatId, body: rest, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
-      const body = call ? toCallChat(blocks, call, out, 'aloud') || closing(call) : net ? rest : '';
-      const toRead = call ? toCallChat(blocks, call, out, 'quiet') : ''; // a quiet block is for reading: it stands in the chat, unsaid
+      const toRead = call ? toCallChat(blocks, call, out, 'quiet') : '';
+      const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : net ? rest : ''; // a quiet block is for reading: it stands in the chat, unsaid
       const where = call ?? net ?? (files.length && member ? conversationId : undefined);
       // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp).
       const seen = Math.max(cursor, readTo);

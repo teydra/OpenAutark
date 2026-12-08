@@ -6,6 +6,7 @@
 
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
+import type { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
@@ -39,9 +40,9 @@ async function inCall(t: TestContext, answered: boolean) {
   const plan = (await planTurn(h.services, request))!;
   assert.equal(plan.callId, CALL, 'the lead\'s turn is a call turn');
   const mine = () => h.chats.messages(h.chat.id, { limit: 20 }).filter((message) => message.authorId === h.tom.id);
-  const finish = async (text: string) => {
+  const finish = async (text: string, out?: ChatOutbox) => {
     const lastSeq = h.chats.messages(h.chat.id, { limit: 1 }).at(-1)!.seq;
-    const outcome = finishTurn(h.services, plan, { ...h.routed(), lastSeq }, request, h.attempt({ text, stop: 'done' }));
+    const outcome = finishTurn(h.services, plan, { ...h.routed(), lastSeq }, request, h.attempt({ text, stop: 'done' }), out);
     await settled();
     return outcome;
   };
@@ -92,4 +93,19 @@ test('a quiet block to the call\'s chat is for reading: it stands in the chat un
     ['Der Zettel liegt in unserem Chat.', false, CALL],
   ]);
   assert.ok(voice.inputs.some((input) => input.includes('wrote this quietly')), 'the voice knows the list is there');
+});
+
+
+test('a quiet-only block counts as addressed: the private closing text is never spoken', async (t) => {
+  const { h, finish, mine } = await inCall(t, false);
+  await finish(`<chat to="${h.chat.id}" quiet>Die Liste</chat>\n${NOTE}`);
+  assert.deepEqual(mine().map((message) => [message.body, message.silent]), [['Die Liste', true]]);
+});
+
+
+test('a quiet block held mid-turn also prevents the closing fallback', async (t) => {
+  const { h, finish, mine } = await inCall(t, false);
+  const out = { held: [{ to: [h.chat.id], body: 'Die Liste', level: 'quiet' }], notes: [], untold: [] } as unknown as ChatOutbox;
+  await finish(NOTE, out);
+  assert.deepEqual(mine().map((message) => [message.body, message.silent]), [['Die Liste', true]]);
 });
