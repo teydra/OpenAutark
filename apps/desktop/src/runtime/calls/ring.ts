@@ -40,7 +40,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
 import { heldSubs, localSubs, ownerHeld, ownKey, pushTo, type HeldSub } from '../pwa/held.ts';
 import type { PushFetch } from '../pwa/push.ts';
-import { links } from '../devices/sync/home.ts';
+import { isSeat, links } from '../devices/sync/home.ts';
 import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
@@ -416,7 +416,7 @@ export class Rings {
 
   /** This PC is an employee's seat (it joined another PC as an employee): the owner's calls do not ring here. */
   private seat(): boolean {
-    return quiet(() => links(this.s.db).some(({ link }) => link.kind === 'employer'), false);
+    return quiet(() => isSeat(this.s.db), false);
   }
 
   private nameOf(agentId: string): string {
