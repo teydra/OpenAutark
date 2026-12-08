@@ -78,6 +78,11 @@ export class MemoryReadings {
     return this.commitValue?.available;
   }
 
+  /** Windows: the commit limit in bytes (Windows may grow its page file, so it moves), from the reading commit() took. */
+  commitLimit(): number | undefined {
+    return this.commitValue?.limit;
+  }
+
   /** Windows: the share of the commit limit in use, 0..1 (the status line), from the last reading. */
   commitUsed(): number | undefined {
     const value = this.commitValue;
