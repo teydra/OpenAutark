@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { turnInput } from './fakes.ts';
 import { claudeAccount, claudeSetup, until } from './claude-fixture.ts';
-import { MAX_KEPT } from '../../../src/runtime/engines/claude/kept.ts';
+import { MAX_KEPT, RELIEF_QUIET_MS } from '../../../src/runtime/engines/claude/kept.ts';
 
 const delta = (text: string) => ({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } });
 const assistant = (text: string) => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
@@ -154,4 +154,19 @@ test('claude: keepOpen with an answer form starts the process with --json-schema
   assert.ok(!plain.cli.of('turn')[0].args.includes('--json-schema'), 'no answer form, no schema');
   await plain.engine.dispose();
   plain.cli.of('turn')[0].child.exit(0);
+});
+test('claude: memory relief closes the kept processes quiet for a minute – one that just spoke stays (08.12.2026)', async () => {
+  const h = claudeSetup({ exit: false, turn: (_call, session) => [result(session, 'Hallo.')] });
+  await h.engine.run(line('Alt').input);
+  h.clock.now += RELIEF_QUIET_MS;
+  await h.engine.run(line('Gerade eben').input);
+  const [old, fresh] = h.cli.of('turn');
+  assert.equal(await h.engine.releaseIdle!(), 1, 'one process was quiet for a minute');
+  assert.equal(old.child.stdin.writableEnded, true, 'its input ends, the CLI ends by itself');
+  assert.equal(fresh.child.stdin.writableEnded, false, 'the one that just spoke (a live call) stays');
+  h.clock.now += RELIEF_QUIET_MS;
+  assert.equal(await h.engine.releaseIdle!(), 1);
+  assert.equal(await h.engine.releaseIdle!(), 0, 'nothing left to close');
+  await h.engine.dispose();
+  for (const call of h.cli.of('turn')) call.child.exit(0);
 });

@@ -12,15 +12,14 @@ import type { RuntimeServices } from '../contracts.ts';
 
 /** What one relief freed, in words ("2 idle engine processes, 3 hidden browser pages"); undefined when nothing went. */
 export async function relieveMemory(s: Pick<RuntimeServices, 'engines' | 'host' | 'log'>): Promise<string | undefined> {
-  let processes = 0;
-  let tabs = 0;
   let engines: ReturnType<RuntimeServices['engines']['all']> = [];
   try { engines = s.engines.all(); } catch { engines = []; }
-  const steps: Array<Promise<unknown>> = engines.map(async (engine) => {
-    try { processes += (await engine.releaseIdle?.()) ?? 0; } catch { /* that engine only */ }
+  const closed = engines.map(async (engine) => {
+    try { return (await engine.releaseIdle?.()) ?? 0; } catch { return 0; } // that engine only
   });
-  if (s.host.memory) steps.push(s.host.memory.relieve().then((result) => { tabs += result.tabs; }, () => undefined));
-  await Promise.all(steps);
+  const pages = s.host.memory ? s.host.memory.relieve().then((result) => result.tabs, () => 0) : Promise.resolve(0);
+  const [counts, tabs] = await Promise.all([Promise.all(closed), pages]);
+  const processes = counts.reduce((sum, n) => sum + n, 0);
   const parts = [
     ...(processes ? [`${processes} idle engine process${processes === 1 ? '' : 'es'}`] : []),
     ...(tabs ? [`${tabs} hidden browser page${tabs === 1 ? '' : 's'}`] : []),
