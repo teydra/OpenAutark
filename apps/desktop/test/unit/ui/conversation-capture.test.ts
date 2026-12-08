@@ -6,7 +6,8 @@
 // after it, in order (KI-Runde 17.11.); nothing is taken while this device reads aloud (echo guard); with echo
 // cancellation on, a voice clearly above the reading's echo, held long enough, stops this device's own reading and is
 // taken at once – a cough, the echo itself or a microphone without echo cancellation never does; the loop stops
-// reading and listens.
+// reading and listens; a line the PC's voice is still making is not heard yet, so a person who talks then is taken and
+// the line stays unsaid (3.1.96).
 // Owns: these assertions only. Never: a real microphone or speech engine.
 
 import { test } from 'node:test';
@@ -14,8 +15,9 @@ import assert from 'node:assert/strict';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { VoiceSessions } from '../../../src/shared/voice/conversation.ts';
 import type { VoiceSessionView } from '../../../src/shared/voice/conversation.ts';
-import { ConversationCapture, PRE_ROLL_MS } from '../../../src/ui/chat/composer/conversation-audio.ts';
+import { ConversationCapture, ECHO_TAIL_MS, PRE_ROLL_MS } from '../../../src/ui/chat/composer/conversation-audio.ts';
 import { BargeInDetector, echoCancelled } from '../../../src/ui/lib/barge-in.ts';
+import { DeviceSpeech, localVoiceEngine } from '../../../src/ui/chat/composer/device-speech.ts';
 import { rms } from '../../../src/ui/lib/pcm.ts';
 import { pcm16Samples } from '../../../src/shared/voice/wav.ts';
 import type { TurnModels } from '../../../src/ui/lib/turn-detect.ts';
@@ -104,6 +106,10 @@ test('self barge-in: only with echo cancellation, only above the echo, only when
   r.run(0, 1400);
   await r.tick();
   assert.deepEqual(r.utterances, ['file_1'], 'the words said over the reading go out, taken at once');
+  const taken = await pcmOf(r.uploads[0].blob);
+  let loud = 0;
+  for (let at = 0; at + BLOCK <= taken.length; at += BLOCK) if (rms(taken.subarray(at, at + BLOCK)) > 0.2) loud += 1;
+  assert.equal(loud, 6 + 3, 'with the blocks held before the barge-in fired: the first word whole');
 
   const plain = rig({ aec: false, bargeIn: () => true });
   await plain.capture.open();
@@ -136,6 +142,13 @@ test('the barge-in detector learns the echo and wants a held voice above it', ()
   assert.equal(feed(0.5, 500), true);
   detector.stop();
   assert.equal(feed(0.5, 300), false, 'a new reading warms up again');
+  detector.stop();
+  feed(0.05, 700);
+  assert.equal(feed(0.5, 85), false);
+  detector.pause(); // a silent gap of the reading: the loud block before it does not count after it
+  now += 1_200;
+  assert.equal(feed(0.5, 85), false, 'held anew after the gap');
+  assert.equal(feed(0.5, 425), true, 'with the echo level learned before it');
   assert.equal(echoCancelled(undefined), false);
   assert.equal(echoCancelled({ getAudioTracks: () => { throw new Error('gone'); } } as unknown as MediaStream), false);
 });
@@ -296,4 +309,117 @@ test('3.1.96 (Sara): "äh, hallo?", a pause, then a 6 s question while the hello
   assert.ok(question.length / RATE >= 6, `the whole question is in one take (${(question.length / RATE).toFixed(1)} s)`);
   assert.deepEqual(sent, ['Hallo.', heard.file_2], 'the question goes out as the next line');
   capture.close();
+});
+
+/**
+ * The page's whole free-voice path on one clock: microphone → VoiceSessions → DeviceSpeech → the PC's voice, which needs
+ * `synthMs` to make a sentence and `playMs` to play it. No system voices (Sara's PC), echo cancellation on (Chromium).
+ * It returns after the caller's "hallo" went out as the call's first line.
+ */
+async function freeVoiceCall(synthMs: number, playMs: number) {
+  let now = 0;
+  let sample = 0;
+  let ids = 0;
+  let seq = 0;
+  let plays = 0;
+  let feed: ((samples: Float32Array, rate: number) => void) | undefined;
+  let onMessage: ((message: Message) => void) | undefined;
+  let due: Array<{ at: number; run: () => void }> = [];
+  const later = (ms: number, run: () => void) => { const item = { at: now + ms, run }; due.push(item); return () => { due = due.filter((other) => other !== item); }; };
+  const sent: string[] = [];
+  const uploads: Blob[] = [];
+  const words: Record<string, string> = { file_1: 'Hallo.', file_2: 'Was brauche ich für eine Kartoffelsuppe für drei?' };
+  const speech = new DeviceSpeech(localVoiceEngine({
+    active: () => true,
+    now: () => now,
+    speak: () => new Promise((resolve) => { later(synthMs, () => resolve({ audio: 'AAA=', sampleRate: RATE, durationMs: playMs })); }),
+    play: async (_samples, _rate, ended) => { plays += 1; return later(playMs, ended); },
+  }, { play: () => assert.fail('this PC has no system voice'), stop: () => undefined, canSpeak: () => false }), () => now);
+  const reader = speech.channel();
+  let capture!: ConversationCapture;
+  const sessions = new VoiceSessions({
+    rpc: {
+      call: (async (method: string, params: { fileId?: string; body?: string }) => {
+        if (method === 'chats.get') return { id: 'ch_a', title: 'Ava' };
+        if (method === 'calls.start') return { callId: 'call_1' };
+        if (method === 'voice.transcribe') return { text: words[params.fileId!] };
+        if (method === 'messages.send') { sent.push(params.body!); return { id: `m${++seq}`, seq: ++seq, meta: { call: { id: 'call_1' } } }; }
+        return { ok: true };
+      }) as never,
+      on: ((_event: string, listener: (message: Message) => void) => { onMessage = listener; return () => undefined; }) as never,
+      subscribe: async () => () => undefined,
+    },
+    publish: (view) => { if (view) capture.follow(view); },
+    speak: (micId, text) => reader.speak(text, () => sessions.spokenDone(micId)),
+    silence: () => reader.cancel(),
+    newId: () => `id_${++ids}`,
+    after: () => () => undefined,
+  });
+  capture = new ConversationCapture({ utterance: (id, fileId) => sessions.utterance(id, fileId), bargeIn: (id) => sessions.bargeIn(id) }, () => undefined, {
+    openMicrophone: async (listener) => { feed = listener; return { stream: { getAudioTracks: () => [{ getSettings: () => ({ echoCancellation: true }) }] } as unknown as MediaStream, close: () => undefined }; },
+    upload: async (blob) => { uploads.push(blob); return { id: `file_${uploads.length}` }; },
+    now: () => now,
+    speaking: () => speech.speaking(ECHO_TAIL_MS), // as browserCapture
+  });
+  const settle = async () => { for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+  /** `ms` of the microphone at `level`, the voice's work running on the same clock. */
+  const run = async (level: number, ms: number) => {
+    for (let t = 0; t < ms; t += BLOCK_MS) {
+      now += BLOCK_MS;
+      for (const item of due.filter((entry) => entry.at <= now)) { due = due.filter((other) => other !== item); item.run(); }
+      await settle();
+      feed!(block(level, sample), RATE);
+      sample += BLOCK;
+    }
+    await settle();
+  };
+  /** The call voice's answer to the hello arrives: the page hands it to the reading voice. */
+  const greet = async () => {
+    onMessage!({ id: 'r1', conversationId: 'ch_a', seq: 100, authorId: 'ag_ava', authorKind: 'agent', kind: 'text', body: 'Hallo Brigitte, ich bin da und höre dir zu. Brauchst du noch etwas für die Kartoffelsuppe?', state: 'final', silent: false, meta: { call: { id: 'call_1', voice: 'talker' } } } as unknown as Message);
+    await settle();
+  };
+  await capture.open();
+  await sessions.start('ch_a');
+  await run(0, 600);
+  await run(0.1, 900); // "äh, hallo?"
+  await run(0, 1300); // the pause ends that line
+  assert.deepEqual(sent, ['Hallo.']);
+  return { run, greet, uploads, sent, words, plays: () => plays, close: () => capture.close() };
+}
+
+test('3.1.96 (Sara, 0.3.37): the question begins while the PC voice still makes the greeting, which would sound 2 s later – the question arrives whole and the greeting is never played over her', async () => {
+  const call = await freeVoiceCall(2250, 1300);
+  await call.run(0, 900);
+  await call.greet(); // the hello's answer is there; nothing sounds yet
+  await call.run(0, 250); // 2.5 s after her hello …
+  await call.run(0.3, 6000); // … her question
+  await call.run(0, 1400);
+  assert.equal(call.uploads.length, 2, 'the question was taken');
+  assert.ok((await pcmOf(call.uploads[1])).length / RATE >= 6, 'from its first word');
+  assert.deepEqual(call.sent, ['Hallo.', call.words.file_2]);
+  assert.equal(call.plays(), 0, 'the greeting never sounds while she talks');
+  call.close();
+});
+
+test('between two sentences of an answer the microphone is open; while a sentence sounds, and its tail, nothing is taken', async () => {
+  const quiet = await freeVoiceCall(2000, 800);
+  await quiet.greet();
+  await quiet.run(0, 2000); // made
+  await quiet.run(0.05, 800); // the first sentence sounds, its echo on the microphone
+  await quiet.run(0.3, ECHO_TAIL_MS - 150); // its tail
+  await quiet.run(0, 3000);
+  assert.deepEqual([quiet.plays(), quiet.uploads.length], [2, 1], 'both sentences heard, nothing of them taken');
+  quiet.close();
+
+  const over = await freeVoiceCall(2000, 800);
+  await over.greet();
+  await over.run(0, 2000);
+  await over.run(0.05, 800);
+  await over.run(0, ECHO_TAIL_MS + 100); // the second sentence is still being made
+  await over.run(0.3, 3000); // she talks
+  await over.run(0, 1400);
+  assert.deepEqual([over.plays(), over.uploads.length], [1, 2], 'the rest stays unsaid, her words are taken');
+  assert.ok((await pcmOf(over.uploads[1])).length / RATE >= 3);
+  assert.deepEqual(over.sent, ['Hallo.', over.words.file_2]);
+  over.close();
 });
