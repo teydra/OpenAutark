@@ -17,6 +17,8 @@ export interface SkillSaveInput {
   main?: boolean;
   /** B-085: public library entries the skill draws on ("library:<id>@<rev>"); joined with the kept ones (the same entry is replaced); absent keeps them. */
   derivedFrom?: string[];
+  /** A link import: replaces only this agent's earlier URL import, otherwise creates a new own skill. */
+  linkedImport?: { url: string; documents: readonly { file: string; text: string }[] };
 }
 
 /** MM8: one skill from an agent file (SKILL.md only), stored as `ownerAgentId`'s own; without an owner in the shared library. */
