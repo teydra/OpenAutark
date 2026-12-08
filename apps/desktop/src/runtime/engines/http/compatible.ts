@@ -73,6 +73,11 @@ export class CompatibleEngine extends HttpEngine {
     return models;
   }
 
+  /** OpenRouter lists its models without a key, so a wrong one read as connected (08.12.2026); its GET /key needs it. */
+  protected override keyCheckPath(base: string): string | undefined {
+    return /(^|\.)openrouter\.ai$/.test(new URL(base).hostname) ? '/key' : undefined;
+  }
+
   protected override listedModel(raw: { id: string; display_name?: unknown }, account: Account): EngineModel {
     const profile = compatibleEffort(account.provider, raw as Record<string, unknown>);
     const key = this.profileKey(account);

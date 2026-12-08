@@ -45,7 +45,7 @@ export const OVERLOAD_COOLDOWN_MS = 5 * 60_000;
 export const MIN_COOLDOWN_MS = 60_000;
 /** 06.12.2026: a payment problem where the account service keeps no hold (a test fake, an older service) – tried again in 6 h. */
 export const BILLING_COOLDOWN_MS = 6 * 60 * 60_000;
-const SIGNED_OUT = /not signed in|not logged in|sign in|rejected this connection|api key/i;
+const SIGNED_OUT = /not signed in|not logged in|sign in|api key/i;
 /** Only the unambiguous message: "Codex is not installed or could not start." also covers a slow or crashed start. */
 const NOT_INSTALLED = /\bis not installed\.?$/i;
 
