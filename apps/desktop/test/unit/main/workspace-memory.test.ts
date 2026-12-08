@@ -1,5 +1,5 @@
 // The person's browser – main's small rules: the memory saver's timer (a tab hidden 20 min gives its page up – one
-// timer, kept tabs looked at again later), the shortcuts a page passes on, the IPC checks of the commands, a discarded
+// timer, kept tabs looked at again later), its cap and relief (workspace-saver.ts), the shortcuts a page passes on, the IPC checks of the commands, a discarded
 // tab as an entry again (its whole address in memory, the kept one on disk), up to 30 tabs, and the address field's
 // address-or-search rule.
 // Owns: these assertions. Never: Electron or real timers.
@@ -7,6 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DISCARD_AFTER_MS, DiscardTimer } from '../../../src/main/workspace-discard.ts';
+import { LiveTabs, MAX_LIVE } from '../../../src/main/workspace-saver.ts';
 import { browserCommand } from '../../../src/main/workspace-commands.ts';
 import { MAX_TABS, PersonalTabs, type TabFiles } from '../../../src/main/workspace-tabs.ts';
 import { pageKey, type KeyInput } from '../../../src/shared/api/workspace-browser-keys.ts';
@@ -57,6 +58,27 @@ test('memory saver: a tab hidden for the whole time gives its page up; shown tab
   assert.equal(time.count, 0, 'nothing hidden: no timer');
   saver.hidden('web-d'); saver.stop();
   assert.equal(time.count, 0);
+});
+
+test('memory saver: past MAX_LIVE the least recently used page goes; relief takes every page neither in use nor kept', () => {
+  const loaded = new Set<string>();
+  const keep = new Set<string>(); const inUse = new Set<string>();
+  const went: string[] = [];
+  const live = new LiveTabs({
+    loaded: () => [...loaded], keep: (id) => keep.has(id), inUse: (id) => inUse.has(id),
+    discard: (id) => { if (!loaded.delete(id)) return false; went.push(id); live.gone(id); return true; },
+  });
+  for (let i = 1; i <= MAX_LIVE; i++) { loaded.add(`web-${i}`); live.used(`web-${i}`); }
+  assert.deepEqual(went, [], `${MAX_LIVE} pages stay`);
+  live.used('web-1'); // used again: no longer the oldest
+  keep.add('web-2'); // playing sound
+  loaded.add('web-6'); live.used('web-6');
+  assert.deepEqual(went, ['web-3'], 'the least recently used page that may go');
+  inUse.add('web-6');
+  assert.equal(live.relieve(), 3, 'relief: the shown page and the kept one stay');
+  assert.deepEqual(went, ['web-3', 'web-1', 'web-4', 'web-5']);
+  assert.deepEqual([...loaded], ['web-2', 'web-6']);
+  assert.equal(live.relieve(), 0, 'nothing more to free');
 });
 
 test('a discarded tab is an entry again: its whole address in memory, only the kept address on disk; up to 30 tabs', () => {
