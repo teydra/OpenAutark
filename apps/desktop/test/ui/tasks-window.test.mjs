@@ -42,7 +42,7 @@ const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process
 const toNoon = 12 - new Date().getUTCHours();
 process.env.TZ = toNoon === 0 ? 'Etc/GMT' : `Etc/GMT${toNoon > 0 ? '-' : '+'}${Math.abs(toNoon)}`;
 
-test('Tasks page: head, quests, the one field with time marks and its receiver, the lists by state, calendar slot, row menu, task view and its edits, quest menu, phone', { timeout: 480_000, skip: new Date().getHours() >= 22 ? 'needs two hours left in the day (a slot at 23:00)' : false }, async (t) => {
+test('Tasks page: head, quests, the one field with time marks and its receiver, the lists by state, calendar slot, row menu, task view and its edits, quest menu, phone', { timeout: 480_000, skip: new Date().getHours() >= 22 ? 'needs two hours left in the day (a slot at 23:00)' : new Date().getHours() < 4 ? 'before 04:00 "morgen" means the coming day (shared/model/day-settings.ts), so its "Tomorrow" checks would read "Today"' : false }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-tasks-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
