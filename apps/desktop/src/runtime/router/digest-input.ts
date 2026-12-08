@@ -3,14 +3,17 @@
 // asks and the new lines of chats, task rooms and calls (a call's lines are chat lines). Cheap on purpose: only what is
 // new, written lines only (no status rows, no code blocks, nothing of a turn's tool use), each line, each chat and the
 // whole of it capped.
-// Privacy – only what agents of this company may read anyway: a chat with no agent in it is left out, and so is
-// everything of a private space (its chats, its agents' chats, its tasks), every "Only me" to-do with its room, and
-// what outside contacts wrote (their words are data nobody here vouches for, and the router acts on this picture).
+// Privacy – decided here, never by the model: every agent reads the picture, so a 1:1 with a person (the owner or a
+// colleague) is left out – what they ask for there reaches the router as tasks; group chats, task rooms and group calls
+// stay. Left out too: a chat with no agent in it, everything of a private space (its chats, its agents' chats, its
+// tasks), every "Only me" to-do with its room, and what outside contacts wrote (their words are data nobody here
+// vouches for, and the router acts on this picture).
 // Stored secret values are masked.
 // Owns: these queries, filters and caps. Never: calls a model or writes anything.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { isPersonId } from '../../shared/model/people.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 
 export type DigestInputDeps = Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'settings' | 'secrets'>>;
@@ -45,7 +48,7 @@ interface TaskRow { id: string; title: string; status: string; assignee_kind: st
 /** A reply still being written holds the next run's start back, so its words are not lost (an older one is a leftover). */
 const STREAMING_MS = 3_600_000;
 
-/** What the digest may not read: private spaces' agents, chats and tasks, and chats no agent is in. */
+/** What the digest may not read: 1:1s with a person, private spaces' agents, chats and tasks, and chats no agent is in. */
 function reading(db: DigestInputDeps['db']) {
   const privateSpaces = new Set(db.all<{ id: string }>(`SELECT id FROM spaces WHERE kind = 'private'`).map((row) => String(row.id)));
   const agents = db.all<{ id: string; name: string; role: string; space_id: string | null; archived_at: number | null }>('SELECT id, name, role, space_id, archived_at FROM agents ORDER BY created_at, id');
@@ -60,9 +63,13 @@ function reading(db: DigestInputDeps['db']) {
     if (ok === undefined) {
       const chat = db.get<{ space_id: string | null }>('SELECT space_id FROM conversations WHERE id = ?', [id]);
       const members = db.all<{ member_id: string; left_at: number | null }>('SELECT member_id, left_at FROM members WHERE conversation_id = ?', [id]);
-      ok = Boolean(chat) && !(chat!.space_id && privateSpaces.has(chat!.space_id)) && !hiddenTasks.has(id)
+      const present = members.filter((member) => member.left_at === null);
+      // two at most, one of them a person: theirs – unless it is a task's room, however few are in it
+      const oneToOne = present.length <= 2 && members.some((member) => member.member_id === HUMAN_ID || isPersonId(member.member_id))
+        && !db.get('SELECT 1 AS yes FROM tasks WHERE id = ?', [id]);
+      ok = Boolean(chat) && !oneToOne && !(chat!.space_id && privateSpaces.has(chat!.space_id)) && !hiddenTasks.has(id)
         && !members.some((member) => hidden.has(member.member_id))
-        && members.some((member) => member.left_at === null && active.has(member.member_id));
+        && present.some((member) => active.has(member.member_id));
       chats.set(id, ok);
     }
     return ok;
