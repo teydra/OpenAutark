@@ -1,4 +1,5 @@
-// Owns: native packaged-runtime and window checks on disposable CI hosts.
+// Owns: native packaged-runtime and window checks on disposable CI hosts – the one copy: the release, the PR checks and a
+// local run all start this file (08.12.2026; until then the release ran a second copy in .github/release-ci).
 // Never: uses real providers, installs an app or disables the renderer sandbox.
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
@@ -126,6 +127,9 @@ async function main() {
     result.secureStorage = await app.evaluate(({ safeStorage }) => ({ available: safeStorage.isEncryptionAvailable(), backend: safeStorage.getSelectedStorageBackend?.() ?? 'platform' }));
     assert.equal(result.secureStorage.available, true);
     if (process.platform === 'linux') assert.notEqual(result.secureStorage.backend, 'basic_text');
+    // 07.12.2026, from desquerteur/Autark-Plus 29290e4 (their #88): an available backend is no proof – the app's own key goes through the OS keyring and back.
+    // Not on macOS: mac-adhoc-verify starts re-signed copies in one job, and a copy reading another's keychain item would wait on a prompt.
+    if (process.platform !== 'darwin') { result.secureStorage.roundtrip = await app.evaluate(({ safeStorage }) => { const probe = `native-release-check-${Date.now()}`; const sealed = safeStorage.encryptString(probe); return !sealed.toString('latin1').includes(probe) && safeStorage.decryptString(sealed) === probe; }); assert.equal(result.secureStorage.roundtrip, true); }
     await page.screenshot({ path: `${results}/native-${process.platform}.png` });
     result.window = { ...facts, firstRunVisible: true, rendererErrors: errors };
   } finally { await app.close(); }

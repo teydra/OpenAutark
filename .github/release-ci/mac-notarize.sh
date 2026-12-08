@@ -200,7 +200,6 @@ case "${1:?step}" in
     cd "$GITHUB_WORKSPACE/apps/desktop"
     node -e 'require("@electron/asar").extractAll(process.argv[1], process.argv[2])' "$WORK/smoke/Autark.app/Contents/Resources/app.asar" "$WORK/asar"
     rm -rf app && cp -R "$WORK/asar/app" app
-    cp ../../.github/release-ci/native-release-check.cjs scripts/native-release-check.cjs # as the release workflow does
     AUTARK_MAC_APP="$WORK/smoke/Autark.app" node scripts/native-release-check.cjs 2>&1 | tee "$LOG/smoke.txt"
     cp test-results/native-darwin*.json test-results/native-darwin*.png "$LOG/" 2>/dev/null || true
     say "Intel slice under Rosetta (information only)"
