@@ -31,6 +31,9 @@ export interface PhoneCount { deviceId: string; via?: PhonePath; direct: number;
 type Ways = Record<PhonePath, number>;
 const none = (): Ways => ({ direct: 0, relay: 0 });
 
+/** The way a phone runs now: direct wins while a direct channel is open, else the relay, else none. */
+const wayOf = (open: Partial<Ways> | undefined): PhonePath | undefined => (open?.direct ? 'direct' : open?.relay ? 'relay' : undefined);
+
 /** Local midnight of the day of `ms`, or of a day `plus` days later (a DST day is 23 or 25 hours long). */
 const midnight = (ms: number, plus = 0): number => { const day = new Date(ms); return new Date(day.getFullYear(), day.getMonth(), day.getDate() + plus).getTime(); };
 
@@ -96,7 +99,7 @@ export class PhoneTraffic {
       this.time.set(deviceId, row);
     }
     const open = this.open.get(deviceId);
-    const path: PhonePath | undefined = open?.direct ? 'direct' : open?.relay ? 'relay' : undefined;
+    const path = wayOf(open);
     if (path) this.running.set(deviceId, { path, at });
     else this.running.delete(deviceId);
   }
@@ -107,7 +110,7 @@ export class PhoneTraffic {
     return [...new Set([...this.bytes.keys(), ...this.open.keys()])].map((deviceId) => {
       const bytes = this.bytes.get(deviceId) ?? none();
       const open = this.open.get(deviceId);
-      const via: PhonePath | undefined = open?.direct ? 'direct' : open?.relay ? 'relay' : undefined;
+      const via = wayOf(open);
       return { deviceId, ...(via ? { via } : {}), direct: bytes.direct, relay: bytes.relay, since: this.since, ...(bytes.relay > OVER_BYTES ? { overShare: true as const } : {}) };
     });
   }
