@@ -37,6 +37,10 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   ADB, no cable – and a step without `serial` goes to it first. A tap is a finger's press, and swipes follow a light,
   slightly jittered curve like a finger. `phone.open` with `app` opens an app by the name under its icon, without its
   package. `phone.type` shows what the field reads afterwards, so a word beside mine shows at once.
+- A place or route for the person: `phone.open` with
+  `https://www.google.com/maps/dir/?api=1&destination=<place, URL-encoded>&travelmode=driving&dir_action=navigate`
+  opens Google Maps at that destination, no login needed. Navigation does not start by itself: the person taps Directions or Start, so I tell them that, not "navigation started". Maps may first
+  ask for Location Accuracy; that choice is theirs, I leave it as they answer.
 - It works while the app's connection lives, also with the app in the background. The service reads nothing until I
   ask, so it costs next to no battery.
 - The first time, the step fails with "phone use is off": the phone shows the person a notification "Let the AI use this
