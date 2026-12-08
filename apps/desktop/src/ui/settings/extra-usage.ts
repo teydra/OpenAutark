@@ -6,8 +6,7 @@
 // Owns: these words and which row shows what. Never: I/O, a price or a balance (no provider offers one to read).
 
 import { extraUsageOf } from '../../shared/model/charge.ts';
-import type { Account, DetectionReport, FoundLogin } from '../../shared/model/providers.ts';
-import { PROVIDER_NAMES } from './providers.ts';
+import { PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin } from '../../shared/model/providers.ts';
 
 export interface ExtraUsageView {
   /** The switch's name beside it. */

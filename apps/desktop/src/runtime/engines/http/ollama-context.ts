@@ -5,7 +5,9 @@
 // is a model's own num_ctx parameter. So a request goes to a derived model `autark-ctx/<model>:<N>k` – made once with
 // /api/create {from, parameters: {num_ctx}}, which copies no weights (80 ms) – whose window fits the prompt: a power of
 // two from 16k, at most the model's own maximum (/api/show). A prompt larger than that maximum fails here with the reason,
-// so the router moves on, instead of a turn on a cut prompt. Memory: the window follows the prompt, not the maximum.
+// instead of a turn on a cut prompt; so does a window Ollama could not make (#388: no silent turn on the small default).
+// A confirmed context limit reaches the chat as a setup error, without cooling or failover. An unclassified create
+// failure may be an outage; keep it unavailable so routing can recover. Memory: the window follows the prompt.
 // Owns: the window's size, the derived model's name and making it. Never: changes a model the person made, or touches a
 // cloud model (it has its own window); an Ollama that cannot tell (an older one, a proxy) keeps the model as it is.
 
@@ -60,7 +62,7 @@ export class OllamaContext {
     if (shown.remote || !shown.max) return model;
     const size = contextSize(chars, shown.max);
     if (size === undefined) {
-      throw new HttpEngineError({ code: 'unavailable', message: `This turn (about ${Math.round(tokensOf(chars) / 1000)}k tokens) is larger than ${model}'s context window (${Math.round(shown.max / 1000)}k tokens).` });
+      throw new HttpEngineError({ code: 'bad_request', details: { setup: true }, message: `This turn needs about ${Math.ceil(tokensOf(chars) + ANSWER_TOKENS)} tokens including room for the answer; ${model}'s maximum context is ${shown.max}. Choose a model with a larger context window.` });
     }
     const name = contextModelName(model, size);
     const key = `${root}\n${name}`;
@@ -70,7 +72,10 @@ export class OllamaContext {
       this.made.set(key, making);
       making.catch(() => this.made.delete(key));
     }
-    try { await making; } catch { return model; } // could not make it: the model as it is (the default window) rather than no turn
+    try { await making; } catch (error) {
+      if (signal.aborted) throw error;
+      throw new HttpEngineError({ code: 'unavailable', message: `Autark could not set ${model}'s context to ${size} tokens (about ${Math.ceil(tokensOf(chars) + ANSWER_TOKENS)} needed including the answer). Check that Ollama can create models, then try again.` });
+    }
     return name;
   }
 

@@ -13,7 +13,7 @@
 // (first-run-model.ts) or the tour itself (ui/tour).
 
 import { signal } from '@preact/signals';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { Header } from '../lib/header.tsx';
 import { platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -42,6 +42,8 @@ function readPreset(): void {
 export function FirstRun() {
   const step = settings.value?.onboarding.step ?? 'ai';
   useEffect(readPreset, []);
+  const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { if (scroll.current) scroll.current.scrollTop = 0; }, [step, connecting.value]);
   const connect = platform === 'desktop' && can('remote.connect') ? () => { connecting.value = true; } : undefined;
   const card = step === TOUR_STEP
     ? (connect && connecting.value ? <ConnectCard key="connect" onClose={() => { connecting.value = false; }} /> : <ChoiceCard key="choice" onConnect={connect} />)
@@ -49,7 +51,7 @@ export function FirstRun() {
   return (
     <div class="first-run-view">
       {!isMobile.value && <Header zone="main" class="first-run-header" title={FIRST_RUN_TITLE} />}
-      <div class="first-run-scroll">
+      <div class="first-run-scroll" ref={scroll}>
         <div class="first-run-column">
           <p class="first-run-step" aria-live="polite">{stepText(step)}</p>
           {card}

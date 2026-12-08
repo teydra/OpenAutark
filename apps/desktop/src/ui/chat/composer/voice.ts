@@ -25,6 +25,7 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import type { Attachment } from '../../../shared/model/chat.ts';
+import { localSpeechModel } from '../../../shared/model/local-speech-models.ts';
 import type { VoiceSessionEntry, VoiceSessionView } from '../../../shared/voice/conversation.ts';
 import { voiceChats, voiceSession, voiceSessions, type VoiceChat } from '../../lib/shell-state.ts';
 import { conversationMap, loaded, settings, shownConversationId } from '../../lib/store.ts';
@@ -76,6 +77,7 @@ function conversation(): PageConversation {
   if (page) return page;
   const made = createBrowserConversation(showVoiceState);
   page = made;
+  rpc.on('voice.pull', (event) => { if (event.state === 'done' && localSpeechModel(event.id, 'tts')) cannotSpeak.value = false; }); // the voice is here: the next line is read
   effect(() => {
     const open = shownConversationId.value;
     if (open) focusVoice(open);

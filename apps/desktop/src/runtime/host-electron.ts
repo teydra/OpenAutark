@@ -80,7 +80,7 @@ export class HostBridgeClient {
 
 export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host {
   const capture: HostCapture = {
-    screenshot: (target, format) => bridge.call('screenshot', { target, format }),
+    screenshot: (target, format, maxEdge) => bridge.call('screenshot', { target, format, maxEdge }),
     displays: async () => (await bridge.call('displays', {})).displays,
   };
   return {

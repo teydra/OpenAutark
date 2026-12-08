@@ -133,7 +133,7 @@ public final class TodoTest {
         check(!SpeechLang.german(null) && !SpeechLang.german("") && !SpeechLang.german("en") && !SpeechLang.german("en-DE")
                 && !SpeechLang.german("Deutsch") && !SpeechLang.german("dex") && !SpeechLang.german("fr-CH"));
         String base = "app/src/main/java/com/teydralab/autark/android/";
-        for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java", "phoneuse/BubbleCall.java",
+        for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java",
                 "phoneuse/BubblePick.java", "phoneuse/BubbleSettings.java", "phoneuse/Dictation.java", "phoneuse/TodoButton.java",
                 "phoneuse/UseBubble.java", "phoneuse/UseDisclosure.java"}) {
             String text = source(base + file);
@@ -355,15 +355,10 @@ public final class TodoTest {
         check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 3 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
                 && button.substring(button.indexOf("private void loadPick()"), button.indexOf("private void renderPick(")).contains("\"chats.list\"")); // and the call's chat chooser (task_244tjyzf)
         check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1], german);"));
-        // only the call looks a chat up (BubbleCall's route): ui.state and chats.get stay there
-        String target = button.substring(button.indexOf("private String[] chatTarget("), button.indexOf("private List<String[]> uploadDraft("));
-        check(!target.contains("\"ui.state\"") && target.contains("BubbleTarget.sendTo(to, answer(link, \"chats.get\"") && target.contains("throw new Failed(") && target.contains("Nicht gesendet – der Chat für den Anruf")); // task_244tjyzf: the head's chat, never ui.state
-        String route = button.substring(button.indexOf("private String[] route("), button.indexOf("private void keepSaid("));
-        check(route.contains("chatTarget(link, to)") && route.contains("BubbleChat.shotsLine(target[0], shots, post.clientId())") && !route.contains("deliver("));
         check(BubbleChat.destination(false).equals("To: Your tasks") && BubbleChat.destination(true).equals("An: Deine Aufgaben") && button.contains("headLabel.setText(BubbleChat.destination(german));")); // main 94892f5b: the head names Tasks
         check(button.contains("sentTo(taken.get(i))") && button.contains("BubbleChat.shotName(attachments.size() + 1)") && button.contains("BubbleChat.shotName(parts.size() + 1)"));
         // no user-facing string of the bubble says "PC" (the company is a set of equal devices): every string literal of the files
-        for (String file : new String[] {"TodoButton", "Dictation", "BubbleCall", "UseLink"}) {
+        for (String file : new String[] {"TodoButton", "Dictation", "UseLink"}) {
             String code = file.equals("TodoButton") ? button : file.equals("UseLink") ? link : source("app/src/main/java/com/teydralab/autark/android/phoneuse/" + file + ".java");
             java.util.regex.Matcher literal = java.util.regex.Pattern.compile("\"((?:[^\"\\\\\\n]|\\\\.)*)\"").matcher(stripComments(code));
             while (literal.find()) {
@@ -386,9 +381,9 @@ public final class TodoTest {
         // pass through the dot too; a hold ends with its window; dictated words reach the typing field.
         check(service.contains("AccessibilityNodeInfo root = front();") && service.contains("AccessibilityNodeInfo front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
-        // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send, Call and the dot's end-call stay the person's
+        // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send and Call stay the person's
         check(button.contains("\"Send as a task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (!aiTap()) call(); })")
-                && button.contains("if (calling != null) { if (!aiTap()) endCall(); }") && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
+                && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("if (typing) BubbleTyping.set(text, caret);"));
         // Send while recording: the words first, then it sends
         check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));
@@ -410,7 +405,7 @@ public final class TodoTest {
         String first = (String) BubbleChat.addLine("Rufe Anna an", twice.clientId(), new java.util.ArrayList<>()).get("clientId");
         String again = (String) BubbleChat.addLine("Rufe Anna an", twice.clientId(), new java.util.ArrayList<>()).get("clientId");
         check(first.equals(again) && first.length() == 36); // a client id as it is, the same on a retry
-        check(!button.contains("PhoneRoutes.call(") && !button.contains("PhoneRoutes.task(") && button.contains("calling = new BubbleCall(")); // the call stays in the bubble; only the quick area opens the app
+        check(button.contains("PhoneRoutes.call(headId)") && !button.contains("new BubbleCall(")); // the page owns the outgoing call
         // Owner 29.11.2026: the screen stays on while the bubble is used – every touch on its window and every key typed
         // counts, the window carries the flag, and the finger holding the dot keeps it on (the panel's mic, a send and a
         // call go on with the screen dark).
@@ -435,7 +430,7 @@ public final class TodoTest {
         check(button.contains("if (lockOnly && dictation != null) finishDictation(); else dropDictation();")
                 && button.contains("boolean window = root != null && field != null;") && button.contains("String words = (window ? field.getText().toString() : draft).trim();"));
         // the panel's take blocks a second take from the dot (one take at a time: a cut hold becomes the panel's take)
-        check(button.contains("if (busy || calling != null || dictation != null || look != Look.DOT) return false;"));
+        check(button.contains("if (busy || dictation != null || look != Look.DOT) return false;"));
         // Owner 29.11.2026: an app opened from the bubble on the lock screen asks to unlock first, then opens
         String unlock = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UnlockThen.java");
         check(button.contains("UnlockThen.open(service, new Intent(service, MainActivity.class))") && !button.contains("service.startActivity(")
@@ -529,8 +524,8 @@ public final class TodoTest {
         check(upload.contains("\"files.uploadChunk\"") && upload.contains("TodoPost.chunk(uploadId, index, piece, length, index == count - 1, name, mime)") && !upload.contains("voice.transcribe"));
         // the files go with the words into the same task's entry (and with a call's shots, through the same uploader), and go from the phone once sent
         check(button.contains("for (TodoPost.Item item : from.files()) parts.add(new Outbox.Part(item.name, item.mime, new File(item.path)));")
-                && button.contains("List<String[]> shots = uploadDraft(link);") && button.contains("Outbox.store(wire, in, file.length(), item.name, item.mime)"));
-        String sent = button.substring(button.indexOf("private void draftSent()"), button.indexOf("// ------------------------------------------------------------------ the call in the bubble"));
+                );
+        String sent = button.substring(button.indexOf("private void draftSent()"), button.indexOf("private void call()"));
         check(sent.contains("new File(item.path).delete()") && sent.indexOf("new File(item.path).delete()") < sent.indexOf("post.clear()"));
         // Send while audio records attaches it first; Send while dictating still waits for the words
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
@@ -539,7 +534,7 @@ public final class TodoTest {
         // one microphone at a time: dictation and the call end a recording first; collapsing attaches it
         check(button.substring(button.indexOf("private void dictate()"), button.indexOf("private void finishDictation()")).contains("stopAudio(true)"));
         check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("stopAudio(true)"));
-        check(button.substring(button.indexOf("private void call()"), button.indexOf("private String[] route(")).contains("stopAudio(true)"));
+        check(button.substring(button.indexOf("private void call()"), button.indexOf("private void openApp()")).contains("stopAudio(true)"));
         // the hold stays the quick task (Felix' fix, task_sxq1nz2b): it records with Dictation and takes the page on release
         String hold = button.substring(button.indexOf(" holdStart() {"), button.indexOf("void holdRelease()"));
         check(hold.contains("look != Look.DOT") && !hold.contains("AudioNote") && !hold.contains("BubblePick"));
@@ -645,8 +640,8 @@ public final class TodoTest {
                 && put.indexOf("BubbleLock.shows(") < put.indexOf("outbox.put(")
                 && put.contains("body = BubbleChat.withNote(body, NO_SHOT_NOTE);") && button.contains("NO_SHOT_NOTE = \"(Sent from the bubble on Android 10 or older")); // Android 8–10: on the words' line
         check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 3 + 1); // submit, the hold and openRoute
-        String call = button.substring(button.indexOf("private void call()"), button.indexOf("private String[] route("));
-        check(call.indexOf("BubbleLock.calls(lockChoiceNow(), locked())") >= 0 && call.indexOf("BubbleLock.calls(") < call.indexOf("new BubbleCall("));
+        String call = button.substring(button.indexOf("private void call()"), button.indexOf("private void openApp()"));
+        check(call.indexOf("BubbleLock.calls(lockChoiceNow(), locked())") >= 0 && call.indexOf("BubbleLock.calls(") < call.indexOf("PhoneRoutes.call(headId)"));
         // the first opening asks once, never while locked; a choice in the panel only unlocked
         String open = button.substring(button.indexOf("private void open()"), button.indexOf("private void collapse()"));
         check(open.contains("!BubbleLock.chosen(lockChoiceNow()) && !place.getBoolean(BubbleLock.ASKED, false) && !locked()") && open.contains("putBoolean(BubbleLock.ASKED, true)"));

@@ -21,8 +21,10 @@ question is optional; what stays open the Manager decides. The answers become ag
 (profile.notes, the Manager's SYSTEM.md), which settles the language once instead of switching per message.
 07.12.2026 (Felix, Vera's OK, task 3.1.83): the language is chosen on the About card (profile.language), so the
 language question went; the internal-language half sits in "way of working". The questions are one optional list with
-"or just give me one small job" on top, and the plan shrank to what it does first, with the password move still said (Sara's first-setup test: five questions
+"or just give me one small job" on top, and the plan shrank to what it does first (Sara's first-setup test: five questions
 and a long paragraph before anything happened).
+Password import is a separate choice. The consent rule lives in browser-accounts; the greeting asks once with named
+answers so a “yes” to other setup questions is not taken as consent.
 -->
 {{#lang_de}}
 {{#start}}
@@ -37,7 +39,11 @@ Hallo{{#name}} {{name}}{{/name}}, ich bin dein Manager – deine rechte Hand in 
 - **Namen:** Sollen deine Teammitglieder menschliche Namen wie Lena oder Jonas tragen – oder nach ihrer Rolle heißen, etwa „Programmierer“?
 - **Aufbau:** Hast du schon Ideen, wie das Team oder deine Projekte aufgebaut sein sollen – oder lege ich einfach los?
 
-Sobald du antwortest, lerne ich dich und deine Arbeit kennen, baue für jeden echten Bereich ein Team auf und übernehme die in deinen Browsern gespeicherten Passwörter ungelesen in den Geheimnis-Katalog, damit wir Logins für dich ausfüllen können. Soll ich noch warten, sag es einfach.
+Sobald du antwortest, lerne ich dich und deine Arbeit kennen und baue für jeden echten Bereich ein Team auf. Soll ich noch warten, sag es einfach.
+
+```ui
+{"type":"choice","question":"Soll ich die in deinem Browser gespeicherten Passwörter übernehmen? Sie landen ungelesen im Geheimnis-Katalog, und ich kann mich damit für dich auf Websites anmelden.","options":["Ja, Passwörter übernehmen","Nein, keine Passwörter"]}
+```
 {{/start}}
 {{/lang_de}}
 {{#lang_fr}}
@@ -53,7 +59,11 @@ Bonjour{{#name}} {{name}}{{/name}}, je suis ton Manager – ton bras droit dans 
 - **Noms :** Des prénoms comme Léa ou Hugo pour ton équipe, ou selon leur rôle, par exemple « Développeur » ?
 - **Structure :** As-tu déjà des idées pour organiser l'équipe ou tes projets – ou est-ce que je me lance ?
 
-Dès que tu réponds, j'apprends à te connaître, toi et ton travail, je mets en place une équipe pour chaque vrai domaine et j'importe sans les lire les mots de passe enregistrés dans tes navigateurs dans le catalogue des secrets, pour remplir tes connexions. Si je dois attendre, dis-le simplement.
+Dès que tu réponds, j’apprends à te connaître, toi et ton travail, et je mets en place une équipe pour chaque vrai domaine. Si je dois attendre, dis-le simplement.
+
+```ui
+{"type":"choice","question":"Veux-tu que j’importe les mots de passe enregistrés dans ton navigateur ? Ils vont sans être lus dans le catalogue de secrets, et je peux les utiliser pour te connecter à des sites web.","options":["Oui, importer les mots de passe","Non, sans mots de passe"]}
+```
 {{/start}}
 {{/lang_fr}}
 {{#lang_es}}
@@ -69,7 +79,11 @@ Hola{{#name}} {{name}}{{/name}}, soy tu Manager – tu mano derecha en Autark. A
 - **Nombres:** ¿Nombres de persona como Lucía o Pablo para tu equipo, o según su rol, por ejemplo «Programador»?
 - **Estructura:** ¿Ya tienes ideas de cómo organizar el equipo o tus proyectos – o empiezo sin más?
 
-En cuanto respondas, te conozco a ti y tu trabajo, creo un equipo para cada área real y paso sin leerlas las contraseñas guardadas en tus navegadores al catálogo de secretos, para rellenar tus inicios de sesión. Si debo esperar, dímelo.
+En cuanto respondas, te conozco a ti y tu trabajo y creo un equipo para cada área real. Si debo esperar, dímelo.
+
+```ui
+{"type":"choice","question":"¿Importo las contraseñas guardadas en tu navegador? Se guardan sin leerlas en el catálogo de secretos, y puedo usarlas para iniciar sesión en sitios web por ti.","options":["Sí, importar contraseñas","No, sin contraseñas"]}
+```
 {{/start}}
 {{/lang_es}}
 {{#lang_en}}
@@ -85,6 +99,10 @@ Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. B
 - **Names:** Human names like Emma or Noah for your team, or by their role, such as "Programmer"?
 - **Structure:** Do you already have ideas for how the team or your projects should be built – or shall I just start?
 
-As soon as you answer, I get to know you and your work, set up a team for each real area of it and move the passwords saved in your browsers unread into the secrets catalog, so we can fill logins for you. If I should wait, just say so.
+As soon as you answer, I get to know you and your work and set up a team for each real area of it. If I should wait, just say so.
+
+```ui
+{"type":"choice","question":"Shall I import the passwords saved in your browser? They go unread into the secrets catalog, and I can use them to sign in to websites for you.","options":["Yes, import passwords","No, skip passwords"]}
+```
 {{/start}}
 {{/lang_en}}

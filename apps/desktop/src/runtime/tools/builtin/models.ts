@@ -69,7 +69,7 @@ import { roomOf } from '../../tasks/thread.ts';
 
 const listModels = defineTool<{ category?: string; includeUnavailable?: boolean }>({
   name: 'models.list',
-  description: 'Compares the models I can use, best first for a kind of work. Each with tier, source, efforts, fit, price per 1M tokens and smarts 0–100; I ask for one with model.set.',
+  description: 'Compares the models I can use, best first for a kind of work. Each with tier, source, efforts, fit, price per 1M tokens, Artificial Analysis index and our smarts; I ask for one with model.set.',
   inputSchema: {
     type: 'object',
     properties: {

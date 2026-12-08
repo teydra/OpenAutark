@@ -5,7 +5,9 @@
 // still heard are the next line, KI-Runde 17.11.) and not right after a reply was spoken (echo guard: its tail may still
 // reach the microphone). The sink also hears when each take's speech ended (`spoke`, for the call turn's log line,
 // ui/chat/call/turn-meter.ts). Replies are read through the page's one speech output (device-speech.ts);
-// while anything is read (and its tail) the capture takes nothing. Self barge-in (`bargeIn`): with the browser's
+// while anything is heard (and its tail) the capture takes nothing. A reading that does not sound yet – the PC's voice is
+// still making the line or its next sentence – leaves the microphone open: a person who talks then stops it before it is
+// heard (3.1.96: those silent seconds ate the question said after the hello). Self barge-in (`bargeIn`): with the browser's
 // echo cancellation on, a voice clearly above the reading's echo stops the reading and is taken at once
 // (ui/lib/barge-in.ts); without it the echo guard stays as it was. 3.1.96: a take already running when a reading starts is
 // the person talking (no echo starts a take) – it barges in the same way and is kept whole, never dropped. B-082: Silero VAD + Smart Turn (ui/lib/turn-models.ts, a
@@ -22,7 +24,7 @@ import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { PCM_RATE, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples, pcm16Wav } from '../../../shared/voice/wav.ts';
 import { createTurnDetector, type TurnModels } from '../../lib/turn-detect.ts';
-import { BargeInDetector, echoCancelled } from '../../lib/barge-in.ts';
+import { BARGE_IN, BargeInDetector, echoCancelled } from '../../lib/barge-in.ts';
 import { deviceSpeech, prepareLocalVoice } from './device-speech.ts';
 import { callMuted } from '../call/mute.ts';
 
@@ -30,7 +32,10 @@ import { callMuted } from '../call/mute.ts';
 export const ECHO_TAIL_MS = 450;
 /** Audio kept before the start edge, so the first word is whole. */
 export const PRE_ROLL_MS = 300;
-const PRE_ROLL_BYTES = (PRE_ROLL_MS * PCM_RATE * 2) / 1000;
+const bytesOf = (ms: number) => (ms * PCM_RATE * 2) / 1000;
+const PRE_ROLL_BYTES = bytesOf(PRE_ROLL_MS);
+/** A self barge-in fires only after the voice was held this long: its take reaches back that much further. */
+const BARGE_PRE_ROLL_BYTES = bytesOf(PRE_ROLL_MS + BARGE_IN.holdMs);
 
 /** Where captured speech goes: the page's conversation loop. */
 export interface CaptureSink {
@@ -127,7 +132,9 @@ export class ConversationCapture {
     const pcm = this.encoder.push(samples);
     this.take?.push(pcm);
     this.keepPreRoll(pcm);
-    const echo = this.deps.speaking?.() === true; // another reader of this device is heard aloud
+    const sounding = this.deps.speaking?.();
+    const echo = sounding === true; // this device is heard aloud (any reader)
+    const unheard = this.status === 'speaking' && sounding === false; // the reading is still being made: nothing sounds
     const now = this.deps.now();
     const level = rms(samples);
     if (this.take && (this.status === 'speaking' || echo)) {
@@ -136,18 +143,20 @@ export class ConversationCapture {
       this.barged = true;
       if (this.status === 'speaking' && this.sink.bargeIn?.(micId)) { this.status = 'listening'; this.quietUntil = 0; }
     }
-    if (this.status === 'speaking' && this.aec && this.sink.bargeIn && this.barge.feed(level, now) && this.sink.bargeIn(micId)) {
+    if (unheard) this.barge.pause(); // the detector below hears only what sounds
+    if (this.status === 'speaking' && !unheard && this.aec && this.sink.bargeIn && this.barge.feed(level, now) && this.sink.bargeIn(micId)) {
       this.barged = true; // talked over this device's own reading: take it now, no echo tail
       this.status = 'listening';
       this.quietUntil = 0;
       this.detector.reset();
       this.detector.begin(); // the take has begun
-      this.record();
+      this.record(BARGE_PRE_ROLL_BYTES);
       return;
     }
     const kept = this.take !== null && this.barged; // a take that talked over a reading runs to its end
-    if (!kept && ((this.status !== 'listening' && this.status !== 'transcribing') || now < this.quietUntil || (echo && !this.barged))) {
-      this.discard(); // nothing is taken while the loop starts or speaks
+    const open = this.status === 'listening' || this.status === 'transcribing' || unheard;
+    if (!kept && (!open || now < this.quietUntil || (echo && !this.barged))) {
+      this.discard(); // nothing is taken while the loop starts or is heard
       this.detector.reset();
       return;
     }
@@ -156,16 +165,19 @@ export class ConversationCapture {
     if (edge === 'start') this.record(); else if (edge === 'end') this.finish();
   }
 
-  /** The block and at least PRE_ROLL_MS of PCM before it, always kept: a take starts with it (the start edge comes a block late). */
+  /** The block and the PCM before it that a take may start with, always kept. */
   private keepPreRoll(pcm: Uint8Array): void {
-    while (this.preRoll.length && this.preBytes - this.preRoll[0].byteLength >= PRE_ROLL_BYTES) this.preBytes -= this.preRoll.shift()!.byteLength;
+    while (this.preRoll.length && this.preBytes - this.preRoll[0].byteLength >= BARGE_PRE_ROLL_BYTES) this.preBytes -= this.preRoll.shift()!.byteLength;
     this.preRoll.push(pcm);
     this.preBytes += pcm.byteLength;
   }
 
-  private record(): void {
+  /** A take starts with the block that started it and at least `before` bytes ahead of it (the start edge comes a block late). */
+  private record(before = PRE_ROLL_BYTES): void {
     if (!this.mic || this.take) return;
-    this.take = [...this.preRoll]; // already holds the block that started it
+    let from = this.preRoll.length - 1;
+    for (let bytes = 0; from > 0 && bytes < before;) bytes += this.preRoll[--from].byteLength;
+    this.take = this.preRoll.slice(from);
   }
 
   private finish(): void {

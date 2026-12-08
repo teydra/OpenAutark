@@ -19,6 +19,7 @@
 
 import { spawn as nodeSpawn, type SpawnOptions } from '../../../host/child-process.ts';
 import { realpathSync } from 'node:fs';
+import type { FileObservation, FileVersion } from '../../../shared/model/context-ledger.ts';
 import { mkdir, open, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ActionDescription, ToolContext, ToolDef } from '../types.ts';
@@ -35,6 +36,19 @@ import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: file
 import { shellDeleteRefusal } from '../../files/shell-deletes.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
+
+async function observedVersion(file: string): Promise<FileVersion | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const s = await Promise.race([stat(file), new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 200); })]);
+    return s ? { dev: s.dev, ino: s.ino, size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs } : undefined;
+  } catch { return undefined; } finally { if (timer) clearTimeout(timer); }
+}
+async function observed(file: string, kind: FileObservation['kind'], before?: FileVersion): Promise<FileObservation> {
+  const [version, parentVersion] = await Promise.all([observedVersion(file), observedVersion(path.dirname(file))]);
+  return { path: file, kind, version, parentVersion,
+    ...(before && version && JSON.stringify(before) !== JSON.stringify(version) ? { changedDuringRead: true } : {}) };
+}
 
 const MAX_READ = 256 * 1024;
 const PATH = { type: 'string', minLength: 1, maxLength: 1024 };
@@ -227,6 +241,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       if (!info?.isFile()) return failure(await missText(ctx, args.path, file)); // B-080: what is there (a folder: its listing)
       // Only the bytes needed are read: the start (maxBytes, default MAX_READ), or up to LINE_READ_BYTES for lines
       // further down – a big file (or one a linked PC asks for) never fills memory. B-048: lines in windows (file-window.ts).
+      const before = await observedVersion(file);
       const limit = args.fromLine !== undefined && args.fromLine > 1 ? LINE_READ_BYTES : (args.maxBytes ?? MAX_READ);
       const handle = await open(file, 'r');
       let body: string;
@@ -235,7 +250,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
         body = buffer.subarray(0, bytesRead).toString('utf8');
       } finally { await handle.close(); }
-      return text(lineWindow(body, args, { size: info.size, readBytes: Math.min(limit, info.size) }));
+      return { ...text(lineWindow(body, args, { size: info.size, readBytes: Math.min(limit, info.size) })), fileObservation: await observed(file, 'read', before) };
     },
   });
   // A command line ends at 32,767 characters (os error 206), so files.write takes bytes too – base64 or a whole data: URL.
@@ -255,7 +270,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       await mkdir(path.dirname(file), { recursive: true });
       const data = args.base64 ? Buffer.from(args.content.replace(/^data:[^,]*,/, ''), 'base64') : args.content;
       await writeFile(file, data, { ...(args.base64 ? {} : { encoding: 'utf8' as const }), flag: args.append ? 'a' : 'w' });
-      return json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length });
+      return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length }), fileObservation: await observed(file, 'write') };
     },
   });
 
@@ -268,12 +283,13 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     describe: (args, ctx) => readAction(ctx, `List ${args.path ?? '.'}`, args.path),
     async run(args, ctx) {
       const dir = await readPath(ctx, args.path);
+      const before = await observedVersion(dir);
       const entries = await readdir(dir, { withFileTypes: true }).catch(() => undefined);
       if (!entries) return failure(await missText(ctx, args.path ?? '.', dir, 'folder')); // B-080: the nearest folder's listing
       const lines = entries.slice(0, LIST_ENTRIES).map((entry) => `${entry.isDirectory() ? 'dir ' : 'file'} ${entry.name}`);
       const rest = entries.length - lines.length; // B-089: what is not shown is said, with the call that finds it
       if (rest > 0) lines.push(`[${LIST_ENTRIES} of ${entries.length} entries shown; ${rest} more are in this folder – files.search with a part of a name and this path finds them.]`);
-      return text(lines.length ? lines.join('\n') : '(empty)');
+      return { ...text(lines.length ? lines.join('\n') : '(empty)'), fileObservation: await observed(dir, 'list', before) };
     },
   });
 

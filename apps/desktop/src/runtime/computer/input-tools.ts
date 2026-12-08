@@ -7,6 +7,7 @@
 // Owns: the two tools' schemas and texts, picking the window. Never: returns or logs a point, a label or the value.
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { welcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import type { ToolContext, ToolDef } from '../tools/types.ts';
 import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
@@ -65,7 +66,7 @@ export function computerInputTools(computer: Pick<ComputerService, 'inputDeps'>)
       if (window.minimized || !window.rect) return failure('That window is minimized. I bring it up first (computer.act focus_window). Nothing was recorded.');
       const before = await readWindow(d.helper(), window, ctx.signal);
       ctx.status('recording on this PC – the person does it now');
-      const recorded = await recordWindow(d, { window, agent: ctx.agent?.name ?? 'Autark', caller: callerOf(ctx), signal: ctx.signal });
+      const recorded = await recordWindow(d, { window, german: welcomeLanguage(ctx.services.settings.get().profile.language) === 'de', caller: callerOf(ctx), signal: ctx.signal });
       if (recorded.result === 'cancelled') return failure('The person clicked ✕ (or the task stopped). Nothing was recorded.');
       if (recorded.result === 'timeout') return failure(`No ✓ within ${RECORD_SECONDS} s. Nothing was recorded; I ask the person once more only if they still want it.`);
       if (recorded.result !== 'done') return failure(`The recorder could not run on this PC (${recorded.message ?? recorded.result}). Nothing was recorded.`);

@@ -275,6 +275,8 @@ export function fitLocalSpeech(hardware: SpeechHardware, language = 'en', instal
 export interface LocalSpeechModels { models: LocalSpeechOffer[]; engine: { ready: boolean; error?: string } }
 
 /** voice.speak: one spoken line – base64 PCM16 LE mono at `sampleRate` ('' for a blank line). */
+/** A speaker of the PC's voice, by number ('0' …): all the shared voice.ttsVoice and voice.speak take. A system voice's name stays on the device that speaks it. */
+export const SPEAKER_NUMBER = /^\d{1,2}$/;
 export interface SpokenAudio { audio: string; sampleRate: number; durationMs: number }
 
 /** Progress of one voice.pullLocal (event 'voice.pull'): bytes so far and in all, then 'done' or 'failed'. */

@@ -190,7 +190,8 @@ export function speakable(markdown: string, max = 4000): string {
     .replace(/```[\s\S]*?(```|$)/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/^[ \t]*[-+•][ \t]+/gm, '')
+    .replace(/^[ \t]*[-+•*][ \t]+/gm, '')
+    .replace(/^[ \t]*\[[ xX]\][ \t]+/gm, '') // a task list's box
     .replace(/[`*_#>|~]+/g, ' ')
     .replace(/([^\s.!?:;,])[ \t]*\n\s*(?=\S)/g, '$1. ')
     .replace(/\s+/g, ' ')

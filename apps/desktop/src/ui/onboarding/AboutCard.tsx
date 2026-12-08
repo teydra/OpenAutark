@@ -1,6 +1,6 @@
 // The first run's last card, About you: the person's name and the company (settings.profile, also in
 // Settings › General) and the company's security mode (owner 19.11.2026: "Beim Onboarding nur den Modus wählen") – two
-// radio rows above Start, "Trust AI" or "Secure", one or two sentences each (settings/security-model.ts
+// radio rows at the top, "Trust AI" or "Secure", with short summaries (settings/security-model.ts
 // MODE_ROWS; a choice changes only the rows' colour, nothing moves). Start writes settings.json `security` as that
 // mode's defaults (firstRunSecurity: Secure starts with much closed; Set up again keeps a company's own switches when
 // the mode stays) and ends the first run: onboarding.start has the runtime post the app's start text in the Manager's
@@ -13,7 +13,7 @@
 // 25.11.2026: below it the anonymous usage count; since 02.12.2026 it has no tick – one line says what is counted
 // (settings/usage-count.ts; README › What Autark counts).
 // 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding, task_mp9q72bg): the mode choice comes first, above
-// the name and well before the two ticks, under the question "How far may your team go?" – the welcome card points here
+// the name, next to the library choice, under the question "How far may your team go?" – the welcome card points here
 // ("in step 2 you choose how much it may do without asking"). Trust AI is the settings default (owner 19.11.2026); a new company's first run preselects Secure (aboutDefaults); the Trust AI row says
 // concretely what it does without asking, with Secure right beside it (MODE_ROWS).
 // 08.12.2026 (Konrad, on Sara's first-setup test, task 3.1.83): a company in its first ever run finds Secure chosen and
@@ -53,7 +53,7 @@ export const MODE_LATER = 'You can change this later in Settings › Security.';
 
 /** The tick's text (the README's "The public library" says the same in full). */
 export const SHARE_TITLE = 'Public library';
-export const SHARE_TEXT = 'Your agents may share skills and notes worth sharing with everyone (public, CC0). Each text is checked for secrets, paths, e-mail addresses and internal names first, and what fails a check stays here.';
+export const SHARE_TEXT = 'Let agents share skills and notes anyone can reuse. Autark checks for private details first.';
 
 export function AboutCard() {
   const profile = settings.value?.profile;
@@ -98,7 +98,7 @@ export function AboutCard() {
     } catch (failure) { toastError(failure, 'Could not go back'); } finally { setBusy(null); }
   };
   return (
-    <Card id="first-run-about" title="About you" actions={<>
+    <Card id="first-run-about" title="About you" status={<StatusLine text={error ?? (model && `Your Manager answers with ${model}.`)} tone={error ? 'error' : undefined} />} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
       <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>Start</Button>
     </>}>
@@ -107,10 +107,14 @@ export function AboutCard() {
         {MODE_ROWS.map((row) => (
           <label key={row.id} class={`first-run-access-row${mode === row.id ? ' chosen' : ''}`}>
             <input type="radio" name="first-run-mode" value={row.id} checked={mode === row.id} onChange={() => setMode(row.id)} />
-            <span class="first-run-access-text"><span class="first-run-access-title">{row.title}</span> – {row.text}</span>
+            <span class="first-run-access-text"><span class="first-run-access-title">{row.title}</span><span class="first-run-mode-summary">{row.summary}</span></span>
           </label>
         ))}
       </fieldset>
+      <label class={`first-run-access-row first-run-share${share ? ' chosen' : ''}`}>
+        <input type="checkbox" checked={share} onChange={(event) => setShare(event.currentTarget.checked)} />
+        <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>
+      </label>
       <div class="first-run-fields">
         <label class="first-run-field">
           <span class="field-label">Your name</span>
@@ -128,12 +132,7 @@ export function AboutCard() {
           </select>
         </label>
       </div>
-      <label class={`first-run-access-row first-run-share${share ? ' chosen' : ''}`}>
-        <input type="checkbox" checked={share} onChange={(event) => setShare(event.currentTarget.checked)} />
-        <span class="first-run-access-text"><span class="first-run-access-title">{SHARE_TITLE}</span> – {SHARE_TEXT}</span>
-      </label>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
-      <StatusLine text={error ?? (model && `Your Manager answers with ${model}.`)} tone={error ? 'error' : undefined} />
     </Card>
   );
 }

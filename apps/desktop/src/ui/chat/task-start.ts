@@ -4,7 +4,7 @@
 // notes with "Done when", the task's files as attachments, the person's own open to-do (and an answered ask with no chat line,
 // whose answer is nowhere else) with its tool under it; none for an
 // ask whose own line stands in the room (the asker's message with its block is the start) and none for a part (it opens
-// its task's chat); none of the maker's words when the room's first stored line already holds them (wordsStand).
+// its task's chat); none of the maker's words when the room already holds them as their own message (wordsStand).
 // Owns: startOf. Never: draws (TaskStart.tsx), or decides where the room's lines come from.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -28,22 +28,32 @@ export interface TaskStartView {
 
 type StartTask = Pick<Task, 'id' | 'parentId' | 'kind' | 'title' | 'notes' | 'doneWhen' | 'files' | 'createdBy' | 'createdAt' | 'messageId' | 'conversationId' | 'assigneeKind' | 'assigneeId' | 'status' | 'widget'>;
 
+type RoomLine = Pick<Message, 'kind' | 'authorKind' | 'authorId' | 'taskId' | 'state' | 'createdAt'>;
+
+/** How long after its task a person's words can be written and still be the request (tasks/quick.ts writes them right after the row). */
+const WITH_THE_TASK_MS = 60_000;
+
 /**
- * Whether the room's first stored line is its maker's own words for this task (runtime tasks/quick.ts firstLine: a line
- * typed on the Tasks page, the float bar or a phone stands there as the person's message): then the start draws no
- * second bubble of them (07.12.2026, Sara's 0.3.35 test: one request showed twice) – only the to-do's tool, if any.
+ * Whether the room already holds its maker's words as their own message (runtime tasks/quick.ts firstLine: a line typed on
+ * the Tasks page, the float bar or a phone): then the start draws no second bubble of them – only the to-do's tool, if
+ * any. Looked at: the first line somebody wrote. A system line ('status': "the person → Manager") is nobody's words and
+ * stands before them when the task was handed on as it was made (08.12.2026: looking at the room's very first line showed
+ * every such request twice). Only a person's line written with the task counts: a later message is no request, and an
+ * agent's task keeps its title and notes.
  */
-export function wordsStand(task: Pick<Task, 'id' | 'createdBy'>, first: Pick<Message, 'kind' | 'authorId' | 'taskId'> | undefined): boolean {
-  return first !== undefined && first.kind === 'text' && first.authorId === task.createdBy && first.taskId === task.id;
+export function wordsStand(task: Pick<Task, 'id' | 'createdBy' | 'createdAt'>, lines: readonly RoomLine[]): boolean {
+  const first = lines.find((line) => line.kind !== 'status' && line.state !== 'sending');
+  return first !== undefined && first.kind === 'text' && first.authorKind === 'human' && first.authorId === task.createdBy
+    && first.taskId === task.id && first.createdAt - task.createdAt < WITH_THE_TASK_MS;
 }
 
-/** The start of room `roomId` for its task (see the header), or null when the room has none of its own. `first`: the room's first stored line. */
-export function startOf(task: StartTask, roomId: string, first?: Pick<Message, 'kind' | 'authorId' | 'taskId'>): TaskStartView | null {
+/** The start of room `roomId` for its task (see the header), or null when the room has none of its own. `lines`: the room's lines from its first on. */
+export function startOf(task: StartTask, roomId: string, lines: readonly RoomLine[] = []): TaskStartView | null {
   if (task.parentId || task.id !== roomId) return null; // a part: its task's chat starts with its task (its own old thread with none)
   if (task.messageId && lineRoomOf(task) === roomId) return null; // an ask: its asker's line stands here (a tool ask names no chat)
   // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer.
   const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && !task.messageId));
-  const stands = wordsStand(task, first);
+  const stands = wordsStand(task, lines);
   if (stands && !tool) return null;
   const body = stands ? '' : [task.title.trim(), task.notes.trim(), task.doneWhen?.trim() ? `**Done when:** ${task.doneWhen.trim()}` : '']
     .filter(Boolean).join('\n\n');

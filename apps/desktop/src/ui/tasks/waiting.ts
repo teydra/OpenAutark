@@ -58,9 +58,10 @@ type Stated = Waiting & Pick<TaskView, 'assigneeKind' | 'assigneeId' | 'running'
 
 /**
  * The task detail's one sentence of state – "Mara is on it" only while a turn really runs, "Waiting on you since 10:14",
- * "Done 10:14" (an earlier day: "Done Mon 10:14"), "Dropped"; an owner's open work between turns is "Mara has it".
+ * "Done 10:14" (an earlier day: "Done Mon 10:14"), "Dropped"; an owner's open work between turns is "Mara has it" –
+ * with `waitsForAi` (08.12.2026: no account can run the owner's work now) "Waiting for an AI model".
  */
-export function stateLine(task: Stated, nameOf: (id: string) => string, now = Date.now(), zone?: string): string {
+export function stateLine(task: Stated, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false): string {
   if (task.status === 'done') return `Done ${at(task.completedAt ?? task.updatedAt, now)}`;
   if (task.status === 'dropped') return 'Dropped';
   const waiting = waitingLine(task, nameOf, now, zone);
@@ -69,6 +70,7 @@ export function stateLine(task: Stated, nameOf: (id: string) => string, now = Da
   if (task.assigneeKind === 'human') return task.assigneeId && task.assigneeId !== 'human' ? `${nameOf(task.assigneeId)} has it` : 'Yours';
   const owner = task.assigneeId ? nameOf(task.assigneeId) : '';
   if (task.running) return `${owner || 'An agent'} is on it`;
+  if (waitsForAi) return 'Waiting for an AI model';
   return owner ? `${owner} has it` : 'Open';
 }
 
@@ -78,9 +80,9 @@ type Roomed = Stated & Pick<TaskView, 'kind' | 'createdBy'>;
  * A task room's resting line under the chat header's title (04.12.2026): the person's own open to-do is "Yours" ("Yours ·
  * from Mara" when someone else made it), every other task its stateLine.
  */
-export function roomLine(task: Roomed, nameOf: (id: string) => string, now = Date.now(), zone?: string): string {
+export function roomLine(task: Roomed, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false): string {
   const own = task.assigneeKind === 'human' && (!task.assigneeId || task.assigneeId === 'human') && task.kind !== 'quest';
-  if (!own || task.status === 'done' || task.status === 'dropped') return stateLine(task, nameOf, now, zone);
+  if (!own || task.status === 'done' || task.status === 'dropped') return stateLine(task, nameOf, now, zone, waitsForAi);
   return task.createdBy === 'human' ? 'Yours' : `Yours · from ${nameOf(task.createdBy)}`;
 }
 

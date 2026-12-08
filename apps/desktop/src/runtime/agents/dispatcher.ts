@@ -60,6 +60,7 @@ import {
 import { hasPerson, type SteerResult } from './dispatch-steer.ts';
 import { FoldRetries } from './dispatch-fold.ts'; // B-080
 import { AccountGate } from './dispatch-gate.ts'; // Einfach-Runde 2 point 3
+import type { HeldWork } from '../../shared/api/events.ts';
 import { IncomingLines, SETTLE_MS, taskOf } from './dispatch-incoming.ts';
 import { LiveStatus } from './dispatch-live.ts';
 import { abortTurn, RunningTurns, setModelInTurn, type RunEntry, type TurnDeps } from './dispatch-runs.ts';
@@ -109,7 +110,7 @@ export class DispatcherImpl implements Dispatcher {
     this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split), (agentId) => this.accounts.usable(agentId),
       (entry) => queueMicrotask(() => this.folds.kick(`${entry.agentId}:`)));
     // Einfach-Runde 2 point 3: an agent held for an account runs again the moment one can run it – its wakes and its parts.
-    this.accounts = new AccountGate(deps.services, (agentIds) => { for (const id of agentIds) this.pump(id); this.lanes.fire(); }, deps.timers);
+    this.accounts = new AccountGate(deps.services, (agentIds) => { for (const id of agentIds) this.pump(id); this.lanes.fire(); }, deps.timers, () => this.live.emit());
     this.lanes = new SplitLanes({
       services: deps.services, runs: this.runs,
       gate: () => (this.halted ? 'refused' : !this.started || this.paused ? 'busy' : 'ok'),
@@ -305,6 +306,7 @@ export class DispatcherImpl implements Dispatcher {
 
   /** Einfach-Runde 2 point 3: could routing take an account for this agent now (dispatch-gate.ts)? */
   accountsUsable(agentId: string): boolean { return this.accounts.usable(agentId); }
+  heldWork(agentId: string): HeldWork | undefined { return this.accounts.waits(agentId); } // 08.12.2026: why its due work waits there
 
   /** B-080: how many of its parts an agent runs at once – the one bound on parallel turns (system.resources shows it). */
   capacity(): number { let services; try { services = this.deps.services(); } catch { services = undefined; } return partsAtOnce(services); }

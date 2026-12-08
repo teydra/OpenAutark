@@ -2,9 +2,11 @@
 # will, dass die KI das sieht"). One short-lived Windows PowerShell 5.1 process per recording, started by the runtime
 # (runtime/computer/input-record.ts) – not the shared helper, whose other requests would time out behind a 60 s recording:
 #   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File windows-record.ps1 -Request <base64 JSON>
-# The request: {"seconds":60,"rect":[x,y,w,h],"agent":"Konrad"} (physical screen pixels of the window to record in).
-# It shows a red frame around that window (click-through) and a red bar "Recording for <agent> …" with a check and an x button (in German
-# when Windows speaks German), and records the person's own left-button presses, moves and releases that start inside the
+# The request: {"seconds":60,"rect":[x,y,w,h],"german":true} (physical screen pixels of the window to record in; german: the
+# Autark profile language is German – Windows' own display language never switches it, as on the phone).
+# It shows a red frame around that window (click-through) and a red bar "Enter your code now in the window with the red frame –
+# the AI sees none of it." with two buttons that carry their word, "✓ Done" and "✕ Cancel" (Stanislaus 08.12.2026 tapped ✕ on bare
+# icons), and records the person's own left-button presses, moves and releases that start inside the
 # window, with a low-level mouse hook. Every click still reaches the app as usual (the hook only watches). Input that
 # programs inject (flag LLMHF_INJECTED) and clicks on the bar are not recorded.
 # It writes one JSON line and exits: {"result":"done"|"cancelled"|"timeout","strokes":[{"t":ms,"d":ms,"p":[[x,y,ms],…]}]}
@@ -142,15 +144,14 @@ namespace AutarkRecord
             return s.Append("]}").ToString();
         }
 
-        public static string Run(int seconds, int x, int y, int w, int h, string agent)
+        public static string Run(int seconds, int x, int y, int w, int h, bool german)
         {
             try { if (!Native.SetProcessDpiAwarenessContext(new IntPtr(-4))) Native.SetProcessDPIAware(); } catch (Exception) { try { Native.SetProcessDPIAware(); } catch (Exception) { } }
             target = new Rectangle(x, y, Math.Max(1, w), Math.Max(1, h));
-            bool german = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de";
-            string who = string.IsNullOrEmpty(agent) ? "Autark" : agent;
             string words = german
-                ? "Aufnahme f\u00fcr " + who + ": jetzt im rot umrandeten Fenster eingeben, dann \u2713 klicken"
-                : "Recording for " + who + ": do it now in the window with the red frame, then click \u2713";
+                ? "Gib jetzt im rot umrandeten Fenster deinen Code ein \u2013 die KI sieht nichts davon."
+                : "Enter your code now in the window with the red frame \u2013 the AI sees none of it.";
+            string done = german ? "\u2713 Fertig" : "\u2713 Done", cancel = german ? "\u2715 Abbrechen" : "\u2715 Cancel";
 
             Screen screen = Screen.FromRectangle(target);
             float scale = 1f;
@@ -161,8 +162,9 @@ namespace AutarkRecord
             banner.BackColor = red;
             Font font = new Font("Segoe UI", 11f * scale, FontStyle.Bold, GraphicsUnit.Pixel);
             Label label = new Label { Text = words, ForeColor = Color.White, Font = font, AutoSize = true, BackColor = red };
-            Button ok = new Button { Text = "\u2713", Font = font, BackColor = Color.White, ForeColor = Color.FromArgb(27, 94, 32), FlatStyle = FlatStyle.Flat, Width = (int)(52 * scale), Height = height - 2 * pad };
-            Button no = new Button { Text = "\u2715", Font = font, BackColor = Color.White, ForeColor = red, FlatStyle = FlatStyle.Flat, Width = (int)(52 * scale), Height = height - 2 * pad };
+            Button ok = new Button { Text = done, Font = font, BackColor = Color.White, ForeColor = Color.FromArgb(27, 94, 32), FlatStyle = FlatStyle.Flat, Width = TextRenderer.MeasureText(done, font).Width + 3 * pad, Height = height - 2 * pad };
+            Button no = new Button { Text = cancel, Font = font, BackColor = red, ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Width = TextRenderer.MeasureText(cancel, font).Width + 3 * pad, Height = height - 2 * pad };
+            no.FlatAppearance.BorderColor = Color.White;
             banner.Controls.Add(label); banner.Controls.Add(ok); banner.Controls.Add(no);
             Size words1 = TextRenderer.MeasureText(words + " 60 s", font);
             int width = Math.Min(screen.WorkingArea.Width - 2 * pad, words1.Width + ok.Width + no.Width + 5 * pad);
@@ -232,7 +234,7 @@ try {
   $rect = @($req.rect | ForEach-Object { [int]$_ })
   if ($rect.Count -ne 4) { throw 'rect must be [x, y, width, height].' }
   Add-Type -TypeDefinition $source -ReferencedAssemblies @('System.Windows.Forms', 'System.Drawing') -Language CSharp
-  $out = [AutarkRecord.Recorder]::Run($seconds, $rect[0], $rect[1], $rect[2], $rect[3], [string]$req.agent)
+  $out = [AutarkRecord.Recorder]::Run($seconds, $rect[0], $rect[1], $rect[2], $rect[3], [bool]$req.german)
 } catch {
   $message = ([string]$_.Exception.Message) -replace '[^\x20-\x7e]', '?' -replace '["\\]', "'"
   $out = '{"result":"error","message":"' + $message.Substring(0, [Math]::Min(300, $message.Length)) + '"}'

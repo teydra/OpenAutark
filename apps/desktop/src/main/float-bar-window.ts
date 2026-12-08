@@ -153,13 +153,13 @@ export function startFloatBar(
   electron: {
     BrowserWindow: FloatElectron['BrowserWindow'];
     session: { fromPartition(partition: string, options: { cache: boolean }): Session };
-    screen: { getDisplayNearestPoint(point: { x: number; y: number }): DisplayAt; getCursorScreenPoint(): { x: number; y: number }; getAllDisplays(): Array<{ id: number }>; getPrimaryDisplay(): DisplayAt };
+    screen: { getDisplayNearestPoint(point: { x: number; y: number }): DisplayAt; getCursorScreenPoint(): { x: number; y: number }; getPrimaryDisplay(): DisplayAt };
     globalShortcut: FloatElectron['globalShortcut'];
     nativeImage: { createFromBuffer(buffer: Buffer): NativeImage };
     Menu: FloatElectron['Menu'];
   },
   deps: {
-    rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot'>; file: string; log(line: string): void;
+    rpc: FloatDeps['rpc']; capture: Pick<Capture, 'screenshot' | 'indexOf'>; file: string; log(line: string): void;
     window: { show(): void; load(): void; onPageGone(listener: () => void): void };
     renderer: { send(channel: string, ...args: unknown[]): void; sendWhenLoaded(channel: string, ...args: unknown[]): void };
     tray: { setBubble(shown: boolean | null): void };
@@ -172,8 +172,7 @@ export function startFloatBar(
     rpc: deps.rpc,
     shot: async (point) => {
       const near = screen.getDisplayNearestPoint({ x: Math.round(point.x), y: Math.round(point.y) }).id;
-      const index = Math.max(0, screen.getAllDisplays().findIndex((display) => display.id === near));
-      const shot = await deps.capture.screenshot({ display: index }, 'jpeg');
+      const shot = await deps.capture.screenshot({ display: deps.capture.indexOf(near) }, 'jpeg');
       const thumb = electron.nativeImage.createFromBuffer(Buffer.from(shot.data)).resize({ height: 64 }).toDataURL();
       return { data: shot.data, mime: shot.mime, thumb };
     },

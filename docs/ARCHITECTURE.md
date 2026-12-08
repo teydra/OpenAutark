@@ -226,11 +226,12 @@ A message's `meta` carries the values every device renders (B-075): `live` while
 on its finished answer (§4.2), `call` on a call's own row and on each line said in it (§9).
 Migrations (`db/migrate.ts`): a new database starts at the **baseline** `113-baseline.ts` – the
 schema the old chain 001–113 left (fingerprint pinned in `test/unit/db/baseline.test.ts`). Existing data from
-Autark 0.3.9 (schema 103) through 112 takes the original 0.3.20 steps to 113 instead
-(`db/legacy-migrations.ts`); both paths then run `114…`. Before the settings store opens, old profile security
-rules go into the security settings and their topic files (`settings/legacy-security.ts`). Data below 103 is
-refused before migration or backup (`db/upgrade.ts`); the repair screen points to the intermediary 0.3.20 for
-the older schema chain (`olderData`). A first start in "Autark" while the old product-name folder still holds the
+Autark 0.3.3, the first public release (schema 91), through 112 takes the shipped incremental steps to 113 instead
+(`db/legacy-migrations.ts`; data below 102 also gets its task rows brought to the four states); both paths then
+run `114…`. Before the settings store opens, old profile security rules go into the security settings and their
+topic files (`settings/legacy-security.ts`). Data below 91 is
+refused before migration or backup (`db/upgrade.ts`, `olderData`); the repair screen points to the intermediary
+0.3.14, which has the full earlier chain. A first start in "Autark" while the old product-name folder still holds the
 data is refused the same way (`olderFolder`) and makes no empty database: 0.3.14 moves that folder only while
 "Autark" holds no database. The baseline keeps the table `settings` and the columns
 `agents.budget`/`variant`/`based_on`, `secrets`/`secret_groups` `agents`/`domains` and `knowledge.embedding`/
@@ -1708,8 +1709,8 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   decisions, helpers) and checked again with the current setting right before every external request or job start; a
   supported local running turns are cancelled when the setting is switched off or the provider reports extra usage; a provider may already have billed a dispatched call. Helper runOnce does not subscribe to setting changes. With no allowed account the
   work waits with `paid_fallback_off` on the existing retries (chat redelivery, task retry wake, split hold of at most a
-  day) and goes on at the reset or when the setting turns true; one paid account test needs the person's `allowPaid`
-  (`accounts.try`). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts
+  day) and goes on at the reset or when the setting turns true; `accounts.try` on a paid account only checks it for free (no turn, no `allowPaid`
+  flag any more since 08.12.2026). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts
   compete with plans on every turn. **A stored `auto`
   is never shown as "auto"**: `runtime/models/uses.ts` (`models.uses`) names what runs per use – Work on a plan
   "<model> · each turn", search by meaning "off" while nothing is chosen, with `local` "MiniLM-L12 multilingual" on this PC (`vectors/local-model.ts`), Voice on
@@ -1822,6 +1823,10 @@ via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bo
   (`status: "DNC"`, `addresses`, `organization_domains`); mail delivery reads it before login and SMTP,
   checks the whole envelope and fails closed on invalid configuration. Domain entries include subdomains.
   Any credential value may be a `secret://<id>` handle, resolved only at connect time.
+* **Paid tools** (`apps/tool-price.ts`): an entry's `"tools": {"<MCP tool name>": {"cost": {"usdPerCall": 0.05}}}` – from
+  the file only, never from the server. Such a tool names its price, is refused while paid use is off (`accounts/paid-lock.ts`,
+  before the gate asks anyone), needs the `money` switch and books each answered call (`spend`, ref `app:<app>:<tool>`).
+  An unreadable price holds the tool.
 * `apps/service.ts` applies the files at start and on every change, connects lazily (`apps/connections.ts`), registers
   `app.<id>.<tool>` for every agent, caches tool lists (a start needs no server), runs the MCP OAuth sign-in
   (`apps/oauth/*`; the browser opens only for a new or changed entry or `apps.reconnect`) and writes `status.json`.

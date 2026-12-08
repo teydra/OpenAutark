@@ -97,6 +97,16 @@ export class RunRepo {
     return this.db.all(`SELECT * FROM runs WHERE split_id IN (${marks}) ORDER BY started_at, rowid`, [...splitIds]).map(toRun);
   }
 
+  /** Counts the models of the N most recently started runs that are done (rowid: the order they were started in, not the
+   *  order they ended). The status index bounds the read without a history-wide sort. */
+  recentModelCounts(limit: number): Array<{ model: string; count: number }> {
+    return this.db.all<{ model: string; count: number }>(
+      `SELECT model, count(*) AS count FROM (
+        SELECT model FROM runs WHERE status = 'done' AND model IS NOT NULL ORDER BY rowid DESC LIMIT ?
+      ) GROUP BY model`, [limit],
+    );
+  }
+
   listByStatus(status: Run['status']): Run[] {
     return this.db.all('SELECT * FROM runs WHERE status = ?', [status]).map(toRun);
   }
