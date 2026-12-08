@@ -257,7 +257,7 @@ export interface Engine {
   checkAccount(account: Account, options?: { details?: boolean; background?: boolean }): Promise<AccountCheck>;
   run(input: EngineTurnInput): Promise<EngineTurnResult>;
   /** Steer a running turn with extra input (important messages). */
-  steer?(runId: string, text: string): Promise<boolean>;
+  steer?(runId: string, text: string, taken?: () => void): Promise<boolean>;
   /**
    * B-080 (model.set now): the running turn goes on with `model` (provider id) at `effort` from its next request, and the
    * turn's events say so ('model' – when, per engine, its comment says); false when it cannot (no turn running here, not

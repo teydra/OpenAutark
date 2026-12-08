@@ -57,6 +57,7 @@ import {
   addPick, answeredNote, groupWakes, isStaleHandOver, isStaleMessageGroup, isUrgent, nextGroup, ridersOf, settleWithin, taskFacts,
   waitsFor, wakeIds, type UrgentPick, type WakeGroup,
 } from './dispatch-groups.ts';
+import type { Message } from '../../shared/model/chat.ts';
 import { hasPerson, type SteerResult } from './dispatch-steer.ts';
 import { FoldRetries } from './dispatch-fold.ts'; // B-080
 import { AccountGate } from './dispatch-gate.ts'; // Einfach-Runde 2 point 3
@@ -236,9 +237,9 @@ export class DispatcherImpl implements Dispatcher {
 
   // ------------------------------------------------------------------ lines for a running turn (dispatch-incoming.ts)
 
-  urgent(agentId: string, conversationId: string, taskId?: string): Promise<void> { return this.lines.urgent(agentId, conversationId, taskId); }
-  steer(agentId: string, conversationId: string): Promise<boolean> { return this.lines.steer(agentId, conversationId); }
-  hear(agentId: string, conversationId: string): Promise<boolean> { return this.lines.hear(agentId, conversationId); }
+  urgent(agentId: string, conversationId: string, taskId?: string, message?: Message): Promise<void> { return this.lines.urgent(agentId, conversationId, taskId, message); }
+  steer(agentId: string, conversationId: string, message?: Message): Promise<boolean> { return this.lines.steer(agentId, conversationId, message); }
+  hear(agentId: string, conversationId: string, message?: Message): Promise<boolean> { return this.lines.hear(agentId, conversationId, message); }
   relay(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean> { return this.lines.relay(agentId, conversationId, text, mode, options); }
 
   /**

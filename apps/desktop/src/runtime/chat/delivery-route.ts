@@ -194,7 +194,7 @@ export class DeliveryRouter {
     if (typeof dispatcher?.hear !== 'function') return;
     for (const agentId of agents) {
       if (!mentioned.includes(agentId) && replyModeOf(this.s.chats, message.conversationId, agentId) === 'mentions') continue;
-      dispatcher.hear(agentId, message.conversationId).catch(error => this.s.log?.warn('group line not heard', { agentId, error: String(error) }));
+      dispatcher.hear(agentId, message.conversationId, message).catch(error => this.s.log?.warn('group line not heard', { agentId, error: String(error) }));
     }
   }
 
@@ -212,23 +212,23 @@ export class DeliveryRouter {
     }
     if (options.own !== false) markAddressed(this.s, message, agentIds); // a person's line is the woken agents' own
     if (!options.urgent) {
-      if (!message.silent || options.fold) for (const agentId of agentIds) this.fold(agentId, message.conversationId); // B-080: every un-quiet line that wakes an agent, a colleague's too; an @mention always
+      if (!message.silent || options.fold) for (const agentId of agentIds) this.fold(agentId, message); // B-080: every un-quiet line that wakes an agent, a colleague's too; an @mention always
       return;
     }
-    for (const agentId of agentIds) this.urge(agentId, message.conversationId); // external authors are important only when trusted
+    for (const agentId of agentIds) this.urge(agentId, message); // external authors are important only when trusted
   }
 
   /** The person's normal message reaches the agent's running turn in this chat at its next step (dispatcher.steer). */
-  private fold(agentId: string, conversationId: string): void {
+  private fold(agentId: string, message: Message): void {
     const dispatcher = this.s.dispatcher;
     if (typeof dispatcher?.steer !== 'function') return;
-    dispatcher.steer(agentId, conversationId).catch(error => {
+    dispatcher.steer(agentId, message.conversationId, message).catch(error => {
       this.s.log?.warn('message fold failed', { agentId, error: String(error) });
     });
   }
 
-  private urge(agentId: string, conversationId: string): void {
-    this.s.dispatcher?.urgent(agentId, conversationId).catch(error => {
+  private urge(agentId: string, message: Message): void {
+    this.s.dispatcher?.urgent(agentId, message.conversationId, undefined, message).catch(error => {
       this.s.log?.warn('urgent delivery failed', { agentId, error: String(error) });
     });
   }

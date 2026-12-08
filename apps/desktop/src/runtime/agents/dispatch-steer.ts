@@ -198,14 +198,23 @@ function cannotSteer(run: SteeredRun): SteerResult | undefined {
   return run.control.engine.steer ? undefined : 'held';
 }
 
-/** Hands `text` to the running turn's engine and journals `note` as a run note (best effort); 'refused' when the engine did not take it or the turn ended meanwhile. */
+/** Hands text to the engine. A successful offer moves the fold cursor; it is not itself proof of a model step. */
 async function push(services: RuntimeServices, run: SteeredRun, text: string, note: Record<string, unknown>, stillRunning: () => boolean): Promise<'all' | 'refused'> {
-  let ok = false;
-  try { ok = await run.control.engine!.steer!(run.runId, text); } catch (error) {
+  let ok = false, taken = false, itemId: string | undefined;
+  const engine = run.control.engine!;
+  const onTaken = note.steered ? () => {
+    taken = true;
+    if (itemId) {
+      try { services.runs.updateItem(itemId, { data: { steerTaken: true } }); } catch { /* audit is best effort */ }
+    }
+  } : undefined;
+  try { ok = await engine.steer!(run.runId, text, onTaken); } catch (error) {
     services.log.info('steer failed', { agentId: run.agentId, error: String(error) });
   }
   if (!ok || !stillRunning()) return 'refused';
-  try { services.runs.item(run.runId, { kind: 'note', data: note, effectStatus: 'none' }); } catch { /* audit is best effort */ }
+  try {
+    itemId = services.runs.item(run.runId, { kind: 'note', data: taken ? { ...note, steerTaken: true } : note, effectStatus: 'none' })?.id;
+  } catch { /* audit is best effort */ }
   return 'all';
 }
 

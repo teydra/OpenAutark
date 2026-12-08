@@ -320,7 +320,7 @@ export interface Dispatcher {
    *  TurnControl.stopKind 'human'): a task turn ends 'stopped' and the task pauses. */
   interrupt(agentId: string, conversationId?: string): Promise<void>;
   /** Important message: steer if supported, otherwise interrupt and re-run with priority. */
-  urgent(agentId: string, conversationId: string): Promise<void>;
+  urgent(agentId: string, conversationId: string, taskId?: string, message?: Message): Promise<void>;
   activity(): AgentActivity[];
   // --- additions (R3-D); optional so simple fakes stay valid
   /** 06.12.2026: running turns per account id on this PC (accounts.running – owner-only, never in activity()). */
@@ -334,9 +334,9 @@ export interface Dispatcher {
   /** Hook for ToolRegistryOptions.onCall: a tool call of that run started (true) or ended – the turn's tool boundaries. */
   setCall?(ctx: { agentId: string; runId: string; callId: string }, running: boolean): void;
   /** 17:09: a normal message of the person folded into the agent's running turn in that chat (engine steer); false = it waits for the next turn. */
-  steer?(agentId: string, conversationId: string): Promise<boolean>;
+  steer?(agentId: string, conversationId: string, message?: Message): Promise<boolean>;
   /** B-080: a person's line in a group chat folded into the agent's running turn wherever it runs, without a pick or a waiting line (chat/delivery-route.ts). */
-  hear?(agentId: string, conversationId: string): Promise<boolean>;
+  hear?(agentId: string, conversationId: string, message?: Message): Promise<boolean>;
   /** D15: a call's live voice relays `text` into the agent's running turn in that chat ('next': only where it lands at the next model request); false = not steered (calls/talker.ts). */
   relay?(agentId: string, conversationId: string, text: string, mode: 'now' | 'next', options?: { pick?: boolean }): Promise<boolean>;
   /** Calls rebuilt (§5.5): no turn of the agent starts while any hold key stands; its wakes wait. `ms`: released by itself after. */

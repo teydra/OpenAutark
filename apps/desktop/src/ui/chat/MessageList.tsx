@@ -21,6 +21,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { VNode } from 'preact';
 import { agentMap, conversationMap, historyComplete, isSending, listIsLive, loadOlder, messagesFor, systemInfo } from '../lib/store.ts';
 import { receiptFor } from './receipts.ts';
+import { messageSide } from '../team/people-model.ts';
+import { useMidTurnReceipts } from './mid-turn-receipts.ts';
 import { useLineReceipts } from './line-receipts.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
@@ -77,6 +79,8 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const agentHere = (agentId: string) => { const agent = known.get(agentId); return !!self && !!agent && !agent.archivedAt && (!agent.deviceId || agent.deviceId === self); };
   /** identity-sync P6: which devices hold the visible own lines (their version vectors – line-receipts.ts). */
   const receipts = useLineReceipts(conversationId, visible.filter((message) => message.authorKind === 'human' && message.state === 'final').slice(-60).map((message) => message.id));
+  const midTurn = useMidTurnReceipts(conversationId, visible.filter((message) =>
+    message.kind === 'text' && message.state === 'final' && messageSide(message) === 'own').map((message) => message.id));
   const unsent = list.filter(isSending).length;
   const unsentBefore = useRef(unsent);
   if (unsent > unsentBefore.current) atBottom.current = true; // a line just sent: the chat goes to it, as after any send
@@ -233,7 +237,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'
-      ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} receiptOn={held?.on} />
+      ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} receiptOn={held?.on} midTurn={midTurn[row.message.id]} />
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
 

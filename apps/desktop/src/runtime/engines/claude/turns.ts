@@ -6,6 +6,7 @@
 // Owns: the running turns (lease, steered lines, live state), their stdin and stdout. Never: starts while the account's
 // histories are purged, hard-kills a CLI (the supervisor's grace kills its tree only after), or keeps the lines a CLI prints after its turn returned.
 
+import { randomUUID } from 'node:crypto';
 import type { Effort } from '../../../shared/model/providers.ts';
 import type { EngineEvent, EngineTurnInput } from '../types.ts';
 import type { Supervisor, Lease } from '../../system/supervisor.ts';
@@ -22,7 +23,12 @@ export interface Attempt { parser: ClaudeStreamParser; broken: boolean; interrup
  * B-080: a running turn's events, the model its requests run on, its effort and its stream's state; FIXES-3 C1: `asked` – the
  * set_model request no request has run on yet, with the turn's request count when it was asked.
  */
-interface LiveTurn { emit(event: EngineEvent): void; model: string; effort: Effort; state: ClaudeTurnState; asked?: { id: string; model: string; calls: number } }
+interface LiveTurn {
+  emit(event: EngineEvent): void; model: string; effort: Effort; state: ClaudeTurnState;
+  asked?: { id: string; model: string; calls: number };
+  waiting: Map<string, () => void>;
+}
+interface StartingLine { text: string; accept(value: boolean): void; taken?: () => void }
 
 /** What the turns share with the engine: its supervisor, grace, clock and ids, its models without effort and its purges. */
 export interface ClaudeTurnsDeps {
@@ -42,6 +48,7 @@ export class ClaudeTurns {
   private readonly noEffort: ReadonlySet<string>;
   private readonly purging: ReadonlyMap<string, Promise<unknown>>;
   private readonly running = new Map<string, Lease>();
+  private readonly starting = new Map<string, StartingLine[]>();
   /** runId → user lines steered into the running turn (17:09): the turn ends only once each was answered or the CLI ended. */
   private readonly steered = new Map<string, number>();
   private readonly live = new Map<string, LiveTurn>(); // B-080: runId → the running turn (setModel)
@@ -54,10 +61,30 @@ export class ClaudeTurns {
     this.purging = deps.purging;
   }
 
-  async steer(runId: string, text: string): Promise<boolean> {
+  /** Keep lines arriving during setup with this attempt, rather than retrying after its first request may have finished. */
+  async preparing<T>(input: EngineTurnInput, run: () => Promise<T>): Promise<T> {
+    const lines: StartingLine[] = [];
+    const release = () => {
+      if (this.starting.get(input.runId) === lines) this.starting.delete(input.runId);
+      for (const line of lines.splice(0)) line.accept(false);
+    };
+    if (input.signal.aborted) return run();
+    this.starting.set(input.runId, lines);
+    input.signal.addEventListener('abort', release, { once: true });
+    try { return await run(); } finally {
+      input.signal.removeEventListener('abort', release);
+      release();
+    }
+  }
+
+  async steer(runId: string, text: string, taken?: () => void): Promise<boolean> {
+    const starting = this.starting.get(runId);
+    if (starting) return new Promise<boolean>((accept) => starting.push({ text, accept, taken }));
     const stdin = this.running.get(runId)?.child.stdin;
     if (!stdin || stdin.destroyed || stdin.writableEnded) return false; // the turn already answered: the next turn reads it
-    stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
+    const uuid = randomUUID();
+    if (taken) this.live.get(runId)?.waiting.set(uuid, taken);
+    stdin.write(`${JSON.stringify({ type: 'user', uuid, priority: 'next', message: { role: 'user', content: text } })}\n`);
     this.steered.set(runId, (this.steered.get(runId) ?? 0) + 1);
     return true;
   }
@@ -108,10 +135,13 @@ export class ClaudeTurns {
     this.running.set(input.runId, lease);
     const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* isolate */ } };
     const parser = new ClaudeStreamParser(emit, this.now);
-    const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state };
+    const turn: LiveTurn = { emit, model: input.model, effort: input.effort, state: parser.state, waiting: new Map() };
     this.live.set(input.runId, turn);
     // Sicher-Runde 19.11.2026: Secure mode – the CLI's permission prompts are answered here through the gate (permissions.ts).
     const stdin = lease.child.stdin;
+    const starting = this.starting.get(input.runId)?.splice(0) ?? [];
+    this.starting.delete(input.runId);
+    const ready: Array<() => void> = [];
     const host = secure && stdin ? hostRequests((line) => !stdin.destroyed && !stdin.writableEnded && stdin.write(line), secure, input.signal) : undefined;
     let broken = false;
     let lines = 0;
@@ -134,7 +164,14 @@ export class ClaudeTurns {
         lease.touch();
         if (isRecord(message) && message.type === 'control_response') this.answered(input.runId, message); // B-080: set_model
         if (host?.(message)) return;
+        if (isRecord(message) && message.type === 'user' && message.isReplay === true && typeof message.uuid === 'string') {
+          const taken = turn.waiting.get(message.uuid);
+          if (taken) { ready.push(taken); turn.waiting.delete(message.uuid); }
+        }
+        const calls = parser.state.modelCalls;
         parser.push(message);
+        // A replay on stdout is not by itself a model step. Confirm at the next model request.
+        if (parser.state.modelCalls > calls) for (const taken of ready.splice(0)) taken();
         this.ranOn(turn); // FIXES-3 C1
         if (fresh && parser.state.sessionId) { emit({ type: 'session', ref: parser.state.sessionId, generation: fresh.generation }); fresh = undefined; } // B-080: bound at once
         if (parser.state.background.size === 0 || parser.state.isError) stopBackgroundWait();
@@ -161,11 +198,17 @@ export class ClaudeTurns {
     };
     input.signal.addEventListener('abort', onAbort, { once: true });
     try {
-      lease.child.stdin?.on('error', () => {});
-      lease.child.stdin?.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content } })}\n`);
+      stdin?.on('error', () => {});
+      if (stdin && !stdin.destroyed && !stdin.writableEnded && !input.signal.aborted) {
+        const first = [...content, ...starting.map(({ text }) => ({ type: 'text', text }))];
+        for (const { taken } of starting) if (taken) ready.push(taken);
+        stdin.write(`${JSON.stringify({ type: 'user', message: { role: 'user', content: first } })}\n`);
+        for (const line of starting) line.accept(true);
+      }
       if (input.signal.aborted) onAbort();
       await finished;
     } finally {
+      for (const line of starting) line.accept(false); // spawn/input failure leaves the chat wake to deliver it
       input.signal.removeEventListener('abort', onAbort);
       this.running.delete(input.runId);
       this.steered.delete(input.runId);

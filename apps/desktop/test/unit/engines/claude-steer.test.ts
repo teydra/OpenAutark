@@ -16,6 +16,48 @@ const assistant = (text: string) => ({ type: 'assistant', message: { role: 'assi
 const result = (session: string, text: string) => ({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: session });
 const input = (patch: Record<string, unknown> = {}) => turnInput({ model: 'claude-opus-5-5', account: claudeAccount(), ...patch });
 
+const modelStart = () => ({ type: 'stream_event', event: { type: 'message_start', message: { id: 'step', model: 'claude-opus-5-5' } } });
+
+test('claude: a correction during CLI preparation is part of the very first request', async () => {
+  const correction = 'No, use the blue logo instead';
+  let first = '';
+  const h = claudeSetup({ turn: (call, session) => {
+    first = JSON.stringify(call.child.lines[0]);
+    return [modelStart(), result(session, 'Done')];
+  } });
+  const running = h.engine.run(input().input);
+  assert.equal(h.cli.of('turn').length, 0, 'no stdin yet; previously this steer was refused');
+  let taken = 0;
+  assert.equal(await h.engine.steer('run_1', correction, () => { taken++; }), true);
+  assert.equal((await running).stop, 'done');
+  assert.match(first, /use the blue logo instead/);
+  assert.equal(taken, 1, 'confirmed when the first model request runs');
+});
+
+test('claude: a written correction is pending until its matching replay and next model step', async () => {
+  const h = claudeSetup({ exit: false, turn: () => [delta('Working')] });
+  const t = input();
+  const running = h.engine.run(t.input);
+  await until(() => t.events.some((event: any) => event.type === 'text'));
+  let taken = 0;
+  assert.equal(await h.engine.steer('run_1', 'No, make it blue', () => { taken++; }), true);
+  const call = h.cli.of('turn')[0];
+  const wire = call.child.lines.at(-1) as { uuid: string; priority: string; message: { content: string } };
+  assert.ok(call.args.includes('--replay-user-messages'));
+  assert.equal(wire.priority, 'next');
+  assert.equal(wire.message.content, 'No, make it blue');
+  call.child.send({ type: 'user', uuid: 'some-other-message', isReplay: true });
+  call.child.send(modelStart());
+  assert.equal(taken, 0, 'unrelated model activity does not prove intake');
+  call.child.send({ ...wire, type: 'user', isReplay: true });
+  assert.equal(taken, 0, 'the CLI echo alone does not prove a model step');
+  call.child.send(modelStart());
+  await until(() => taken === 1);
+  call.child.send(result(call.args[call.args.indexOf('--session-id') + 1], 'Blue it is'));
+  call.child.exit(0);
+  assert.equal((await running).stop, 'done');
+});
+
 test('claude: a steered line answered as its own turn – the run waits for that answer', async () => {
   const h = claudeSetup({ exit: false, turn: () => [delta('Working')] });
   const t = input();
