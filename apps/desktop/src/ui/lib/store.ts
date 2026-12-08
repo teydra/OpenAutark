@@ -267,7 +267,7 @@ export async function updateSettings(patch: SettingsPatch): Promise<void> {
     saved = await rpc.call('settings.update', patch);
   } catch (error) {
     settings.value = before;
-    throw settingError(error, systemInfo.peek()); // FCMXDOS3 08.12.2026: a key the PC this device talks to lacks names that PC
+    throw settingError(error, systemInfo.peek()); // a key the PC this device talks to lacks names that PC
   } finally {
     unanswered--;
   }

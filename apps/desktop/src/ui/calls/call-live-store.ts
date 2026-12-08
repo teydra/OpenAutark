@@ -158,7 +158,7 @@ export function pickedEngine(): VoiceEngineId | null {
   const engine = settings.value?.voice?.engine;
   return engine && engine !== 'auto' ? engine : null;
 }
-/** The PC this device talks to has no voice setting yet (older Autark): nothing is "Auto" then (FCMXDOS3, 08.12.2026). */
+/** The PC this device talks to has no voice setting yet (older Autark): nothing is "Auto" then (older-PC case). */
 export function engineUnknown(): boolean {
   return pcLacks(settings.value, 'voice.engine');
 }

@@ -64,7 +64,7 @@ test('B-084: a secure device (my phone app) may write routing, voice, devices â€
   assert.equal((await lan.request('settings.update', { pointer: { pace: 2 } })).error?.code, 'forbidden', 'plain LAN does not set the pointer speed');
 });
 
-test('FCMXDOS3 (08.12.2026): on a current PC the phone reads the picked call voice and its own pick saves (voice.engine, calls)', async (t) => {
+test('on a current PC the phone reads the picked call voice and its own pick saves (voice.engine, calls)', async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
   t.after(f.cleanup);
   f.services.settings.update({ voice: { engine: 'codex-live' } }); // ChatGPT chosen on the PC

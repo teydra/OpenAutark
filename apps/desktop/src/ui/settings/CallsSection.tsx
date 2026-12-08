@@ -45,7 +45,7 @@ function save(patch: Partial<CallSettings>): void {
 
 export function CallsSection() {
   const current = settings.value;
-  // FCMXDOS3 (08.12.2026): the phone's page was on a PC still on an older Autark – it has no voice.engine (nor this page's
+  // the phone's page was on a PC still on an older Autark – it has no voice.engine (nor this page's
   // `calls`, the same release), so "Auto" was a guess and every pick failed. Say which PC it is instead of a wrong value.
   const ringing = useDevices().filter((device) => device.kind !== 'browser'); // a hook: before the early return
   if (pcLacks(current, 'voice.engine')) return <Note tone="muted">{olderPcLine(systemInfo.value, 'call settings', true)}</Note>;

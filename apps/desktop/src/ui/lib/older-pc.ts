@@ -1,7 +1,7 @@
 // The PC this device talks to is older than this screen. A phone links through whichever PC of the company answers
 // (the app has no PC picker), not always the one just updated – so a screen of a newer app can meet a PC that lacks a
-// method or a setting. Feedback FCMXDOS3 (08.12.2026): the phone's page was on teydra-linux, still on an older Autark;
-// Settings › Calls showed "Auto" for the voice that PC did not know (teydra-server had ChatGPT chosen), and the pick
+// method or a setting. A phone bug report (Android 0.3.35, Settings › Calls): the phone's page was on office-pc, still on an older Autark;
+// Settings › Calls showed "Auto" for the voice that PC did not know (home-pc had ChatGPT chosen), and the pick
 // failed with "Invalid setting voice.engine: expected a known key." Here are the one line that names that PC with its
 // version (moved from calls/call-live-store.ts, 1.4.7679) and the two ways to see it: an answer that says so, and a
 // settings key the PC leaves out of a section it always fills with its defaults (runtime/settings/read.ts).
@@ -24,7 +24,7 @@ export function unknownSetting(error: unknown): string | undefined {
 type PcInfo = Pick<SystemInfo, 'deviceName' | 'version'> | null | undefined;
 
 /**
- * "teydra-linux runs Autark 0.3.34, which can't do this yet. …" – the PC this device talks to, by name and version;
+ * "office-pc runs Autark 0.3.34, which can't do this yet. …" – the PC this device talks to, by name and version;
  * `thing`: what it lacks is a thing, not an action ("…, which doesn't have call settings yet. …").
  */
 export function olderPcLine(info: PcInfo, what: string, thing = false): string {
