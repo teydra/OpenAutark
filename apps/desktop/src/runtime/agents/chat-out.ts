@@ -31,9 +31,12 @@
 // turn is told to write a missing block again; only when it cannot be told, the next turn is (untold). Neither counts
 // as having addressed a chat, so the closing text still answers the person. Each chat of a block on its own: one that
 // fails never keeps the block from the others; a failed block may be written again (release).
-// 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – a line holding only `<idle/>` (`<idle>`, `<idle />`,
+// 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – `<idle/>` (`<idle>`, `<idle />`,
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
 // text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
+// 08.12.2026 (Sara, 3.4.6: a short reply was stored as "ok<idle/>"): the mark counts anywhere, not only on a line of its
+// own – beside words too. Quoted it stays: inside a ``` fence or an inline code span on one line. A line the mark leaves
+// empty goes; one with words keeps them, without the space left at its end.
 // 06.12.2026 (owner: "hier schreiben jetzt irgendwie alle"; five agents answered one group line within a minute, none
 // seeing the others): the pre-send look. Just before a block posts into a chat, the lines others wrote there that this turn
 // has not seen – after the turn's own input and what was folded in (`seenSeq`), else since the outbox started – hold it
@@ -70,20 +73,24 @@ function attributes(raw: string): Pick<ChatBlock, 'to' | 'level' | 'files'> {
   return { to, level, files };
 }
 
-/** 04.12.2026: a line that holds only the idle mark, and a ``` fence line (a mark inside a fence is quoted, not meant). */
-const IDLE_LINE = /^\s*<idle\s*\/?>(?:\s*<\/idle>)?\s*$/i;
-const FENCE_LINE = /^\s*```/;
+/** 08.12.2026: an inline code span (group 1: its backticks – what it quotes is not meant), else the idle mark. */
+const CODE_OR_IDLE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|<idle\s*\/?>(?:\s*<\/idle>)?/gi;
+/** A ``` fence line (a mark inside a fence is quoted too); a line that closes its backticks again is a code span. */
+const FENCE_LINE = /^\s*```+[^`]*$/;
 
-/** `text` without its idle-mark lines (outside ``` fences) and whether one was there; the text unchanged when none. */
+/** `text` without its idle marks (outside ``` fences and inline code) and whether one was there; unchanged when none. */
 export function stripIdle(text: string): { text: string; idle: boolean } {
   if (!/<idle/i.test(text)) return { text, idle: false };
   let fenced = false;
   let idle = false;
-  const kept = text.split('\n').filter((line) => {
-    if (FENCE_LINE.test(line)) { fenced = !fenced; return true; }
-    if (fenced || !IDLE_LINE.test(line)) return true;
+  const kept = text.split('\n').flatMap((line) => {
+    if (FENCE_LINE.test(line)) { fenced = !fenced; return [line]; }
+    if (fenced) return [line];
+    let marked = false;
+    const bare = line.replace(CODE_OR_IDLE, (found, ticks) => { if (ticks) return found; marked = true; return ''; });
+    if (!marked) return [line];
     idle = true;
-    return false;
+    return bare.trim() ? [bare.trimEnd()] : [];
   });
   return idle ? { text: kept.join('\n').trimEnd(), idle } : { text, idle: false }; // the blank line before the mark goes with it
 }
@@ -96,7 +103,7 @@ const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=
  * commentary segment or the final text) – an open block ends where the next opener begins, or at the end of the text.
  * Otherwise (a stream buffer) the last open block stays out of `blocks` (`open` is true), and an opener left open before
  * the next one is skipped: its own whole text posts it, it never takes a later block's closing tag.
- * 04.12.2026: idle-mark lines leave `rest` and the bodies; `idle` – one was there – only for a whole text (`final`).
+ * 04.12.2026: idle marks (stripIdle) leave `rest` and the bodies; `idle` – one was there – only for a whole text (`final`).
  */
 export function chatBlocks(text: string, options: { final?: boolean } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean } {
   const blocks: ChatBlock[] = [];
