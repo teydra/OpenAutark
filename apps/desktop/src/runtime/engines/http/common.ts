@@ -2,7 +2,8 @@
 // Owns: endpoint validation (HTTPS or loopback HTTP, no userinfo/query/fragment), `redirect:'error'`,
 // 1 MiB cap per JSON body / SSE event, fixed user-safe error messages per status, key redaction,
 // and an SSE reader. B-083: a used-up prepaid credit (a plan's monthly API credits or any key's balance) is recognised
-// from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day.
+// from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day. A 400 body that
+// calls the key wrong (Google, xAI) reads like a 401.
 // Never: puts provider response bodies or keys into errors, logs or events.
 
 import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
@@ -56,6 +57,11 @@ export const CREDIT_EXHAUSTED_COOLDOWN_MS = 24 * 60 * 60_000;
  *  HTTP 429 `"code": "insufficient_quota" | "credit_balance_exhausted"`. Fields, not free text: a body that echoes a request
  *  or an upstream text (escaped quotes) never matches. */
 const CREDIT_USED_UP = /"code"\s*:\s*"(?:insufficient_quota|credit_balance_exhausted)"|"message"\s*:\s*"Your credit balance is too low/;
+/** Google and xAI refuse a wrong key with HTTP 400, not 401 (live 08.12.2026) – their words for it: Google `"message":
+ *  "Please pass a valid API key"` ("Invalid Auth key." for an AQ. key; its native API says "API key not valid" / "expired"
+ *  with reason API_KEY_INVALID), xAI `"error": "Incorrect API key provided. …"`. Fields, as above: every other 400 stays
+ *  a problem of the request. */
+const KEY_WRONG = /"reason"\s*:\s*"API_KEY_INVALID"|"message"\s*:\s*"(?:Please pass a valid API key|Invalid Auth key|API key (?:not valid|expired))|"error"\s*:\s*"Incorrect API key provided/;
 /** How much of a refused request's body is read to recognise them. */
 const ERROR_PEEK = 16 * 1024;
 
@@ -116,12 +122,13 @@ export async function postJson(fetchFn: FetchFn, url: string, headers: Record<st
   return response;
 }
 
-/** The safe error of a refused request: by its status, or a used-up credit its 400/429 body names (B-083). */
-async function refusal(response: Response): Promise<WorkforceErrorData> {
+/** The safe error of a refused request: by its status, or what its 400/429 body names – a used-up credit (B-083), a wrong key. */
+export async function refusal(response: Response): Promise<WorkforceErrorData> {
   const peekable = response.status === 400 || response.status === 429;
   const text = peekable ? await peek(response) : '';
   if (!peekable) await response.body?.cancel().catch(() => {});
   if (CREDIT_USED_UP.test(text)) return creditError();
+  if (response.status === 400 && KEY_WRONG.test(text)) return statusError(401);
   const data = statusError(response.status);
   if (response.status === 429) {
     // AF-024 (Autark-Plus): the wait and a daily quota the body names (Gemini's API) – only these numbers leave it

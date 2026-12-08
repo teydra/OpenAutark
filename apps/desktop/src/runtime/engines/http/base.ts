@@ -1,7 +1,7 @@
 // Base for stateless HTTP engines (openai, anthropic, compatible).
 // Owns: API key lookup (in-process only), model listing via GET /models (12 s, ≤500 ids, ids that
-// contain the key are dropped), account checks, image loading, the per-turn tool loop driver and
-// the turn's usage: tokens (and the cached parts a request reports) summed over its requests, and a provider-reported cost (PR9:
+// contain the key are dropped; where that list needs no key, a path that does is read first), account
+// checks, image loading, the per-turn tool loop driver and the turn's usage: tokens (and the cached parts a request reports) summed over its requests, and a provider-reported cost (PR9:
 // OpenRouter) only when every request of the turn reported one – a partial sum would undercount,
 // so models/pricing.ts prices the tokens instead.
 // MM10: audio parts. splitInput turns them into a note unless the adapter hears them (only
@@ -22,7 +22,7 @@ import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, Engine
 import type { ToolOutput } from '../../tools/types.ts';
 import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.ts';
-import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, readJson, redact, statusError, turnError, type FetchFn } from './common.ts';
+import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, readJson, redact, refusal, turnError, type FetchFn } from './common.ts';
 
 /** A call the model chose before a steered message arrived is not started; the model re-checks it with the message. */
 export const NOT_RUN_STEERED = 'Not run: a new message from the person arrived. Read it and decide again before doing this.';
@@ -151,11 +151,9 @@ export abstract class HttpEngine implements Engine {
   async listModels(account: Account): Promise<EngineModel[]> {
     const base = endpointFor(account);
     const key = await this.deps.apiKey(account);
-    let response: Response;
-    try {
-      response = await this.fetchFn(`${base}${this.modelsPath()}`, { headers: { Accept: 'application/json', ...this.authHeaders(key) }, redirect: 'error', signal: AbortSignal.timeout(12_000) });
-    } catch { throw new HttpEngineError({ code: 'unavailable', message: 'Could not reach the provider. Check the connection and try again.' }); }
-    if (!response.ok) { await response.body?.cancel().catch(() => {}); throw new HttpEngineError(statusError(response.status)); }
+    const keyPath = this.keyCheckPath(base);
+    if (keyPath) await (await this.get(`${base}${keyPath}`, key)).body?.cancel().catch(() => {});
+    const response = await this.get(`${base}${this.modelsPath()}`, key);
     const data = await readJson(response) as { data?: unknown };
     if (!Array.isArray(data?.data)) throw new HttpEngineError({ code: 'unavailable', message: 'The server did not return a supported model list.' });
     const ids = data.data
@@ -165,6 +163,19 @@ export abstract class HttpEngine implements Engine {
       .sort((a, b) => a.id.localeCompare(b.id));
     return ids.map((m) => this.listedModel(m, account));
   }
+
+  /** One GET with the key (12 s); a refusal reads like a refused turn's (common.ts). */
+  private async get(url: string, key: string | undefined): Promise<Response> {
+    let response: Response;
+    try {
+      response = await this.fetchFn(url, { headers: { Accept: 'application/json', ...this.authHeaders(key) }, redirect: 'error', signal: AbortSignal.timeout(12_000) });
+    } catch { throw new HttpEngineError({ code: 'unavailable', message: 'Could not reach the provider. Check the connection and try again.' }); }
+    if (!response.ok) throw new HttpEngineError(await refusal(response));
+    return response;
+  }
+
+  /** A path only a valid key can read, for a server whose model list needs none. */
+  protected keyCheckPath(_base: string): string | undefined { return undefined; }
 
   /** Provider metadata stays with its account; basic adapters only need the id. */
   protected listedModel(raw: { id: string; display_name?: unknown }, _account: Account): EngineModel {
