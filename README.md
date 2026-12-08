@@ -198,8 +198,8 @@ under a separate operating-system user or in a virtual machine, and connect only
 ## Network connections
 
 Autark has **no crash reporting and no tracking of what you do**. The one thing it counts is described in
-[What Autark counts](#what-autark-counts): an anonymous number of how often Autark is used. It is always on and has no
-switch. These are the
+[What Autark counts](#what-autark-counts): an anonymous number of how often and how regularly Autark is used. It is
+always on and has no switch. These are the
 connections the app makes. Settings named below live in `settings.json` in Autark's data folder and in the Settings
 pages.
 
@@ -209,7 +209,7 @@ pages.
 |---|---|---|---|
 | GitHub (`github.com/teydra/OpenAutark`) | Update check and download | Desktop: every minute while the window is open, every 15 minutes in the tray. Android: every 30 minutes | The check has no switch. Downloads start only on your click unless `autoDownloadUpdates` is on |
 | Meeting server (`telecoding-relay.onrender.com`, ours) | Your PCs and phones find each other by Remote ID; a phone that cannot reach the PC directly is tunnelled through it. It sees addresses and end-to-end encrypted bytes | While the app runs | `devices.relay: ""`, or your own server ([services/remote-relay](services/remote-relay/README.md)) |
-| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour. See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch (always on) |
+| Usage counter (Google Firestore, project of ours) | Adds 1 to a number: the platform and the hour; once a day also on how many of the last 7 days it was used (a number 1–7). See [What Autark counts](#what-autark-counts) | At most once an hour, and only while Autark is being used | No switch (always on) |
 | STUN (`stun.cloudflare.com`) | Two of your PCs learn their public address for a direct WebRTC connection (phones have no WebRTC way since 02.12.2026) | When a PC links to another one that no address reaches | `devices.stun: []` or `devices.rtc: false` |
 | OpenRouter (`openrouter.ai/api/v1/models`) | Public price list of AI models | One GET a day, sends no data of yours | No switch |
 | `openautark.com/model-priors.json` (ours) | Our rating of AI models, a static file | One GET a day, sends no data of yours | No switch |
@@ -246,18 +246,24 @@ servers are contacted only when we build a release, never by the app.
 
 ## What Autark counts
 
-We want to know whether anyone uses Autark, so installed copies add 1 to a counter. This is everything that is sent:
+We want to know whether anyone uses Autark and whether they keep using it, so installed copies add 1 to a counter. This
+is everything that is sent:
 
 - **What:** one request to our Firestore project (`autark-feedback-7`) that raises the number `n` of the document
   `use/<UTC day>-<platform>-<UTC hour>` by 1, for example `use/2026-11-25-windows-15`. On the first count of a UTC day it
-  also raises `dev` by 1, which gives a rough count of devices per day.
+  also raises `dev` by 1, which gives a rough count of devices per day, and one of `d1` … `d7` by 1: on how many of the
+  last 7 UTC days, today included, this device was used. A device used today and on two of the six days before raises
+  `d3`. The number is all that is sent – not which days – and nothing links it to the number of another day.
 - **Platform:** `windows`, `mac`, `linux` or `android`. Nothing else: no device or install ID, no version, no language, no
   company, agent, user, model, chat, file or other content. Google receives the request's IP address as with any
   connection; we store none, and the database rules accept no other field.
 - **When:** at most once per device per UTC hour, and only in an hour in which Autark was used – on a PC when you send a
   message or an agent starts a turn, on Android while the app is in front. A closed or idle Autark sends nothing.
-- **What stays on the device:** only the last hour that was counted (one line), so it does not count twice. Failed
-  counts are dropped, not retried, and never slow Autark down.
+- **What stays on the device:** one line: the last hour that was counted, so it does not count twice, and the earlier
+  days of the last 7 on which a count got through, to work out that number. Older days are dropped. Failed counts are
+  dropped, not retried, and never slow Autark down; a day on which none got through is not in the number.
+- **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. Where
+  only few devices of a platform count in an hour, the counters are small – they still carry no identity.
 - **Always on:** since 02.12.2026 there is no switch on the desktop: the count is part of using Autark. An old
   `usage.count: false` in `settings.json` is still read but ignored. The Android app still has its own switch in its
   first-start screen and Settings until it is rebuilt without one.
