@@ -112,6 +112,13 @@ test('Settings › Models: a found plan login is offered (Use / Not here); On/Of
   const calls = () => page.evaluate(() => window.__wfConsent.calls);
   /** The controls of the models page lie inside the window and the page does not scroll sideways. */
   const fits = async (label) => {
+    // A window resize lands over a few frames (the OS size, then the shell's own narrow layout); measure once it has settled,
+    // not mid-resize – a real overflow still fails below.
+    await page.waitForFunction(() => {
+      const outside = [...document.querySelectorAll('#settings-models .found-row .button, #settings-models .account-power, #settings-models .account-remove, #settings-models .account-extra .switch')]
+        .some((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.left < -1 || box.right > window.innerWidth + 1); });
+      return !outside && document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1;
+    }, undefined, { timeout: 5_000 }).catch(() => undefined);
     const fit = await page.evaluate(() => {
       const outside = [...document.querySelectorAll('#settings-models .found-row .button, #settings-models .account-power, #settings-models .account-remove, #settings-models .account-extra .switch')]
         .filter((el) => { const box = el.getBoundingClientRect(); return box.width > 0 && (box.left < -1 || box.right > window.innerWidth + 1); })
