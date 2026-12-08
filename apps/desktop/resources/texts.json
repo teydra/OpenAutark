@@ -29,7 +29,7 @@
   "prompts/router.md": {
    "v": 6,
    "sha256": "d60df65b24c99d6db19772a59a3253b7de72128230ff72a71562255e0f5c58b0",
-   "minApp": "0.3.37"
+   "minApp": "0.3.40"
   },
   "prompts/skills.md": {
    "v": 4,
