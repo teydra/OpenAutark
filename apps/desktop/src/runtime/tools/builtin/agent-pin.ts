@@ -9,7 +9,7 @@
 
 import type { ToolContext } from '../types.ts';
 import type { ModelInfo } from '../../../shared/model/providers.ts';
-import { modelMatches } from '../../routing/pins.ts';
+import { modelMatches, routeOrder } from '../../routing/pins.ts';
 import { sourceOf, specialistKinds } from '../../routing/model-facts.ts';
 import { clip } from './util.ts';
 
@@ -37,7 +37,7 @@ export async function pinFor(ctx: ToolContext, value: string): Promise<{ pin?: s
 function pinMatches(ctx: ToolContext, wanted: string): Array<{ model: ModelInfo; source: string }> {
   // B-083 D5: the one model lookup (routing/pins.ts modelMatches) – "GPT-6 Luna" = "GPT-6-Luna", id before name, a
   // provider-qualified id never moves provider.
-  const found = modelMatches(ctx.services.catalog.list(), wanted);
+  const found = modelMatches(ctx.services.catalog.list(), wanted, routeOrder(ctx.services));
   return found
     .map((model) => {
       const accounts = model.accounts.map((id) => ctx.services.accounts.get(id)).filter((account) => account !== undefined);

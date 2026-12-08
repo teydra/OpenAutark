@@ -12,6 +12,7 @@
 // a part starts fresh from its brief unless it asks for 'fork' (splits/validate.ts).
 // B-083: a part's own agents.split adds parts to its group (depth 1, the group holds at most partsPerCall) – they start
 // at once, its group already runs.
+// 08.12.2026: a part that will not run on the model it names says so in the answer (`instead`, insteadOf).
 // KI-Runde 17.11.2026 (managers' briefs lacked their parts, parts ran on the origin's model): the brief's description names
 // what a brief carries and the model's names the piece; a note from a part wakes the origin for a whole turn (nextText).
 // Halb 21.11.2026 (0 of 23 parts named a model live): a fresh part says its `needs` – what its hardest step asks – and the
@@ -32,6 +33,9 @@ import { EFFORT_ORDER } from '../../models/efforts.ts';
 import { turnCwd } from '../../git/records.ts';
 import { STEPS_MAX, stepsText } from '../../splits/results.ts';
 import { PICK_IDS, TEMPERATURE_MAX } from '../../splits/validate.ts';
+import { splitPrevious } from '../../agents/split-turn.ts';
+import { MODEL_REQUESTED } from '../../routing/previous.ts';
+import { preview } from './models.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { myGroup, ownThread, tellTool } from './agents-split-tell.ts';
 
@@ -94,6 +98,28 @@ export function createContext(ctx: ToolContext): SplitCreateContext {
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
+/**
+ * 08.12.2026 (live: two parts asked for Fable ran on Opus and only their ended results said so): for a part that names a
+ * model it will not run on, one line with the model it gets and why – the router's own preview of its first turn (no state
+ * changes; its reason leads with the why, routing/unfit.ts askedMiss). Nothing to say: no model named, it runs as asked,
+ * or no route right now (the part's status says that).
+ */
+async function insteadOf(ctx: ToolContext, part: SplitGroupView['splits'][number]): Promise<string | undefined> {
+  if (!part.model?.includes(':')) return undefined; // a needs word, cheap or strong names no model
+  try {
+    const { services } = ctx;
+    const previous = splitPrevious(services, { parentRunId: ctx.runId, model: part.model, effort: part.effort }, undefined, ctx.modelId);
+    const route = await preview(ctx, { conversationId: ctx.conversationId, mode: ctx.mode, taskId: ctx.taskId, split: { splitId: part.id } }, previous, true);
+    if (route.modelId === part.model) return undefined;
+    const name = (id: string) => services.catalog.get(id)?.name ?? id;
+    const [lead] = route.reason.split(' · ');
+    const why = lead === MODEL_REQUESTED ? `asked for ${name(part.model)} – it runs as the newest of its family` : lead;
+    return `${why.charAt(0).toUpperCase()}${why.slice(1)}. It will run on ${name(route.modelId)} (${route.modelId}).`;
+  } catch {
+    return undefined;
+  }
+}
+
 const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean }>({
   name: SPLIT_TOOL,
   description: DESCRIPTION,
@@ -126,7 +152,10 @@ const split = defineTool<{ goal: string; parts: SplitPartInput[]; wait?: boolean
       throw error;
     }
     const added = ctx.split ? group.splits.slice(-args.parts.length) : group.splits;
-    const parts = added.map((part) => ({ idx: part.idx, title: part.title, id: part.id }));
+    const parts = await Promise.all(added.map(async (part) => {
+      const instead = waits ? undefined : await insteadOf(ctx, part); // a waiting call's results name it (splits/results.ts)
+      return { idx: part.idx, title: part.title, id: part.id, ...(instead ? { instead } : {}) };
+    }));
     // Decision 10: this call holds while they work and answers with what they brought back (splits/wait.ts).
     if (waits) {
       ctx.status(`Waiting for ${plural(parts.length, 'part')} of me`);

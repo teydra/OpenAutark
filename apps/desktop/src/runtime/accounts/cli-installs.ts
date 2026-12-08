@@ -11,6 +11,7 @@ import type { Logger } from '../contracts.ts';
 import type { AccountCheck } from '../engines/types.ts';
 import type { Account, InstallableCli } from '../../shared/model/providers.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
+import { checkReason } from './check-result.ts';
 import { installCli, type InstallDeps } from './install.ts';
 
 export interface CliInstallDeps extends Pick<InstallDeps, 'supervisor' | 'finder' | 'env' | 'demo'> {
@@ -41,7 +42,14 @@ export class CliInstalls {
     if (!run) {
       const { supervisor, finder, env, demo } = this.deps;
       run = installCli(provider, { supervisor, finder, env, demo })
-        .then((fresh) => { if (fresh) this.deps.rescan(); })
+        .then((fresh) => {
+          if (!fresh) return;
+          this.deps.log?.info('cli installed', { provider });
+          this.deps.rescan();
+        }, (error: unknown) => {
+          this.deps.log?.info('cli install failed', { provider, reason: checkReason(String(error)) });
+          throw error;
+        })
         .finally(() => this.running.delete(provider));
       this.running.set(provider, run);
     }
@@ -69,6 +77,6 @@ export class CliInstalls {
       .then(() => {
         for (const account of this.deps.accounts()) if (account.provider === provider && account.auth === 'cli' && account.enabled) this.deps.check(account.id);
       })
-      .catch((error: unknown) => this.deps.log?.warn('plan program not installed', { provider, error: String(error) }));
+      .catch(() => undefined); // ensure() logged why
   }
 }

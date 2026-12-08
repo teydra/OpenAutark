@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { withNamedModels } from '../../../src/runtime/models/catalog-named.ts';
 import { buildModel, fromRow, toRowParams, type Listing, type ModelRow } from '../../../src/runtime/models/catalog-merge.ts';
 import { embeddingChoice } from '../../../src/runtime/models/embeddings.ts';
-import { resolvePin } from '../../../src/runtime/routing/pins.ts';
+import { asListed, resolvePin } from '../../../src/runtime/routing/pins.ts';
 import { servesUse } from '../../../src/shared/model/models-uses.ts';
 import { modelOwner } from '../../../src/shared/model/provider-entries.ts';
 import { functionCandidates, type Account, type ModelInfo, type ProviderId } from '../../../src/shared/model/providers.ts';
@@ -37,8 +37,8 @@ function catalog(accounts: Account[], listings: Record<string, string[]>, settin
 test('two connections of one provider stay apart: the id names the connection', () => {
   const list = catalog([account('deepinfra', 'compatible'), account('mistral', 'compatible')], { deepinfra: ['same'], mistral: ['same'] }, { providers: { deepinfra: {}, mistral: {} } });
   assert.deepEqual(list.map((model) => model.id).sort(), ['deepinfra:same', 'mistral:same']);
-  assert.deepEqual(resolvePin(list, 'mistral:same')?.accounts, ['mistral']);
-  assert.equal(resolvePin(list, 'compatible:same')?.model, 'same', 'an older value keeps working');
+  assert.deepEqual(resolvePin(list, 'mistral:same', asListed)?.accounts, ['mistral']);
+  assert.equal(resolvePin(list, 'compatible:same', asListed)?.model, 'same', 'an older value keeps working');
   const plain = catalog([account('acc_1', 'compatible')], { acc_1: ['same'] }, { providers: {} });
   assert.equal(plain[0].id, 'compatible:same', 'an account the file does not name keeps its provider prefix');
 });
@@ -48,7 +48,7 @@ test('a free name on a use is a model; a listed chat model stays free for the ot
   const providers = { deepinfra: {} };
   const list = catalog(accounts, { deepinfra: ['listed-chat'] }, { providers, routing: { work: 'deepinfra:brand-new', image: 'deepinfra:my-artist', decision: 'deepinfra:listed-chat' } });
   const pick = (id: string) => list.find((model) => model.id === id)!;
-  assert.ok(resolvePin(list, 'deepinfra:brand-new'), 'pins.ts finds the free name');
+  assert.ok(resolvePin(list, 'deepinfra:brand-new', asListed), 'pins.ts finds the free name');
   assert.ok(servesUse(pick('deepinfra:brand-new'), 'work') && servesUse(pick('deepinfra:brand-new'), 'decision'));
   assert.ok(servesUse(pick('deepinfra:listed-chat'), 'work'), 'naming it for decisions takes nothing away');
   assert.deepEqual(pick('deepinfra:my-artist').functions, ['image']);
@@ -78,7 +78,7 @@ test('a decision connection: its models serve decisions only, and what is said s
 
 test('a plan or an account outside the file gets no free name: its stale choice stays "not available"', () => {
   const list = catalog([account('acc_1', 'claude')], { acc_1: ['claude-opus-5-5'] }, { providers: {}, routing: { work: 'claude:claude-old' } });
-  assert.equal(resolvePin(list, 'claude:claude-old'), undefined);
+  assert.equal(resolvePin(list, 'claude:claude-old', asListed), undefined);
 });
 
 test('embeddings: the value names the connection, listed or not', () => {

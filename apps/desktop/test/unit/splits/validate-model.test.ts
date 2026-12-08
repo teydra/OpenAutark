@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { catalogModel } from '../../../src/runtime/agents/next-route.ts';
+import { asListed } from '../../../src/runtime/routing/pins.ts';
 import type { ModelInfo } from '../../../src/shared/model/providers.ts';
 import { part, world } from './fixture.ts';
 
@@ -17,7 +18,7 @@ const MODELS = [
   { id: 'claude:claude-opus-5-5', model: 'claude-opus-5-5', name: 'Claude Opus 5.5', efforts: ['low', 'high'], available: false },
 ] as unknown as ModelInfo[];
 const CATALOG = { get: (id: string) => MODELS.find((model) => model.id === id), list: () => MODELS };
-const found = catalogModel(CATALOG, 'GPT-6 Luna');
+const found = catalogModel(CATALOG, 'GPT-6 Luna', asListed);
 const plainNames = typeof found !== 'string' && found.id === 'codex:gpt-6-luna';
 
 function stored(model: string): string | undefined {

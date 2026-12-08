@@ -35,12 +35,16 @@ export function removeText(account: Account): string {
   const base = removeWhat(account);
   // an environment key and a local server a PC found never travel, nor does a login kept on this PC
   if (account.thisPcOnly || (account.detected && account.auth !== 'cli')) return base;
-  const copy = account.auth === 'cli' && account.home ? ' Their copy of the sign-in goes with it, unless another company on that PC uses it.' : '';
+  const copy = account.auth === 'cli' && account.home && !noSignIn(account) ? ' Their copy of the sign-in goes with it, unless another company on that PC uses it.' : '';
   return `${base} It also goes from this company's other PCs.${copy}`;
 }
 
+/** A plan row nobody signed in (or one signed out here): 'needs_login' and no login's e-mail. */
+const noSignIn = (account: Account) => account.auth === 'cli' && account.state === 'needs_login' && !account.email;
+
 /** 07.12.2026: a plan's sign-in is the PC's, not the company's – removing it here never signs it out (accounts/service.ts remove). */
 function removeWhat(account: Account): string {
+  if (noSignIn(account)) return 'This company stops using this account. It is not signed in, so there is nothing to sign out. You can add it again under Settings › Models.';
   if (account.auth === 'cli') return `This company stops using ${account.email ?? 'this sign-in'}. Nothing is signed out: the sign-in stays on this PC, other companies that use it keep it, and you can add it again under Settings › Models.`;
   if (account.auth === 'env') return `Autark stops using the key in ${account.envVar}; the variable itself stays as it is.`;
   if (account.secretId?.startsWith('secret://')) return 'Autark stops using this connection; its key stays in Settings › Secrets.';
