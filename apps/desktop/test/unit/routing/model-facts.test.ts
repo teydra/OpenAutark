@@ -39,7 +39,7 @@ test('the shortlist uses real AA ratings, not internal smarts, and shows the lat
   ];
   const recent = [{ model: 'Claude Opus 5.5', count: 8 }, { model: 'Opus via a gateway', count: 3 }, { model: 'Claude Fable 5.2', count: 10 }];
   const line = factsLine(options(models), recent);
-  assert.equal(line, 'Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence index, when rated): Claude Opus 5.5 $4/$20 · AA 59 · plan or API key; Claude Fable 5.2 · AA 65 · plan; qwen3.8 · local · takes temperature. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.');
+  assert.equal(line, 'Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): Claude Opus 5.5 $4/$20 · AA 59 · plan or API key; Claude Fable 5.2 · AA 65 · plan; qwen3.8 · local · takes temperature. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.');
   assert.equal(factsLine(options([...models].reverse()), recent), line, 'catalog order does not affect output');
   assert.match(factsLine(options(models)), /: Claude Fable 5\.2 · AA 65 · plan; Claude Opus 5\.5/);
   assert.equal(factsLine([]), '');
@@ -53,6 +53,18 @@ test(`at most ${FACTS_MODELS} models, duplicates counted once, with the most use
   assert.equal((line.match(/ · plan/g) ?? []).length, FACTS_MODELS);
   assert.match(line, /\(\+4 more in models\.list\)/);
   assert.ok(line.length < 750, `${line.length} characters`);
+});
+
+test('the last place goes to the best-rated model with no recent use, so a new release shows up', () => {
+  const used = Array.from({ length: FACTS_MODELS }, (_, i) => model(`Used ${i}b`, { aaIndex: 40 + i }));
+  const recent = used.map(({ id }, i) => ({ model: id, count: 20 - i }));
+  const unused = [model('Newer', { aaIndex: 70 }), model('Other', { aaIndex: 60 }), model('Unrated', { smarts: 99 })];
+  const line = factsLine(options([...used, ...unused]), recent);
+  assert.match(line, /; Used 6b · AA 46 · plan; Newer · AA 70 · plan \(\+3 more in models\.list\)/);
+  assert.doesNotMatch(line, /Used 7b|Other|Unrated/, 'one place only: the least used model makes way');
+  assert.match(factsLine(options([...used, unused[2]]), recent), /Used 7b · AA 47 · plan \(\+1 more/, 'without a rating no place is kept');
+  const twoRoutes = [...used, model('Newer', { aaIndex: 70 }), model('Newer', { id: 'api:Newer', accounts: ['acc_key'], aaIndex: 70 })];
+  assert.match(factsLine(options(twoRoutes), [...recent.slice(0, -1), { model: 'api:Newer', count: 50 }, recent.at(-1)!]), /: Newer · AA 70 · plan or API key; /, 'a use of either route counts for the model');
 });
 
 test('B-083: a key holding a plan\'s monthly API credits is paid like a plan, as routing and booking treat it', () => {

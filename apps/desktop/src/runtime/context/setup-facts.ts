@@ -129,16 +129,21 @@ function modelFacts(services: RuntimeServices): NonNullable<SetupFacts['models']
   return { strong: strong.map((model) => model.name), other: usable.filter((model) => !strong.includes(model)).map((model) => `${model.name} (${model.tier})`) };
 }
 
+/** The runs whose models order the shortlist (the most recently started ones that are done): enough that one busy chat
+ *  does not decide it, few enough that a model the team moved off drops back soon (08.12.2026: 512 were 5 hours of a busy
+ *  company, days of a quiet one) – and the read stays the same size however long the history grows. */
+const RECENT_MODEL_RUNS = 512;
+
 /**
- * B-078 (D16): the models line of every agent's prompt (B-089: the volatile section 'models', context/prompt-volatile.ts) – the connected
- * work models with list price, smarts and how a turn on each is paid (routing/model-facts.ts factsLine); '' when the catalog
- * cannot be read or nothing is connected. Recent completed turns order the shortlist.
+ * B-078 (D16): the models line of every agent's prompt (B-089: the volatile section 'models', context/prompt-volatile.ts) – the work
+ * models that can run now with list price, AA index and how a turn on each is paid (routing/model-facts.ts factsLine); ''
+ * when the catalog cannot be read or nothing is connected. Recent use orders the shortlist (RECENT_MODEL_RUNS).
  */
 export function modelsFactsLine(services: RuntimeServices): string {
   return quiet(() => {
     const { accountsFor } = modelAccess(services);
     const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model)), accountsFor);
-    const recent = quiet(() => new RunRepo(services.db).recentModelCounts(512), []);
+    const recent = quiet(() => new RunRepo(services.db).recentModelCounts(RECENT_MODEL_RUNS), []);
     return factsLine(entries, recent);
   }, '');
 }

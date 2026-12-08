@@ -33,10 +33,11 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { NEVER, scoreModel, strengthOf, withinTiers, type CostMode } from './score.ts';
 import { PAID_SETTING } from '../accounts/paid-lock.ts';
 import { availableEntries, modelAccess, preferTier } from './pool.ts';
-import { displayModels, effortRange, priceText, signed, sourceOf, strengthOverview, temperatureTag } from './model-facts.ts';
+import { effortRange, priceText, signed, sourceOf, strengthOverview, temperatureTag } from './model-facts.ts';
 
 export const MAX_MODELS = 30;
-export const MAX_CHARS = 4000;
+/** Room for MAX_MODELS rated lines (about 300 characters each), well under the cut of a tool output (tools/outputs.ts). */
+export const MAX_CHARS = 10_000;
 export const NO_MODELS_TEXT = 'No model is connected yet. The person adds a plan, an API key or a local server in Settings → Models.';
 
 export interface ModelListInput {
@@ -88,7 +89,8 @@ export function modelList(input: ModelListInput): string {
     .map((entry) => ({ ...entry, score: scoreModel({ model: entry.model, account: entry.account, category, costMode, preferred: prefer.has(entry.model.id), now, workPlan }) }))
     .sort((a, b) => Number(b.state === 'ok') - Number(a.state === 'ok') || b.score - a.score || a.model.id.localeCompare(b.model.id));
   const eligible = new Set(availableEntries(fits, accountsFor).map(({ model }) => model.id));
-  const ready = displayModels(ranked.filter(({ model }) => eligible.has(model.id))).map(({ first }) => first);
+  // Every route stays a line of its own (plan and API key have their own id and efforts); only the prompt line groups them.
+  const ready = ranked.filter(({ model }) => eligible.has(model.id));
   const unavailable = ranked.filter((entry) => entry.state !== 'ok');
   const shown = input.includeUnavailable ? [...ready, ...unavailable] : ready;
   const hidden = input.includeUnavailable ? 0 : unavailable.length;

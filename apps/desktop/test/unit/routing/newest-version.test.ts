@@ -85,22 +85,20 @@ test('router: the agent naming Fable 5.1 runs on 5.2; the start model the person
   assert.notEqual(rules.modelId, F51, rules.reason);
 });
 
-test('the prompt and models.list show the same latest Fable the split router can use, once, on a plan first', async () => {
+test('the prompt names the newest Fable once, on a plan first; models.list keeps each of its routes with its own id and efforts', async () => {
   const h = await world();
   h.accounts.upsert(account('acc_anthropic', 'anthropic'), false);
   h.engine('anthropic').lists.set('anthropic', [
-    { model: 'claude-fable-5-2', name: 'Fable API', efforts: ALL },
+    { model: 'claude-fable-5-2', name: 'Fable API', efforts: ['low', 'high'] },
   ]);
   await h.catalog.refresh({ force: true });
   assert.equal(h.catalog.get('anthropic:claude-fable-5-2')?.available, true);
   h.db.run("INSERT INTO runs (id, agent_id, trigger, model, status) VALUES ('run_fable', 'agent_test', 'manual', ?, 'done')", [F52]);
-  assert.match(modelsFactsLine(h.services), /when rated\): claude-fable-5-2 · plan or API key/);
+  assert.match(modelsFactsLine(h.services), /how a turn is paid\): claude-fable-5-2 · plan or API key/);
   assert.doesNotMatch(modelsFactsLine(h.services), /Fable API|Fable 5\.1/);
-  const who = agent('ag_1');
-  const writing = mode('writing');
-  const list = modelList({ services: h.services, agent: who, mode: writing });
-  assert.match(list, /^- claude:claude-fable-5-2 · frontier · plan/m);
-  assert.doesNotMatch(list, /claude-fable-5-1|anthropic:claude-fable-5-2/);
-  const choice = await h.router.route({ agent: who, mode: writing, previous: { modelId: F51, effort: 'high', explicit: true, asked: 'model' }, split: { splitId: 'split_test', fresh: true } });
-  assert.equal(choice.modelId, F52);
+  const list = modelList({ services: h.services, agent: agent('ag_1'), mode: mode('writing') });
+  assert.match(list, /^- claude:claude-fable-5-2 · frontier · plan · low–max · /m);
+  assert.match(list, /^- anthropic:claude-fable-5-2 \(Fable API\) · frontier · API key · low, high · /m);
+  assert.doesNotMatch(list, /claude-fable-5-1/);
+  assert.deepEqual(ids(h.pool().entries).filter((id) => id.includes('fable')), ['anthropic:claude-fable-5-2', F52], 'the same routes the router picks from');
 });

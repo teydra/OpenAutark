@@ -2,9 +2,9 @@
 // local, endpoint), its efforts, prior strength per category, its list price and smarts (B-078) – and which models are
 // specialists that cannot run an agent (agents.update pins). B-078 (D16): the one models line every agent carries in
 // its prompt (factsLine – context/setup-facts.ts modelsFactsLine; B-089: the volatile section 'models'): at most
-// FACTS_MODELS work models that can run now, newest version per family, the highest AA index first, each with price, AA index
-// and how a turn on it is paid (08.12.2026, factsLine) – the same
-// text while the connections stay the same, so the prompt cache holds. B-083: a key holding a plan's monthly API credits
+// FACTS_MODELS work models that can run now, newest version per family, plan and API key as one model, the most used first,
+// each with price, AA index and how a turn on it is paid (08.12.2026, factsLine) – the same
+// text while the connections and the order of use stay the same, so the prompt cache holds. B-083: a key holding a plan's monthly API credits
 // (Account.credits) is paid like a plan, as routing and booking treat it. B-083 (live 09.11.): a model whose engine sends a
 // temperature carries one tag (temperatureTag, engines/http/temperature.ts) in this line and in models.list, so the agent
 // can pick one when a temperature matters.
@@ -95,8 +95,9 @@ export const FACTS_MODELS = 8;
 
 const SOURCES = ['plan', 'local', 'endpoint', 'API key'] as const;
 
-/** Group only for display. Routing keeps both routes, since a pin, an effort or a retry can need the other one. */
-export function displayModels<T extends { model: ModelInfo; account?: Account }>(entries: readonly T[]): Array<{ first: T; variants: T[] }> {
+/** One model of the prompt line with the routes to it. Only that line groups: models.list and routing keep every route,
+ *  since a pin, an effort or a retry can need the other one. */
+function groupRoutes<T extends { model: ModelInfo; account?: Account }>(entries: readonly T[]): Array<{ first: T; variants: T[] }> {
   const groups = new Map<string, { first: T; variants: T[] }>();
   for (const entry of entries) {
     const { model } = entry;
@@ -117,13 +118,15 @@ export function displayModels<T extends { model: ModelInfo; account?: Account }>
   return [...groups.values()];
 }
 
-/** The live shortlist: use the daily feed's AA index, never compare it with our separate internal capability estimate. */
+/** The live shortlist: the most used first (`recent`), and while it has to leave models out, its last place goes to the
+ *  best-rated one with no use there, so a new release shows up. AA is the daily feed's index, never compared with our
+ *  separate internal capability estimate. */
 export function factsLine(entries: readonly PoolEntry[], recent: readonly { model: string; count: number }[] = []): string {
   if (!entries.length) return '';
   const counts = new Map(recent.map(({ model, count }) => [model, count]));
   const options = entries.slice().sort((a, b) => a.model.id.localeCompare(b.model.id))
     .map(({ model, accounts }) => ({ model, account: accounts[0], accounts }));
-  const ranked = displayModels(options).map(({ first, variants }) => ({
+  const ranked = groupRoutes(options).map(({ first, variants }) => ({
     model: first.model,
     price: priceText(first.model) ?? variants.map(({ model }) => priceText(model)).find(Boolean),
     aaIndex: first.model.aaIndex ?? variants.find(({ model }) => model.aaIndex !== undefined)?.model.aaIndex,
@@ -131,12 +134,16 @@ export function factsLine(entries: readonly PoolEntry[], recent: readonly { mode
     uses: variants.reduce((sum, { model }) => sum + (counts.get(model.id) ?? 0), 0),
   })).sort((a, b) => b.uses - a.uses || (b.aaIndex ?? -1) - (a.aaIndex ?? -1)
     || (b.model.smarts ?? -1) - (a.model.smarts ?? -1) || a.model.name.localeCompare(b.model.name));
-  const items = ranked.slice(0, FACTS_MODELS).map(({ model, price, aaIndex, sources }) => {
+  const shown = ranked.slice(0, FACTS_MODELS);
+  // ranked puts the unused ones by AA index, so the first rated one of them is the best
+  const unused = ranked.find(({ uses, aaIndex }) => !uses && aaIndex !== undefined);
+  if (unused && !shown.includes(unused)) shown.splice(-1, 1, unused);
+  const items = shown.map(({ model, price, aaIndex, sources }) => {
     const ways = SOURCES.filter((source) => sources.has(source)).join(' or ');
     return [`${model.name}${price ? ` ${price}` : ''}`, aaIndex !== undefined ? `AA ${aaIndex}` : undefined, ways, temperatureTag(model)].filter(Boolean).join(' · ');
   });
   const more = ranked.length > items.length ? ` (+${ranked.length - items.length} more in models.list)` : '';
-  return `Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence index, when rated): ${items.join('; ')}${more}. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.`;
+  return `Models I can use (API $ in/out per 1M tokens · AA = Artificial Analysis intelligence score, higher is better · how a turn is paid): ${items.join('; ')}${more}. A plan costs me nothing per turn while its quota lasts, an API key pays every token, a local model costs nothing.`;
 }
 
 /** "strong: coding +0.70, research +0.60 · weak: cheap chat -0.60" (top 3 each, `skip` left out). */

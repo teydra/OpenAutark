@@ -1,7 +1,7 @@
 // RT4 – model knowledge for agents: models.list through the models harness (real catalog, priors,
 // accounts and router): video animation lists Opus above Sol and shows Sol's negative fit; a
 // ceiling 'strong' agent sees no frontier models; models without a usable account are hidden unless asked for; output stays within
-// 30 lines / 2,500 characters; agents.update checks a pin against the catalog (bare ids and names
+// 30 lines / MAX_CHARS; agents.update checks a pin against the catalog (bare ids and names
 // resolve, a model several providers list pins its plan copy before an API key, unknown models and
 // specialists fail and point to models.list); models.list is a core tool offered in
 // the video mode; the rules name the model need (model.set need, routing picks) as another route
@@ -191,6 +191,17 @@ test('a big catalog stays within the model and character caps', async () => {
   assert.ok(lines.length > 5 && lines.length <= MAX_MODELS, `${lines.length} lines`);
   assert.match(text, new RegExp(`… ${45 - lines.length} more not shown \\(category narrows it\\)\\.`));
   assert.equal(lineOf(text, 'codex:gpt-solo'), '- codex:gpt-solo · strong · plan · low–high · fit +0.00', 'a name equal to the id is not repeated; unknown models are neutral');
+});
+
+test('every route of a usual set of accounts is listed: lines as long as rated ones do not push models off', async () => {
+  const h = setup();
+  h.accounts.upsert(account('acc_codex', 'codex'), false);
+  const long = 'x'.repeat(200); // a rated line carries strengths, price, ratings and our note
+  h.engine('codex').lists.set('codex', Array.from({ length: 16 }, (_, i) => ({ model: `gpt-route-${String.fromCharCode(97 + i)}`, name: `Route ${i} ${long}`, efforts: ['low', 'high'] as Effort[] })));
+  await h.catalog.refresh({ force: true });
+  const text = modelList({ services: h.services, agent: agent('ag_ada'), mode: MODES.general });
+  assert.equal(text.split('\n').filter((line) => line.startsWith('- codex:gpt-route-')).length, 16);
+  assert.doesNotMatch(text, /more not shown/);
 });
 
 test('decisions and embeddings: what answers them now, then only the models made for them – no chat model by fit', async () => {
