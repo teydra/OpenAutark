@@ -102,7 +102,7 @@ test('the plan button from the phone opens the sheet and waits; the PC opens non
         install: async () => ({}),
         add: async () => ({ ...account('acc_new', 'codex', 'needs_login'), signInUrl: DEVICE, ...(away ? { code: 'FR4A-CONBK' } : {}) }),
         recheck: async () => ({}),
-        login: async () => ({ started: true }),
+        login: async () => ({}),
       },
       accounts: list, report: () => null,
       focus: () => { waiting += 1; return () => undefined; },
