@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DID_LEAD } from '../../../src/runtime/splits/results.ts';
+import { DID_LEAD, stepsText } from '../../../src/runtime/splits/results.ts';
 import { DIGEST_CHARS } from '../../../src/runtime/splits/digest.ts';
 import { CHAT, PARENT, part, splitAndEnd, world, type World } from './fixture.ts';
 
@@ -77,4 +77,32 @@ test('a part with many steps shows its newest and says how many came before', ()
   assert.match(did, /^- … \d+ earlier steps \(agents\.split_results \{steps\}\)\n/);
   assert.ok(did.endsWith('- files.read: Read file number 80 of the long list'), did);
   assert.ok(did.length < DIGEST_CHARS + 80, String(did.length));
+});
+
+test('an engine\'s own shell call shows its name only, the same in the block and in agents.split_results {steps}', () => {
+  const w = world();
+  const groupId = splitAndEnd(w, [part('Shell')]);
+  const runId = w.lanes.lanes.get(w.lanes.started[0])!.runId;
+  call(w, runId, 'c1', 'Bash', 'curl with a token', false);
+  call(w, runId, 'c2', 'exec', 'script with a token');
+  w.runs.item(runId, { kind: 'tool_call', name: 'exec', effectStatus: 'none', data: { callId: 'c3', summary: 'script without a shell', managed: true } });
+  call(w, runId, 'c4', 'shell.exec', 'npm test');
+  const lines = '- Bash (failed)\n- exec\n- exec: script without a shell\n- shell.exec: npm test';
+  const steps = stepsText(w.runs, w.splits.list({ groupId })[0], 10, 1);
+  assert.ok(steps.endsWith(lines), steps);
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'Ran them.' });
+  const block = w.splits.pendingResults('ag_ava', CHAT)!.text;
+  assert.ok(block.endsWith(`${DID_LEAD}\n${lines}`), block);
+});
+
+test('without the secrets service nothing of what a part did goes out: only its last words', () => {
+  const w = world();
+  splitAndEnd(w, [part('Unmasked')]);
+  const runId = w.lanes.lanes.get(w.lanes.started[0])!.runId;
+  call(w, runId, 'c1', 'web.search', 'Searched with hunter2');
+  w.lanes.end(w.lanes.started[0], 'done', { answer: 'Done.' });
+  (w.services as unknown as { secrets: unknown }).secrets = undefined;
+  const block = w.splits.pendingResults('ag_ava', CHAT)!.text;
+  assert.ok(block.endsWith('\nDone.'), block);
+  assert.doesNotMatch(block, /hunter2|web\.search/);
 });

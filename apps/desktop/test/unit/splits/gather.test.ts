@@ -40,6 +40,37 @@ test('pendingResults: one bounded block, a fair share per part, a pointer for a 
   assert.ok(Math.abs(longOne.length - longTwo.length) < 40, 'the two long parts get the same share');
 });
 
+test('what the parts did takes only the room their last words leave: those come out as without it', () => {
+  const block = (answers: readonly string[], steps: number) => {
+    const w = world();
+    splitAndEnd(w, answers.map((_, n) => part(`P${n + 1}`)));
+    answers.forEach((answer, n) => {
+      const runId = w.lanes.lanes.get(w.lanes.started[n])!.runId;
+      for (let s = 1; s <= steps; s++) w.runs.item(runId, { kind: 'tool_call', name: 'files.read', effectStatus: 'none', data: { callId: `c${s}`, summary: `Read file ${s}` } });
+      w.lanes.end(w.lanes.started[n], 'done', { answer });
+    });
+    return w.splits.pendingResults('ag_ava', CHAT)!.text.replace(/(?<=sgr_)\w+/g, (id) => 'x'.repeat(id.length)); // the ids differ per world, their length does not
+  };
+  /** The block without its "What it did" sections. */
+  const words = (text: string) => text.replace(new RegExp(`\n${DID_LEAD}(\n- .*)+`, 'g'), '');
+  // Last words that fill the block to its last character.
+  const exact = ['x'.repeat(SPLIT_LIMITS.resultChars - block(['x', 'y'], 0).length + 1), 'y'];
+  const full = block(exact, 0);
+  assert.equal(full.length, SPLIT_LIMITS.resultChars);
+  assert.doesNotMatch(full, /more characters/, 'they fit whole');
+  assert.equal(block(exact, 40), full, 'no room left: no digest, every word stays');
+  const long = ['x'.repeat(20_000), 'z'.repeat(20_000), 'Short.'];
+  assert.equal(words(block(long, 40)), block(long, 0), 'cut last words are cut no further');
+  const short = block(['One.', 'Two.'], 40);
+  assert.equal(short.split(DID_LEAD).length, 3, 'room left: each part shows what it did');
+  assert.equal(words(short), block(['One.', 'Two.'], 0));
+  const some = block(['x'.repeat(SPLIT_LIMITS.resultChars - 1_500), 'Two.'], 40);
+  assert.ok(some.length <= SPLIT_LIMITS.resultChars, `${some.length} characters`);
+  assert.match(some, /- … \d+ earlier steps \(agents\.split_results \{steps\}\)\n/, 'little room: the newest steps');
+  assert.match(some, /- files\.read: Read file 40(\n|$)/);
+  assert.equal(words(some), block(['x'.repeat(SPLIT_LIMITS.resultChars - 1_500), 'Two.'], 0));
+});
+
 test('markGathered closes the groups, withdraws the waiting wake, and the next block is empty', () => {
   const w = world();
   const groupId = splitAndEnd(w, [part('A')]);
@@ -114,6 +145,8 @@ test('B-080: a done part that reported through agents.split_tell to its origin s
   const block = w.splits.pendingResults('ag_ava', CHAT)!.text;
   assert.match(block, /### #1 Pairs – done · codex:gpt-6\.1-sol · low\nAsked: Do pairs\.\nEU-IN pairs: Anna and Ben\./, 'its last note to its origin, not "(no result text)"');
   const [result, did] = block.split(DID_LEAD);
+  assert.ok(did, 'room is left, so what it did is there');
+  assert.ok(result.endsWith('\nAsked: Do pairs.\nEU-IN pairs: Anna and Ben.\n'), 'its last words as they are');
   assert.doesNotMatch(result, /no result text|Take the EU pairs|First pair found/);
   assert.match(did, /- agents\.split_tell: To my part #2: Take the EU pairs\./, 'its note to a sibling is a step, never its result');
   assert.match(w.splits.results('ag_ava', { groupId, idx: 1 }), /### #1 Pairs – done · codex:gpt-6\.1-sol · low\nAsked: Do pairs\.\nEU-IN pairs: Anna and Ben\.$/);

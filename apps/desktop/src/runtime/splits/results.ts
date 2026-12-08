@@ -27,6 +27,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { runsBySplit } from './views.ts';
 import { WAIT_TEXT } from './holds.ts';
+import { legacyNativeShell } from '../engines/rebuild-text.ts';
 
 /** B-080: the reason of a ready part that waits for one of its agent's running parts to end (Split.error while queued). */
 export const QUEUED_TEXT = "All the parts its agent runs at once (Settings › AI) are running; it starts as soon as one ends.";
@@ -153,21 +154,38 @@ export function cutTo(text: string, keep: number, pointer: string): string {
   return `${text.slice(0, head).trimEnd()}\n${note(text.length - head)}`;
 }
 
-/** One part of a bounded text: its fixed head line(s) and its body (cut when needed). */
-export interface PartText { head: string; body: string; pointer: string }
+/** What a part did within `room` characters (digest.ts partDigest): its newest steps; '' when none fits. */
+export type Did = (room: number) => string;
+
+/** One part of a bounded text: its fixed head line(s), its body (cut when needed) and what it did, beside the body. */
+export interface PartText { head: string; body: string; pointer: string; did?: Did }
 export interface Section { head?: string; parts: PartText[] }
 
-/** lead + sections, every head whole, the bodies sharing what is left of `limit` fairly. */
+/**
+ * lead + sections, every head whole, the bodies sharing what is left of `limit` fairly. What the parts did shares, in a
+ * second pass, only the room the bodies left: it never shortens one.
+ */
 export function renderBounded(lead: string, sections: readonly Section[], limit: number): string {
   const all = sections.flatMap((section) => section.parts);
-  const join = (bodies: readonly string[]) => {
+  const join = (bodies: readonly string[], did: readonly string[] = []) => {
     let at = 0;
-    return [lead, ...sections.flatMap((section) => [...(section.head ? [section.head] : []), ...section.parts.flatMap((part) => [part.head, bodies[at++]])])].join('\n');
+    return [lead, ...sections.flatMap((section) => [...(section.head ? [section.head] : []), ...section.parts.flatMap((part) => {
+      const n = at++;
+      return [part.head, bodies[n], ...(did[n] ? [DID_LEAD, did[n]] : [])];
+    })])].join('\n');
   };
   const fixed = join(all.map(() => '')).length;
   const shares = fairShare(all.map((part) => part.body.length), limit - fixed);
-  const text = join(all.map((part, index) => cutTo(part.body, shares[index], part.pointer)));
-  return text.length <= limit ? text : `${text.slice(0, limit - 1)}…`;
+  const bodies = all.map((part, index) => cutTo(part.body, shares[index], part.pointer));
+  const text = join(bodies);
+  if (text.length > limit) return `${text.slice(0, limit - 1)}…`;
+  const around = DID_LEAD.length + 2; // its lead and the two line breaks
+  const wanted = all.map((part) => {
+    const whole = part.did?.(limit).length ?? 0;
+    return whole ? around + whole : 0;
+  });
+  const rooms = fairShare(wanted, limit - text.length);
+  return join(bodies, all.map((part, index) => (rooms[index] > around ? part.did?.(rooms[index] - around) ?? '' : '')));
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
@@ -277,18 +295,18 @@ export function partResults(runs: RunJournal, splits: readonly Split[]): Map<str
 
 /**
  * The origin's "Split results" block for these groups (oldest first), within `limit` characters: the parts in `shown`
- * (default all), each with its last words and – `digest` – what it did (digest.ts); the group head counts all of them.
+ * (default all), each with its last words and – `digest`, where those leave room – what it did (digest.ts); the group head
+ * counts all of them.
  */
 export function resultsBlock(runs: RunJournal, groups: ReadonlyArray<{ group: SplitGroup; splits: readonly Split[]; shown?: readonly Split[] }>,
-  limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => string): string {
+  limit: number = SPLIT_LIMITS.resultChars, digest?: (split: Split) => Did | undefined): string {
   const results = partResults(runs, groups.flatMap((entry) => entry.shown ?? entry.splits));
   const sections: Section[] = groups.map(({ group, splits, shown }) => ({
     head: groupHead(group, splits),
     parts: (shown ?? splits).map((split) => {
       const found = results.get(split.id);
-      const did = digest?.(split).trim();
-      const body = did ? `${found?.answer ?? NO_TEXT}\n${DID_LEAD}\n${did}` : found?.answer ?? NO_TEXT;
-      return { head: `${partHead(group, split, found)}\n${askedLine(split)}`, body, pointer: pointerOf(group, split) };
+      const head = `${partHead(group, split, found)}\n${askedLine(split)}`;
+      return { head, body: found?.answer ?? NO_TEXT, pointer: pointerOf(group, split), did: digest?.(split) };
     }),
   }));
   return renderBounded(`${RESULTS_TITLE}\n${RESULTS_LEAD}`, sections, limit);
@@ -327,9 +345,14 @@ export function workerNotes(runs: RunJournal, group: SplitGroup, split: Split, s
 /** Most steps agents.split_results {steps} shows per part. */
 export const STEPS_MAX = 30;
 
-/** A tool call of a part as one step: the tool, its short subject, "(failed)" when its result says so (also digest.ts). */
-export function stepLine(call: Pick<RunItem, 'name' | 'data'>, failed: ReadonlySet<string>): string {
-  const summary = String(call.data.summary ?? '').replace(/\s+/g, ' ').trim();
+/**
+ * A tool call of a part as one step: the tool, its short subject, "(failed)" when its result says so (also digest.ts).
+ * An engine's own shell or script call shows its name only, as at every model boundary (engines/rebuild-text.ts
+ * legacyNativeShell); `engine`: its run's – unknown, a script call counts as one.
+ */
+export function stepLine(call: Pick<RunItem, 'name' | 'data'>, failed: ReadonlySet<string>, engine: string | undefined): string {
+  const hidden = legacyNativeShell({ name: call.name ?? '', ...(call.data.managed === true ? { managed: true as const } : {}) }, engine);
+  const summary = hidden ? '' : String(call.data.summary ?? '').replace(/\s+/g, ' ').trim();
   return `${call.name ?? 'a tool'}${summary ? `: ${summary.length > 200 ? `${summary.slice(0, 199)}…` : summary}` : ''}${failed.has(String(call.data.callId)) ? ' (failed)' : ''}`;
 }
 
@@ -343,10 +366,11 @@ export function stepsText(runs: Pick<RunJournal, 'items' | 'get' | 'listBySplit'
   const count = Math.max(1, Math.min(STEPS_MAX, Math.floor(n)));
   return shown.map((part) => {
     const items = itemsOf(runs, part.run);
-    let run: PartRun['run'] = part.run;
-    try { run = part.run ? runs.get(part.run.id) ?? part.run : undefined; } catch { /* the view's run then (no route reason) */ }
+    let kept: Run | undefined;
+    try { kept = part.run ? runs.get(part.run.id) : undefined; } catch { /* the view's run then (no route reason, no engine) */ }
+    const run: PartRun['run'] = kept ?? part.run;
     const failed = new Set(items.filter((item) => item.kind === 'tool_result' && item.data.ok === false).map((item) => String(item.data.callId)));
-    const steps = items.filter((item) => item.kind === 'tool_call').slice(-count).map((item) => `- ${stepLine(item, failed)}`);
+    const steps = items.filter((item) => item.kind === 'tool_call').slice(-count).map((item) => `- ${stepLine(item, failed, kept?.engine)}`);
     const found = readPart(items, run);
     let own: Run[] = [];
     if (part.fork?.how === 'text' && found.pastWindow === undefined) {

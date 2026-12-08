@@ -20,7 +20,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { SPLIT_TERMINAL, type Split, type SplitGroup } from '../../shared/model/splits.ts';
 import { isTerminal, type SplitCore } from './core.ts';
-import { fullResults, resultsBlock } from './results.ts';
+import { fullResults, resultsBlock, type Did } from './results.ts';
 import { partDigest } from './digest.ts';
 import type { WaitNote } from './wait.ts';
 
@@ -134,12 +134,13 @@ export function waitedResults(core: SplitCore, group: SplitGroup, splits: readon
   return [block, ...notesText(notes), ...(working ? [STILL_WORKING] : [])].join('\n');
 }
 
-/** What a part did, as its run journal has it (digest.ts); '' when nothing can be read. */
-function digestOf(core: SplitCore, split: Split): string {
+/** What a part did, as its run journal has it (digest.ts); none when it cannot be read, or without the secrets that mask it. */
+function digestOf(core: SplitCore, split: Split): Did | undefined {
   const secrets = core.services()?.secrets;
-  try { return partDigest(core.deps.runs, split, secrets ? (text) => secrets.redact(text) : undefined); } catch (error) {
+  if (!secrets) return undefined;
+  try { return partDigest(core.deps.runs, split, (text) => secrets.redact(text)); } catch (error) {
     core.deps.log.debug('a part\'s digest unavailable', { splitId: split.id, error: String(error) });
-    return '';
+    return undefined;
   }
 }
 
