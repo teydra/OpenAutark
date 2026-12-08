@@ -26,7 +26,7 @@ import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
 import { embeddingChoice, embeddingLockNote } from '../models/embeddings.ts';
 import { helperModel } from '../routing/helper-default.ts';
-import { resolvePin } from '../routing/pins.ts';
+import { resolvePin, routeOrder } from '../routing/pins.ts';
 import { factsLine } from '../routing/model-facts.ts';
 import { LOCAL_EMBEDDING_NAME, LocalEmbedder } from '../vectors/local-model.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts'; // B-080
@@ -75,7 +75,7 @@ function decisionWords(services: RuntimeServices): string {
   if (connection) return `${onAccount(services, connection.model, connection.account.id, connection.account.provider)} (a decision model)`;
   const models = services.catalog.list();
   const chosen = chosenFor(services.settings.get().routing, 'decision');
-  const pinned = chosen ? resolvePin(models, chosen) : undefined;
+  const pinned = chosen ? resolvePin(models, chosen, routeOrder(services)) : undefined;
   const pick = pinned?.available ? { model: pinned, accountId: pinned.accounts[0] } : helperModel(services);
   const gone = chosen && !pinned?.available ? `; ${chosen} is not available now` : '';
   if (!pick) return `no model connected${gone}`;

@@ -23,7 +23,7 @@ import type { RouteDecision } from '../../shared/model/providers.ts';
 import { modelOwner } from '../../shared/model/provider-entries.ts';
 import { abilityFacts } from '../abilities/facts.ts';
 import { decisionConnection } from '../decision/systemone.ts';
-import { resolvePin } from '../routing/pins.ts';
+import { resolvePin, routeOrder } from '../routing/pins.ts';
 import { abilityList } from '../abilities/status.ts';
 import { chosenRealtime, realtimeChoice } from '../calls/realtime/setup.ts';
 import { routeHelper, runtimeAgent } from '../decision/engine-runner.ts';
@@ -69,7 +69,7 @@ async function routedUse(s: RuntimeServices, use: 'work' | 'decision', stored: s
   const named = stored === USE_AUTO ? undefined : stored;
   // a plan on Work picks its best fit for each turn, by choice or while nothing is picked; a named model is that model
   const perTurn = use === 'work' && account !== undefined && accountCharge(account) === 'plan' && (!named || account.provider === named);
-  const picked = named && !isProviderChoice(named) ? quiet(() => resolvePin(s.catalog.list(), named)?.id, undefined) : undefined; // also an older "<provider>:<model>"
+  const picked = named && !isProviderChoice(named) ? quiet(() => resolvePin(s.catalog.list(), named, routeOrder(s))?.id, undefined) : undefined; // also an older "<provider>:<model>"
   const gone = named && !(isProviderChoice(named) ? account?.provider === named : decision.modelId === named || decision.modelId === picked || decision.modelId.endsWith(`:${named}`)) ? named : undefined;
   const model = shown(s, decision.modelId);
   // no decision connection: a chat model answers the small calls in its place – said so, with the AI one step away

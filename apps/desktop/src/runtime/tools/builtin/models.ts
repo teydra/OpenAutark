@@ -57,6 +57,7 @@ import { CATEGORIES } from '../../models/priors.ts';
 import { categoryLabel } from '../../routing/categories.ts';
 import { modelList } from '../../routing/model-list.ts';
 import { effectivePolicy, newestLineChoice } from '../../routing/policies.ts';
+import { routeOrder } from '../../routing/pins.ts';
 import { withinTiers } from '../../routing/score.ts';
 import { MODEL_NEEDS, NO_FIT_TEXT, needMet, type ModelNeed } from '../../routing/need.ts';
 import { catalogModel, clearNextModel, modelWord, returnChoice, setNextRoute, setTaskRoute, type NextRoute } from '../../agents/next-route.ts';
@@ -121,7 +122,7 @@ function current(ctx: ToolContext): { modelId?: string; effort?: Effort } {
 }
 
 /** B-080: where the work a request shapes runs – the task's chat and id (the mode is my own); for the next step this turn's. */
-interface Place { conversationId?: string; mode: string; taskId?: string; text?: string }
+interface Place { conversationId?: string; mode: string; taskId?: string; text?: string; split?: RouteRequest['split'] }
 
 function placeOf(ctx: ToolContext, taskId: string | undefined): Place {
   const id = taskId ?? ctx.taskId;
@@ -155,13 +156,14 @@ function previousOf(args: SetArgs, modelId: string | undefined, from: { modelId?
 
 /**
  * The route this request leads to, by the router's own rules, one preview (no state changes): a model as the turn that starts
- * my next context takes it (`boundary` true), an effort or temperature alone as my next turn on the model I am on.
+ * my next context takes it (`boundary` true), an effort or temperature alone as my next turn on the model I am on; with
+ * `place.split`, that part's turn (agents-split.ts).
  */
-async function preview(ctx: ToolContext, place: Place, previous: Previous | undefined, boundary: boolean): Promise<RouteDecision> {
+export async function preview(ctx: ToolContext, place: Place, previous: Previous | undefined, boundary: boolean): Promise<RouteDecision> {
   let mode: ModeInfo;
   try { mode = ctx.services.modes.get(place.mode); } catch { mode = { key: place.mode, category: 'chat' } as ModeInfo; }
   return ctx.services.router.route({
-    agent: ctx.agent, conversationId: place.conversationId, taskId: place.taskId, mode, ...(place.text ? { text: place.text } : {}), ...(previous ? { previous } : {}), boundary,
+    agent: ctx.agent, conversationId: place.conversationId, taskId: place.taskId, mode, ...(place.text ? { text: place.text } : {}), ...(previous ? { previous } : {}), boundary, ...(place.split ? { split: place.split } : {}),
   });
 }
 
@@ -215,7 +217,7 @@ const setModel = defineTool<SetArgs>({
     if (auto) {
       route = await preview(ctx, place, previousOf(args, undefined, from, base), true).catch(() => undefined); // what my kind of work settles from my next context
     } else if (args.model) {
-      const info = catalogModel(ctx.services.catalog, args.model); // D4: any effort – the preview shows the one the router clamps to
+      const info = catalogModel(ctx.services.catalog, args.model, routeOrder(ctx.services)); // D4: any effort – the preview shows the one the router clamps to
       if (typeof info === 'string') return failure(info);
       if (policy.avoid?.includes(info.id)) return failure(`${info.name} is excluded by my model policy.`);
       // the tier band the person or my lead set (or the team's default policy) holds my own choice too

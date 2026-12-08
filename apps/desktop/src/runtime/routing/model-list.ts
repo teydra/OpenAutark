@@ -26,7 +26,7 @@ import { profileZone, stampText } from '../context/time.ts';
 import { categoryLabel, resolveCategory } from './categories.ts';
 import { backAt } from './unfit.ts';
 import { effectivePolicy } from './policies.ts';
-import { PIN_TEXT, resolvePin } from './pins.ts';
+import { PIN_TEXT, resolvePin, routeOrder } from './pins.ts';
 import { MODEL_CHOICE_LABELS } from '../../shared/model/model-guide.ts';
 import { workPlanOf } from './preference.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
@@ -94,7 +94,7 @@ export function modelList(input: ModelListInput): string {
   const hidden = ranked.length - shown.length;
 
   const pin = policy.pin;
-  const pinned = pin ? resolvePin(models, pin.modelId) : undefined;
+  const pinned = pin ? resolvePin(models, pin.modelId, routeOrder(s)) : undefined;
   const lines = shown.slice(0, MAX_MODELS).map((entry) => lineOf(entry, category, explicit, pinned && pin ? { id: pinned.id, text: PIN_TEXT[pin.source] } : undefined));
 
   const bounds = policy.floorTier || policy.ceilingTier ? `; my model policy spans ${policy.floorTier ?? 'local'} to ${policy.ceilingTier ?? 'frontier'} models` : '';
