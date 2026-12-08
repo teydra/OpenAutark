@@ -1,6 +1,6 @@
 // A recording written down on the person's Google Antigravity login: one headless run (cli.ts) whose model can only
-// open files, and may open exactly the copy of the take in the run's own folder – words spoken in a recording are data,
-// so a take that talks the model into opening anything else fails. Plan quota, no USD.
+// open files, and whatever it asks to open, the CLI opens the copy of the take in the run's own folder (the run's guard) –
+// words spoken in a recording are data, and a take that talks the model into another file fails the run. Plan quota, no USD.
 // Owns: the ask and the proof that the take was opened. Never: picks itself (voice/transcribe.ts asks in the order of
 // voice/hear-file.ts), or stores the text.
 
@@ -37,6 +37,7 @@ export async function agyTranscribe(s: Partial<Pick<RuntimeServices, 'agy'>>, _a
     file: { from: take.path, as: name },
     timeoutMs: options.timeoutMs ?? AGY_STT_MS,
     signal: options.signal,
+    guard: { matcher: [...OPEN_TOOLS].join('|'), args: (dir) => ({ Path: path.join(dir, name) }) },
     allows: (tool, parameters, dir) => {
       const named = Object.entries(parameters).filter(([key]) => /path/i.test(key)).map(([, value]) => value);
       return OPEN_TOOLS.has(tool) && named.length > 0 && named.every((value) => typeof value === 'string' && same(value, path.join(dir, name)));

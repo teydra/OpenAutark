@@ -27,7 +27,7 @@ export async function runCli(supervisor: Supervisor, exe: Executable, args: stri
   /**
    * The process may be saving a sign-in: never killed at once. Answered (until, or its own end), its stdin is closed
    * and it ends by itself; timed out, it runs on with its input open (it may still answer, then its stdin is closed).
-   * Its tree is killed only if it still runs graceMs after the call resolved. Without it: killed when the call resolves.
+   * Its tree is killed only if it still runs graceMs after the call resolved. Without it: killed before the call resolves.
    */
   graceMs?: number;
   /** One process of this group at a time: the call starts only once the group's previous process is gone. */
@@ -54,12 +54,14 @@ export async function runCli(supervisor: Supervisor, exe: Executable, args: stri
       done = true;
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', stop);
-      if (options.graceMs === undefined) void lease.release();
+      const answer = () => resolve({ code: early ? 0 : code, stdout, stderr, timedOut });
+      // without a grace the process is gone before the caller goes on (it may remove files the process still writes)
+      if (options.graceMs === undefined) void lease.release().finally(answer);
       else {
         if (!timedOut) closeInput(); // answered: nothing waits on a refresh any more
         void lease.releaseAfter(options.graceMs);
+        answer();
       }
-      resolve({ code: early ? 0 : code, stdout, stderr, timedOut });
     };
     const timer = setTimeout(() => { timedOut = true; finish(null); }, options.timeoutMs ?? 10_000);
     timer.unref?.();

@@ -48,8 +48,7 @@ import { accountTerms, isOnlyAccountName, withoutAccounts } from '../../shared/v
 import { markUncertainWords } from '../../shared/voice/marks.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
-import { functionStatus, loginsFor, STT_LOGINS } from '../models/functions.ts';
-import { accountCharge } from '../../shared/model/charge.ts';
+import { functionStatus } from '../models/functions.ts';
 import { assertChargeAllowed, paidOffError } from '../accounts/paid-lock.ts';
 import type { LocalSpeechModels, SpokenAudio } from '../../shared/model/local-speech-models.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
@@ -62,7 +61,7 @@ import type { Listener } from '../decision/listener.ts';
 import { planMissing, planReady, planTranscribe, type PlanTranscription } from './plan-transcribe.ts';
 import { missOf, NoWay, tryWays, type WaysResult, type Way } from '../flow/ways.ts';
 import {
-  hearingOrder, NO_TEXT, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
+  hearingLogin, hearingWays, NO_TEXT, shapeHearing, storedHearing, storeHearing, withPartialNote, type HearingWay, type Hearing, type HearOptions,
 } from './hear-file.ts';
 
 export { audioExtension, LANGUAGES_FIELD, languageCode, MAX_AUDIO_BYTES, PIECE_MS } from './transcribe-endpoint.ts';
@@ -117,7 +116,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
       const routing = s.settings.get().routing;
       if (useValue(routing, 'stt') === USE_LOCAL) return 'missing'; // chosen, and none is downloaded
       if (planHears(routing) && (this.deps.plan || planReady(s))) return 'ready';
-      if (hearingOrder(useValue(routing, 'stt')).includes('login') && loginsFor(s, STT_LOGINS, 'stt').picks.length) return 'ready';
+      if (hearingLogin(s)) return 'ready';
       if (!status.choice) return listenerReady(s) ? 'ready' : 'missing';
       const account = s.accounts.get(status.choice.accountId);
       return account?.enabled && !NO_TRANSCRIPTION.has(account.provider) ? 'ready' : 'missing';
@@ -220,11 +219,9 @@ export class Transcriber implements VoiceApi, SpeechToText {
     const local = this.deps.local;
     const model = local?.sttModel();
     const decodes = local?.hostDecodes() ?? false;
-    const choice = (() => { try { return useValue(s.settings.get().routing, 'stt'); } catch { return 'auto'; } })(); // a stub without settings: nothing picked
     const status = functionStatus(s, 'stt');
-    const billed = status.choice ? s.accounts.get(status.choice.accountId) : undefined;
-    const order = hearingOrder(choice, billed !== undefined && accountCharge(billed) === 'paid');
-    const login = order.includes('login') ? loginsFor(s, STT_LOGINS, 'stt').picks[0] : undefined;
+    const order = hearingWays(s);
+    const login = hearingLogin(s);
     const plan = order.includes('plan') ? this.deps.plan ?? (planReady(s) ? planTranscribe : undefined) : undefined;
     // A hearing without the plan says why: a weak transcript is otherwise unexplained (16.11.2026).
     if (order.includes('plan') && !plan) s.log?.info?.('plan transcription skipped', { reason: planMissing(s) }); // ?.: service stubs without a log
@@ -301,7 +298,7 @@ export class Transcriber implements VoiceApi, SpeechToText {
       const last = [...error.misses].reverse().find((miss) => miss.error !== undefined && miss.way !== 'plan');
       if (last) throw last.error;
       if (status.off) throw new WorkforceError('unavailable', 'Speech to text is turned off (routing.stt in settings.json).');
-      if (choice === USE_LOCAL) throw new WorkforceError('unavailable', LOCAL_MISSING);
+      if (order[0] === 'local') throw new WorkforceError('unavailable', LOCAL_MISSING);
       if (status.locked) throw paidOffError(`speech to text here (routing.stt in settings.json) runs only on an account billed per use`, { purpose: 'transcription' });
       throw new WorkforceError('unavailable', status.settingUnavailable
         ? 'The chosen speech-to-text model is not available. Connect its account again or choose another one (routing.stt in settings.json).'

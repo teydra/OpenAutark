@@ -2,8 +2,8 @@
 // the page's live dictation (RPC voice.transcribe, a thin door), a voice message heard on arrival (media/dictation.ts)
 // and an agent hearing a recording (context/attachments.ts, media.transcribe) all ask `hearFile` (voice/transcribe.ts)
 // – one chain of ways (flow/ways.ts), one stored text, one answer for the next one who asks.
-// This file is the small pure part: what a caller asks (`HearOptions`), what it gets (`Hearing`), the order of the ways
-// the person's choice (routing.stt) makes, the stored text and the pace of a try again.
+// This file is the small part that hears nothing: what a caller asks (`HearOptions`), what it gets (`Hearing`), the order
+// of the ways the person's choice (routing.stt) makes, the plan login among them, the stored text and the retry pace.
 // Where the text lives: the file's own row (files.text_preview, store/files.ts cachedText/setText) – the place extracted
 // document text lives too; no second table. Stored is the secret-redacted text with its unsure places still inline
 // (⟦?…⟧, marks.ts), so a dictation's marks survive; an agent reads it plain.
@@ -12,7 +12,10 @@
 
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { loginChoice, USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION } from '../../shared/model/models-uses.ts';
+import { loginChoice, useValue, USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION } from '../../shared/model/models-uses.ts';
+import { accountCharge } from '../../shared/model/charge.ts';
+import type { Account } from '../../shared/model/providers.ts';
+import { functionStatus, loginsFor, STT_LOGINS, type SttLogin } from '../models/functions.ts';
 import { spansFromInline, type SpanMark } from '../../shared/voice/marks.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -64,6 +67,26 @@ export function hearingOrder(choice: string, paidService = false): HearingWay[] 
   if (choice === USE_AUTO || choice === PLAN_DICTATION) return paidService ? ['plan', 'listener', 'login', 'service', 'local'] : ['plan', 'listener', 'service', 'login', 'local'];
   if (loginChoice('stt', choice)) return ['login', 'listener', 'service', 'local'];
   return ['service', 'listener', 'local'];
+}
+
+type Hears = Pick<RuntimeServices, 'accounts' | 'catalog' | 'settings'> & Partial<Pick<RuntimeServices, 'agy'>>;
+
+/** The ways here and now: hearingOrder of the person's choice and of what the connected service costs. */
+export function hearingWays(s: Hears): HearingWay[] {
+  let choice = USE_AUTO;
+  try { choice = useValue(s.settings.get().routing, 'stt'); } catch { /* a stub without settings: nothing picked */ }
+  const picked = functionStatus(s, 'stt').choice;
+  const service = picked ? s.accounts.get(picked.accountId) : undefined;
+  return hearingOrder(choice, service !== undefined && accountCharge(service) === 'paid');
+}
+
+/** The plan login that hears now, and what it is asked before; undefined: none is ready here, or the choice leaves it out. */
+export function hearingLogin(s: Hears): { login: SttLogin; account: Account; beforeListener: boolean; beforeService: boolean } | undefined {
+  const order = hearingWays(s);
+  const at = order.indexOf('login');
+  const pick = at < 0 ? undefined : loginsFor(s, STT_LOGINS, 'stt').picks[0];
+  if (!pick) return undefined;
+  return { ...pick, beforeListener: at < order.indexOf('listener'), beforeService: at < order.indexOf('service') || !functionStatus(s, 'stt').choice };
 }
 
 /** Tries a hearing job again at most this many times (a failure that may pass: busy, no network, a limit). */

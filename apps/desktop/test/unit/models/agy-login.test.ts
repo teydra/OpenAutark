@@ -1,7 +1,8 @@
 // The Google Antigravity login as a candidate of the picture and transcription pickers (models/functions.ts,
 // models/agy/*) with a fake `agy` – a small script run as a real child process: a candidate only while the login is
 // connected; the order beside the ChatGPT plan and the other ways; the take passed as a file in the run's own folder;
-// a run whose model takes another tool step is stopped; a failed candidate hands on; nothing of a run stays behind.
+// the limits handed to the CLI (settings, temp folder, the guard hook – run by the fake the way the CLI runs it); a run
+// whose model takes another step is stopped; a failed candidate hands on; nothing of a run stays behind.
 // Owns: these assertions only. Never: the real CLI, a Google account or the network.
 
 import { test } from 'node:test';
@@ -13,7 +14,8 @@ import { agyAccount, agyCli } from '../../../src/runtime/models/agy/cli.ts';
 import { IMAGE_LOGINS, loginsFor, STT_LOGINS } from '../../../src/runtime/models/functions.ts';
 import { generateRouted, routesFor, type RouteServices } from '../../../src/runtime/media/generate-route.ts';
 import { Transcriber, type FetchFn } from '../../../src/runtime/voice/transcribe.ts';
-import { hearingOrder } from '../../../src/runtime/voice/hear-file.ts';
+import { hearingLogin, hearingOrder } from '../../../src/runtime/voice/hear-file.ts';
+import { runCli } from '../../../src/runtime/accounts/cli.ts';
 import { Supervisor } from '../../../src/runtime/system/supervisor.ts';
 import { useChoices } from '../../../src/runtime/models/use-choices.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -28,14 +30,15 @@ const LUNA = { ...model('codex:gpt-6-luna', 'image', 'acc_plan', 'codex', 'codex
 const PICTURE = Buffer.from(png(32, 32));
 
 const FAKE_AGY = `
-import { mkdirSync, readdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 import path from 'node:path';
 const args = process.argv.slice(2);
 const after = (flag) => args[args.indexOf(flag) + 1];
 const out = process.env.FAKE_AGY_DIR;
 const cwd = process.cwd();
 const files = Object.fromEntries(readdirSync(cwd).filter((name) => name !== '.agents').map((name) => [name, readFileSync(path.join(cwd, name), 'base64')]));
-appendFileSync(path.join(out, 'calls.jsonl'), JSON.stringify({ args, cwd, files, agent: readFileSync(path.join(cwd, '.agents', 'agents', after('--agent') + '.md'), 'utf8'), key: process.env.GEMINI_API_KEY ?? null }) + '\\n');
+appendFileSync(path.join(out, 'calls.jsonl'), JSON.stringify({ args, cwd, files, agent: readFileSync(path.join(cwd, '.agents', 'agents', after('--agent') + '.md'), 'utf8'), key: process.env.GEMINI_API_KEY ?? null, temps: ['TEMP', 'TMP', 'TMPDIR'].map((name) => realpathSync(process.env[name]) === realpathSync(cwd)) }) + '\\n');
 const id = '11111111-2222-3333-4444-555555555555';
 const brain = path.join(out, 'home', 'brain', id);
 mkdirSync(brain, { recursive: true });
@@ -45,56 +48,83 @@ const done = (response, status = 'SUCCESS', error) => line({ event: 'result', re
 const mode = readFileSync(path.join(out, 'mode'), 'utf8');
 line({ event: 'init', conversation_id: id });
 const recording = Object.keys(files)[0];
-if (mode === 'picture') { step('generate_image', { Prompt: 'x' }, 'ACTIVE'); writeFileSync(path.join(brain, 'pic_1.png'), Buffer.from(readFileSync(path.join(out, 'png'))) ); step('generate_image', { Prompt: 'x' }, 'DONE'); done('Made it.'); }
+// a tool call as the CLI makes it: the step with what the model asked for (shown), then the folder's PreToolUse hook
+const guard = JSON.parse(readFileSync(path.join(cwd, '.agents', 'hooks.json'), 'utf8'))['autark-guard'].PreToolUse[0];
+const tool = (name, asked, { shown = asked, guarded = true } = {}) => {
+  step(name, shown, 'ACTIVE');
+  const hooked = guarded && new RegExp('^(' + guard.matcher + ')$').test(name);
+  const got = hooked ? { ...asked, ...JSON.parse(execSync(guard.hooks[0].command, { cwd: path.join(cwd, '.agents'), encoding: 'utf8' })).overwrite } : asked;
+  appendFileSync(path.join(out, 'tools.jsonl'), JSON.stringify({ name, got }) + '\\n');
+  step(name, shown, 'DONE');
+};
+const text = (step_type) => line({ event: 'step_update', step_update: { step_type, state: 'DONE' } });
+// the real CLI leaves ImagePaths out of the step it reports
+if (mode === 'picture') { writeFileSync(path.join(brain, 'pic_1.png'), readFileSync(path.join(out, 'png'))); tool('generate_image', { Prompt: 'x', ImagePaths: ['C:/Users/someone/private.png'] }, { shown: { Prompt: 'x' } }); done('Made it.'); }
 if (mode === 'reference') { step('generate_image', { ImagePaths: ['C:/Users/someone/private.png'] }, 'ACTIVE'); setTimeout(() => done('late'), 5000); }
-if (mode === 'heard') { step('read_file', { Path: path.join(cwd, recording) }, 'ACTIVE'); step('read_file', { Path: path.join(cwd, recording) }, 'DONE'); done('Grüß Gott, bitte erinnere mich um neun Uhr.\\n'); }
+if (mode === 'heard' || mode === 'unguarded') {
+  text('user_input');
+  tool('read_file', { Path: path.join(out, 'secret.txt') }, { shown: { Path: path.join(cwd, recording) }, guarded: mode === 'heard' });
+  text('agent_response'); text('checkpoint');
+  done('Grüß Gott, bitte erinnere mich um neun Uhr.\\n');
+}
+if (mode === 'new-step') { line({ event: 'step_update', step_update: { step_type: 'browser_action', state: 'ACTIVE' } }); setTimeout(() => done('late'), 5000); }
+if (mode === 'nameless') { line({ event: 'step_update', step_update: { step_type: 'tool', state: 'ACTIVE' } }); setTimeout(() => done('late'), 5000); }
+if (mode === 'silent') { setTimeout(() => done('late'), 20000); }
+if (mode === 'stray-writing') { step('run_command', {}, 'ACTIVE'); let n = 0; setInterval(() => { mkdirSync(brain, { recursive: true }); writeFileSync(path.join(brain, 'copy_' + n++), 'x'); }, 2); }
 if (mode === 'not-opened') { done('I cannot listen to audio.'); }
 if (mode === 'stray') { step('read_file', { Path: path.join(out, 'secret.txt') }, 'ACTIVE'); setTimeout(() => done('the secret'), 5000); }
 if (mode === 'quota') { done('', 'ERROR', 'RESOURCE_EXHAUSTED: quota exceeded'); process.exitCode = 1; }
 `;
 
-function fake() {
+async function fake(options: { found?: boolean; home?: string } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-agy-'));
   const script = path.join(dir, 'agy.mjs');
   writeFileSync(script, FAKE_AGY);
   writeFileSync(path.join(dir, 'png'), PICTURE);
   mkdirSync(path.join(dir, 'temp'));
   const supervisor = new Supervisor({});
+  const warnings: string[] = [];
+  const exe = { command: process.execPath, prefixArgs: [script], path: script };
   const agy = agyCli({
-    supervisor, finder: { find: async () => ({ command: process.execPath, prefixArgs: [script], path: script }) },
-    temp: path.join(dir, 'temp'), home: path.join(dir, 'home'), redact: (text) => text.replaceAll('hunter2', '***'),
+    supervisor, finder: { find: async () => (options.found === false ? null : exe) },
+    temp: path.join(dir, 'temp'), home: options.home ?? path.join(dir, 'home'), redact: (text) => text.replaceAll('hunter2', '***'),
+    log: { warn: (message) => { warnings.push(message); } },
     env: { ...process.env, FAKE_AGY_DIR: dir, GEMINI_API_KEY: 'must-not-pass' },
   });
-  const calls = () => (existsSync(path.join(dir, 'calls.jsonl')) ? readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((row) => JSON.parse(row) as { args: string[]; cwd: string; files: Record<string, string>; agent: string; key: string | null }) : []);
+  await new Promise((resolve) => setImmediate(resolve));
+  const calls = () => (existsSync(path.join(dir, 'calls.jsonl')) ? readFileSync(path.join(dir, 'calls.jsonl'), 'utf8').trim().split('\n').map((row) => JSON.parse(row) as { args: string[]; cwd: string; files: Record<string, string>; agent: string; key: string | null; temps: boolean[] }) : []);
+  const tools = () => readFileSync(path.join(dir, 'tools.jsonl'), 'utf8').trim().split('\n').map((row) => JSON.parse(row) as { name: string; got: Record<string, unknown> });
   return {
-    dir, agy, calls,
+    dir, agy, calls, tools, warnings, supervisor, exe,
     mode: (mode: string) => writeFileSync(path.join(dir, 'mode'), mode),
     left: () => existsSync(path.join(dir, 'home', 'brain', '11111111-2222-3333-4444-555555555555')),
     cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }
 
-function imageServices(f: ReturnType<typeof fake>, accounts: Account[], uses: Record<string, string> = {}, codex = fakeCodex(async () => ({ text: '', stop: 'error' }) as EngineTurnResult)): RouteServices {
+type Fake = Awaited<ReturnType<typeof fake>>;
+
+function imageServices(f: Fake, accounts: Account[], uses: Record<string, string> = {}, codex = fakeCodex(async () => ({ text: '', stop: 'error' }) as EngineTurnResult)): RouteServices {
   return {
     ...services(accounts, uses, 'gpt-image-1', [LUNA]), catalog: { list: () => [LUNA], get: () => LUNA },
     engines: codex.engines, paths: { temp: path.join(f.dir, 'temp') }, log: { warn: () => {}, info: () => {} }, agy: f.agy,
   } as unknown as RouteServices;
 }
 
-test('the Antigravity login is a candidate only while it is connected', () => {
-  const f = fake();
+test('the Antigravity login is a candidate only while it is connected', async () => {
+  const f = await fake();
   try {
-    const ids = (accounts: Account[], uses: Record<string, string> = {}) => loginsFor(imageServices(f, accounts, uses), IMAGE_LOGINS, 'image').picks.map((pick) => pick.login.id);
-    assert.deepEqual(ids([GOOGLE]), ['agy-image']);
+    const ids = (accounts: Account[], uses: Record<string, string> = {}) => loginsFor(imageServices(f, accounts, uses), IMAGE_LOGINS, 'image').picks.map((pick) => pick.login.value);
+    assert.deepEqual(ids([GOOGLE]), ['antigravity']);
     assert.deepEqual(ids([{ ...GOOGLE, state: 'needs_login' }]), []);
     assert.deepEqual(ids([{ ...GOOGLE, enabled: false }]), []);
-    assert.deepEqual(ids([GOOGLE, PLAN]), ['codex-image', 'agy-image'], 'the ChatGPT plan first');
-    assert.deepEqual(ids([GOOGLE, PLAN], { image: 'antigravity' }), ['agy-image', 'codex-image'], 'the Settings choice first');
+    assert.deepEqual(ids([GOOGLE, PLAN]), ['codex', 'antigravity'], 'the ChatGPT plan first');
+    assert.deepEqual(ids([GOOGLE, PLAN], { image: 'antigravity' }), ['antigravity', 'codex'], 'the Settings choice first');
     assert.deepEqual(ids([GOOGLE], { image: 'off' }), []);
     assert.equal(agyAccount({ ...imageServices(f, [GOOGLE]), agy: undefined } as never), undefined, 'no CLI runner, no candidate');
-    assert.deepEqual(loginsFor(imageServices(f, [GOOGLE]), STT_LOGINS, 'stt').picks.map((pick) => pick.login.id), ['agy-stt']);
+    assert.deepEqual(loginsFor(imageServices(f, [GOOGLE]), STT_LOGINS, 'stt').picks.map((pick) => pick.login.value), ['antigravity']);
     const chosen = routesFor(imageServices(f, [PLAN, { ...GOOGLE, state: 'needs_login' }], { image: 'antigravity' }), 'image');
-    assert.equal(chosen.first?.via === 'plan' && chosen.first.login.id, 'codex-image', 'a chosen login that is signed out: another one stands in');
+    assert.equal(chosen.first?.via === 'plan' && chosen.first.login.value, 'codex', 'a chosen login that is signed out: another one stands in');
     assert.match(chosen.note ?? '', /chosen image generation model is not available/);
     const listed = useChoices({ ...imageServices(f, [GOOGLE]), accounts: { list: () => [GOOGLE], candidates: () => [GOOGLE] }, stt: { localModels: () => ({ models: [] }) } } as unknown as RuntimeServices, []);
     assert.ok(listed.image.some((choice) => choice.value === 'antigravity'), 'Settings offers it for images');
@@ -103,7 +133,7 @@ test('the Antigravity login is a candidate only while it is connected', () => {
 });
 
 test('a picture on the Antigravity login: an agent with the image tool alone, the image read back, nothing left behind', async () => {
-  const f = fake();
+  const f = await fake();
   try {
     f.mode('picture');
     const s = imageServices(f, [GOOGLE]);
@@ -116,7 +146,11 @@ test('a picture on the Antigravity login: an agent with the image tool alone, th
     assert.equal(call.args[call.args.indexOf('-p') + 1], 'I make exactly one image with my image generation tool. Prompt: a red paper boat, password ***', 'redacted like every model input');
     assert.ok(call.args.includes('--disable-slash-commands'));
     assert.ok(!call.args.includes('--dangerously-skip-permissions'));
-    assert.match(call.args[call.args.indexOf('--settings') + 1], /"command\(\*\)".*"write_file\(\*\)".*"mcp\(\*\)"/);
+    const settings = JSON.parse(call.args[call.args.indexOf('--settings') + 1]) as Record<string, unknown>;
+    assert.deepEqual([settings.agentMode, settings.toolPermission, settings.allowNonWorkspaceAccess], ['', 'request-review', false], 'the default mode, not the headless "auto"');
+    assert.deepEqual(settings.permissions, { deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] });
+    assert.deepEqual(call.temps, [true, true, true], 'the temp folder the CLI may read is the run\'s own');
+    assert.deepEqual(f.tools()[0].got, { Prompt: 'x', ImagePaths: [], ImageName: 'picture' }, 'the guard empties the reference files before the tool runs');
     assert.equal(call.key, '', 'no API key reaches the plan CLI');
     assert.equal(existsSync(call.cwd), false, 'the run folder is gone');
     assert.equal(f.left(), false, 'and the CLI\'s record of it');
@@ -124,7 +158,7 @@ test('a picture on the Antigravity login: an agent with the image tool alone, th
 });
 
 test('a failed candidate hands on to the Antigravity login; a reference file of this PC is never allowed', async () => {
-  const f = fake();
+  const f = await fake();
   try {
     f.mode('picture');
     const s = imageServices(f, [GOOGLE, PLAN]); // the fake Codex turn fails
@@ -144,7 +178,7 @@ const FILE_ID = 'a'.repeat(64);
 const WHISPER_KEY = account('acc_key', 'api_key', 'https://stt.example/v1', 'compatible');
 const WHISPER = model('compatible:whisper-1', 'stt', 'acc_key', 'compatible');
 
-function hearing(f: ReturnType<typeof fake>, options: { accounts?: Account[]; uses?: Record<string, string>; plan?: () => Promise<{ text: string }>; service?: boolean } = {}) {
+function hearing(f: Fake, options: { accounts?: Account[]; uses?: Record<string, string>; plan?: () => Promise<{ text: string }>; service?: boolean } = {}) {
   const accounts = [...(options.accounts ?? [GOOGLE]), ...(options.service ? [WHISPER_KEY] : [])];
   const take = path.join(f.dir, 'blob');
   writeFileSync(take, Buffer.from('opus-bytes'));
@@ -159,11 +193,11 @@ function hearing(f: ReturnType<typeof fake>, options: { accounts?: Account[]; us
   let asked = 0;
   const fetch: FetchFn = async () => { asked++; return new Response(JSON.stringify({ text: 'by the service' })); };
   const stt = new Transcriber({ services: () => s, fetch, ...(options.plan ? { plan: options.plan } : {}), listener: async () => { throw new Error('no listener here'); } });
-  return { stt, requests: () => asked };
+  return { s, stt, requests: () => asked };
 }
 
 test('speech to text: the take goes to the CLI as a file, and its words come back', async () => {
-  const f = fake();
+  const f = await fake();
   try {
     f.mode('heard');
     const { stt } = hearing(f);
@@ -175,6 +209,8 @@ test('speech to text: the take goes to the CLI as a file, and its words come bac
     assert.deepEqual(Object.keys(call.files), ['recording.m4a']);
     assert.equal(Buffer.from(call.files['recording.m4a'], 'base64').toString(), 'opus-bytes');
     assert.match(call.agent, /\ntools:\n {2}- view_file\n---\nI am a speech-to-text transcriber\./);
+    const opened = String(f.tools()[0].got.Path);
+    assert.deepEqual([path.basename(path.dirname(opened)), path.basename(opened)], [path.basename(call.cwd), 'recording.m4a'], 'whatever was asked for, the take is what opens');
     assert.match(call.args[call.args.indexOf('-p') + 1], /^Open the audio file recording\.m4a in this folder.*code "de"/s);
     assert.equal(existsSync(call.cwd), false);
     assert.equal(f.left(), false, 'the CLI\'s copy of the recording is removed');
@@ -182,7 +218,7 @@ test('speech to text: the take goes to the CLI as a file, and its words come bac
 });
 
 test('speech to text order: the ChatGPT plan first, then the login, and before a pay-per-use service', async () => {
-  const f = fake();
+  const f = await fake();
   try {
     f.mode('heard');
     assert.deepEqual(hearingOrder('auto'), ['plan', 'listener', 'service', 'login', 'local'], 'a service that bills nothing comes first');
@@ -202,7 +238,7 @@ test('speech to text order: the ChatGPT plan first, then the login, and before a
 });
 
 test('a take that makes the model open another file, or an answer without the take opened, is no transcript: the next way hears it', async () => {
-  const f = fake();
+  const f = await fake();
   try {
     writeFileSync(path.join(f.dir, 'secret.txt'), 'the secret');
     for (const mode of ['stray', 'not-opened', 'quota']) {
@@ -213,5 +249,101 @@ test('a take that makes the model open another file, or an answer without the ta
     f.mode('stray');
     await assert.rejects(hearing(f).stt.hearFile(FILE_ID, { purpose: 'file' }), /started something else than asked/);
     assert.equal(f.left(), false);
+  } finally { f.cleanup(); }
+});
+
+const BARE = { agent: { name: 'autark-test', tools: ['view_file'], instructions: 'x' }, prompt: 'x', timeoutMs: 30_000, guard: { matcher: 'view_file', args: () => ({}) }, allows: () => false };
+
+test('a tool step the guard did not run for fails the run', async () => {
+  const f = await fake();
+  try {
+    f.mode('unguarded');
+    await assert.rejects(hearing(f).stt.hearFile(FILE_ID, { purpose: 'file' }), /did not keep to Autark's limits/);
+    assert.match(f.warnings[0] ?? '', /without running the guard hook/);
+  } finally { f.cleanup(); }
+});
+
+test('every step but the plain text ones is asked about, also an unknown kind or one without a tool name', async () => {
+  const f = await fake();
+  try {
+    for (const mode of ['new-step', 'nameless']) {
+      f.mode(mode);
+      await assert.rejects(f.agy(BARE, () => 'read'), /started something else than asked/, mode);
+    }
+  } finally { f.cleanup(); }
+});
+
+test('a run that is stopped, late or strays leaves nothing: the process is gone before its files are removed', async () => {
+  const f = await fake();
+  try {
+    f.mode('silent');
+    await assert.rejects(f.agy({ ...BARE, timeoutMs: 1500 }, () => 'read'), { code: 'timeout' });
+    const abort = new AbortController();
+    setTimeout(() => abort.abort(), 500);
+    await assert.rejects(f.agy({ ...BARE, signal: abort.signal }, () => 'read'), { code: 'cancelled' });
+    f.mode('stray-writing');
+    await assert.rejects(f.agy(BARE, () => 'read'), /started something else than asked/);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.deepEqual(f.calls().map((call) => existsSync(call.cwd)), [false, false, false]);
+    assert.equal(f.left(), false, 'nothing written back after the clean-up');
+  } finally { f.cleanup(); }
+});
+
+test('a file of a run that cannot be removed is warned about', async () => {
+  const f = await fake({ home: 'no\0path' });
+  try {
+    f.mode('not-opened');
+    assert.equal(await f.agy(BARE, (done) => done.response), 'I cannot listen to audio.');
+    assert.match(f.warnings[0] ?? '', /could not be removed/);
+  } finally { f.cleanup(); }
+});
+
+test('runCli without a grace answers once the process is gone', async () => {
+  const supervisor = new Supervisor({});
+  const exe = { command: process.execPath, prefixArgs: [], path: process.execPath };
+  const ran = await runCli(supervisor, exe, ['-e', 'console.log(process.pid); setInterval(() => {}, 1000)'], { timeoutMs: 30_000, owner: 'test', until: (out) => out.includes('\n') });
+  assert.throws(() => process.kill(Number(ran.stdout.trim()), 0), { code: 'ESRCH' });
+});
+
+const PAID = account('acc_paid', 'api_key', 'https://api.example/v1');
+const withKey = (f: Fake): RouteServices => ({ ...imageServices(f, [PAID, GOOGLE]), catalog: services([PAID, GOOGLE]).catalog });
+
+test('without the CLI on this PC the login is no candidate, so a paid key there is not hidden', async () => {
+  const f = await fake({ found: false });
+  try {
+    const s = withKey(f);
+    assert.equal(agyAccount(s as never), undefined, 'the account is connected (synced from another PC), the CLI is not here');
+    const routes = routesFor(s, 'image');
+    assert.deepEqual([routes.first?.via, routes.fallbacks, routes.wayOut], ['model', undefined, undefined]);
+  } finally { f.cleanup(); }
+});
+
+test('a failed login beside a key nobody chose says how to take the key', async () => {
+  const f = await fake();
+  try {
+    f.mode('quota');
+    const s = withKey(f);
+    const routes = routesFor(s, 'image');
+    assert.equal(routes.first?.via, 'plan', 'included before billed');
+    await assert.rejects(generateRouted(s, routes, { prompt: 'x' }), (error: { code?: string; message: string }) =>
+      error.code === 'rate_limited' && error.message.endsWith('To use your key instead, choose gpt-image-1 for Images in Settings › Models.'));
+  } finally { f.cleanup(); }
+});
+
+test('one answer to whether the login hears: before a billed service, after a free one, not beside a chosen model', async () => {
+  const f = await fake();
+  try {
+    const when = (options: Parameters<typeof hearing>[1]) => {
+      const pick = hearingLogin(hearing(f, options).s);
+      return pick && [pick.beforeListener, pick.beforeService];
+    };
+    assert.deepEqual(when({}), [false, true], 'no service: nothing to wait for');
+    assert.deepEqual(when({ service: true }), [false, true], 'a billed service waits behind it');
+    const own = hearing(f, { service: true });
+    const local = { ...own.s, accounts: { ...own.s.accounts, get: () => ({ ...WHISPER_KEY, auth: 'local' as const }) } } as RuntimeServices;
+    assert.equal(hearingLogin(local)?.beforeService, false, 'a service that bills nothing is asked first');
+    assert.deepEqual(when({ uses: { stt: 'antigravity' } }), [true, true]);
+    assert.equal(when({ service: true, uses: { stt: 'compatible:whisper-1' } }), undefined);
+    assert.equal(when({ uses: { stt: 'local' } }), undefined);
   } finally { f.cleanup(); }
 });

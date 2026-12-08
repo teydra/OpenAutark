@@ -29,7 +29,7 @@ export interface Named { model: string; via: string }
 export interface LocalNamed { id: string; label: string; downloadMb: number }
 
 /** How one kind of media is made now (generate-route.ts routesFor). */
-export type MakeFact = { via: 'model'; named: Named } | { via: 'plan'; title?: string } | { via: 'local'; installed: boolean; downloadMb?: number; id?: string } | { via: 'none'; off: boolean };
+export type MakeFact = { via: 'model'; named: Named } | { via: 'plan'; source: string } | { via: 'local'; installed: boolean; downloadMb?: number; id?: string } | { via: 'none'; off: boolean };
 
 export interface AbilityFacts {
   /** The local speech engine loads on this PC. */
@@ -42,7 +42,7 @@ export interface AbilityFacts {
   sttRecommended?: LocalNamed;
   /** The speech-to-text function model (routing.stt or the first connected one). */
   sttService?: Named;
-  /** A connected plan login that hears (models/functions.ts STT_LOGINS). */
+  /** The plan login that hears, when it is asked before a service and a listening model (voice/hear-file.ts hearingLogin). */
   sttLogin?: string;
   /** The host decodes compressed recordings and video sound (G6). */
   hostDecodes: boolean;
@@ -66,12 +66,11 @@ const WAV_ONLY = 'WAV recordings only until the app can decode other formats';
 
 function hearSpeech(f: AbilityFacts): Ability {
   const id: AbilityId = 'hear-speech';
-  const service = f.sttService ? named(f.sttService) : undefined;
+  const service = f.sttLogin ?? (f.sttService ? named(f.sttService) : undefined);
   // a chosen model only hears while the engine loads here
   if (f.stt && f.engine) return { id, state: 'ready', source: `${f.stt.label} on this PC`, ...(f.hostDecodes ? {} : { note: WAV_ONLY }) };
   if (f.sttInstalled && f.engine) return { id, state: 'setup', source: service, action: download(f.sttInstalled.id, 'Use'), note: `${f.sttInstalled.label} is downloaded but not in use` };
   if (service) return { id, state: 'ready', source: service };
-  if (f.sttLogin) return { id, state: 'ready', source: f.sttLogin };
   if (f.engine && f.sttRecommended) {
     return { id, state: 'setup', ...(f.listener ? { source: named(f.listener) } : {}), action: download(f.sttRecommended.id), note: `Download ${f.sttRecommended.label} (${f.sttRecommended.downloadMb} MB) for accurate dictation` };
   }
@@ -119,7 +118,7 @@ const KEY_FOR: Record<GenerationKind, { provider: string; note: string }> = {
 
 function make(id: AbilityId, kind: GenerationKind, fact: MakeFact): Ability {
   if (fact.via === 'model') return { id, state: 'ready', source: named(fact.named) };
-  if (fact.via === 'plan') return { id, state: 'ready', source: fact.title ?? 'ChatGPT plan via Codex' };
+  if (fact.via === 'plan') return { id, state: 'ready', source: fact.source };
   if (fact.via === 'local') {
     if (fact.installed) return { id, state: 'ready', source: 'Local voice on this PC' };
     return { id, state: 'ready', source: `Local voice (downloads on first use${fact.downloadMb ? `, ${fact.downloadMb} MB` : ''})`, ...(fact.id ? { action: download(fact.id) } : {}) };

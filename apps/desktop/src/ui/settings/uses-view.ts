@@ -160,7 +160,7 @@ export function modelOptions(use: ModelUse, provider: string, now: UseNow | unde
         const current = now?.kind === 'plan' && now.modelId === account.provider && now.accountId === account.id ? now.name : undefined;
         options.push(current ? { value: account.provider, label: `${current} · each turn`, hint: BEST_EACH_TURN } : { value: account.provider, label: BEST_EACH_TURN });
       }
-      options.push(...(LOGIN_CHOICES[use] ?? []).filter((login) => login.value === account.provider).map((login) => ({ ...login })));
+      options.push(...(LOGIN_CHOICES[use] ?? []).filter((login) => login.value === account.provider).map(({ value, label, hint }) => ({ value, label, hint })));
       if (use === 'stt' && account.provider === PLAN_DICTATION) options.push(DICTATION);
     }
     if (account) {

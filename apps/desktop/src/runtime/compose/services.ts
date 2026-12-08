@@ -212,7 +212,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   const supervisor = new Supervisor({ log });
   const finder = new ExecutableFinder();
-  s.agy = agyCli({ supervisor, finder, temp: paths.temp, redact: (text) => secrets.redact(text) });
+  s.agy = agyCli({ supervisor, finder, temp: paths.temp, log, redact: (text) => secrets.redact(text) });
   // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the feed on GitHub (texts/service.ts).
   const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log });
   s.texts = texts;

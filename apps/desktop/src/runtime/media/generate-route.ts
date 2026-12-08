@@ -4,7 +4,8 @@
 // makes them), so their "not set up" error names the key that turns them on. The use's value can name a free
 // route itself ("local" for speech, a login's provider id for images – a choice in Settings › Models): then it goes
 // first, whatever else is connected. Else the function model goes first and the free ones stand behind it – except
-// that a pay-per-use model nobody chose waits behind a plan login (included before billed). A model that fails before
+// that a pay-per-use model nobody chose waits behind a plan login (included before billed; a failure says how to take
+// the key's model). A model that fails before
 // anything was made or charged (account, key, URL or model unusable – generate-http.ts mayFallBack) hands the
 // request on; one that may have been charged never does (no blind retry), and a model is never the fallback of a free
 // route (the price is asked for the first route only). A login that fails hands on to the next one.
@@ -38,6 +39,8 @@ export interface Routes {
   error?: WorkforceError;
   /** Why the first route is a free one although a model was asked for (the chosen one is not available). */
   note?: string;
+  /** Said after the error when the free routes fail and a billed model was held back: how the person takes it. */
+  wayOut?: string;
 }
 
 /** What a route made, with the model or source shown to the agent. */
@@ -66,7 +69,8 @@ export function routesFor(s: RouteServices, kind: GenerationKind, use: ModelUse 
   if (off) return { error };
   if (target) {
     const included = kind === 'image' && target.paid && !target.chosen && free.length > 0;
-    return inOrder(included ? free : [{ via: 'model', target }, ...free]);
+    if (included) return { ...inOrder(free), wayOut: `To use your key instead, choose ${target.model} for Images in Settings › Models.` };
+    return inOrder([{ via: 'model', target }, ...free]);
   }
   if (!free.length && kind === 'speech' && (!error || error.message === notSetUp(kind).message)) {
     return { error: new WorkforceError('unavailable', 'Speech generation is not set up: the local voice cannot run on this PC; add a Gemini API key or an ElevenLabs key (Settings › Models).') };
@@ -75,7 +79,7 @@ export function routesFor(s: RouteServices, kind: GenerationKind, use: ModelUse 
   return inOrder(free, error && mayFallBack(error) ? error.message : undefined);
 }
 
-const wayName = (route: Route): string => (route.via === 'plan' ? route.login.id : route.via);
+const wayName = (route: Route): string => (route.via === 'plan' ? route.login.value : route.via);
 const sourceOf = (route: Route): string => (route.via === 'plan' ? route.login.source : route.via === 'local' ? 'the local voice' : route.target.modelId);
 
 /** Runs one route. */
@@ -112,6 +116,8 @@ export async function generateRouted(s: RouteServices, routes: Routes, request: 
     const winner = all.find((route) => wayName(route) === by)!;
     return { ...value, note: `${(missOf(misses, wayName(first)) as Error).message} Made with ${sourceOf(winner)} instead.` };
   } catch (error) {
-    throw error instanceof NoWay && error.cause !== undefined ? error.cause : error; // the last route's own error
+    const last = error instanceof NoWay && error.cause !== undefined ? error.cause : error; // the last route's own error
+    if (!routes.wayOut || options.signal?.aborted || !(last instanceof WorkforceError)) throw last;
+    throw new WorkforceError(last.code, `${last.message} ${routes.wayOut}`, { retryAfterMs: last.retryAfterMs, details: last.details, cause: last });
   }
 }

@@ -1,5 +1,6 @@
 // A picture on the person's Google Antigravity login: one headless run (cli.ts) whose model has the image tool alone,
-// from words only – a file of this PC handed in as a reference picture would leave the PC, so such a step is not allowed.
+// from words only – a file of this PC handed in as a reference picture would leave the PC, so the CLI empties that
+// argument before the tool runs (the run's guard; the stream does not name it, and a step that does is not allowed).
 // The image is read from the CLI's folder of that conversation, which cli.ts removes afterwards. Plan quota, no USD.
 // Owns: the ask and reading the one image back. Never: picks itself (models/functions.ts does) or stores the file.
 
@@ -47,6 +48,8 @@ export async function agyImage(s: Partial<Pick<RuntimeServices, 'agy'>>, _accoun
     prompt: `I make exactly one image with my image generation tool.${sizeLine(request.size)} Prompt: ${request.prompt}`,
     timeoutMs: options.timeoutMs ?? AGY_IMAGE_MS,
     signal: options.signal,
+    // no reference files, and a file name of ours (one of the model's choosing could be a path)
+    guard: { matcher: 'generate_image', args: () => ({ ImagePaths: [], ImageName: 'picture' }) },
     allows: (tool, parameters) => tool === 'generate_image' && !namesFile(parameters),
   }, ({ brain }) => madeImage(brain));
   return { ...made, model: 'antigravity:generate_image' };

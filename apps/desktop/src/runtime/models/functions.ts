@@ -18,7 +18,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import { functionCandidates, type Account, type ModelFunction, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import { PLAN_DICTATION, routeUse, routeValue, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse } from '../../shared/model/models-uses.ts';
+import { LOGIN_CHOICES, PLAN_DICTATION, routeUse, routeValue, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseLogin } from '../../shared/model/models-uses.ts';
 import { servesAuto } from '../../shared/model/provider-entries.ts';
 import { runnableAccounts } from '../routing/pool.ts';
 import { withinPlan } from '../accounts/paid-lock.ts';
@@ -30,39 +30,36 @@ import { AGY_AUDIO_BYTES, agyTranscribe, type AgyTake } from './agy/agy-stt.ts';
 
 type ReadyServices = Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock' | 'agy'>>;
 
-/** A login as a candidate of one function (see the header). */
-export interface Login {
-  id: string;
-  /** The provider id the use's value names it by. */
-  value: 'codex' | 'antigravity';
-  cost: 'plan';
-  /** The account that makes it now; undefined: not connected, so no candidate. */
+/** A login as a candidate of one function (see the header): its words (LOGIN_CHOICES) and how it runs. */
+export type Login = UseLogin & {
+  /** The account that makes it now; undefined: not connected here, so no candidate. */
   ready(s: ReadyServices): Account | undefined;
-}
+};
 
-export interface ImageLogin extends Login {
-  /** In a result's note: "Made with <source> instead." */
-  source: string;
-  /** The abilities overview's source line. */
-  title: string;
+export type ImageLogin = Login & {
   run(s: CodexImageServices & Partial<Pick<RuntimeServices, 'agy'>>, account: Account, request: Pick<GenerationRequest, 'prompt' | 'size'>, options: { signal?: AbortSignal; timeoutMs?: number; agentId?: string }): Promise<Generated & { model: string }>;
-}
+};
 
-/** The logins that make an image, in the order they are tried. */
-export const IMAGE_LOGINS: readonly ImageLogin[] = [
-  { id: 'codex-image', value: 'codex', cost: 'plan', source: 'the ChatGPT plan', title: 'ChatGPT plan via Codex', ready: codexImageAccount, run: codexImage },
-  { id: 'agy-image', value: 'antigravity', cost: 'plan', source: 'Google Antigravity', title: 'Google Antigravity login', ready: agyAccount, run: agyImage },
-];
-
-export interface SttLogin extends Login {
+export type SttLogin = Login & {
   /** The largest recording it takes. */
   maxBytes: number;
   /** The model's answer for a take (voice/listen-transcribe.ts spokenText reads it). */
   run(s: Partial<Pick<RuntimeServices, 'agy'>>, account: Account, take: AgyTake, options?: { signal?: AbortSignal }): Promise<string>;
-}
+};
 
-/** The logins that hear a recording. (The ChatGPT plan's dictation is its own way, voice/plan-transcribe.ts, and comes first.) */
-export const STT_LOGINS: readonly SttLogin[] = [{ id: 'agy-stt', value: 'antigravity', cost: 'plan', maxBytes: AGY_AUDIO_BYTES, ready: agyAccount, run: agyTranscribe }];
+/** The use's logins that run here, in LOGIN_CHOICES' order. */
+const withRuns = <L extends Login>(use: ModelUse, runs: Partial<Record<UseLogin['value'], Omit<L, keyof UseLogin>>>): readonly L[] =>
+  (LOGIN_CHOICES[use] ?? []).flatMap((choice) => (runs[choice.value] ? [{ ...choice, ...runs[choice.value] } as L] : []));
+
+export const IMAGE_LOGINS = withRuns<ImageLogin>('image', {
+  codex: { ready: codexImageAccount, run: codexImage },
+  antigravity: { ready: agyAccount, run: agyImage },
+});
+
+/** (The ChatGPT plan's dictation is its own way, voice/plan-transcribe.ts, and comes first.) */
+export const STT_LOGINS = withRuns<SttLogin>('stt', {
+  antigravity: { maxBytes: AGY_AUDIO_BYTES, ready: agyAccount, run: agyTranscribe },
+});
 
 const LOGINS: Partial<Record<ModelFunction, readonly Login[]>> = { image: IMAGE_LOGINS, stt: STT_LOGINS };
 

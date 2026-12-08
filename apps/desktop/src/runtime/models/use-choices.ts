@@ -11,7 +11,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { accountCharge, LOCAL_PROVIDER_IDS } from '../../shared/model/charge.ts';
 import { FIT_WORDS, localChatRamMb, memoryFit, type LocalSpeechOffer } from '../../shared/model/local-speech-models.ts';
 import {
-  LOGIN_CHOICES, modelsFor, MODEL_USES, OFFABLE_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, USE_AUTO, USE_LOCAL, USE_OFF, voiceDefault, WORK_PLAN_PROVIDERS,
+  LOGIN_CHOICES, loginName, modelsFor, MODEL_USES, OFFABLE_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, USE_AUTO, USE_LOCAL, USE_OFF, voiceDefault, WORK_PLAN_PROVIDERS,
   type ModelUse, type UseChoice, type UseNow,
 } from '../../shared/model/models-uses.ts';
 import { modelOwner } from '../../shared/model/provider-entries.ts';
@@ -55,7 +55,7 @@ export function useChoices(s: RuntimeServices, now: readonly UseNow[], totalMb =
     if (OFFABLE_USES.has(use)) list.push({ value: USE_OFF, label: 'Off' });
     if (use === 'work') for (const plan of plans.filter((entry) => WORK_PLAN_PROVIDERS.includes(entry.provider))) list.push({ value: plan.provider, label: `${plan.label}: its best model for each turn` });
     for (const login of LOGIN_CHOICES[use] ?? []) {
-      if (plans.some((entry) => entry.provider === login.value)) list.push({ value: login.value, label: `${login.label} ${login.hint.replace(/^On/, 'on')}` });
+      if (plans.some((entry) => entry.provider === login.value)) list.push({ value: login.value, label: loginName(login) });
     }
     if (use === 'stt' && dictation) list.push({ value: PLAN_DICTATION, label: PLAN_DICTATION_NAME, note: dictation.label });
     if (use === 'stt' || use === 'tts') list.push(...offers.filter((offer) => offer.purpose === use).map(offerChoice));

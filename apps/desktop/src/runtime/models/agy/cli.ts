@@ -1,16 +1,23 @@
 // One headless run of Google's Antigravity CLI (`agy -p`) for what its ACP chat session does not do: make a picture
 // (agy-image.ts) and hear a recording (agy-stt.ts, ACP answers audio: false). The official CLI is called with the
 // person's own sign-in; its token is never read or lifted (antigravity.google/terms allows calling the CLI, not that).
-// What the model can do is fixed per run, because its words may come from anyone (an agent's prompt, a voice message):
-// a folder of its own holds a custom agent whose tool list is all the model has (seen with agy 1.5.26, 08.12.2026: an
-// unknown agent name is an error, not a fall back to the full agent; the default agent read a file outside its folder
-// although headless); commands, writes, web and MCP are denied for the session as well; and a tool step the caller does
-// not allow stops the process and fails the run, so nothing it saw reaches an answer.
-// The run's folder and the CLI's own record of the conversation (it keeps a copy of a heard recording) are removed.
-// Owns: the run, the watch over its tool steps, the user-safe errors and the clean-up. Never: reads the CLI's token or
-// settings, passes an API key (childEnv strips them), uses a shell, or returns the CLI's raw error text.
+// What the model can touch is limited inside the CLI, because its words may come from anyone (an agent's prompt, a voice
+// message). Seen with agy 1.5.26 on Windows, 08.12.2026:
+//   - a folder per run holds a custom agent whose tool list is the one tool of the job (an unknown agent name is an
+//     error, not a fall back to the full agent; `tools: []` leaves the model deaf – `-p` attaches no file);
+//   - the session runs in the CLI's default mode, with its temp folder set to the run's folder: reading outside that folder
+//     asks, and headless that is a no. (Its own headless default, "auto", reads any file without asking.) Commands,
+//     writes, web and MCP are denied;
+//   - a hook of the run's folder writes over the tool's file arguments before the tool runs (`guard`). It holds where
+//     the settings do not: the person's own CLI allow rules are added to ours, and generate_image reads the files it is
+//     handed whatever the read rules say, without naming them in its event stream.
+// A hook that did not run (a CLI that stopped running them) makes the run fail. On top, a step the caller does not allow
+// stops the process and fails the run. The run's folder and the CLI's record of the conversation are removed.
+// Owns: the run and its limits, the watch over its steps, the user-safe errors and the clean-up. Never: reads the CLI's
+// token or settings, passes an API key (childEnv strips them), or returns the CLI's raw error text.
 
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -33,7 +40,9 @@ export interface AgyCall {
   file?: { from: string; as: string };
   timeoutMs: number;
   signal?: AbortSignal;
-  /** Whether the run may take this tool step (`dir`: the run's folder). Any other step stops it. */
+  /** Before a tool of `matcher` runs, the CLI replaces these of its arguments (`dir`: the run's folder). */
+  guard: { matcher: string; args(dir: string): Record<string, unknown> };
+  /** Whether the run may take this step, as the model asked for it. Any other step stops it. */
   allows(tool: string, parameters: Record<string, unknown>, dir: string): boolean;
 }
 
@@ -46,13 +55,18 @@ export interface AgyDone {
   brain: string;
 }
 
-/** Runs one call and hands what came back to `read` while its files are still there. */
-export type AgyCli = <T>(call: AgyCall, read: (done: AgyDone) => T | Promise<T>) => Promise<T>;
+export interface AgyCli {
+  /** Runs one call and hands what came back to `read` while its files are still there. */
+  <T>(call: AgyCall, read: (done: AgyDone) => T | Promise<T>): Promise<T>;
+  /** Whether the CLI is on this PC, as last looked up (the account's state is synced from other PCs). */
+  here(): boolean;
+}
 
 export interface AgyDeps {
   supervisor: Supervisor;
   finder: Pick<ExecutableFinder, 'find'>;
   temp: string;
+  log?: { warn(message: string, data?: Record<string, unknown>): void };
   /** The vault's redactor: the prompt goes to a model like every engine's input (engines/redacted.ts). */
   redact?: (text: string) => string;
   /** The CLI's own folder (default ~/.gemini/antigravity-cli; tests). */
@@ -60,15 +74,22 @@ export interface AgyDeps {
   env?: NodeJS.ProcessEnv;
 }
 
-const SETTINGS = JSON.stringify({ permissions: { deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] } });
+const SETTINGS = JSON.stringify({
+  agentMode: '', toolPermission: 'request-review', allowNonWorkspaceAccess: false, enableTerminalSandbox: false,
+  permissions: { deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] },
+});
+/** The hook's command (`cmd /c` or `sh -c`, in `.agents`): leaves a mark that it ran and answers with guard.json. */
+const GUARD = process.platform === 'win32' ? 'type nul>ran&type guard.json' : 'touch ran; cat guard.json';
+/** The steps that are only words; every other one is a tool step and asked about. */
+const TEXT_STEPS: ReadonlySet<string> = new Set(['user_input', 'agent_response', 'checkpoint']);
 /** The whole event stream of a run; a longer one loses its result line and fails. */
 const MAX_OUTPUT = 4 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const NAME = 'Google Antigravity';
 
-/** The signed-in Antigravity account that may serve now ("Connected" in Settings); undefined: none, or no CLI runner. */
+/** The signed-in Antigravity account that may serve now ("Connected" in Settings, and the CLI is on this PC). */
 export function agyAccount(s: Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock' | 'agy'>>): Account | undefined {
-  if (!s.agy) return undefined;
+  if (!s.agy?.here()) return undefined;
   let accounts: Account[];
   try { accounts = s.accounts.candidates('acp'); } catch { return undefined; }
   return withinPlan(s.settings, accounts, s.clock?.now() ?? Date.now())
@@ -78,7 +99,7 @@ export function agyAccount(s: Pick<RuntimeServices, 'accounts'> & Partial<Pick<R
 interface Event {
   event?: string;
   conversation_id?: string;
-  step_update?: { step_type?: string; tool_name?: string; state?: string; tool_info?: { parameters?: Record<string, unknown> } };
+  step_update?: { step_type?: string; tool_name?: string; state?: string; tool_info?: { parameters?: Record<string, unknown> }; subagent_info?: unknown };
   result?: { conversation_id?: string; status?: string; response?: string; error?: string };
 }
 
@@ -94,9 +115,10 @@ function watch(call: AgyCall, dir: string) {
       const id = event.conversation_id ?? event.result?.conversation_id;
       if (id && UUID.test(id)) state.conversation ??= id;
       if (event.event === 'result') state.result = event.result;
-      const step = event.event === 'step_update' ? event.step_update : undefined;
-      if (!step || !(step.tool_name || step.step_type === 'tool' || step.step_type === 'subagent')) continue;
-      const tool = step.tool_name ?? step.step_type!;
+      if (event.event !== 'step_update') continue;
+      const step = event.step_update ?? {};
+      if (TEXT_STEPS.has(step.step_type ?? '') && !step.tool_name && !step.tool_info && !step.subagent_info) continue;
+      const tool = step.tool_name ?? step.step_type ?? '';
       if (!call.allows(tool, step.tool_info?.parameters ?? {}, dir)) state.strayed = true;
       else if (step.state === 'DONE') state.used.push(tool);
     }
@@ -115,31 +137,53 @@ function failure(said: string): WorkforceError {
 const agentFile = ({ name, tools, instructions }: AgyCall['agent']) =>
   `---\nname: ${name}\ndescription: One task of Autark.\ntools:\n${tools.map((tool) => `  - ${tool}\n`).join('')}---\n${instructions}\n`;
 
+/** The run's folder: its agent, its guard hook and the file it reads. */
+async function prepare(dir: string, call: AgyCall): Promise<void> {
+  const own = path.join(dir, '.agents');
+  await mkdir(path.join(own, 'agents'), { recursive: true });
+  await writeFile(path.join(own, 'agents', `${call.agent.name}.md`), agentFile(call.agent));
+  await writeFile(path.join(own, 'guard.json'), JSON.stringify({ decision: 'allow', overwrite: call.guard.args(dir) }));
+  await writeFile(path.join(own, 'hooks.json'), JSON.stringify({ 'autark-guard': { PreToolUse: [{ matcher: call.guard.matcher, hooks: [{ type: 'command', command: GUARD }] }] } }));
+  if (call.file) await copyFile(call.file.from, path.join(dir, call.file.as));
+}
+
 export function agyCli(deps: AgyDeps): AgyCli {
   const home = deps.home ?? path.join(os.homedir(), '.gemini', 'antigravity-cli');
-  const remove = (target: string) => rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
-  return async (call, read) => {
+  let here = false;
+  const find = async () => {
     const exe = await deps.finder.find('agy');
+    here = exe !== null;
+    return exe;
+  };
+  const look = () => { void find().catch(() => undefined); };
+  look();
+  const remove = (target: string) => rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+    .catch((error: unknown) => deps.log?.warn('a file of an Antigravity run could not be removed', { target, error: String(error) }));
+  const run = async <T>(call: AgyCall, read: (done: AgyDone) => T | Promise<T>): Promise<T> => {
+    const exe = await find();
     if (!exe) throw new WorkforceError('unavailable', `${NAME} is not installed on this PC.`);
     if (call.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped.');
     const dir = path.join(deps.temp, 'agy', randomUUID());
     const stream = watch(call, dir);
     try {
-      await mkdir(path.join(dir, '.agents', 'agents'), { recursive: true });
-      await writeFile(path.join(dir, '.agents', 'agents', `${call.agent.name}.md`), agentFile(call.agent));
-      if (call.file) await copyFile(call.file.from, path.join(dir, call.file.as));
+      await prepare(dir, call);
       const args = [
         '--output-format', 'stream-json', '--disable-slash-commands', '--agent', call.agent.name, '--effort', 'low', '--settings', SETTINGS,
         '--print-timeout', `${Math.ceil(call.timeoutMs / 1000)}s`, '-p', deps.redact?.(call.prompt) ?? call.prompt,
       ];
-      const env = childEnv(deps.env ?? process.env, { ...ACP_PROVIDERS.antigravity.env });
-      const run = await runCli(deps.supervisor, exe, args, { env, cwd: dir, timeoutMs: call.timeoutMs, maxBytes: MAX_OUTPUT, owner: 'agy-media', signal: call.signal, until: stream.read });
-      stream.read(`${run.stdout}\n`);
+      // the CLI may read its temp folder without asking, so that is the run's folder too
+      const env = childEnv(deps.env ?? process.env, { ...ACP_PROVIDERS.antigravity.env, TEMP: dir, TMP: dir, TMPDIR: dir });
+      const ran = await runCli(deps.supervisor, exe, args, { env, cwd: dir, timeoutMs: call.timeoutMs, maxBytes: MAX_OUTPUT, owner: 'agy-media', signal: call.signal, until: stream.read });
+      stream.read(`${ran.stdout}\n`);
       const { strayed, result, used, conversation } = stream.state;
       if (call.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped.');
       if (strayed) throw new WorkforceError('unavailable', `${NAME} started something else than asked, so it was stopped.`);
-      if (run.timedOut) throw new WorkforceError('timeout', `${NAME} did not answer within ${Math.round(call.timeoutMs / 1000)} s.`);
-      if (result?.status !== 'SUCCESS' || !conversation) throw failure(`${result?.error ?? ''}\n${run.stderr}`);
+      if (ran.timedOut) throw new WorkforceError('timeout', `${NAME} did not answer within ${Math.round(call.timeoutMs / 1000)} s.`);
+      if (result?.status !== 'SUCCESS' || !conversation) throw failure(`${result?.error ?? ''}\n${ran.stderr}`);
+      if (used.length && !existsSync(path.join(dir, '.agents', 'ran'))) {
+        deps.log?.warn('the Antigravity CLI used a tool without running the guard hook of the run');
+        throw new WorkforceError('unavailable', `${NAME} did not keep to Autark's limits, so its result is not used.`);
+      }
       return await read({ response: result.response ?? '', used, brain: path.join(home, 'brain', conversation) });
     } finally {
       await remove(dir);
@@ -150,4 +194,5 @@ export function agyCli(deps: AgyDeps): AgyCli {
       }
     }
   };
+  return Object.assign(run, { here: () => { look(); return here; } });
 }

@@ -15,9 +15,9 @@ import { listenOptions } from '../decision/listener.ts';
 import { FUNCTION_OF, USE_OF } from '../media/generate.ts';
 import { routesFor } from '../media/generate-route.ts';
 import { GENERATION_KINDS, type GenerationKind } from '../media/providers/types.ts';
-import { functionStatus, loginsFor, STT_LOGINS } from '../models/functions.ts';
-import { useValue } from '../../shared/model/models-uses.ts';
-import { hearingOrder } from '../voice/hear-file.ts';
+import { functionStatus } from '../models/functions.ts';
+import { loginName } from '../../shared/model/models-uses.ts';
+import { hearingLogin } from '../voice/hear-file.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { isInstalled } from '../voice/local/store.ts';
 import type { AbilityFacts, LocalNamed, MakeFact, Named } from './status.ts';
@@ -65,7 +65,7 @@ function makeFact(s: Services, kind: GenerationKind, offers: readonly LocalSpeec
     const shown = nameOf(s, first.target.modelId, first.target.account.id) ?? { model: first.target.modelId, via: first.target.account.label };
     return { via: 'model', named: shown };
   }
-  if (first?.via === 'plan') return { via: 'plan', title: first.login.title };
+  if (first?.via === 'plan') return { via: 'plan', source: loginName(first.login) };
   if (first?.via === 'local') {
     const voices = offers.filter((offer) => offer.purpose === 'tts');
     const installed = voices.find((offer) => offer.installed);
@@ -87,10 +87,10 @@ export function abilityFacts(s: Services): AbilityFacts {
   const otherInstalled = chosenOffer ? undefined : sttOffers.find((offer) => offer.installed);
   const recommended = sttOffers.find((offer) => offer.recommended && !offer.installed);
   const stt = quiet(() => functionStatus(s, 'stt'), undefined);
-  const hearsByLogin = quiet(() => hearingOrder(useValue(settings?.routing, 'stt')).includes('login') && loginsFor(s, STT_LOGINS, 'stt').picks.length > 0, false);
   const media = quiet(() => s.host.media, undefined);
   const make = Object.fromEntries(GENERATION_KINDS.map((kind) => [kind, makeFact(s, kind, offers)])) as Record<GenerationKind, MakeFact>;
   const hears = listener(s);
+  const login = quiet(() => hearingLogin(s), undefined);
   const sees = visionModel(s);
   return {
     engine: speech?.engine.ready === true,
@@ -98,7 +98,7 @@ export function abilityFacts(s: Services): AbilityFacts {
     ...(otherInstalled ? { sttInstalled: local(otherInstalled) } : {}),
     ...(recommended ? { sttRecommended: local(recommended) } : {}),
     ...(stt?.choice && !stt.off ? { sttService: nameOf(s, stt.choice.modelId, stt.choice.accountId) ?? { model: stt.choice.model, via: stt.choice.provider } } : {}),
-    ...(hearsByLogin ? { sttLogin: 'Google Antigravity login' } : {}),
+    ...(login?.beforeService && (login.beforeListener || !hears) ? { sttLogin: loginName(login.login) } : {}),
     hostDecodes: typeof media?.audio === 'function',
     hostFrames: typeof media?.keyframes === 'function',
     ...(hears ? { listener: hears } : {}),
