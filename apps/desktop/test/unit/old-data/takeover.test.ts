@@ -318,7 +318,7 @@ test('bridge: a swap the start refused is told in one line and asked again while
   const first = askConsent(f.s) as unknown as Todo;
   Object.assign(first, { status: 'done', result: { answer: { choice: RESTORE } } });
   settleConsent(f.s);
-  // The start could not rename (main/old-profile.ts restoreOld): it clears restoreOffered and leaves one line.
+  // The start could not rename (main/old-profile.ts bringBackOld): it clears restoreOffered and leaves one line.
   f.setNote({ restoreOffered: undefined, restoreProblem: 'Your old data could not be brought back: its folder is in use. Nothing was moved.' });
   const again = askConsent(f.s) as unknown as Todo;
   assert.equal(again.title, RESTORE_QUESTION);

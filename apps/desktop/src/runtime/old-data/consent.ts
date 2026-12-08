@@ -8,7 +8,7 @@
 // 08.12.2026 (bridge for profiles 0.3.29–0.3.38 set aside): when this app can open the set-aside folder now (one rule:
 // host/aside-profile.ts openableAside), the to-do offers a third choice – bring all of it back. Code never swaps by itself:
 // the newer folder may hold work only the person can weigh. Their choice stages main's one-use token and Autark restarts;
-// the start swaps the folders (main/old-profile.ts restoreOld). A to-do answered before this choice existed gets it once
+// the start swaps the folders (main/old-profile.ts bringBackOld). A to-do answered before this choice existed gets it once
 // more as its own question (`restoreOffered` in the folder's note); a swap the start refused is told there in one line.
 // Owns: the question, the reading of its answer and the Manager's task. Never: gives that task without a yes, asks twice,
 // or gives it twice (client ids; the marker), or brings a folder back without the person's choice.

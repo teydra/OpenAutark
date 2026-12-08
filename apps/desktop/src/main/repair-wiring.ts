@@ -6,7 +6,7 @@ import { WorkforceError } from '../shared/errors.ts';
 import { startAfterQuit } from './app-relaunch.ts';
 import { appCommand, companyArgs } from './companies.ts';
 import type { HostServicesDeps } from './host-services.ts';
-import { FRESH_FLAG, stageFreshStart, stageRestore } from './old-profile.ts';
+import { FRESH_FLAG, stageFreshStart, stageBringBack } from './old-profile.ts';
 import { keyringStillClosed } from './linux-keyring.ts';
 
 export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairBringBack' | 'repairDownloads' | 'repairRelaunch' | 'keyringStillClosed'> {
@@ -42,7 +42,7 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
     repairBringBack: appSchema => {
       assertFree();
       try {
-        relaunch([`${FRESH_FLAG}${stageRestore(dataDir, app.getVersion(), appSchema)}`]);
+        relaunch([`${FRESH_FLAG}${stageBringBack(dataDir, app.getVersion(), appSchema)}`]);
       } catch {
         throw new WorkforceError('conflict', 'Could not prepare to bring back your old data. Nothing was moved.');
       }

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openableAside } from '../../../src/host/aside-profile.ts';
-import { applyFreshStart, stageRestore } from '../../../src/main/old-profile.ts';
+import { applyFreshStart, stageBringBack } from '../../../src/main/old-profile.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_PROFILE_FILE, parseOldProfileNote, type OldProfileNote } from '../../../src/shared/model/old-profile.ts';
 import { SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
 import { openDatabase, storedSchema } from '../../../src/runtime/db/upgrade.ts';
@@ -75,7 +75,7 @@ test('the choice stages a one-use token in the data folder, as Start fresh does'
   const parent = temp(t);
   const data = path.join(parent, 'Company');
   freshWithNote(data, path.join(parent, 'Company-old-2026-12-01T10-00-00'));
-  const token = stageRestore(data, VERSION, SCHEMA_VERSION);
+  const token = stageBringBack(data, VERSION, SCHEMA_VERSION);
   assert.match(token, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
   assert.deepEqual(tokens(data), [`.repair-fresh-${token}.json`]);
   const request = JSON.parse(readFileSync(path.join(data, `.repair-fresh-${token}.json`), 'utf8'));
@@ -93,9 +93,9 @@ test('the start brings the old folder back under the profile name and sets the c
   const oldTables = readdirSync(old).sort();
   freshWithNote(data, old);
   writeFileSync(path.join(data, 'new-work.md'), 'Done since the fresh start.\n');
-  const token = stageRestore(data, VERSION, SCHEMA_VERSION);
+  const token = stageBringBack(data, VERSION, SCHEMA_VERSION);
   assert.equal(applyFreshStart({ dataDir: data, version: '0.3.39', now: () => NOW }, token).kind, 'failed', 'another version may not use it');
-  const second = stageRestore(data, VERSION, SCHEMA_VERSION);
+  const second = stageBringBack(data, VERSION, SCHEMA_VERSION);
   const result = applyFreshStart({ dataDir: data, version: VERSION, now: () => NOW }, second);
   assert.equal(result.kind, 'moved');
   if (result.kind !== 'moved') return;
@@ -121,7 +121,7 @@ test('a folder that no longer opens moves nothing: the token is used up and the 
     const old = path.join(parent, 'Company-old-2026-12-01T10-00-00');
     folder(old, spoil === 'newer' ? SCHEMA_VERSION + 1 : 102, 'old');
     freshWithNote(data, old, { restoreOffered: true });
-    const token = stageRestore(data, VERSION, SCHEMA_VERSION); // offered while it still opened
+    const token = stageBringBack(data, VERSION, SCHEMA_VERSION); // offered while it still opened
     if (spoil === 'gone') rmSync(old, { recursive: true });
     if (spoil === 'nodb') rmSync(path.join(old, 'workforce.db'));
     const renames: string[] = [];
@@ -147,7 +147,7 @@ test('a folder that is in use: the current folder is put back and the note says 
   const old = path.join(parent, 'Company-old-2026-12-01T10-00-00');
   folder(old, 102, 'old');
   freshWithNote(data, old);
-  const token = stageRestore(data, VERSION, SCHEMA_VERSION);
+  const token = stageBringBack(data, VERSION, SCHEMA_VERSION);
   const result = applyFreshStart({
     dataDir: data, version: VERSION, now: () => NOW, sleep: () => undefined,
     rename: (from, to) => { if (from === old) throw Object.assign(new Error('locked'), { code: 'EBUSY' }); renameSync(from, to); },

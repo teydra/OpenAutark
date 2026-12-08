@@ -60,7 +60,7 @@ export interface HostOps {
   setBadge: { args: { count: number }; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
   'repair.fresh': { args: { schema?: number }; result: { ok: true } };
-  /** The old-data to-do's "Bring back all my old data" (bridge, main/old-profile.ts stageRestore): main answers, stages the token, quits and opens this company again. */
+  /** The old-data to-do's "Bring back all my old data" (bridge, main/old-profile.ts stageBringBack): main answers, stages the token, quits and opens this company again. */
   'repair.bringBack': { args: { appSchema: number }; result: { ok: true } };
   /** Repair only: main answers, then quits and opens this company again. */
   'repair.relaunch': { args: Record<string, never>; result: { ok: true } };

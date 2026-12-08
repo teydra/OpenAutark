@@ -13,7 +13,7 @@
 // process) is left alone; on Windows its open lockfile makes the rename fail. A rename that still fails (an open handle,
 // a scanner) is tried RETRIES times, then the start goes on as before and the runtime shows the repair screen.
 // 08.12.2026 (bridge for profiles 0.3.29–0.3.38 set aside): "Bring back all my old data" in the old-data to-do stages the
-// same one-use token as Start fresh; the next start swaps the folder the note names back in (restoreOld).
+// same one-use token as Start fresh; the next start swaps the folder the note names back in (bringBackOld).
 // Owns: the decision to set a profile aside, the rename, the note and its one log line (the folder's name only).
 // Never: deletes, copies or changes the old data (a rename that failed leaves one line in its logs, as the repair start
 // after it does), overwrites a folder, or touches another company's folder.
@@ -211,7 +211,7 @@ export function stageFreshStart(dataDir: string, version: string, schema?: numbe
 
 // bridge: remove once 0.3.38 is more than 3 months old (with restoreOffered) – profiles 0.3.29–0.3.38 set aside.
 /** "Bring back all my old data" (the old-data to-do): the same one-use token; `appSchema` is the runtime's own schema. */
-export function stageRestore(dataDir: string, version: string, appSchema: number): string {
+export function stageBringBack(dataDir: string, version: string, appSchema: number): string {
   return stageRequest(dataDir, { version, restore: true, appSchema });
 }
 
@@ -230,7 +230,7 @@ function swapIn(dataDir: string, aside: string, incoming: string, input: MoveAsi
  * newer work is just another set-aside profile, and undoing is the same choice again. The folder is checked again right
  * before any rename (openableAside); when it fails nothing is renamed and the note carries one line for the to-do.
  */
-function restoreOld(input: MoveAsideInput, dataDir: string, now: number, appSchema: number): FreshStartResult {
+function bringBackOld(input: MoveAsideInput, dataDir: string, now: number, appSchema: number): FreshStartResult {
   let current: OldProfileNote | undefined;
   try { current = parseOldProfileNote(readFileSync(path.join(dataDir, OLD_PROFILE_FILE), 'utf8')); } catch { /* none */ }
   const refuse = (problem: string): FreshStartResult => {
@@ -267,7 +267,7 @@ export function applyFreshStart(input: MoveAsideInput, token: string): FreshStar
     if (!request || request.version !== input.version || typeof request.at !== 'number' || now - request.at > 10 * 60_000) return unchanged;
     unlinkSync(file);
   } catch { return unchanged; }
-  if (request.restore === true) return typeof request.appSchema === 'number' ? restoreOld(input, dataDir, now, request.appSchema) : unchanged;
+  if (request.restore === true) return typeof request.appSchema === 'number' ? bringBackOld(input, dataDir, now, request.appSchema) : unchanged;
 
   const aside = asideName(dataDir, now);
   const oldFolder = oldFolderOnly(dataDir);
