@@ -36,8 +36,13 @@ export function linkOf(record: Device | undefined): Link | undefined {
   return record.joinedAs === 'employee' ? { kind: 'employer' } : { kind: 'ceo' };
 }
 
-/** Whether this PC is an employee's seat: linked now to the PC of the company it joined as an employee (the one seat check). */
-export function isSeat(db: RuntimeServices['db']): boolean {
+/**
+ * Whether this PC is an employee's seat (the one seat check). `linked`: linked now to the PC of the company it joined as an
+ * employee. `ever`: an employee's PC from before P5 – it keeps a link to its employer's PC (devices/repo.ts joinedAs
+ * 'employee'), also while pairing or revoked.
+ */
+export function isSeat(db: RuntimeServices['db'], scope: 'linked' | 'ever' = 'linked'): boolean {
+  if (scope === 'ever') return new DevicesRepo(db).list({ kinds: ['pc'] }).some((record) => !record.self && record.joinedAs === 'employee');
   return links(db).some(({ link }) => link.kind === 'employer');
 }
 
@@ -178,7 +183,7 @@ function firstOwnPc(services: PcDeps): boolean {
  * picks – and the company picture (router/digest.ts). One of the CEO's own PCs (firstOwnPc), never an employee's PC.
  */
 export function companyHere(services: PcDeps): boolean {
-  return !isSeat(services.db) && firstOwnPc(services);
+  try { return !isSeat(services.db) && firstOwnPc(services); } catch { return true; } // the devices cannot be read: done here
 }
 
 /**
