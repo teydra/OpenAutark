@@ -8,7 +8,7 @@
 
 import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
 import type { Account } from '../../../shared/model/providers.ts';
-import { ERR } from '../shared.ts';
+import { ERR, tryJson } from '../shared.ts';
 import { limitFromText } from '../quota-wait.ts';
 import { contextError, type LocalServer } from './context-error.ts';
 
@@ -125,7 +125,7 @@ async function refusal(response: Response, local?: LocalServer): Promise<Workfor
   const text = peekable ? await peek(response) : '';
   if (!peekable) await response.body?.cancel().catch(() => {});
   if (CREDIT_USED_UP.test(text)) return creditError();
-  const overflow = overflowing ? contextError(tryParse(text), local) : undefined;
+  const overflow = overflowing ? contextError(tryJson(text), local) : undefined;
   if (overflow) return overflow;
   const data = statusError(response.status);
   if (response.status === 429) {
@@ -139,8 +139,6 @@ async function refusal(response: Response, local?: LocalServer): Promise<Workfor
 
 /** The statuses a local server refuses a too long request with: llama.cpp 400 (or 500 when its cache fills), vLLM 400, others 413/422. */
 const OVERFLOW_STATUS = new Set([400, 413, 422, 500]);
-const tryParse = (text: string): unknown => { try { return JSON.parse(text); } catch { return undefined; } };
-
 /** The first ERROR_PEEK bytes of a refused request's body, only to classify it – never into an error, log or event. */
 async function peek(response: Response): Promise<string> {
   if (!response.body) return '';

@@ -6,8 +6,8 @@
 // /api/create {from, parameters: {num_ctx}}, which copies no weights (80 ms) – whose window fits the prompt: a power of
 // two from 16k, at most the model's own maximum (/api/show). A prompt larger than that maximum fails here with the reason,
 // instead of a turn on a cut prompt; so does a window Ollama could not make (#388: no silent turn on the small default).
-// Both are the model's size or the server's setup, not an outage: 'bad_request' with details.setup – the line reaches the
-// chat, no account cools and no other model takes the turn (accounts/failure.ts). Memory: the window follows the prompt.
+// A confirmed context limit reaches the chat as a setup error, without cooling or failover. An unclassified create
+// failure may be an outage; keep it unavailable so routing can recover. Memory: the window follows the prompt.
 // Owns: the window's size, the derived model's name and making it. Never: changes a model the person made, or touches a
 // cloud model (it has its own window); an Ollama that cannot tell (an older one, a proxy) keeps the model as it is.
 
@@ -74,7 +74,7 @@ export class OllamaContext {
     }
     try { await making; } catch (error) {
       if (signal.aborted) throw error;
-      throw new HttpEngineError({ code: 'bad_request', details: { setup: true }, message: `Autark could not set ${model}'s context to ${size} tokens (about ${Math.ceil(tokensOf(chars) + ANSWER_TOKENS)} needed including the answer). Check that Ollama can create models, then try again.` });
+      throw new HttpEngineError({ code: 'unavailable', message: `Autark could not set ${model}'s context to ${size} tokens (about ${Math.ceil(tokensOf(chars) + ANSWER_TOKENS)} needed including the answer). Check that Ollama can create models, then try again.` });
     }
     return name;
   }

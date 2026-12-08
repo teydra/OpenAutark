@@ -73,8 +73,16 @@ test('#388 Ollama\'s own too-large check reaches the chat the same way (before: 
   assert.deepEqual([cooled, routes, outcome.wait], [[], 1, undefined]);
 });
 
-test('#388 control: what an outage does in this rig – the account cools, a failover route is asked for, no line', async () => {
-  const { outcome, own, cooled, routes } = await chatTurn({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The provider is overloaded. Retry later.' } });
+test('#388 Ollama create HTTP 503 still cools the account and requests failover', async () => {
+  const calls: string[] = [];
+  const result = await engineResult('ollama', (req, res) => {
+    calls.push(req.path);
+    if (req.path === '/api/show') sendJson(res, 200, { model_info: { 'llama.context_length': 131072 } });
+    else sendJson(res, 503, { error: 'Overloaded' });
+  });
+  assert.deepEqual(calls, ['/api/show', '/api/create'], 'do not send a completion to the small default');
+  assert.equal(result.error?.code, 'unavailable');
+  const { outcome, own, cooled, routes } = await chatTurn(result);
   assert.equal(outcome.status, 'interrupted');
   assert.deepEqual(own, []);
   assert.ok(cooled.length > 0, 'cooled');
