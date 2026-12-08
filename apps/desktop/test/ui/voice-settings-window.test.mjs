@@ -81,10 +81,11 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   const labels = (await group.locator('.set-row-label').allTextContents()).map((text) => text.trim());
   assert.deepEqual(labels.map((label) => label.replace(/ \(\d+\)$/, '')), ['Reading voice', 'Learned words'], 'the Voice group keeps only these two');
 
-  // The reading voice is this device's own (08.12.2026): the PC's window starts with the name stored before; a pick stays here.
+  // The reading voice is this device's own (08.12.2026): a name stored before that this PC has no voice for (another
+  // device's pick) is never taken – the PC reads with its own default; a pick stays here.
   await rpc.call('settings.update', { voice: { ttsVoice: 'Voice from before' } });
   const readingVoice = group.getByRole('combobox', { name: 'Reading voice' });
-  await until(async () => /Voice from before/.test(await readingVoice.textContent()), 'the voice stored before shows');
+  await until(async () => /Default/.test(await readingVoice.textContent()), 'a stored voice this PC lacks shows as Default');
   await readingVoice.click();
   await page.getByRole('option', { name: 'Default', exact: true }).click();
   await until(async () => /Default/.test(await readingVoice.textContent()), 'Default is picked');
