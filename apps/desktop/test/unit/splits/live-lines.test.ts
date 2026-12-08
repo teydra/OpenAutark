@@ -21,6 +21,7 @@ import {
   BATCH_MS, ORIGIN_CHARS, ORIGIN_HEADER, PartLinesRelay, RELAY_HEAD, SIBLING_CHARS, SIBLING_HEADER, SIBLING_LEAD,
   originLines, relayGap, saidLine, saidText, withinBudget, type Said,
 } from '../../../src/runtime/splits/live-lines.ts';
+import { tokensOf } from '../../../src/runtime/context/ledger/window.ts';
 import { CHAT, part, splitAndEnd, world, type World } from './fixture.ts';
 
 const AVA = { id: 'ag_ava', name: 'Ava' } as Agent;
@@ -46,9 +47,9 @@ test('the origin\'s next turn holds exactly what its 3 parts said since its last
   say(w, c, '<chat to="ch_launch">Draft is up.</chat>\nI posted the draft in the chat.');
   assert.equal(originLines(w.services, 'ag_ava', CHAT, CHAT), [
     ORIGIN_HEADER,
-    '- #1 “Search the API”: The API changed in v2. I read the v2 changelog next.',
-    '- #2 “Check”: Two of five checks pass; the third fails on a timeout that the old client never had, which I look into now.',
-    '- #3 “Write”: I posted the draft in the chat.',
+    '- #1 “Search the API”: The API changed in v2. I read the v2 changelog next',
+    '- #2 “Check”: Two of five checks pass; the third fails on a timeout that the old client never had, which I look into now',
+    '- #3 “Write”: I posted the draft in the chat',
   ].join('\n'));
 
   // The origin's turn that saw them ends done; only what is newer comes next time.
@@ -58,15 +59,15 @@ test('the origin\'s next turn holds exactly what its 3 parts said since its last
   assert.equal(originLines(w.services, 'ag_ava', CHAT, CHAT), '', 'nothing new: no section');
   w.clock.advance(1_000);
   say(w, b, 'The timeout is the proxy.');
-  assert.equal(originLines(w.services, 'ag_ava', CHAT, CHAT), `${ORIGIN_HEADER}\n- #2 “Check”: The timeout is the proxy.`);
+  assert.equal(originLines(w.services, 'ag_ava', CHAT, CHAT), `${ORIGIN_HEADER}\n- #2 “Check”: The timeout is the proxy`);
   // A turn that failed showed nothing: its lines come again (more, never less).
   w.clock.advance(1_000);
   w.runs.start({ id: 'run_o3', agentId: 'ag_ava', conversationId: CHAT, trigger: 'child' });
   w.runs.finish('run_o3', { status: 'failed', endedAt: w.clock.now() });
-  assert.match(originLines(w.services, 'ag_ava', CHAT, CHAT), /The timeout is the proxy\.$/);
+  assert.match(originLines(w.services, 'ag_ava', CHAT, CHAT), /The timeout is the proxy$/);
 
   const own = sections(w, CHAT).find((section) => section.name === 'part-lines');
-  assert.equal(own?.text, `${ORIGIN_HEADER}\n- #2 “Check”: The timeout is the proxy.`, 'in the volatile prompt of the origin\'s turn');
+  assert.equal(own?.text, `${ORIGIN_HEADER}\n- #2 “Check”: The timeout is the proxy`,'in the volatile prompt of the origin\'s turn');
   assert.equal(originLines(w.services, 'ag_ava', splitThread(w.lanes.started[0])), '', 'a part\'s own turn: none');
   assert.equal(originLines(w.services, 'ag_ben', CHAT, CHAT), '', 'another agent: none');
 });
@@ -82,9 +83,9 @@ test('a part sees its other parts\' newest words, clearly labelled; its own neve
   w.clock.advance(1_000);
   say(w, w.lanes.lanes.get(a)!.runId, 'A speaks.');
   const mine = sections(w, splitThread(a)).find((section) => section.name === 'part-lines');
-  assert.equal(mine?.text, [SIBLING_HEADER, SIBLING_LEAD, '- #2 “B”: I own src/api now.'].join('\n'));
+  assert.equal(mine?.text, [SIBLING_HEADER, SIBLING_LEAD, '- #2 “B”: I own src/api now'].join('\n'));
   assert.equal(sections(w, splitThread(w.lanes.started[2])).find((section) => section.name === 'part-lines')?.text.split('\n').slice(2).join('\n'),
-    '- #2 “B”: I own src/api now.\n- #1 “A”: A speaks.');
+    '- #2 “B”: I own src/api now\n- #1 “A”: A speaks');
 });
 
 test('the budget: ≤ 2 lines a part, every part\'s newest first, the rest counted – 4, 20 and 100 parts', () => {
@@ -108,7 +109,9 @@ test('the budget: ≤ 2 lines a part, every part\'s newest first, the rest count
   assert.equal(withinBudget(lines(20, 3), ORIGIN_CHARS, 2).shown.filter((line) => line.text.startsWith('Line 2')).length, 20, '20 parts: each one\'s newest');
   assert.ok(withinBudget(lines(100, 3), ORIGIN_CHARS, 2).shown.every((line) => line.text.startsWith('Line 2')), '100 parts: only newest lines, the rest counted');
   assert.ok(size(withinBudget(lines(100, 1), SIBLING_CHARS, 1).shown) <= SIBLING_CHARS);
-  assert.equal(saidText('**Done.** Next: `npm test`. And more after that.'), 'Done. Next: npm test.');
+  assert.deepEqual([tokensOf(ORIGIN_CHARS), tokensOf(SIBLING_CHARS)], [2_400, 800], 'the budgets in the ledger\'s unit (the token math of the header)');
+  assert.equal(saidText('**Done.** Next: `npm test`. And more after that.'), 'Done. Next: npm test');
+  assert.equal(saidText('Ready? Then on to the tests. And more.'), 'Ready? Then on to the tests');
   assert.equal(saidText('<chat to="ch_x">only a chat line</chat>'), '', 'nothing said outside chat blocks');
 });
 
@@ -135,9 +138,9 @@ test('the relay: a working part\'s line reaches its other working parts at their
   timers[0].run();
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(told, [
-    { runId: 'run_1', text: `${RELAY_HEAD}\n- #2 “Part 2”: Tests are green.` },
-    { runId: 'run_2', text: `${RELAY_HEAD}\n- #1 “Part 1”: I own src/api.` },
-    { runId: 'run_3', text: `${RELAY_HEAD}\n- #1 “Part 1”: I own src/api.\n- #2 “Part 2”: Tests are green.` },
+    { runId: 'run_1', text: `${RELAY_HEAD}\n- #2 “Part 2”: Tests are green` },
+    { runId: 'run_2', text: `${RELAY_HEAD}\n- #1 “Part 1”: I own src/api` },
+    { runId: 'run_3', text: `${RELAY_HEAD}\n- #1 “Part 1”: I own src/api\n- #2 “Part 2”: Tests are green` },
   ], 'each working part, its own line left out; the origin\'s main turn is not told');
 
   relay.onItem(item('run_3', 'Writing the docs.'));

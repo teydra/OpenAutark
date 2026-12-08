@@ -6,7 +6,8 @@
 // of its parts are still at work, gets 'splits' – "## My parts": per group (B-080: from every chat, this thread's first, a
 // group split in another chat named with that chat's title) one line per part: status, model · effort · temperature
 // (a working part's from its activity row – what its turn runs on now), a working part's last RECENT_STEPS steps (tool and
-// short subject) and its newest thought (owner 13.11.2026: I see what my parts do without asking), its last note to me and
+// short subject; owner 13.11.2026: I see what my parts do without asking – 08.12.2026: its words come once, in "My parts
+// said", so its thought no longer stands here too), its last note to me and
 // the first line of its result once done (08.12.2026: a group of more than PARTS_FULL parts shows only its working and
 // unfinished parts so, the rest as one count line per state – shownParts; what parts SAID is splits/live-lines.ts). Splitting is
 // the agent's own call: How I work names it (resources/prompts/standard-*.md); ULTRA_NOTE stays only for older messages
@@ -19,7 +20,7 @@ import type { SplitProgress } from '../contracts/splits.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { AgentActivity, RunItem } from '../../shared/model/runs.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { TOLD_ORIGIN, isSplitThread, splitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
+import { ACTIVE_SHOWN, TOLD_ORIGIN, isSplitThread, splitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
 import { displayTitle, excerpt } from '../../shared/text/chat-names.ts';
 import { answerOf } from '../splits/results.ts';
 
@@ -69,8 +70,6 @@ export function splitSection(agent: Pick<Agent, 'name'>, facts: SplitFacts): str
   return lines.join('\n');
 }
 
-/** At most this many groups in "My parts" (SPLIT_LIMITS.activeGroupsPerAgent keeps an agent there anyway). */
-export const ACTIVE_SHOWN = 3;
 export const ACTIVE_HEADER = '## My parts';
 export const ACTIVE_TAIL = 'Their notes reach me as they come; each part comes back to me on its own as soon as it ends – its last words and what it did. '
   + 'agents.split_tell talks to them, agents.split_results {steps} shows more of what one does.';
@@ -140,10 +139,8 @@ function partActivity(services: ActiveServices, part: SplitView): string[] {
   const note = calls.findLast((item) => item.name === 'agents.split_tell' && String(item.data.summary ?? '').startsWith(TOLD_ORIGIN));
   const working = part.status === 'running';
   const steps = working ? calls.filter((item) => item.name !== 'agents.split_tell').slice(-RECENT_STEPS) : [];
-  const thought = working ? items.findLast((item) => item.kind === 'reasoning' && String(item.data.summary ?? '').trim()) : undefined;
   const out: string[] = [];
   if (steps.length) out.push(`last steps: ${steps.map((step) => `${step.name}${step.data.summary ? ` ${excerpt(String(step.data.summary), 80)}` : ''}`).join(' → ')}`);
-  if (thought) out.push(`thinks: "${excerpt(String(thought.data.summary).replace(/\s+/g, ' ').trim(), 180)}"`);
   if (note) out.push(`told me: "${excerpt(String(note.data.summary).slice(TOLD_ORIGIN.length).trim(), 140)}"`);
   if (part.status === 'done') {
     const first = answerOf(services.runs, part.run)?.split('\n').find((line) => line.trim());

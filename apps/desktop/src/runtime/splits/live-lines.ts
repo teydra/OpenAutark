@@ -13,22 +13,24 @@
 //   batched per group and at most once every relayGap(parts).
 // Within a budget the newest line of each part comes first (the parts that spoke last first), then each part's earlier
 // ones; what does not fit is counted in one line. A part writes to one of them itself with agents.split_tell {to: n}.
-// Token math (≈ 4 characters a token; a line ≤ LINE_CHARS + its label ≈ 60 tokens):
-// - origin, per turn: ≤ 2 lines a part, ≤ ORIGIN_CHARS (≈ 1,200 tokens) in all – 4 parts ≤ 8 lines ≈ 480 tokens; 20 parts
-//   ≈ 1,200 (about one line each); 100 parts ≈ 1,200 (the ~20 newest lines, the rest one count line).
-// - a part, per relayed note: each other part's newest line, ≤ SIBLING_CHARS (≈ 400 tokens), at most one note per
-//   relayGap: 4 parts – ≤ 3 lines ≈ 180 tokens a minute each; 20 parts – ≤ 400 tokens every 100 s each (≈ 4,800 a minute
-//   for the group); 100 parts – ≤ 400 tokens every 500 s each (≈ 4,800 a minute for the group). A part's start adds once ≤ 400.
+// Token math in the platform's one unit (context/ledger/window.ts tokensOf – 2 characters a token; a line ≤ LINE_CHARS
+// + its label ≈ 250 characters ≈ 125 tokens):
+// - origin, per turn: ≤ 2 lines a part, ≤ ORIGIN_CHARS (2,400 tokens) in all – 4 parts ≤ 8 lines ≈ 1,000 tokens; 20 parts
+//   ≤ 2,400 (each part's newest, a few seconds); 100 parts ≤ 2,400 (the ~19 newest lines, the rest one count line).
+// - a part, per relayed note: each other part's newest line, ≤ SIBLING_CHARS (800 tokens), at most one note per
+//   relayGap: 4 parts – ≤ 3 lines ≈ 375 tokens a minute each (≈ 1,500 a minute for the group); 20 parts – ≤ 800 tokens
+//   every 100 s each (≈ 9,600 a minute for the group); 100 parts – ≤ 800 every 500 s each (≈ 9,600 a minute for the group).
+//   A part's start adds once ≤ 800.
 // Owns: these texts, their budgets and the relay's batching. Never: wakes anyone, stores anything or moves a cursor.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
-import { isSplitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
+import { ACTIVE_SHOWN, isSplitThread, type SplitGroupView, type SplitView } from '../../shared/model/splits.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { firstSentence, oneLine } from '../../shared/text/step-label.ts';
 import { chatBlocks } from '../agents/chat-out.ts';
+import { isSaid } from '../chat/live.ts'; // the one rule of a working note between steps (note 'Update', agents/turn-attempt.ts)
 
-/** The run item of a working note between steps (agents/turn-attempt.ts – chat/live.ts isSaid reads the same). */
-const SAID_ITEM = 'Update';
 /** One line's words: the first sentence, the second too while the first is short. */
 export const LINE_CHARS = 200;
 const SECOND_UNDER = 100;
@@ -40,8 +42,6 @@ export const SIBLING_CHARS = 1_600;
 export const BATCH_MS = 10_000;
 export const RELAY_MIN_MS = 60_000;
 export const RELAY_PER_PART_MS = 5_000;
-/** How many groups "My parts said" reads (context/split-section.ts ACTIVE_SHOWN – one copy would make a cycle). */
-const GROUPS_READ = 3;
 
 export const ORIGIN_HEADER = '## My parts said (since my last turn)';
 export const SIBLING_HEADER = '## My other parts said';
@@ -51,20 +51,21 @@ export const RELAY_HEAD = 'My other parts said meanwhile (their own words, no an
 /** One said line of a part. */
 export interface Said { splitId: string; idx: number; title: string; text: string; at: number; seq: number; group?: string }
 
-/** A working note's words for others: outside its <chat> blocks, flat, the first sentence – and the second while the first is short. */
+/**
+ * A working note's words for others: outside its <chat> blocks, its first sentence as the live step shows it
+ * (chat/live.ts stepOf – firstSentence), and the second too while the first is short.
+ */
 export function saidText(raw: string, max = LINE_CHARS): string {
   let rest = raw;
   try { rest = chatBlocks(raw, { final: true }).rest; } catch { /* the text as it is */ }
-  const flat = rest.replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim();
-  if (!flat) return '';
-  const first = /^(.+?[.!?])(?:\s|$)/.exec(flat)?.[1];
-  if (!first) return excerpt(flat, max);
-  const after = flat.slice(first.length).trim();
-  const second = first.length < SECOND_UNDER && after ? (/^(.+?[.!?])(?:\s|$)/.exec(after)?.[1] ?? after) : '';
-  return excerpt(second ? `${first} ${second}` : first, max);
+  const first = firstSentence(rest, max);
+  if (!first || first.length >= SECOND_UNDER) return first;
+  const flat = oneLine(rest.replace(/\*\*|`/g, ''), rest.length + 1);
+  const at = flat.indexOf(first);
+  const after = at < 0 ? '' : flat.slice(at + first.length).replace(/^[.!?]+/, '').trim();
+  const second = after ? firstSentence(after, max) : '';
+  return second ? oneLine(`${first}${/[!?]$/.test(first) ? '' : '.'} ${second}`, max) : first;
 }
-
-const isSaid = (item: Pick<RunItem, 'kind' | 'name'>) => item.kind === 'note' && item.name === SAID_ITEM;
 
 /** What `part` said in its newest run after `since` (ms), oldest first. */
 export function saidBy(runs: Pick<RuntimeServices['runs'], 'items'>, part: Pick<SplitView, 'id' | 'idx' | 'title' | 'run'>, since: number): Said[] {
@@ -126,7 +127,7 @@ type OriginServices = Pick<RuntimeServices, 'runs'> & Partial<Pick<RuntimeServic
  */
 export function originLines(services: OriginServices, agentId: string, thread: string | undefined, conversationId?: string, taskId?: string): string {
   if (!thread || isSplitThread(thread) || !services.splits?.activeOn) return '';
-  const groups = services.splits.activeOn(agentId, thread, GROUPS_READ).slice(0, GROUPS_READ);
+  const groups = services.splits.activeOn(agentId, thread, ACTIVE_SHOWN).slice(0, ACTIVE_SHOWN);
   if (!groups.length) return '';
   const since = lastSeenAt(services, agentId, conversationId, taskId);
   const views: SplitGroupView[] = [];
