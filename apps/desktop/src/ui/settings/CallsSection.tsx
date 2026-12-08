@@ -5,7 +5,6 @@
 // continue words (prefilled with every language's, editable; empty = those again) and the Audio Port (off by
 // default; on shows its address and a token to copy – never printed on the page).
 // The per-account switch "Live voice with my ChatGPT plan" lives at that account (the voice package), not here.
-// A PC on an older Autark (no voice.engine) gets one line naming it instead of the rows (lib/older-pc.ts, 08.12.2026).
 // Owns: this page's rows. Never: decides a ring or a stop (the runtime reads these keys, runtime/settings/call-keys.ts).
 
 import { useEffect, useState } from 'preact/hooks';
@@ -14,8 +13,7 @@ import { FREE_VOICE_NAME } from '../../shared/model/free-voice.ts';
 import { runtimeNote } from '../calls/call-live-store.ts';
 import { useDevices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
-import { olderPcLine, pcLacks } from '../lib/older-pc.ts';
-import { settings, systemInfo, updateSettings } from '../lib/store.ts';
+import { settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { ActionButton, CLEAR, Group, Note, Row, Segmented, Select, TextField, Toggle, act, type Option } from './controls.tsx';
 
@@ -45,14 +43,11 @@ function save(patch: Partial<CallSettings>): void {
 
 export function CallsSection() {
   const current = settings.value;
-  // the phone's page was on a PC still on an older Autark – it has no voice.engine (nor this page's
-  // `calls`, the same release), so "Auto" was a guess and every pick failed. Say which PC it is instead of a wrong value.
-  const ringing = useDevices().filter((device) => device.kind !== 'browser'); // a hook: before the early return
-  if (pcLacks(current, 'voice.engine')) return <Note tone="muted">{olderPcLine(systemInfo.value, 'call settings', true)}</Note>;
   const calls: CallSettings = { ...CALL_SETTINGS_DEFAULT, ...current?.calls };
   const engine: EngineChoice = current?.voice?.engine ?? 'auto';
   const stop = calls.stopWords ?? defaultCallWords(STOP_WORDS);
   const resume = calls.resumeWords ?? defaultCallWords(RESUME_WORDS);
+  const ringing = useDevices().filter((device) => device.kind !== 'browser');
   const ringOf = (id: string): Ring => calls.devices?.[id] ?? 'sound'; // unset: phones with sound, PCs with sound by day (the night row)
   return (
     <>

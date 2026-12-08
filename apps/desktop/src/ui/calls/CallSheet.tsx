@@ -23,7 +23,7 @@ import { accounts, activity, agents, isMobile, knownAgentMap } from '../lib/stor
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
-import { demo, engineUnknown, liveInChat, loadEngines, pickedEngine, pickEngine, startScoped } from './call-live-store.ts';
+import { demo, liveInChat, loadEngines, pickedEngine, pickEngine, startScoped } from './call-live-store.ts';
 import { chosenEngine, lunaLine, mainButtonLabel, namesLine, offeredMembers, sheetEngines, startParams, type SheetMember } from './call-sheet-model.ts';
 import { EngineLine } from './EngineLine.tsx';
 import { Face } from './Roster.tsx';
@@ -203,7 +203,7 @@ export function CallSheet(props: CallSheetProps) {
       </MemberList>
       <div class="call-sheet-lines">
         <AudioPicker />
-        <EngineLine engines={offers} chosen={engine} auto={engines.auto} onPick={pickEngine} isAuto={!enginePick && !engineUnknown()} />
+        <EngineLine engines={offers} chosen={engine} auto={engines.auto} onPick={pickEngine} isAuto={!enginePick} />
         {engines.note && <p class="call-sheet-note muted" role="status">{engines.note}</p>}
       </div>
       <button type="button" class="button primary call-main" disabled={busy || (!whole && !members.length && !picked.length)} aria-busy={busy} data-scope={picked.length ? 'pick' : whole ? 'system' : 'chat'} onClick={start}>
