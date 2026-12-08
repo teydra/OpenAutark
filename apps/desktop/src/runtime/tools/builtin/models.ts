@@ -57,6 +57,7 @@ import { CATEGORIES } from '../../models/priors.ts';
 import { categoryLabel } from '../../routing/categories.ts';
 import { modelList } from '../../routing/model-list.ts';
 import { effectivePolicy, newestLineChoice } from '../../routing/policies.ts';
+import { routeOrder } from '../../routing/pins.ts';
 import { withinTiers } from '../../routing/score.ts';
 import { MODEL_NEEDS, NO_FIT_TEXT, needMet, type ModelNeed } from '../../routing/need.ts';
 import { catalogModel, clearNextModel, modelWord, returnChoice, setNextRoute, setTaskRoute, type NextRoute } from '../../agents/next-route.ts';
@@ -215,7 +216,7 @@ const setModel = defineTool<SetArgs>({
     if (auto) {
       route = await preview(ctx, place, previousOf(args, undefined, from, base), true).catch(() => undefined); // what my kind of work settles from my next context
     } else if (args.model) {
-      const info = catalogModel(ctx.services.catalog, args.model); // D4: any effort – the preview shows the one the router clamps to
+      const info = catalogModel(ctx.services.catalog, args.model, routeOrder(ctx.services)); // D4: any effort – the preview shows the one the router clamps to
       if (typeof info === 'string') return failure(info);
       if (policy.avoid?.includes(info.id)) return failure(`${info.name} is excluded by my model policy.`);
       // the tier band the person or my lead set (or the team's default policy) holds my own choice too

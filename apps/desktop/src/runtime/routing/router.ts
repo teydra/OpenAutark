@@ -47,7 +47,7 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { clampEffort } from '../models/efforts.ts';
 import { categoryLabel, resolveCategory } from './categories.ts';
 import { effectivePolicy } from './policies.ts';
-import { PIN_TEXT, pinProblem, resolvePin, settingsPin } from './pins.ts';
+import { PIN_TEXT, pinProblem, resolvePin, routeOrder, settingsPin } from './pins.ts';
 import { BY_REQUEST, MODEL_REQUESTED, UNWEIGHED_TEXT, effortSource, modelAsked, startEffortBy } from './previous.ts';
 import { NO_MODEL_MESSAGE, askedMiss, cannotRun, nothingFits } from './unfit.ts';
 import { buildPool, type PoolEntry } from './pool.ts';
@@ -158,7 +158,7 @@ export class RouterImpl implements Router {
       if (on && !(asking && previous?.now)) {
         const usePin = settingsPin(settings, request);
         const wish = asking ? previous!.modelId : policy.pin?.modelId ?? usePin?.modelId;
-        const waiting = wish ? resolvePin(models, wish) : undefined;
+        const waiting = wish ? resolvePin(models, wish, routeOrder(s)) : undefined;
         const waits = waiting && waiting.id !== on.model.id ? `${waiting.name} from my next context` : undefined;
         return decide(on, 'previous', [ON_TEXT, waits, categoryLabel(category)].filter(Boolean).join(' · '), true);
       }
@@ -172,7 +172,7 @@ export class RouterImpl implements Router {
     let fallbackReason: string | undefined;
     let failedPrice: number | undefined; // B-080: the list price of the first pin that cannot run now
     const tryPin = (pin: { modelId: string; source: keyof typeof PIN_TEXT; self?: true }, banded: boolean, only?: ReadonlySet<string>): RouteDecision | undefined => {
-      const pinned = resolvePin(models, pin.modelId);
+      const pinned = resolvePin(models, pin.modelId, routeOrder(s)); // a Settings model named bare: the copy that can run
       let why = pinned ? unusable(pinned) : 'unavailable';
       if (!why && (banded || pin.self) && pinned && !inBand(pinned)) why = 'policy';
       const usable = pinned && !why ? (pin.self ? candidates.runs(pinned)?.accounts ?? [] : accountsFor(pinned)) : [];

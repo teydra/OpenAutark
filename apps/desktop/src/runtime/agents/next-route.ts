@@ -35,7 +35,7 @@ import { KvRepo } from '../store/kv.ts';
 import type { ModelCatalog, RouteRequest } from '../contracts.ts';
 import type { Effort, ModelInfo } from '../../shared/model/providers.ts';
 import { ROUTE_BY_REQUEST, type Run } from '../../shared/model/runs.ts';
-import { resolvePin } from '../routing/pins.ts';
+import { resolvePin, type ModelOrder } from '../routing/pins.ts';
 
 const NS = 'next_route';
 const MODEL_NS = 'next_model';
@@ -158,17 +158,18 @@ export function pendingRoute(db: Db, agentId: string, taskId: string | undefined
 }
 
 /** The catalog entry a name points to (D5, the one lookup – also for splits/validate.ts), or undefined. */
-export function findModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, name: string): ModelInfo | undefined {
-  return catalog.get(name) ?? resolvePin(catalog.list(), name);
+export function findModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, name: string, order?: ModelOrder): ModelInfo | undefined {
+  return catalog.get(name) ?? resolvePin(catalog.list(), name, order);
 }
 
 /**
- * A model a request names (model.set, a split's part, agents.create): its catalog entry through the one lookup (D5,
- * routing/pins.ts modelMatches: id, older id, provider model id or name in plain form) – else what I read instead (first
- * person, the fact and what helps). The effort is the router's to clamp (D4, routing/router.ts).
+ * A model a request names (model.set, a split's part, agents.split_tell): its catalog entry through the one lookup (D5,
+ * routing/pins.ts modelMatches: id, older id, provider model id or name in plain form; `order` – routeOrder – picks among
+ * copies of one name) – else what I read instead (first person, the fact and what helps). The effort is the router's to
+ * clamp (D4, routing/router.ts).
  */
-export function catalogModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, model: string): ModelInfo | string {
-  const info = findModel(catalog, model);
+export function catalogModel(catalog: Pick<ModelCatalog, 'get' | 'list'>, model: string, order?: ModelOrder): ModelInfo | string {
+  const info = findModel(catalog, model, order);
   if (!info) return `Unknown model "${model}". Known: ${catalog.list().filter((item) => item.available).slice(0, 12).map((item) => item.id).join(', ') || 'none'}.`;
   if (!info.available) return `${info.name} has no usable account right now.`;
   return info;
