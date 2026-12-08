@@ -22,7 +22,6 @@ import type { Device } from '../../../shared/model/devices.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { DevicesRepo, type DeviceRecord } from '../repo.ts';
 import { fromEmployer } from './employee.ts';
-import { commOnlyDevice } from '../comm-only.ts';
 
 export type Link = { kind: 'ceo' } | { kind: 'employee'; personId: string } | { kind: 'employer' };
 
@@ -76,9 +75,8 @@ export function homeElsewhere(services: Pick<RuntimeServices, 'db' | 'org'>, age
   try { home = services.org.get(agentId)?.deviceId; } catch { return undefined; }
   if (!home) return undefined;
   if (fromEmployer(services.db, agentId)) return home; // 21.11.2026: my employer's agent runs on the company's PCs only
-  const record = new DevicesRepo(services.db).get(home);
-  if (record) { const kind = linkOf(record)?.kind; return kind === 'ceo' || kind === 'employee' ? home : undefined; } // 24.11.2026: never on both PCs
-  return links(services.db).some(({ link }) => link.kind === 'ceo') ? home : undefined;
+  // A missing, revoked or ineligible device is not proof its runtime stopped.
+  return home === selfId(services.db) ? undefined : home;
 }
 
 /**
@@ -105,30 +103,11 @@ export function liveHomes(db: RuntimeServices['db'], homes: readonly string[]): 
   return [...new Set(homes)].filter((id) => { const record = id === self ? undefined : repo.get(id); return !record || linkOf(record)?.kind === 'ceo'; });
 }
 
-/**
- * Who takes the lease of an agent whose holder is gone, as this PC sees it. `to`: that PC – the holder is one of my PCs
- * linked here, out of reach for TAKEOVER_MS (from the later of its last-seen time and the start of the watch), and `to` is
- * the online PC with the smallest id among those the agent is at home on (Agent.homes; this PC included) that is not
- * communication only (P9: no agent runs there); `soon`: the
- * holder is not away long enough yet. Nothing of these: it waits (no homes, none of them online, its PC there or unknown).
- */
+/** No silence-based agent transfer: the current holder must first be fenced. */
 export function goesOn(services: Pick<RuntimeServices, 'db' | 'org' | 'clock' | 'devices'>, agentId: string): { to?: string; soon?: boolean } {
-  try {
-    const since = watching.get(services.db);
-    const agent = services.org.get(agentId);
-    const homes = agent && !agent.archivedAt ? agent.homes ?? [] : [];
-    const home = homes.length && since !== undefined ? homeElsewhere(services, agentId) : undefined;
-    if (!home || !isCeoPc(services.db, home) || services.devices.online(home)) return {};
-    const self = selfId(services.db);
-    const online = links(services.db).filter(({ record: pc, link }) => link.kind === 'ceo' && pc.id !== home && services.devices.online(pc.id)).map(({ record: pc }) => pc.id);
-    const to = [self, ...online].filter((id) => id && homes.includes(id) && !commOnlyDevice(services.db, id)).sort()[0];
-    if (!to) return {};
-    const record = new DevicesRepo(services.db).get(home)!;
-    if (services.clock.now() - Math.max(record.lastSeenAt ?? 0, since!) < TAKEOVER_MS) return { soon: true };
-    return { to };
-  } catch {
-    return {};
-  }
+  // Silence cannot fence the old holder. No automatic transfer until a handoff
+  // protocol proves it has stopped and designates exactly one successor.
+  return {};
 }
 
 /** The PC that goes on with an agent whose own PC is gone (goesOn), else undefined: it waits. */
