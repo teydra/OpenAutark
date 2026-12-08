@@ -1,5 +1,5 @@
 // Spoken messages: messages.send `speech` is validated (chat/speech-meta.ts – source, live) into meta.via 'voice' +
-// meta.speech; agents cannot attach speech; the context shows a spoken line like a typed one, a call line with its
+// meta.speech; agents cannot attach speech; the context shows a line dictated whole in ⟦Diktat⟧ tags (c1), a call line with its
 // note; a phone's RPC send works the same way. B-082: hidden marks beside the plain body (meta.marks).
 // Owns: these assertions only. Never: real timers, engines or network.
 
@@ -49,13 +49,13 @@ test('ChatService.send: human speech becomes meta.via voice + meta.speech; agent
   assert.throws(() => h.chats.send({ conversationId: chat.id, body: 'x', authorId: HUMAN_ID, speech: { source: 'nope' } as never }), WorkforceError);
 });
 
-test('context: a spoken line reads like a typed one', () => {
+test('context: a line dictated whole reads in the dictation tags, with the legend once (c1, 08.12.2026)', () => {
   const f = fixture();
   const chat = f.chats.create({ agentIds: [f.vid.id], createdBy: HUMAN_ID });
   f.chats.send({ conversationId: chat.id, body: 'Plain typed line', authorId: HUMAN_ID });
   f.chats.send({ conversationId: chat.id, body: BODY, authorId: HUMAN_ID, speech: { source: 'endpoint' } });
   const lines = f.context.delta({ agent: f.vid, conversationId: chat.id, sinceSeq: 0 }).text.split('\n');
-  assert.deepEqual(lines.slice(-2).map(asSaid), ['[11:00] Alex: Plain typed line', `[11:00] Alex: ${BODY}`]);
+  assert.deepEqual(lines.slice(-3).map(asSaid), ['[11:00] Alex: Plain typed line', `[11:00] Alex: ⟦Diktat⟧${BODY}⟦/Diktat⟧`, MARKS_LEGEND]);
 });
 
 test('RPC messages.send takes `speech` from the composer or a phone; a wrong shape is a bad_request', async (t) => {

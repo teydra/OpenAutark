@@ -225,6 +225,36 @@ test('a 1:1 with a person never reaches the prompt – the owner\'s or a colleag
   c.close();
 });
 
+test('a chat reaches the picture only while every agent is in it; a group of some, a 1:1 and a chat an agent left do not, every task room does', async () => {
+  const c = company();
+  const m = model();
+  c.db.run(`INSERT INTO agents (id, name, role, avatar, space_id, created_by, created_at, updated_at) VALUES ('ag_ops', 'Olga', 'Release', '{}', NULL, 'human', 99, 1)`);
+  c.chat('ch_all', ['human', 'ag_dev', 'ag_post', 'ag_ops']);
+  c.say('ch_all', 'human', 'a line every agent reads');
+  c.chat('ch_some', ['human', 'ag_dev', 'ag_post']);
+  c.say('ch_some', 'ag_dev', 'a line Olga cannot read');
+  c.chat('ch_agents_some', ['ag_dev', 'ag_ops']);
+  c.say('ch_agents_some', 'ag_ops', 'two of three agents among themselves');
+  c.chat('ch_mine', ['human', 'ag_dev']);
+  c.say('ch_mine', 'human', 'only between Dana and me');
+  c.task('task_room', 'Sign the build', { by: 'human' });
+  c.chat('task_room', ['human', 'ag_dev']);
+  c.say('task_room', 'human', 'a line in a task room of two');
+  assert.equal(await writeCompanyPicture(c.deps, m.ask), 'written');
+  const first = m.asked[0].input;
+  for (const kept of [/a line every agent reads/, /a line in a task room of two/]) assert.match(first, kept);
+  assert.doesNotMatch(first, /Olga cannot read|two of three agents|between Dana and me/);
+  c.db.run(`UPDATE members SET left_at = ? WHERE conversation_id = 'ch_all' AND member_id = 'ag_ops'`, [c.now()]);
+  c.later(4 * HOUR);
+  c.say('ch_all', 'ag_dev', 'said after Olga left');
+  c.say('task_room', 'ag_dev', 'the task room goes on');
+  assert.equal(await writeCompanyPicture(c.deps, m.ask), 'written');
+  const second = m.asked[1].input;
+  assert.match(second, /the task room goes on/);
+  assert.doesNotMatch(second, /said after Olga left/, 'no longer every agent\'s: out from the next run');
+  c.close();
+});
+
 test('one PC writes the picture: the one that places the router\'s work, so the CEO\'s other PCs write none', async () => {
   const c = company();
   const m = model();

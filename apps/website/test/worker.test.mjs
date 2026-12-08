@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { handler } from '../worker/worker.mjs';
+import worker, { handler, FEED_KEY, FEED_PATH, feedText } from '../worker/worker.mjs';
 import map, { MAC_DMG } from '../worker/release-map.mjs';
 import { validateRelease } from '../src/release-check.mjs';
 import { release } from '../src/config.mjs';
@@ -106,4 +106,28 @@ test('the Mac DMG is stored and listed together or not at all, whatever /get/mac
   } else {
     assert.throws(() => validateRelease(both, map, { ...dmg, bytes: dmg.bytes + 1 }), /not the stored MAC_DMG/);
   }
+});
+
+test('/model-priors.json serves the daily feed object only when the app would take it; else the static site answers', async () => {
+  const good = JSON.stringify({ version: '2026-12-08', categories: {}, models: [{ match: 'claude-opus-5-5*', smarts: 94 }] });
+  const asset = new Response('not found', { status: 404 });
+  const envWith = (text) => ({
+    FEEDS: { get: async (key) => { assert.equal(key, FEED_KEY); return text === null ? null : { text: async () => text, httpEtag: '"f1"' }; } },
+    DOWNLOADS: { head: () => assert.fail('no download'), get: () => assert.fail('no download') },
+    ASSETS: { fetch: async () => asset },
+  });
+  const r = await worker.fetch(req(FEED_PATH, 'GET'), envWith(good));
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), good);
+  assert.match(r.headers.get('content-type'), /application\/json/);
+  assert.equal(r.headers.get('cache-control'), 'public, max-age=3600');
+  assert.equal(r.headers.get('etag'), '"f1"');
+  const head = await worker.fetch(req(FEED_PATH, 'HEAD'), envWith(good));
+  assert.equal(head.status, 200);
+  assert.equal(head.body, null);
+  for (const bad of [null, '', '{', '{"version":"latest","models":[{"match":"x"}]}', '{"version":"2026-12-08","models":[]}', '{"version":"2026-12-08","models":[{"name":"no match"}]}']) {
+    assert.equal(await worker.fetch(req(FEED_PATH, 'GET'), envWith(bad)), asset, String(bad));
+  }
+  assert.equal(await worker.fetch(req(FEED_PATH, 'GET'), { ASSETS: { fetch: async () => asset } }), asset, 'no FEEDS binding yet: the site answers');
+  assert.equal(feedText('x'.repeat(2_000_001)), undefined, 'too large');
 });

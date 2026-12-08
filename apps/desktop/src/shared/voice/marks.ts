@@ -205,4 +205,4 @@ export const LISTENER_MARK_RULES = [
 ].join('\n');
 
 /** For an agent reading a person's message with marks (context/render.ts adds it once); in my own voice, one point. */
-export const MARKS_LEGEND = '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ is the spoken part of a partly typed message.)';
+export const MARKS_LEGEND = '(In dictated text ⟦?reading|sure %|other words %⟧ is a place the speech recognition was unsure of: I read it with the chat\'s context and take the words that fit best. ⟦Diktat⟧…⟦/Diktat⟧ holds what the person spoke: the whole message, or the spoken part of a partly typed one.)';

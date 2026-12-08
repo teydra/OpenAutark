@@ -10,6 +10,7 @@
 //     its engine and account allow (dispatcher.continueNow with its run and the model its turn runs on now);
 //     the part is told what changed and from when; stop ends a part (SplitService.stop) – the origin's to "all" with stop
 //     and no groupId ends every active group of this thread.
+// A part's note to another part is framed "My other part #n “title” tells me:" (08.12.2026: clearly another part of me).
 // A part's note to its origin is journaled with the summary "To my origin: …" (TOLD_ORIGIN) – "My parts" shows the last –
 // and whole as its own run item (splits/results.ts TOLD_ITEM), the part's result when it ends without last words.
 // Also here: ownThread and myGroup, which agents-split.ts uses (one direction, no import cycle).
@@ -172,7 +173,8 @@ export const tellTool = defineTool<Args>({
     if (!parts.length) return failure(idx === undefined ? `Group ${group.id} has no other part.` : `Group ${group.id} has no part #${idx}.`);
     if (!text && !args.stop && args.model === undefined && args.effort === undefined && args.temperature === undefined) return failure('Say what: text, model, effort, temperature or stop.');
     const told: Array<Record<string, unknown>> = [];
-    for (const part of parts) told.push(await toPart(ctx, part, args, from));
+    const sibling = self ? `My other part #${self.idx} “${clip(self.title, 80)}”` : from; // 08.12.2026: to another part, clearly another part of me
+    for (const part of parts) told.push(await toPart(ctx, part, args, sibling));
     return json({ ok: true, groupId: group.id, told });
   },
 });
