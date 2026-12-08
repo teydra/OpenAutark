@@ -3,7 +3,9 @@
 // (takeover) – another person's takeover joins instead, and calls.live offers the move to the holder's person only. A group's
 // call is its members'; a standalone room adds the person who comes in. The default company room holds a call of people
 // with no agent in it: its hub entry opens, calls.live lists the person, and chat.call {room} joins it instead of "Nobody".
-// The realtime and Audio Port paths join the same way (realtime-take.test.ts, audio-port.test.ts at their own seams).
+// The door (call-door.ts) at this table: membership and the chat's running call hold for a line said live as for calls.start,
+// the caller is checked first, and the roster of a call another PC holds is who is in now (the row's `present`), not who ever
+// was. Voices and a join: calls-join-voice.test.ts.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -12,8 +14,9 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord, type CallMember, type LiveCall } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
+import { callRoster } from '../../../src/runtime/calls/live/call-people.ts';
 import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
-import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
+import { callLogOf, createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { DEFAULT_ROOM_ID, ensureDefaultRoom, syncedRoomRow } from '../../../src/runtime/chat/default-room.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { callTools } from '../../../src/runtime/tools/builtin/call-tool.ts';
@@ -130,4 +133,47 @@ test('the default room stays: it cannot be removed or archived, and a synced row
   assert.deepEqual([JSON.parse(synced.settings as string), synced.archived_at], [{ room: true, defaultRoom: true }, null]);
   const other = syncedRoomRow({ id: 'ch_other', settings: JSON.stringify({ room: true, defaultRoom: true }), archived_at: 5 });
   assert.deepEqual([JSON.parse(other.settings as string), other.archived_at], [{ room: true }, 5], 'no other chat becomes the default room');
+});
+
+test('one door: a live line and a start of another chat member never make a second row or skip membership', async (t) => {
+  const { f, owner, phone, record } = setup(t);
+  const chat = f.chats.create({ agentIds: ['ag_alex'], createdBy: HUMAN_ID });
+  const rows = (chatId: string) => f.chats.messages(chatId, { limit: 50 }).filter((m) => callRecord(m)).length;
+  const { callId } = await phone.call<{ callId: string }>('calls.start', { conversationId: chat.id });
+  await owner.call('messages.send', { conversationId: chat.id, body: 'Hallo', speech: { source: 'endpoint', live: true } });
+  assert.equal(rows(chat.id), 1, 'the live line joined the running call');
+  assert.deepEqual(record(chat.id, callId).joined?.map((leg) => leg.participant), ['device:pc']);
+
+  const group = f.chats.create({ agentIds: ['ag_alex', 'ag_sam'], createdBy: HUMAN_ID });
+  f.chats.setMembers(group.id, { remove: [HUMAN_ID] }, 'ag_alex', { quiet: true });
+  await assert.rejects(owner.call('messages.send', { conversationId: group.id, body: 'Hallo', speech: { source: 'endpoint', live: true } }), /not a member of this group/);
+  assert.equal(rows(group.id), 0, 'no call in a group the person is not in');
+  const log = callLogOf(f.services)!;
+  assert.throws(() => log.start(group.id, { key: 'audio-port', name: 'Audio Port' }), /not a member of this group/, 'the Audio Port\'s way');
+  assert.equal(human(f, group.id), false, 'nobody added them');
+});
+
+test('who calls is checked before anything: a caller that is no person adds nobody to a room', async (t) => {
+  const { f } = setup(t);
+  const room = f.chats.create({ agentIds: ['ag_alex'], createdBy: 'ag_alex', settings: { room: true } });
+  f.chats.setMembers(room.id, { remove: [HUMAN_ID] }, 'ag_alex', { quiet: true });
+  const tool = new TestClient(f.server, { kind: 'owner' }); // the launch token: no person
+  for (const method of ['calls.start', 'calls.realtimeOpen']) await assert.rejects(tool.call(method, { conversationId: room.id }));
+  assert.equal(human(f, room.id), false);
+  assert.equal(f.chats.messages(room.id, { limit: 50 }).some((m) => callRecord(m)), false);
+});
+
+test('the roster is who is in now: an agent that left is gone, also where only the synced row is read', async (t) => {
+  const { f, owner, record, live, chatCall } = setup(t);
+  ensureDefaultRoom(f.chats);
+  const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: DEFAULT_ROOM_ID });
+  await chatCall({ room: DEFAULT_ROOM_ID, why: 'Joining' });
+  assert.deepEqual(record(DEFAULT_ROOM_ID, callId).present, ['ag_alex'], 'on the row, where the sync takes it');
+  const names = (id: string) => id;
+  const row = () => record(DEFAULT_ROOM_ID, callId);
+  assert.deepEqual(callRoster(row(), undefined, names, 'Alex').filter((m) => m.kind === 'agent').map((m) => m.id), ['ag_alex']);
+  callHub(f.services)!.setRole(callId, 'ag_alex', 'out', 'person');
+  assert.deepEqual(row().present, [], 'left');
+  assert.deepEqual(callRoster(row(), undefined, names, 'Alex').filter((m) => m.kind === 'agent'), []);
+  assert.equal((await live(owner)).find((call) => call.callId === callId)?.members?.some((m) => m.kind === 'agent'), false);
 });

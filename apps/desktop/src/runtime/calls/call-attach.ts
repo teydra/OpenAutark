@@ -24,6 +24,9 @@ export function attachKind(record: Pick<CallRecord, 'personId' | 'holderOut'>, s
   return move && mine ? 'move' : 'join';
 }
 
+/** What a device in the call hears when it asks for the voice another device has: it stays in, nobody's voice ends. */
+export const VOICE_ELSEWHERE = 'This call\'s voice is on another device: you are in the call, and "Move call here" brings the voice to this one.';
+
 /** attachKind, or why the device cannot come in: the call ended (a ring that rang out too), or a ring reaches no person. */
 export function attachOrRefuse(record: Pick<CallRecord, 'personId' | 'holderOut'>, state: CallState, device: Pick<CallDevice, 'personId'>, move: boolean, callId: string): AttachKind {
   const kind = attachKind(record, state, device, move);

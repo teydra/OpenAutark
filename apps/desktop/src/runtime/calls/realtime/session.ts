@@ -32,7 +32,9 @@ import type { Message } from '../../../shared/model/chat.ts';
 import { spokenMeta } from '../../../shared/voice/conversation.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { chatWakeKey } from '../../chat/delivery.ts';
-import { attachKind, type CallLog, type Taken } from '../call-log.ts';
+import { attachOrRefuse, VOICE_ELSEWHERE } from '../call-attach.ts';
+import { admit } from '../call-door.ts';
+import type { CallLog, Taken } from '../call-log.ts';
 import { onlyAccountName } from '../call-row.ts';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import { socketCandidate } from '../voice/engine-choice.ts';
@@ -112,16 +114,21 @@ export class RealtimeCalls {
 
   async open(conversationId: string, device: CallDevice, signal?: AbortSignal, take?: string, options: { move?: boolean } = {}): Promise<{ sessionId: string; model: string; agentId: string }> {
     if (!this.s.chats.get(conversationId)) throw new WorkforceError('not_found', 'Chat not found.', { details: { conversationId } });
+    admit(this.s, conversationId); // the door (call-door.ts), before the chat's history goes to a provider
     const record = take ? this.deps.log.record(conversationId, take) : undefined;
+    if (take && !record) throw new WorkforceError('not_found', 'Call not found.', { details: { callId: take } });
     const agentId = realtimeAgent(this.s, conversationId, record?.ring?.by);
     const choice = realtimeChoice(this.s);
     if (!choice) throw realtimeRefusal(this.s);
     const running = [...this.sessions.values()].find((session) => session.conversationId === conversationId);
     // the one rule (call-log.ts attachKind): only an answer or an allowed move may end the session running in this chat
-    const kind = take && record ? attachKind(record, callState(record, this.s.clock.now()), device, options.move === true) : undefined;
-    const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || kind === 'answer' || kind === 'move'));
+    const kind = take && record ? attachOrRefuse(record, callState(record, this.s.clock.now()), device, options.move === true, take) : undefined;
+    const takes = kind === 'answer' || kind === 'move';
+    const replaces = Boolean(running && take && running.callId === take && (running.device.key === device.key || takes));
+    // A join is in the call whatever becomes of its voice: a refused one leaves it there, beside the voice that runs.
+    if (kind === 'join') this.deps.log.attach(conversationId, take!, device, signal ? { signal } : {});
     if (running && !replaces) {
-      throw new WorkforceError('conflict', take && running.callId === take ? 'Realtime voice already runs in this call on another device: join the call there, or move it here.' : 'Realtime voice already runs in this chat.');
+      throw new WorkforceError('conflict', take && running.callId === take ? VOICE_ELSEWHERE : 'Realtime voice already runs in this chat.');
     }
     if (signal?.aborted) throw new WorkforceError('unavailable', 'The device left.');
     // B-081: a call it takes is taken once the provider is open – a start that fails leaves the ring ringing for the voice conversation.
@@ -155,7 +162,7 @@ export class RealtimeCalls {
         context: '', history: realtimeHistory(this.s, conversationId, agentId), vocabulary: realtimeVocabulary(this.s), tools: false,
       };
       session.handle = await this.voices().openSocket({
-        callId, conversationId, leg: device.key, agentId, candidate, config, signal: connecting.signal,
+        callId, conversationId, leg: device.key, agentId, candidate, config, signal: connecting.signal, takes,
         onAudio: (pcm) => this.push(session, { type: 'audio', data: Buffer.from(pcm).toString('base64') }),
         onInterrupt: () => this.push(session, { type: 'interrupted' }),
       }, this.events(session));

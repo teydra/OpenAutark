@@ -198,11 +198,14 @@ export class Rings {
   current(conversationId: string): { callId: string; state: 'ringing' | 'running' } | undefined {
     const now = this.s.clock.now();
     const pc = thisPc(this.s);
+    let ringing: { callId: string; state: 'ringing' } | undefined;
     for (const [callId, entry] of this.entries) {
       const state = callState(entry.record, now);
-      if (entry.conversationId === conversationId && this.goesOn(entry.record, state, pc)) return { callId, state };
+      if (entry.conversationId !== conversationId || !this.goesOn(entry.record, state, pc)) continue;
+      if (state === 'running') return { callId, state }; // a running call goes before a ring beside it
+      ringing ??= { callId, state };
     }
-    return undefined;
+    return ringing;
   }
 
   /** The person says no on `device`: the row ends declined (any PC writes it; the holding PC wakes the agent). */

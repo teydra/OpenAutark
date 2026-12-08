@@ -33,6 +33,7 @@ import { MOUTH, OUTPUT_CUT, SHARED_VOICE, VOICE_ENDED, VOICE_RENEW, type MouthCo
 import { AUDIO_PORT_LEG } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { VOICE_ELSEWHERE } from '../call-attach.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { personSource } from '../live/stop-detector.ts';
@@ -157,11 +158,15 @@ export class VoiceCalls {
    * A device's realtime session (realtime/session.ts) opens its socket voice here: the engine of its provider account, the
    * session attached to the hub like every voice. The device keeps the audio queue and the call's chat lines (`listener`
    * hears the events first); a stop's interrupt reaches the provider and, through `onInterrupt`, the device's playback.
-   * Another device's session of the same call is left to its owner to end (a take-over says TAKEN_OVER); a live voice or the
-   * talker that held the call gives way.
+   * As in connect(), the call's voice is its holder's: only the holder, or a way in that takes the call (`takes`), gets one;
+   * a joined device is refused and the running voice stays. Another device's session of a taken call is left to its owner
+   * to end (a take-over says TAKEN_OVER); a live voice or the talker that held the call gives way.
    */
   async openSocket(call: SocketCall, listener: Partial<LiveVoiceEvents>): Promise<OpenedSocket> {
     const { callId, conversationId } = call;
+    if (!call.takes && this.deps.log.holder(callId) !== this.deps.log.who(call.leg)) {
+      throw new WorkforceError('conflict', VOICE_ELSEWHERE, { details: { callId } });
+    }
     const previous = this.voice(callId);
     if (previous && !previous.own) this.end(callId);
     const held: Held = { callId, conversationId, key: SHARED_VOICE, leg: call.leg, source: call.leg === AUDIO_PORT_LEG ? 'person' : 'person-mic', agentId: call.agentId, engine: call.candidate.offer.id, model: call.candidate.model, accountId: call.candidate.account?.id, ...FRESH(), own: true, listener };

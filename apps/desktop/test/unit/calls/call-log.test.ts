@@ -1,5 +1,5 @@
 // A call as one value in its chat (src/runtime/calls/call-log.ts) with the real chat service: calls.start opens one quiet
-// row per device and chat (and returns it again), every line after it in that chat joins its lines while it is open –
+// row per chat (returns it again; another device comes into it), every line after it in that chat joins its lines while it is open –
 // the person's, every agent's answer once final (also one that arrives by the bus like a synced row), quiet lines only
 // with the call's id, a hand-over note of the call – edits and deletions follow, also after the end and only in this PC's
 // call rows; the newest CALL_LINES stay; it ends with calls.end (only its device's), the device's connection, or – let go
@@ -45,17 +45,18 @@ function setup() {
   return { ...h, chat, log, record, say, answer };
 }
 
-test('calls.start: one quiet row per device and chat, returned again while open; an unknown chat is not found', () => {
+test('calls.start: one quiet row per chat, returned again while open; an unknown chat is not found', () => {
   const h = setup();
   const before = h.say('Before the call');
   const id = h.log.start(h.chat.id, PC);
   assert.equal(h.log.start(h.chat.id, PC), id, 'the open one again');
   assert.equal(h.log.start(h.chat.id, PC, undefined, 'call_unknown'), id, 'a call it does not know: the open one');
-  assert.notEqual(h.log.start(h.chat.id, PHONE_DEVICE), id, 'another device has its own');
   const row = h.chats.messages(h.chat.id, { limit: 10 }).find((m) => callRecord(m)?.id === id)!;
   assert.deepEqual([row.kind, row.silent, row.body, row.authorKind], ['status', true, 'Call from laptop', 'system']);
   assert.deepEqual(callRecord(row), { id, participant: 'device:pc', name: 'laptop', person: 'Gerd', startedAt: h.clock.now(), lines: [] });
   assert.equal(callRecord(before), undefined);
+  assert.equal(h.log.start(h.chat.id, PHONE_DEVICE), id, 'another device comes into the chat\'s call: no second one beside it');
+  assert.equal(h.chats.messages(h.chat.id, { limit: 20 }).filter((m) => callRecord(m)).length, 1);
   assert.throws(() => h.log.start('ch_missing', PC), /Chat not found/);
 });
 
@@ -109,7 +110,9 @@ test('end: only its device ends it, later answers stay outside; the connection c
   assert.equal(callLength(h.record(id).endedAt! - h.record(id).startedAt), '4:42');
   h.answer('ag_jonas', 'Late answer', of(id, 'agent:ag_jonas', 'Jonas'));
   assert.equal(h.record(id).lines.length, 0, 'an answer after the end stays a row of its own');
-  assert.notEqual(h.log.start(h.chat.id, PC), id, 'a new call after the end');
+  const next = h.log.start(h.chat.id, PC);
+  assert.notEqual(next, id, 'a new call after the end');
+  h.log.end(next, PC.key);
 
   const connection = new AbortController();
   const phone = h.log.start(h.chat.id, PHONE_DEVICE, connection.signal);

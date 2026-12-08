@@ -70,8 +70,10 @@ export interface CallRecord extends CallLineMeta {
   lines: CallLine[];
   /** B-081: an agent's call – it rang until `until`; answeredAt when a device took it, declined when the person said no. */
   ring?: CallRing;
-  /** B-081: the agents in the call – the caller first, then those it brought in or who joined. */
+  /** B-081: the agents in the call – the caller first, then those it brought in or who joined. Grows only: who was ever in. */
   agents?: string[];
+  /** Calls v3: the agents in the call now, the lead first – written for the holding PC's live hub; another PC's roster reads it. */
+  present?: string[];
   /** Owner 19.11.2026: the person's other devices in the call beside the holder (participant, name, pc), in the order they joined. */
   joined?: CallJoin[];
   /** Team-Call: the person on the holder's device (its PC's profile name). */
@@ -152,6 +154,15 @@ export function callState(record: Pick<CallRecord, 'ring' | 'endedAt'>, now: num
     return record.endedAt !== undefined || now >= ring.until ? 'missed' : 'ringing';
   }
   return record.endedAt === undefined ? 'running' : 'ended';
+}
+
+/**
+ * Calls v3: whether the person may come into a chat's call – as its member, or because it is a standalone room, which adds
+ * whoever comes in. The one rule for the runtime's door (calls/live/calls-chat.ts personMayJoin, which also knows the
+ * standing "Calls" chat) and the Rooms list.
+ */
+export function personCanJoinCall(chat: { settings: { room?: boolean } }, member: boolean): boolean {
+  return member || chat.settings.room === true;
 }
 
 /** The Audio Port's device key: a program on this PC speaks into and hears a call through it (runtime/calls/audio-port). */

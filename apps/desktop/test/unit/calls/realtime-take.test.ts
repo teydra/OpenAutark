@@ -69,11 +69,12 @@ test('open with a ring in a 1:1: it answers as the caller and opens with its lin
 test('a second device of the person joins by default: the running voice stays, nobody is evicted', async () => {
   const h = setup();
   const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
-  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, 'call_ring'), /join the call there, or move it here/);
-  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_other', name: 'Other', personId: 'user:2' }, undefined, 'call_ring', { move: true }), /join the call there, or move it here/, 'another person cannot move it');
+  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, 'call_ring'), /you are in the call/);
+  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_other', name: 'Other', personId: 'user:2' }, undefined, 'call_ring', { move: true }), /you are in the call/, 'another person cannot move it');
   assert.equal((await h.realtime.pull(first.sessionId, 'pc', 0, AbortSignal.abort())).closed, undefined, 'the first session runs on');
   assert.equal(h.opened[0].closed, false);
   assert.equal(h.record().participant, 'device:pc', 'the holder stays');
+  assert.deepEqual(h.record().joined?.map((leg) => leg.participant), ['device:dev_phone', 'device:dev_other'], 'both are in the call, without its voice');
 });
 
 test('the same person moves the call: the first session ends TAKEN_OVER, here or when the synced row shows another holder', async () => {
