@@ -71,6 +71,8 @@
 .prose.linux-start { flex-basis: 100%; max-width: none; margin-top: 22px; } /* a full row, so it stands under the button */
 .linux-start > * { max-width: 44em; }
 .prose.linux-start h2 { font-size: clamp(24px, 2.6vw, 32px); }
+.ui-label { margin: 0 .1em; overflow-wrap: anywhere; } /* the margin keeps a label apart if translation drops a space */
+.step-aside { display: inline-block; margin-top: .4em; font-size: .85em; }
 .more-ways summary { cursor: pointer; padding: 10px 0; color: var(--ink); }
 .more-ways[open] summary { margin-bottom: 6px; }
 .more-ways p + p { margin-top: .9em; }

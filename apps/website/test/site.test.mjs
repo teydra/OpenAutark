@@ -387,7 +387,7 @@ test('macOS page names the local-network prompt and its Allow button; /access (i
 // Task 3.1.102: Linux opens with the mouse; the terminal line is a closed extra and no page asks for chmod.
 test('Linux: click steps under the download button, the terminal line closed under "Other ways to install", no chmod', () => {
   const linux = platformPages(rel).find((p) => p.slug === 'download/linux').html;
-  const order = ['data-dl="linux"', 'without a terminal</h2>', 'Executable as Program', 'Allow executing file as program', 'Nothing opens?', '<details class="more-ways">', 'install-linux.sh', '</details>', 'id="needs"'];
+  const order = ['data-dl="linux"', 'without a terminal</h2>', 'Zugriffsrechte', 'Der Datei erlauben sie als Programm auszuführen', 'Als Programm ausführbar', 'Nothing happens?', 'step 3', '<details class="more-ways">', 'install-linux.sh', '</details>', 'id="needs"'];
   const from = linux.indexOf(order[0]); // the labels also stand in the HowTo data in <head>
   const at = order.map((s) => linux.indexOf(s, from));
   assert.ok(at.every((n, i) => n > (i ? at[i - 1] : -1)), `in this order: ${at}`);
@@ -395,4 +395,6 @@ test('Linux: click steps under the download button, the terminal line closed und
   assert.equal(linux.split('id="steps"').length, 2, 'one place with the install steps');
   assert.ok(linux.includes(`href="${maker.contactUrl}">Get help with`));
   for (const html of [linux, download(rel), installSteps.linux()]) assert.ok(!html.includes('chmod'));
+  // On-screen labels stay as they are under a browser's page translation.
+  for (const [, tag] of installSteps.linux().matchAll(/<strong([^>]*)>[^<]* \/ /g)) assert.match(tag, /translate="no"/);
 });
