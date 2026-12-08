@@ -17,9 +17,10 @@
 // Only the person's own voice reaches it (stop-detector.ts personSource): a caller's words and another app's audio are
 // data. Who comes in or bids is also bound by the one rule of calls-chat.ts mayJoin. A 1:1 has no Gate. A call without
 // listening agents (a pick call, everyone already in) asks no model: only the name rule runs, so a named agent that
-// idles is woken, and a voice left quiet speaks again. Moments of one call are decided one after the other (one pass in
-// flight); one that waited and has a newer one behind it is dropped – a sentence only for a newer sentence, and never
-// one that names an agent (review 07.12.2026, P3-4, P3-5, P3-7, P3-8).
+// idles is woken, and a voice left quiet speaks again. The code rules decide a sentence as it is heard, never behind a
+// model ask. Only the asks of one call run one after the other (one in flight); one that waited behind a newer moment is
+// not asked – a sentence only behind a newer sentence –, and an answer a newer sentence overtook changes nothing (review
+// 07.12.2026, P3-4, P3-5, P3-7, P3-8).
 // A name said right after Luna picked someone else is logged as a miss (time, pick, correction) for tuning the prompt.
 // Owns: the decision and its effects on roles and voice mode. Never: opens a voice session, wakes or relays to an agent
 // (the Bridge, P2), the floor's rules (calls/floor) or reads audio – it sees the hub's state and the sentence only.
@@ -123,19 +124,19 @@ export class Gate {
     this.deps = deps;
   }
 
-  /** A final sentence of the person in a call: decided after the moments before it. Resolves to the decision, or undefined when the Gate does not run. */
+  /** A final sentence of the person in a call. Resolves to the decision, or undefined when the Gate does not run or a newer sentence overtook it. */
   utterance(callId: string, text: string, source: AudioSource): Promise<GateDecision | undefined> {
     if (!text.trim() || !personSource(source)) return Promise.resolve(undefined);
-    // fast talk: a sentence that waited and is no longer the newest is not decided on its own (the caption keeps it for the next)
-    return this.queue(callId, true, (newest, number) => newest.sentence === number || this.names(callId, text), () => this.decide(callId, text));
+    return this.decide(callId, text, this.nextNumber(callId, true));
   }
 
   /** The voice finished an answer as `agentId`: with a floor and listening agents, one pass asks whether one of them wants to add something. */
   answered(callId: string, agentId: string): Promise<GateDecision | undefined> {
     const state = this.deps.hub.state(callId);
     if (!state?.floor || !this.deps.bids || listening(state).length === 0) return Promise.resolve(undefined);
+    const number = this.nextNumber(callId, false);
     // a pass that waited behind a newer moment (a sentence, another answer) would read that moment's lines anyway: dropped
-    return this.queue(callId, false, (newest, number) => newest.moment === number, () => this.after(callId, agentId));
+    return this.queue(callId, () => this.newest.get(callId)?.moment === number, () => this.after(callId, agentId, number));
   }
 
   /** The call ended: its Luna conversation goes. */
@@ -147,34 +148,39 @@ export class Gate {
     try { this.deps.close?.(callId); } catch { /* nothing left to close */ }
   }
 
-  /** One moment after the ones before it (one pass in flight per call); one that waited runs only while `keep` says so. */
-  private queue(callId: string, sentence: boolean, keep: (newest: { moment: number; sentence: number }, number: number) => boolean, run: () => Promise<GateDecision | undefined>): Promise<GateDecision | undefined> {
-    const waited = this.chains.has(callId);
+  /** Numbers a call's new moment: the newest one, and the newest sentence when it is one. */
+  private nextNumber(callId: string, sentence: boolean): number {
     const before = this.newest.get(callId) ?? { moment: 0, sentence: 0 };
     const number = before.moment + 1;
     this.newest.set(callId, { moment: number, sentence: sentence ? number : before.sentence });
+    return number;
+  }
+
+  /** One model ask after the ones before it (one in flight per call); one that waited runs only while `keep` says so. */
+  private queue(callId: string, keep: () => boolean, run: () => Promise<GateDecision | undefined>): Promise<GateDecision | undefined> {
+    const waited = this.chains.has(callId);
     const previous = this.chains.get(callId) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(() => (waited && !keep(this.newest.get(callId) ?? { moment: number, sentence: number }, number) ? undefined : run()));
+    const next = previous.catch(() => undefined).then(() => (waited && !keep() ? undefined : run()));
     this.chains.set(callId, next);
     void next.finally(() => { if (this.chains.get(callId) === next) this.chains.delete(callId); }).catch(() => undefined);
     return next;
   }
 
-  /** Whether the sentence names an agent of the call: such a sentence is never dropped. */
-  private names(callId: string, text: string): boolean {
-    const present = this.deps.hub.state(callId)?.agents.filter((agent) => agent.role !== 'out') ?? [];
-    return namedAgents(text, present.map((agent) => ({ id: agent.agentId, name: agent.name }))).length > 0;
+  /** The agents Luna could bring in. With none left, a voice the Gate left quiet speaks again (it would stay so for the rest of the call). */
+  private toBringIn(callId: string, state: CallLiveState): CallAgentState[] {
+    const candidates = listening(state);
+    if (candidates.length === 0 && state.voice?.mode === 'quiet') this.deps.hub.setVoiceMode(callId, 'live');
+    return candidates;
   }
 
-  private async decide(callId: string, text: string): Promise<GateDecision | undefined> {
+  /** A sentence: the code rules apply before this returns its promise; only what they leave open waits for the model. */
+  private async decide(callId: string, text: string, number: number): Promise<GateDecision | undefined> {
     const { hub, clock } = this.deps;
     const started = clock.now();
     const state = hub.state(callId);
     if (!state) return undefined;
-    const candidates = listening(state);
+    const candidates = this.toBringIn(callId, state);
     const present = state.agents.filter((agent) => agent.role !== 'out');
-    // nobody left to bring in: a voice the Gate left quiet would stay so for the rest of the call
-    if (candidates.length === 0 && state.voice?.mode === 'quiet') hub.setVoiceMode(callId, 'live');
     if (candidates.length === 0 && present.length < 2) return undefined; // a 1:1: no Gate
     // 1. a name said
     const named = namedAgents(text, present.map((agent) => ({ id: agent.agentId, name: agent.name })));
@@ -188,22 +194,28 @@ export class Gate {
     }
     if (candidates.length === 0) return undefined; // a pick call, or everyone already in: no model to ask
     if (addressesEveryone(text)) return this.settle(callId, { pick: [], live: true, why: '', by: 'name', ms: clock.now() - started }, true);
-    // 2. the listener pass
-    return this.pass(callId, state, candidates, started, { utterance: text, lines: linesOf(state).filter((line) => !line.endsWith(`: ${text}`)) });
+    // 2. the listener pass, on the call as it is when its turn comes. Fast talk: a sentence that waited and is no longer
+    // the newest is not decided on its own (the caption keeps it for the next)
+    return this.queue(callId, () => this.newest.get(callId)?.sentence === number, async () => {
+      const now = hub.state(callId);
+      const open = now ? this.toBringIn(callId, now) : [];
+      if (!now || open.length === 0) return undefined;
+      return this.pass(callId, number, now, open, clock.now(), { utterance: text, lines: linesOf(now).filter((line) => !line.endsWith(`: ${text}`)) });
+    });
   }
 
   /** The pass after an agent's answer: only bids, only into the floor. */
-  private async after(callId: string, agentId: string): Promise<GateDecision | undefined> {
+  private async after(callId: string, agentId: string, number: number): Promise<GateDecision | undefined> {
     const started = this.deps.clock.now();
     const state = this.deps.hub.state(callId);
     const candidates = state?.floor ? listening(state) : [];
     if (!state || candidates.length === 0) return undefined;
     const answered = state.agents.find((agent) => agent.agentId === agentId)?.name ?? agentId;
-    return this.pass(callId, state, candidates, started, { utterance: '', lines: linesOf(state), answered });
+    return this.pass(callId, number, state, candidates, started, { utterance: '', lines: linesOf(state), answered });
   }
 
   /** One Luna ask for all listening agents; its bids go to the floor when the call has one, else they come in. */
-  private async pass(callId: string, state: CallLiveState, candidates: CallAgentState[], started: number, moment: Pick<GateInput, 'utterance' | 'lines' | 'answered'>): Promise<GateDecision | undefined> {
+  private async pass(callId: string, number: number, state: CallLiveState, candidates: CallAgentState[], started: number, moment: Pick<GateInput, 'utterance' | 'lines' | 'answered'>): Promise<GateDecision | undefined> {
     const { hub, clock } = this.deps;
     const sentence = moment.answered === undefined;
     hub.setGate(callId, { pending: true });
@@ -211,6 +223,11 @@ export class Gate {
     const input: GateInput = { ...moment, lead: { agentId: state.lead, name: lead?.name ?? state.lead }, cards: candidates.map((agent) => this.deps.card(state, agent.agentId)) };
     const heard = heardOf(state);
     const answer = await this.withTimeout(callId, input);
+    // the person said more while Luna thought: that sentence has its own decision, this answer has no effect
+    if ((this.newest.get(callId)?.sentence ?? 0) > number) {
+      hub.setGate(callId, { pending: false });
+      return undefined;
+    }
     const read = answer === undefined ? undefined : readListenerAnswer(answer, candidates);
     const ms = clock.now() - started;
     if (!read) return this.settle(callId, { pick: [], live: true, why: '', by: 'fallback', ms }, sentence);

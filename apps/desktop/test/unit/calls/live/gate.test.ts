@@ -192,10 +192,10 @@ test('Gate: fast talk – a waiting sentence with a newer one behind it is dropp
   const dropped = g.gate.utterance('call_1', 'Zwei', 'person-mic');
   const kept = g.gate.utterance('call_1', 'Greta, drei', 'person-mic');
   const newest = g.gate.utterance('call_1', 'Vier', 'person-mic');
+  assert.equal((await kept)?.by, 'name', 'decided while Luna still thinks about the first');
   release();
   assert.equal(await dropped, undefined);
-  assert.equal((await running)?.by, 'luna');
-  assert.equal((await kept)?.by, 'name');
+  assert.equal(await running, undefined, 'overtaken: its answer has no effect');
   await newest;
   assert.deepEqual(g.asked.map((input) => input.utterance), ['Eins', 'Vier']);
 });

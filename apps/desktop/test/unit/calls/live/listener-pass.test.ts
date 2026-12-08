@@ -3,7 +3,8 @@
 // brings its agent in exactly as today's pick did (pick = the bids' ids, why = the first bid's about); with a floor the
 // bids go to it with the person's newest final the pass read – only for listening agents that may join – and nobody is
 // brought in directly. The pass also runs when the voice finished an answer (only with a floor and listening agents;
-// its live is not asked), one pass in flight per call, a waiting one dropped behind a newer moment; none in a 1:1.
+// its live is not asked), one pass in flight per call, a waiting one dropped behind a newer moment; none in a 1:1. A name
+// said never waits for a pass, and a pass a newer sentence overtook has no effect.
 // Through the real hub, Bridge and floor: a bid waits while the lead speaks and comes in at its answerDone, which asks
 // Luna once more; a pass that read less than the ear heard since is dropped by the floor. The person's taps on the
 // queue (calls.floorTap): Let speak brings the agent in next, Not now takes it back; no floor, no tap.
@@ -11,7 +12,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Gate, type GateAsk } from '../../../../src/runtime/calls/live/gate.ts';
+import { Gate, type GateAsk, type GateDecision } from '../../../../src/runtime/calls/live/gate.ts';
 import { gateLine, type GateInput } from '../../../../src/runtime/calls/live/gate-prompt.ts';
 import { stopGate, wireGate } from '../../../../src/runtime/calls/live/gate-wiring.ts';
 import { floorOf } from '../../../../src/runtime/calls/live/live-wiring.ts';
@@ -143,11 +144,43 @@ test('one pass in flight: a waiting pass is dropped behind a newer moment – a 
   const sentence = g.gate.utterance('call_1', 'Zwei', 'person-mic');
   const answerKept = g.gate.answered('call_1', 'ag_oskar'); // the newest moment
   release();
-  assert.equal((await running)?.by, 'luna');
+  assert.equal(await running, undefined, 'a newer sentence overtook it: its answer has no effect');
   assert.equal(await answerDropped, undefined);
   assert.equal((await sentence)?.by, 'luna', 'an answer pass behind it does not drop a sentence');
   assert.equal((await answerKept)?.by, 'luna');
   assert.deepEqual(g.asked.map((input) => input.answered ?? input.utterance), ['Eins', 'Zwei', 'Oskar']);
+});
+
+test('a name said never waits for a model ask: with the pass after an answer unresolved, the named agent is addressed at once', async () => {
+  let release: (answer: unknown) => void = () => {};
+  const held = new Promise<unknown>((resolve) => { release = resolve; });
+  const g = passSetup({ floor: true, answer: () => held });
+  const after = g.gate.answered('call_1', 'ag_oskar');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(g.asked.length, 1, 'Luna is asked and has not answered');
+  let named: GateDecision | undefined;
+  void g.gate.utterance('call_1', 'Carla, wie läuft Instagram?', 'person-mic').then((decision) => { named = decision; });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual([named?.by, named?.addressed], ['name', ['ag_carla']], 'addressed while the ask is still in flight');
+  assert.equal(g.hub.role('call_1', 'ag_carla'), 'in');
+  release({ live: true, bids: [{ agentId: 'Greta', about: 'zu spät' }] });
+  assert.equal(await after, undefined);
+  assert.deepEqual(g.bids, [], 'the overtaken answer pass reaches no floor');
+  assert.equal(g.hub.state('call_1')?.gate?.pending, false);
+});
+
+test('a model answer a newer sentence overtook has no effect: no quiet voice, nobody brought in', async () => {
+  let release: (answer: unknown) => void = () => {};
+  const held = new Promise<unknown>((resolve) => { release = resolve; });
+  const g = passSetup({ answer: () => held });
+  const older = g.gate.utterance('call_1', 'Wie laufen die Mails?', 'person-mic');
+  await new Promise((resolve) => setImmediate(resolve));
+  await g.gate.utterance('call_1', 'Carla, wie läuft Instagram?', 'person-mic');
+  release({ live: false, bids: [{ agentId: 'Greta', about: 'zwei Mails' }] });
+  assert.equal(await older, undefined);
+  assert.deepEqual(g.hub.modes.at(-1), { callId: 'call_1', mode: 'live' }, 'the named sentence keeps the voice live');
+  assert.equal(g.hub.role('call_1', 'ag_greta'), 'listening');
+  assert.equal(g.hub.state('call_1')?.gate?.pending, false);
 });
 
 /** A group call through the real hub, Bridge, floor and wired Gate (Ava lead, Ben listening), Luna's answers scripted. */
