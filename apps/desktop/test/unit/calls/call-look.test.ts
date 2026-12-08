@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type LookFrame } from '../../../src/shared/model/call-share.ts';
+import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { LOOK_WAIT_MS } from '../../../src/runtime/calls/call-look.ts';
 import { createLive, setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
@@ -82,6 +83,28 @@ test('what a device shows lives on its leg: calls.share sets and clears it; leav
   await f.share(f.owner, 'screen');
   await f.owner.call('calls.end', { callId: f.callId });
   assert.deepEqual(f.parts.log.shares(f.callId), []);
+});
+
+test('the screens hear what the PC holds (CallLiveState.shares): after calls.share and when a leg goes', async (t) => {
+  const f = await setup(t);
+  const told: string[][] = [];
+  f.bus.on('calls.state', (state) => { told.push(((state as CallLiveState).shares ?? []).map((one) => one.device)); });
+  const now = async () => { await settle(); return f.live.hub.state(f.callId)?.shares?.map((one) => one.device); };
+  const phoneKey = PHONE.kind === 'device' ? PHONE.deviceId : '';
+  await f.share(f.owner, 'screen');
+  assert.deepEqual(told.at(-1), ['pc'], 'said before calls.share answers');
+  const phone = await f.joinPhone();
+  await f.share(phone, 'camera');
+  assert.deepEqual(await now(), ['pc', phoneKey]);
+  await f.owner.call('calls.end', { callId: f.callId }); // the holder leaves, the call goes on with the phone
+  assert.deepEqual(await now(), [phoneKey]);
+  assert.deepEqual(told.at(-1), [phoneKey]);
+  await f.owner.call('calls.start', { conversationId: f.chat.id, callId: f.callId, join: true });
+  assert.deepEqual(await now(), [phoneKey], 'in again without its share');
+  await f.share(f.owner, 'screen');
+  assert.deepEqual((await now())?.sort(), ['pc', phoneKey].sort());
+  await f.owner.call('calls.end', { callId: f.callId }); // a joined device leaves
+  assert.deepEqual(await now(), [phoneKey]);
 });
 
 test('a change from the live to the free voice keeps the share: call.look still finds it', async (t) => {
