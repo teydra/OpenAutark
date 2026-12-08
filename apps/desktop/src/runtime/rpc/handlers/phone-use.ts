@@ -15,7 +15,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { validAddress } from '../../devices/pair-proof.ts';
 import { MAX_ADDRESSES } from '../../devices/reach.ts';
 import { DevicesRepo, type DeviceRecord } from '../../devices/repo.ts';
-import { bad, input, optBool, optObj, optText } from '../params.ts';
+import { bad, input, optBool, optObj, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 
@@ -45,6 +45,31 @@ export function myPcs(s: Pick<RuntimeServices, 'db'>): PhonePc[] {
 }
 
 export function register(table: HandlerTable): void {
+  // A retry after a lost reply must not create another line in this process. The phone retains
+  // the item until acknowledged; after a PC restart a repeated line remains possible.
+  const failures = new Set<string>();
+  table.add('phone.callFailure', { agent: 'open', secure: true, params: {
+    type: 'object', properties: {
+      id: { type: 'string', maxLength: 128 }, at: { type: 'string', maxLength: 64 },
+      reason: { type: 'string', maxLength: 512 }, headId: { type: ['string', 'null'], maxLength: 128 }, conversationId: { type: ['string', 'null'], maxLength: 128 },
+    }, required: ['id', 'at', 'reason'], additionalProperties: false,
+  } }, (params, ctx) => {
+    const device = deviceOf(ctx);
+    const o = input(params);
+    const id = text(o, 'id', { max: 128 });
+    const at = text(o, 'at', { max: 64 });
+    const reason = text(o, 'reason', { max: 512 });
+    const headId = optText(o, 'headId', { max: 128 });
+    const conversationId = optText(o, 'conversationId', { max: 128 });
+    const key = JSON.stringify([device, id]);
+    if (!failures.has(key)) {
+      ctx.services.log.warn('phone call failed', { device, id, at, reason, ...(headId ? { headId } : {}), conversationId });
+      failures.add(key);
+      if (failures.size > 1024) failures.delete(failures.values().next().value!);
+    }
+    return { ok: true as const };
+  });
+
   table.add('phoneUse.attach', { agent: 'phone', params: {
     type: 'object',
     description: 'The Android app\'s own socket: phone use is reachable on this connection until it closes; the answer lists my PCs.',

@@ -29,8 +29,9 @@ function setup(accounts: Record<string, unknown> = {}) {
   new DevicesRepo(db).upsert({ id: 'dev_phone0000001', name: 'Pixel', kind: 'phone', role: 'client', fingerprint: 'fphone', publicKey: 'B'.repeat(43), addresses: [], caps: {}, status: 'online', self: false });
   const { bus, events } = recordingBus();
   const opened: unknown[] = [];
+  const warnings: unknown[][] = [];
   const services = {
-    db, bus, log: { warn() {}, info() {}, debug() {}, error() {} },
+    db, bus, log: { warn(...args: unknown[]) { warnings.push(args); }, info() {}, debug() {}, error() {} },
     host: { sideBrowser: async (call: unknown) => { opened.push(call); return { ok: true, tab: 'web-1' }; } },
     accounts: {
       list: () => [], login: async () => ({ started: true, url: 'https://auth.openai.com/oauth/authorize?x=1' }),
@@ -49,7 +50,7 @@ function setup(accounts: Record<string, unknown> = {}) {
     const ctx: HandlerContext = { scope, services, extras, topics: new Set(), signal: abort.signal, secure: secureScope(scope) };
     return entry.handler(params as never, ctx);
   }
-  return { call, events, opened, db, aborts };
+  return { call, events, opened, db, aborts, warnings };
 }
 
 const rejects = (promise: Promise<unknown>, code: string) => assert.rejects(promise, (error: unknown) => error instanceof WorkforceError && error.code === code);
@@ -169,4 +170,17 @@ test('identity-sync P8: no phoneUse.reply method – a step is a call on the pho
   assert.equal(mayReceive(OWNER, 'system', 'phoneUse.reply', {}), false, 'bus only');
   assert.equal(mayReceive(PHONE, 'providers', 'account.upserted', {}), true, 'accounts on the secure phone');
   assert.equal(mayReceive(LAN, 'providers', 'account.upserted', {}), false);
+});
+
+
+test('phone.callFailure accepts only the paired phone and deduplicates retries', async () => {
+  const { call, warnings } = setup();
+  const item = { id: 'failure-1', at: '2026-12-08T14:40:00.000Z', reason: 'connection failed', headId: 'head-1', conversationId: 'conv-1' };
+  await rejects(call('phone.callFailure', item, OWNER), 'forbidden');
+  await rejects(call('phone.callFailure', item, LAN), 'forbidden');
+  assert.deepEqual(await call('phone.callFailure', item, PHONE), { ok: true });
+  assert.deepEqual(await call('phone.callFailure', item, PHONE), { ok: true });
+  assert.deepEqual(warnings, [['phone call failed', { device: 'dev_phone0000001', ...item }]]);
+  await rejects(call('phone.callFailure', { ...item, reason: '' }, PHONE), 'bad_request');
+  await rejects(call('phone.callFailure', { ...item, extra: true }, PHONE), 'bad_request');
 });

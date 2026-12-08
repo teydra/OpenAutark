@@ -72,13 +72,21 @@ final class Outbox {
      *  takes it), the client id it goes out with every time, the words, when it was put, its files. */
     static final class Entry {
         final String id;
+        final String kind;
+        final String reason;
+        final String headId;
+        final String conversationId;
         final String place;
         final String clientId;
         final String text;
         final long at;
         final List<Item> files;
         Entry(String id, String place, String clientId, String text, long at, List<Item> files) {
+            this(id, place, clientId, text, at, files, "task", null, null, null);
+        }
+        Entry(String id, String place, String clientId, String text, long at, List<Item> files, String kind, String reason, String headId, String conversationId) {
             this.id = id; this.place = place; this.clientId = clientId; this.text = text; this.at = at; this.files = files;
+            this.kind = kind; this.reason = reason; this.headId = headId; this.conversationId = conversationId;
         }
     }
 
@@ -121,6 +129,22 @@ final class Outbox {
             return entry;
         } catch (IOException | RuntimeException error) {
             for (File[] move : moved) move[1].renameTo(move[0]);
+            delete(dir);
+            throw error;
+        }
+    }
+
+    /** Queue a call failure durably, even when the PC is unreachable. */
+    synchronized Entry putCallFailure(String place, long at, String reason, String headId, String conversationId) throws IOException {
+        String id = "e" + at + "-" + UUID.randomUUID().toString().substring(0, 8);
+        File dir = new File(folder, id);
+        if (!dir.mkdirs()) throw new IOException("no outbox folder");
+        try {
+            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), "", at,
+                    new ArrayList<>(), "callFailure", reason, headId, conversationId);
+            save(entry);
+            return entry;
+        } catch (IOException | RuntimeException error) {
             delete(dir);
             throw error;
         }
@@ -190,6 +214,11 @@ final class Outbox {
      *  phone (a PC from before rebuild tasks P7 refuses `from` for good – then the same send once more without it, never the
      *  entry refused for that); its answer. */
     Object deliver(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
+        if ("callFailure".equals(entry.kind)) {
+            Map<String, Object> params = Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "reason", entry.reason, "headId", entry.headId);
+            if (entry.conversationId != null) params.put("conversationId", entry.conversationId);
+            return wire.call("phone.callFailure", params);
+        }
         List<String[]> attachments = new ArrayList<>();
         for (Item item : entry.files) {
             if (item.fileId == null) {
@@ -242,7 +271,12 @@ final class Outbox {
         }
         File dir = new File(folder, entry.id);
         File temp = new File(dir, ENTRY + ".tmp");
-        write(temp, Json.write(Json.map("place", entry.place, "clientId", entry.clientId, "text", entry.text, "at", entry.at, "files", files)).getBytes(StandardCharsets.UTF_8));
+        Map<String, Object> json = Json.map("place", entry.place, "clientId", entry.clientId, "text", entry.text, "at", entry.at, "files", files);
+        if ("callFailure".equals(entry.kind)) {
+            json.put("kind", entry.kind); json.put("reason", entry.reason); json.put("headId", entry.headId);
+            if (entry.conversationId != null) json.put("conversationId", entry.conversationId);
+        }
+        write(temp, Json.write(json).getBytes(StandardCharsets.UTF_8));
         Files.move(temp.toPath(), new File(dir, ENTRY).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
     }
 
@@ -263,7 +297,10 @@ final class Outbox {
             }
             String text = Json.str(json, "text");
             String place = Json.str(json, "place");
-            return new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files);
+            String kind = Json.str(json, "kind");
+            if (kind != null && !"task".equals(kind) && !"callFailure".equals(kind)) return null;
+            return new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files,
+                    kind == null ? "task" : kind, Json.str(json, "reason"), Json.str(json, "headId"), Json.str(json, "conversationId"));
         } catch (IOException | RuntimeException unreadable) {
             return null;
         }

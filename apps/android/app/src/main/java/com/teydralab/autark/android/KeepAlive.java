@@ -65,11 +65,10 @@ public final class KeepAlive extends Service {
     private static volatile boolean running;
     /** The created service (main thread), so voice() reaches it without an intent. */
     private static KeepAlive service;
-    /** What is wanted now (main thread): the page's voice and its kind, and the bubble's call (its End) – set even while
+    /** What is wanted now (main thread): the page's voice and its kind – set even while
      *  no service exists yet; the service follows it in apply(). */
     private static boolean pageVoice;
     private static String pageKind;
-    private static Runnable bubbleEnd;
     /** A take with the phone's sound runs (its End), or null. */
     private static Runnable phoneEnd;
     /** A call accepted from a ring runs (CallSession, calls rebuild P3): the service is also of type phoneCall, and a call. */
@@ -111,12 +110,6 @@ public final class KeepAlive extends Service {
         follow(context);
     }
 
-    /** The to-do bubble's call runs (`end`: what the notice's End does) or ended (null). Main thread. */
-    public static void bubbleCall(Context context, Runnable end) {
-        bubbleEnd = end;
-        follow(context);
-    }
-
     /** A take with the phone's sound starts (`end`: what the notice's End does; PhoneAudioAsk, in front, right after the
      *  person's yes) or ended (null). Main thread. True when the service now runs with the mediaProjection type (or the
      *  take ended); false when there is no service yet or Android refused the type – the take then hears the microphone alone. */
@@ -144,7 +137,7 @@ public final class KeepAlive extends Service {
     private static void follow(Context context) {
         KeepAlive created = service;
         if (created != null) { created.apply(); return; }
-        if (!pageVoice && bubbleEnd == null && !nativeCall) return;
+        if (!pageVoice && !nativeCall) return;
         Context app = context.getApplicationContext();
         try { app.startService(new Intent(app, KeepAlive.class).putExtra(LIVE, true)); }
         catch (RuntimeException refused) { /* not allowed from here: the voice runs as long as the app (or the bubble) stays */ }
@@ -154,8 +147,6 @@ public final class KeepAlive extends Service {
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && END.equals(intent.getAction())) {
-            Runnable bubble = bubbleEnd;
-            if (bubble != null) bubble.run(); // the bubble's call ends (and says so through bubbleCall)
             Runnable phone = phoneEnd;
             if (phone != null) phone.run(); // a take with the phone's sound ends (its PhoneAudio.stop says so through phoneAudio)
             MainActivity shown = MainActivity.shown();
@@ -186,11 +177,10 @@ public final class KeepAlive extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
-    /** Follows what is wanted: voice live while the page's voice, the bubble's call or a take with the phone's sound runs
-     *  (a call when the page has none and the bubble calls); the microphone type for all, mediaProjection for the last. */
+    /** Follows the page's voice, an accepted call or a take with phone sound. */
     private void apply() {
-        boolean on = pageVoice || bubbleEnd != null || phoneEnd != null || nativeCall;
-        String what = pageVoice ? pageKind : bubbleEnd != null || nativeCall ? "call" : on ? "dictation" : null;
+        boolean on = pageVoice || phoneEnd != null || nativeCall;
+        String what = pageVoice ? pageKind : nativeCall ? "call" : on ? "dictation" : null;
         boolean project = phoneEnd != null;
         boolean phone = nativeCall;
         if (on == live && Objects.equals(what, kind) && on == mic && project == projection && phone == phoneCallWanted) return;
