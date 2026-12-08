@@ -341,6 +341,8 @@ public final class UseService extends AccessibilityService {
     // ------------------------------------------------------------------ steps
 
     private Map<String, Object> tree(String job, boolean asSeen) throws UseError {
+        String recording = RecordRule.whileRecording(recordClicks != null, "reading the screen (phone.ui_tree)");
+        if (recording != null) throw new UseError("conflict", recording);
         if (asSeen) SystemClock.sleep(ShotHide.COMMIT_LIMIT_MS); // the bar this very step brought up is a window by now
         AccessibilityNodeInfo root = root();
         look(job, root);
@@ -362,6 +364,8 @@ public final class UseService extends AccessibilityService {
     }
 
     private Map<String, Object> passiveTree() throws UseError {
+        String recording = RecordRule.whileRecording(recordClicks != null, "reading the screen");
+        if (recording != null) throw new UseError("timeout", recording); // a wait goes on reading after the recording
         if (!interactive() || locked() || authenticationPrompt()) throw new UseError("timeout", "The screen is not available for a passive read.");
         AccessibilityNodeInfo root = front();
         if (root == null) throw new UseError("timeout", "The phone has no active window to read.");
@@ -376,6 +380,8 @@ public final class UseService extends AccessibilityService {
     }
 
     private Map<String, Object> screenshot(String job, boolean asSeen) throws UseError {
+        String recording = RecordRule.whileRecording(recordClicks != null, "screenshots");
+        if (recording != null) throw new UseError("conflict", recording);
         if (Build.VERSION.SDK_INT < 30) throw new UseError("unavailable", "Screenshots need Android 11 or newer; phone.ui_tree reads the screen.");
         AccessibilityNodeInfo root = front(); // none on some lock screens: the picture is taken all the same
         if (root != null) look(job, root);

@@ -5,7 +5,7 @@
 # The request: {"seconds":60,"rect":[x,y,w,h],"german":true} (physical screen pixels of the window to record in; german: the
 # Autark profile language is German – Windows' own display language never switches it, as on the phone).
 # It shows a red frame around that window (click-through) and a red bar "Enter your code now in the window with the red frame –
-# the AI can't see it." with two buttons that carry their word, "✓ Done" and "✕ Cancel" (Stanislaus 08.12.2026 tapped ✕ on bare
+# the AI sees none of it." with two buttons that carry their word, "✓ Done" and "✕ Cancel" (Stanislaus 08.12.2026 tapped ✕ on bare
 # icons), and records the person's own left-button presses, moves and releases that start inside the
 # window, with a low-level mouse hook. Every click still reaches the app as usual (the hook only watches). Input that
 # programs inject (flag LLMHF_INJECTED) and clicks on the bar are not recorded.
@@ -149,8 +149,8 @@ namespace AutarkRecord
             try { if (!Native.SetProcessDpiAwarenessContext(new IntPtr(-4))) Native.SetProcessDPIAware(); } catch (Exception) { try { Native.SetProcessDPIAware(); } catch (Exception) { } }
             target = new Rectangle(x, y, Math.Max(1, w), Math.Max(1, h));
             string words = german
-                ? "Gib jetzt im rot umrandeten Fenster deinen Code ein \u2013 die KI sieht ihn nicht."
-                : "Enter your code now in the window with the red frame \u2013 the AI can't see it.";
+                ? "Gib jetzt im rot umrandeten Fenster deinen Code ein \u2013 die KI sieht nichts davon."
+                : "Enter your code now in the window with the red frame \u2013 the AI sees none of it.";
             string done = german ? "\u2713 Fertig" : "\u2713 Done", cancel = german ? "\u2715 Abbrechen" : "\u2715 Cancel";
 
             Screen screen = Screen.FromRectangle(target);

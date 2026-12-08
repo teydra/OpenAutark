@@ -1,6 +1,6 @@
 // Owns: the phone's recording state for an input secret (owner 06.12.2026: "irgendwas zeichnen oder so, was ich nicht
 // will, dass die KI das sieht"): a full-screen layer with a red frame and a red bar that says what to do and why it is safe
-// ("Enter your code now – the AI can't see it.") over two buttons with words, "✓ Done" (white, the one to tap) and "✕ Cancel"
+// ("Enter your code or pattern now – the AI sees none of it.") over two buttons with words, "✓ Done" (white, the one to tap) and "✕ Cancel"
 // (Stanislaus's first try, 08.12.2026: "Aufnahme für Sara" and bare ✓/✕ – he tapped ✕). A tap on the bar's words moves it to
 // the other edge, so it never covers what the person needs. Its words are in the profile language (UiLang), held here only.
 // It takes the person's own touches – one finger, a faint trail while it is down – and hands each finished stroke to
@@ -61,7 +61,7 @@ final class RecordOverlay {
         this.windows = context.getSystemService(WindowManager.class);
         this.listener = listener;
         boolean german = UiLang.german(context);
-        this.line = german ? "Gib jetzt deinen Code ein – die KI sieht ihn nicht." : "Enter your code now – the AI can't see it.";
+        this.line = german ? "Gib jetzt deinen Code oder dein Muster ein – die KI sieht nichts davon." : "Enter your code or pattern now – the AI sees none of it.";
         this.doneLabel = german ? "✓ Fertig" : "✓ Done";
         this.cancelLabel = german ? "✕ Abbrechen" : "✕ Cancel";
     }
@@ -160,6 +160,7 @@ final class RecordOverlay {
     private TextView button(String label, boolean primary, int dp, Runnable action) {
         TextView button = new TextView(context);
         button.setText(label);
+        button.setContentDescription(label.replaceFirst("^[✓✕]\\s*", "")); // TalkBack: "Fertig", not "Häkchen Fertig"
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         button.setTypeface(Typeface.DEFAULT_BOLD);
         button.setGravity(Gravity.CENTER);
