@@ -37,6 +37,11 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 
+// Before DAY_BOUNDARY_HOUR (04:00) "morgen" is the coming day, so "Tomorrow" below failed in every run at night. The
+// test and its app run in a zone where it is about noon now (Etc/GMT names count the other way round).
+const toNoon = 12 - new Date().getUTCHours();
+process.env.TZ = toNoon === 0 ? 'Etc/GMT' : `Etc/GMT${toNoon > 0 ? '-' : '+'}${Math.abs(toNoon)}`;
+
 test('Tasks page: head, quests, the one field with time marks and its receiver, the lists by state, calendar slot, row menu, task view and its edits, quest menu, phone', { timeout: 480_000, skip: new Date().getHours() >= 22 ? 'needs two hours left in the day (a slot at 23:00)' : false }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-tasks-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');

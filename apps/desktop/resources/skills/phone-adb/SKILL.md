@@ -79,7 +79,7 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 
 Pass the ADB `serial` from `phone.devices` (and `device` for a linked PC). These tools do not use
 Autark app device IDs. If the matching phone is also linked through the app and Phone use is off,
-the person must turn on Phone use in the app on that phone first.
+the person turns on Phone use in the app on that phone first.
 
 - `phone.status` checks the connection; `waitS` waits for ADB without waking the screen. The reported
   display state comes from Android; it does not independently verify the physical panel.
