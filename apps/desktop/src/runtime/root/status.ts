@@ -39,7 +39,8 @@ import { commOnlyHomes, deviceFacts, deviceLines, syncLine, type CommOnlyHome, t
 import { syncHealth } from '../devices/sync/health.ts';
 import { PHONE_RELAY_SHARE, RELAY_DAY_BUDGET } from '../devices/rendezvous/phone-traffic.ts';
 import { checkInFacts } from '../idle/presence.ts';
-import type { MemoryWaitState } from '../agents/dispatch-memory.ts'; // 08.12.2026
+import { LONG_WAIT_MS, type MemoryWaitState } from '../agents/dispatch-memory.ts'; // 08.12.2026
+import { appsText } from '../system/memory-reading.ts';
 import '../contracts/apps.ts'; // RuntimeServices.apps
 
 /** Events are gathered this long before STATUS.md is written (a little slower than the README's team changes). */
@@ -85,19 +86,25 @@ export interface StatusFacts {
   sync?: SyncFact[];
   /** 04.12.2026: the names of the agents open and not running (not stuck), and of the stuck ones (runtime/idle/presence.ts). */
   checkIns?: { open: string[]; stuck: string[] };
-  /** 08.12.2026: turns waiting for memory at least MEMORY_TELL_MS (agents/dispatch-memory.ts state). */
+  /** 08.12.2026: turns waiting for memory at least LONG_WAIT_MS (agents/dispatch-memory.ts state). */
   memory?: MemoryWaitState;
   problems: Problem[];
 }
 
-/** A memory wait shorter than this stays out of the page and the prompt line (a start that waited seconds is normal). */
-export const MEMORY_TELL_MS = 60_000;
+/** What holds the turns, in the words of the gate's own reason (agents/dispatch-memory.ts short()). */
+const MEMORY_SHORT: Record<NonNullable<MemoryWaitState['short']>, string> = {
+  ram: 'RAM is full', commit: "Windows' commit limit is nearly used up", pressure: 'the system reports memory pressure',
+};
 
 function memoryLine(wait: MemoryWaitState): StatusLine {
   const minutes = Math.max(1, Math.round(wait.waitedMs / 60_000));
-  const numbers = [`${(wait.freeMiB / 1024).toFixed(1)} GB free`, ...(wait.commitUsedPct !== undefined ? [`commit ${Math.round(wait.commitUsedPct)} % used`] : []), ...(wait.pressured ? ['the system reports memory pressure'] : [])];
+  const numbers = [
+    ...(wait.short ? [MEMORY_SHORT[wait.short]] : []),
+    `${(wait.freeMiB / 1024).toFixed(1)} GB RAM free`,
+    ...(wait.commitUsedPct !== undefined ? [`commit ${Math.round(wait.commitUsedPct)} % used`] : []),
+  ];
   const relieved = wait.relieved ? `; Autark already closed ${wait.relieved}` : '';
-  const apps = wait.apps ? `; biggest other apps: ${wait.apps} – closing one helps` : '';
+  const apps = wait.apps?.length ? `; biggest other apps: ${appsText(wait.apps)} – ask the person to close one` : '';
   return line('waits', 'Memory', `${plural(wait.waiting, 'turn')} wait${wait.waiting === 1 ? 's' : ''} for free memory, the oldest ${minutes} min (${numbers.join(', ')}) – each starts by itself when memory frees${relieved}${apps}`);
 }
 
@@ -321,7 +328,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.files = quiet(() => { const list = openFileProblems.list().map(({ label, problem }) => ({ label, problem })); return list.length ? list : undefined; });
   facts.numbers = quiet(() => (s.numbers ? s.numbers.self() ?? {} : undefined));
   facts.checkIns = quiet(() => (s.org && s.tasks && s.wakes ? checkInFacts(s) : undefined)); // 04.12.2026: the idle mark's check-ins
-  facts.memory = quiet(() => { const wait = s.memoryWaits?.(); return wait && wait.waitedMs >= MEMORY_TELL_MS ? wait : undefined; }); // 08.12.2026
+  facts.memory = quiet(() => { const wait = s.memoryWaits?.(); return wait && wait.waitedMs >= LONG_WAIT_MS ? wait : undefined; }); // 08.12.2026: the gate's one threshold
   facts.disk = quiet(() => {
     const free = (sources.disk ?? freeBytes)(s.paths.data);
     return free !== undefined && free < DISK_TELL_BYTES ? { freeGb: Math.floor((free / GB) * 10) / 10 } : undefined;

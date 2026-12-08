@@ -1,5 +1,6 @@
 // What this PC's memory looks like beyond "available RAM" – read by the turn gate (agents/dispatch-memory.ts) and the
-// Memory line of STATUS.md (root/status.ts).
+// Memory line of STATUS.md (root/status.ts). The one home of every memory reading (Vera's review of #293):
+// - available RAM: os.freemem, on macOS free + inactive + speculative pages from vm_stat (available()).
 // - Windows: the commit charge – RAM plus page file that programs have been promised. When it runs out, Windows refuses
 //   allocations and programs crash although RAM still looks free (07.12.2026 on teydra-server: commit at 98.9 % for an hour,
 //   the "not enough virtual memory" popup at 08:36, Autark gone without a word at 18:36 together with Windows Terminal and
@@ -13,6 +14,7 @@
 
 import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { freemem } from 'node:os';
 import path from 'node:path';
 
 const MIB = 1024 ** 2;
@@ -35,6 +37,10 @@ export interface ReadingDeps {
   psi?: () => string | undefined;
   /** macOS: the pressure level (tests inject it). */
   macLevel?: () => number | undefined;
+  /** macOS: `vm_stat` output (tests inject it). */
+  vmStat?: () => string | undefined;
+  /** os.freemem (tests inject it). */
+  freemem?: () => number;
 }
 
 export class MemoryReadings {
@@ -43,9 +49,28 @@ export class MemoryReadings {
   private commitBusy = false;
   private pressureAt = -Infinity;
   private pressureValue = false;
+  private macAt = -Infinity;
+  private macBytes = 0;
   private readonly deps: ReadingDeps;
 
   constructor(deps: ReadingDeps) { this.deps = deps; }
+
+  /**
+   * Memory a new turn can use now, in bytes. os.freemem() is MemAvailable on Linux and the available physical memory on Windows,
+   * but on macOS it counts only never-used pages: a Mac with 8 GB and nothing running reports a few hundred MiB "free" because the
+   * rest is cache and inactive pages the system hands out on demand. 26.11.2026 (Felix): with that number every turn on a Mac
+   * waited the full 30 s (the 0.3.20 Mac release check timed out on its demo chat). On macOS free + inactive + speculative pages
+   * from vm_stat are the memory that is available without swapping, one subprocess per READING_MS; any failure falls back to freemem().
+   */
+  available(): number {
+    const free = this.deps.freemem ?? freemem;
+    if (this.deps.platform !== 'darwin') return free();
+    const now = this.deps.now();
+    if (now - this.macAt < READING_MS && now >= this.macAt) return this.macBytes;
+    this.macAt = now;
+    try { this.macBytes = parseVmStat((this.deps.vmStat ?? readVmStat)() ?? '') ?? free(); } catch { this.macBytes = free(); }
+    return this.macBytes;
+  }
 
   /** Windows: commit still available in bytes (the last reading; a stale one is refreshed in the background). Undefined elsewhere or unknown. */
   commit(): number | undefined {
@@ -102,6 +127,18 @@ export function parsePsiFull(text: string | undefined): number | undefined {
   const match = /^full\s.*\bavg10=([\d.]+)/m.exec(text ?? '');
   const value = match ? Number(match[1]) : NaN;
   return Number.isFinite(value) ? value : undefined;
+}
+
+/** Bytes that are free, inactive or speculative in `vm_stat` output; undefined when the output is not in that format. */
+export function parseVmStat(text: string): number | undefined {
+  const size = /page size of (\d+) bytes/.exec(text)?.[1];
+  const pages = (name: string) => Number(new RegExp(`^Pages ${name}:\\s+(\\d+)\\.`, 'm').exec(text)?.[1]);
+  const total = pages('free') + pages('inactive') + pages('speculative');
+  return size && Number.isFinite(total) ? total * Number(size) : undefined;
+}
+
+function readVmStat(): string | undefined {
+  try { return execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return undefined; }
 }
 
 function readPsi(): string | undefined {
@@ -172,9 +209,9 @@ export function readHeavyApps(platform: NodeJS.Platform = process.platform): Pro
   });
 }
 
-/** The biggest other apps as text, read in the background at most every `everyMs` (only asked while turns wait long). */
-export class HeavyAppsText {
-  private value?: string;
+/** The biggest other apps, read in the background at most every `everyMs` (only asked while turns wait long). */
+export class HeavyApps {
+  private value?: HeavyApp[];
   private at = -Infinity;
   private busy = false;
   private readonly read: () => Promise<HeavyApp[]>;
@@ -188,18 +225,23 @@ export class HeavyAppsText {
   }
 
   /** The last reading (undefined until the first one came back); a stale one is read again in the background. */
-  text(): string | undefined {
+  list(): HeavyApp[] | undefined {
     const now = this.now();
     if (!this.busy && (now - this.at >= this.everyMs || now < this.at)) {
       this.busy = true;
       this.at = now;
-      void this.read().then((apps) => { this.value = apps.length ? appsText(apps) : undefined; }, () => undefined).finally(() => { this.busy = false; });
+      void this.read().then((apps) => { this.value = apps.length ? apps : undefined; }, () => undefined).finally(() => { this.busy = false; });
     }
     return this.value;
   }
 }
 
-/** "Chrome 2.4 GB, ChatGPT 1.0 GB" */
+/** "chrome (2.4 GB)" – one program and its size, as the person reads it. */
+export function appText(app: HeavyApp): string {
+  return `${app.name} (${(app.bytes / 1024 ** 3).toFixed(1)} GB)`;
+}
+
+/** "chrome (2.4 GB), ChatGPT (1.0 GB)" */
 export function appsText(apps: HeavyApp[]): string {
-  return apps.map((app) => `${app.name} ${(app.bytes / 1024 ** 3).toFixed(1)} GB`).join(', ');
+  return apps.map(appText).join(', ');
 }

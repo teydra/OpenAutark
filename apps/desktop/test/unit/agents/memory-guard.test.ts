@@ -13,12 +13,15 @@ import { test } from 'node:test';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
-import { LONG_WAIT_MS, RELIEF_MS, TurnMemoryGate, commitHeadroom, longWaitLine, startHeadroom, type MemoryDeps, type MemoryWaitState } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { LONG_WAIT_MS, RELIEF_MS, TurnMemoryGate, commitHeadroom, longWaitLine, startHeadroom, type MemoryDeps, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
 import { relieveMemory } from '../../../src/runtime/agents/memory-relief.ts';
-import { HeavyAppsText, MemoryReadings, biggest, commitOf, parsePs, parsePsiFull, parseTasklist } from '../../../src/runtime/system/memory-reading.ts';
+import { HeavyApps, MemoryReadings, biggest, commitOf, parsePs, parsePsiFull, parseTasklist, type HeavyApp } from '../../../src/runtime/system/memory-reading.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
 
 const MIB = 1024 ** 2;
+const GIB = 1024 ** 3;
+const CHROME: HeavyApp = { name: 'chrome', bytes: 2.4 * GIB };
+const CHATGPT: HeavyApp = { name: 'ChatGPT', bytes: 1.0 * GIB };
 const TOTAL = 12 * 1024 * MIB; // teydra-server
 const headroom = startHeadroom(TOTAL);
 const commitRoom = commitHeadroom(TOTAL);
@@ -26,7 +29,7 @@ const commitRoom = commitHeadroom(TOTAL);
 function gateWith(patch: Partial<MemoryDeps> & { free?: number } = {}) {
   let now = 0;
   let check: (() => void) | undefined;
-  const reports: Array<{ runId: string; waitedMs?: number; apps?: string }> = [];
+  const reports: Array<{ runId: string; line?: string } & WaitNote> = [];
   const started: string[] = [];
   const state = { free: patch.free ?? 8 * 1024 * MIB, commit: undefined as number | undefined, pressured: false };
   const gate = new TurnMemoryGate({
@@ -37,7 +40,7 @@ function gateWith(patch: Partial<MemoryDeps> & { free?: number } = {}) {
   });
   return {
     gate, state, reports, started,
-    run: (runId: string) => gate.acquire({ runId, signal: new AbortController().signal }, (note) => reports.push({ runId, waitedMs: note.waitedMs, apps: note.apps })).then((release) => {
+    run: (runId: string) => gate.acquire({ runId, signal: new AbortController().signal }, (note) => reports.push({ runId, ...note, ...(note.waitedMs !== undefined ? { line: longWaitLine(note) } : {}) })).then((release) => {
       if (release) started.push(runId);
       return release;
     }),
@@ -116,36 +119,56 @@ test('a failing relief changes nothing: the turn still waits and starts when mem
   assert.deepEqual(f.started, ['first', 'held']);
 });
 
-test('a long wait says so: its live line at each 5-minute step, longWait once with the biggest apps, the state for STATUS.md', async () => {
-  const told: MemoryWaitState[] = [];
-  const f = gateWith({ longWait: (state) => told.push(state), apps: () => 'chrome 2.4 GB, ChatGPT 1.0 GB' });
+test('a long wait says so: its live line at each 5-minute step, a bare longWait once, the state with the biggest apps for STATUS.md', async () => {
+  let told = 0;
+  const f = gateWith({ longWait: () => { told++; }, apps: () => [CHROME, CHATGPT] });
   f.state.free = 0;
   const first = await f.run('first');
   const a = f.run('a');
   const b = f.run('b');
   await flush();
   assert.deepEqual(f.reports.map((r) => r.runId), ['a', 'b'], 'the first report of each wait');
+  assert.ok(f.reports.every((r) => r.short === 'ram'), 'the note says which limit holds the turn');
   for (let i = 0; i < LONG_WAIT_MS / 3000; i++) f.tick();
   const long = f.reports.filter((r) => r.waitedMs !== undefined);
   assert.deepEqual(long.map((r) => r.runId), ['a', 'b']);
-  assert.ok(long.every((r) => r.apps === 'chrome 2.4 GB, ChatGPT 1.0 GB'));
-  assert.equal(told.length, 1, 'one warn for the wait, not one per turn');
-  assert.equal(told[0]?.waiting, 2);
-  assert.equal(told[0]?.apps, 'chrome 2.4 GB, ChatGPT 1.0 GB');
+  assert.equal(long[0]?.line, 'Waiting 5 min for free memory – this PC is full (0.0 GB free). It starts by itself. Closing chrome (2.4 GB) or ChatGPT (1.0 GB) would help.',
+    'no relief freed anything: the line claims none');
+  assert.equal(told, 1, 'one warn for the wait, not one per turn');
+  const state = f.gate.state()!;
+  assert.equal(state.waiting, 2);
+  assert.equal(state.short, 'ram');
+  assert.deepEqual(state.apps, [CHROME, CHATGPT]);
   for (let i = 0; i < LONG_WAIT_MS / 3000; i++) f.tick();
   assert.equal(f.reports.filter((r) => r.waitedMs !== undefined).length, 4, 'and again at 10 min');
-  assert.equal(told.length, 1);
-  const line = longWaitLine({ freeMiB: 900, reservedMiB: 0, targetMiB: 1802, commitFreeMiB: 300, waitedMs: 10 * 60_000, apps: 'chrome 2.4 GB' });
-  assert.match(line, /^Waiting for free memory for 10 min – this PC is full \(0\.9 GB free, page file nearly full\); Autark closed what it could\. It starts by itself\. Biggest apps: chrome 2\.4 GB\.$/);
+  assert.equal(told, 1);
   f.state.free = 8 * 1024 * MIB;
   f.tick();
   (await a)!(); (await b)!(); first!();
   assert.equal(f.gate.state(), undefined, 'no wait, no state');
 });
 
-test('STATUS.md: a Memory line names the wait, what Autark freed and the biggest apps', () => {
-  const lines = statusLines({ problems: [], memory: { waiting: 3, waitedMs: 12 * 60_000, freeMiB: 1229, commitFreeMiB: 250, commitUsedPct: 98.9, relieved: '2 idle engine processes, 3 hidden browser pages', apps: 'chrome 2.4 GB' } });
-  assert.deepEqual(lines, [{ word: 'waits', part: 'Memory', reason: '3 turns wait for free memory, the oldest 12 min (1.2 GB free, commit 99 % used) – each starts by itself when memory frees; Autark already closed 2 idle engine processes, 3 hidden browser pages; biggest other apps: chrome 2.4 GB – closing one helps' }]);
+test('the long line names what Autark\'s relief really closed, and the limit that holds the turn', async () => {
+  const f = gateWith({ relieve: async () => '2 idle engine processes' });
+  f.state.commit = 300 * MIB; // RAM free, commit used up (07.12.2026)
+  const first = await f.run('first');
+  const held = f.run('held');
+  await flush();
+  assert.equal(f.reports[0]?.short, 'commit');
+  for (let i = 0; i < LONG_WAIT_MS / 3000; i++) f.tick();
+  assert.equal(f.reports.at(-1)?.line, 'Waiting 5 min for free memory – this PC is full (0.3 GB free). Autark closed 2 idle engine processes. It starts by itself.',
+    'the GB of the commit that holds it, not the 8 GB of free RAM');
+  assert.equal(f.gate.state()?.relieved, '2 idle engine processes');
+  f.state.commit = 6 * 1024 * MIB;
+  f.tick();
+  (await held)!(); first!();
+  assert.equal(longWaitLine({ freeMiB: 900, reservedMiB: 0, targetMiB: 1802, pressured: true, short: 'pressure', waitedMs: 12 * 60_000 }),
+    'Waiting 12 min for free memory – this PC is full. It starts by itself.');
+});
+
+test('STATUS.md: a Memory line names the wait, its limit, what Autark freed and the biggest apps', () => {
+  const lines = statusLines({ problems: [], memory: { waiting: 3, waitedMs: 12 * 60_000, freeMiB: 1229, commitFreeMiB: 250, commitUsedPct: 98.9, short: 'commit', relieved: '2 idle engine processes, 3 hidden browser pages', apps: [CHROME] } });
+  assert.deepEqual(lines, [{ word: 'waits', part: 'Memory', reason: "3 turns wait for free memory, the oldest 12 min (Windows' commit limit is nearly used up, 1.2 GB RAM free, commit 99 % used) – each starts by itself when memory frees; Autark already closed 2 idle engine processes, 3 hidden browser pages; biggest other apps: chrome (2.4 GB) – ask the person to close one" }]);
 });
 
 test('relief: idle engine processes and hidden browser pages, each on its own, in one log line', async () => {
@@ -196,12 +219,12 @@ test('the biggest other apps: tasklist in German and English, ps; Autark\'s own 
   assert.deepEqual(biggest(parsePs(' 900000 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome\n 400000 /usr/bin/claude\n')).map((app) => app.name), ['Google Chrome']);
   let reads = 0;
   let now = 0;
-  const text = new HeavyAppsText(async () => { reads++; return [{ name: 'chrome', bytes: 2.4 * 1024 ** 3 }]; }, () => now, 60_000);
-  assert.equal(text.text(), undefined);
+  const heavy = new HeavyApps(async () => { reads++; return [CHROME]; }, () => now, 60_000);
+  assert.equal(heavy.list(), undefined);
   await flush();
-  assert.equal(text.text(), 'chrome 2.4 GB');
+  assert.deepEqual(heavy.list(), [CHROME]);
   now += 30_000;
-  text.text();
+  heavy.list();
   assert.equal(reads, 1, 'read at most once a minute');
 });
 

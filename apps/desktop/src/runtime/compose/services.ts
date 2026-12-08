@@ -89,7 +89,7 @@ import { TurnExecutor } from '../agents/turn.ts';
 import { DispatcherImpl } from '../agents/dispatcher.ts';
 import { TurnMemoryGate, systemTurnMemory } from '../agents/dispatch-memory.ts';
 import { relieveMemory } from '../agents/memory-relief.ts'; // 08.12.2026
-import { HeavyAppsText, MemoryReadings } from '../system/memory-reading.ts'; // 08.12.2026
+import { HeavyApps, MemoryReadings } from '../system/memory-reading.ts'; // 08.12.2026
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
 import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
@@ -363,17 +363,15 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // 08.12.2026: the gate counts Windows' commit and Linux/macOS pressure too, frees Autark's own memory before a turn waits
   // (agents/memory-relief.ts) and tells a long wait – in the turn's live line and, through the log's warn, in STATUS.md.
   const readings = new MemoryReadings({ platform: process.platform, now: () => performance.now(), ...(host.memory ? { info: () => host.memory!.info() } : {}) });
-  const heavyApps = new HeavyAppsText();
-  const memoryGate: TurnMemoryGate = new TurnMemoryGate(systemTurnMemory(
+  const heavyApps = new HeavyApps();
+  const memoryGate = new TurnMemoryGate(systemTurnMemory(
     () => settings.get().preferences.memoryAwareTurns,
     (splitId) => s.splits?.waitingForSplit?.(splitId) === true,
     {
-      commit: () => readings.commit(),
-      commitUsed: () => readings.commitUsed(),
-      pressured: () => readings.pressured(),
-      relieve: () => relieveMemory(s).then((text) => memoryGate.noteRelief(text)),
-      longWait: (state) => log.warn('turns wait long for memory', { ...state }),
-      apps: () => heavyApps.text(),
+      readings,
+      relieve: () => relieveMemory(s),
+      longWait: () => log.warn('turns wait long for memory – see the Memory line'),
+      apps: () => heavyApps.list(),
     },
   ));
   s.memoryWaits = () => memoryGate.state();
