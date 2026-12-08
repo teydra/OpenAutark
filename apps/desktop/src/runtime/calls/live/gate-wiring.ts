@@ -5,8 +5,9 @@
 // form GATE_SCHEMA, effort low – so its stable system text stays cached for the call; every GATE_SESSION_ASKS sentences
 // the session starts anew, since each ask is whole by itself and a kept one grows with every ask. A call's end closes it.
 // The agents the person named hear it at once: the Bridge relays to their running turn or wakes them (P2's addressed,
-// not while the call is stopped); with a call floor they are also its `named` input (calls/floor, F1). Who may come in
-// is calls-chat.ts mayJoin. An agent that turns `in` in a call of the standing "Calls" chat becomes a member there
+// not while the call is stopped); with a call floor they are also its `named` input (calls/floor, F1). With a floor the
+// Gate's listener pass also runs when the voice finished an answer (hub.onAnswerDone), and its bids go to the floor
+// (CallFloor.bids, F2) instead of bringing agents in. Who may come in or bid is calls-chat.ts mayJoin. An agent that turns `in` in a call of the standing "Calls" chat becomes a member there
 // (calls-chat.ts). Without a hub (tests, headless, before P2) nothing is wired and calls behave as before.
 // Owns: that wiring. Never: the Gate's or the ring policy's logic, another package's wiring.
 
@@ -58,6 +59,7 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
     close: (callId) => { chats.get(callId)?.close(); chats.delete(callId); },
     card: (state, agentId) => rosterCard(s, state, agentId),
     mayJoin: (state, agentId) => mayJoin(s, state, agentId, 'gate'),
+    bids: (callId, bids, heard) => floorOf(services)?.bids(callId, bids, heard),
     clock: s.clock,
     timers: realTimers,
     log: s.log,
@@ -71,6 +73,9 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
           return hub.state(callId)?.stop ? undefined : liveOf(services)?.bridge.addressed(callId, decision.addressed);
         })
         .catch((error: unknown) => s.log.warn('gate failed', { callId, error: String(error) }));
+    }),
+    hub.onAnswerDone((callId, agentId) => {
+      void gate.answered(callId, agentId).catch((error: unknown) => s.log.warn('gate failed', { callId, error: String(error) }));
     }),
     hub.onChange((state) => {
       if (!isCallsChat(s, state.conversationId)) return;
