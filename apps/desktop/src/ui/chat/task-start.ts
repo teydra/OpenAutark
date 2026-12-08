@@ -11,7 +11,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { lineRoomOf } from '../tasks/ask-strip-model.ts';
-import { isAskTask } from '../blocks/ask.ts';
+import { madeAsAsk } from '../blocks/ask.ts';
 import { isMine } from '../tasks/page-model.ts';
 
 export interface TaskStartView {
@@ -26,7 +26,7 @@ export interface TaskStartView {
   tool: boolean;
 }
 
-type StartTask = Pick<Task, 'id' | 'parentId' | 'kind' | 'title' | 'notes' | 'doneWhen' | 'files' | 'createdBy' | 'createdAt' | 'messageId' | 'conversationId' | 'assigneeKind' | 'assigneeId' | 'status' | 'origin'>;
+type StartTask = Pick<Task, 'id' | 'parentId' | 'kind' | 'title' | 'notes' | 'doneWhen' | 'files' | 'createdBy' | 'createdAt' | 'messageId' | 'conversationId' | 'assigneeKind' | 'assigneeId' | 'status' | 'widget'>;
 
 /**
  * Whether the room's first stored line is its maker's own words for this task (runtime tasks/quick.ts firstLine: a line
@@ -42,7 +42,7 @@ export function startOf(task: StartTask, roomId: string, first?: Pick<Message, '
   if (task.parentId || task.id !== roomId) return null; // a part: its task's chat starts with its task (its own old thread with none)
   if (task.messageId && lineRoomOf(task) === roomId) return null; // an ask: its asker's line stands here (a tool ask names no chat)
   // An ask with no chat line (e.g. a security request, tasks/approval-todo.ts) is answered here: its tool stays and says the answer.
-  const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (isAskTask(task) && !task.messageId));
+  const tool = isMine(task) && task.kind !== 'quest' && (!isFinished(task.status) || (madeAsAsk(task) && !task.messageId));
   const stands = wordsStand(task, first);
   if (stands && !tool) return null;
   const body = stands ? '' : [task.title.trim(), task.notes.trim(), task.doneWhen?.trim() ? `**Done when:** ${task.doneWhen.trim()}` : '']

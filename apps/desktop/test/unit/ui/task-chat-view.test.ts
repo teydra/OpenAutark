@@ -187,9 +187,11 @@ test('the start message: the person\'s words on their side, an agent\'s title, n
   const files = [{ fileId: 'f1', name: 'brief.pdf', mime: 'application/pdf', size: 10 }];
   assert.deepEqual(startOf(row({ files }), 'tk_1')?.files, files, 'the task\'s files as attachments');
   assert.equal(startOf(row({ status: 'done' }), 'tk_1')?.tool, false, 'a finished to-do: its words, no tool');
-  const security = { source: 'security' as const, label: 'Security request' };
-  assert.equal(startOf(row({ status: 'done', origin: security }), 'tk_1')?.tool, true, 'an answered security request has no answer line: its tool stays and says it');
-  assert.equal(startOf(row({ status: 'dropped', origin: security }), 'tk_1')?.tool, true, 'a declined one too');
+  // A security request (runtime tasks/approval-todo.ts): the system's ask, with its widget and no chat line.
+  const security = { createdBy: 'system', widget: { type: 'approve', question: 'Run it?' } };
+  assert.equal(startOf(row({ ...security, status: 'done' }), 'tk_1')?.tool, true, 'an answered security request has no answer line: its tool stays and says it');
+  assert.equal(startOf(row({ ...security, status: 'dropped' }), 'tk_1')?.tool, true, 'a declined one too');
+  assert.equal(startOf(row({ ...security, status: 'done', messageId: 'm_ask', conversationId: 'ch_other' }), 'tk_1')?.tool, false, 'an answered ask asked in a chat: its line there says the answer');
   assert.equal(startOf(row({ kind: 'quest' }), 'tk_1')?.tool, false, 'a task with parts: no tool');
   // 07.12.2026: the room's first stored line holds the maker's words (a line typed on the Tasks page) – no second bubble of them.
   const typed = { kind: 'text' as const, authorId: HUMAN_ID, taskId: 'tk_1' };
