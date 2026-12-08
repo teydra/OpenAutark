@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { LEAN_LIMITS, LEAN_URL, leanCodex, leanLimits, leanModel, leanRead, leanReady, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { LEAN_LIMITS, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanReady, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import { tempDir } from '../store/helpers.ts';
 import { createDecisionHub } from '../../../src/runtime/compose/decisions.ts';
@@ -170,6 +170,21 @@ test('the stream must complete; the headers give the plan’s windows; a tier pi
   assert.equal(leanLimits(new Headers(), NOW), undefined);
   assert.equal(leanModel(MODELS, 'small')?.model, 'gpt-6-luna');
   assert.equal(leanModel([MODELS[0], MODELS[2]], 'strong')?.model, 'gpt-6.2-sol'); // one step away either way: the stronger one
+});
+
+test('leanDecides: only the allowed jobs, with a plan; on "auto" or the very model this way runs, never another pick', () => {
+  const { s } = services();
+  const pick = (decision?: string) => { (s as { settings: unknown }).settings = { get: () => ({ routing: { allowPaidFallback: false, ...(decision ? { decision } : {}) } }) }; };
+  pick();
+  assert.deepEqual([leanDecides(s, 'route'), leanDecides(s, 'call gate'), leanDecides(s, 'classify'), leanDecides(s, undefined), leanDecides(s, 'toString')], [true, true, false, false, false]);
+  pick('codex:gpt-6-luna');
+  assert.deepEqual([leanDecides(s, 'call gate'), leanDecides(s, 'route')], [true, false], 'Luna by name: the gate runs Luna, the router a strong model');
+  pick('codex:gpt-6.1-terra');
+  assert.deepEqual([leanDecides(s, 'call gate'), leanDecides(s, 'route')], [false, true]);
+  pick('claude:claude-haiku-5-5');
+  assert.deepEqual([leanDecides(s, 'call gate'), leanDecides(s, 'route')], [false, false], 'another model the person picked stays theirs');
+  pick();
+  assert.equal(leanDecides(services([plan('low', 85)]).s, 'route'), false, 'no plan with quota left');
 });
 
 test('in the decision hub the plan answers the router’s pick with the task’s files; other purposes and a broken plan go on to the next way', async () => {

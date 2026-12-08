@@ -16,7 +16,7 @@
 import { readFile } from 'node:fs/promises';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, AccountLimits, Effort, ModelInfo } from '../../shared/model/providers.ts';
-import { isChatModel } from '../../shared/model/models-uses.ts';
+import { isChatModel, USE_AUTO, useValue } from '../../shared/model/models-uses.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { defaultHome } from '../accounts/cli-homes.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
@@ -210,6 +210,30 @@ async function ask(s: LeanServices, account: Account, model: ModelInfo, body: st
 /** Whether a plan login could answer right now (cheap: no network, no file). */
 export function leanReady(s: LeanServices, tier: 'small' | 'strong' = 'strong'): boolean {
   try { return routes(s, tier).length > 0; } catch { return false; }
+}
+
+/**
+ * The decisions this way answers, each with its tier. The endpoint is undocumented, so a job joins only with the owner's
+ * yes: the router's picks (07.12.2026) and the call gate's question who is spoken to (08.12.2026: a new kept thread took
+ * 2.5–6.2 s, over the gate's limit). The company picture's digest asks leanCodex itself (router/digest-model.ts).
+ */
+export const LEAN_DECISIONS: ReadonlyMap<string, 'small' | 'strong'> = new Map([['route', 'strong'], ['call gate', 'small']]);
+
+/**
+ * Whether a decision of `purpose` goes this way now: a job of LEAN_DECISIONS, a plan login that can answer, and the
+ * Decisions use on "auto" – or set to the very model this way would run (owner 08.12.2026: who picks Luna gets the same
+ * model, so the same speed). Another model the person picked stays theirs. Cheap: no network, no file.
+ */
+export function leanDecides(s: LeanServices, purpose: string | undefined): boolean {
+  const tier = purpose === undefined ? undefined : LEAN_DECISIONS.get(purpose);
+  if (!tier) return false;
+  try {
+    const ways = routes(s, tier);
+    const picked = useValue(s.settings.get().routing, 'decision');
+    if (picked === USE_AUTO) return ways.length > 0;
+    const name = picked.slice(picked.indexOf(':') + 1);
+    return ways.some(({ model }) => model.model === name);
+  } catch { return false; }
 }
 
 /**
