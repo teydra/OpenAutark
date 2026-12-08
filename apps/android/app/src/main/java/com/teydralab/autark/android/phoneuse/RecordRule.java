@@ -113,8 +113,18 @@ public final class RecordRule {
      * cancelled the passed-on gesture: a finger on the glass meanwhile), more strokes than a recording holds, or more clicks
      * in the app than strokes passed on (a touch slipped through while the layer let a stroke through).
      */
+    /**
+     * Felix's review 08.12.2026: the bar promises "die KI sieht nichts davon", so while a recording runs no screen read
+     * reaches the AI – not from this link (its steps wait behind the recording anyway) and not from another PC's link.
+     * The refusal for `what`, or null when no recording runs.
+     */
+    static String whileRecording(boolean recording, String what) {
+        return recording ? "The person is entering a private code on the phone right now, so " + what
+                + " must wait until it ends (about a minute at most)." : null;
+    }
+
     static String incomplete(int passed, int lostFingers, int cancelledPasses, int tooMany, int clicks) {
-        if (lostFingers > 0 || cancelledPasses > 0) return "A touch was lost while recording (a finger down while the red frame was faded, or two at once).";
+        if (lostFingers > 0 || cancelledPasses > 0) return "A touch was lost while recording (two fingers at once, or a finger down while the red frame was faded).";
         if (tooMany > 0) return "More touches than one recording holds (" + MAX_STROKES + ").";
         if (clicks > passed) return "The app got a touch the recording missed (made while the red frame was faded).";
         return null;

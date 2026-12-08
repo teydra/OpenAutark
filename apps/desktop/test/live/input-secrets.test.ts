@@ -69,7 +69,7 @@ const text = (out: ToolOutput) => out.content.map((part) => (part.type === 'text
 test('the recorder starts over a window, ends by its time limit and blocks agents\' screenshots meanwhile', { skip: !live, timeout: 120_000 }, async (t) => {
   const f = rig(t);
   const window = await f.open();
-  const recording = recordWindow(f.computer.inputDeps(), { window, agent: 'Live check', seconds: 5 });
+  const recording = recordWindow(f.computer.inputDeps(), { window, german: false, seconds: 5 });
   await delay(2500);
   await assert.rejects(f.computer.screenshot({ agentId: 'ag_other' }), /recording a private input/);
   const result = await recording;
