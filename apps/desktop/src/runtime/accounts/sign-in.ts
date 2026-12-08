@@ -21,7 +21,8 @@
 // phone: Codex runs `login --device-auth` and hands back the page and its one-time code; Claude Code runs as usual
 // with stdin piped and BROWSER set to a harmless no-op (nothing opens on the PC) and hands back the page with
 // `paste` – the code the page shows the person comes back through code(), written to the CLI's stdin. Away
-// sign-ins live up to AWAY_MS (device codes expire after 15 min), the others LOGIN_MS.
+// sign-ins live up to AWAY_MS (device codes expire after 15 min), the others LOGIN_MS – counted from the person's last
+// call for the page (Sara's student test 08.12.2026: reopened 39 s before the end, the sign-in still stopped).
 // Owns: running sign-in processes, their sign-in page while they run, and the open terminal sign-ins.
 // Never: reads tokens, files in the account home or what the person types in the terminal; never logs or
 // stores the sign-in URL, the one-time code or a pasted code (they only go back to the caller / into the CLI).
@@ -55,7 +56,7 @@ const FLOWS: Partial<Record<ProviderId, Flow>> = {
 };
 /** The executable of a provider's CLI (Kimi Code's is `kimi`, Grok Build's `grok`). */
 const cliOf = (provider: ProviderId): CliId => acpProvider(provider)?.cli ?? provider as CliId;
-const LOGIN_MS = 5 * 60_000;
+export const LOGIN_MS = 5 * 60_000;
 export const AWAY_MS = 15 * 60_000;
 /** How long code() waits for the CLI to take the pasted code and end. */
 export const CODE_WAIT_MS = 60_000;
@@ -69,9 +70,9 @@ const noBrowser = (env: NodeJS.ProcessEnv): string => process.platform === 'win3
 /**
  * A running sign-in or sign-out process; `url`/`printed`: a headless sign-in's page and when it printed it (or ended);
  * `away`/`code`/`paste` (B-091): a sign-in finished on another device, its one-time code, its page's code goes to stdin;
- * `ended`: the process ended and its account check is done.
+ * `ended`: the process ended and its account check is done; `wait`: starts a headless sign-in's stop timer over.
  */
-interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; away?: boolean; code?: string; paste?: true; ended?: Promise<void> }
+interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; away?: boolean; code?: string; paste?: true; ended?: Promise<void>; wait?: () => void }
 export type SignInStart = { started: boolean; url?: string; code?: string; paste?: true };
 
 /** The variables that point a CLI at the account's own home (none for the default CLI home; Kimi Code's KIMI_CODE_HOME from the ACP table). */
@@ -118,19 +119,30 @@ export class SignIns {
    * `url` (with `page`): the sign-in page a headless sign-in printed within URL_WAIT_MS (also for one that already runs).
    * `away` (B-091, Codex and Claude Code): the person finishes it on another device – with `code` or `paste` (see the header);
    * a running sign-in of the other kind is replaced – only by the person's own call (`page`): an agent's never ends theirs.
+   * The person's call for a running sign-in's page starts its stop timer over; an agent's call leaves it.
    */
   async login(account: Account, page = true, away = false): Promise<SignInStart> {
     const flow = FLOWS[account.provider];
     if (!flow) return { started: false };
     const far = away && flow.away !== undefined;
     const running = this.running.get(account.id);
-    if (running?.action === 'login' && (Boolean(running.away) === far || !page)) return page ? this.started(account.id) : { started: true };
+    if (running?.action === 'login' && (Boolean(running.away) === far || !page)) {
+      if (!page) return { started: true };
+      running.wait?.();
+      return this.started(account.id);
+    }
     const exe = await this.deps.finder.find(cliOf(account.provider));
     if (!exe) throw new WorkforceError('unavailable', `${this.deps.label(account.provider)} is not installed.`);
     const lease = await this.start(account, flow, 'login', exe, far);
-    if (!flow.terminal) {
-      const timer = setTimeout(() => { void lease.release(); }, far ? AWAY_MS : LOGIN_MS);
-      timer.unref?.();
+    const entry = this.running.get(account.id);
+    if (!flow.terminal && entry?.lease === lease) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      entry.wait = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => { void lease.release(); }, far ? AWAY_MS : LOGIN_MS);
+        timer.unref?.();
+      };
+      entry.wait();
       void lease.exited.then(() => clearTimeout(timer));
     }
     return page ? this.started(account.id) : { started: true };

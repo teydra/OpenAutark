@@ -102,6 +102,7 @@ test('the plan button from the phone opens the sheet and waits the device code\'
         install: async () => ({}),
         add: async () => ({ ...account('acc_new', 'codex', 'needs_login'), signInUrl: DEVICE, ...(away ? { code: 'FR4A-CONBK' } : {}) }),
         recheck: async () => ({}),
+        login: async () => ({ started: true }),
       },
       accounts: list, report: () => null,
       timer: (ms) => { timers.push(ms); return () => undefined; },

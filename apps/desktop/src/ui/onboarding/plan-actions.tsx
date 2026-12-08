@@ -17,6 +17,7 @@ const PLAN_RPC: PlanEnv['rpc'] = {
   install: (provider) => rpc.call('accounts.install', { provider }),
   add: (provider) => rpc.call('accounts.add', { provider }),
   recheck: () => rpc.call('accounts.detect'),
+  login: (id) => rpc.call('accounts.login', { id }),
 };
 const timer: PlanEnv['timer'] = (ms, fire) => { const id = setTimeout(fire, ms); return () => clearTimeout(id); };
 const focus: PlanEnv['focus'] = (fire) => {
@@ -30,10 +31,16 @@ export const planFlow = signal<{ view?: PlanView; running: PlanProvider | null }
 let flow: PlanFlow | null = null;
 /** The mounted setup's forced scan, called when a flow finished. */
 let rescan: (() => void) | null = null;
+/** The scan the last flow read, for "Start again". */
+let lastReport: () => DetectionReport | null = () => null;
+
+/** The person opened the sign-in page again: the running flow's wait starts over. */
+export function reopenPlan(): void { flow?.again(); }
 
 /** Starts the flow for `provider` (a running one is replaced). */
 function startPlan(provider: PlanProvider, report: () => DetectionReport | null): void {
   flow?.cancel();
+  lastReport = report;
   planFlow.value = { view: planFlow.value.view, running: provider };
   const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, report, timer, deadline: timer, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
   flow = handle;
@@ -67,4 +74,11 @@ export function PlanButtons(props: { report: () => DetectionReport | null; disab
       ))}
     </>
   );
+}
+
+/** "Start again" under a sign-in whose wait ran out: the same plan's flow once more. */
+export function PlanAgain() {
+  const { view, running } = planFlow.value;
+  if (!view?.retry || running) return null;
+  return <Button variant="secondary" class="small model-setup-again" onClick={() => startPlan(view.provider, lastReport)}>Start again</Button>;
 }

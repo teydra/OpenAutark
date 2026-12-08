@@ -6,7 +6,8 @@
 // the one that works. AF-024 (Autark-Plus #24): a refused sign-in ends the flow with the agent's reason, and the install
 // and the sign-in start each have a deadline, so a runtime call that never answers never leaves "Installing…" standing.
 // A newer flow cancels the running one: it stops at its next step and shows nothing. A sign-in started from the phone
-// opens its sheet (settings/away-sign-in.ts) and gets 15 minutes.
+// opens its sheet (settings/away-sign-in.ts) and gets 15 minutes. Opening the sign-in page again (again()) starts both
+// waits over, this one and the runtime's; a wait that ran out says how long it waited and offers "Start again" (`retry`).
 // Owns: this flow, its steps and texts. Never: renders, writes settings, reads or logs a token or the sign-in address.
 
 import type { AwaySignIn } from '../../shared/api/methods-providers.ts';
@@ -30,7 +31,8 @@ export const AWAY_WAIT_MS = 15 * 60_000;
 export const SIGN_IN_TEXT = 'Finish signing in in your browser…';
 /** Sara's first-setup test 07.12.2026: Anthropic's page asks to "Authorize" Claude Code, a name the person never chose. */
 export const signInText = (provider: PlanProvider): string => provider === 'claude' ? `${SIGN_IN_TEXT} Claude asks you to "Authorize" – click it, then come back here.` : SIGN_IN_TEXT;
-export const SIGN_IN_GAVE_UP = 'Sign-in did not finish – try again.';
+/** Sara's student test 08.12.2026: "did not finish" alone never said there is a time limit. */
+export const signInTimedOut = (ms: number): string => `Sign-in stopped after waiting ${Math.round(ms / 60_000)} minutes.`;
 /** AF-024 (Autark-Plus #24): step 1's deadline – the runtime's 5-minute install stop (install.ts) plus a margin. */
 export const INSTALL_WAIT_MS = 6 * 60_000;
 /** … and the sign-in start's, above the runtime's own start budget (a slow CLI: 30 s `--help` + 90 s initialize). */
@@ -40,8 +42,8 @@ export const startTooLong = (provider: PlanProvider) => `${CLI[provider]} did no
 
 export type PlanStep = 'install' | 'sign-in' | 'done';
 
-/** What the card shows now: the status line (with its tone) and the link cell's address. */
-export interface PlanView { provider: PlanProvider; step: PlanStep; text: string; tone?: 'ok' | 'error'; url?: string }
+/** What the card shows now: the status line (with its tone), the link cell's address, `retry`: "Start again" under it. */
+export interface PlanView { provider: PlanProvider; step: PlanStep; text: string; tone?: 'ok' | 'error'; url?: string; retry?: true }
 
 export type PlanResult =
   | { ok: true; accountId: string }
@@ -53,6 +55,8 @@ export interface PlanRpc {
   add(provider: PlanProvider): Promise<Account & { signInUrl?: string } & AwaySignIn>;
   /** accounts.detect: the runtime checks the open sign-ins again (events bring the change). */
   recheck(): Promise<unknown>;
+  /** accounts.login for a running sign-in: the person asked for its page again, so the runtime starts its stop over. */
+  login(id: string): Promise<unknown>;
 }
 
 export interface PlanEnv {
@@ -77,7 +81,8 @@ type Failures = Readonly<Record<string, { message: string; at: number }>>;
 /** How step 3 ends. */
 type Waited = Account | 'timeout' | 'gone' | 'cancelled' | { refused: string };
 
-export interface PlanFlow { done: Promise<PlanResult>; cancel(): void }
+/** `again()`: the person opened the sign-in page again – the browser wait starts over (nothing while no wait runs). */
+export interface PlanFlow { done: Promise<PlanResult>; cancel(): void; again(): void }
 
 const WORKS: ReadonlySet<Account['state']> = new Set(['ok', 'cooling']);
 const CANCELLED: PlanResult = { ok: false, reason: 'cancelled', message: '' };
@@ -97,9 +102,11 @@ const messageOf = (error: unknown, fallback: string) => (error instanceof Error 
 export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   let cancelled = false;
   let abortWait: (() => void) | undefined;
+  /** Set while the browser wait runs: starts its timer over. */
+  let rewait: (() => void) | undefined;
   const show = (view: Omit<PlanView, 'provider'>) => { if (!cancelled) env.show({ provider, ...view }); };
-  const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, url?: string): PlanResult => {
-    show({ step, text: message, tone: 'error', url });
+  const fail = (step: PlanStep, reason: Exclude<PlanResult, { ok: true }>['reason'], message: string, extra: Pick<PlanView, 'url' | 'retry'> = {}): PlanResult => {
+    show({ step, text: message, tone: 'error', ...extra });
     return { ok: false, reason, message };
   };
 
@@ -118,11 +125,18 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
       if (done) return;
       done = true;
       abortWait = undefined;
+      rewait = undefined;
       for (const stop of stops.splice(0)) stop();
       resolve(value);
     };
     abortWait = () => finish('cancelled');
-    stops.push(env.timer(ms, () => finish('timeout')));
+    let stopTimer = env.timer(ms, () => finish('timeout'));
+    stops.push(() => stopTimer());
+    rewait = () => {
+      stopTimer();
+      stopTimer = env.timer(ms, () => finish('timeout'));
+      void env.rpc.login(id).catch(() => undefined);
+    };
     stops.push(env.focus(() => { void env.rpc.recheck().catch(() => undefined); }));
     const off = env.accounts.subscribe((list) => {
       const account = list.find((entry) => entry.id === id);
@@ -160,9 +174,10 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
     const onPhone = openAwaySignIn(fresh.id, { signInUrl: url, ...away });
     show({ step: 'sign-in', text: signInText(provider), url });
     // 3. the browser
-    const waited = await waitSignedIn(fresh.id, onPhone ? AWAY_WAIT_MS : SIGN_IN_WAIT_MS, known);
+    const wait = onPhone ? AWAY_WAIT_MS : SIGN_IN_WAIT_MS;
+    const waited = await waitSignedIn(fresh.id, wait, known);
     if (waited === 'cancelled' || cancelled) return CANCELLED;
-    if (waited === 'timeout') return fail('sign-in', 'sign-in', SIGN_IN_GAVE_UP);
+    if (waited === 'timeout') return fail('sign-in', 'sign-in', signInTimedOut(wait), { retry: true });
     if (waited === 'gone') return fail('sign-in', 'sign-in', 'The sign-in was removed – try again.');
     if ('refused' in waited) return fail('sign-in', 'sign-in', waited.refused);
     return waited;
@@ -189,5 +204,6 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   return {
     done: run(),
     cancel() { cancelled = true; abortWait?.(); },
+    again() { if (!cancelled) rewait?.(); },
   };
 }

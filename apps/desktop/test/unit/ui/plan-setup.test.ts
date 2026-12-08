@@ -9,7 +9,7 @@ import path from 'node:path';
 import { signal } from '@preact/signals';
 import type { Account, DetectionReport } from '../../../src/shared/model/providers.ts';
 import {
-  GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_GAVE_UP, SIGN_IN_TEXT, SIGN_IN_WAIT_MS, START_WAIT_MS, cliMissing, installTooLong, startPlanSetup, startTooLong,
+  GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_TEXT, SIGN_IN_WAIT_MS, START_WAIT_MS, cliMissing, installTooLong, signInTimedOut, startPlanSetup, startTooLong,
   type PlanEnv, type PlanProvider, type PlanRpc, type PlanView,
 } from '../../../src/ui/onboarding/plan-setup.ts';
 
@@ -37,6 +37,7 @@ function harness(options: { accounts?: Account[]; report?: DetectionReport | nul
     install: (provider) => record('install', provider, () => options.rpc?.install?.(provider) ?? Promise.resolve({ ok: true })),
     add: (provider) => record<Awaited<ReturnType<PlanRpc['add']>>>('add', provider, () => options.rpc?.add?.(provider) ?? Promise.resolve({ ...account('acc_new', provider, { state: 'needs_login' }), signInUrl: SIGN_IN_URL })),
     recheck: () => record('recheck', undefined, () => Promise.resolve({})),
+    login: (id) => record('login', id, () => Promise.resolve({ started: true })),
   };
   const env: PlanEnv = {
     rpc, accounts, report: () => options.report ?? null,
@@ -149,19 +150,38 @@ test('a passing status-check error keeps waiting for the sign-in event', async (
   assert.deepEqual(h.calls, [['add', 'codex']]);
 });
 
-test('sign-in timeout shows the retry message and cleans up listeners', async () => {
+test('sign-in timeout says how long it waited, offers "Start again" and cleans up listeners', async () => {
   const h = harness();
   const flow = startPlanSetup('codex', h.env);
   await until(() => h.timers.length === 1, 'waiting');
   h.timers[0].fire();
-  assert.deepEqual(await flow.done, { ok: false, reason: 'sign-in', message: SIGN_IN_GAVE_UP });
-  assert.deepEqual([h.views.at(-1)!.text, h.views.at(-1)!.tone, h.views.at(-1)!.url], [SIGN_IN_GAVE_UP, 'error', undefined]);
+  const text = 'Sign-in stopped after waiting 5 minutes.';
+  assert.equal(signInTimedOut(SIGN_IN_WAIT_MS), text);
+  assert.deepEqual(await flow.done, { ok: false, reason: 'sign-in', message: text });
+  const last = h.views.at(-1)!;
+  assert.deepEqual([last.text, last.tone, last.url, last.retry], [text, 'error', undefined, true]);
   assert.equal(h.focus.size, 0);
+  flow.again(); // after the end: nothing
+  assert.deepEqual(h.calls, [['add', 'codex']]);
   const shown = h.views.length;
   h.accounts.value = [account('acc_new', 'codex')];
   await flush();
   assert.equal(h.views.length, shown, 'a late sign-in starts nothing');
   assert.deepEqual(h.calls, [['add', 'codex']]);
+});
+
+test('opening the sign-in page again starts the wait over, here and in the runtime (Sara 08.12.2026)', async () => {
+  const h = harness();
+  const flow = startPlanSetup('codex', h.env);
+  await until(() => h.timers.length === 1, 'waiting');
+  flow.again(); // 39 s before the end
+  assert.equal(h.timers[0].cancelled, true, 'the old wait is gone');
+  assert.equal(h.timers.length, 2);
+  assert.equal(h.timers[1].ms, SIGN_IN_WAIT_MS, 'a full wait again');
+  assert.deepEqual(h.calls.at(-1), ['login', 'acc_new'], 'the runtime hears it too');
+  h.accounts.value = [account('acc_new', 'codex')];
+  assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
+  assert.equal(h.timers[1].cancelled, true);
 });
 
 test('install failure shows its error and adds nothing; Claude uses its own installer name', async () => {
