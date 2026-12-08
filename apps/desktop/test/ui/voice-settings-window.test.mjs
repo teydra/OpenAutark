@@ -20,6 +20,7 @@ import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -32,6 +33,7 @@ import { VOICE_DEFAULTS } from '../../src/shared/model/models-uses.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const PERSON_TOKEN = randomBytes(24).toString('hex'); // FX1: a test profile hands main the person token (main/runtime-link.ts personTokenOf)
 
 /** An OpenAI-shaped model list on localhost: the key's connection check passes without the internet. */
 async function fakeOpenAi() {
@@ -50,11 +52,13 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   await mkdir(shots, { recursive: true });
   const app = await electron.launch({
     executablePath: electronPath, args: [root], cwd: root, timeout: 60_000,
-    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
+    env: testNetworkEnv(profile, { WORKFORCE_PERSON_TOKEN: PERSON_TOKEN, WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
   });
   let rpc;
+  let person;
   t.after(async () => {
     rpc?.close?.();
+    person?.close?.();
     await app.close().catch(() => undefined);
     if (!process.env.SCREENSHOTS) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
   });
@@ -201,7 +205,8 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   // the talker is no {say, relay}, so the agent itself answers, with a line the device reads (the talker's own line: talker.test.ts).
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const call = await rpc.call('chats.create', { title: 'Call', agentIds: [manager.id] });
-  const line = await rpc.call('messages.send', { conversationId: call.id, body: 'Hello in the call', speech: { source: 'endpoint', live: true } });
+  person = await connect(info.port, PERSON_TOKEN, 'cli'); // calls v3: a call line is the person's own; runtime.json's launch token is no person
+  const line = await person.call('messages.send', { conversationId: call.id, body: 'Hello in the call', speech: { source: 'endpoint', live: true } });
   assert.equal(line.silent, true, 'a live line is stored quiet');
   assert.ok(line.meta.call, 'as a call line');
   await until(async () => (await rpc.call('messages.list', { conversationId: call.id })).some((message) => message.authorId === manager.id && message.state === 'final' && !message.silent && message.meta.call), 'the agent answers the live line');
@@ -215,7 +220,7 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   assert.equal((await bubble.locator('.call-item-state').textContent()).trim(), 'On call');
   assert.equal(await page.locator('.message-scroller .message', { hasText: 'Hello in the call' }).count(), 0, 'the line is no row of the chat');
   await shot('voice-settings-07-talk-in-chat');
-  await rpc.call('calls.end', { callId: line.meta.call.id });
+  await person.call('calls.end', { callId: line.meta.call.id });
   await until(async () => /^Call · .+ · \d+:\d{2}$/.test((await bubble.getAttribute('aria-label') ?? '').trim()), 'the ended call shows how long it ran');
   assert.equal((await bubble.locator('.call-item-state').textContent()).trim(), 'Call ended');
   await bubble.click();

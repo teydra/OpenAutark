@@ -192,7 +192,8 @@ class PortLink {
   }
 
   private async attachWebrtc(voice: VoiceCalls, conversationId: string, take: string | undefined): Promise<void> {
-    const callId = take ? this.deps.log.take(conversationId, take, AUDIO_PORT_DEVICE, this.abort.signal).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
+    // a running call: the Audio Port joins it (call-log.ts attach – it is no person, so it never answers a ring or moves a call)
+    const callId = take ? this.deps.log.attach(conversationId, take, AUDIO_PORT_DEVICE, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
     this.callId = callId;
     const leg = this.newLeg();
     this.leg = leg;
