@@ -182,6 +182,20 @@ test('opening the sign-in page again asks the runtime and opens the page it hand
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
 });
 
+test('"Start again" on the same entry drops the old reason its row shows; a new one still ends the flow', async () => {
+  const h = harness();
+  const old = { message: signInStopped(5 * 60_000), at: 1 };
+  h.failures.value = { acc_new: old }; // the stopped attempt before: add answers with that entry again
+  const forgotten: string[] = [];
+  const forget = (id: string) => { forgotten.push(id); h.failures.value = {}; };
+  const flow = startPlanSetup('codex', { ...h.env, forget });
+  await until(() => h.focus.size === 1, 'waiting');
+  assert.deepEqual(forgotten, ['acc_new']);
+  h.failures.value = { acc_new: { ...old, at: 2 } };
+  assert.equal((await flow.done).ok, false);
+  assert.deepEqual(forgotten, ['acc_new']);
+});
+
 test('a late sign-in clears only its own expired error, and retrying clears it immediately', async () => {
   const h = harness();
   const waiting = account('acc_new', 'claude', { state: 'needs_login' });
