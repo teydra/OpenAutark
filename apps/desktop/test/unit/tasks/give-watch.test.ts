@@ -145,7 +145,8 @@ test('"team" with the decision model: it sees who fits and who is free right now
   const result = JSON.parse(String((out.content[0] as { text?: string }).text));
   assert.equal(result.owner, 'Mara (ag_mara)');
   assert.equal(asked.length, 1);
-  assert.deepEqual(asked[0].options, ['Jonas – Dev', 'Mara – Dev', UNCLEAR_OPTION], 'never the giver, never a paused colleague');
+  assert.deepEqual(asked[0].options, ['Jonas – Dev', 'Mara – Dev'], 'never the giver, never a paused colleague');
+  assert.equal(asked[0].none, UNCLEAR_OPTION);
   assert.match(asked[0].context, /### Jonas – Dev\nagent · specialist · reports to the person · 0 open · busy right now/);
   assert.match(asked[0].context, /### Mara – Dev\nagent · specialist · reports to the person · 0 open · free/);
 });
