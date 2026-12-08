@@ -74,6 +74,7 @@
 .model-setup-status { min-height: 18px; margin: 0 0 8px; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
 .model-setup-status.error { color: var(--danger); }
 .model-setup-status.ok { color: var(--success); }
+.model-setup-again { margin: 0 0 8px; } /* "Start again" under a sign-in whose wait ran out (onboarding/plan-actions.tsx) */
 .add-account.inline-form { display: grid; max-width: 480px; padding: 4px 0 12px; }
 .add-account .select, .add-account .input, .add-account .set-select { width: 100%; max-width: none; }
 /* a named service's fixed URL: shown, not typed – a quiet filled field (same box, so a Provider change moves nothing) */

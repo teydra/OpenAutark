@@ -171,21 +171,26 @@ test('an archived owner with no successor: the person hears it once, however oft
   assert.deepEqual([after.status, after.waitingOn?.who], ['waiting', HUMAN_ID]);
 });
 
-test('a wait on a colleague ends with their line – in the task\'s room or in our 1:1; in a group chat it is talk (rebuild tasks P2)', async () => {
+test('a wait on a colleague: their line in the task\'s room or in our 1:1 wakes the owner with it and leaves it waiting; in a group chat it is talk (rebuild tasks P2)', async () => {
   const h = setup();
   const group = h.chats.create({ agentIds: ['ag_ida', 'ag_jonas'], createdBy: HUMAN_ID });
   const direct = h.chats.create({ agentIds: ['ag_ida', 'ag_jonas'], createdBy: HUMAN_ID, settings: { direct: true } });
   const here = h.tasks.create({ conversationId: group.id, title: 'Build prüfen', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   h.tasks.update(here.id, { status: 'waiting', waitingOn: { on: 'who', who: 'ag_jonas', why: 'Build-Nummer' } }, 'ag_ida');
+  const wokenWith = (taskId: string) => h.wakesOf('ag_ida').some((row) => row.reason === 'message' && row.task_id === taskId);
+  h.db.run('DELETE FROM wakes');
   h.chats.send({ conversationId: group.id, body: 'Build 412.', authorId: 'ag_jonas', authorKind: 'agent' });
-  assert.equal(h.tasks.get(here.id)!.status, 'waiting', 'his line in the group it came from is no line in the task');
+  assert.ok(!wokenWith(here.id), 'his line in the group it came from is no line in the task');
   threadOf(h.services as RuntimeServices, here.id, 'ag_jonas'); // he writes there: <chat to="<task id>">
   h.chats.send({ conversationId: here.id, body: 'Build 412.', authorId: 'ag_jonas', authorKind: 'agent' });
-  assert.equal(h.tasks.get(here.id)!.status, 'open', 'his line in the task\'s room');
+  assert.ok(wokenWith(here.id), 'his line in the task\'s room');
+  assert.equal(h.tasks.get(here.id)!.status, 'waiting', 'its owner moves it');
+  h.tasks.update(here.id, { status: 'open' }, 'ag_ida'); // so one task waits on him: our 1:1 names that one
   const elsewhere = h.tasks.create({ conversationId: h.chat.id, title: 'Release-Datum', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
   h.tasks.update(elsewhere.id, { status: 'waiting', waitingOn: { on: 'who', who: 'ag_jonas', why: 'Datum' } }, 'ag_ida');
   h.chats.send({ conversationId: direct.id, body: 'Freitag.', authorId: 'ag_jonas', authorKind: 'agent' });
-  assert.equal(h.tasks.get(elsewhere.id)!.status, 'open', 'his line in our 1:1');
+  assert.ok(wokenWith(elsewhere.id), 'his line in our 1:1');
+  assert.equal(h.tasks.get(elsewhere.id)!.status, 'waiting', 'its owner moves it');
 });
 test('a piece end merged into a queued task wake keeps the piece rank (child wins)', () => {
   const h = setup();
