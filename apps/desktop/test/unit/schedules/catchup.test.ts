@@ -51,6 +51,7 @@ test("catch-up 'once' (default): missed daily runs collapse into ONE late fire",
   assert.equal(after.lastAt, h.clock.now());
   assert.equal(new Date(after.nextAt!).toISOString(), '2026-10-21T10:00:00.000Z', 'next regular occurrence after now');
   assert.equal(h.timers.only().ms, 23 * H);
+  assert.deepEqual(after.recentRuns?.map((run) => run.status), ['missed', 'sent']);
   scheduler.stop();
 });
 
@@ -166,12 +167,13 @@ test('after a start the person\'s posts wait SETTLE_MS for the sync; an agent\'s
 test('an occurrence fires once even when two processes tick the same database', () => {
   const h = setup();
   const other = new SchedulerImpl(h.services, { timers: h.timers });
-  h.message({ at: NINE + H }, 'Once');
+  const item = h.message({ at: NINE + H }, 'Once');
   h.clock.advance(H);
   h.scheduler.tick();
   other.tick();
   h.scheduler.tick();
   assert.equal(h.posts().length, 1);
+  assert.deepEqual(other.get(item.id)?.recentRuns?.map((run) => run.status), ['sent']);
 });
 
 
@@ -188,6 +190,7 @@ test('a schedule whose chat is gone deactivates instead of failing every time', 
   assert.equal(after.active, false);
   assert.equal(after.nextAt, undefined);
   assert.ok(log.entries.some(e => e.message === 'schedule deactivated'));
+  assert.equal(after.recentRuns?.[0].status, 'skipped');
   assert.equal(h.timers.pending.length, 0);
   scheduler.stop();
 });
@@ -202,6 +205,7 @@ test('a broken stored schedule is deactivated; the timer and other schedules kee
   const scheduler = new SchedulerImpl({ ...h.services, log }, { timers: h.timers });
   assert.doesNotThrow(() => scheduler.start());
   assert.equal(repo.get('sch_broken0000000001')!.active, false);
+  assert.equal(scheduler.get('sch_broken0000000001')?.recentRuns?.[0].status, 'failed');
   assert.ok(log.entries.some(e => e.level === 'error' && e.message === 'schedule fire failed'));
   assert.equal(h.timers.only().ms, M, 'the single timer is armed for the next good schedule');
   h.clock.advance(M);

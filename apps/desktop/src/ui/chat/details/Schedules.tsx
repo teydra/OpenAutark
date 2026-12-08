@@ -9,7 +9,6 @@
 // Owns: the panel. Never: builds specs or creates schedules.
 
 import type { Schedule } from '../../../shared/model/tasks.ts';
-import { fullDate, locale, resetTime, time } from '../../lib/format.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { agentName, isMobile } from '../../lib/store.ts';
@@ -21,25 +20,14 @@ import { useContextMenu } from '../../lib/context-menu.tsx';
 import { editableSchedule } from '../composer/schedule-form.ts';
 import { editSchedule, localZone } from '../composer/schedule-mode.ts';
 import { repeats, ruleLine } from '../composer/schedule-rule.ts';
-import { byNextRun, scheduleState, type ScheduleState } from '../../tasks/schedule-state.ts';
+import { byNextRun } from '../../tasks/schedule-state.ts';
+import { ScheduleTiming } from '../../tasks/ScheduleTiming.tsx';
 import { scheduleList } from '../../tasks/schedules.ts';
-
-/** The meta line of a schedule without a next run (the one state rule: tasks/schedule-state.ts). */
-export const STATE_TEXT: Record<Exclude<ScheduleState, 'next'>, string> = { none: 'No next run', paused: 'Paused', ended: 'Ended' };
 
 const KIND: Record<Schedule['kind'], { icon: IconName; label: string }> = {
   message: { icon: 'chat-text', label: 'Send later' },
   reminder: { icon: 'bell', label: 'Reminder' },
 };
-
-const weekdayTime = new Intl.DateTimeFormat(locale, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
-
-/** Today → '18:00', this week → 'Mon 18:00', later → '20 Oct, 18:00'. */
-export function whenText(ms: number, now = Date.now()): string {
-  if (new Date(ms).toDateString() === new Date(now).toDateString()) return time(ms);
-  if (ms > now && ms - now < 6 * 86_400_000) return weekdayTime.format(ms);
-  return resetTime(ms);
-}
 
 /** This chat's schedules from the one list (null until it answered). */
 function useChatSchedules(conversationId: string, allowed: boolean): { list: Schedule[] | null; error: string | null } {
@@ -71,20 +59,15 @@ function ScheduleRow(props: { schedule: Schedule }) {
     ],
   }]);
   const owner = schedule.ownerId === 'human' ? undefined : agentName(schedule.ownerId);
-  const state = scheduleState(schedule);
+  const level = schedule.payload.silent ? 'Silent' : schedule.payload.priority === 'important' ? 'Important' : undefined;
   return (
     <li class={`details-schedule${schedule.active ? '' : ' is-paused'}`} {...menu}>
       <Icon name={kind.icon} size={16} title={kind.label} />
       <div class="details-schedule-text">
         <span class="details-schedule-title">{schedule.title}</span>
         {repeats(schedule.spec) && <span class="details-schedule-rule">{ruleLine(schedule.spec, { tz: schedule.spec.tz || localZone() })}</span>}
-        <span class="details-schedule-meta tabular">
-          {state === 'next'
-            ? <time dateTime={new Date(schedule.nextAt!).toISOString()} title={fullDate(schedule.nextAt!)}>Next {whenText(schedule.nextAt!)}</time>
-            : STATE_TEXT[state] /* B-080: a stopped schedule nobody paused has used up its runs */}
-          {schedule.payload.silent ? ' · Silent' : schedule.payload.priority === 'important' && ' · Important'}
-          {owner && ` · ${owner}`}
-        </span>
+        {(level || owner) && <span class="details-schedule-meta">{[level, owner].filter(Boolean).join(' · ')}</span>}
+        <ScheduleTiming schedule={schedule} />
       </div>
     </li>
   );
