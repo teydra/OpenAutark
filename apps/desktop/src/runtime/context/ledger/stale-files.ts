@@ -25,12 +25,16 @@ const unfinished = new Map<string, string[]>();
 export async function markStaleFileReads(ledger: ContextLedger, agentId: string, thread: string, log?: Pick<Logger, 'warn'>): Promise<number> {
   const rows = ledger.items(agentId, thread, { fields: 'versions' });
   const unrecorded = new Map(ledger.fileCalls?.(agentId, thread).map(call => [call.itemId, call.observation]));
-  // The newest state of each folder I saw myself, in ledger order: listing it, or reading or writing a file in it.
-  const folders = new Map<string, FileVersion>();
-  for (const { fileObservation: seen } of rows) {
+  // Each observation's folder baseline: the folder as my newest later write or listing there left it, else as the
+  // observation saw it. A read of one file shows nothing about the folder's other entries, so it moves no baseline.
+  const baseline = new Map<string, FileVersion | undefined>();
+  const newest = new Map<string, FileVersion>();
+  for (const { itemId, fileObservation: seen } of [...rows].reverse()) {
     if (!seen) continue;
-    const version = seen.kind === 'list' ? seen.version : seen.parentVersion;
-    if (version) folders.set(key(seen.kind === 'list' ? seen.path : dirname(seen.path)), version);
+    const folder = key(seen.kind === 'list' ? seen.path : dirname(seen.path));
+    const own = seen.kind === 'list' ? seen.version : seen.parentVersion;
+    baseline.set(itemId, newest.get(folder) ?? own);
+    if (own && seen.kind !== 'read') newest.set(folder, own);
   }
   const reads = rows.flatMap(({ itemId, state, nested, createdAt, fileObservation }) => {
     const seen = fileObservation ?? unrecorded.get(itemId);
@@ -83,15 +87,14 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
     marks.push({ itemId, state: 'condensed', by: 'stale', reason, condensed });
   for (const { itemId, readAt, seen } of reads) {
     const current = now.get(key(seen.path));
-    // A listing is a view of the folder itself, so my later looks at that folder move its baseline too.
-    const recorded = seen.kind === 'list' ? seen.version && folders.get(key(seen.path)) : seen.version;
+    // A listing is a view of the folder itself, so my later writes and listings there move its baseline too.
+    const recorded = seen.kind === 'list' ? seen.version && baseline.get(itemId) : seen.version;
     if (seen.changedDuringRead || current === null || (current && changed(recorded, current, readAt))) {
       mark(itemId, 'file changed since it was read',
         `The file or folder ${seen.path} has changed or disappeared since this observation. This old copy is out of date; open it again before relying on it.`);
     } else if (seen.kind === 'read') { // on its own: the folder may have answered in a turn the file did not
-      const folder = key(dirname(seen.path));
-      const folderNow = now.get(folder);
-      if (folderNow && changed(seen.parentVersion && folders.get(folder), folderNow, readAt)) {
+      const folderNow = now.get(key(dirname(seen.path)));
+      if (folderNow && changed(seen.parentVersion && baseline.get(itemId), folderNow, readAt)) {
         mark(itemId, 'folder changed since the file was read',
           `The folder of ${seen.path} has changed since this observation: something was added, removed or renamed, so this copy may be out of date. List the folder and open the right file again before relying on it.`);
       }

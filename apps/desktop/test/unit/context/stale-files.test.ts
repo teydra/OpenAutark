@@ -102,13 +102,29 @@ test('an own write, then a new file within the same second, is still seen', () =
   assert.deepEqual(await rows.run(), ['r0']);
 }));
 
-test('later own writes, reads and listings of the same folder move its baseline', () => inFolder(async dir => {
+test('later own writes and listings of the same folder move its baseline', () => inFolder(async dir => {
   const first = seen(add(dir, 'a.txt'));
-  for (const kind of ['write', 'read', 'list'] as const) {
+  for (const kind of ['write', 'list'] as const) {
     const added = add(dir, `${kind}.txt`);
     const later = seen(kind === 'list' ? dir : added, kind);
     assert.deepEqual(await ledgerOf([first, later]).run(), [], kind);
   }
+}));
+
+test('a later read of another file in the folder does not hide a new entry', () => inFolder(async dir => {
+  const notes = add(dir, 'notes.txt');
+  const scan = seen(add(dir, 'scan0007.jpg'));
+  add(dir, 'scan0008.jpg');
+  const listing = seen(dir, 'list');
+  assert.deepEqual(await ledgerOf([scan, seen(notes)]).run(), ['r0']);
+  add(dir, 'scan0009.jpg');
+  assert.deepEqual(await ledgerOf([listing, seen(notes)]).run(), ['r0']);
+}));
+
+test('an own write before a read is not the read\'s baseline', () => inFolder(async dir => {
+  const write = seen(add(dir, 'mine.txt'), 'write');
+  const read = seen(add(dir, 'a.txt'));
+  assert.deepEqual(await ledgerOf([write, read]).run(), []);
 }));
 
 test('observations in another folder do not move the baseline', () => inFolder(async dir => {
