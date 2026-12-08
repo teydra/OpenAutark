@@ -91,7 +91,7 @@ export interface HostServicesDeps extends TimerHooks {
   /** 19.11.2026: this PC's Update button pressed from another of the owner's PCs (updates-wiring.ts updateNow): its updater's verdict (E4). */
   update?(): Promise<HostOps['app.update']['result']>;
   repairFresh?(schema?: number): void;
-  repairRestore?(appSchema: number): void;
+  repairBringBack?(appSchema: number): void;
   repairRelaunch?(): void;
   repairDownloads?(): string;
   /** Default process.platform (tests set it). */
@@ -192,10 +192,10 @@ export class HostServices {
         if (!this.deps.repairFresh) throw new WorkforceError('unavailable', 'Starting fresh is not available here.');
         this.deps.repairFresh(typeof args.schema === 'number' && Number.isSafeInteger(args.schema) ? args.schema : undefined);
         return { ok: true } satisfies Result<'repair.fresh'>;
-      case 'repair.restore':
-        if (!this.deps.repairRestore || typeof args.appSchema !== 'number' || !Number.isSafeInteger(args.appSchema)) throw new WorkforceError('unavailable', 'Bringing back old data is not available here.');
-        this.deps.repairRestore(args.appSchema);
-        return { ok: true } satisfies Result<'repair.restore'>;
+      case 'repair.bringBack':
+        if (!this.deps.repairBringBack || typeof args.appSchema !== 'number' || !Number.isSafeInteger(args.appSchema)) throw new WorkforceError('unavailable', 'Bringing back old data is not available here.');
+        this.deps.repairBringBack(args.appSchema);
+        return { ok: true } satisfies Result<'repair.bringBack'>;
       case 'repair.relaunch':
         if (!this.deps.repairRelaunch) throw new WorkforceError('unavailable', 'Opening Autark again is not available here.');
         this.deps.repairRelaunch();

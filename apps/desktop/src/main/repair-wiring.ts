@@ -9,7 +9,7 @@ import type { HostServicesDeps } from './host-services.ts';
 import { FRESH_FLAG, stageFreshStart, stageRestore } from './old-profile.ts';
 import { keyringStillClosed } from './linux-keyring.ts';
 
-export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairRestore' | 'repairDownloads' | 'repairRelaunch' | 'keyringStillClosed'> {
+export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairBringBack' | 'repairDownloads' | 'repairRelaunch' | 'keyringStillClosed'> {
   let planned = false;
   const assertFree = () => { if (planned || updating()) throw new WorkforceError('conflict', 'Autark is already restarting.'); };
   const relaunch = (extra: string[]) => {
@@ -39,7 +39,7 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
         throw new WorkforceError('conflict', 'Could not prepare to start fresh. Your data folder was not moved.');
       }
     },
-    repairRestore: appSchema => {
+    repairBringBack: appSchema => {
       assertFree();
       try {
         relaunch([`${FRESH_FLAG}${stageRestore(dataDir, app.getVersion(), appSchema)}`]);

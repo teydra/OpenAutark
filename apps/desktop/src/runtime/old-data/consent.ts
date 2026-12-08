@@ -25,7 +25,7 @@ import { leftOver } from './report.ts';
 import { markRestoreOffered, oldDataDir, oldProfileNote, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices, type Takeover } from './takeover.ts';
 
 export type Services = Pick<RuntimeServices, 'paths' | 'log' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'bus'>>
-  & { host?: Partial<Pick<RuntimeServices['host'], 'repairRestore'>> };
+  & { host?: Partial<Pick<RuntimeServices['host'], 'repairBringBack'>> };
 
 export const ORIGIN = { source: 'autark', label: 'Old Autark data' } as const;
 export const QUESTION = 'Should your AI try to bring back the rest of your old Autark data?';
@@ -158,7 +158,7 @@ export function saidYes(answer: unknown): boolean {
 
 /** The person chose to bring the folder back: main stages the token and Autark restarts (the start does the swap). */
 function bringBack(s: Services): void {
-  const restore = s.host?.repairRestore;
+  const restore = s.host?.repairBringBack;
   if (!restore) { s.log.warn('old data: bringing the folder back needs the desktop app'); return; }
   s.log.info('old data: the person chose to bring the folder back; Autark restarts');
   void restore(SCHEMA_VERSION).catch((error: unknown) => s.log.warn('old data: could not prepare to bring the folder back', { error: error instanceof Error ? error.message : String(error) }));

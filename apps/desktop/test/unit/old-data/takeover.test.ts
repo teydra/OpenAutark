@@ -253,7 +253,7 @@ test('data of schema 113 whose update failed: its team, chat and open to-do are 
 function restoreSetup() {
   const f = setup();
   const staged: number[] = [];
-  (f.s as unknown as { host: Record<string, unknown> }).host.repairRestore = async (schema: number) => { staged.push(schema); };
+  (f.s as unknown as { host: Record<string, unknown> }).host.repairBringBack = async (schema: number) => { staged.push(schema); };
   const note = () => parseOldProfileNote(readFileSync(path.join(f.data, OLD_PROFILE_FILE), 'utf8'));
   const setNote = (patch: Record<string, unknown>) => writeFileSync(path.join(f.data, OLD_PROFILE_FILE), JSON.stringify({ ...note(), ...patch }));
   return { ...f, staged, note, setNote };
