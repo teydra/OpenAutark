@@ -141,8 +141,8 @@ export function resumeTask(t: TaskServiceImpl, id: string, by: string): Task | u
 /**
  * 'message.created': a typed line of the person (or a colleague) in a task's room ends the pause they set on that task and
  * its parts; an answer resumes only the task its ask belongs to, wherever it was given. A line in a chat resumes nothing –
- * no task lives there. A scheduled or quiet line changes nothing. (Their line opens agent work that waits on them where it
- * is delivered: chat/delivery-route.ts.)
+ * no task lives there. A scheduled or quiet line changes nothing. (Their line ends no wait of agent work on them: delivering
+ * it wakes the owner with the task, chat/delivery-route.ts.)
  */
 export function onPersonLine(t: TaskServiceImpl, message: Message): void {
   if (message.silent || message.authorKind !== 'human' || message.meta?.via === 'schedule') return;

@@ -17,7 +17,7 @@
 // over from another PC is delivered here like a local line (deliverHandedOver).
 // Owns: those routing steps and the guards' counters. Never: notifies the person, decides what counts as important
 // (delivery does), asks a model, or writes messages other than the guard's status lines. A line of the one a task waits on
-// wakes its owner with that task; a colleague's line opens it, a person's leaves the wait to its owner. A task's thread
+// wakes its owner with that task; nobody's line ends a wait – its owner reads it with the task and moves it. A task's thread
 // (tasks/thread.ts): every wake from it carries a task – the woken agent's own there (its part of the task, rebuild tasks
 // P4 – one log per task), else the room's –, and a person's line there that @mentions nobody is the task owner's to answer
 // (an agent owner, else the thread's lead).
@@ -80,15 +80,16 @@ export class DeliveryRouter {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
     if (message.authorKind === 'agent') this.withdrawNudge(message, members); // 06.12.2026: one of us spoke here – the lead's nudge is moot
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
-    // whoever has a task waiting on the writer hears this line with that task, whatever the routing below decides
-    const waiters = agents.filter(agentId => this.waitingTask(message.conversationId, agentId, message.authorId));
-    if (waiters.length) this.wakeAll(message, waiters, { fold: true });
     const agentLike = message.authorKind === 'agent' || isExternalAgent(message.authorId); // C8
     const mentioned = message.mentions.filter(id => agents.includes(id));
     // B-080: our agent's @mention of a colleague is addressed; an external agent's (C8) still counts as back-and-forth.
     const toColleague = message.authorKind === 'agent' && mentioned.length > 0;
     if (agentLike && (agents.length || members.some(m => isExternalAgent(m.memberId) && m.memberId !== message.authorId)) && !this.agentLine(message, toColleague)) return;
     if (!agents.length) return;
+    // Whoever has a task waiting on the writer hears this line with that task, whatever the routing below decides – after the
+    // loop guard (08.12.2026): a wait no longer ends on a line, so two agents waiting on each other would talk unbounded.
+    const waiters = agents.filter(agentId => this.waitingTask(message.conversationId, agentId, message.authorId));
+    if (waiters.length) this.wakeAll(message, waiters, { fold: true });
 
     if (agentLike) {
       // 13.11.2026: a push line reaches every agent here at once (their running turn at its next step).
@@ -208,7 +209,6 @@ export class DeliveryRouter {
         agentId, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId),
         ...(waiting ? { taskId: waiting } : { ...(own ? { taskId: own } : {}), ...(options.note ? { note: options.note } : {}) }),
       });
-      if (waiting && message.authorKind !== 'human') this.opened(waiting, message.authorId); // a wait on a person stays until its owner moves it
     }
     if (options.own !== false) markAddressed(this.s, message, agentIds); // a person's line is the woken agents' own
     if (!options.urgent) {
@@ -235,9 +235,9 @@ export class DeliveryRouter {
 
   /**
    * The agent's one task waiting on the writer (a person or an agent) – here, or anywhere when this is our 1:1; nobody's
-   * words settle a wait on someone else. Its wake carries it; a colleague's line opens it, a person's leaves it waiting
-   * until its owner changes it (KI-Runde 17.11.2026: every line of the person re-opened an umbrella task that its owner
-   * then parked again – two status lines per line of theirs).
+   * words settle a wait on someone else. Its wake carries it, and nobody's line ends the wait: its owner reads the line with
+   * the task and moves it (KI-Runde 17.11.2026: a line that re-opened an umbrella task made its owner park it again;
+   * 08.12.2026: a colleague's "later" read as if what the owner waited for had come).
    */
   private waitingTask(conversationId: string, agentId: string, authorId: string): string | undefined {
     if (!this.s.tasks) return undefined;
@@ -247,13 +247,6 @@ export class DeliveryRouter {
     } catch (error) {
       this.s.log?.warn('looking up the waiting task failed', { conversationId, agentId, error: String(error) });
       return undefined;
-    }
-  }
-
-  /** The line of the one a task waits on opens it: their line is the news its owner reads (the wake above carries the task). */
-  private opened(taskId: string, by: string): void {
-    try { this.s.tasks?.update(taskId, { status: 'open' }, by); } catch (error) {
-      this.s.log?.warn('opening the waiting task failed', { taskId, error: String(error) });
     }
   }
 

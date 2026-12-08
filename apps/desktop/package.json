@@ -1,7 +1,8 @@
 {
   "name": "autark",
   "productName": "Autark",
-  "version": "0.3.36",
+  "desktopName": "autark.desktop",
+  "version": "0.3.37",
   "private": true,
   "description": "Local-first AI workforce: agents, chats, tasks and a calm to-do list",
   "author": "Teydra",

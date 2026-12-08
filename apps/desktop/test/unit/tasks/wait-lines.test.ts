@@ -1,6 +1,6 @@
 // Task status lines in the task's own thread (tasks/lifecycle.ts changed, tasks/thread.ts, chat/delivery-route.ts, KI-Runde
-// 17.11.2026, Quests 20.11.2026): a wait whose reason changed replaces the task's last wait line instead of adding one; a task that waits on the person stays waiting when
-// they write – its owner is woken with it and moves it – while a colleague's line it waits on opens it.
+// 17.11.2026, Quests 20.11.2026): a wait whose reason changed replaces the task's last wait line instead of adding one; a task stays waiting when the one it waits on
+// writes, a person or a colleague – its owner is woken with it and moves it. The colleague's hand-back by status ends the wait.
 // Owns: these assertions only. Never: engines or timers.
 
 import { test } from 'node:test';
@@ -31,19 +31,47 @@ test('a wait whose reason changed replaces its last line; a new wait after an op
   assert.deepEqual(lines(), ['Waiting: Social media start · Two strands left', 'Open again: Social media start', 'Waiting: Social media start · Last check']);
 });
 
-test('a line of the person a task waits on wakes its owner with the task and leaves it waiting; a colleague\'s line opens it', () => {
+test('a line of the person a task waits on wakes its owner with the task and leaves it waiting', () => {
   const { h, direct, task, lines } = setup();
   h.tasks.update(task.id, waitOn('human', 'Which account?'), 'ag_ava');
   h.chats.send({ conversationId: direct, authorId: 'human', authorKind: 'human', body: 'The company one' });
   assert.equal(h.tasks.get(task.id)!.status, 'waiting', 'the owner moves it, not the person\'s line');
   assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ava' && row.task_id === task.id), 'the owner is woken with the task');
   assert.equal(lines().length, 1, 'no "Open again" line');
+});
 
+test('a colleague\'s line does the same: "later" wakes the owner with the task, which stays waiting', () => {
+  const { h } = setup();
   const room = findOrCreateDirect(h.services, 'ag_ava', 'ag_bob', { createdBy: 'ag_ava' });
-  const piece = h.tasks.create({ conversationId: room, title: 'Logo', assigneeId: 'ag_ava', createdBy: 'ag_ava' });
-  h.tasks.update(piece.id, waitOn('ag_bob', 'The logo file'), 'ag_ava');
-  h.chats.send({ conversationId: room, authorId: 'ag_bob', authorKind: 'agent', body: 'Here is the logo.' });
-  assert.equal(h.tasks.get(piece.id)!.status, 'open', 'a colleague\'s line it waits on opens it');
+  const task = h.tasks.create({ conversationId: room, title: 'Publish', assigneeId: 'ag_ava', createdBy: 'ag_ava' });
+  h.tasks.update(task.id, waitOn('ag_bob', 'Bob: pass on the owner\'s OK'), 'ag_ava');
+  h.db.run('DELETE FROM wakes');
+  h.chats.send({ conversationId: room, authorId: 'ag_bob', authorKind: 'agent', body: 'The draft goes to the owner later.' });
+  assert.equal(h.tasks.get(task.id)!.status, 'waiting', 'the owner moves it, not the colleague\'s line');
+  assert.ok(h.wakeRows().some((row) => row.agent_id === 'ag_ava' && row.task_id === task.id), 'the owner is woken with the task');
+  assert.ok(!h.wakeRows().some((row) => /ended my wait/.test(String(row.note))), 'no notice that the wait ended');
+  const status = h.chats.messages(task.id, { limit: 100 }).filter((message) => message.kind === 'status').map((message) => message.body);
+  assert.deepEqual(status, ['Waiting: Publish · Bob: pass on the owner\'s OK'], 'no "Open again" line');
+});
+
+test('two agents waiting on each other: once the loop guard pauses their back-and-forth, a line wakes nobody with a task', () => {
+  const { h } = setup();
+  const room = findOrCreateDirect(h.services, 'ag_ava', 'ag_bob', { createdBy: 'ag_ava' });
+  const mine = h.tasks.create({ conversationId: room, title: 'Publish', assigneeId: 'ag_ava', createdBy: 'ag_ava' });
+  const theirs = h.tasks.create({ conversationId: room, title: 'Draft', assigneeId: 'ag_bob', createdBy: 'ag_bob' });
+  h.tasks.update(mine.id, waitOn('ag_bob', 'Bob: the draft'), 'ag_ava');
+  h.tasks.update(theirs.id, waitOn('ag_ava', 'Ava: one question'), 'ag_bob');
+  const woke: boolean[] = [];
+  for (let i = 0; i < 12; i++) {
+    h.db.run('DELETE FROM wakes');
+    const [from, waiter, task] = i % 2 ? ['ag_ava', 'ag_bob', theirs] : ['ag_bob', 'ag_ava', mine];
+    h.chats.send({ conversationId: room, authorId: from, authorKind: 'agent', body: `Still on it (${i}).` });
+    woke.push(h.wakeRows().some((row) => row.agent_id === waiter && row.task_id === task.id));
+  }
+  assert.equal(woke[0], true, 'the first line wakes the one waiting on its writer, with the task');
+  assert.deepEqual(woke.slice(-3), [false, false, false], 'after the pause no line wakes anyone with a task');
+  assert.equal(h.tasks.get(mine.id)!.status, 'waiting');
+  assert.equal(h.tasks.get(theirs.id)!.status, 'waiting');
 });
 
 test('the agent a wait names is woken at once with the task (feedback FCMWNRKJ, 20.11.); the person, the owner and a repeat are not', () => {

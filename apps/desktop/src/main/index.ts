@@ -11,6 +11,7 @@
 // the company that pressed Update (F25: any company) wakes the other companies the install ended (companies.ts wakeCompanies).
 // 16.11.2026: a company taken off this PC never starts again, and with the first one gone a plain start opens the next.
 // 02.12.2026 (task_gvdwtm49): a launcher start while an update installs (the install lock) quits at once.
+// Linux (3.1.102): at a start and at a second one, a .deb installed over the terminal install gets the app menu (linux-package.ts).
 // 01.12.2026: the elevated start for the desktop broker (broker-elevated.ts) is no app start: it runs that one job
 // before anything else and ends – no window, no lock, no company, no run state.
 // Owns: process-level lifecycle hooks. Never: business logic or long synchronous work (that elevated job aside).
@@ -26,6 +27,8 @@ import type { Desktop } from './desktop.ts';
 import { copyMacKeyring } from './mac-keyring-copy.ts';
 import { applyKeyringName } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
+import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
+import { followPackage, launcherDeps } from './launcher-tasks.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
 import { applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
@@ -143,7 +146,14 @@ if (!launch) {
   let showWhenStarted = false; // a second launch arrived while this one was still starting
   const show = () => { if (desktop) desktop.show(); else showWhenStarted = true; };
 
+  const linuxApp = process.platform === 'linux' && app.isPackaged && !testData;
+  const settleMenu = () => { if (linuxApp) settleMenuEntry(linuxPackageDeps(app.getVersion())); };
+
   app.on('second-instance', (_event, argv) => {
+    // The menu click after a .deb install still starts the old AppImage and arrives here, in the one already running.
+    settleMenu();
+    const appImage = process.env.APPIMAGE;
+    if (linuxApp && appImage) void followPackage(launcherDeps(app, { platform: process.platform, testMode: false, name: app.getName(), company, dataDir: app.getPath('userData') }), appImage);
     if (!launchFlags(argv).background) show();
   });
   // The tray keeps the app – and the agents in the runtime – alive without a window.
@@ -153,6 +163,7 @@ if (!launch) {
   app.whenReady()
     .then(async () => {
       const { startDesktop } = await composition;
+      settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
       if (fresh?.kind === 'failed') {
         void dialog.showMessageBox({ type: 'warning', title: 'Autark', message: 'Could not start fresh', detail: fresh.message });

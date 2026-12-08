@@ -5,6 +5,37 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.37
+
+Agents: in the desktop app, Team › Add › Agent has an optional "Home folder…" button; a project folder picked there is the
+agent's home, and an agent.json in it suggests name and role. skills.install {url} installs a skill from a public GitHub
+folder, a raw SKILL.md or a ZIP; only text documents are kept, scripts and tool grants never come along, and the result
+names what was left out and any safety warnings.
+Tasks and schedules: a schedule row shows up to three upcoming times, and "Last runs on this PC" shows up to 30 outcomes
+with why a run was missed, skipped or failed (kept from this version on, per PC). A colleague's line no longer ends a
+task's wait on them: it wakes me with the task, which stays waiting until I move it. A task the router cannot place now
+reaches the manager with the reason and the closest fit.
+Messages: a line sent while my turn is starting reaches that turn, and counts as read only once the model got it.
+Accounts and setup: "Open sign-in page" again gives a fresh 5 minutes, and a sign-in that ran out says so and offers
+"Start again". When a key billed per use is the only AI, setup and the Tasks page ask whether Autark may use it. A synced
+Claude or Codex plan installs its missing program itself, and Settings › Models says why an account's check fails. A
+refused Google sign-in says why and what to do. Setup's last card names the model the Manager answers with.
+Phones: a phone on the tunnel goes back to the direct line by itself, local network first; the port is opened on the
+router the PC really uses, and the log says why when it cannot. The daily log counts each phone's direct and tunnel
+minutes.
+Calls: with several agents, a name or "everyone" decides at once and the pick follows the newest sentence;
+calls.floor.mode stays off by default. The log names the voice engine a call opened.
+Linux: releases also carry autark-linux-x64.deb (on GitHub, not on the download page, not yet tried on a real desktop). A
+.deb install offers a new version as a download instead of installing it, and moves an older terminal install's menu entry
+aside. The keyring page has a "Try again" button.
+Memory: hints and automatic notes read a go-ahead more exactly – questions, conditions and negations are none, German
+phrasings count, and an OK from another chat grounds nothing.
+
+What an older version may have left behind: a task may stand open although the colleague it waited on only wrote
+"later" – look at open tasks with an "Open again" line and set the wait again where the answer is still missing. A PC with
+only a paid key and paid use off may never have answered: the Tasks page now says so with Allow, which is the person's
+choice.
+
 ## 0.3.36
 
 Calls: a call leaves one item in its chat (summary, "Transcript"); call lines are no chat rows, unread marks, previews or
