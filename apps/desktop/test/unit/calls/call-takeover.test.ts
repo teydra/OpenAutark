@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mayTakeOver } from '../../../src/shared/model/call-takeover.ts';
+import { mayTakeOver } from '../../../src/shared/model/call.ts';
 
 test('takeover requires the same known stable person id', () => {
   assert.equal(mayTakeOver('per_a', 'per_a'), true);

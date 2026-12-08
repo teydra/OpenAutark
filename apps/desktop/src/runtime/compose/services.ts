@@ -1,4 +1,3 @@
-import { ensureDefaultRoom } from '../chat/default-room.ts';
 // Composition root, part 1: builds every RuntimeServices member and wires late bindings.
 // Owns: construction order and the few adapters between modules (secret port for accounts,
 // MCP base URL, the media hook on the file store and its fetch of another PC's bytes – B-080: their arrival reaches the
@@ -9,6 +8,7 @@ import { ensureDefaultRoom } from '../chat/default-room.ts';
 // itself, which is filled progressively), so construction order only matters for start-up
 // side effects, never for references.
 
+import { ensureDefaultRoom } from '../chat/default-room.ts';
 import path from 'node:path';
 import type { DetectionReport } from '../../shared/model/providers.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';

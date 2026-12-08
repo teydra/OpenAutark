@@ -1,3 +1,4 @@
+// Owns: creation of the default room; not room membership or call transport.
 // A stable id makes independently started PCs converge on the same company room.
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { ChatServiceImpl } from './service.ts';

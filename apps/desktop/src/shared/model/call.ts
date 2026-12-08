@@ -306,3 +306,10 @@ declare module '../api/events.ts' {
     'calls.signal': { conversationId: string; callId: string; from: string; data: CallSignal };
   }
 }
+
+// Unwired until stable person IDs are persisted; unknown identities cannot prove ownership.
+export function mayTakeOver(holderPersonId: string | null | undefined, deviceOwnerPersonId: string | null | undefined): boolean {
+  return typeof holderPersonId === 'string' && holderPersonId.length > 0 &&
+    typeof deviceOwnerPersonId === 'string' && deviceOwnerPersonId.length > 0 &&
+    holderPersonId === deviceOwnerPersonId;
+}
