@@ -37,7 +37,7 @@ test('Trust AI mode: the mode line names the folder; a grave switch on ask is on
     'No bot checks.',
   ].join('\n'));
   const asks = agreementsSection(input({ ...securityDefaults('trust'), money: 'ask', publish: 'ask', commands: 'ask' }));
-  assert.match(asks, /\n- Spending money: the app asks Ada before each payment and holds it until they answer\.\n- Publishing: the app asks Ada before each post and holds it until they answer\.\n- A step the app blocked or Ada declined did not happen: I never report it, or the work that needed it, as done – my answer says plainly what was blocked and what is still missing\.\n\n### How I decide\n/);
+  assert.match(asks, /\n- Spending money: the app asks Ada before each payment it can see \(stored card data, a pay or order button it recognises in its browser; any other payment I ask them about myself\) and holds it until they answer\.\n- Publishing: the app asks Ada before each post and holds it until they answer\.\n- A step the app blocked or Ada declined did not happen: I never report it, or the work that needed it, as done – my answer says plainly what was blocked and what is still missing\.\n\n### How I decide\n/);
   assert.doesNotMatch(asks, /Running commands/, 'Trust AI mode reads only its three switches');
   assert.equal(agreementsSection(input(securityDefaults('trust'))), open, 'deterministic');
 });
@@ -57,7 +57,7 @@ test('Secure mode: one fact line per switch in order with its note below; money 
   assert.ok(text.includes('- The web: open.'));
   assert.ok(text.includes('- Operating apps on this PC: open for excel, chrome; for any other app the app asks Ada first; Autark\'s own window is never mine to operate.'));
   assert.ok(text.includes('- Hiring and changing agents: open.'));
-  assert.ok(text.includes('- Spending money: closed – the app refuses stored cards and its spending tools, whatever a chat says; a payment the app can\'t see (a shop\'s saved card behind a Buy button) is still mine not to make.\n  Nothing is bought here.'));
+  assert.ok(text.includes('- Spending money: closed – the app refuses stored card data (and any secret filed under Payment) and the pay or order buttons it recognises in its browser, whatever a chat says; a payment the app can\'t see (in another app, on a phone, behind a button it doesn\'t recognise) is still mine not to make.\n  Nothing is bought here.'));
   assert.ok(text.endsWith('\n\n### When I check with Ada\nI picture Ada watching.\n\n### Bot checks ("I\'m not a robot")\nNo bot checks.'));
   const money = agreementsSection(input({ ...security, money: 'yes' }));
   assert.ok(money.includes('- Spending money: closed'), 'closed whatever the switch says');

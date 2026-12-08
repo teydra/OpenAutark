@@ -121,7 +121,6 @@ export type ActionCategory =
   | 'delete' // destructive / irreversible
   | 'communicate' // send to people outside the company (email, DM, comment)
   | 'publish' // post publicly (social, website, release)
-  | 'spend' // money: purchases, subscriptions, ads
   | 'account' // create accounts, sign in, change credentials
   | 'secret' // use a stored secret / card
   | 'device' // control computers/phones (computer use, remote PC)

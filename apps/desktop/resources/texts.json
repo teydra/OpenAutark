@@ -292,9 +292,9 @@
    "minApp": "0.3.27"
   },
   "skills/money/SKILL.md": {
-   "v": 1,
-   "sha256": "7219c0858616c818e7e164af2cc61d277bf174cda75b07a068257d0158ab3b2d",
-   "minApp": "0.3.27"
+   "v": 2,
+   "sha256": "e98e38ff49b9ce9a239919965a32f6ff74879391672e6c9350e49b8236df0d05",
+   "minApp": "0.3.37"
   },
   "skills/org-setup-onboarding/SKILL.md": {
    "v": 1,

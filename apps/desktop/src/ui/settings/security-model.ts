@@ -26,12 +26,13 @@ import { isStamp } from '../../shared/stamp.ts';
  * a step in a tab already open – a click, a form, its Send or Post – needs only web 'tab', open under 'chosen'
  * (tool-gate.ts webNeed IN_TAB, policy.ts decide() case 'web'), and browser.act is category 'device', so neither
  * `message` nor `publish` asks for it (those come only from communicate/publish tools and a connected app's writing
- * tool); money is closed for the app's spending tools and stored cards (policy.ts decide(), vaultRefusal), not for a
- * shop's own Buy button. Messages that ask: chat bridges (bridges/tools.ts), connected apps (apps/tools.ts app://).
+ * tool); money is closed for stored card data (policy.ts decide(), vaultRefusal) and for the pay or order buttons the
+ * app's browser recognises (browser/commit-gate.ts), not for a payment it cannot see. Messages
+ * that ask: chat bridges (bridges/tools.ts), connected apps (apps/tools.ts app://).
  */
 export const MODE_ROWS: ReadonlyArray<{ id: SecurityMode; title: string; text: string }> = [
   { id: 'trust', title: 'Trust AI', text: 'Without asking, agents change files anywhere your account can, run commands, use your apps, browser, phone and stored passwords, and message, post and spend money in your name. Written agreements guide them; you can change them in Settings › Security.' },
-  { id: 'secure', title: 'Secure', text: 'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, they can click and send without being asked again. The app blocks stored cards and its spending tools.' },
+  { id: 'secure', title: 'Secure', text: 'Without asking, agents work in their own folders, search the web and hire, change or archive agents. The app asks before they use your other files, commands, apps, your phone, stored passwords, messages through connected apps or a new website. On a website you have allowed, they can click and send without being asked again. The app blocks stored cards and the pay or order buttons it recognises in its browser.' },
 ];
 
 export const modeTitle = (mode: SecurityMode): string => MODE_ROWS.find((row) => row.id === mode)?.title ?? mode;
@@ -55,7 +56,7 @@ export const SWITCH_HINT: Readonly<Record<SecuritySwitch, string>> = {
   accounts: 'Signing in, new accounts, stored passwords',
   setup: 'Settings, other agents\' instructions, shared skills, themes',
   team: 'Hiring, changing and archiving agents',
-  money: 'Payments, subscriptions and stored cards',
+  money: 'Stored cards and the pay or order buttons the app recognises',
   otherPcs: 'Tools and files that agents on other PCs use on this PC',
   feedback: 'An agent reports what fails in Autark, sometimes with a screenshot (private parts blacked out); only the maker reads it. No = nothing is sent. Your Feedback button is separate.',
 };
@@ -83,7 +84,7 @@ export function switchHint(mode: SecurityMode, key: RowKey, value: string): stri
 
 /** Spending money in Secure mode: one fixed note instead of a choice. */
 export const MONEY_CLOSED = 'Closed in Secure mode';
-export const MONEY_CLOSED_HINT = 'The app blocks your stored cards and spending tools. A card saved in a shop is held back only by the agent\'s rules.';
+export const MONEY_CLOSED_HINT = 'The app blocks your stored cards and the pay buttons it recognises. Otherwise a card saved in a shop is held back only by the agent\'s rules.';
 
 export interface Choice { value: string; label: string }
 

@@ -184,8 +184,9 @@ want (files, commands, web, apps, messages, accounts, money), and the app enforc
 - Computer control: all apps, chosen apps, or ask every time.
 - Accounts and stored passwords, Autark's own setup, hiring and changing agents, money.
 - When an agent needs something that is closed, the app asks you: once, always for this setting, or always for this place.
-- Spending money is closed for good and stored cards are locked. Agents never operate Autark's own window or change the
-  security settings. The lock screen and Windows prompts stay closed.
+- Spending money is closed for good: stored cards are locked and the pay or order buttons the app recognises in its
+  browser are refused; a payment it cannot see is held back only by the agents' rules. Agents never operate Autark's own
+  window or change the security settings. The lock screen and Windows prompts stay closed.
 
 **Layers you have today:** secrets only as `secret://…` handles, with values masked and kept out of model text; a brake on
 **Ctrl+Alt+Shift+X** that stops every agent on the PC; backups of the data folder and of the database before each update;

@@ -190,7 +190,7 @@ const INTERNAL: ReadonlySet<string> = new Set([
   'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store
   'skills.save', // my own skill (a shared one: setup, tested above)
 ]);
-const CHANGING = new Set(['write_local', 'write_system', 'delete', 'account', 'secret', 'agents', 'publish', 'communicate', 'spend']);
+const CHANGING = new Set(['write_local', 'write_system', 'delete', 'account', 'secret', 'agents', 'publish', 'communicate']);
 /** A value for each argument the tool's schema requires (as a real call has them). */
 const required = (tool: { inputSchema: Record<string, unknown> }): Record<string, unknown> =>
   Object.fromEntries((Array.isArray(tool.inputSchema.required) ? tool.inputSchema.required as string[] : []).map((key) => [key, path.join(root, 'x')]));
