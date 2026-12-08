@@ -62,7 +62,16 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
 
   It ([the script](scripts/install-linux.sh)) downloads the same AppImage as above, checks its SHA-256, puts it at
   `~/Applications/Autark.AppImage`, adds Autark with its icon to your app menu and starts it. It asks for your password
-  only if a system package is missing. Run it as your normal user; running it again installs the newest version.
+  only if a system package is missing, and on Ubuntu 23.10 or newer once to set up the browser sandbox (see below).
+  Run it as your normal user; running it again installs the newest version.
+
+  **Browser sandbox on Ubuntu 23.10 and newer:** Ubuntu lets only named programs use the user namespaces the sandbox
+  needs. The script adds one AppArmor profile for that one file (`/etc/apparmor.d/autark-appimage-<your user id>`); the
+  system-wide setting stays as it is. An AppImage you start by hand needs the same step once, and again after you move or
+  rename it: Autark still starts without it, but **Settings → General** then says "Browser sandbox is off" and shows the
+  command. The profile covers Autark and the programs it starts. To remove it:
+  `sudo apparmor_parser -R /etc/apparmor.d/autark-appimage-$(id -u) && sudo rm /etc/apparmor.d/autark-appimage-$(id -u)`.
+
   By hand instead: `chmod +x autark-linux-x64.AppImage`, then start it (a downloaded file is not executable, so a
   double-click alone does nothing). Autark needs libnss3, libasound2, `fusermount3` (package `fuse3`), a working
   Chromium sandbox and a system keyring (GNOME Keyring or KWallet). It does not need libfuse2.

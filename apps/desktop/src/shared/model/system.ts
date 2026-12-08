@@ -247,6 +247,8 @@ export interface SystemInfo {
   notice?: { id: string; text: string; at: number; failed?: true; to?: string };
   /** task_ss5jx8n6: what runs bash on this Windows PC (runtime/engines/posix-shell.ts); absent elsewhere and until probed. */
   posixShell?: PosixShellState;
+  /** Linux: the app runs without Chromium's sandbox, with the command that fixes it where there is one (host/linux-sandbox.ts). */
+  sandboxOff?: { fix?: string };
 }
 
 /**

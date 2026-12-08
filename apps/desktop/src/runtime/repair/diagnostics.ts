@@ -22,6 +22,8 @@ export interface DiagnosticsInput {
   version: string;
   state: RepairState;
   now: number;
+  /** Linux: the app runs without Chromium's sandbox (host/linux-sandbox.ts). */
+  sandboxOff?: { fix?: string };
 }
 
 /** The data's schema, read-only (undefined when the file is missing or unreadable). */
@@ -67,6 +69,11 @@ export function diagnosticsText(input: DiagnosticsInput): string {
     `App version: ${input.version}`,
     `Platform: ${process.platform} ${process.arch} (${os.release()}), Node ${process.versions.node}${process.versions.electron ? `, Electron ${process.versions.electron}` : ''}`,
     `Data folder: ${input.dataDir}`,
+    ...(input.sandboxOff ? [
+      'Browser sandbox: OFF (Autark was started with --no-sandbox)',
+      // The redaction below replaces the user name; Settings has the command as it must be typed.
+      ...(input.sandboxOff.fix ? ['  Fix, once in a terminal, then quit and reopen Autark (copy it from Settings > General):', `  ${input.sandboxOff.fix}`] : []),
+    ] : []),
     `Data schema: ${dataSchema(input.dataDir) ?? 'unknown'} (this app: ${state.appSchema})`,
     `Repair screen: ${state.active ? 'shown' : 'not shown'}`,
     ...(problem ? [

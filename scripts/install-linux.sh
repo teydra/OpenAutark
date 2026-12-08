@@ -6,7 +6,10 @@
 # newest version over the old one. The in-app updater replaces whatever file Autark was started from ($APPIMAGE), so it
 # keeps this one current; the name carries no version number so that it never moves.
 # Why it exists: a browser download is not executable, so a double-click on the AppImage does nothing.
-# Never: runs as root, touches Autark's data (~/.config/Autark), or installs a system package that is already there.
+# On Ubuntu 23.10 and newer it also adds one AppArmor profile for that file (sudo once), so that Autark's browser sandbox
+# works; a refused password skips only this and says so.
+# Never: runs as root, touches Autark's data (~/.config/Autark), changes the system-wide user namespace switch, or
+# installs a system package that is already there.
 # libfuse2 is not needed (static AppImage runtime).
 #
 # AUTARK_NO_START=1  install only, do not start Autark.
@@ -74,6 +77,66 @@ exec_quote() {
   printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\\\\\/g' -e 's/["`$]/\\\\&/g' -e 's/%/%%/g')"
 }
 
+# Ubuntu 23.10 and newer let only programs named by AppArmor make user namespaces, which Chromium's sandbox needs; without
+# that the AppImage starts with --no-sandbox. The profile names exactly the installed file; the system-wide switch stays.
+# The profile line and the command are the app's own (apps/desktop/src/host/linux-sandbox.ts; a test holds them together).
+sandbox_profile() { # sandbox_profile <file> <uid>
+  local file=$1 literal='' i c
+  case $file in /*) ;; *) return 1 ;; esac
+  case $file in *[[:cntrl:]]*) return 1 ;; esac
+  # AppArmor reads these as pattern or quoting characters, also inside quotes.
+  for ((i = 0; i < ${#file}; i++)); do
+    c=${file:i:1}
+    case $c in \\ | '"' | '*' | '?' | '[' | ']' | '{' | '}' | '^') literal+=\\ ;; esac
+    literal+=$c
+  done
+  printf 'abi <abi/4.0>, profile autark-appimage-%s "%s" flags=(unconfined) { userns, }\n' "$2" "$literal"
+}
+
+shell_quote() { # one shell word in single quotes
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+sandbox_command() { # sandbox_command <file> <uid>: the one command that sets it up by hand
+  local profile target=/etc/apparmor.d/autark-appimage-$2
+  profile=$(sandbox_profile "$1" "$2") || return 1
+  printf "printf '%%s\\\\n' %s | sudo tee %s >/dev/null && sudo apparmor_parser -r %s\n" "$(shell_quote "$profile")" "$target" "$target"
+}
+
+sandbox_needed() { # only where the switch is on and AppArmor can name a program (Ubuntu and its relatives)
+  local switch=${AUTARK_USERNS_SWITCH:-/proc/sys/kernel/apparmor_restrict_unprivileged_userns}
+  [ "$(cat "$switch" 2>/dev/null || true)" = 1 ] && [ -e "${AUTARK_APPARMOR_DIR:-/etc/apparmor.d}/abi/4.0" ] \
+    && { has_command apparmor_parser || [ -x /usr/sbin/apparmor_parser ]; }
+}
+
+setup_sandbox() { # setup_sandbox <installed file>; never fails the install
+  sandbox_needed || return 0
+  local file uid target profile
+  uid=$(id -u)
+  target=${AUTARK_APPARMOR_DIR:-/etc/apparmor.d}/autark-appimage-$uid
+  file=$(readlink -f -- "$1") || file=$1 # AppArmor matches the path behind any link
+  if ! profile=$(sandbox_profile "$file" "$uid"); then
+    say 'Skipped the sandbox setup: an AppArmor profile cannot name this path (control characters).'
+    say 'Autark starts without the browser sandbox.'
+    return 0
+  fi
+  if [ "$(cat "$target" 2>/dev/null || true)" = "$profile" ]; then
+    say 'Browser sandbox: already set up.'
+    return 0
+  fi
+  say 'Setting up the browser sandbox (one AppArmor profile for Autark). Linux may ask for your password once.'
+  # sudo asks on the terminal itself; its input here is the profile.
+  if has_command sudo && printf '%s\n' "$profile" | sudo tee "$target" >/dev/null; then
+    if sudo apparmor_parser -r "$target" </dev/null; then
+      say 'Browser sandbox is set up. If Autark is running, quit it from its tray icon and open it again.'
+      return 0
+    fi
+    sudo rm -f "$target" </dev/null || true
+  fi
+  say 'Skipped the sandbox setup. Autark is installed, but it starts without the browser sandbox until you run:'
+  say "  $(sandbox_command "$file" "$uid")"
+}
+
 main() {
   local base=https://github.com/teydra/OpenAutark/releases/latest/download
   local asset=autark-linux-x64.AppImage
@@ -136,6 +199,7 @@ EOF
 
   say ''
   say "Autark is installed: $app"
+  setup_sandbox "$app"
   say 'Open it from your app menu. It updates itself from inside the app.'
   if [ -z "${AUTARK_NO_START:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
     say 'Starting Autark now …'

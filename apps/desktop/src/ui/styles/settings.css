@@ -48,6 +48,7 @@
    column's width – "Always asks you" at 640, a secret's line at 1280) */
 .set-row-hint { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; overflow-wrap: anywhere; text-wrap: wrap; }
 .set-row-hint a { color: var(--secondary); text-decoration: underline; text-underline-offset: 2px; }
+.set-command { display: block; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--hover); color: var(--text); font-family: var(--mono); user-select: all; }
 .set-row-hint small { font-size: calc(11px * var(--ui-text, 1)); }
 /* B-044: a hint that loads or changes later keeps exactly one line (Row reserve; full text as tooltip) – or two
    (Row reserve={2}: a hint whose meaning must not be cut, e.g. what a backup leaves out) */

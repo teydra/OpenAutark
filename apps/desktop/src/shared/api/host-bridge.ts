@@ -175,6 +175,8 @@ export interface AppInfo {
   start?: CompanyStart;
   /** B-080: main's process id – every install ends it, so a runtime start under the same one followed no install. */
   pid?: number;
+  /** Linux: this start runs without Chromium's sandbox (host/linux-sandbox.ts). */
+  sandboxOff?: { fix?: string };
 }
 
 // ------------------------------------------------------------------ runtime → main
