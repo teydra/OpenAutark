@@ -161,7 +161,12 @@ test('the floor turns only a PC\'s connection away, never the start of the bundl
   const users = readdirSync(ui, { recursive: true, encoding: 'utf8' })
     .filter((file) => /\.tsx?$/.test(file) && /from '[^']*pc-floor\.ts'/.test(readFileSync(new URL(file.split(path.sep).join('/'), ui), 'utf8')))
     .map((file) => file.split(path.sep).join('/'));
-  assert.deepEqual(users, ['lib/rpc.ts'], 'only the socket asks the floor');
+  // Two Settings pages hide a row an older PC cannot save: each asks for that row's own release, never the floor.
+  assert.deepEqual(users.sort(), ['lib/rpc.ts', 'settings/AiPage.tsx', 'settings/ModelSetup.tsx'], 'the socket asks the floor');
+  for (const file of users.filter((name) => name !== 'lib/rpc.ts')) {
+    const source = readFileSync(new URL(file, ui), 'utf8');
+    assert.doesNotMatch(source, /outdated|OLDEST_PC|pcFits\([^,)]*\)/, `${file} names the release of its row`);
+  }
   const rpc = readFileSync(new URL('lib/rpc.ts', ui), 'utf8');
   assert.equal((rpc.match(/pcFits\(/g) ?? []).length, 1, 'one check, in the version answer of a socket');
   assert.match(rpc, /if \(info && !pcFits\(info\.version\)\) \{[^}]*end\('PC too old'\)/s, 'a too old PC ends that socket only');
