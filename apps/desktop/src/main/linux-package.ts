@@ -54,13 +54,18 @@ function readyPackage(deps: LinuxPackageDeps): string | null {
   if (deps.platform !== 'linux') return null;
   const program = path.join(deps.root, 'opt', 'Autark', 'autark');
   if (!existsSync(program) || !installedFromDeb(deps.platform, program) || !existsSync(path.join(deps.root, 'usr', 'share', 'applications', 'autark.desktop'))) return null;
+  const version = installedPackageVersion(deps.root);
+  return version && compareAppVersions(version, deps.version) >= 0 ? program : null;
+}
+
+/** The version of the autark package dpkg has installed (also the .deb's self-update: updates/deb-self-update.ts). */
+export function installedPackageVersion(root = '/'): string | undefined {
   try {
-    const status = readFileSync(path.join(deps.root, 'var', 'lib', 'dpkg', 'status'), 'utf8');
+    const status = readFileSync(path.join(root, 'var', 'lib', 'dpkg', 'status'), 'utf8');
     const record = status.split('\n\n').find(block => /^Package: autark$/m.test(block));
-    const version = record && /^Status: \S+ ok installed$/m.test(record) ? /^Version: (\S+)$/m.exec(record)?.[1] : undefined;
-    return version && compareAppVersions(version, deps.version) >= 0 ? program : null;
+    return record && /^Status: \S+ ok installed$/m.test(record) ? /^Version: (\S+)$/m.exec(record)?.[1] : undefined;
   } catch {
-    return null;
+    return undefined;
   }
 }
 

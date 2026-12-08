@@ -81,7 +81,7 @@ export function UpdateButton(props: { compact?: boolean }) {
         {countdown === 0 && state.message && <p class="muted">{state.message}</p>}
         <div class="update-actions">
           <button type="button" class="button ghost" onClick={() => { setOpen(false); void run('defer'); }}>Later</button>
-          <button type="button" class="button primary" onClick={() => { setOpen(false); void run('apply'); }}>Restart</button>
+          <button type="button" class="button primary" onClick={() => { setOpen(false); void run('apply'); }}>{state.needsPassword ? 'Install' : 'Restart'}</button>
         </div>
       </Popover>
     </div>
