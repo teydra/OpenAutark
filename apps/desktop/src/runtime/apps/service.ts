@@ -30,7 +30,7 @@ import { addressOf, clip, failureText, hasAuthorization, mailRefusedText, notRun
 import { cleanServerText } from './tools-schema.ts';
 import { appToolDefs, unlistedPrices } from './tools.ts';
 import {
-  McpAuthRequired, McpTransportError, OAuthUnsupported, ReconnectNeeded,
+  ConnectorChanged, McpAuthRequired, McpTransportError, OAuthUnsupported, ReconnectNeeded,
   type AppsService, type AppToolHost, type Connector, type MailMark, type McpCallResult, type McpToolDef, type OAuthStart,
 } from './types.ts';
 
@@ -341,14 +341,14 @@ export class Apps implements AppsService {
     const item = this.items.get(appId);
     if (!item) throw new WorkforceError('not_found', 'This connector is no longer in its file.');
     if (!item.connector.enabled) throw new WorkforceError('unavailable', `${item.connector.name} is turned off.`);
-    const check = () => {
-      if (expected && this.items.get(appId)?.connector !== expected) throw new WorkforceError('unavailable', 'Connector configuration changed.');
+    const check = (beforeSend = true) => {
+      if (beforeSend && expected && this.items.get(appId)?.connector !== expected) throw new ConnectorChanged('Connector configuration changed; call the tool again to review its current price and permissions.');
       if (generation !== undefined && (!generation || this.items.get(appId) !== item || item.connector.transport !== 'mail' || item.connector.mailGeneration !== generation)) throw new WorkforceError('unavailable', 'Mailbox incarnation changed.');
     };
     check();
     try {
       const result = await this.connections.use(item.connector, (conn) => { check(); return conn.callTool(tool, args, signal ? { signal } : undefined); });
-      check();
+      check(false); // Preserve answered calls for booking even if the connector reloaded.
       item.renewed = false;
       if (item.status === 'error' || item.status === 'signin') this.set(item, { status: 'ok' });
       return result;

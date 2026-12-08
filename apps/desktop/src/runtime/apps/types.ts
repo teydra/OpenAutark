@@ -147,6 +147,9 @@ export class McpAuthRequired extends Error {
 }
 
 /** Network/process failure. `sent`: the request may have reached the server. Message is user-safe. */
+/** A retained tool definition cannot send through a reloaded connector. */
+export class ConnectorChanged extends Error {}
+
 export class McpTransportError extends Error {
   readonly sent: boolean;
   /** Nothing listens at the address (ECONNREFUSED): for a local server, its app is not running (#29). */

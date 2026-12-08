@@ -45,14 +45,24 @@ function rig(tools: unknown, answer: () => Promise<McpCallResult> = async () => 
   services.security = new Security({ services: () => services, waitMs: 5 });
   const { connector, problems } = connectorOf(tools);
   const sent: string[] = [];
-  const host: AppToolHost = { state: () => ({ connector, status: 'ok' }), call: (_app, tool) => { sent.push(tool); return answer(); } };
+  let current = connector;
+  let beforeSend: (() => void) | undefined;
+  const expected: Array<Connector | undefined> = [];
+  const host: AppToolHost = { state: () => ({ connector: current, status: 'ok' }), call: (_app, tool, _args, _signal, _generation, bound) => {
+    expected.push(bound);
+    beforeSend?.();
+    if (bound && bound !== current) throw new Error('connector changed before send');
+    sent.push(tool); return answer();
+  } };
+  const reload = (tools: unknown) => { current = connectorOf(tools).connector; };
+  const onBeforeSend = (fn: () => void) => { beforeSend = fn; };
   const defs = appToolDefs(connector, TOOLS, host);
   const registry = new Registry({ services: () => services });
   for (const def of defs) registry.register(def);
   const base: Omit<ToolContext, 'services'> = { agent: h.org.require('ag_tom'), runId: 'run_1', conversationId: h.chat.id, mode: 'general', signal: new AbortController().signal, status: () => {} };
   const call = (name: string, callId = 'c1') => registry.call(`app.voice.${name}`, {}, base, callId);
   const paid = (on: boolean) => h.settings.update({ routing: { allowPaidFallback: on } } as never);
-  return { h, services, defs, connector, problems, sent, booked, call, paid };
+  return { h, services, defs, connector, problems, sent, booked, call, paid, reload, onBeforeSend, expected };
 }
 
 const textOf = (output: ToolOutput) => output.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
@@ -151,5 +161,79 @@ test('a price for a name the app does not list is named in status.json, with the
   await f.apps.idle(); f.timers.fireAll(); await f.apps.idle();
   const status = f.data.read('status.json') as { problems?: string[] };
   assert.match(status.problems?.[0] ?? '', /lists no tool "text_to_speech".*listed: textToSpeech, voices/);
+  await f.apps.stop();
+});
+
+
+test('every call binds its approved connector, including an unpriced tool', async () => {
+  for (const tools of [PRICE, undefined]) {
+    const r = rig(tools);
+    r.paid(true);
+    await r.call('text_to_speech');
+    assert.deepEqual(r.expected, [r.connector]);
+    assert.deepEqual(r.sent, ['textToSpeech']);
+  }
+});
+
+test('a reload just before send cannot use a different connector and price', async () => {
+  for (const tools of [PRICE, undefined]) {
+    const r = rig(tools);
+    r.paid(true);
+    r.onBeforeSend(() => r.reload({ textToSpeech: { cost: { usdPerCall: 1 } } }));
+    const output = await r.call('text_to_speech');
+    assert.equal(output.isError, true);
+    assert.deepEqual([r.sent, r.booked], [[], []]);
+  }
+});
+
+test('a reload after send does not change the price booked for the answer', async () => {
+  let resolve!: (result: McpCallResult) => void;
+  const r = rig(PRICE, () => new Promise((done) => { resolve = done; }));
+  r.paid(true);
+  const pending = r.call('text_to_speech');
+  while (!resolve) await new Promise((done) => setTimeout(done, 0));
+  r.reload({ textToSpeech: { cost: { usdPerCall: 1 } } });
+  resolve({ content: [{ type: 'text', text: 'spoken' }] });
+  await pending;
+  assert.deepEqual(r.booked, [{ agentId: 'ag_tom', amount: 0.05, currency: 'USD', kind: 'other', ref: 'app:Voice:textToSpeech' }]);
+});
+
+test('real Apps service: reload during auth retry prevents a second send on the new price', async () => {
+  const { McpAuthRequired } = await import('../../../src/runtime/apps/types.ts');
+  const f = appsFixture();
+  const write = (cost: number) => f.data.write('mcp.json', { mcpServers: { Voice: { url: URL_, tools: { textToSpeech: { cost: { usdPerCall: cost } } } } } });
+  write(0.05);
+  const server = f.servers.add(URL_, TOOLS);
+  f.oauth.grants.add('voice');
+  f.apps.start(); await f.apps.idle(); f.timers.fireAll(); await f.apps.idle();
+  const connector = f.apps.host.state('voice')!.connector;
+  const conn = f.servers.connections.at(-1)!;
+  let attempts = 0;
+  conn.callTool = async () => {
+    attempts++;
+    write(1); f.changedFile(); f.timers.fireAll(); await f.apps.idle();
+    throw new McpAuthRequired({ status: 401 });
+  };
+  await assert.rejects(f.apps.host.call('voice', 'textToSpeech', {}, undefined, undefined, connector), /changed|review/i);
+  assert.equal(attempts, 1);
+  assert.deepEqual(server.calls, []);
+  await f.apps.stop();
+});
+
+test('real Apps service: answer survives reload after send', async () => {
+  const f = appsFixture();
+  const write = (cost: number) => f.data.write('mcp.json', { mcpServers: { Voice: { url: URL_, tools: { textToSpeech: { cost: { usdPerCall: cost } } } } } });
+  write(0.05); f.servers.add(URL_, TOOLS);
+  f.apps.start(); await f.apps.idle(); f.timers.fireAll(); await f.apps.idle();
+  const connector = f.apps.host.state('voice')!.connector;
+  const reached = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<McpCallResult>();
+  f.servers.connections.at(-1)!.callTool = async () => { reached.resolve(); return answer.promise; };
+  const pending = f.apps.host.call('voice', 'textToSpeech', {}, undefined, undefined, connector);
+  await reached.promise;
+  write(1); f.changedFile(); f.timers.fireAll(); await f.apps.idle();
+  assert.notEqual(f.apps.host.state('voice')!.connector, connector);
+  answer.resolve({ content: [{ type: 'text', text: 'spoken' }] });
+  assert.deepEqual(await pending, { content: [{ type: 'text', text: 'spoken' }] });
   await f.apps.stop();
 });

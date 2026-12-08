@@ -21,7 +21,7 @@ import { appNeeds } from '../security/needs.ts';
 import { paidAllowed, pricedCallText } from '../accounts/paid-lock.ts';
 import { priceOfTool, priceText } from './tool-price.ts';
 import { handlesIn, maskValues } from '../secrets/handles.ts';
-import { ReconnectNeeded, type AppToolHost, type Connector, type McpCallResult, type McpToolDef } from './types.ts';
+import { ConnectorChanged, ReconnectNeeded, type AppToolHost, type Connector, type McpCallResult, type McpToolDef } from './types.ts';
 import { signInText } from './texts.ts';
 import { APP_TOOL_PREFIX, appLabel, appToolDescription, appToolNames, appToolSchema, cleanServerText } from './tools-schema.ts';
 import { withMailRun } from './mail/loops.ts';
@@ -123,8 +123,9 @@ function toolDef(connector: Connector, tool: McpToolDef, name: string, host: App
         if (held) return failure(held);
         sent = true;
         // B-059: a mailbox's call in a run a mail started sends with Auto-Submitted (mail/loops.ts; in-process only).
-        result = await host.call(appId, mcpName, withMailRun(connector, input, ctx.origin, (id) => host.state(id)?.connector), ctx.signal, undefined, protect ? connector : undefined);
+        result = await host.call(appId, mcpName, withMailRun(connector, input, ctx.origin, (id) => host.state(id)?.connector), ctx.signal, undefined, connector);
       } catch (error) {
+        if (error instanceof ConnectorChanged) return protect ? protectedFailure('blocked') : failure(error.message);
         if (!protect && error instanceof ReconnectNeeded && connector.transport === 'mail') return failure(mailRefusedLine(app, error, appId));
         if (protect || protectedNow()) return protectedFailure('error', sent);
         const failed = errorOutput(error, app, !read || (sent && price !== undefined), ctx.signal.aborted);
