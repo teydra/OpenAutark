@@ -4,9 +4,8 @@
 // Owns: this row. Never: the account's switches, limits and uses (Settings › Models, AccountRow.tsx).
 
 import type { Account } from '../../shared/model/providers.ts';
-import { confirm } from '../lib/dialog.tsx';
 import { rpc } from '../lib/rpc.ts';
-import { removeText } from './account-actions.ts';
+import { confirmRemove } from './account-actions.ts';
 import { connectionProblem, formAgain, type FormStart } from './connection-check.ts';
 import { ActionButton, Row, useBusy } from './controls.tsx';
 import { stateLabel } from './providers.ts';
@@ -19,7 +18,7 @@ export function ConnectionRow(props: { account: Account; onAgain: (start: FormSt
   const start = problem ? formAgain(account) : undefined;
   const drop = () => run(async () => { await rpc.call('accounts.remove', { id: account.id }); return true; });
   const remove = async () => {
-    if (!problem && !(await confirm({ title: `Remove ${account.label}?`, body: removeText(account), confirmLabel: 'Remove', danger: true }))) return;
+    if (!problem && !(await confirmRemove(account))) return;
     await drop();
   };
   const again = async (form: FormStart) => {
