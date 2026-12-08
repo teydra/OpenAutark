@@ -45,7 +45,7 @@ test('NAT-PMP messages: the outside address request, a TCP mapping with its leas
 
 test('NAT-PMP maps the port at the router; a router behind another NAT advertises nothing; removing asks for lease 0', async () => {
   const sent: Buffer[] = [];
-  const map = new PortMap({ log: () => silentLog, gateways: () => ['192.168.1.1'], udp: router('198.51.100.7', sent), lease: 600 });
+  const map = new PortMap({ log: () => silentLog, routes: async () => ['192.168.1.1'], udp: router('198.51.100.7', sent), lease: 600 });
   const mapped = await map.map(47812);
   assert.equal(mapped?.url, 'http://198.51.100.7:47812');
   assert.equal(mapped?.via, 'nat-pmp');
@@ -53,7 +53,7 @@ test('NAT-PMP maps the port at the router; a router behind another NAT advertise
   await mapped!.remove();
   assert.equal(sent.at(-1)!.readUInt32BE(8), 0, 'lease 0 removes it');
 
-  const cgnat = new PortMap({ log: () => silentLog, gateways: () => ['192.168.1.1'], udp: router('100.80.3.4'), fetch: async () => { throw new Error('no UPnP'); } });
+  const cgnat = new PortMap({ log: () => silentLog, routes: async () => ['192.168.1.1'], udp: router('100.80.3.4'), fetch: async () => { throw new Error('no UPnP'); } });
   assert.equal(await cgnat.map(47812), undefined);
 });
 
@@ -72,15 +72,15 @@ test('UPnP-IGD when NAT-PMP is silent: the WAN service from the description, the
   }) as unknown as typeof globalThis.fetch;
   const ssdp = (): Socket => {
     const socket = new EventEmitter() as EventEmitter & { send: unknown; close: () => void; unref: () => void };
-    socket.send = (message: Buffer, port: number, _host: string, done: () => void) => {
-      done();
+    socket.send = (message: Buffer, port: number, _host: string, done: (error?: Error) => void) => {
+      done(port === 5351 ? new Error('no NAT-PMP') : undefined);
       if (port === 1900) setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://192.168.1.1:5000/rootDesc.xml\r\n\r\n')));
     };
     socket.close = () => undefined;
     socket.unref = () => undefined;
     return socket as unknown as Socket;
   };
-  const map = new PortMap({ log: () => silentLog, gateways: () => [], udp: ssdp, fetch, interfaces: () => ({ wifi: [{ address: '192.168.1.37', netmask: '255.255.255.0', family: 'IPv4', internal: false } as never] }) });
+  const map = new PortMap({ log: () => silentLog, routes: async () => [], udp: ssdp, fetch, interfaces: () => ({ wifi: [{ address: '192.168.1.37', netmask: '255.255.255.0', family: 'IPv4', internal: false } as never] }) });
   const mapped = await map.map(47812);
   assert.equal(mapped?.url, 'http://203.0.113.9:47812');
   assert.equal(mapped?.via, 'upnp');
@@ -110,12 +110,12 @@ test('UPnP takes an SSDP answer only from a router address, and a control URL on
     const fetch = (async (url: string) => { fetched.push(url); return new Response(`<root><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>${control}</controlURL></service></root>`); }) as unknown as typeof globalThis.fetch;
     const udp = (): Socket => {
       const socket = new EventEmitter() as EventEmitter & { send: unknown; close: () => void; unref: () => void };
-      socket.send = (_message: Buffer, port: number, _host: string, done: () => void) => { done(); if (port === 1900) setImmediate(() => socket.emit('message', Buffer.from(`HTTP/1.1 200 OK\r\nLOCATION: ${location}\r\n\r\n`))); };
+      socket.send = (_message: Buffer, port: number, _host: string, done: (error?: Error) => void) => { done(port === 5351 ? new Error('no NAT-PMP') : undefined); if (port === 1900) setImmediate(() => socket.emit('message', Buffer.from(`HTTP/1.1 200 OK\r\nLOCATION: ${location}\r\n\r\n`))); };
       socket.close = () => undefined;
       socket.unref = () => undefined;
       return socket as unknown as Socket;
     };
-    return new PortMap({ log: () => silentLog, gateways: () => [], udp, fetch, interfaces });
+    return new PortMap({ log: () => silentLog, routes: async () => [], udp, fetch, interfaces });
   };
   assert.equal(await answering('http://192.168.1.50/desc.xml', '/ctl').map(47812), undefined, 'a rogue LAN device');
   assert.deepEqual(fetched, [], 'its description is not even fetched');
@@ -153,7 +153,7 @@ const teydraServer = () => ({
   Tailscale: [{ address: '100.111.101.27', netmask: '255.255.255.255', family: 'IPv4', internal: false } as never],
 });
 
-test('a router that is not at .1 (teydra-server, Zyxel at 10.0.0.138): asked by NAT-PMP, its UPnP answer taken over a TV\'s, logs without addresses', async () => {
+test('a router that is not at .1 (teydra-server, Zyxel at 10.0.0.138): asked by NAT-PMP, its UPnP answer taken over a TV\'s and a WSL .1\'s, logs without addresses', async () => {
   assert.deepEqual(guessGateways(teydraServer()), ['172.18.0.1', '172.22.192.1', '10.0.0.1'], 'the old guess never reaches .138');
   assert.equal(subnetAddress('10.0.0.138', teydraServer()), '10.0.0.91');
   const sent: string[] = [];
@@ -167,6 +167,7 @@ test('a router that is not at .1 (teydra-server, Zyxel at 10.0.0.138): asked by 
       done();
       if (port === 1900 && host === '239.255.255.250') {
         setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://10.0.0.50:8080/tv.xml\r\n\r\n')));
+        setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://172.18.0.1:5000/rootDesc.xml\r\n\r\n')));
         setImmediate(() => socket.emit('message', Buffer.from('HTTP/1.1 200 OK\r\nLOCATION: http://10.0.0.138:5000/rootDesc.xml\r\n\r\n')));
       }
     }; // NAT-PMP (5351) stays silent: this router's UPnP is what maps
@@ -187,7 +188,7 @@ test('a router that is not at .1 (teydra-server, Zyxel at 10.0.0.138): asked by 
   assert.equal(mapped?.url, 'http://62.116.62.20:47812');
   assert.deepEqual(sent.filter((to) => to.endsWith(':5351')), ['10.0.0.138:5351'], 'NAT-PMP asks the real router, not 10.0.0.1 or WSL');
   assert.ok(sent.includes('10.0.0.138:1900'), 'the search goes straight to the router too');
-  assert.deepEqual(fetched, ['http://10.0.0.138:5000/rootDesc.xml'], 'the TV\'s description is not fetched');
+  assert.deepEqual(fetched, ['http://10.0.0.138:5000/rootDesc.xml'], 'neither the TV\'s nor the WSL .1\'s (this PC) description is fetched: the .1 guess is no router once the system named one');
   assert.match(soap.find((call) => call.action === 'AddPortMapping')!.body, /<NewInternalClient>10\.0\.0\.91</, 'the Ethernet address, not a WSL one');
   const text = JSON.stringify(lines);
   assert.match(text, /"step":"router","from":"system","count":1/);

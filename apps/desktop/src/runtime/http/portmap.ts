@@ -23,8 +23,6 @@ export interface Mapped { url: string; via: 'nat-pmp' | 'upnp'; lease: number; r
 
 export interface PortMapDeps {
   log: () => Logger;
-  /** The router's IPv4 address(es) to ask, instead of finding them (tests). */
-  gateways?: () => string[];
   /** The system's default IPv4 gateways (default defaultGateways(): its routing table; tests pass a fixed list). */
   routes?: () => Promise<string[]>;
   /** This PC's interfaces (default os.networkInterfaces; tests pass a fixed set). */
@@ -145,13 +143,12 @@ export class PortMap {
     this.quiet = 0;
   }
 
-  /** Where the router is: the given list, else the system's default gateways, else the first host of each LAN subnet. */
-  private async routers(step: Step): Promise<{ gateways: string[] }> {
-    if (this.deps.gateways) return { gateways: this.deps.gateways() };
+  /** Where the router is: the system's default gateways; only when it names none, the first host of each LAN subnet. */
+  private async routers(step: Step): Promise<string[]> {
     const system = await (this.deps.routes ?? defaultGateways)().catch(() => [] as string[]);
-    const gateways = system.length ? system : guessGateways(this.deps.interfaces?.());
-    step('router', { from: system.length ? 'system' : 'guess', count: gateways.length });
-    return { gateways };
+    const found = system.length ? system : guessGateways(this.deps.interfaces?.());
+    step('router', { from: system.length ? 'system' : 'guess', count: found.length });
+    return found;
   }
 
   private socket(): Socket {
@@ -173,10 +170,10 @@ export class PortMap {
     try { socket.setMulticastInterface(local); } catch { /* the bound address still picks it on most systems */ } return { socket, ssdp: 'router subnet' };
   }
 
-  private async pmp(port: number, routers: { gateways: string[] }, step: Step): Promise<Mapped | undefined> {
+  private async pmp(port: number, routers: string[], step: Step): Promise<Mapped | undefined> {
     const lease = this.deps.lease ?? 3600;
-    if (!routers.gateways.length) step('nat-pmp', { result: 'no gateway' });
-    for (const [index, gateway] of routers.gateways.entries()) {
+    if (!routers.length) step('nat-pmp', { result: 'no gateway' });
+    for (const [index, gateway] of routers.entries()) {
       const socket = this.socket();
       try {
         const outside = await ask(socket, gateway, PMP_PORT, pmpRequest(0), (data) => pmpAnswer(data)?.ip) as string | undefined;
@@ -192,13 +189,13 @@ export class PortMap {
     return undefined;
   }
 
-  private async upnp(port: number, routers: { gateways: string[] }, step: Step): Promise<Mapped | undefined> {
+  private async upnp(port: number, routers: string[], step: Step): Promise<Mapped | undefined> {
     const fetcher = this.deps.fetch ?? globalThis.fetch;
     const interfaces = this.deps.interfaces?.() ?? os.networkInterfaces();
     // Any LAN device can answer SSDP: I take a description only from a router address and a control URL on that same host.
-    const known = new Set([...routers.gateways, ...guessGateways(interfaces)]);
+    const known = new Set(routers);
     const search = Buffer.from(['M-SEARCH * HTTP/1.1', `HOST: ${SSDP.host}:${SSDP.port}`, 'MAN: "ssdp:discover"', 'MX: 1', 'ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1', '', ''].join('\r\n'));
-    const { socket, ssdp } = await this.socketFor(routers.gateways[0] ? subnetAddress(routers.gateways[0], interfaces) : undefined);
+    const { socket, ssdp } = await this.socketFor(routers[0] ? subnetAddress(routers[0], interfaces) : undefined);
     const say = (data: Record<string, unknown>) => step('upnp', { ssdp, ...data });
     let others = 0;
     let location: string | undefined;
@@ -210,7 +207,7 @@ export class PortMap {
         if (known.has(hostOf(found))) return found;
         others++;
         return undefined;
-      }, routers.gateways.map((gateway): [string, number] => [gateway, SSDP.port])) as string | undefined;
+      }, routers.map((gateway): [string, number] => [gateway, SSDP.port])) as string | undefined;
     } finally { socket.close(); }
     if (!location) { say({ result: others ? 'answers only from devices that are not the router' : 'no answer', others }); return undefined; }
     const host = hostOf(location);
