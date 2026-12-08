@@ -8,7 +8,7 @@
 // this…", F06: dropped, the agent woken with their line "I can't do this: <reason>"), an agent's mini-app to-do
 // (```app todo=true, F01) reaching the For-you list and finishing through blocks.answer (what its
 // wf.complete sends) with the line "Done in mini-app" and its data, a free-text to-do as a plain Done (no guessing; tasks
-// rebuild P5: a typed line without a time or "Only me" goes to the person's assistant), schedules,
+// rebuild P5: a typed line without a time (while "AI helps" is on) goes to the person's assistant), schedules,
 // knowledge, an agent's own task getting a quiet turn of its own with its continuations bounded (tasks/ownership.ts: a
 // text-only echo turn did nothing, so the next waits a minute – never a 1-second loop; B-047 D4: its answer stays in
 // the run journal; B-075: its silent live row goes at its end), and a clean shutdown.
@@ -116,9 +116,11 @@ test('agent OS end-to-end over WebSocket RPC with the fake engine', { timeout: 3
     const [reminder] = (await client.call('tasks.addLine', { text: 'Remind me at 17:00 to call the bank', clientId: 'e2e-reminder' })).tasks;
     assert.equal(reminder.widget?.type, 'confirm', 'a line with its time is the person\'s own to-do');
     assert.equal(reminder.assigneeKind, 'human');
-    const [recording] = (await client.call('tasks.addLine', { text: 'Record the intro video for the course', private: true, clientId: 'e2e-recording' })).tasks;
+    await client.call('settings.update', { day: { aiHelps: false } });
+    const [recording] = (await client.call('tasks.addLine', { text: 'Record the intro video for the course', clientId: 'e2e-recording' })).tasks;
+    await client.call('settings.update', { day: { aiHelps: true } });
     assert.equal(recording.widget?.type, 'confirm', 'another widget is picked with "Show as…" or by an agent');
-    assert.equal(recording.assigneeKind, 'human', '"Only me" keeps it the person\'s');
+    assert.equal(recording.assigneeKind, 'human', '"AI helps" off keeps it the person\'s');
     const result = await client.call('tasks.addLine', { text: 'Find three sticker printers', clientId: 'e2e-assistant' });
     assert.deepEqual([result.tasks[0].assigneeKind, result.tasks[0].widget], ['agent', undefined], 'a line without a time goes to the assistant');
     await client.call('tasks.finish', { id: result.tasks[0].id, status: 'dropped' }); // the echo would keep working on it

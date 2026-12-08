@@ -39,7 +39,8 @@ function rig() {
 
 test('the failing case: a Tasks-page task closed quietly – the closing words stand as one visible line in its room, the request once', async () => {
   const h = rig();
-  const { task } = await quickCreate(h.services, { text: ASK, target: { kind: 'agent', id: h.tom.id } }, HUMAN_ID);
+  const { task } = await quickCreate(h.services, { text: ASK }, HUMAN_ID); // the router places it with the only agent, Tom
+  assert.equal(h.tasks.get(task.id)!.assigneeId, h.tom.id);
   const asked = h.lines(task.id, HUMAN_ID);
   assert.deepEqual(asked.map((message) => message.body), [ASK], 'the request is stored once');
   assert.equal(addressedSeqs(h.services, h.tom.id, task.id).size, 0, 'no stored mark: the rule is read at the turn\'s end');
@@ -55,8 +56,8 @@ test('the failing case: a Tasks-page task closed quietly – the closing words s
 
 test('owner change: after Tom hands the person\'s task to Ida, Ida owes the answer in its room; Tom\'s closing words there stay in his run log', async () => {
   const h = rig();
+  const { task } = await quickCreate(h.services, { text: ASK }, HUMAN_ID); // Tom, the only agent so far
   const ida = h.org.add(agent('ag_ida', 'Ida'));
-  const { task } = await quickCreate(h.services, { text: ASK, target: { kind: 'agent', id: h.tom.id } }, HUMAN_ID);
   await h.tasks.give(task.id, ida.id, h.tom.id);
   await h.turn(h.tom.id, task.id, 'Gave it to Ida.', { reason: 'message' });
   assert.deepEqual(h.lines(task.id, h.tom.id), [], 'no longer its owner: not his to answer');
@@ -64,7 +65,7 @@ test('owner change: after Tom hands the person\'s task to Ida, Ida owes the answ
   assert.deepEqual(h.lines(task.id, ida.id).map((message) => message.body), [LIST]);
   // the person's own to-do given to an agent after its words stand: the same rule, whichever came first
   const own = rig();
-  const { task: todo } = await quickCreate(own.services, { text: ASK, private: true }, HUMAN_ID);
+  const { task: todo } = await quickCreate(own.services, { text: ASK, at: Date.parse('2026-12-09T07:00:00Z') }, HUMAN_ID); // a time: the person's own
   await own.tasks.give(todo.id, own.tom.id, HUMAN_ID);
   await own.turn(own.tom.id, todo.id, LIST);
   assert.deepEqual(own.lines(todo.id, own.tom.id).map((message) => message.body), [LIST]);

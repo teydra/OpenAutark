@@ -89,7 +89,7 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
     const line: QuickInput = {
       text: todo.title, clientId: `${input.clientId}:${index}`,
       ...(todo.at !== undefined ? { at: todo.at } : {}), ...(todo.minutes !== undefined ? { minutes: todo.minutes } : {}),
-      ...(input.quest ? { quest: input.quest } : {}), ...(input.target ? { target: input.target } : {}), ...(input.private !== undefined ? { private: input.private } : {}),
+      ...(input.quest ? { quest: input.quest } : {}),
       ...(index === 0 && files.length ? { attachments: files } : {}), ...(origin ? { origin } : {}),
     };
     try {

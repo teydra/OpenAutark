@@ -1,14 +1,13 @@
 // Electron window check of the Tasks page with the demo
 // engine in an isolated profile:
 //   * #/tasks (and the default route): the head – ‹ › before the day, Day | Week –, the quest column in the sidebar
-//     ("Tasks" with + – the day's title size), the one field ("What should be done?") with its receiver chip, the lists
-//     by state (rebuild tasks P5: "Needs you 0", "Working", "Done today (0)"), the calendar beside the list;
-//   * the field: a time in the words with a clock time is marked blue at once and used (its chip, its × drops it) – the
-//     receiver chip then says "You": a timed line goes on the person's calendar; a day alone ("am Freitag") is only
-//     offered; the owner's sentence with two times uses none until one is picked; Enter gives the task at once – the used
-//     phrase leaves the title, a timed one stands on the calendar and under Yours › Later on another day; the receiver
-//     chip's menu (Auto, Only me, Send to…; no agent is fixed as the default) – "Only me" makes the person's own task, a line sent to an agent
-//     shows under "Working" and its view shows the person's words as the first line of its log;
+//     ("Tasks" with + – the day's title size), the one field ("What should be done?") with nothing to choose under it
+//     (08.12.2026: no owner chooser), the lists by state (rebuild tasks P5: "Needs you 0", "Working", "Done today (0)"), the calendar beside the list;
+//   * the field: a time in the words with a clock time is marked blue at once and used (its chip, its × drops it): a timed
+//     line goes on the person's calendar; a day alone ("am Freitag") is only offered; the owner's sentence with two times
+//     uses none until one is picked; Enter gives the task at once – the used phrase leaves the title, a timed one stands on
+//     the calendar and under Yours › Later on another day; a line without a time goes to Autark to place (no agent is fixed
+//     as the default): it leaves "Yours" and its view shows the person's words as the first line of its log;
 //   * text in the line and a click into a free time of the calendar: the to-do at that time;
 //   * one Tasks destination: the rail's entries are Tasks · Chats · Calls · Team (the phone's tabs too);
 //   * a row's right-click: Later ›, Repeat › Daily · Weekdays · Weekly, Only me, Important, Rename…, Undo last change,
@@ -42,7 +41,7 @@ const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process
 const toNoon = 12 - new Date().getUTCHours();
 process.env.TZ = toNoon === 0 ? 'Etc/GMT' : `Etc/GMT${toNoon > 0 ? '-' : '+'}${Math.abs(toNoon)}`;
 
-test('Tasks page: head, quests, the one field with time marks and its receiver, the lists by state, calendar slot, row menu, task view and its edits, quest menu, phone', { timeout: 480_000, skip: new Date().getHours() >= 22 ? 'needs two hours left in the day (a slot at 23:00)' : false }, async (t) => {
+test('Tasks page: head, quests, the one field with time marks, the lists by state, calendar slot, row menu, task view and its edits, quest menu, phone', { timeout: 480_000, skip: new Date().getHours() >= 22 ? 'needs two hours left in the day (a slot at 23:00)' : false }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-tasks-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -102,15 +101,8 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   assert.equal((await view.locator('.tasks-fold').textContent())?.trim(), 'Done today (0)');
   assert.equal(await view.locator('.tasks-sec', { hasText: /^Working/ }).count(), 1, 'the others\' work stands open on the list');
   assert.equal(await view.locator('.task-input-field').getAttribute('placeholder'), 'What should be done?');
-  const receiver = view.locator('.task-input-chips .task-chip.receiver');
-  await receiver.waitFor();
-  const whoMenu = page.locator('.menu[aria-label="Who gets it"]');
-  /** Picks a receiver from the chip's menu (its item's first words). */
-  const pickReceiver = async (label) => {
-    await receiver.click();
-    await whoMenu.waitFor({ timeout: 5_000 });
-    await whoMenu.locator('[role^="menuitem"]', { hasText: label }).first().click();
-  };
+  const chooser = '.task-input [aria-haspopup], .task-input select, .task-input-chips button'; // the row under the field holds times and files only
+  assert.equal(await view.locator(chooser).count(), 0, 'nothing to choose in the add-task box: no owner chooser');
   await view.locator('.tasks-side .task-cal .cal-grid').waitFor({ timeout: 15_000 });
   assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Calls', 'Team'], 'one Tasks destination'); // Calls since 07.12.2026
   assert.equal(await page.locator('.rail .rail-top .icon-button[aria-label="Tasks"]').getAttribute('aria-current'), 'page');
@@ -122,7 +114,6 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await view.locator('.task-input-mirror mark.used').waitFor();
   assert.equal((await view.locator('.task-input-mirror mark.used').textContent())?.trim(), 'morgen um 10');
   assert.match((await view.locator('.task-chip.when').textContent()) ?? '', /^Tomorrow 10:00/);
-  assert.equal((await receiver.textContent())?.trim(), 'You', 'a used time: the line goes on the person\'s calendar');
   await shot('tasks-02-time-marked-light');
   await view.locator('.task-chip.when .task-chip-x').click();
   assert.equal(await view.locator('.task-chip.when').count(), 0, '× drops the time');
@@ -154,13 +145,14 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await shot('fix-05-day-only-offered-light');
   await field.fill('');
 
-  // 3. A to-do without a time; then text in the line and a click into a free time of the calendar.
+  // 3. A to-do without a time (Settings' "AI helps" off: every line stays the person's, "Only me"); then text in the line
+  // and a click into a free time of the calendar.
+  await rpc.call('settings.update', { day: { aiHelps: false } });
   await field.fill('Water the plants');
-  await pickReceiver('Only me');
-  assert.equal((await receiver.textContent())?.trim(), 'Only me');
   await field.press('Enter');
   const plants = view.locator('ul[aria-label="Yours"] .todo-row', { hasText: 'Water the plants' });
   await plants.waitFor({ timeout: 15_000 });
+  assert.equal((await rpc.call('todos.list', { limit: 200 })).find((task) => task.title === 'Water the plants')?.private, true, '"AI helps" off: "Only me"');
   await field.fill('Call Anna about the offer');
   const grid = view.locator('.cal-grid');
   await view.locator('.cal-scroll').evaluate((el) => { el.scrollTop = 22 * 40 - 60; });
@@ -230,7 +222,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
 
   // 6. Week, then Day again; the head never moves; long titles break between words only (R2.14).
   for (const [text, inMinutes] of [['Steuerberater anrufen wegen der Umsatzsteuervoranmeldung', 60], ['Rechnungsprüfungsunterlagen zusammenstellen', 75]]) {
-    await rpc.call('tasks.addLine', { text, clientId: `ui-week-${inMinutes}`, slotAt: Date.now() + inMinutes * 60_000, private: true });
+    await rpc.call('tasks.addLine', { text, clientId: `ui-week-${inMinutes}`, slotAt: Date.now() + inMinutes * 60_000 });
   }
   await expectStable(page, ['.main-slot .day-line > .day-line-arrow', '.main-slot .tasks-seg'], () => header.getByRole('tab', { name: 'Week' }).click());
   await until(async () => (await view.locator('.cal-week .cal-wd').count()) === 7, 'seven days');
@@ -245,7 +237,9 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   // the calls make them): its chat opens; its parts stand in its details, a part's row folds open.
   assert.equal(await page.locator('.sidebar [data-cell="new-quest"]').count(), 0, 'no "+" for a task with parts in the quest column');
   const made = await rpc.call('tasks.create', { kind: 'quest', title: 'Tax return 2026' });
-  await rpc.call('tasks.addLine', { text: 'Collect the receipts', quest: made.id, private: true, clientId: 'ui-quest-part' });
+  await rpc.call('settings.update', { day: { aiHelps: false } }); // the person's own part
+  await rpc.call('tasks.addLine', { text: 'Collect the receipts', quest: made.id, clientId: 'ui-quest-part' });
+  await rpc.call('settings.update', { day: { aiHelps: true } });
   await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, made.id);
   await until(async () => (await room.locator('.chat-title').textContent())?.trim() === 'Tax return 2026', 'the quest\'s chat');
   if (!(await room.locator('.chat-panel .task-facts').count())) await room.locator('.chat-title-button').click();
@@ -275,34 +269,23 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await shot('fix-01-quest-renamed-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // 8. The receiver chip (rebuild tasks P5): its menu offers Only me and – with agents – Send to…; a line sent to an agent
-  // stands under "Working", and its view's log starts with the person's words.
-  await expectStable(page, ['.main-slot .task-input', '.main-slot .tasks-list > .tasks-sec'], () => receiver.click());
-  await whoMenu.waitFor({ timeout: 5_000 });
-  const whoItems = (await whoMenu.locator('[role^="menuitem"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
-  assert.ok(whoItems.includes('Only me'), `the chip offers Only me: ${whoItems.join(' | ')}`);
-  assert.ok(whoItems.includes('Auto'), `the chip offers Auto: ${whoItems.join(' | ')}`);
-  const sendTo = (await whoMenu.locator('.menu-title').allTextContents()).includes('Send to…');
-  await shot('fix-03-receiver-menu-light');
-  if (sendTo) {
-    const agent = (await whoMenu.locator('.menu-section', { hasText: 'Send to…' }).locator('[role^="menuitem"] .menu-label > span:first-child').first().textContent())?.trim() ?? '';
-    await whoMenu.locator('.menu-section', { hasText: 'Send to…' }).locator('[role^="menuitem"]').first().click();
-    await view.locator('.task-input-chips .task-chip.receiver', { hasText: agent }).waitFor();
-    await field.fill('Book the venue for the offsite');
-    await field.press('Enter');
-    await until(async () => (await field.inputValue()) === '', 'the line is empty again');
-    const venue = view.locator('ul[aria-label="Working"] .work-row', { hasText: 'Book the venue for the offsite' });
-    await venue.waitFor({ timeout: 15_000 });
-    assert.equal((await venue.locator('.ai-who').textContent())?.trim(), agent);
-    await venue.locator('.work-open').click();
-    const asked = room.locator('article.message.human', { hasText: 'Book the venue for the offsite' }); // its chat starts with the person's words, once
-    await asked.first().waitFor({ timeout: 15_000 });
-    assert.equal(await asked.count(), 1, 'the person\'s words, once');
-    await shot('tasks-09-working-view-light');
-    await room.getByRole('button', { name: 'Back', exact: true }).click();
-  } else {
-    await page.keyboard.press('Escape');
-  }
+  // 8. A line without a time or a name, "AI helps" on again: Autark places it – it stands under "Working" with an agent, and
+  // its view's log starts with the person's words.
+  await rpc.call('settings.update', { day: { aiHelps: true } });
+  if (!(await rpc.call('agents.list')).some((agent) => !agent.archivedAt)) await rpc.call('agents.create', { template: 'manager' });
+  await field.fill('Book the venue for the offsite');
+  await field.press('Enter');
+  await until(async () => (await field.inputValue()) === '', 'the line is empty again');
+  const venue = view.locator('ul[aria-label="Working"] .work-row', { hasText: 'Book the venue for the offsite' });
+  await venue.waitFor({ timeout: 15_000 });
+  const staff = (await rpc.call('agents.list')).filter((agent) => !agent.archivedAt).map((agent) => agent.name);
+  await until(async () => staff.includes((await venue.locator('.ai-who').textContent())?.trim() ?? ''), 'the router gave it an owner');
+  await venue.locator('.work-open').click();
+  const asked = room.locator('article.message.human', { hasText: 'Book the venue for the offsite' }); // its chat starts with the person's words, once
+  await asked.first().waitFor({ timeout: 15_000 });
+  assert.equal(await asked.count(), 1, 'the person\'s words, once');
+  await shot('tasks-09-working-view-light');
+  await room.getByRole('button', { name: 'Back', exact: true }).click();
   await shot('tasks-09-lists-light');
   await until(async () => (await overflow()) <= 1, `no horizontal page scroll at 1280 px (${await overflow()}px)`, 5_000);
 
@@ -327,6 +310,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   });
   assert.deepEqual(label, { ellipsis: true, truncated: true, fits: true }, 'long quest title ends inside its chip with an ellipsis');
   await until(async () => (await overflow()) <= 1, `no horizontal page scroll at 390 px (${await overflow()}px)`, 5_000);
+  assert.equal(await phone.locator(chooser).count(), 0, 'on the phone too: no owner chooser');
   assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Calls', 'Team'], 'one Tasks tab');
   await shot('tasks-10-phone-light');
   await page.emulateMedia({ colorScheme: 'dark' });
