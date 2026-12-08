@@ -37,14 +37,14 @@
    "minApp": "0.3.34"
   },
   "prompts/standard.md": {
-   "v": 27,
-   "sha256": "6aeb015f89ce5847d965258ef2d3462fc83e8e3c9ef1a5b55049640441f4272a",
+   "v": 28,
+   "sha256": "bbafc611f565b8eb1ac153584e8924da18f5a862b635fcf7cfd5e66c8ab13743",
    "minApp": "0.3.37"
   },
   "prompts/subconscious.md": {
-   "v": 2,
-   "sha256": "900630873d75bd3484259047a77195fbfbeb486ec5aefbfbdd5d130e6a5740e2",
-   "minApp": "0.3.34"
+   "v": 3,
+   "sha256": "1136fb3f85bf3d56331c2a467d1843087be450beb25c805d8a60b2a9c623172b",
+   "minApp": "0.3.37"
   },
   "security/secure/accounts.md": {
    "v": 1,
@@ -282,9 +282,9 @@
    "minApp": "0.3.27"
   },
   "skills/memory/SKILL.md": {
-   "v": 2,
-   "sha256": "c3cc955dca69364ad6fd056a3c33142a3e31ec61f23b8a98711519bfd11375be",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "f167f4822096a2d22df2c5f6d27f4b4b2ad9d033f255972fed2f8f10bbe51353",
+   "minApp": "0.3.37"
   },
   "skills/memory-hygiene/SKILL.md": {
    "v": 1,

@@ -198,9 +198,11 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
   // 07.12.2026, the owner 23:29: Parts of me says why splitting is cheaper, faster and better at once, how many parts, which
   // model by needs and plan quota, parts that review, what a brief passes on; Leading's model bullet points there; Sara's
   // benchmark lines (open the source before answering, what each number is, a phone through phone.*): about 18,570 / 22,010.
-  assert.ok(HOW.length <= 18_700, // 08.12.2026: + the first-message sentence (the owner 12:21)
-    `How I work (an agent): ${HOW.length} characters`);
-  assert.ok(LEAD.length <= 22_150, `How I work (one who leads): ${LEAD.length} characters`);
+  // 08.12.2026, the owner 12:21: + the first-message sentence.
+  // 08.12.2026, the owner 13:06: a fact about a person is saved the moment it is found or used (one note per person in
+  // company/people): 19,062 / 22,501.
+  assert.ok(HOW.length <= 19_100, `How I work (an agent): ${HOW.length} characters`);
+  assert.ok(LEAD.length <= 22_550, `How I work (one who leads): ${LEAD.length} characters`);
   // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
   // named above are my colleagues' too"); 06.12.2026: the owner's order – Leading or Doing my part comes after Writing
   assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Parts of me', 'Leading', 'Where things are'], 'one who leads: Leading');
