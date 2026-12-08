@@ -33,7 +33,7 @@
 // (split-turn.ts). Unterbewusstsein v1 (14.11.2026): nothing of the subconscious runs after a turn.
 // B-083: the run names what the turn really ended on – its route after an in-turn switch – and its temperature; B-089: its
 // cached input, model calls and where the effort came from.
-// 04.12.2026 (idle mark, DESIGN B1): the outcome carries `idle` (the final text held a line <idle/> – chatBlocks reads it,
+// 04.12.2026 (idle mark, DESIGN B1): the outcome carries `idle` (the final text held the mark <idle/> – chatBlocks reads it,
 // so it never reaches a chat, a spoken answer or the journaled Answer), `worked` (an effectful call ran), `unanswered` (the
 // chat of the person's line the `silent` rule found unanswered – a text of only <idle/> counts as none) and `call`; the
 // dispatcher hands them to runtime/idle/turn-end.ts.
