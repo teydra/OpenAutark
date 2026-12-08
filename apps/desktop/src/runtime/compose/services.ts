@@ -1,3 +1,4 @@
+import { ensureDefaultRoom } from '../chat/default-room.ts';
 // Composition root, part 1: builds every RuntimeServices member and wires late bindings.
 // Owns: construction order and the few adapters between modules (secret port for accounts,
 // MCP base URL, the media hook on the file store and its fetch of another PC's bytes – B-080: their arrival reaches the
@@ -242,6 +243,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   s.notifications = notifications;
   const chats = new ChatServiceImpl(s);
   s.chats = chats;
+  ensureDefaultRoom(chats);
   s.delivery = new DeliveryServiceImpl(s);
   // B-050 K4: the quiet pickup of a person's silent lines (chat/quiet-pickup.ts) runs from the dispatcher's idle moment (agents/dispatcher.ts).
   s.tasks = new TaskServiceImpl(s);

@@ -128,7 +128,12 @@ export class ChatServiceImpl implements ChatService {
     const renamed = patch.title !== undefined && patch.title.trim() && patch.title.trim() !== conversation.title;
     if (patch.pinned !== undefined) conversation.pinned = patch.pinned;
     const image = conversation.settings.image;
-    if (patch.settings) conversation.settings = cleanSettings({ ...conversation.settings, ...patch.settings });
+    if (patch.settings) {
+      const settings = { ...conversation.settings, ...patch.settings };
+      if (conversation.settings.defaultRoom) { settings.room = true; settings.defaultRoom = true; }
+      else delete settings.defaultRoom;
+      conversation.settings = cleanSettings(settings);
+    }
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);
@@ -157,6 +162,7 @@ export class ChatServiceImpl implements ChatService {
   /** MM6: the chat's files are queued while its rows exist; the clean-up batch runs after this call. */
   remove(id: string): void {
     const conversation = this.require(id);
+    if (conversation.settings.defaultRoom) throw new WorkforceError('forbidden', 'The default company room cannot be deleted.');
     for (const childId of childrenOf(this.s, id)) { // B-078: no sub-chat is left under a chat that is gone
       if (this.convs.get(childId)) this.update(childId, { settings: { parentId: undefined } }, SYSTEM_ID);
     }

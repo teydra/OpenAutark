@@ -223,11 +223,13 @@ test('rpc: calls.start and calls.end with the connection\'s device; its connecti
   assert.equal(record(callId).participant, 'device:pc');
   await assert.rejects(phone.call('calls.end', { callId }), /another device/);
   const own = await phone.call<{ callId: string }>('calls.start', { conversationId: chat.id });
-  assert.equal(record(own.callId).participant, 'device:dev_phone');
+  assert.equal(own.callId, callId);
+  assert.equal(record(callId).participant, 'device:pc');
+  assert.deepEqual(record(callId).joined?.map((d) => d.participant), ['device:dev_phone']);
+  phone.detach();
+  assert.equal(record(callId).endedAt, undefined, 'only the phone left');
   await owner.call('calls.end', { callId });
   assert.ok(record(callId).endedAt !== undefined);
-  phone.detach();
-  assert.ok(record(own.callId).endedAt !== undefined, 'the phone\'s connection closed');
 });
 
 /** The start answer without the live state and the engine offer the rebuilt calls add (own tests: calls/live, calls/voice). */
@@ -249,7 +251,7 @@ test('B-081 rpc: calls.live lists a ring; calls.start with its id answers it wit
   const listed = await phone.call<{ calls: Array<{ callId: string; state: string }> }>('calls.live');
   assert.deepEqual(listed.calls.map((call) => [call.callId, call.state]), [[rung.callId, 'ringing']]);
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, callId: rung.callId })), { callId: rung.callId, holder: '/device:dev_phone', say: 'Kurz zum Budget.' });
-  assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id, callId: rung.callId })), { callId: rung.callId, holder: '/device:pc' }, 'the PC window takes it over');
+  assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id, callId: rung.callId, takeover: true })), { callId: rung.callId, holder: '/device:pc' }, 'the PC window takes it over');
   const other = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const second = await rings.ring({ conversationId: other.id, agentId: 'ag_jonas', why: 'Later' });
   assert.deepEqual(await owner.call('calls.decline', { callId: second.callId }), { ok: true });
@@ -419,7 +421,7 @@ test('rpc: calls.start with join joins the running call beside the holder (joine
   const phone = new TestClient(f.server, PHONE);
   const record = (id: string) => f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === id)!;
   const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
-  await assert.rejects(phone.call('calls.start', { conversationId: chat.id, join: true }), /join/);
+  assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, join: true })), { callId, holder: '/device:dev_phone', joined: true });
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, callId, join: true })), { callId, holder: '/device:dev_phone', joined: true });
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:dev_phone', joined: true }, 'the voice conversation\'s own start finds it');
   assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:pc' }, 'the holder');
@@ -428,4 +430,20 @@ test('rpc: calls.start with join joins the running call beside the holder (joine
   assert.deepEqual([record(callId).joined, record(callId).endedAt], [undefined, undefined], 'only the phone left');
   await owner.call('calls.end', { callId });
   assert.ok(record(callId).endedAt !== undefined);
+});
+
+test('rpc: a group start without flags joins the existing call without evicting its holder', async (t) => {
+  const table = s1Table(); calls(table);
+  const f = rpcFixture({ table }); t.after(f.cleanup);
+  f.org.add(agent('ag_jonas', 'Jonas')); f.org.add(agent('ag_mia', 'Mia'));
+  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  t.after(() => stopCalls(f.services));
+  const chat = f.chats.create({ agentIds: ['ag_jonas', 'ag_mia'], createdBy: HUMAN_ID });
+  const owner = new TestClient(f.server, OWNER); const phone = new TestClient(f.server, PHONE);
+  const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
+  const joined = await phone.call<{ callId: string; joined?: boolean }>('calls.start', { conversationId: chat.id });
+  assert.equal(joined.callId, callId); assert.equal(joined.joined, true);
+  const record = f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === callId)!;
+  assert.equal(record.participant, 'device:pc');
+  assert.deepEqual(record.joined?.map((d) => d.participant), ['device:dev_phone']);
 });

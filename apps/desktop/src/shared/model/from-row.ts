@@ -172,7 +172,7 @@ export function toAgent(row: Row): Agent {
     homes: homesOf(row.homes),
     status: row.status === 'paused' ? 'paused' : 'idle',
     template: opt<string>(row.template),
-    voice: opt<string>(row.voice),
+    voice: agentVoice(row.voice),
     createdBy: String(row.created_by),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -215,4 +215,11 @@ export function toPerson(row: Row): Person {
   if (row.joined_at !== null && row.joined_at !== undefined) person.joinedAt = Number(row.joined_at);
   if (row.revoked_at !== null && row.revoked_at !== undefined) person.revokedAt = Number(row.revoked_at);
   return person;
+}
+
+/** Read legacy voice names as well as the current JSON settings. */
+function agentVoice(value: unknown): { name?: string; speed?: number } | undefined {
+  if (typeof value !== 'string' || !value) return undefined;
+  try { const parsed = JSON.parse(value); if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed; } catch { /* legacy name */ }
+  return { name: value };
 }

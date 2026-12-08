@@ -70,12 +70,14 @@ export function mayJoin(services: Pick<RuntimeServices, 'db' | 'chats'>, call: {
   const { conversationId } = call;
   const member = quiet(() => services.chats.members(conversationId), []).some((one) => one.memberId === agentId && one.leftAt === undefined);
   if (member) return undefined;
-  if (isCallsChat(services, conversationId)) {
-    if (role === 'in') quiet(() => joinCallsChat(services, conversationId, agentId), undefined);
-    return undefined;
-  }
   const chat = quiet(() => services.chats.get(conversationId), undefined);
   if (!chat) return 'the chat of this call is not known here';
+  if (isCallsChat(services, conversationId) || chat.settings.room === true) {
+    if (role === 'in') {
+      try { joinCallsChat(services, conversationId, agentId); } catch { return 'could not be added to the chat of this call'; }
+    }
+    return undefined;
+  }
   if (isDirect(chat)) return 'this call is in a private 1:1 chat – start a group call';
   if (role === 'knocking') return undefined;
   if (by === 'person') {

@@ -35,6 +35,7 @@ import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, 
 import type { Message } from '../../shared/model/chat.ts';
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 import { SELF_PC } from './live/presence.ts';
+import { callHub } from './live/hub-of.ts';
 import { deviceAlert, isNight } from './live/ring-policy.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery.ts';
@@ -102,6 +103,7 @@ export class Rings {
       bus.on('message.created', (message) => this.seen(message)),
       bus.on('message.updated', (message) => this.seen(message)),
       bus.on('device.upserted', () => this.emit()), // a PC went offline: its running call leaves the list
+      bus.on('calls.state', () => this.emit()), // roster changes use the same live-list publisher
     ];
     this.seed();
   }
@@ -243,8 +245,13 @@ export class Rings {
       const state = callState(record, now);
       if (!this.goesOn(record, state, pc) || (seat && state !== 'running')) continue;
       const last = record.lines.at(-1);
+      const live = state === 'running' ? callHub(s)?.state(callId) : undefined;
       out.push({
         callId, rowId, conversationId, state,
+        ...(live ? { members: [
+          ...live.agents.filter((agent) => agent.role === 'in').map((agent) => ({ kind: 'agent' as const, id: agent.agentId, name: agent.name })),
+          ...live.people.filter((person) => person.state === 'in').map((person) => ({ kind: 'person' as const, name: person.name, ...(person.devices.length ? { device: person.devices.join(', ') } : {}) })),
+        ] } : {}),
         ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
         ...(record.ring && state === 'ringing' ? this.ringExtras(record.ring, pc) : {}),
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record) } : {}), // owner 19.11.2026: with the devices joined beside it

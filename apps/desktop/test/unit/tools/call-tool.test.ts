@@ -1,7 +1,5 @@
 // B-081: chat.call (src/runtime/tools/builtin/call-tool.ts) with the real chat service and the rings (calls/ring.ts):
-// it rings in the run's chat when the person is in it, else in my default 1:1 with the person; `with` takes agents of that
-// chat only; a call that already rings or runs there is returned, not rung again (with the note that fits: ringing –
-// read in the chat, running – read aloud); its texts speak in my own voice as an option.
+// Direct calls ring; group conversations are rooms that join without ringing. Existing calls are returned, not rung twice.
 // Owns: these assertions only. Never: a real push service.
 
 import { test } from 'node:test';
@@ -37,37 +35,38 @@ function setup() {
   return { ...h, services, withPerson, agentsOnly, call, ringRow, stop: () => stopCalls(services) };
 }
 
-test('it rings in the run\'s chat with the person, with the agents I bring; the result says what reaches them and what happens next', async (t) => {
+test('a direct call rings once, then reports its existing ringing or running state', async (t) => {
   const h = setup();
   t.after(h.stop);
-  const { result } = await h.call({ why: 'Logo decision', say: 'Gerd, kurz zum Logo.', with: ['Ben'] }, h.withPerson.id);
+  const { result } = await h.call({ to: 'human', why: 'Logo decision', say: 'A quick logo question.' });
   assert.equal(result?.ok, true);
-  assert.equal(result?.chatId, h.withPerson.id);
   assert.equal(result?.state, 'ringing');
-  assert.deepEqual(result?.ringing, [{ device: 'pc', name: 'This PC', alert: 'sound' }], 'Calls rebuilt: the result names what rings and how loud');
+  assert.deepEqual(result?.ringing, [{ device: 'pc', name: 'This PC', alert: 'sound' }]);
   assert.equal(result?.untilIso, new Date(h.clock.now() + 45_000).toISOString());
   assert.equal(result?.note, ringingNote([{ device: 'pc', name: 'This PC', alert: 'sound' }]));
-  const record = h.ringRow(h.withPerson.id)!;
+  const record = h.ringRow(result?.chatId)!;
   assert.equal(record.id, result?.callId);
-  assert.deepEqual([record.ring?.by, record.ring?.why, record.ring?.say, record.agents], ['ag_ava', 'Logo decision', 'Gerd, kurz zum Logo.', ['ag_ava', 'ag_ben']]);
-  const again = await h.call({ why: 'Something else' }, h.withPerson.id);
-  assert.deepEqual(again.result, { ok: true, callId: record.id, state: 'already', ringing: [], skipped: [], note: RINGING_NOTE, chatId: h.withPerson.id });
-  callLogOf(h.services)!.take(h.withPerson.id, record.id, { key: 'pc', name: 'Office PC' }); // they picked up
-  const running = await h.call({ why: 'Something else' }, h.withPerson.id);
-  assert.deepEqual(running.result, { ok: true, callId: record.id, state: 'already', ringing: [], skipped: [], note: ALREADY_NOTE, chatId: h.withPerson.id });
+  assert.deepEqual([record.ring?.by, record.ring?.why, record.ring?.say, record.agents], ['ag_ava', 'Logo decision', 'A quick logo question.', ['ag_ava']]);
+  const again = await h.call({ to: 'human', why: 'Something else' });
+  assert.deepEqual(again.result, { ok: true, callId: record.id, state: 'already', ringing: [], skipped: [], note: RINGING_NOTE, chatId: result?.chatId });
+  callLogOf(h.services)!.take(result?.chatId, record.id, { key: 'pc', name: 'Office PC' });
+  const running = await h.call({ to: 'human', why: 'Something else' });
+  assert.deepEqual(running.result, { ok: true, callId: record.id, state: 'already', ringing: [], skipped: [], note: ALREADY_NOTE, chatId: result?.chatId });
 });
 
-test('a run in a chat without the person rings in my default 1:1 with them; with takes agents of that chat only', async (t) => {
+test('a group context joins its room without ringing, including when the person is absent', async (t) => {
   const h = setup();
   t.after(h.stop);
-  const refused = await h.call({ why: 'Budget', with: ['Lena'] }, h.agentsOnly.id);
-  assert.match(refused.error ?? '', /Lena is no agent of this chat besides me/);
-  const { result } = await h.call({ why: 'Budget' }, h.agentsOnly.id);
-  assert.notEqual(result?.chatId, h.agentsOnly.id);
-  const members = h.chats.members(result?.chatId).map((member) => member.memberId).sort();
-  assert.deepEqual(members, [HUMAN_ID, 'ag_ava'].sort());
-  assert.equal(h.ringRow(result?.chatId)?.ring?.why, 'Budget');
-  assert.equal(result?.note, `${ringingNote(result?.ringing)} ${MOVED_NOTE}`, 'the result says it rings in my 1:1, not in the chat I am in');
+  for (const chat of [h.withPerson, h.agentsOnly]) {
+    const { result } = await h.call({ why: 'Budget' }, chat.id);
+    assert.equal(result?.ok, false);
+    assert.equal(result?.chatId, chat.id);
+    assert.match(String(result?.note), /Nobody is in/);
+    assert.equal(h.ringRow(chat.id), undefined);
+  }
+  const direct = await h.call({ to: 'human', why: 'Budget' }, h.agentsOnly.id);
+  assert.deepEqual(h.chats.members(direct.result?.chatId).map((m) => m.memberId).sort(), [HUMAN_ID, 'ag_ava'].sort());
+  assert.equal(h.ringRow(direct.result?.chatId)?.ring?.why, 'Budget');
   const none = await h.call({ why: '  ' });
   assert.match(none.error ?? '', /why says what the call is about/);
 });
@@ -77,4 +76,32 @@ test('the texts are mine: first person, an option, one hint line', () => {
   for (const text of [tool.description, CALL_NOTE, RINGING_NOTE, ALREADY_NOTE, MOVED_NOTE]) assert.doesNotMatch(text, /\b(must|allowed|only if|ask first|never)\b/i);
   assert.match(CALL_NOTE, /my live voice/);
   assert.doesNotMatch(RINGING_NOTE, /read aloud/, 'lines written while it rings are read in the chat, not aloud');
+});
+
+test('direct target rings the pair; a group room without a call does not ring', async (t) => {
+  const h = setup(); t.after(h.stop);
+  const empty = await h.call({ room: h.withPerson.id });
+  assert.match(String(empty.result?.note), /Nobody is in/);
+  assert.equal(h.ringRow(h.withPerson.id), undefined);
+  const called = await h.call({ to: 'human', why: 'Talk' }, h.withPerson.id);
+  assert.equal(called.result?.state, 'ringing');
+  assert.notEqual(called.result?.chatId, h.withPerson.id);
+  assert.match((await h.call({ to: 'Ben' })).error ?? '', /call.invite/);
+});
+
+test('joining a running room sets the agent role without ringing; outsiders cannot join', async (t) => {
+  const h = setup(); t.after(h.stop);
+  const roles: unknown[][] = [];
+  const { useCallHub } = await import('../../../src/runtime/calls/live/hub-of.ts');
+  useCallHub(h.services, {
+    byChat: (id: string) => id === h.withPerson.id ? { callId: 'running', conversationId: id } : undefined,
+    setRole: (...args: unknown[]) => { roles.push(args); },
+  } as any);
+  const joined = await h.call({ room: h.withPerson.id });
+  assert.equal(joined.result?.state, 'joined');
+  assert.deepEqual(roles[0]?.slice(0, 4), ['running', 'ag_ava', 'in', 'agent:ag_ava']);
+  assert.equal(h.ringRow(h.withPerson.id), undefined);
+  const privateRoom = h.chats.create({ agentIds: ['ag_ben'], humans: false, createdBy: 'ag_ben' });
+  assert.match((await h.call({ room: privateRoom.id })).error ?? '', /not a member/);
+  assert.equal(roles.length, 1);
 });

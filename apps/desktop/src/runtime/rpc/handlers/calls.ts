@@ -20,8 +20,9 @@
 // Owns: param checks and the device identity. Never: provider protocol or audio.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { callHolder, callSignal, type CallDevice } from '../../../shared/model/call.ts';
+import { callHolder, callSignal, callState, type CallDevice } from '../../../shared/model/call.ts';
 import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { isDirect } from '../../chat/direct.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
@@ -87,6 +88,7 @@ export function register(table: HandlerTable): void {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       callId: { type: ['string', 'null'], maxLength: 64 },
       join: { type: ['boolean', 'null'] },
+      takeover: { type: ['boolean', 'null'] },
       scope: { type: ['object', 'null'] },
       engine: { type: ['string', 'null'], enum: [...VOICE_ENGINES, null] },
     },
@@ -94,9 +96,11 @@ export function register(table: HandlerTable): void {
   } }, async (params, ctx) => {
     const o = input(params);
     const requested = id(o, 'conversationId');
-    const take = optText(o, 'callId', { max: 64 });
+    let take = optText(o, 'callId', { max: 64 });
     const join = optBool(o, 'join');
-    if (join && !take) bad('join', 'join: true only together with a callId');
+    const takeover = optBool(o, 'takeover');
+    if (join && takeover) bad('takeover', 'takeover cannot be combined with join');
+
     const scope = callScope(o);
     const engine = o['engine'] === undefined || o['engine'] === null ? undefined : oneOf(o, 'engine', VOICE_ENGINES);
     const log = callLog(ctx);
@@ -106,6 +110,13 @@ export function register(table: HandlerTable): void {
     // hub, which tells the device where (live.conversationId); without it every call is today's call in this chat.
     const place = !take && hub ? startPlace(ctx.services, requested, scope) : { conversationId: requested, scope: 'chat' as const, people: [] as string[] };
     const conversationId = place.conversationId;
+    const chat = ctx.services.chats.get(conversationId);
+    const group = chat && (chat.settings.room || !isDirect(chat));
+    // Resolve a group/room's running call even when the client supplies no callId.
+    if (!take && (group || join || takeover)) {
+      const current = ringsOf(ctx.services)?.current(conversationId);
+      if (current?.state === 'running') take = current.callId;
+    }
     const answer = (callId: string, say?: string, live?: CallLiveState) => {
       const holder = log.who(device.key);
       const record = log.record(conversationId, callId);
@@ -124,11 +135,15 @@ export function register(table: HandlerTable): void {
       }
       return answer(callId, undefined, live);
     }
-    if (join) { log.joinDevice(conversationId, take, device, ctx.signal); return answer(take); }
+    const record = log.record(conversationId, take);
+    // Group/room joins never infer ownership from device identity. mayTakeOver is deliberately
+    // unwired until stable person identities are available for both sides. Rings must still be answered.
+    const joinGroup = !takeover && group && record && callState(record, ctx.services.clock.now()) === 'running';
+    if (join || joinGroup) { log.joinDevice(conversationId, take, device, ctx.signal); return answer(take); }
     const taken = log.take(conversationId, take, device, ctx.signal);
     const opening = taken.answered ? ringsOf(ctx.services)?.answered(conversationId, taken.callId) : undefined;
-    const record = taken.answered ? log.record(conversationId, taken.callId) : undefined;
-    const ringed = record ? ringRoles(record) : undefined;
+    const answeredRecord = taken.answered ? log.record(conversationId, taken.callId) : undefined;
+    const ringed = answeredRecord ? ringRoles(answeredRecord) : undefined;
     const live = ringed ? configureCall(hub, taken.callId, { scope: 'chat', ...ringed }, ctx.services.log) : undefined;
     return answer(taken.callId, opening?.say, live);
   });

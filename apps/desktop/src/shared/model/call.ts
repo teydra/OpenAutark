@@ -187,6 +187,8 @@ export interface LiveCall {
   rowId: string;
   conversationId: string;
   state: 'ringing' | 'running';
+  /** Display-only roster, when the holder's live state is available. Person IDs are never exposed here. */
+  members?: Array<{ kind: 'agent' | 'person'; id?: string; name: string; device?: string }>;
   /** The calling agent's name (a ring). */
   agentName?: string;
   why?: string;

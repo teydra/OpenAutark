@@ -19,7 +19,7 @@ function agent(id: string, patch: Partial<Agent> = {}): Agent {
 }
 
 test('an untouched draft sends nothing; a rename alone keeps the generated avatar out of the patch', () => {
-  const ada = agent('ag_ada', { name: 'Ada', avatar: { kind: 'initials', value: 'A', color: 2 }, managerId: 'ag_boss', team: 'Ops', voice: 'nova' });
+  const ada = agent('ag_ada', { name: 'Ada', avatar: { kind: 'initials', value: 'A', color: 2 }, managerId: 'ag_boss', team: 'Ops', voice: { name: 'nova' } });
   const draft = draftOf(ada, TEXT);
   assert.deepEqual(editorPatch(ada, TEXT, draft), {}, 'placement fields are not part of the editor');
   assert.equal(hasChanges(editorPatch(ada, TEXT, draft)), false);

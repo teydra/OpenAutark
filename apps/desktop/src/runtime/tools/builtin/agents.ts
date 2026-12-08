@@ -94,7 +94,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
 
 type UpdateArgs = {
   agentId?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: number; homes?: number[];
-  managerId?: string; spaceId?: string; avatar?: AvatarArgs; voice?: string; home?: string; reason?: string;
+  managerId?: string; spaceId?: string; avatar?: AvatarArgs; voice?: { name?: string; speed?: number }; home?: string; reason?: string;
 };
 
 /** Who an agent reports to and where it works. */
@@ -129,7 +129,7 @@ const updateAgent = defineTool<UpdateArgs>({
         type: 'object', properties: { color: { type: 'integer', minimum: 0, maximum: 5 }, emoji: { type: 'string', maxLength: 16 }, fileId: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, additionalProperties: false,
         description: "emoji ('' = initials), color, or fileId of a portrait my run made; a photo the person chose stays.",
       },
-      voice: { type: 'string', maxLength: 40, description: "For media.speak; '' = default." }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
+      voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 } }, additionalProperties: false, description: 'Voice name and speed; {} restores defaults. Names depend on the engine. Speed is supported by OpenAI Realtime (0.25–1.5, clamped); Live, Gemini and Talker ignore it. Shared voices speak with the session owner’s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
     },
     additionalProperties: false,
   },
@@ -188,7 +188,7 @@ const updateAgent = defineTool<UpdateArgs>({
     const advice = args.mode !== undefined && targetId === ctx.agent.id ? checkModeSwitch(ctx.services, { agentId: ctx.agent.id, mode: ctx.mode, to: args.mode }).advice : undefined;
     if (args.skills !== undefined) patch.skills = args.skills;
     if (args.team !== undefined) patch.team = args.team;
-    if (args.voice !== undefined) patch.voice = args.voice.trim() || undefined; // OrgService validates the name
+    if (args.voice !== undefined) patch.voice = args.voice; // OrgService validates the name
     let pin: { pin?: string; note?: string } | undefined;
     if (args.effort !== undefined || args.model !== undefined) {
       const checked = args.model === undefined ? undefined : await pinFor(ctx, args.model);

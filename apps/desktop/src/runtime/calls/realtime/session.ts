@@ -141,7 +141,7 @@ export class RealtimeCalls {
       // spoken stop, the Digest's status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines.
       const candidate = socketCandidate(choice.account, choice.model);
       const config: LiveVoiceConfig = {
-        engine: candidate.offer.id, model: choice.model, voice: this.s.org.get(agentId)?.voice,
+        engine: candidate.offer.id, model: choice.model, voice: this.s.org.get(agentId)?.voice?.name,
         instructions: realtimeInstructions(this.s, agentId, conversationId, otherAgents(this.s, conversationId, agentId)),
         context: '', history: realtimeHistory(this.s, conversationId, agentId), vocabulary: realtimeVocabulary(this.s), tools: false,
       };

@@ -15,6 +15,8 @@ import { RING_MS, callRecord, callState, type CallRecord } from '../../../src/sh
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { Rings } from '../../../src/runtime/calls/ring.ts';
+import { CallLive } from '../../../src/runtime/calls/live/hub.ts';
+import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import type { PushFetch } from '../../../src/runtime/pwa/push.ts';
 import { decryptPayload } from '../../../src/runtime/pwa/webpush-crypto.ts';
@@ -57,6 +59,18 @@ function setup(options: { seat?: boolean; fetch?: PushFetch } = {}) {
   const lives = () => h.of('calls.live').map((event) => event.calls);
   return { ...h, services, chat, alerts, online, timers, log, rings, row, record, lives };
 }
+
+test('a joining agent updates the running call roster on calls.live', () => {
+  const h = setup();
+  const hub = new CallLive({ services: () => h.services, log: h.log, timers: h.timers });
+  useCallHub(h.services, hub);
+  const callId = h.log.start(h.chat.id, { key: 'pc', name: 'Office PC' });
+  hub.setRole(callId, 'ag_ben', 'in', 'person');
+  const call = h.lives().at(-1)?.find((item) => item.callId === callId);
+  assert.ok(call?.members?.some((member) => member.kind === 'agent' && member.id === 'ag_ben' && member.name === 'Ben'));
+  assert.ok(call?.members?.some((member) => member.kind === 'person' && member.name === 'Gerd' && !('id' in member)));
+  hub.stop(); h.rings.stop();
+});
 
 test('ring: the row is born ringing as the caller\'s, rings this window once and lists it; an echo of the row rings no second time', async () => {
   const h = setup();

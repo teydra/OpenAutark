@@ -85,7 +85,7 @@ export class AgentRepo {
         agent.id, agent.name, agent.role, toJson(agent.avatar), nul(agent.spaceId), nul(agent.managerId), nul(agent.team),
         agent.mode, toJson(agent.skills), toJson(agent.modelPolicy),
         nul(agent.deviceId), agent.status, nul(agent.template),
-        agent.createdBy, agent.createdAt, agent.updatedAt, nul(agent.archivedAt), nul(agent.voice), toJson(agent.homes ?? []),
+        agent.createdBy, agent.createdAt, agent.updatedAt, nul(agent.archivedAt), agent.voice ? toJson(agent.voice) : null, toJson(agent.homes ?? []),
       ],
     );
   }
