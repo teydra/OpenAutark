@@ -21,7 +21,7 @@
 // after an answer, treats key existence or an unconfirmed exit 0 as proof of installation, changes the service itself,
 // starts PowerShell detached, or asks in background/test mode.
 
-import { spawn, type SpawnOptions } from 'node:child_process';
+import { spawn, type SpawnOptions } from '../host/child-process.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';

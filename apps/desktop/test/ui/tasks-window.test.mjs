@@ -7,7 +7,7 @@
 //     receiver chip then says "You": a timed line goes on the person's calendar; a day alone ("am Freitag") is only
 //     offered; the owner's sentence with two times uses none until one is picked; Enter gives the task at once – the used
 //     phrase leaves the title, a timed one stands on the calendar and under Yours › Later on another day; the receiver
-//     chip's menu (the assistant, Only me, Send to…) – "Only me" makes the person's own task, a line sent to an agent
+//     chip's menu (Auto, Only me, Send to…; no agent is fixed as the default) – "Only me" makes the person's own task, a line sent to an agent
 //     shows under "Working" and its view shows the person's words as the first line of its log;
 //   * text in the line and a click into a free time of the calendar: the to-do at that time;
 //   * one Tasks destination: the rail's entries are Tasks · Chats · Calls · Team (the phone's tabs too);
@@ -36,6 +36,11 @@ import { runtimeInfo } from './lib/runtime-info.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+
+// Before DAY_BOUNDARY_HOUR (04:00) "morgen" is the coming day, so "Tomorrow" below failed in every run at night. The
+// test and its app run in a zone where it is about noon now (Etc/GMT names count the other way round).
+const toNoon = 12 - new Date().getUTCHours();
+process.env.TZ = toNoon === 0 ? 'Etc/GMT' : `Etc/GMT${toNoon > 0 ? '-' : '+'}${Math.abs(toNoon)}`;
 
 test('Tasks page: head, quests, the one field with time marks and its receiver, the lists by state, calendar slot, row menu, task view and its edits, quest menu, phone', { timeout: 480_000, skip: new Date().getHours() >= 22 ? 'needs two hours left in the day (a slot at 23:00)' : false }, async (t) => {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-tasks-'));
@@ -182,8 +187,10 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   const room = page.locator('.main-slot .chat-view');
   await room.waitFor({ timeout: 15_000 });
   assert.equal((await room.locator('.chat-title').textContent())?.trim(), 'Water the plants', 'the task names its chat');
-  await room.locator('article.message.task-start', { hasText: 'Water the plants' }).waitFor({ timeout: 15_000 }); // the start message: the person's words
+  const words = room.locator('article.message.human', { hasText: 'Water the plants' }); // the person's words stand once: the room's first line, no second start bubble (task-start.ts wordsStand)
+  await words.first().waitFor({ timeout: 15_000 });
   await room.locator('.task-start-tool .todo-tool').waitFor();
+  assert.equal(await words.count(), 1, 'the person\'s words, once');
   const write = room.locator('.composer-area textarea');
   await write.waitFor({ timeout: 15_000 });
   assert.equal(await write.getAttribute('placeholder'), 'Write in this task…');
@@ -274,6 +281,7 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   await whoMenu.waitFor({ timeout: 5_000 });
   const whoItems = (await whoMenu.locator('[role^="menuitem"] .menu-label > span:first-child').allTextContents()).map((text) => text.trim());
   assert.ok(whoItems.includes('Only me'), `the chip offers Only me: ${whoItems.join(' | ')}`);
+  assert.ok(whoItems.includes('Auto'), `the chip offers Auto: ${whoItems.join(' | ')}`);
   const sendTo = (await whoMenu.locator('.menu-title').allTextContents()).includes('Send to…');
   await shot('fix-03-receiver-menu-light');
   if (sendTo) {
@@ -287,7 +295,9 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
     await venue.waitFor({ timeout: 15_000 });
     assert.equal((await venue.locator('.ai-who').textContent())?.trim(), agent);
     await venue.locator('.work-open').click();
-    await room.locator('article.message.task-start', { hasText: 'Book the venue for the offsite' }).waitFor({ timeout: 15_000 }); // its chat starts with the person's words
+    const asked = room.locator('article.message.human', { hasText: 'Book the venue for the offsite' }); // its chat starts with the person's words, once
+    await asked.first().waitFor({ timeout: 15_000 });
+    assert.equal(await asked.count(), 1, 'the person\'s words, once');
     await shot('tasks-09-working-view-light');
     await room.getByRole('button', { name: 'Back', exact: true }).click();
   } else {

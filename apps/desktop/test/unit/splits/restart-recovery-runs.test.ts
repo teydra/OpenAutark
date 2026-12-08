@@ -1,6 +1,6 @@
 // B-057 live test L7 (Codex, 30.10.): the runtime was killed while three split parts ran shell commands. At the next
 // start the parts were put back (splits/reconcile.ts) – but their cut runs also went into the recovery notes
-// (tasks/recover-notes.ts), whose chat-free 'retry' wake had the PARENT spend a 68 s turn looking for its parts' commands.
+// (system/install-record.ts), whose chat-free 'retry' wake had the PARENT spend a 68 s turn looking for its parts' commands.
 // main.ts now hands ownership.recover only recoveryRuns(): every interrupted run except a split's.
 // Owns: nothing in production.
 

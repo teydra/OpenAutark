@@ -82,25 +82,31 @@
   .call-card .call-face::before { transform: none; } /* the ring shows who is heard by its colour only */
 }
 
-/* ---------------------------------------------------------------- a call's row in the chat */
-/* the card: a round mark, "Call with Ava" over "21:24 · 3 lines", the state or length right, the Transcript caret under
-   it (indented to the words); the transcript opens below the card, in the column's full width */
+/* ---------------------------------------------------------------- a call's item in the chat (1.4.7679, Felix's mock 2) */
+/* one calm card: the phone and "Call ended" left, "20:52 · 0:48" right; two summary lines; "Transcript" – the whole card
+   is the button (its sheet: .call-transcript-sheet) */
 .call-transcript { min-width: 0; margin: 0 0 12px; }
-.call-row-card {
-  box-sizing: border-box; max-width: 440px; padding: 12px 14px 8px;
-  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface);
+.call-item {
+  box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 440px; padding: 12px 14px;
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); color: var(--text); text-align: left;
 }
-.call-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 36px; }
-.call-row-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--hover); color: var(--muted); }
-.call-row-mark.live { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
-.call-row-words { display: flex; flex-direction: column; min-width: 0; }
-.call-row-title, .call-row-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.call-row-title { color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; line-height: max(20px, calc(20px * var(--ui-text, 1))); }
-.call-row-meta { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); }
-.call-row-end { color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; }
-.call-row-end.live { color: var(--success); }
-.call-row-card > .call-transcript-toggle { margin: 4px 0 0 44px; }
-.call-transcript > .call-transcript-body { margin-top: 8px; }
+.call-item:hover { background: var(--hover); }
+.call-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.call-item-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.call-item-state { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; }
+.call-item-state[data-state=missed] { color: var(--danger); }
+.call-item.live .call-item-head { color: var(--success); }
+.call-item-when { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.call-item-summary {
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45;
+}
+.call-item-summary.muted { color: var(--muted); }
+.call-item-link { width: fit-content; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+/* the transcript sheet: the summary, the call's details, then every line said */
+.call-sheet-transcript { display: flex; flex-direction: column; gap: 8px; }
+.call-sheet-summary { margin: 0; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; }
+.call-sheet-transcript > .call-summary { padding: 0 0 8px; border-bottom: 1px solid var(--line); }
 
 /* Owner 19.11.2026: the live preview of what this device shows on the call (CallShare.tsx) – it floats under the card (over
    it where the card lies at the foot), the card's width; a drag marks the cut-out that goes with the next line. */

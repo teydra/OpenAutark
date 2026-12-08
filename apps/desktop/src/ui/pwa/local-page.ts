@@ -6,6 +6,10 @@
 // a call, a line that arrived while the page was closed is there, and nothing is kept twice. Lines on their way (the outbox's)
 // stand in the same lists; the PC's row with the same id replaces them when its unit (or the send's answer) comes. A member's
 // phone gets no read marks (they stay on the person's PC): its chats count no unread lines.
+// 08.12.2026 (FCMXDOK0, "on the laptop it's gone, on the phone the 1 stays"): a chat read here shows read at once. The one
+// read mark stays the PC's 'reads' unit; until it comes back (the phone's sync link can be down for minutes), the line this
+// phone named in its chats.markRead stands in for it – the furthest of the two counts, as on the PC (never back), and it
+// goes when the unit reaches it or the call fails.
 // Owns: reading the store into the signals and keeping them current; a phone app's one store. Never: writes a unit (the PC
 // stamps every action), calls the PC, or runs outside a phone app.
 
@@ -15,7 +19,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Person } from '../../shared/model/people.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import { activity, allAgents, conversations, removeById, upsertById } from '../lib/store.ts';
-import { dropMessage, forgetChat, messages, onListChange, putMessage, restoreList } from '../lib/chat-lines.ts';
+import { dropMessage, forgetChat, messages, onListChange, onRead, putMessage, restoreList } from '../lib/chat-lines.ts';
 import { isSending } from '../lib/chat-order.ts';
 import { dropTask, isOpenTask, putTasks, runningIds, taskViews } from '../lib/task-map.ts';
 import { takePeople } from '../lib/people.ts';
@@ -31,6 +35,8 @@ export class LocalPage {
   private readonly chats = new Map<string, Row>();
   /** Per chat: member → the last line they read (its 'reads' unit). */
   private readonly marks = new Map<string, Map<string, string>>();
+  /** Per chat: the line the person read here, until the PC's 'reads' unit reaches it. */
+  private readonly readHere = new Map<string, string>();
   private readonly people = new Map<string, Person>();
   /** A line's chat (a removal names only the line). */
   private readonly lineChat = new Map<string, string>();
@@ -56,6 +62,7 @@ export class LocalPage {
     const early = this.early.splice(0);
     if (early.length) this.apply(early);
     this.stops.push(onListChange((id) => this.touch(id)));
+    this.stops.push(onRead((id, lineId) => this.readLocally(id, lineId)));
     // Who works is live: the running task ids lie over the stored rows (lib/task-map.ts).
     this.stops.push(effect(() => { runningIds.value = new Set(activity.value.flatMap((run) => (run.taskId ? [run.taskId] : []))); }));
     // Whose device this is decides whether read marks reach it (a person's phone gets none): every summary again when it is known.
@@ -110,7 +117,7 @@ export class LocalPage {
             else { const chat = this.lineChat.get(id); this.lineChat.delete(id); if (chat) dropMessage(chat, id); }
           } else if (k === 'conversations') {
             if (s) { this.chats.set(id, s); this.dirty.add(id); }
-            else { this.chats.delete(id); this.marks.delete(id); removeById(conversations, id); forgetChat(id); }
+            else { this.chats.delete(id); this.marks.delete(id); this.readHere.delete(id); removeById(conversations, id); forgetChat(id); }
           } else if (k === 'reads') {
             this.marks.set(id, marksOf(s));
             this.dirty.add(id);
@@ -144,6 +151,25 @@ export class LocalPage {
     queueMicrotask(() => { this.queued = false; this.flush(); });
   }
 
+  /** The person read `id` here up to `lineId` (lib/chat-lines.ts markRead): its count clears now; returns the undo for a failed call. */
+  private readLocally(id: string, lineId: string): () => void {
+    this.readHere.set(id, lineId);
+    this.touch(id);
+    return () => { if (this.readHere.get(id) !== lineId) return; this.readHere.delete(id); this.touch(id); };
+  }
+
+  /** The person's read mark of a chat: the PC's unit, or the line read here while that is further (a line's place is its time). */
+  private readId(id: string, lines: readonly Message[]): string | undefined {
+    const unit = this.marks.get(id)?.get(HUMAN_ID);
+    const here = this.readHere.get(id);
+    if (!here) return unit;
+    const place = (lineId: string | undefined) => (lineId ? lines.find((line) => line.id === lineId)?.seq : undefined);
+    const hereAt = place(here);
+    const unitAt = place(unit);
+    if (hereAt === undefined || (unitAt !== undefined && unitAt >= hereAt)) { this.readHere.delete(id); return unit; } // the unit reached it: one mark again
+    return here;
+  }
+
   /** The summaries of the chats that changed, made again from their rows and what the store holds. */
   private flush(): void {
     if (!this.dirty.size) return;
@@ -154,7 +180,8 @@ export class LocalPage {
     const next = new Map(conversations.peek().map((chat) => [chat.id, chat]));
     for (const id of this.dirty) {
       const row = this.chats.get(id);
-      if (row) next.set(id, chatOf(row, { lines: messages.get(id)?.peek() ?? [], readId: this.marks.get(id)?.get(HUMAN_ID), marks, openTasks: open.get(id) ?? 0, task: views.has(id) }));
+      const lines = messages.get(id)?.peek() ?? [];
+      if (row) next.set(id, chatOf(row, { lines, readId: this.readId(id, lines), marks, openTasks: open.get(id) ?? 0, task: views.has(id) }));
     }
     this.dirty.clear();
     conversations.value = [...next.values()];

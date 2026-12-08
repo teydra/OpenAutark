@@ -2,7 +2,10 @@
 // (→ the AI card) or, where this window can connect, "Connect to an existing company" (→ the Connect card; identity-sync
 // P5: one field "Enter a code" – the Company ID joins the company, a person's My ID joins as one of their devices).
 // A quiet "Watch how it works" opens the feedback video in its dialog (ui/tour/open.ts – the shell mounts it); B-090
-// (owner 13.11.2026): "Set up my team" plays it at once over the AI card, so everyone sees it. No
+// (owner 13.11.2026) had "Set up my team" play it at once over the AI card; 07.12.2026 (Sara's 0.3.35 first-setup test, Repro C,
+// Konrad's task 3.1.83) it covered Step 1 for every new user, so nothing opens by itself here any more – the feedback button
+// is shown instead as the first step of the short tour after Start (tour/spotlight-steps.ts; owner 26.11.2026: the PC's
+// introduction explains the feedback bubble), and the video stays one click away ("Watch how it works"). No
 // "Step n of 2" here; the card has the cards' one frame (parts.tsx), so nothing jumps between the steps.
 // 30.11.2026 (Felix, Konrad's decision on Mika's first-minute finding, task_mp9q72bg): one sentence above the choices says
 // what Autark does and what access it needs for that, and points to step 2 (About you, AboutCard.tsx), where the mode is
@@ -56,7 +59,6 @@ export function ChoiceCard(props: { onConnect?: () => void }) {
   const moved = useMovedData();
   const setUp = () => {
     setBusy(true);
-    openTour({ autoplay: true });
     goStep(nextStep(TOUR_STEP)).catch((error) => toastError(error, 'Could not continue')).finally(() => setBusy(false));
   };
   return (

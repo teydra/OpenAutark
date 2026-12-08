@@ -25,7 +25,7 @@ test('a split thread is its own; every other turn is the main thread', () => {
 
 test('limits and terminal states', () => {
   assert.deepEqual([...SPLIT_TERMINAL].sort(), ['done', 'failed', 'skipped', 'stopped']);
-  assert.equal(SPLIT_LIMITS.partsPerCall, 12);
+  assert.equal(SPLIT_LIMITS.partsPerCall, 100); // owner 07.12.2026
   assert.equal(SPLIT_LIMITS.resultChars, 24_000);
 });
 

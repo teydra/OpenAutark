@@ -36,6 +36,7 @@ import { functionCandidates } from '../../shared/model/providers.ts';
 import { useValue } from '../../shared/model/models-uses.ts';
 import type { FileRef } from '../../shared/model/system.ts';
 import { languageHint } from '../../shared/voice/conversation.ts';
+import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { MarkedText, TextMarks } from '../../shared/voice/marks.ts';
 import { pcmHasVoice } from '../../shared/voice/voiced.ts';
 import { pcm16Wav } from '../../shared/voice/wav.ts';
@@ -49,7 +50,7 @@ import { LevelHistory, meterLevel, PCM_RATE, Pcm16Encoder, rms } from './pcm.ts'
 import { withPhoneAudio } from './phone-audio.ts';
 import { RpcError, rpc } from './rpc.ts';
 import { blockedNote } from './session.ts';
-import { models, settings } from './store.ts';
+import { accounts, models, settings } from './store.ts';
 import { takeName } from './take-name.ts';
 import { PieceCutter, joinPieces, type Piece } from './take-pieces.ts';
 import { takeStore, type HeldTake } from './take-store.ts';
@@ -302,9 +303,10 @@ export class Dictation {
     if (piece.voiceless) { piece.heard = { text: '' }; this.tell(take, { ms: piece.lengthMs, text: '' }); return; } // 24.11.2026: no recognizer hears a piece without voice (voiced.ts)
     const language = languageHint(take.options.language);
     if (this.deps.direct?.ready()) {
-      const text = await this.deps.direct.hear(piece.file.blob, language).catch(() => undefined);
+      const said = await this.deps.direct.hear(piece.file.blob, language).catch(() => undefined);
       if (take.cancelled) return;
-      if (text !== undefined) {
+      if (said !== undefined) {
+        const text = isOnlyAccountName(said, accountTerms(accounts.value)) ? '' : said; // 08.12.2026: the plan's made-up login name (hint.ts)
         piece.heard = { text };
         this.tell(take, { ms: piece.lengthMs, text });
         return;

@@ -1,6 +1,6 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.2, package P4): which voice engines can run for a call now and which
-// one Auto takes. Order: (1) codex-live on a Codex account whose owner turned on planVoice, while fewer than
-// PLAN_LIVE_PER_LOGIN calls run on that login; (2) the paid engines – gpt-live on an OpenAI key, then gpt-realtime or
+// one Auto takes. Order: (1) codex-live on a Codex account whose owner turned on planVoice, not at its limit, while fewer
+// than PLAN_LIVE_PER_LOGIN calls run on that login; (2) the paid engines – gpt-live on an OpenAI key, then gpt-realtime or
 // gemini-live as the Voice use routes (realtime/setup.ts realtimeChoice) – only while settings.voice.realtime is 'auto'
 // and the cost lock (accounts/paid-lock.ts) lets that account bill; (3) the talker, free, always. A pick of the person's
 // (settings.voice.engine) goes first when it can run. A failing engine falls to the next one that can run – never to a
@@ -11,6 +11,7 @@ import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../s
 import { PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
+import { FREE_VOICE_LABEL } from '../../../shared/model/free-voice.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
 import { GPT_LIVE_USD_PER_MIN } from './gpt-live.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
@@ -36,6 +37,8 @@ export interface ChoiceInput {
   mayBill(account: Account): boolean;
   /** Live calls running on this login now. */
   liveOn(accountId: string): number;
+  /** Why a plan cannot take a call now – "limit until 10 Dec 08:38" (accounts/plan-hold.ts holdOf); undefined: it can. */
+  held?(account: Account): string | undefined;
 }
 
 const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'error' && account.state !== 'disabled';
@@ -45,29 +48,32 @@ const keyed = (account: Account) => account.auth === 'api_key' || account.auth =
 export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   const out: EngineCandidate[] = [];
   const plans = input.accounts.filter((account) => account.provider === 'codex' && account.planVoice && usable(account) && !!account.home).sort((a, b) => a.priority - b.priority);
-  const free = plans.find((account) => input.liveOn(account.id) < PLAN_LIVE_PER_LOGIN);
+  const open = plans.filter((account) => !input.held?.(account));
+  const free = open.find((account) => input.liveOn(account.id) < PLAN_LIVE_PER_LOGIN);
   if (plans.length) {
+    // 1.4.7679: a plan at its limit says so ("limit until 10 Dec 08:38"), so the voice switch shows why ChatGPT is greyed
+    const why = free ? undefined : open.length ? `${PLAN_LIVE_PER_LOGIN} calls already run on this login` : input.held!(plans[0]);
     out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: !!free,
-      ...(free ? {} : { why: `${PLAN_LIVE_PER_LOGIN} calls already run on this login` }) } });
-  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on a Codex account` } });
+      ...(why ? { why } : {}) } });
+  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: 'ChatGPT Live · your plan', paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on a Codex account`, off: true } });
 
   const off = input.realtime !== 'auto' ? 'realtime voice is off in Settings › Voice' : undefined;
   const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && usable(account)).sort((a, b) => a.priority - b.priority);
   const billable = openai.find((account) => input.mayBill(account));
   out.push({ account: billable ?? openai[0], model: GPT_LIVE_MODEL, offer: { id: 'gpt-live', model: GPT_LIVE_MODEL, label: 'GPT-Live · API key', paid: 'api', perMinuteUsd: GPT_LIVE_USD_PER_MIN,
-    available: !off && !!billable, ...(off || !billable ? { why: off ?? (openai.length ? 'paid use is off' : 'needs an OpenAI API key') } : {}) } });
+    available: !off && !!billable, ...(off || !billable ? { why: off ?? (openai.length ? 'paid use is off' : 'needs an OpenAI API key') } : {}), ...(off ? { off: true as const } : {}) } });
 
   const socket = input.socket;
   const google = socket?.account.provider === 'google';
   const socketWhy = off ?? (socket ? undefined : input.socketLocked ? 'paid use is off' : 'needs an OpenAI or Google API key');
   // one socket engine serves: the one the Voice use routes to; the other is shown with why not
   const socketOffer = (id: 'gpt-realtime' | 'gemini-live', model: string, price: number, why: string | undefined): EngineCandidate => ({ account: why ? undefined : socket?.account, model,
-    offer: { id, model, label: `${id === 'gpt-realtime' ? 'GPT Realtime' : 'Gemini Live'} · API key`, paid: 'api', perMinuteUsd: price, available: !why, ...(why ? { why } : {}) } });
+    offer: { id, model, label: `${id === 'gpt-realtime' ? 'GPT Realtime' : 'Gemini Live'} · API key`, paid: 'api', perMinuteUsd: price, available: !why, ...(why ? { why } : {}), ...(off ? { off: true as const } : {}) } });
   const elsewhere = off ?? 'the Voice use routes to the other one';
   out.push(socketOffer('gpt-realtime', !google && socket ? socket.model : DEFAULT_REALTIME_MODEL, 0.1, google ? elsewhere : socketWhy));
   out.push(socketOffer('gemini-live', google ? socket!.model : 'gemini-live', 0.02, google ? socketWhy : elsewhere));
 
-  out.push({ model: 'talker', offer: { id: 'talker', model: 'talker', label: 'Free voice', paid: 'free', available: true } });
+  out.push({ model: 'talker', offer: { id: 'talker', model: 'talker', label: FREE_VOICE_LABEL, paid: 'free', available: true } });
   const pick = input.pick && input.pick !== 'auto' ? out.find((candidate) => candidate.offer.id === input.pick && candidate.offer.available) : undefined;
   return pick ? [pick, ...out.filter((candidate) => candidate !== pick)] : out;
 }
@@ -89,5 +95,18 @@ export function tryOrder(candidates: EngineCandidate[], transports: VoiceTranspo
   return candidates.filter((candidate) => candidate.offer.available && transports.includes(TRANSPORT[candidate.offer.id]));
 }
 
-/** The caption line when one engine failed and the next takes over. */
-export const fallbackLine = (from: VoiceEngineId, to: VoiceEngineId): string => `${NAME[from]} didn't connect – using ${NAME[to]}.`;
+/** The caption line when one engine failed and the next takes over (`why`: the reason, when one is known – 3.1.100). */
+export const fallbackLine = (from: VoiceEngineId, to: VoiceEngineId, why?: string): string =>
+  `${NAME[from]} didn't connect${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''} – using ${NAME[to]}.`;
+
+/**
+ * 3.1.100: the live (WebRTC) voice the person expects a call to run on – the one they picked; with Auto, Auto's pick when it
+ * is live, else the first live voice they switched on (it cannot run now; its why says why). None when they picked another
+ * voice or switched none on. A device that cannot run it says why (calls.voiceMiss) instead of a silent free voice.
+ */
+export function expectedLive(candidates: EngineCandidate[], pick?: 'auto' | VoiceEngineId): VoiceEngineId | undefined {
+  const live = (id: VoiceEngineId) => TRANSPORT[id] === 'webrtc';
+  if (pick && pick !== 'auto') return live(pick) ? pick : undefined;
+  const auto = autoEngine(candidates);
+  return live(auto) ? auto : candidates.find((candidate) => live(candidate.offer.id) && !candidate.offer.off)?.offer.id;
+}

@@ -1,7 +1,7 @@
 // B-055: opening the feedback tour from anywhere (the command palette's "Watch how it works"; B-085: the
 // first run's choice card opens it too). The player (ui/tour/TourPlayer.tsx) is mounted by the shell while
 // `tourOpen` is true. B-090 (owner 13.11.2026: "wenn man eine neue Company auswählt, dass man dann das Video sieht"):
-// "Set up my team" opens it already playing (`tourAutoplay`; the click is the user gesture). Feedback 16.11.2026
+// "Set up my team" opened it already playing until 07.12.2026 (3.1.83: it covered Step 1; the feedback button is now the first step of the tour after Start). `tourAutoplay` stays for an opening that should play at once. Feedback 16.11.2026
 // (F15) played it on the iPhone web app's first start too; owner 26.11.2026: the phone explains nothing of the feedback bubble on its own, so no phone opens it by itself (28.11.2026).
 // F15: the variant is the opening's (tourVariant) and stays until the tour closes – a window made narrow or wide while it
 // plays switches the shell's layout and mounts its overlays afresh (shell/Shell.tsx), never the tour's variant.

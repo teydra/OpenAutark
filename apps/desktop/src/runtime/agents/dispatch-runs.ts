@@ -17,7 +17,7 @@
 // chat nor task (a mail, a connector event) has nowhere else to keep its note: its wakes go back after any failure.
 // B-057 lanes: the running map is keyed by lane – the agent's main lane is its id (one main turn per agent, as before:
 // has/get name it), a split's lane `<agentId>#<splitId>` (dispatch-lanes.ts starts it through launch()). A split lane counts
-// toward its agent's SPLIT_LIMITS.runningPerAgent (B-080: no global limit), every lane stops with haltAll/stop() and shows in the activity rows (AgentActivity.split and its parent's chat,
+// toward its agent's parts at once (settings ai.partsAtOnce; B-080: no global limit), every lane stops with haltAll/stop() and shows in the activity rows (AgentActivity.split and its parent's chat,
 // listed after the main lanes – consumers that want the agent's own turn in a chat skip split rows); a split lane has no
 // wakes, and the agent works while any of its lanes runs.
 // A split turn that planned no run or crashed tells the split service (split-turn.ts turnEndedEarly), a crashed main run too –
@@ -56,7 +56,7 @@ import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
-import type { TurnMemoryGate } from './dispatch-memory.ts';
+import { longWaitLine, type TurnMemoryGate } from './dispatch-memory.ts';
 import { turnEnded, type IdleOutcome } from '../idle/turn-end.ts';
 import { isCheckInWake } from '../idle/check-in.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
@@ -239,6 +239,7 @@ export class RunningTurns {
       if (!request.signal.aborted && this.deps.memoryGate) {
         let queued = false;
         entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, signal: request.signal }, (note) => {
+          if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
           queued = true;
           services.log.info('turn waiting for memory headroom', { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
           this.onStatus(entry, 'Waiting for available memory');

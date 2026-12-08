@@ -281,7 +281,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   task, no origin, no call) ride along in the same turn (`dispatch-groups.ts ridersOf`, `agents/turn-riders.ts`): their
   lines arrive under their own chat label, their cursors move and their wakes end only when the turn ends done. A person's
   line and a task group always keep a turn of their own, so each gets its answer in its own chat.
-  At most one running turn per agent on its main lane and four splits per agent (`SPLIT_LIMITS.runningPerAgent`);
+  At most one running turn per agent on its main lane and up to `ai.partsAtOnce` splits per agent (Settings › AI, 1–100, default 8; `splits/at-once.ts`);
   there is no fixed global slot count. The dispatcher holds additional main/split turns while available RAM is below
   the greater of 1.5 GiB and 15% of system RAM (with a short reserve for recent starts). One turn still starts when none
   runs, and a parent waiting for parts can start one needed part at a time under pressure. No running work is stopped.
@@ -549,12 +549,10 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   through it, so any later change of the task system reaches every input by itself.
 * **The one intake of a person's line** (`tasks/quick.ts quickCreate`, the function – Einfach-Runde 2 removed its own RPC;
   every input reaches it through `tasks.addLine`, the chat's `/todo` (`ui/chat/composer/slash.ts`) too, and a calendar
-  slot through `calendar/add.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}`. The line stands at once as the person's own chat-free to-do (title = first line, notes
-  = the rest, a plain Done), in the picked quest, at the time they confirmed; then their assistant (`day/assistant.ts
-  wakeAssistant`) is woken once with the line, the time phrases in it they did not confirm (`shared/text/when.ts
-  findTimes`) and the open work it is about (`tasks/related.ts relatedWork`), and sorts it – person, agent or both as two
-  to-dos in one quest, the quest, an open time – each change one event line in the thread. An "Only me" line (default:
-  `settings.day.aiHelps` off; the line's own choice wins) is sorted too and never handed on. `target` (Send to…) hands it
+  slot through `calendar/add.ts`): `{text, at?, minutes?, quest?, private?, attachments?, clientId?, target?}`. The line stands at once as a chat-free to-do (title = first line, notes
+  = the rest, a plain Done), in the picked quest, at the time they confirmed. A line that names nobody is stored as 'team'
+  and placed by the router (`tasks/give.ts`); one with a confirmed time or "Only me" (default: `settings.day.aiHelps`
+  off; the line's own choice wins) stays the person's and wakes nobody. `target` (Send to…) hands it
   straight to an agent, branch, team or colleague (`handOver`). A retry with the same `clientId` answers the first to-do.
   `day.add`, `todos.add` and the old quick routing are gone.
 * **The agent's four task commands** (`tools/builtin/tasks.ts`, `tasks-list.ts`, `tasks-remind.ts`, `tasks-util.ts`; all

@@ -1,5 +1,5 @@
 // B-057 – the split tools through the real tool registry (fake split service):
-// - agents.split validates its schema (goal, 1–12 parts, the exact context / effort enums, after, worktree), hands the
+// - agents.split validates its schema (goal, 1–100 parts, the exact context / effort enums, after, worktree), hands the
 //   service the calling turn's facts (agent, run, chat, task, origin, thread = the turn's threadKey, mode, working
 //   folder) and answers {ok, groupId, parts, next} with the "so I end it now" line; a refusal of the service says
 //   nothing was split; B-083: a part's own call goes to the service with its split (its parts join its group);
@@ -78,11 +78,11 @@ function rig(options: { refuse?: string; noService?: boolean; groups?: SplitGrou
 const TWO = [{ title: 'Search the docs', brief: 'Find every mention of X.' }, { title: 'Check #1', brief: 'Try to refute part #1.', context: 'brief', model: 'cheap', effort: 'low', after: [1] }];
 const SPLIT: SplitTurn = { splitId: 'spl_x', groupId: 'sgr_x', idx: 1, of: 2, title: 't', parentRunId: 'run_p', parentThread: 'conv_parent', parentConversationId: 'conv_parent', context: 'fork', firstTurn: true };
 
-test('the schema: goal and 1–12 parts with the exact enums; nothing reaches the service when it fails', async () => {
+test('the schema: goal and 1–100 parts with the exact enums; nothing reaches the service when it fails', async () => {
   const r = rig();
   const bad = [
     {}, { goal: 'x' }, { goal: '', parts: TWO }, { goal: 'x', parts: [] },
-    { goal: 'x', parts: Array.from({ length: 13 }, (_, i) => ({ title: `p${i}`, brief: 'b' })) },
+    { goal: 'x', parts: Array.from({ length: 101 }, (_, i) => ({ title: `p${i}`, brief: 'b' })) },
     { goal: 'x', parts: [{ title: 'a' }] }, { goal: 'x', parts: [{ title: 'a', brief: 'b', context: 'full' }] },
     { goal: 'x', parts: [{ title: 'a', brief: 'b', effort: 'minimal' }] }, { goal: 'x', parts: [{ title: 'a', brief: 'b', after: [0] }] },
     { goal: 'x', parts: [{ title: 'a', brief: 'b', worktree: 'yes' }] }, { goal: 'x', parts: [{ title: 'a', brief: 'b', mode: 'web' }] },
@@ -144,7 +144,7 @@ test('agents.split_results reads the thread\'s results – a split reads its par
   assert.deepEqual(r.asked[0], { agentId: 'ag_tom', q: { groupId: 'sgr_1', idx: 2, thread: 'main', runId: 'run_1' } }, 'FIXES-3 A3: my turn read it, so it is gathered with it');
   await r.call('agents.split_results', {}, { conversationId: undefined, split: SPLIT });
   assert.deepEqual(r.asked[1].q, { thread: 'conv_parent' }, 'a part reading gathers nothing');
-  assert.ok((await r.call('agents.split_results', { idx: 13 })).failed, 'idx ≤ 12');
+  assert.ok((await r.call('agents.split_results', { idx: 101 })).failed, 'idx ≤ 100');
 });
 
 test('agents.split_tell stop ends only the agent\'s own parts: one by number, or every active group of this thread', async () => {

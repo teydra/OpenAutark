@@ -14,7 +14,7 @@ import type { Message } from '../../shared/model/chat.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import type { TaskServiceImpl } from './service.ts';
-import { toTask } from './repo.ts';
+import { toTask } from '../../shared/model/from-row.ts';
 
 /** Widgets a typed line does not answer: a reminder rings, a mini-app hands back its own data. */
 const NOT_BY_TEXT = new Set(['timer', 'app']);

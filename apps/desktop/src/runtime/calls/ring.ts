@@ -29,7 +29,8 @@
 // Owns: rings, the live list, the ring alerts and the decline. Never: holds a device's call (call-log.ts) or audio.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { SYSTEM_ID, newId } from '../../shared/ids.ts';
+import { SYSTEM_ID } from '../../shared/ids.ts';
+import { syncedId } from '../numbers/index.ts';
 import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
@@ -111,7 +112,7 @@ export class Rings {
   async ring(request: RingRequest): Promise<Rung> {
     const s = this.s;
     const now = s.clock.now();
-    const id = newId('call', now);
+    const id = syncedId(s.db, 'call', now, request.agentId); // 3.1.91: a stamp, like the chat's
     const name = this.nameOf(request.agentId);
     const why = flat(request.why, WHY_MAX);
     const say = request.say ? flat(request.say, SAY_MAX) : '';

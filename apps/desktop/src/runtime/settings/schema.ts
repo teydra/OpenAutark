@@ -10,6 +10,7 @@ import { stripJsonc } from '../../shared/jsonc.ts';
 export { stripJsonc } from '../../shared/jsonc.ts';
 import type { Settings } from '../../shared/model/system.ts';
 import { ONBOARDING_STEPS, TEAM_LANGUAGES } from '../../shared/model/system.ts';
+import { PARTS_AT_ONCE } from '../../shared/model/splits.ts';
 import { DEFAULT_DAY_SETTINGS, MAX_BUFFER_MIN } from '../../shared/model/day-settings.ts';
 import { DEFAULT_RETENTION, MAX_RETENTION_DAYS } from '../../shared/model/lifecycle.ts';
 import { DEFAULT_TTS_STEPS, TTS_STEPS, localSpeechIds } from '../../shared/model/local-speech-models.ts';
@@ -178,7 +179,7 @@ export const SECTIONS: readonly SectionDef[] = [
     clock('workEnd', 'End of your working hours (after workStart)', DEFAULT_DAY_SETTINGS.workEnd),
     int('bufferMin', 'Minutes kept free around your appointments when a free time is looked for', 0, MAX_BUFFER_MIN, DEFAULT_DAY_SETTINGS.bufferMin),
     clock('planAt', 'End of the night: from workEnd until then the PC stays awake while agent work is queued (with preferences.keepPcAwake)', DEFAULT_DAY_SETTINGS.planAt),
-    flag('aiHelps', 'Each line of the Tasks page goes to your assistant, which does it or hands it on – a line with a time you confirmed stays yours and your assistant sorts it (false: every line is "Only me" – yours, sorted too, never handed to an agent)', DEFAULT_DAY_SETTINGS.aiHelps),
+    flag('aiHelps', 'Autark picks who does each line of the Tasks page that names nobody – a line with a time you confirmed stays yours (false: every line is "Only me" – yours, never handed to an agent)', DEFAULT_DAY_SETTINGS.aiHelps),
   ] },
   { key: 'calendar', title: 'Calendar – your own Google or Microsoft app (calendars are connected with the tool calendar.connect)', optional: true, keys: [
     text('googleClientId', 'Your own Google OAuth client id for Google Calendar', 'a client id, or null (none)', { pattern: PATTERNS.googleClientId }),
@@ -214,6 +215,8 @@ export const SECTIONS: readonly SectionDef[] = [
   // KI-Texte 02.12.2026: how the AI works (Settings › AI); the texts themselves are files (prompts/language.md beside this file).
   { key: 'ai', title: 'How the AI works (Settings › AI)', optional: true, keys: [
     choice('language', 'The language agreement every agent reads: same = the team writes in your language too, english = inside the team (notes, tasks, briefs, code) English and with you your language; a file prompts/language.md beside this one stands whatever this says', TEAM_LANGUAGES, 'same'),
+    // Owner 07.12.2026 ("Machen wir mal 100, dem Maximum"): how many parts of an agent run at once (shared/model/splits.ts PARTS_AT_ONCE)
+    int('partsAtOnce', 'How many parts of itself an agent runs at once (agents.split); more wait for one to end. Each part is an engine of its own: while this PC is low on memory, a part waits for it before it starts', PARTS_AT_ONCE.min, PARTS_AT_ONCE.max, PARTS_AT_ONCE.default),
   ] },
   CALLS_SECTION, // Calls rebuilt 07.12.2026: ringing, stop words, the Audio Port (call-keys.ts)
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [

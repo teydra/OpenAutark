@@ -12,7 +12,7 @@
 
 import { HUMAN_ID } from '../ids.ts';
 import { askContext, fullQuestion } from './ask-view.ts';
-import { isFinished, isPaused, type Task } from './tasks.ts';
+import { isFinished, isPaused, type Task, ownerOf } from './tasks.ts';
 
 /** How a card is answered: Yes, ready · Accept / Decline · one of up to 3 options · in the task itself. */
 export type CardKind = 'ready' | 'accept' | 'choice' | 'open';
@@ -59,12 +59,11 @@ export function questionKey(why: string): string {
   return questionOf(why).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-const ownerOf = (task: Task): string => task.assigneeKind === 'agent' ? task.assigneeId ?? '' : task.assigneeId ?? HUMAN_ID;
 const unfinished = (task: Task) => !isFinished(task.status);
 
 /** The person's own to-do someone else asked of them (an ask). */
 function isAsk(task: Task, person: string): boolean {
-  return !isPaused(task) && task.kind !== 'quest' && task.assigneeKind === 'human' && (task.assigneeId ?? HUMAN_ID) === person && task.createdBy !== person && unfinished(task);
+  return !isPaused(task) && task.kind !== 'quest' && task.assigneeKind === 'human' && ownerOf(task) === person && task.createdBy !== person && unfinished(task);
 }
 
 function kindOf(ask: Task | undefined): Pick<WaitingCard, 'kind' | 'options'> {

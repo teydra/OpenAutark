@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 import { CALL_SETTINGS_DEFAULT, RESUME_WORDS, STOP_WORDS, defaultCallWords, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
+import { FREE_VOICE_NAME } from '../../shared/model/free-voice.ts';
 import { runtimeNote } from '../calls/call-live-store.ts';
 import { useDevices } from '../lib/devices.ts';
 import { rpc } from '../lib/rpc.ts';
@@ -21,7 +22,7 @@ const ENGINES: Array<Option<EngineChoice>> = [
   { value: 'auto', label: 'Auto', hint: 'The first that can run: your ChatGPT plan (if switched on for calls), an API key engine, then the free voice' },
   { value: 'codex-live', label: 'ChatGPT plan', hint: 'Unofficial – may stop working; OpenAI does not offer this officially' },
   { value: 'gpt-live', label: 'API key engine', hint: 'Fast and natural; costs money per minute' },
-  { value: 'talker', label: 'Free voice', hint: 'Slower, costs nothing' },
+  { value: 'talker', label: FREE_VOICE_NAME, hint: 'Slower, costs nothing' },
 ];
 type Ring = 'sound' | 'display' | 'never';
 const RINGS: Array<Option<Ring>> = [

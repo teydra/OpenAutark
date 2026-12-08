@@ -57,6 +57,12 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'phone.': 'phone android mobile adb smartphone', // 17.11.2026: phone questions found mail tools
   // A code or a notification is read off the screen, so these words rank the two reading tools, not the ADB setup ones.
   'phone.key': 'notification notifications sms code authenticator 2fa otp quick settings back home recents',
+  'phone.status': 'adb get-state wait-for-device dumpsys display power battery model android version',
+  'phone.install': 'adb install apk Android sideload',
+  'phone.setting': 'adb shell settings get put Android system secure global',
+  'phone.apps': 'adb shell pm list packages uninstall disable enable clear am force-stop Android',
+  'phone.logcat': 'adb logcat Android logs diagnostics priority tag package',
+  'phone.emulator': 'Android SDK emulator AVD boot headless virtual device',
   'phone.files': 'android phone files photos videos shared storage list copy pull download push upload resume',
   'phone.ui_tree': 'screen notification sms code authenticator 2fa otp text read elements',
   'secrets.': 'password secret credential token key vault login 2fa',

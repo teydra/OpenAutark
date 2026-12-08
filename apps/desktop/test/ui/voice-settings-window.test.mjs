@@ -185,18 +185,26 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   assert.equal(line.silent, true, 'a live line is stored quiet');
   assert.ok(line.meta.call, 'as a call line');
   await until(async () => (await rpc.call('messages.list', { conversationId: call.id })).some((message) => message.authorId === manager.id && message.state === 'final' && !message.silent && message.meta.call), 'the agent answers the live line');
-  // The talk is one call in the chat: its bubble holds the line and the answer (open while it runs), no rows of their own.
+  // 3.1.91 / 1.4.7679: the talk is ONE call item in the chat; its lines are no rows and no transcript opens in the chat –
+  // the item's sheet holds them, the line and the answer each as its message.
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, call.id);
-  const bubble = page.locator('.call-transcript');
-  await bubble.locator('.message.human', { hasText: 'Hello in the call' }).waitFor({ timeout: 15_000 }); // the row itself, in full
-  assert.equal(await bubble.count(), 1, 'one bubble for the call');
-  assert.match((await bubble.getAttribute('aria-label') ?? '').trim(), /^Call · .+ · running$/, 'the card is named by the call title (B-085)');
-  assert.equal((await bubble.locator('.call-transcript-toggle').textContent()).trim(), 'Transcript');
-  await until(async () => (await bubble.locator('.message.agent').count()) > 0, 'the answer is a line of the call, shown as its message');
-  assert.equal(await page.locator('.message-column > .message.human', { hasText: 'Hello in the call' }).count(), 0, 'the line is folded into the call, no row of its own');
+  const bubble = page.locator('.call-transcript .call-item');
+  await bubble.waitFor({ timeout: 15_000 });
+  assert.equal(await bubble.count(), 1, 'one item for the call');
+  assert.match((await bubble.getAttribute('aria-label') ?? '').trim(), /^Call · .+ · running$/, 'the item is named by the call title (B-085)');
+  assert.equal((await bubble.locator('.call-item-state').textContent()).trim(), 'On call');
+  assert.equal(await page.locator('.message-scroller .message', { hasText: 'Hello in the call' }).count(), 0, 'the line is no row of the chat');
   await shot('voice-settings-07-talk-in-chat');
   await rpc.call('calls.end', { callId: line.meta.call.id });
   await until(async () => /^Call · .+ · \d+:\d{2}$/.test((await bubble.getAttribute('aria-label') ?? '').trim()), 'the ended call shows how long it ran');
+  assert.equal((await bubble.locator('.call-item-state').textContent()).trim(), 'Call ended');
+  await bubble.click();
+  const sheet = page.locator('.call-transcript-sheet');
+  await sheet.locator('.message.human', { hasText: 'Hello in the call' }).waitFor({ timeout: 15_000 }); // the row itself, in full
+  assert.ok(await sheet.locator('.message.agent').count() > 0, 'the answer is a line of the call, in its sheet');
+  assert.match((await sheet.textContent()) ?? '', /Call with .+ · Today \d{1,2}:\d{2}/, 'the sheet\'s title: "Call with … · Today 20:55 · 48s"');
+  await shot('voice-settings-08-call-sheet');
+  await page.keyboard.press('Escape');
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   await group.waitFor({ timeout: 15_000 });
 

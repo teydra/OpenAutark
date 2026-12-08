@@ -48,10 +48,11 @@ test('switch: the turn on the other engine rebuilds its session from the ledger,
   const input = h.codex.calls[0];
   // The rebuilt binding's own count goes with it. It follows the shipped prompt texts, whose PC section differs per
   // platform (584 on Windows, 501 on Linux on 23.11.2026) and include the shipped standard's "# How I work" (about 3,000
-  // tokens, read at prompt time), so the test holds the binding and a count in that range.
+  // tokens, read at prompt time; 07.12.2026 the owner's Parts of me added about 500), so the test holds the binding and a
+  // count in that range.
   const { contextTokens, ...binding } = input.session as { ref: string; generation: number; contextTokens: number };
   assert.deepEqual(binding, { ref: 'codex-r1', generation: 1 });
-  assert.ok(Number.isInteger(contextTokens) && contextTokens > 300 && contextTokens < 6_000, `contextTokens ${contextTokens}`);
+  assert.ok(Number.isInteger(contextTokens) && contextTokens > 300 && contextTokens < 6_500, `contextTokens ${contextTokens}`);
   assert.match(textOf(input), /Use CSV please/);
   assert.doesNotMatch(textOf(input), /Earlier messages:|Build the export/, 'no catch-up block: the history is native now');
   assert.equal(h.binding('codex')?.ref, 'codex-r1');

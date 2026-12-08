@@ -115,6 +115,29 @@ export function callRecord(message: Pick<Message, 'kind' | 'meta'>): CallRecord 
   return message.kind === 'status' && call && Array.isArray((call as Partial<CallRecord>).lines) ? call as CallRecord : undefined;
 }
 
+/**
+ * 3.1.91 (owner 07.12.2026: "es wird mir angezeigt, als gibt es eine neue Nachricht, aber das stimmt gar nicht"): a line of
+ * a call – a row marked with its call (meta.call, not the call's own row) or a device's join/leave note (details.callId).
+ * It is the call's, not the chat's: never in the chat log (the call item's transcript shows it), never unread, never the
+ * chat's preview, no push of its own – on every device and in the runtime's summaries (CALL_LINE_SQL). Agents still get
+ * it as before: delivery and context read the rows unchanged.
+ */
+export function callLine(message: Pick<Message, 'kind' | 'meta'>): boolean {
+  if (message.meta.call) return !callRecord(message);
+  return message.kind === 'status' && typeof message.meta.status?.details?.callId === 'string';
+}
+
+/** 3.1.91: whether a row can be its chat's preview – a non-silent line that is no call's line, or a call's own item. */
+export function previewable(message: Pick<Message, 'kind' | 'meta' | 'silent'>): boolean {
+  return callRecord(message) ? true : !message.silent && !callLine(message);
+}
+
+/** callLine in SQL over the messages table (its `kind` and `meta` JSON columns), rule for rule: what list previews and unread counts leave out. */
+// `IS`, not `=`: json_type of a missing path is NULL, and NOT (… AND NULL) would stay NULL – a call row without lines not hidden.
+export const CALL_LINE_SQL = `COALESCE(CASE WHEN json_type(meta, '$.call') IS 'object' THEN NOT (kind IS 'status' AND json_type(meta, '$.call.lines') IS 'array') ELSE kind IS 'status' AND json_type(meta, '$.status.details.callId') IS 'text' END, 0)`;
+/** callRecord in SQL: the call's own row – the chat's call item, shown as its preview. */
+export const CALL_ITEM_SQL = `(kind IS 'status' AND json_type(meta, '$.call.lines') IS 'array')`;
+
 /** B-081: where a call stands now – a ring nobody took is missed once its time is over (also before its end is written). */
 export function callState(record: Pick<CallRecord, 'ring' | 'endedAt'>, now: number): CallState {
   const ring = record.ring;

@@ -42,7 +42,7 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { vocabularyPrompt } from '../../shared/voice/vocabulary.ts';
 import { wavHasVoice } from '../../shared/voice/voiced.ts';
-import { accountTerms, withoutAccounts } from '../../shared/voice/hint.ts';
+import { accountTerms, isOnlyAccountName, withoutAccounts } from '../../shared/voice/hint.ts';
 import { markUncertainWords } from '../../shared/voice/marks.ts';
 import { endpointFor } from '../engines/http/common.ts';
 import { reclaimerOf } from '../files/cleanup.ts';
@@ -182,6 +182,10 @@ export class Transcriber implements VoiceApi, SpeechToText {
     if (await this.voiceless(ref)) return { text: '' }; // heard by nobody: no `by`
     const heard = await this.chain(ref, options);
     let text = heard.text;
+    if (isOnlyAccountName(text, this.accountTerms(s))) { // 08.12.2026: a recognizer's made-up login name is no speech
+      s.log?.info?.('transcript was only an account name', { by: heard.by }); // never the words
+      text = '';
+    }
     try { text = s.secrets.redact(text); } catch { /* vault locked: the context redacts again before any engine sees it */ }
     const raw: Hearing = { ...heard, text };
     storeHearing(s, fileId, withPartialNote(raw));

@@ -136,6 +136,7 @@ const ids = (candidates: EngineCandidate[]) => candidates.filter((candidate) => 
 
 test('Auto: codex-live on a plan account first, then the paid engines while the cost lock lets them bill, the free voice last', () => {
   assert.deepEqual(ids(choice({})), ['codex-live', 'gpt-live', 'talker']);
+  assert.equal(choice({}).find((candidate) => candidate.offer.id === 'talker')!.offer.label, 'Free voice (slower)');
   assert.equal(autoEngine(choice({})), 'codex-live');
   const off = choice({ accounts: [{ ...plan, planVoice: undefined }, key] });
   assert.equal(off[0].offer.available, false);
@@ -154,6 +155,20 @@ test('Auto: codex-live on a plan account first, then the paid engines while the 
   assert.deepEqual(choice({ pick: 'gpt-live', mayBill: () => false })[0].offer.id, 'codex-live', 'a pick the lock refuses is no pick');
   assert.deepEqual(tryOrder(choice({}), ['webrtc']).map((candidate) => candidate.offer.id), ['codex-live', 'gpt-live']);
   assert.equal(fallbackLine('codex-live', 'talker'), 'ChatGPT Live didn\'t connect – using the free voice.');
+});
+
+test('1.4.7679: a plan at its limit greys ChatGPT Live with why; a second plan that is free takes the call', () => {
+  const held = (account: Account) => (account.id === 'acc_plan' ? 'limit until 10 Dec 08:38' : undefined);
+  const limited = choice({ held });
+  assert.equal(limited[0].offer.id, 'codex-live');
+  assert.equal(limited[0].offer.available, false);
+  assert.equal(limited[0].offer.why, 'limit until 10 Dec 08:38');
+  assert.equal(autoEngine(limited), 'gpt-live');
+  assert.equal(choice({ held, pick: 'codex-live' })[0].offer.id, 'codex-live', 'a pick that can\'t run is no pick – Auto\'s order stays');
+  const second = account('acc_plan2', { provider: 'codex', home: 'h2', planVoice: true, priority: 2 });
+  const both = choice({ accounts: [plan, second, key], held });
+  assert.equal(both[0].offer.available, true);
+  assert.equal(both[0].account?.id, 'acc_plan2');
 });
 
 // ------------------------------------------------------------------ the sideband

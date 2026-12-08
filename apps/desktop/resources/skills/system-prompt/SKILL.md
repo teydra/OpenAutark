@@ -23,7 +23,8 @@ Each text is a file. The copy highest up stands:
    `security/trust/<topic>.md` (only in Trust AI mode). My own "# How I work" is the exception: it stands on top of my
    SYSTEM.md file, and the prompt reads it after my role.
 2. **The company's** – in the data folder: `prompts/standard.md` (How I work), `prompts/language.md`,
-   `security/<mode>/<topic>.md`. It counts for every agent without a copy of its own.
+   `security/<mode>/<topic>.md`. It counts for every agent without a copy of its own. `prompts/company-how.md` adds
+   instead: its standard is empty; it stands under "# How I work".
 3. **The standard** – Autark's own text. Each app update brings its newest version.
 
 My SYSTEM.md (role, what I have here) and HUMAN.md are only mine; they have no standard.

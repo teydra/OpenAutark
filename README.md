@@ -54,8 +54,18 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   rights.
 - **Mac:** open the DMG and drag Autark into Applications. The app is ad-hoc signed, without Apple notarization: on the
   first start, right-click Autark → **Open** → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
-- **Linux:** make the AppImage executable (`chmod +x autark-linux-x64.AppImage`) and start it. It needs FUSE 2
-  (`libfuse2`), a working Chromium sandbox and a system keyring (GNOME Keyring or KWallet).
+- **Linux:** paste this one line into a terminal:
+
+  ```sh
+  wget -qO- https://raw.githubusercontent.com/teydra/OpenAutark/main/scripts/install-linux.sh | bash
+  ```
+
+  It ([the script](scripts/install-linux.sh)) downloads the same AppImage as above, checks its SHA-256, puts it at
+  `~/Applications/Autark.AppImage`, adds Autark with its icon to your app menu and starts it. It asks for your password
+  only if a system package is missing. Run it as your normal user; running it again installs the newest version.
+  By hand instead: `chmod +x autark-linux-x64.AppImage`, then start it (a downloaded file is not executable, so a
+  double-click alone does nothing). Autark needs libnss3, libasound2, `fusermount3` (package `fuse3`), a working
+  Chromium sandbox and a system keyring (GNOME Keyring or KWallet). It does not need libfuse2.
 - **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your PC's Remote ID
   (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
 - **iPhone:** iOS installs apps only through the App Store or Apple's developer programme. Autark on your PC serves a web

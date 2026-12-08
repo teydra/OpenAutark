@@ -5,13 +5,13 @@
 // Owns: wiring the flow to the runtime, the accounts and refused-sign-in signals, timers and the window's focus, and the buttons.
 // Never: the flow's steps or texts (plan-setup.ts) or settings writes.
 
-import { signal } from '@preact/signals';
 import { useEffect, useRef } from 'preact/hooks';
 import type { DetectionReport } from '../../shared/model/providers.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, signInFailures } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
-import { PLAN_LABELS, PLAN_PROVIDERS, startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider, type PlanView } from './plan-setup.ts';
+import { PLAN_LABELS, PLAN_PROVIDERS, startPlanSetup, type PlanEnv, type PlanFlow, type PlanProvider } from './plan-setup.ts';
+import { planFlow } from './plan-status.ts';
 
 const PLAN_RPC: PlanEnv['rpc'] = {
   install: (provider) => rpc.call('accounts.install', { provider }),
@@ -25,8 +25,6 @@ const focus: PlanEnv['focus'] = (fire) => {
   return () => window.removeEventListener('focus', onFocus);
 };
 
-/** The line of the running or last finished flow, and which button runs. */
-export const planFlow = signal<{ view?: PlanView; running: PlanProvider | null }>({ running: null });
 let flow: PlanFlow | null = null;
 /** The mounted setup's forced scan, called when a flow finished. */
 let rescan: (() => void) | null = null;
@@ -34,7 +32,7 @@ let rescan: (() => void) | null = null;
 /** Starts the flow for `provider` (a running one is replaced). */
 function startPlan(provider: PlanProvider, report: () => DetectionReport | null): void {
   flow?.cancel();
-  planFlow.value = { view: planFlow.value.view, running: provider };
+  planFlow.value = { running: provider };
   const handle = startPlanSetup(provider, { rpc: PLAN_RPC, accounts, failures: signInFailures, report, timer, deadline: timer, focus, show: (view) => { planFlow.value = { ...planFlow.value, view }; } });
   flow = handle;
   void handle.done.then((result) => {

@@ -17,7 +17,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { isDayOnly } from '../../shared/model/day-settings.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { toTask } from '../tasks/repo.ts';
+import { toTask } from '../../shared/model/from-row.ts';
 
 type Row = Record<string, unknown>;
 
@@ -88,7 +88,7 @@ export function todoRow(task: Task, zone?: string): CalendarEvent | undefined {
 
 /** The SQL that picks a member's tasks (alias `t`): the person's own, a colleague's, or an agent's. */
 function whose(ownerId: string): { sql: string; params: string[] } {
-  if (ownerId === HUMAN_ID) return { sql: `t.assignee_kind = 'human' AND (t.assignee_id IS NULL OR t.assignee_id = 'human')`, params: [] };
+  if (ownerId === HUMAN_ID) return { sql: `t.assignee_kind = 'human' AND t.assignee_id IS NULL`, params: [] };
   if (isPersonId(ownerId)) return { sql: `t.assignee_kind = 'human' AND t.assignee_id = ?`, params: [ownerId] };
   return { sql: `t.assignee_kind = 'agent' AND t.assignee_id = ?`, params: [ownerId] };
 }

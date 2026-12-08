@@ -14,6 +14,7 @@
 import { createHash } from 'node:crypto';
 import { sentBefore } from '../bridge/message-client-id.ts';
 import { int, toJson, type Db } from '../db/database.ts';
+import { CALL_ITEM_SQL, CALL_LINE_SQL } from '../../shared/model/call.ts';
 import { nul } from '../store/rows.ts';
 import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import { isId, newId } from '../../shared/ids.ts';
@@ -128,10 +129,10 @@ export class MessageRepo {
       .reverse();
   }
 
-  /** Unread for a reader: after its cursor, not silent, not streaming, not authored by itself. */
+  /** Unread for a reader: after its cursor, not silent, not streaming, not authored by itself, not a call's line (3.1.91). */
   unread(conversationId: string, readerId: string, readSeq: number): number {
     const row = this.db.get<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND seq > ? AND silent = 0 AND state != 'streaming' AND author_id != ?`,
+      `SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND seq > ? AND silent = 0 AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`,
       [conversationId, readSeq, readerId],
     );
     return Number(row?.n ?? 0);
@@ -141,16 +142,16 @@ export class MessageRepo {
   unreadCounts(conversationId: string, readerId: string, readSeq: number): { unread: number; important: number } {
     const row = this.db.get<{ n: number; important: number | null }>(
       `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' THEN 1 ELSE 0 END) AS important FROM messages
-       WHERE conversation_id = ? AND seq > ? AND silent = 0 AND state != 'streaming' AND author_id != ?`,
+       WHERE conversation_id = ? AND seq > ? AND silent = 0 AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`,
       [conversationId, readSeq, readerId],
     );
     return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0) };
   }
 
-  /** Last visible (non-silent) message, for list previews. */
+  /** Last visible message, for list previews: a non-silent one that is no call's line, or a call's own item (3.1.91). */
   last(conversationId: string): Message | undefined {
     const row = this.db.get<Row>(
-      'SELECT * FROM messages WHERE conversation_id = ? AND silent = 0 ORDER BY seq DESC LIMIT 1',
+      `SELECT * FROM messages WHERE conversation_id = ? AND ((silent = 0 AND NOT ${CALL_LINE_SQL}) OR ${CALL_ITEM_SQL}) ORDER BY seq DESC LIMIT 1`,
       [conversationId],
     );
     return row ? toMessage(row) : undefined;

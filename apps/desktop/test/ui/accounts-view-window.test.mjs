@@ -84,7 +84,8 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   const group = page.locator('#settings-models');
   await group.locator('.account-row.provider-claude').nth(3).waitFor({ timeout: 15_000 });
-  await page.waitForTimeout(800); // accounts.running answers after the rows
+  const chip = group.locator('.account-row.provider-claude').first().locator('.state-chip.running');
+  await chip.waitFor({ timeout: 15_000 }); // accounts.running answers after the rows
   // the whole group in one picture: a window as tall as the screen allows (the group scrolls inside the page)
   const shot = async (name) => { await page.waitForTimeout(400); await group.screenshot({ path: path.join(shots, `${name}.png`) }); };
   await size(1280, 4000);
@@ -95,6 +96,8 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   await size(390, 4000);
   await shot('accounts-390-light');
   await size(1280, 1000);
+  // a resize remounts the view: the marker must stay (the last answer), not fall back to the state chip until a fresh one
+  assert.equal(await chip.count(), 1, 'the marker survives a remount');
 
   const labels = async (provider) => (await group.locator(`.account-row.provider-${provider} .set-row-label > span:first-child`).allTextContents()).map((text) => text.trim());
   assert.deepEqual(await labels('claude'), ['Claude Code 5', 'hello', 'Team plan', 'Claude Code 2'], 'the week that resets first on top, the used-up plan after the usable ones');

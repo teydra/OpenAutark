@@ -2,11 +2,11 @@
 // also for the AI itself"): the in-call screen, drawn only from the call's one live state (call-live-store.ts). On a phone
 // it fills the screen over the stack (▾ or Back shrinks it to the pill, CallPill.tsx); on a PC it is a panel docked at the
 // right of the call's chat (chat/call/CallCard.tsx mounts it there when the window is wide enough). Top to bottom: the
-// chat's name and the clock, the engine badge (tap: engine, model, cost, plan state), the AI voice notice; who is in (big
-// faces, a ring on who speaks, what each does now), who listens, who knocks; the red Stop banner with Continue while work
-// is on hold, else the caption's last three lines (the person's partial words greyed; a voice line the person cut short
-// shows the unheard rest greyed); and five controls – Mute, Audio, + Add, Stop, Hang up. A reviewer sees who is in, who
-// listens, what each agent does and whether work is stopped without a tap.
+// chat's name and the clock, the voice switch (EngineLine.tsx VoiceSwitch: the voices with why one cannot run, then engine,
+// model, cost, plan state) and a small + Add, the AI voice notice; who is in (big faces, a ring on who speaks, what each
+// does now), who listens, who knocks; the red Stop banner with Continue while work is on hold (saying "Stop" stops), else
+// the caption's last three lines (the person's partial words greyed; a voice line the person cut short shows the unheard
+// rest greyed); and 1.4.7679 (owner 07.12.2026, calm like Dot) only three controls – Mute, Audio, End.
 // Owns: the screen's markup and its clock. Never: starts or ends audio (the chat header's start and end), changes state
 // itself (call-live-store.ts actions).
 
@@ -18,10 +18,11 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
+import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
+import { liveMiss } from '../chat/call/realtime-call.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
-import { stopCall } from './call-live-store.ts';
-import { EngineBadge } from './EngineLine.tsx';
+import { VoiceSwitch } from './EngineLine.tsx';
 import { captionView, knockingAgents, titleLine } from './in-call-model.ts';
 import { KnockChip } from './KnockChip.tsx';
 import { askPhoneRoutes, audioControlLabel, phoneRoutes } from './phone-route.ts';
@@ -58,14 +59,20 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const caption = captionView(state.caption, state.stop ? 2 : 3);
   const muted = callMuted.value;
   const stopped = !!state.stop;
+  // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
+  const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the Audio control's word
   return (
     <section class={`in-call ${props.layout}${stopped ? ' stopped' : ''}${state.voice?.mode === 'quiet' ? ' quiet' : ''}`} aria-label={`Call in ${title}`} data-call={state.callId}>
       <header class="in-call-head">
         {props.onMinimize && <button type="button" class="icon-button small" aria-label="Shrink the call" title="Shrink the call" onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
         <span class="in-call-title tabular">{titleLine(title, state.startedAt, now)}</span>
-        <EngineBadge voice={state.voice} ranMs={now - state.startedAt} conversation={voiceSessions.value.some((chat) => chat.conversationId === state.conversationId)} />
+        <VoiceSwitch conversationId={state.conversationId} voice={state.voice} ranMs={now - state.startedAt} conversation={voiceSessions.value.some((chat) => chat.conversationId === state.conversationId)} />
+        <button ref={addAnchor} type="button" class="icon-button small" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
+          <Icon name="plus" size={18} />
+        </button>
       </header>
+      {miss && <p class="in-call-notice in-call-miss" role="status">{miss}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <div class="in-call-body">
         <Roster state={state} now={now} compact={props.layout === 'panel'} gateAt={gateAt} />
@@ -73,6 +80,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       </div>
       <div class="in-call-caption" aria-live="polite">
         {stopped && <StopBanner state={state} />}
+        {cannotSpeak.value && voiceSessions.value.some((chat) => chat.conversationId === state.conversationId) && <p class="in-call-notice">{CANNOT_SPEAK}</p>}
         {caption.map((line) => (
           <p key={line.key} class={`in-call-line${line.partial ? ' partial' : ''}`} data-side={line.side}>
             <strong>{line.name}:</strong> “{line.heard}{line.unheard && <span class="unheard">{line.unheard}</span>}”
@@ -84,14 +92,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
           <Icon name="microphone" size={20} /><span>{muted ? 'Unmute' : 'Mute'}</span>
         </button>
         <span class="call-control audio"><AudioPicker compact /><span>{audioControlLabel(phoneRoutes.value)}</span></span>
-        <button ref={addAnchor} type="button" class="call-control" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
-          <Icon name="plus" size={20} /><span>Add</span>
-        </button>
-        <button type="button" class="call-control stop" aria-label="Stop the agents' work" title="Stop – same as saying “Stop”" disabled={stopped} onClick={() => stopCall(state.callId)}>
-          <Icon name="stop" size={20} /><span>Stop</span>
-        </button>
         <button type="button" class="call-control hang-up" aria-label="Hang up" title="Hang up" onClick={props.onHangUp}>
-          <Icon name="phone-disconnect" size={20} /><span>Hang up</span>
+          <Icon name="phone-disconnect" size={20} /><span>End</span>
         </button>
       </div>
       <AddSheet state={state} open={adding} onClose={() => setAdding(false)} anchor={addAnchor.current} />

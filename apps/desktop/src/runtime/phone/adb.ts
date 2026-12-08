@@ -10,7 +10,7 @@
 // phone.say has no bubble here and says so (the Autark app's driver has one).
 // The test profile WORKFORCE_ADB=none (adbOverride) finds no adb anywhere.
 // Never: runs adb through a shell on this PC, sends keys that lock or power off the phone,
-// installs or uninstalls apps, or touches developer settings.
+// or accepts raw commands from an agent (fixed maintenance: maintenance.ts, SDK: sdk-tools.ts).
 
 import { existsSync } from 'node:fs';
 import os from 'node:os';
@@ -27,6 +27,8 @@ import { connectPhone, disconnectPhone, discoverPhones, pairPhone, type AdbRun }
 import { inputText, keycode, sdkCandidates, shQuote } from './adb-args.ts';
 import { parseAdbState } from './adb-state.ts';
 import { lockLine } from './wait.ts';
+import { maintain, type CheckPhone, type Maintenance } from './maintenance.ts';
+import { SdkTools, type EmulatorArgs } from './sdk-tools.ts';
 import type { PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
 
 export type { AdbExec, ExecResult } from './adb-exec.ts';
@@ -54,7 +56,7 @@ export interface AdbDeps {
 
 const DUMP_PATH = '/data/local/tmp/workforce-ui.xml';
 /** Over ADB an app opens by its package; the name under its icon works through the Autark app. */
-const OPEN_BY_NAME_ADB = 'Over ADB I open an app by its package (adb shell pm list packages lists them); the name under its icon works on a phone with the Autark app.';
+const OPEN_BY_NAME_ADB = 'Over ADB I open an app by its package (phone.apps lists them); the name under its icon works on a phone with the Autark app.';
 const MAX_EDGE = 1600;
 const REUSE_MS = 1000;
 
@@ -71,10 +73,17 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   /** adb was found on this PC at the last look (installed()). */
   private found = false;
   private readonly now: () => number;
+  private readonly sdk: SdkTools;
+  private readonly exec: AdbExec = (command, args, opts) => this.deps.exec
+    ? this.deps.exec(command, args, opts)
+    : spawnAdb(this.deps.supervisor, command, args, opts);
 
   constructor(deps: AdbDeps) {
     this.deps = deps;
     this.now = deps.now ?? Date.now;
+    this.sdk = new SdkTools({
+      ...deps, exec: this.exec, devices: () => this.devices(), adbAvailable: () => this.available(),
+    });
   }
 
   /** Is adb installed on this PC? */
@@ -82,8 +91,8 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     return Boolean(await this.locate());
   }
 
-  async devices(): Promise<PhoneDevice[]> {
-    const result = await this.run(['devices', '-l'], { timeoutMs: 15_000 });
+  async devices(timeoutMs = 15_000): Promise<PhoneDevice[]> {
+    const result = await this.run(['devices', '-l'], { timeoutMs, maxBytes: 256 * 1024 });
     const devices = parseDevices(text(result.stdout));
     this.recent = { at: this.now(), devices };
     this.attach(new Set(devices.filter((device) => device.state === 'device').map((device) => device.serial)));
@@ -239,6 +248,12 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     throw new WorkforceError('unavailable', 'phone.say works only through the Autark app on the phone; over ADB the phone has no bubble. I write to the person in the chat instead.');
   }
 
+  runMaintenance(serial: string | undefined, op: Maintenance, signal: AbortSignal, check: CheckPhone): Promise<unknown> {
+    return maintain({ devices: (timeoutMs) => this.devices(timeoutMs), run: this.runner, apkInfo: (file) => this.sdk.apkInfo(file) }, check, serial, op, signal);
+  }
+
+  emulator(args: EmulatorArgs, signal: AbortSignal): Promise<unknown> { return this.sdk.emulator(args, signal); }
+
   // ------------------------------------------------------------------ internals
 
   /** A stopped step sends nothing more. */
@@ -296,8 +311,7 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
   private async run(args: string[], options: { timeoutMs: number; maxBytes?: number; allowFailure?: boolean }): Promise<ExecResult> {
     const adb = await this.locate();
     if (!adb) throw new WorkforceError('unavailable', 'adb (Android platform tools) is not installed on this PC. Install "Android SDK Platform-Tools" (winget install Google.PlatformTools – skill phone-adb) and put adb on the PATH.');
-    const exec: AdbExec = this.deps.exec ?? ((command, argv, opts) => spawnAdb(this.deps.supervisor, command, argv, opts));
-    const result = await exec(adb, args, { timeoutMs: options.timeoutMs, maxBytes: options.maxBytes ?? 4 * 1024 * 1024 });
+    const result = await this.exec(adb, args, { timeoutMs: options.timeoutMs, maxBytes: options.maxBytes ?? 4 * 1024 * 1024 });
     if (result.code !== 0 && !(options.allowFailure && result.code !== null)) {
       const stderr = result.stderr.trim().split(/\r?\n/).slice(-2).join(' ').slice(0, 300);
       if (/unauthorized/i.test(stderr)) throw new WorkforceError('unavailable', 'The phone has not allowed this PC yet: unlock it and accept the "Allow USB debugging" prompt.');
