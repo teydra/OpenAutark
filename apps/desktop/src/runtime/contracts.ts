@@ -81,7 +81,7 @@ export interface OrgService {
   require(id: string): Agent;
   /** The agent's instructions: its SYSTEM.md now ('' without one) – the one place they live (agent-core). */
   instructions(id: string): string;
-  create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; createdBy: string }): Agent;
+  create(input: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; home?: string; createdBy: string }): Agent;
   /** `patch.instructions`: the whole new SYSTEM.md, written before the row is saved. */
   update(id: string, patch: AgentPatch): Agent;
   archive(id: string): void;

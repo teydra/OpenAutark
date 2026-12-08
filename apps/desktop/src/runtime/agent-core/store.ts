@@ -13,7 +13,8 @@ import type { AgentCoreNotice, AgentCoreProblem } from '../../shared/model/agent
 import type { Agent } from '../../shared/model/org.ts';
 import { QuietNotice, type TextNotice } from '../root/notice.ts';
 import { TextDoc, writeAtomic, type OwnWrites } from '../root/text-doc.ts';
-import { isCoreFolderName, manifestFile, manifestText, readManifest, SYSTEM_LIMITS, systemFile, type SystemRead } from './layout.ts';
+import { readManifest } from '../../host/agent-manifest.ts';
+import { isCoreFolderName, manifestFile, manifestText, SYSTEM_LIMITS, systemFile, type SystemRead } from './layout.ts';
 import { NOTICES } from './info.ts';
 import { homeOf } from './home.ts';
 
@@ -66,9 +67,9 @@ export class FolderStore {
   }
 
   /** agent.json and SYSTEM.md (`text`) of a new agent; false (and a notice) when the folder cannot be written. */
-  writeFolder(agent: Agent, text: string): boolean {
+  writeFolder(agent: Agent, text: string, home?: string): boolean {
     try {
-      this.writeManifest(agent);
+      this.writeManifest(agent, home === undefined ? undefined : { home });
       this.write(agent.id, text);
       return true;
     } catch (error) {

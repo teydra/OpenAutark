@@ -21,7 +21,8 @@ import { HOME_MAX_CHARS, type AgentHome, type AgentHomeProblem } from '../../sha
 import { discoverSkills, type DiscoveryResult } from '../skills/discover.ts';
 import { projectFiles, type ProjectFile } from '../skills/project-files.ts';
 import { signature } from '../root/text-doc.ts';
-import { isCoreFolderName, manifestFile, readManifest } from './layout.ts';
+import { readManifest } from '../../host/agent-manifest.ts';
+import { isCoreFolderName, manifestFile } from './layout.ts';
 
 export type HomePaths = Pick<Paths, 'data' | 'workspace' | 'resources' | 'temp'>;
 

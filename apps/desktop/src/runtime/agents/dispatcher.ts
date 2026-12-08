@@ -105,7 +105,9 @@ export class DispatcherImpl implements Dispatcher {
     this.deps = deps;
     this.restarts = new RestartGuard(deps.restartLimit);
     this.live = new LiveStatus(deps.services, () => this.activity());
-    this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split), (agentId) => this.accounts.usable(agentId));
+    // A microtask after bindTurn the engine's run() has begun: lines refused before it make the first request (dispatch-fold.ts).
+    this.runs = new RunningTurns(deps, this.live, (agentId, split) => this.handOver(agentId, split), (agentId) => this.accounts.usable(agentId),
+      (entry) => queueMicrotask(() => this.folds.kick(`${entry.agentId}:`)));
     // Einfach-Runde 2 point 3: an agent held for an account runs again the moment one can run it – its wakes and its parts.
     this.accounts = new AccountGate(deps.services, (agentIds) => { for (const id of agentIds) this.pump(id); this.lanes.fire(); }, deps.timers);
     this.lanes = new SplitLanes({

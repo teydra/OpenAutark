@@ -6,6 +6,7 @@
 // F28/F02 (16.11.2026): when every fitting account is out, the reason names the accounts – which is used up or paused
 // until when, which is signed out, failing or switched off ("Codex used up until 18 Nov 08:26 · Claude Code, Claude Code 2,
 // Claude Code 3 switched off"); the fixed sentence read as wrong while plans with quota left were switched off.
+// 07.12.2026: a failing account says why ("Claude Code 3 failing: Claude Code is not installed"), one group per reason.
 // 30.11.2026 (feedback 3EF84743): when only paid use could run a fitting model and Settings do not allow it, the error is
 // the cost lock's (accounts/paid-lock.ts, paid_fallback_off), retried when the first plan has its quota again.
 // Owns: these texts and when a model's accounts are back (backAt). Never: routes, or changes state.
@@ -130,12 +131,19 @@ export function accountsReason(s: Pick<RuntimeServices, 'accounts' | 'settings'>
   try { accounts = s.accounts.list(); } catch { return undefined; }
   const zone = profileZone(s);
   const timed = new Map<string, { at: number; labels: string[] }>();
-  const states = new Map<string, string[]>(STATE_GROUPS.map((state) => [state, []]));
+  const states = new Map<string, { rank: number; labels: string[] }>();
   for (const account of accounts) {
     if (!engineFor(account.provider)) continue; // media-only accounts run no turn
     const label = excerpt(account.label?.trim() || account.provider, 32);
     const state = !account.enabled || account.state === 'disabled' ? 'switched off' : account.state === 'needs_login' ? 'signed out' : account.state === 'error' ? 'failing' : undefined;
-    if (state) { states.get(state)!.push(label); continue; }
+    if (state) {
+      const why = state === 'failing' ? account.checkMessage?.replace(/\.$/, '') : undefined;
+      const what = why ? `${state}: ${why}` : state;
+      const group = states.get(what) ?? { rank: STATE_GROUPS.indexOf(state), labels: [] };
+      group.labels.push(label);
+      states.set(what, group);
+      continue;
+    }
     const wait = waitOf(account, models, now);
     if (!wait) continue;
     const key = `${wait.used ? 'used up' : 'paused'} until ${stampText(wait.at, zone, now)}`;
@@ -145,7 +153,7 @@ export function accountsReason(s: Pick<RuntimeServices, 'accounts' | 'settings'>
   }
   const groups = [
     ...[...timed].sort((a, b) => a[1].at - b[1].at).map(([what, group]) => ({ what, labels: group.labels })),
-    ...[...states].filter(([, labels]) => labels.length).map(([what, labels]) => ({ what, labels })),
+    ...[...states].sort((a, b) => a[1].rank - b[1].rank).map(([what, group]) => ({ what, labels: group.labels })),
   ];
   if (!groups.length) return undefined;
   const names = (labels: string[]) => `${labels.slice(0, MAX_NAMES).join(', ')}${labels.length > MAX_NAMES ? ` +${labels.length - MAX_NAMES}` : ''}`;
