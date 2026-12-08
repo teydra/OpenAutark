@@ -241,7 +241,8 @@ export class Registry implements ToolRegistry {
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).
     if (!target) {
-      const refused = await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);
+      const refused = (placedIn.target ? undefined : tool.refusedNow?.(ctx)) // before the gate: nobody approves what cannot run
+        ?? await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);
       if (refused) { report(false); return refuse(refused); }
     }
     const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest }, callId, idemKey, target?.name);

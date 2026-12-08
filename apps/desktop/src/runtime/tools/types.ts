@@ -172,6 +172,8 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   waits?: true;
   /** Withhold a prior result that may have been recorded before the current output policy. Never re-run it. */
   suppressResultReplay?(): boolean;
+  /** Why no call can run as things stand (a priced app tool while paid use is off): refused before anyone is asked to approve it. */
+  refusedNow?(ctx: ToolContext): string | undefined;
   /** The journal's one-line summary; without it the journal shows the tool's name. */
   describe?(args: A, ctx: ToolContext): ActionDescription;
   run(args: A, ctx: ToolContext): Promise<ToolOutput>;
