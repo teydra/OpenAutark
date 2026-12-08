@@ -95,9 +95,8 @@ export class Mind {
   /** The newest seq I read, per chat. */
   readonly seen = new Map<string, number>();
   /**
-   * My last lines, for what a note may draw on: each without the app's own notice that woke the turn (08.12.2026: a status line
-   * is no one's words and never a note's source), and with the person's own words in it apart – the only ground for a go-ahead
-   * (grounds.ts).
+   * My last lines, for what a note may draw on, each with the person's own words in it apart – the only ground for a go-ahead
+   * (08.12.2026, grounds.ts).
    */
   readonly recent: Array<{ source: string; person: string }> = [];
   private next = 1;

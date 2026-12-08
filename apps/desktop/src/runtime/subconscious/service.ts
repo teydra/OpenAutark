@@ -86,16 +86,12 @@ export interface SubconsciousDeps {
 
 type BeforeTurn = Parameters<NonNullable<Subconscious['beforeTurn']>>[0];
 
-/**
- * What the call before a turn weighs: the person's lines when a person wrote, else a colleague's with content, else the turn's
- * task – with the app's notice that woke it apart (`event`, 08.12.2026: never a note's source, mind.ts); undefined without content.
- */
-function wakeOf(input: BeforeTurn): { said: string; from: 'person' | 'colleague' | 'task'; event?: string } | undefined {
-  const event = input.taskEvent?.trim();
-  const wake: { said: string; from: 'person' | 'colleague' | 'task'; event?: string } = input.said ? { said: input.said, from: 'person' as const }
+/** What the call before a turn weighs: the person's lines when a person wrote, else a colleague's with content, else the turn's task; undefined without content. */
+function wakeOf(input: BeforeTurn): { said: string; from: 'person' | 'colleague' | 'task' } | undefined {
+  const wake = input.said ? { said: input.said, from: 'person' as const }
     : input.woke && hasContent(input.woke) ? { said: input.woke, from: 'colleague' as const }
-      : { said: input.taskText ?? '', from: 'task' as const, ...(event ? { event } : {}) };
-  return hasContent(`${wake.said}\n${wake.event ?? ''}`) ? wake : undefined;
+      : { said: input.taskText ?? '', from: 'task' as const };
+  return hasContent(wake.said) ? wake : undefined;
 }
 
 export class SubconsciousImpl implements Subconscious {
@@ -207,7 +203,7 @@ export class SubconsciousImpl implements Subconscious {
       const started = Date.now();
       const pace = input.callId ? 'beside' : this.pace(services); // FIXES-3 D2: a turn a running call hands over starts at once, as on a slow lane
       const line = this.minds.look({
-        agent: input.agent, ...(input.conversationId ? { conversationId: input.conversationId } : {}), thread: input.thread, said: wake.said, from: wake.from, ...(wake.event ? { event: wake.event } : {}),
+        agent: input.agent, ...(input.conversationId ? { conversationId: input.conversationId } : {}), thread: input.thread, said: wake.said, from: wake.from,
         ...(input.mode ? { mode: input.mode } : {}), ...(held ? { held: true } : {}), ...(pace === 'beside' ? { beside: true } : {}), ...(input.signal ? { signal: input.signal } : {}),
       });
       this.track(line);

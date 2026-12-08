@@ -1,7 +1,6 @@
 // The subconscious's hook point in a turn: agents/turn-prepare.ts hands beforeTurn what people wrote (`said`) and, v1 14.11.2026,
 // what other agents wrote (`woke`: not the agent's own lines, not status lines) and the turn's task as it reads it (`taskText`: its
-// title, and its notes when no note woke it – findings 14.11.; the wake's newest note apart as `taskEvent`, the app's notice and no
-// one's words – 08.12.2026; a chat wake's note never), a person's file-only message as its
+// title and the wake's newest note, else its notes – findings 14.11.; a chat wake's note never), a person's file-only message as its
 // file names, and puts what beforeTurn returns into the plan and
 // from there into the engine's input – no tips and no hints in any prompt. Nothing of the subconscious runs after a turn.
 // Owns: these assertions only. Never: real models or engines.
@@ -49,25 +48,12 @@ test('a turn with a task hands its task as it reads it: the title and the wake\'
   h.services.subconscious.beforeTurn = async (input) => { asked.push(input); return undefined; };
   const task = h.tasks.create({ title: 'Export report', notes: 'October, as a PDF.', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: 'human' });
   await planTurn(h.services, h.request({ conversationId: undefined, taskId: task.id, reason: 'retry', notes: [{ text: 'The export failed.', at: 1 }, { text: 'Retry: the disk has room again.', at: 2 }] }));
-  assert.equal(asked[0].taskText, 'Export report');
-  assert.equal(asked[0].taskEvent, 'Retry: the disk has room again.', '08.12.2026: the wake\'s note is the app\'s notice, apart from the task');
+  assert.equal(asked[0].taskText, 'Export report\nRetry: the disk has room again.');
   assert.deepEqual([asked[0].said, asked[0].woke], ['', '']);
   await planTurn(h.services, h.request({ conversationId: undefined, taskId: task.id, reason: 'task', notes: [] }));
   assert.equal(asked[1].taskText, 'Export report\nOctober, as a PDF.', 'no note: the task\'s own notes');
-  assert.equal(asked[1].taskEvent, undefined);
   await planTurn(h.services, h.request());
   assert.equal(asked[2].taskText, undefined);
-});
-
-test('08.12.2026 (feedback 23.1.6): a wait the lead ended wakes the task with the app\'s notice apart – it never reads as the task\'s own words', async () => {
-  const h = setup();
-  const asked: Asked[] = [];
-  h.services.subconscious.beforeTurn = async (input) => { asked.push(input); return undefined; };
-  const task = h.tasks.create({ title: 'First public post on the new channel', notes: 'Goes out only with the owner\'s OK.', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: 'human' });
-  const notice = 'The lead ended my wait on them in "First public post on the new channel" – it is mine to move again.';
-  await planTurn(h.services, h.request({ conversationId: undefined, taskId: task.id, reason: 'task', notes: [{ text: notice, at: 1 }] }));
-  assert.equal(asked[0].taskEvent, notice);
-  assert.ok(!asked[0].taskText?.includes('ended my wait'), `the notice is not in the task text: ${asked[0].taskText}`);
 });
 
 test("reviews 14.11.: a person's message with only a file is still theirs (said names it); a chat wake on a task brings the task, never its note", async () => {

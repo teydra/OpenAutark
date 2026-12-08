@@ -3,8 +3,8 @@
 // "From my memory" hint said the OK was passed on and the post may go out, citing a note that said the opposite. (2) The mind kept
 // a company fact "the lead ended the wait after the owner's OK", drawn from the app's status line alone. This file replays both
 // with a fake mind answer (subconscious/mind.ts, grounds.ts) and asserts: a hint that states a go-ahead stands only on a note
-// that states one; a kept note that states one stands only on the person's own words; the app's notice on a task is marked in
-// the mind's line and never a note's source; and the rule's own sentences (grantsPermission, grounded).
+// that states one; a kept note that states one stands only on the person's own words – the app's notice in the task's wake
+// grounds none; and the rule's own sentences (grantsPermission, grounded).
 // Owns: these assertions only. Never: real models, engines or network.
 
 import { test } from 'node:test';
@@ -50,8 +50,8 @@ function world() {
   const say = (body: string, authorId = 'human') => f.chats.send({ conversationId: chat.id, authorId, body });
   const note = (title: string, text: string) => { f.clock.advance(1000); return knowledge.memoryWrite({ folder: 'company', title, text }); };
   const minds = (opener: ChatOpener) => new Minds({ services: () => f.services, opener: () => opener });
-  // the task wakes the turn: its title, and the app's notice that the wait ended
-  const woke = (extra: Partial<MindInput> = {}): MindInput => ({ agent: ida, thread: 'main', conversationId: chat.id, said: TITLE, from: 'task', event: NOTICE, ...extra } as MindInput);
+  // the task wakes the turn as it reads it: its title and the wake's note – here the app's notice that the wait ended
+  const woke = (extra: Partial<MindInput> = {}): MindInput => ({ agent: ida, thread: 'main', conversationId: chat.id, said: `${TITLE}\n${NOTICE}`, from: 'task', ...extra } as MindInput);
   const byMind = () => writes.filter((item) => item.by === SUBCONSCIOUS_ID);
   return { f, knowledge, say, note, minds, woke, byMind };
 }

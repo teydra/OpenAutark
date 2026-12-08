@@ -21,7 +21,7 @@ import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
 import { KnowledgeStore } from '../../../src/runtime/knowledge/service.ts';
 import { SubconsciousImpl } from '../../../src/runtime/subconscious/service.ts';
-import { HELD_LINE, NOTICE_LABEL, turnFacts, WAKE_LABEL } from '../../../src/runtime/subconscious/route-turn.ts';
+import { HELD_LINE, turnFacts, WAKE_LABEL } from '../../../src/runtime/subconscious/route-turn.ts';
 import { planTurn, routeRequest } from '../../../src/runtime/agents/turn-prepare.ts';
 import { setTaskRoute, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
 import type { StructuredRunner } from '../../../src/runtime/decision/types.ts';
@@ -144,12 +144,12 @@ test('a wake without anyone\'s words and without a task: no call, and it runs at
   assert.doesNotMatch(timer.route.reason, /my subconscious/);
 });
 
-test('a task wake without chat lines is weighed on its task: its title and the wake\'s newest note, marked as the app\'s notice (08.12.2026)', async () => {
+test('a task wake without chat lines is weighed on its task: its title and the wake\'s newest note', async () => {
   const w = await world([{ effort: 'high', why: 'books that have to add up' }]);
   w.finish({ engine: 'codex', model: SOL, effort: 'low', route: { reason: 'seed', by: 'rules', category: 'coding' } });
   const task = w.tasks.create({ title: 'Monatsabschluss Oktober', notes: 'Belege liegen in belege/10.', assigneeKind: 'agent', assigneeId: AGENT, createdBy: 'human' });
   const routed = await w.turn(undefined, { conversationId: undefined, taskId: task.id, reason: 'review', notes: [{ text: 'Konrad hat die Buchungen geprüft, zwei fehlen noch.', at: w.clock.now() }] });
-  assert.ok(w.decision.prompts[0].includes(`${WAKE_LABEL.task} Monatsabschluss Oktober\n${NOTICE_LABEL} Konrad hat die Buchungen geprüft, zwei fehlen noch.`), w.decision.prompts[0]);
+  assert.ok(w.decision.prompts[0].includes(` Monatsabschluss Oktober Konrad hat die Buchungen geprüft, zwei fehlen noch.`), w.decision.prompts[0]);
   assert.deepEqual([routed.route.modelId, routed.route.effort, routed.route.by], [SOL, 'high', 'request']);
 });
 

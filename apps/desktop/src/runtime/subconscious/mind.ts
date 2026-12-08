@@ -37,7 +37,7 @@ import { grounded } from './grounds.ts';
 import { HINT_CHARS, HINTS, type MemoryHint } from './hints.ts';
 import { searchHits } from './look.ts';
 import { ABOUT_CHARS, clip, Mind, MIND_SCHEMA, noteLine, opening, redacted, safe, TITLE_CHARS } from './mind-opening.ts';
-import { BESIDE_LINE, cacheLife, EFFORTS, effortCost, HELD_LINE, NOTICE_LABEL, turnFacts, WAKE_LABEL } from './route-turn.ts';
+import { BESIDE_LINE, cacheLife, EFFORTS, effortCost, HELD_LINE, turnFacts, WAKE_LABEL } from './route-turn.ts';
 import { knownShare } from './text.ts';
 import { keepThought } from './thoughts.ts';
 import { SUBCONSCIOUS_ID } from './tools.ts';
@@ -73,8 +73,6 @@ export interface MindInput {
   /** What wakes the turn and whose it is. */
   said: string;
   from: keyof typeof WAKE_LABEL;
-  /** The app's own notice that wakes the turn on its task ("… ended my wait on them", a reminder) – no one's words, never a note's source. */
-  event?: string;
   mode?: string;
   /** The turn's effort is decided already (route-turn.ts requestHolds). */
   held?: boolean;
@@ -121,7 +119,7 @@ export class Minds {
       const got = await this.mindFor(services, opener, input);
       mind = got.mind;
       if (input.signal?.aborted) return undefined;
-      const { line, source, person } = await this.lineText(services, mind, input);
+      const { line, person } = await this.lineText(services, mind, input);
       if (!mind.chat) throw new Error('the mind has no conversation');
       const said = await mind.chat.say({ input: line, ...(input.signal ? { signal: input.signal } : {}) });
       if (input.signal?.aborted) return undefined;
@@ -129,7 +127,7 @@ export class Minds {
       mind.lines += 1;
       mind.by = said.by;
       mind.tokens = said.usage?.inputTokens ?? mind.tokens + Math.ceil(line.length / 4);
-      mind.recent.push({ source, person });
+      mind.recent.push({ source: line, person });
       if (mind.recent.length > SOURCE_LINES + 1) mind.recent.shift();
       const answer = readAnswer(said);
       if (!answer) throw new Error('the answer was no JSON object');
@@ -265,11 +263,10 @@ export class Minds {
   }
 
   /**
-   * One line: the time, what is new in the chat, what wakes the turn (with the app's notice on its task marked as no one's
-   * words), memory changes, the word search's hits, how the coming turn runs. With it what a note may draw on – the line
-   * without that notice – and the person's own words in it (08.12.2026, grounds.ts).
+   * One line: the time, what is new in the chat, what wakes the turn, memory changes, the word search's hits, how the coming
+   * turn runs. With it the person's own words in it – the only ground a note of a go-ahead stands on (08.12.2026, grounds.ts).
    */
-  private async lineText(services: RuntimeServices, mind: Mind, input: MindInput): Promise<{ line: string; source: string; person: string }> {
+  private async lineText(services: RuntimeServices, mind: Mind, input: MindInput): Promise<{ line: string; person: string }> {
     const zone = safe(() => profileZone(services), undefined);
     const now = services.clock.now();
     const out = [`— ${safe(() => fullDateTime(now, zone), new Date(now).toISOString())} —`];
@@ -294,8 +291,6 @@ export class Minds {
     const said = input.said.trim();
     const shown = input.from === 'person' && said && chatHas.includes(said.slice(0, 200));
     out.push('', `${WAKE_LABEL[input.from]} ${shown ? '(the line above)' : clip(said, WAKE_CHARS)}`);
-    const event = input.event?.trim() ? `${NOTICE_LABEL} ${clip(input.event, WAKE_CHARS)}` : '';
-    if (event) out.push(event);
     if (input.from === 'person' && !input.conversationId) person = [said]; // no chat to tell whose: the wake is the person's line
     if (mind.changes.size) {
       const all = [...mind.changes.values()];
@@ -310,11 +305,7 @@ export class Minds {
     const coming = input.held ? HELD_LINE : input.beside ? BESIDE_LINE : turnFacts(services, input.agent, input.conversationId);
     const cost = input.held || input.beside ? '' : effortCost(services, input.agent, now);
     out.push('', ...(coming ? [coming] : []), ...(cost ? [cost] : []), 'My answer as one JSON object.');
-    return {
-      line: redacted(services, out.join('\n')),
-      source: redacted(services, out.filter((part) => !event || part !== event).join('\n')),
-      person: redacted(services, person.join('\n')),
-    };
+    return { line: redacted(services, out.join('\n')), person: redacted(services, person.join('\n')) };
   }
 
   /** The answer's notes, at most MAX_KEEP: each drawn from what I read, an update of its entry or of the note it repeats, else new. */
