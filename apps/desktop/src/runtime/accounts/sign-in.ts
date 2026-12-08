@@ -33,9 +33,11 @@ import { randomUUID } from 'node:crypto';
 import { promises as fsp } from 'node:fs';
 import { SIGN_IN_ENDED, signInStopped, type Account, type ProviderId } from '../../shared/model/providers.ts';
 import type { Lease, Supervisor } from '../system/supervisor.ts';
+import type { Logger } from '../contracts.ts';
 import type { CliId, Executable, ExecutableFinder } from './executables.ts';
 import { openTerminal, type TerminalDeps } from './terminal-login.ts';
 import { watchSignInUrl } from './sign-in-url.ts';
+import { checkReason } from './check-result.ts';
 import { childEnv } from '../engines/codex/server.ts';
 import { acpHomeEnv, acpProvider } from '../engines/acp/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -70,9 +72,10 @@ const noBrowser = (env: NodeJS.ProcessEnv): string => process.platform === 'win3
 /**
  * A running sign-in or sign-out process; `url`/`printed`: a headless sign-in's page and when it printed it (or ended);
  * `away`/`code`/`paste` (B-091): a sign-in finished on another device, its one-time code, its page's code goes to stdin;
- * `ended`: the process ended and its account check is done; `wait`: starts a headless sign-in's stop timer over.
+ * `ended`: the process ended and its account check is done; `wait`: starts a headless sign-in's stop timer over;
+ * `stopped`: why this app ended it ('cancelled', or the stop timer's words).
  */
-interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; away?: boolean; code?: string; paste?: true; ended?: Promise<Account['state'] | undefined>; wait?: () => void }
+interface Running { lease: Lease; action: Action; url?: string; printed?: Promise<void>; away?: boolean; code?: string; paste?: true; ended?: Promise<Account['state'] | undefined>; wait?: () => void; stopped?: string }
 export type SignInStart = { started: boolean; url?: string; code?: string; paste?: true };
 
 /** The variables that point a CLI at the account's own home (none for the default CLI home; Kimi Code's KIMI_CODE_HOME from the ACP table). */
@@ -92,6 +95,8 @@ export interface SignInDeps {
   check(id: string): Promise<void>;
   /** A headless sign-in ended without the account working: account.sign_in_failed with its reason (service.ts). */
   failed?(id: string, message: string): void;
+  /** One line per sign-in start and end: account id, provider and the outcome – never the page, a code or who signs in. */
+  log?: Logger;
   state(id: string): Account['state'] | undefined;
   /** Platform and PATH lookup for the terminal window (tests). */
   terminal?: Partial<Omit<TerminalDeps, 'supervisor'>>;
@@ -134,8 +139,14 @@ export class SignIns {
       return this.started(account.id);
     }
     const exe = await this.deps.finder.find(cliOf(account.provider));
-    if (!exe) throw new WorkforceError('unavailable', `${this.deps.label(account.provider)} is not installed.`);
-    const lease = await this.start(account, flow, 'login', exe, far);
+    if (!exe) {
+      this.note(account, 'failed', 'the program is not installed');
+      throw new WorkforceError('unavailable', `${this.deps.label(account.provider)} is not installed.`);
+    }
+    const lease = await this.start(account, flow, 'login', exe, far).catch((error: unknown) => {
+      this.note(account, 'failed', checkReason(String(error)));
+      throw error;
+    });
     const entry = this.running.get(account.id);
     if (!flow.terminal && entry?.lease === lease) {
       const stop = far ? AWAY_MS : LOGIN_MS;
@@ -143,7 +154,7 @@ export class SignIns {
       let clocked = false;
       entry.wait = () => {
         clearTimeout(timer);
-        timer = setTimeout(() => { clocked = true; void lease.release(); }, stop);
+        timer = setTimeout(() => { clocked = true; entry.stopped = signInStopped(stop); void lease.release(); }, stop);
         timer.unref?.();
       };
       entry.wait();
@@ -213,6 +224,7 @@ export class SignIns {
     this.open.delete(id);
     const running = this.running.get(id);
     this.running.delete(id);
+    if (running) running.stopped = 'cancelled';
     await running?.lease.release();
   }
 
@@ -225,7 +237,9 @@ export class SignIns {
   }
 
   private async start(account: Account, flow: Flow, action: Action, exe: Executable, away = false): Promise<Lease> {
-    await this.running.get(account.id)?.lease.release(); // a sign-in replaces an open sign-out window and vice versa
+    const earlier = this.running.get(account.id);
+    if (earlier) earlier.stopped = 'cancelled';
+    await earlier?.lease.release(); // a sign-in replaces an open sign-out window and vice versa
     const extra = homeEnv(account);
     const paste = away ? flow.away?.paste : undefined;
     const base = this.deps.env ?? process.env;
@@ -249,12 +263,24 @@ export class SignIns {
       void lease.exited.then(() => { entry.url = undefined; entry.code = undefined; printed(); }); // gone with the process
     }
     this.running.set(account.id, entry);
+    if (action === 'login') this.deps.log?.info('sign-in started', { account: account.id, provider: account.provider });
     if (flow.terminal) this.open.set(account.id, { since: this.deps.now(), action });
-    entry.ended = lease.exited.then(async () => {
+    entry.ended = lease.exited.then(async (exit) => {
       if (this.running.get(account.id)?.lease === lease) this.running.delete(account.id);
-      return !this.disposed && (action === 'login' || flow.terminal) ? this.settle(account.id) : undefined;
+      const state = !this.disposed && (action === 'login' || flow.terminal) ? await this.settle(account.id) : undefined;
+      if (action === 'login' && !this.disposed) {
+        if (state === 'ok' || state === 'cooling') this.note(account, 'ok');
+        else if (entry.stopped === 'cancelled') this.note(account, 'cancelled');
+        // a terminal sign-in's process is the window's launcher; on macOS it ends while the window is still open
+        else this.note(account, 'failed', entry.stopped ?? `${flow.terminal ? 'terminal launcher' : 'program'} ended (exit ${exit}), account ${state ?? 'gone'}`);
+      }
+      return state;
     });
     return lease;
+  }
+
+  private note(account: Account, result: 'ok' | 'cancelled' | 'failed', reason?: string): void {
+    this.deps.log?.info('sign-in ended', { account: account.id, provider: account.provider, result, ...(reason ? { reason } : {}) });
   }
 
   /** A new empty folder for one agent sign-in (<agentRoot>/agent-sign-in/<random>): what the agent writes or trusts there is never reused. */

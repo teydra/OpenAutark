@@ -1,11 +1,12 @@
 // Accounts table repository.
-// Owns: row ↔ Account mapping and the few queries AccountService needs.
+// Owns: row ↔ Account mapping, the few queries AccountService needs and the log line of an added or removed row (id and provider only).
 // Never: stores secrets (only `secret_id` references and, for auth 'env', the variable's name in
 // `env_var`) or emits events.
 
 import type { Db, Row } from '../db/database.ts';
 import { bool, int, json, toJson } from '../db/database.ts';
 import type { Account } from '../../shared/model/providers.ts';
+import type { Logger } from '../contracts.ts';
 
 function toAccount(row: Row): Account {
   const opt = <T>(value: unknown): T | undefined => (value === null || value === undefined ? undefined : (value as T));
@@ -27,7 +28,8 @@ function toAccount(row: Row): Account {
 
 export class AccountRepo {
   private readonly db: Db;
-  constructor(db: Db) { this.db = db; }
+  private readonly log?: Logger;
+  constructor(db: Db, log?: Logger) { this.db = db; this.log = log; }
 
   list(): Account[] {
     return this.db.all('SELECT * FROM accounts ORDER BY priority, created_at').map(toAccount);
@@ -39,6 +41,7 @@ export class AccountRepo {
   }
 
   save(a: Account): Account {
+    const added = this.log !== undefined && !this.db.get('SELECT 1 FROM accounts WHERE id = ?', [a.id]);
     this.db.run(`INSERT INTO accounts (id, provider, label, auth, home, base_url, secret_id, env_var, state, plan, email, limits, cooling_until, priority, enabled, detected, device_id, created_at, checked_at, credits, extra_usage, this_pc_only, hold, plan_voice, check_message)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, label = excluded.label, auth = excluded.auth, home = excluded.home,
@@ -51,10 +54,13 @@ export class AccountRepo {
       a.deviceId ?? null, a.createdAt, a.checkedAt ?? null, int(a.credits === true), int(a.extraUsage === true), int(a.thisPcOnly === true),
       a.hold ? toJson(a.hold) : null, int(a.planVoice === true), a.checkMessage ?? null,
     ]);
+    if (added) this.log?.info('account added', { account: a.id, provider: a.provider });
     return a;
   }
 
   remove(id: string): void {
+    const provider = this.log && this.get(id)?.provider;
     this.db.run('DELETE FROM accounts WHERE id = ?', [id]);
+    if (provider) this.log?.info('account removed', { account: id, provider });
   }
 }

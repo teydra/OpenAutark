@@ -119,3 +119,32 @@ test('the runtime is the sign-in\'s one clock: a stop or a CLI that quit says wh
   assert.deepEqual(failed.at(-1), ['acc_far', 'Sign-in stopped after waiting 15 minutes.']);
   await service.dispose();
 });
+
+test('each sign-in start and end writes one line with ids only: ok, cancelled, or failed with its reason', async () => {
+  const { spawn, calls } = fakeSpawn();
+  const lines: Array<[string, Record<string, unknown> | undefined]> = [];
+  const states: Record<string, 'ok' | 'needs_login'> = { acc_ok: 'ok' };
+  const service = new SignIns({
+    finder: fakeFinder({ codex: '/bin/codex' }), supervisor: testSupervisor(spawn), env: {}, now: () => 0, urlWaitMs: 0,
+    label: (provider) => provider, check: async () => {}, state: (id) => states[id] ?? 'needs_login',
+    log: { debug: () => {}, info: (message, data) => { lines.push([message, data]); }, warn: () => {}, error: () => {} },
+  });
+  const run = async (id: string, end: () => unknown) => {
+    await service.login(account({ id, email: 'sam@example.com' }));
+    await end();
+    await tick();
+    await tick();
+  };
+  await run('acc_ok', () => calls[0].child.exit(0));
+  await run('acc_gone', () => service.cancel('acc_gone'));
+  await run('acc_no', () => calls[2].child.exit(1));
+  await assert.rejects(service.login(account({ id: 'acc_missing', provider: 'claude' })));
+
+  const who = (id: string, provider = 'codex') => ({ account: id, provider });
+  assert.deepEqual(lines, [
+    ['sign-in started', who('acc_ok')], ['sign-in ended', { ...who('acc_ok'), result: 'ok' }],
+    ['sign-in started', who('acc_gone')], ['sign-in ended', { ...who('acc_gone'), result: 'cancelled' }],
+    ['sign-in started', who('acc_no')], ['sign-in ended', { ...who('acc_no'), result: 'failed', reason: 'program ended (exit 1), account needs_login' }],
+    ['sign-in ended', { ...who('acc_missing', 'claude'), result: 'failed', reason: 'the program is not installed' }],
+  ]);
+});
