@@ -107,7 +107,7 @@ test('B-091 sign-in sheet: Codex code and Claude Code paste, failure line, close
   // a signed-out plan row shows its sign-in line and nothing about quota or paid extra (Vera, #329)
   for (const row of [codexRow, claudeRow]) {
     assert.equal(await row.locator('.account-limits').count(), 0, 'signed out: no limit bars, no "Limits show once…"');
-    assert.equal(await row.locator('.account-extra-switch, .account-extra-hint').count(), 0, 'signed out: no extra-usage line');
+    assert.equal(await row.locator('.account-extra').count(), 0, 'signed out: no extra-usage line'); // the API-credits block reuses .account-extra-hint – not this rule
   }
   const sheet = page.locator('dialog.sign-in-sheet');
   assert.equal(await sheet.isVisible(), false, 'no sheet before a sign-in');
