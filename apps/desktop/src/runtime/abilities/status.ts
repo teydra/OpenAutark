@@ -42,6 +42,8 @@ export interface AbilityFacts {
   sttRecommended?: LocalNamed;
   /** The speech-to-text function model (routing.stt or the first connected one). */
   sttService?: Named;
+  /** A connected plan login that hears (models/functions.ts STT_LOGINS). */
+  sttLogin?: string;
   /** The host decodes compressed recordings and video sound (G6). */
   hostDecodes: boolean;
   /** The host takes keyframes of videos (the desktop app). */
@@ -69,6 +71,7 @@ function hearSpeech(f: AbilityFacts): Ability {
   if (f.stt && f.engine) return { id, state: 'ready', source: `${f.stt.label} on this PC`, ...(f.hostDecodes ? {} : { note: WAV_ONLY }) };
   if (f.sttInstalled && f.engine) return { id, state: 'setup', source: service, action: download(f.sttInstalled.id, 'Use'), note: `${f.sttInstalled.label} is downloaded but not in use` };
   if (service) return { id, state: 'ready', source: service };
+  if (f.sttLogin) return { id, state: 'ready', source: f.sttLogin };
   if (f.engine && f.sttRecommended) {
     return { id, state: 'setup', ...(f.listener ? { source: named(f.listener) } : {}), action: download(f.sttRecommended.id), note: `Download ${f.sttRecommended.label} (${f.sttRecommended.downloadMb} MB) for accurate dictation` };
   }
@@ -107,7 +110,7 @@ function tool(id: AbilityId, fact: { tools: boolean }, source: string): Ability 
 
 /** The key that turns a kind on (the free or cheapest one) and the line that says so. */
 const KEY_FOR: Record<GenerationKind, { provider: string; note: string }> = {
-  image: { provider: 'fal', note: 'Sign in to Codex with a ChatGPT plan, or add a key – fal.ai is the cheapest' },
+  image: { provider: 'fal', note: 'Sign in to Codex with a ChatGPT plan or to Google Antigravity, or add a key – fal.ai is the cheapest' },
   speech: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },
   music: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },
   sound: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },

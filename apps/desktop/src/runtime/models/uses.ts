@@ -34,7 +34,9 @@ import { GENERAL_MODE } from '../modes/service.ts';
 import { isDecisionModelName } from './catalog-merge.ts';
 import { LOCAL_EMBEDDING_NAME, LocalEmbedder } from '../vectors/local-model.ts';
 import { embeddingChoice, embeddingLockNote } from './embeddings.ts';
-import { functionStatus } from './functions.ts';
+import { functionStatus, loginsFor, STT_LOGINS } from './functions.ts';
+import { hearingOrder } from '../voice/hear-file.ts';
+import { listenerReady } from '../voice/listen-transcribe.ts';
 
 type Resolved = Omit<UseNow, 'use' | 'stored' | 'state'>;
 
@@ -102,8 +104,23 @@ function sttUse(s: RuntimeServices, stored: string, facts: ReturnType<typeof abi
   const plan = planHears({ stt: stored }) ? quiet(() => planAccount(s), undefined) : undefined;
   if (plan) return { kind: 'plan', accountId: plan.id, modelId: PLAN_DICTATION, name: PLAN_DICTATION_NAME, thisPc };
   const found = stored === USE_AUTO && quiet(() => s.accounts.lastDetection?.()?.found?.some((entry) => entry.provider === 'codex' && entry.where === 'this-pc' && !entry.declined), false);
+  const login = sttLogin(s, stored);
+  if (login) return { ...login, thisPc };
   const resolved = sttLocalOrService(s, stored, facts);
   return found ? { ...resolved, note: FOUND_CODEX } : stored === PLAN_DICTATION ? { ...resolved, gone: PLAN_DICTATION_NAME } : resolved;
+}
+
+/** The plan login that hears (Google Antigravity), when it is chosen or the next way in line (hear-file.ts hearingOrder). */
+function sttLogin(s: RuntimeServices, stored: string): Omit<Resolved, 'thisPc'> | undefined {
+  const pick = hearingOrder(stored).includes('login') ? quiet(() => loginsFor(s, STT_LOGINS, 'stt').picks[0], undefined) : undefined;
+  if (!pick) return undefined;
+  if (stored !== pick.login.value) { // a listening model or a service that bills nothing is asked before it
+    if (quiet(() => listenerReady(s), false)) return undefined;
+    const choice = quiet(() => functionStatus(s, 'stt').choice, undefined);
+    const account = choice ? quiet(() => s.accounts.get(choice.accountId), undefined) : undefined;
+    if (account && accountCharge(account) !== 'paid') return undefined;
+  }
+  return { kind: 'plan', accountId: pick.account.id, modelId: pick.login.value, name: loginChoice('stt', pick.login.value)?.label };
 }
 
 function sttLocalOrService(s: RuntimeServices, stored: string, facts: ReturnType<typeof abilityFacts>): Resolved {

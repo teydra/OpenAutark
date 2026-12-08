@@ -36,7 +36,8 @@ export const USE_OFF = 'off';
 export const USE_LOCAL = 'local';
 /** A plan login that makes a use's media itself, as a value of that use: its provider id (models/functions.ts runs it). */
 export const LOGIN_CHOICES: Readonly<Partial<Record<ModelUse, ReadonlyArray<{ value: string; label: string; hint: string }>>>> = {
-  image: [{ value: 'codex', label: 'GPT Image', hint: 'On the ChatGPT plan' }],
+  image: [{ value: 'codex', label: 'GPT Image', hint: 'On the ChatGPT plan' }, { value: 'antigravity', label: 'Gemini image', hint: 'On the Google Antigravity login' }],
+  stt: [{ value: 'antigravity', label: 'Gemini transcription', hint: 'On the Google Antigravity login' }],
 };
 export const loginChoice = (use: ModelUse, value: string) => LOGIN_CHOICES[use]?.find((choice) => choice.value === value);
 /** routing.stt: the ChatGPT plan's dictation (voice/plan-transcribe.ts) – also what "auto" takes first while a plan login is here. */

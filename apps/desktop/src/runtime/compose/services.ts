@@ -67,6 +67,7 @@ import { AccountServiceImpl } from '../accounts/service.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { ExecutableFinder } from '../accounts/executables.ts';
 import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
+import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
 import { Priors } from '../models/priors.ts';
@@ -211,6 +212,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   const supervisor = new Supervisor({ log });
   const finder = new ExecutableFinder();
+  s.agy = agyCli({ supervisor, finder, temp: paths.temp, redact: (text) => secrets.redact(text) });
   // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the feed on GitHub (texts/service.ts).
   const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log });
   s.texts = texts;

@@ -12,7 +12,7 @@
 
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION } from '../../shared/model/models-uses.ts';
+import { loginChoice, USE_AUTO, USE_LOCAL, USE_OFF, PLAN_DICTATION } from '../../shared/model/models-uses.ts';
 import { spansFromInline, type SpanMark } from '../../shared/voice/marks.ts';
 import type { HeardBy } from '../../shared/api/methods-app.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -44,7 +44,7 @@ export type Hearing = Heard & {
   planMissed?: true;
 };
 
-export type HearingWay = 'plan' | 'listener' | 'service' | 'local';
+export type HearingWay = 'plan' | 'listener' | 'login' | 'service' | 'local';
 
 export const NO_TEXT = 'The transcription returned no usable text.';
 
@@ -52,14 +52,17 @@ export const NO_TEXT = 'The transcription returned no usable text.';
  * The ways in the order the person's choice (routing.stt) makes:
  *   "local" – this device's own model, and nothing else (privacy or cost: never local and listening against each other);
  *   "off" – none;
- *   "auto" / "codex" – the ChatGPT plan's endpoint, a listening model, the configured transcription endpoint, the local
- *     model when one is downloaded;
- *   a model id – that transcription endpoint first (the plan is not asked), then a listening model, then the local model.
+ *   "auto" / "codex" – the ChatGPT plan's endpoint, a listening model, the configured transcription endpoint, another
+ *     plan login that hears (models/functions.ts STT_LOGINS), the local model when one is downloaded. The login is
+ *     included in a plan, so it comes before the endpoint when that one bills per use (`paidService`);
+ *   "antigravity" – that login first (the ChatGPT plan is not asked), then the rest;
+ *   a model id – that transcription endpoint first (no plan is asked), then a listening model, then the local model.
  */
-export function hearingOrder(choice: string): HearingWay[] {
+export function hearingOrder(choice: string, paidService = false): HearingWay[] {
   if (choice === USE_OFF) return [];
   if (choice === USE_LOCAL) return ['local'];
-  if (choice === USE_AUTO || choice === PLAN_DICTATION) return ['plan', 'listener', 'service', 'local'];
+  if (choice === USE_AUTO || choice === PLAN_DICTATION) return paidService ? ['plan', 'listener', 'login', 'service', 'local'] : ['plan', 'listener', 'service', 'login', 'local'];
+  if (loginChoice('stt', choice)) return ['login', 'listener', 'service', 'local'];
   return ['service', 'listener', 'local'];
 }
 

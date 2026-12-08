@@ -32,6 +32,8 @@ export async function runCli(supervisor: Supervisor, exe: Executable, args: stri
   graceMs?: number;
   /** One process of this group at a time: the call starts only once the group's previous process is gone. */
   group?: string;
+  /** The caller's stop: the call ends at once (code null) and the process is released like after a timeout. */
+  signal?: AbortSignal;
 } = {}): Promise<CliResult> {
   const max = options.maxBytes ?? 32 * 1024;
   const spawn = {
@@ -51,6 +53,7 @@ export async function runCli(supervisor: Supervisor, exe: Executable, args: stri
       if (done) return;
       done = true;
       clearTimeout(timer);
+      options.signal?.removeEventListener('abort', stop);
       if (options.graceMs === undefined) void lease.release();
       else {
         if (!timedOut) closeInput(); // answered: nothing waits on a refresh any more
@@ -60,6 +63,10 @@ export async function runCli(supervisor: Supervisor, exe: Executable, args: stri
     };
     const timer = setTimeout(() => { timedOut = true; finish(null); }, options.timeoutMs ?? 10_000);
     timer.unref?.();
+    const stop = () => finish(null);
+    if (options.signal?.aborted) stop();
+    else options.signal?.addEventListener('abort', stop, { once: true });
+    child.stdout?.setEncoding?.('utf8'); // a character split between two chunks stays one (German text)
     child.stdout?.on('data', (chunk: Buffer | string) => {
       if (stdout.length < max) stdout += chunk.toString().slice(0, max - stdout.length);
       if (!options.until?.(stdout)) return;

@@ -11,7 +11,7 @@
 // automatic order passes over a connection whose settings.json entry names other uses for its models (servesAuto), and
 // media.speak reads its own use, Speech, which follows Text to speech while it is "auto".
 // A signed-in plan login that makes media itself (no catalog model, no key) is one more candidate of its function
-// (IMAGE_LOGINS; the use's value names it by its provider id, shared/model/models-uses.ts LOGIN_CHOICES): it counts
+// (IMAGE_LOGINS, STT_LOGINS; the use's value names it by its provider id, shared/model/models-uses.ts LOGIN_CHOICES): it counts
 // only while that login is connected, it is included in the plan, and so it comes before a pay-per-use key nobody chose.
 // Never: routes chat turns (the router does), reads keys, or picks a general chat model.
 
@@ -24,14 +24,17 @@ import { runnableAccounts } from '../routing/pool.ts';
 import { withinPlan } from '../accounts/paid-lock.ts';
 import { codexImage, codexImageAccount, type CodexImageServices } from '../media/codex-image.ts';
 import type { Generated, GenerationRequest } from '../media/providers/types.ts';
+import { agyAccount } from './agy/cli.ts';
+import { agyImage } from './agy/agy-image.ts';
+import { AGY_AUDIO_BYTES, agyTranscribe, type AgyTake } from './agy/agy-stt.ts';
 
-type ReadyServices = Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock'>>;
+type ReadyServices = Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock' | 'agy'>>;
 
 /** A login as a candidate of one function (see the header). */
 export interface Login {
   id: string;
   /** The provider id the use's value names it by. */
-  value: 'codex';
+  value: 'codex' | 'antigravity';
   cost: 'plan';
   /** The account that makes it now; undefined: not connected, so no candidate. */
   ready(s: ReadyServices): Account | undefined;
@@ -42,15 +45,26 @@ export interface ImageLogin extends Login {
   source: string;
   /** The abilities overview's source line. */
   title: string;
-  run(s: CodexImageServices, account: Account, request: Pick<GenerationRequest, 'prompt' | 'size'>, options: { signal?: AbortSignal; timeoutMs?: number; agentId?: string }): Promise<Generated & { model: string }>;
+  run(s: CodexImageServices & Partial<Pick<RuntimeServices, 'agy'>>, account: Account, request: Pick<GenerationRequest, 'prompt' | 'size'>, options: { signal?: AbortSignal; timeoutMs?: number; agentId?: string }): Promise<Generated & { model: string }>;
 }
 
 /** The logins that make an image, in the order they are tried. */
 export const IMAGE_LOGINS: readonly ImageLogin[] = [
   { id: 'codex-image', value: 'codex', cost: 'plan', source: 'the ChatGPT plan', title: 'ChatGPT plan via Codex', ready: codexImageAccount, run: codexImage },
+  { id: 'agy-image', value: 'antigravity', cost: 'plan', source: 'Google Antigravity', title: 'Google Antigravity login', ready: agyAccount, run: agyImage },
 ];
 
-const LOGINS: Partial<Record<ModelFunction, readonly Login[]>> = { image: IMAGE_LOGINS };
+export interface SttLogin extends Login {
+  /** The largest recording it takes. */
+  maxBytes: number;
+  /** The model's answer for a take (voice/listen-transcribe.ts spokenText reads it). */
+  run(s: Partial<Pick<RuntimeServices, 'agy'>>, account: Account, take: AgyTake, options?: { signal?: AbortSignal }): Promise<string>;
+}
+
+/** The logins that hear a recording. (The ChatGPT plan's dictation is its own way, voice/plan-transcribe.ts, and comes first.) */
+export const STT_LOGINS: readonly SttLogin[] = [{ id: 'agy-stt', value: 'antigravity', cost: 'plan', maxBytes: AGY_AUDIO_BYTES, ready: agyAccount, run: agyTranscribe }];
+
+const LOGINS: Partial<Record<ModelFunction, readonly Login[]>> = { image: IMAGE_LOGINS, stt: STT_LOGINS };
 
 /** The connected logins among `logins`, the one the use's value names first (`named`: Settings chose it). */
 export function loginsFor<L extends Login>(s: ReadyServices & Pick<RuntimeServices, 'settings'>, logins: readonly L[], use: ModelUse): { picks: Array<{ login: L; account: Account }>; named: boolean } {
