@@ -198,7 +198,7 @@ test('M-1 VoiceCalls: one-voice call unchanged – a new leg replaces every voic
 });
 
 test('F3 connect: a mouth needs the plan voice and a free slot; the shared voice is not touched', async () => {
-  const keyed = { ...plan, id: 'acc_key', provider: 'openai', auth: 'api_key', planVoice: false } as Account;
+  const keyed = { ...plan, id: 'acc_key', provider: 'openai', auth: 'api_key', planVoice: undefined } as Account;
   const api = voices(keyed); // the shared voice runs on the API key; a mouth would bill its open time
   const apiCall = await api.start();
   await assert.rejects(api.voice.connect(apiCall, DEVICE.key, 'v=0 mouth', { agentId: 'ag_ben' }));
