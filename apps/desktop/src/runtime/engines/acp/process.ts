@@ -141,6 +141,11 @@ export class AcpProcess {
     return () => { if (session.turn === turn) session.turn = undefined; };
   }
 
+  /** A sign-in runs in this process and opens the browser: whenever the process is ended later, browsers stay. */
+  mayOpenBrowser(): void {
+    this.lease.mayOpenBrowser();
+  }
+
   /** Marks work in progress (no idle shutdown meanwhile) – a probe or a sign-in. Returns the end function. */
   hold(): () => void {
     return this.idle.hold();
