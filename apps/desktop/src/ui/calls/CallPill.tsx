@@ -33,7 +33,8 @@ export function CallLayer() {
   useEffect(() => watchLive(), []); // the live states, for every screen of this window
   const ask = answerRequest.value;
   useEffect(() => { if (ask) { answerRequest.value = null; takeAnswer(ask); } }, [ask]);
-  const state = isMobile.value ? myCall() : undefined;
+  const state = myCall();
+  const mobile = isMobile.value;
   const callId = state?.callId;
   // a call that starts opens its screen once; after ▾ it stays a pill until tapped
   useEffect(() => {
@@ -46,10 +47,16 @@ export function CallLayer() {
     if (!open) return;
     return addBackLayer({ open: () => inCallOpen.peek() !== null, close: () => { inCallOpen.value = null; } });
   }, [open]);
-  if (!state || !open) return null;
+  if (!state) return null;
   const minimize = () => { inCallOpen.value = null; };
+  if (mobile && !open) return null;
   return createPortal(
-    <div class="in-call-layer"><InCall state={state} layout="phone" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>,
+    mobile
+      ? <div class="in-call-layer"><InCall state={state} layout="phone" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>
+      : <div class="global-call-bar">
+          {open && <div class="global-call-panel"><InCall state={state} layout="panel" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>}
+          {!open && <CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} />}
+        </div>,
     document.body,
   );
 }
