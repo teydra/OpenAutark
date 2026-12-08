@@ -1,9 +1,13 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.6–5.7, package P3): wires the Gate (Luna decides which agents come
 // into a call) into today's calls (runtime/calls/wiring.ts createCalls calls wireGate after wireLive; stopCalls calls
-// stopGate). The Gate hears each final sentence of the person through the hub (onUtterance) and asks Luna on the helper
-// lane – the talker's lane (decision/engine-runner.ts createChatOpener), one kept conversation per call with the answer
-// form GATE_SCHEMA, effort low – so its stable system text stays cached for the call; every GATE_SESSION_ASKS sentences
-// the session starts anew, since each ask is whole by itself and a kept one grows with every ask. A call's end closes it.
+// stopGate). The Gate hears each final sentence of the person through the hub (onUtterance) and asks Luna, effort low,
+// with the answer form GATE_SCHEMA. While Decisions is "auto" or names Luna, and a ChatGPT plan can answer, an ask is one
+// direct request (engines/lean-codex.ts leanDecides): no thread, nothing but our text. Otherwise – another chosen Decisions model, no plan, a refused
+// request – it goes on the helper lane, the talker's (decision/engine-runner.ts createChatOpener): one kept conversation
+// per call, opened at the first ask that needs it, anew every GATE_SESSION_ASKS asks (each ask is whole by itself and a
+// kept one grows with every ask), closed with the call. Measured 08.12.2026 on gpt-6-luna, 120 asks each, same moments:
+// kept conversation p95 3.7 s, 9 % over 2.5 s (every ask on a new thread among them: 2.5–6.2 s);
+// direct request p95 2.1 s, max 2.8 s, on 500 input tokens instead of 2,700–5,000.
 // The agents the person named hear it at once: the Bridge relays to their running turn or wakes them (P2's addressed,
 // not while the call is stopped); with a call floor they are also its `named` input (calls/floor, F1). With a floor the
 // Gate's listener pass also runs when the voice finished an answer (hub.onAnswerDone), and its bids go to the floor
@@ -13,6 +17,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { createChatOpener, type ChatOpener, type KeptChat } from '../../decision/engine-runner.ts';
+import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanDeps } from '../../engines/lean-codex.ts';
 import { realTimers } from '../../flow/timers.ts';
 import type { CallParts } from '../wiring.ts';
 import { isCallsChat, joinCallsChat, mayJoin } from './calls-chat.ts';
@@ -25,37 +30,57 @@ import { rosterCard } from './roster-cards.ts';
 interface Wired { gate: Gate; off: Array<() => void>; chats: Map<string, KeptChat> }
 const wired = new WeakMap<object, Wired>();
 
+/** The gate's purpose in the decisions and the lean call (engines/lean-codex.ts LEAN_DECISIONS). */
+const GATE_PURPOSE = 'call gate';
+
 /** Sentences one kept Luna session takes before a new one starts. */
 export const GATE_SESSION_ASKS = 20;
 
-/** One call's Luna conversation as the Gate asks it: the structured answer, else the text. */
-export function lunaAsk(opener: ChatOpener, chats: Map<string, KeptChat>, callId: string): GateAsk {
-  const open = (): KeptChat => {
-    const chat = opener({ purpose: 'call gate', system: GATE_SYSTEM, effort: 'low', schema: GATE_SCHEMA, history: { lines: 0, chars: 0 }, label: 'call gate' });
-    chat.open();
-    chats.set(callId, chat);
-    return chat;
+/** One ask the direct way: Luna's answer, or undefined when that way cannot give one (the kept conversation then does). */
+export type DirectAsk = (line: string, signal: AbortSignal) => Promise<string | undefined>;
+
+/** The direct way: one request on the ChatGPT plan, when the lean call's own rule lets the gate take it (leanDecides). */
+export function directLuna(services: RuntimeServices, deps: LeanDeps = {}): DirectAsk {
+  return async (line, signal) => {
+    if (!leanDecides(services, GATE_PURPOSE)) return undefined;
+    const answer = await leanCodex(services, { system: GATE_SYSTEM, input: line, schema: GATE_SCHEMA, tier: LEAN_DECISIONS.get(GATE_PURPOSE), effort: 'low', purpose: GATE_PURPOSE, signal }, deps);
+    return answer?.text;
   };
-  let kept = chats.get(callId) ?? open();
+}
+
+/** One call's Luna as the Gate asks it: the direct request, else the kept conversation (structured answer, else the text). */
+export function lunaAsk(opener: () => ChatOpener, chats: Map<string, KeptChat>, callId: string, direct?: DirectAsk): GateAsk {
   let asked = 0;
   return async (input, signal) => {
-    if (asked >= GATE_SESSION_ASKS) { kept.close(); kept = open(); asked = 0; }
+    const line = gateLine(input);
+    const answer = await direct?.(line, signal);
+    if (answer !== undefined) return answer;
+    signal.throwIfAborted(); // the call ended meanwhile: no conversation is opened for it
+    let kept = chats.get(callId);
+    if (!kept || asked >= GATE_SESSION_ASKS) {
+      kept?.close();
+      kept = opener()({ purpose: GATE_PURPOSE, system: GATE_SYSTEM, effort: 'low', schema: GATE_SCHEMA, history: { lines: 0, chars: 0 }, label: 'call gate' });
+      kept.open();
+      chats.set(callId, kept);
+      asked = 0;
+    }
     asked += 1;
-    const said = await kept.say({ input: gateLine(input), signal, deadlineMs: GATE_TIMEOUT_MS });
+    const said = await kept.say({ input: line, signal, deadlineMs: GATE_TIMEOUT_MS });
     return said.structured ?? said.text;
   };
 }
 
-/** Starts the Gate for this runtime; options.opener for tests. */
-export function wireGate(services: object, calls: CallParts, options: { opener?: ChatOpener } = {}): void {
+/** Starts the Gate for this runtime; options for tests. */
+export function wireGate(services: object, calls: CallParts, options: { opener?: ChatOpener; lean?: LeanDeps } = {}): void {
   const s = services as RuntimeServices;
   const hub = callHub(services);
   if (!hub || wired.has(services)) return;
   const chats = new Map<string, KeptChat>();
   let opener = options.opener;
+  const direct = directLuna(s, options.lean);
   const gate = new Gate({
     hub,
-    ask: (callId) => lunaAsk(opener ??= createChatOpener(s), chats, callId),
+    ask: (callId) => lunaAsk(() => opener ??= createChatOpener(s), chats, callId, direct),
     close: (callId) => { chats.get(callId)?.close(); chats.delete(callId); },
     card: (state, agentId) => rosterCard(s, state, agentId),
     mayJoin: (state, agentId) => mayJoin(s, state, agentId, 'gate'),

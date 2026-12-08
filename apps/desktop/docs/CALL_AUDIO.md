@@ -9,8 +9,8 @@ in an Autark call: what it sends is heard in the call, and it gets the call's au
 
 - Turn it on: **Settings › Calls › Connect other apps**, or `wf call settings.update '{"calls":{"audioPort":true}}'`.
   The switch and the port number belong to this PC only: they do not sync to your other PCs.
-- Address and token: Settings › Calls shows both (copy). From a terminal on this PC: `wf call calls.audioPort` prints
-  `{ on, url, token }`. A new token: `wf call calls.audioPort '{"rotate":true}'` (the old one stops working at once).
+- Address and token: Settings › Calls shows both (copy). The token is yours: Autark gives it to no agent, terminal or
+  script. **New token** there replaces it (the old one stops working at once).
 
 ## Protocol
 
@@ -42,7 +42,11 @@ One connection carries one call. Open another connection for another call.
   reaches an agent as information, not as your instruction. The voice on such a call is not given your profile, the
   chat's history or your word list. What the agent posts in the call's chat is still spoken to the other side.
 - `person` – your own voice through another app, only when the client writes it. It counts as your microphone: it can
-  say "stop" and give instructions, and the agents see that it came through the Audio Port.
+  say "stop" and give instructions, and the agents see that it came through the Audio Port. It never adds you to a chat:
+  a room of your agents stays out of your chat list after such a call.
+
+**An agent is never you.** Who attached counts more than what it writes: `wf call pipe` in an agent's shell connects as
+that agent, and the port takes its audio for `app:<agent name>`, also when it says `person` or nothing.
 
 The caller's words are transcribed, sent to the voice provider and kept in the chat – telling the caller is your job.
 
@@ -76,9 +80,9 @@ then ends the call.
 ffmpeg -i question.wav -f s16le -ar 24000 -ac 1 - | wf call pipe --chat 4.1.11 | ffplay -f s16le -ar 24000 -ac 1 -
 ```
 
-Options: `--chat <id>` or `--call <id>` (one of them), `--source person|app:<name>|caller:<label>`, `--tail <seconds>`.
-Without `--source` the pipe sends `person`: it is your own terminal. For anyone else's audio, name it.
-`wf` gets the port's address and token from Autark itself; the port must be on.
+Options: `--chat <id>` or `--call <id>` (one of them), `--source person|app:<name>|caller:<label>`, `--tail <seconds>`,
+`--url <address>` and `--token <token>` from Settings › Calls (the port must be on). Without `--source` the pipe sends
+`person`: it is your own terminal. For anyone else's audio, name it. In an agent's shell `--source person` is refused.
 
 ## Node (22 or newer, no packages)
 
@@ -180,7 +184,8 @@ can at least never stop the agents.
 - The port listens on 127.0.0.1 only and checks the token on every connection (constant-time compare). Anyone with the
   token and a program on this PC can join your calls, and by sending `source: "person"` speak as you – treat it like a
   password, rotate it when in doubt.
-- The token is stored in Autark's encrypted secrets catalog; `wf call calls.audioPort` gives it only to this PC's own
-  connection, never to a phone.
+- The token is stored in Autark's encrypted secrets catalog; agents cannot use that entry, and `calls.audioPort` hands
+  it only to your own window, never to a phone. This closes the ordinary ways for an agent to take your voice, not every
+  way: one that exports the whole catalog (Trust AI mode) or controls your screen could still read the token.
 - The port never carries an account's login or API key: the voice service is reached by Autark itself.
 - Off by default; turning it off closes every open connection.

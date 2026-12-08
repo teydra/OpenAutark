@@ -46,13 +46,14 @@ function membersOf(ctx: ToolContext, ids: string[]) {
   };
 }
 
-const createChat = defineTool<{ title?: string; members?: string[]; hidden?: boolean; parent?: string }>({
+const createChat = defineTool<{ title?: string; members?: string[]; hidden?: boolean; parent?: string; room?: boolean }>({
   name: 'chat.create',
   description: 'Opens a group chat that I lead and returns its id. With "human" it includes the person; without, it is a room of us agents the person can look into. For two of us I use chat.direct.',
   inputSchema: {
     type: 'object',
     properties: {
       title: { type: 'string', maxLength: 120 }, members: { ...MEMBERS, description: 'Agent ids, "human", colleagues\' per_… ids, or names.' },
+      room: { type: 'boolean', description: 'Create a standalone voice room, shown on Calls instead of the chat list.' },
       hidden: { type: 'boolean', description: "true: not in the person's chat list." }, parent: { type: 'string', minLength: 1, maxLength: 64, description: 'A chat of mine to put it under.' },
     },
     additionalProperties: false,
@@ -66,11 +67,11 @@ const createChat = defineTool<{ title?: string; members?: string[]; hidden?: boo
     const ids = named.filter((id) => id !== ctx.agent.id);
     // A work room of the agent alone (others join later, chat.update add) needs a title – as before B-050.
     if (!ids.length && !args.title?.trim()) return failure('Nothing was created: name at least one member besides myself, or a title for a room of my own.');
-    if (ids.length === 1 && !args.title?.trim() && !args.hidden && !args.parent) return openDirect(ctx, ids[0]); // K1: one member, no topic – the pair's default 1:1, as the UI's new chat
+    if (ids.length === 1 && !args.title?.trim() && !args.hidden && !args.parent && !args.room) return openDirect(ctx, ids[0]); // K1: one member, no topic – the pair's default 1:1, as the UI's new chat
     const why = scopeRefusal(ctx, [], [ctx.agent.id, ...ids]);
     if (why) return failure(`Nothing was created. ${why}`);
     const conversation = ctx.services.chats.create({
-      title: args.title, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings: args.hidden ? { hiddenFromList: true } : undefined,
+      title: args.title, ...membersOf(ctx, ids), createdBy: ctx.agent.id, lead: ctx.agent.id, settings: args.hidden || args.room ? { ...(args.hidden ? { hiddenFromList: true } : {}), ...(args.room ? { room: true as const } : {}) } : undefined,
     });
     if (args.parent) {
       try { setParent(ctx.services, conversation.id, args.parent, ctx.agent.id); } catch (error) {

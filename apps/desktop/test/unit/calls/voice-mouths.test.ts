@@ -17,7 +17,8 @@ import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
-import { AUDIO_PORT_LEG, MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { AUDIO_PORT_LEG } from '../../../src/shared/model/call.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
@@ -350,5 +351,20 @@ test('calls.voiceEvents: what a device says about one mouth reaches that voice, 
   voiceCallsOf(f.services)!.relayed = (callId, _leg, events, agentId) => { got.push({ callId, events, agentId }); };
   await new TestClient(f.server, OWNER).call('calls.voiceEvents', { callId: 'call_1', agentId: 'ag_ben', events: [{ type: 'session.closed' }] });
   assert.deepEqual(got, [{ callId: 'call_1', events: [{ type: 'session.closed' }], agentId: 'ag_ben' }]);
+});
+
+test('calls.voiceOffer: a real multi-line SDP offer reaches the voice (a single-line check made every live voice fall back)', async (t) => {
+  const table = s1Table();
+  callsVoice(table);
+  const f = rpcFixture({ table });
+  t.after(f.cleanup);
+  wireVoice(f.services, { log: { onEnd: () => () => undefined, onStart: () => () => undefined } } as never);
+  t.after(() => stopVoice(f.services));
+  const offers: string[] = [];
+  voiceCallsOf(f.services)!.connect = async (_callId, _leg, offer) => { offers.push(offer); return { sdp: 'v=0\r\no=- answer\r\n', engine: 'openai' as never }; };
+  const sdp = 'v=0\r\no=- 46117 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n';
+  const answer = await new TestClient(f.server, OWNER).call('calls.voiceOffer', { callId: 'call_1', sdp });
+  assert.deepEqual(offers, [sdp], 'the offer arrives whole, line breaks included');
+  assert.deepEqual(answer, { sdp: 'v=0\r\no=- answer\r\n' });
 });
 

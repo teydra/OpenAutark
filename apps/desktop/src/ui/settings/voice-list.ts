@@ -1,7 +1,7 @@
 // The reading voices of Settings › Models › Voice: which of this device's voices
 // are offered (those for the profile language, all when none match) and what the panel says about
-// the stored voice.ttsVoice. The notes follow speakReply (chat/composer/conversation-audio.ts),
-// which looks the stored name up in ALL of the device's voices, not only the offered ones.
+// the voice picked on it. The notes follow the device voice (chat/composer/device-speech.ts),
+// which looks the picked name up in ALL of the device's voices, not only the offered ones.
 // Owns: the language filter and the note conditions. Never: reads speechSynthesis or settings.
 
 export interface VoiceLike { name: string; lang: string }

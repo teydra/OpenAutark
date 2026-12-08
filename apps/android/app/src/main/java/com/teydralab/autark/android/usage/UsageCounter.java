@@ -1,14 +1,17 @@
 // Owns: when this phone's anonymous usage count is due (owner 25.11.2026: "Pro Endgerät, vom Handy direkt … vielleicht
 // jede Stunde"). While the app is in front (MainActivity.onResume, and every 15 minutes while it stays there) it asks
 // touch(): the first ask of a UTC hour sends one count – at most once an hour, never from the background – by the phone
-// itself, never through a PC. Off sends nothing and drops the one string that is kept, the last UTC hour counted. A failed
-// count is dropped: no retry in the same hour, nothing queued, never awaited by the screen, nothing logged.
-// The request is UsageSignal's: the platform word, the UTC hour and day inside the counter's name, `n` +1 and `dev` +1 on
-// the first count of the day. Nothing else leaves the phone: no id, no version, no language, no company.
+// itself, never through a PC. Off sends nothing and drops the one string that is kept: the last UTC hour counted and the
+// earlier days of the last 7 that had a count (UsageSignal.stateLine). A failed count is dropped: no retry in the same
+// hour, nothing queued, never awaited by the screen, nothing logged.
+// The request is UsageSignal's: the platform word, the UTC hour and day inside the counter's name, `n` +1 and, on the first
+// count of the day, `dev` +1 and `d<k>` +1 – k = days used of the last 7, 1–7 (owner 08.12.2026). Nothing else leaves the
+// phone: no id, no days, no version, no language, no company.
 // Never: depends on Android (the glue in UsageCount hands it a store, a sender, a clock and a worker), blocks the caller,
 // retries, or logs a request or an answer.
 package com.teydralab.autark.android.usage;
 
+import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.function.LongSupplier;
 
@@ -25,6 +28,7 @@ public final class UsageCounter {
     }
 
     public static final String ON = "on";
+    /** The key of the one stored line: the last hour counted and the earlier days (named when it held the hour alone). */
     public static final String HOUR = "hour";
 
     private final Store store;
@@ -50,7 +54,7 @@ public final class UsageCounter {
         return !"0".equals(store.get(ON));
     }
 
-    /** The switch. Off drops the stored hour at once. */
+    /** The switch. Off drops the stored hour and days at once. */
     public void set(boolean on) {
         store.put(ON, on ? null : "0");
         if (!on) store.put(HOUR, null);
@@ -64,12 +68,15 @@ public final class UsageCounter {
             if (!on()) { store.put(HOUR, null); return; }
             if (project == null || apiKey == null) return;
             tried = hour;
-            String last = UsageSignal.readHour(store.get(HOUR));
-            if (hour.equals(last)) return;
-            String body = UsageSignal.body(project, hour, UsageSignal.firstOfDay(hour, last));
+            String[] last = UsageSignal.readState(store.get(HOUR));
+            String lastHour = last == null ? null : last[0];
+            if (hour.equals(lastHour)) return;
+            List<String> days = UsageSignal.daysUsed(hour, last);
+            String body = UsageSignal.body(project, hour, UsageSignal.firstOfDay(hour, lastHour) ? days.size() : 0);
             String url = UsageSignal.url(project, apiKey);
+            String line = UsageSignal.stateLine(hour, days);
             worker.execute(() -> {
-                try { if (sender.post(url, body) == 200) store.put(HOUR, hour); } catch (Exception dropped) { /* a lost count is fine */ }
+                try { if (sender.post(url, body) == 200) store.put(HOUR, line); } catch (Exception dropped) { /* a lost count is fine */ }
             });
         } catch (RuntimeException ignored) { /* a count never disturbs the app */ }
     }

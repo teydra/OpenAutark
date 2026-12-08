@@ -10,11 +10,13 @@
 // 07.12.2026: a login's e-mail address shows whole, on a found row, in its "Use" question and on the account row.
 // #28 (Autark-Plus): Settings (`everyPlan`) lists Grok Build and Kimi Code also while they are missing; with no button
 // below, their row installs the CLI and starts its sign-in (accounts.add). The first run's card lists them only when found.
+// 08.12.2026: the first run's card (`connections`) lists what was added with a key or a server address too, each with
+// its state or why it does not answer (ConnectionRow.tsx); Settings shows those as its own rows (`children`).
 // Owns: this layout and its PC scan (accounts.detect, again after a plan flow). Never: a flow's steps (plan-setup.ts).
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { envKeyProvider, type DetectionReport, type FoundLogin } from '../../shared/model/providers.ts';
+import { envKeyProvider, PROVIDER_NAMES, type DetectionReport, type FoundLogin } from '../../shared/model/providers.ts';
 import { choose } from '../lib/dialog.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
@@ -22,15 +24,17 @@ import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { PlanAgain, PlanButtons, reopenPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
 import { planFlow } from '../onboarding/plan-status.ts';
-import { PLAN_PROVIDERS } from '../onboarding/plan-setup.ts';
+import { PLAN_LABELS, PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
 import { signInStarted } from './account-actions.ts';
 import { ConnectionForm } from './account-forms.tsx';
 import { AccountRow } from './AccountRow.tsx';
 import { useAccountsRunning } from './accounts-running.ts';
+import type { FormStart } from './connection-check.ts';
+import { ConnectionRow } from './ConnectionRow.tsx';
 import { ActionButton, Row, useBusy } from './controls.tsx';
 import { SignInSheet } from './SignInSheet.tsx';
-import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, PROVIDER_NAMES, stateLabel } from './providers.ts';
+import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, providerGroup, stateLabel } from './providers.ts';
 import { foundText } from './extra-usage.ts';
 
 type Cli = DetectionReport['clis'][number];
@@ -54,7 +58,10 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
     else pushToast({ title: `${view.name}: ${stateLabel(added)}` });
   });
   const need = action === 'install' ? ROW_INSTALLS.get(provider) : undefined;
-  const hint = !props.scanned ? 'Looking…' : need ? `${view.hint} · ${busy ? 'installing…' : need}` : view.hint;
+  // 08.12.2026: a signed-out plan with a button below names it – "Google Antigravity" signs in with "Google plan"
+  const below = covered && view.action === 'sign-in' ? `use ${PLAN_LABELS[provider as PlanProvider]} below` : undefined;
+  const extra = need ? (busy ? 'installing…' : need) : below;
+  const hint = !props.scanned ? 'Looking…' : extra ? `${view.hint} · ${extra}` : view.hint;
   return (
     <Row class="cli-row" label={view.name} hint={hint} reserve>
       <span class="account-slot">
@@ -131,10 +138,11 @@ function EnvKeyRow(props: { name: string }) {
   );
 }
 
-export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: boolean }) {
+export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: boolean; connections?: boolean }) {
   const [report, setReport] = useState<DetectionReport | null>(null);
   const [scanned, setScanned] = useState(false);
   const [form, setForm] = useState<'api' | 'local' | null>(null);
+  const [again, setAgain] = useState<FormStart | null>(null);
   const scan = async (force = false) => {
     try {
       setReport(await rpc.call('accounts.detect', force ? { force: true } : undefined));
@@ -148,7 +156,8 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
   const rows = accounts.value.map((account) => account.id).sort().join();
   useEffect(() => { void scan(); }, [declined, rows]);
   usePlanRescan(() => void scan(true));
-  const toggle = (next: 'api' | 'local') => setForm(form === next ? null : next);
+  const toggle = (next: 'api' | 'local') => { setAgain(null); setForm(form === next ? null : next); };
+  const enterAgain = (start: FormStart) => { setAgain(start); setForm(start.kind); };
   const view = planFlow.value.view;
   const server = report?.localServers.find((found) => !accounts.value.some((account) => account.baseUrl === found.baseUrl));
   const running = useAccountsRunning();
@@ -164,6 +173,8 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
         return WITH_BUTTON.has(provider) || cli?.path || (props.everyPlan && ROW_INSTALLS.has(provider)) ?[<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} />] : [];
       })}
       {props.children}
+      {props.connections && accounts.value.filter((account) => account.auth !== 'cli' && providerGroup(account.provider) !== 'plans')
+        .map((account) => <ConnectionRow key={account.id} account={account} onAgain={enterAgain} />)}
       {report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}
       <div class="model-setup-buttons">
         <PlanButtons report={() => report} />
@@ -173,7 +184,8 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
       </div>
       <p class={`model-setup-status${view?.tone ? ` ${view.tone}` : ''}`} role="status" title={view?.text}>{view?.text ?? ''}</p>
       <PlanAgain />
-      {form && <ConnectionForm key={form} kind={form} onDone={() => setForm(null)} {...(form === 'local' && server ? { found: server } : {})} />}
+      {form && <ConnectionForm key={`${form} ${again?.service ?? ''}`} kind={form} onDone={() => { setAgain(null); setForm(null); }}
+        {...(again ? { again } : form === 'local' && server ? { found: server } : {})} />}
       <SignInSheet />
     </>
   );

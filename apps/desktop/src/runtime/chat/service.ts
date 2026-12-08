@@ -35,6 +35,7 @@
 // Never: decides who gets woken (DeliveryService does, after commit), never copies message
 // text into other tables (tasks reference messages by id) and never removes a file itself.
 
+import { isDefaultRoom, roomSettings } from './default-room.ts';
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { deriveTitle, findMentions } from '../../shared/text/chat-names.ts';
@@ -62,6 +63,7 @@ import { addressedAgents, applyStickyModel, cleanSettings, modelTag, withoutChoi
 import { buildSummaries, isHidden } from './summary.ts';
 import { ChatLive, handedChat } from './live.ts';
 import { isPersonId } from '../../shared/model/people.ts';
+import { heardThroughPort } from '../../shared/model/call.ts';
 import '../contracts/people.ts';
 
 /** The lifecycle's deps plus settings (the human's profile name as an @mention alias, chat/mentions.ts). */
@@ -127,7 +129,7 @@ export class ChatServiceImpl implements ChatService {
     const renamed = patch.title !== undefined && patch.title.trim() && patch.title.trim() !== conversation.title;
     if (patch.pinned !== undefined) conversation.pinned = patch.pinned;
     const image = conversation.settings.image;
-    if (patch.settings) conversation.settings = cleanSettings({ ...conversation.settings, ...patch.settings });
+    if (patch.settings) conversation.settings = cleanSettings(roomSettings(id, { ...conversation.settings, ...patch.settings }));
     if (renamed) { conversation.title = patch.title!.trim(); conversation.titleNamed = true; conversation.settings = { ...conversation.settings, namedBy: by }; }
     conversation.updatedAt = now;
     this.convs.update(conversation);
@@ -149,13 +151,17 @@ export class ChatServiceImpl implements ChatService {
     return this.convs.members(id);
   }
 
-  archive(id: string): void { archiveConversation(this.core(), this.require(id)); }
+  archive(id: string): void {
+    if (isDefaultRoom(id)) throw new WorkforceError('forbidden', 'The default company room cannot be archived.');
+    archiveConversation(this.core(), this.require(id));
+  }
 
   unarchive(id: string): void { unarchiveConversation(this.core(), this.require(id)); }
 
   /** MM6: the chat's files are queued while its rows exist; the clean-up batch runs after this call. */
   remove(id: string): void {
     const conversation = this.require(id);
+    if (isDefaultRoom(id)) throw new WorkforceError('forbidden', 'The default company room cannot be deleted.');
     for (const childId of childrenOf(this.s, id)) { // B-078: no sub-chat is left under a chat that is gone
       if (this.convs.get(childId)) this.update(childId, { settings: { parentId: undefined } }, SYSTEM_ID);
     }
@@ -216,7 +222,8 @@ export class ChatServiceImpl implements ChatService {
         throw new WorkforceError('forbidden', 'Only members can post in this chat.', { details: { conversationId: conversation.id } });
       }
       // B-078 D7: a 1:1 stays two – the owner's line in two agents' 1:1 is posted without joining it.
-      if (authorKind === 'human' && !memberIds.has(input.authorId) && !conversation.settings.direct) {
+      // The Audio Port is another program's microphone: what it heard is no visit, so a room of agents stays theirs.
+      if (authorKind === 'human' && !memberIds.has(input.authorId) && !conversation.settings.direct && !heardThroughPort(message.meta)) {
         this.convs.upsertMember({ conversationId: conversation.id, memberId: input.authorId, kind: 'human', role: 'member', readSeq: conversation.lastSeq, joinedAt: now });
       }
       let chose = authorKind === 'human' && applyStickyModel(conversation, message, input, members); // a person's choice only

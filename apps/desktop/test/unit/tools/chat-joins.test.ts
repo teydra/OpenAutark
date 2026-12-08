@@ -153,6 +153,9 @@ test('chat.create with one member and no title opens the pair\'s default 1:1 (K1
   assert.equal(first.chatId, findDirect(h.services, 'ag_ava', 'ag_ben'));
   assert.equal((await h.run('chat.create', { members: ['Ben'] })).chatId, first.chatId, 'no second chat of the pair');
   assert.equal((await h.run('chat.direct', { with: 'ag_ben' })).chatId, first.chatId);
+  const voiceRoom = await h.run('chat.create', { members: ['ag_ben'], room: true });
+  assert.notEqual(voiceRoom.chatId, first.chatId, 'a voice room is not the default direct chat');
+  assert.equal(h.chats.get(voiceRoom.chatId)?.settings?.room, true);
   const topic = await h.run('chat.create', { members: ['ag_ben'], title: 'Q4 numbers' });
   assert.notEqual(topic.chatId, first.chatId, 'a topic makes its own chat');
   assert.notEqual((await h.run('chat.create', { members: ['ag_ben'], hidden: true })).chatId, first.chatId, 'a hidden work room is never the default');

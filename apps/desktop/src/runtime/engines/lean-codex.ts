@@ -16,7 +16,7 @@
 import { readFile } from 'node:fs/promises';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Account, AccountLimits, Effort, ModelInfo } from '../../shared/model/providers.ts';
-import { isChatModel } from '../../shared/model/models-uses.ts';
+import { isChatModel, USE_AUTO, useValue } from '../../shared/model/models-uses.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { defaultHome } from '../accounts/cli-homes.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
@@ -33,6 +33,12 @@ export const LEAN_URL = 'https://chatgpt.com/backend-api/codex/responses';
 export const LEAN_MS = 30_000;
 /** In the decisions, the share of a request's deadline this way may use: a hanging request leaves the next way its time. */
 export const LEAN_SHARE = 0.6;
+/**
+ * The longest a call waits for smaller copies of its pictures, and never over a quarter of its own time; then a picture up
+ * to 2000 px goes as it is (media/vision-image.ts). A copy only saves tokens and is usually quick; on a PC short of memory
+ * it ran into its 20 s and took the router's whole time, so no request was ever sent (08.12.2026).
+ */
+export const LEAN_IMAGE_MS = 4_000;
 export const LEAN_LIMITS = { images: 4, documents: 4, documentChars: 6_000, allDocumentChars: 16_000, imageBytes: 8 * 1024 * 1024 };
 
 export interface LeanCall {
@@ -95,8 +101,8 @@ function routes(s: LeanServices, tier: 'small' | 'strong'): Array<{ account: Acc
   });
 }
 
-/** The files as input parts: documents first as text, then the pictures; what cannot be read is said in a line. */
-export async function leanFiles(s: LeanServices, ids: readonly string[]): Promise<Part[]> {
+/** The files as input parts: documents first as text, then the pictures (their copies within `imageMs`); what cannot be read is said in a line. */
+export async function leanFiles(s: LeanServices, ids: readonly string[], imageMs: number = LEAN_IMAGE_MS): Promise<Part[]> {
   const parts: Part[] = [];
   const images: Array<{ path: string; mime: string }> = [];
   let documents = 0;
@@ -120,7 +126,7 @@ export async function leanFiles(s: LeanServices, ids: readonly string[]): Promis
     chars -= Math.min(text.length, room);
     line(`Document ${name}:\n${text.slice(0, room)}${text.length > room ? '\n(cut here)' : ''}`);
   }
-  for (const image of images.length ? await visionInputs(s, images) : []) {
+  for (const image of images.length ? await visionInputs(s, images, imageMs) : []) {
     if (image.type === 'text') { line(image.text); continue; }
     try {
       const bytes = await readFile(image.path);
@@ -213,6 +219,30 @@ export function leanReady(s: LeanServices, tier: 'small' | 'strong' = 'strong'):
 }
 
 /**
+ * The decisions this way answers, each with its tier. The endpoint is undocumented, so a job joins only with the owner's
+ * yes: the router's picks (07.12.2026) and the call gate's question who is spoken to (08.12.2026: a new kept thread took
+ * 2.5–6.2 s, over the gate's limit). The company picture's digest asks leanCodex itself (router/digest-model.ts).
+ */
+export const LEAN_DECISIONS: ReadonlyMap<string, 'small' | 'strong'> = new Map([['route', 'strong'], ['call gate', 'small']]);
+
+/**
+ * Whether a decision of `purpose` goes this way now: a job of LEAN_DECISIONS, a plan login that can answer, and the
+ * Decisions use on "auto" – or set to the very model this way would run (owner 08.12.2026: who picks Luna gets the same
+ * model, so the same speed). Another model the person picked stays theirs. Cheap: no network, no file.
+ */
+export function leanDecides(s: LeanServices, purpose: string | undefined): boolean {
+  const tier = purpose === undefined ? undefined : LEAN_DECISIONS.get(purpose);
+  if (!tier) return false;
+  try {
+    const ways = routes(s, tier);
+    const picked = useValue(s.settings.get().routing, 'decision');
+    if (picked === USE_AUTO) return ways.length > 0;
+    const name = picked.slice(picked.indexOf(':') + 1);
+    return ways.some(({ model }) => model.model === name);
+  } catch { return false; }
+}
+
+/**
  * The plan's answer to `call`, or undefined when no plan login can give one now (none, little quota left, signed out, a
  * refused or broken request): the caller then asks the decisions model. Only the caller's own `signal` makes it throw.
  */
@@ -221,10 +251,11 @@ export async function leanCodex(s: LeanServices, call: LeanCall, deps: LeanDeps 
   let ways: ReturnType<typeof routes>;
   try { ways = routes(s, call.tier ?? 'strong'); } catch { return undefined; }
   if (!ways.length) return undefined; // routing/helper-default.ts already says in the log when the plan's quota runs low
-  const timeout = AbortSignal.timeout(call.timeoutMs ?? LEAN_MS); // for all of it, the next login included
+  const totalMs = call.timeoutMs ?? LEAN_MS;
+  const timeout = AbortSignal.timeout(totalMs); // for all of it, the pictures and the next login included
   const signal = call.signal ? AbortSignal.any([call.signal, timeout]) : timeout;
   // the question still goes when its files cannot be prepared
-  const files = call.files?.length ? await leanFiles(s, call.files).catch(() => []) : [];
+  const files = call.files?.length ? await leanFiles(s, call.files, Math.min(LEAN_IMAGE_MS, Math.ceil(totalMs / 4))).catch(() => []) : [];
   const clean = { ...call, system: s.secrets.redact(call.system), input: s.secrets.redact(call.input) };
   for (const { account, model } of ways) {
     call.signal?.throwIfAborted();

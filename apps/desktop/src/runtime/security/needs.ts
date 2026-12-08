@@ -5,7 +5,7 @@
 // arguments make up the step for its fingerprint, a step that is the person's own in Secure mode, and the needs that
 // depend on the call itself (another agent, a shared skill, the file an export writes).
 // A tool without a declaration – a connector's MCP tool, a test's stub – gets the safe default of its category
-// (defaultNeeds): spending → money, publishing → publish, a message out → message, an account or secret → accounts,
+// (defaultNeeds): publishing → publish, a message out → message, an account or secret → accounts,
 // a system change → setup (a connector's: message), and its usual path arguments as files it reads, or writes when it
 // changes things.
 // Owns: the declaration's shape, the need it yields and the default. Never: reads arguments (tool-gate.ts) or decides (policy.ts).
@@ -54,7 +54,7 @@ export interface ToolNeeds {
 export const FILE_ARGS: readonly string[] = Object.freeze(['path', 'paths', 'cwd', 'folder', 'dir', 'files']);
 
 const CHANGING: ReadonlySet<ActionCategory> = new Set(['write_local', 'write_system', 'delete']);
-const BY_CATEGORY: Partial<Record<ActionCategory, SecuritySwitch>> = { account: 'accounts', secret: 'accounts', spend: 'money', publish: 'publish', communicate: 'message' };
+const BY_CATEGORY: Partial<Record<ActionCategory, SecuritySwitch>> = { account: 'accounts', secret: 'accounts', publish: 'publish', communicate: 'message' };
 
 /**
  * The safe default for a tool without a declaration, by its category: see the file header. `resource`: what the call's
@@ -65,7 +65,12 @@ export function defaultNeeds(category: ActionCategory, resource?: string): ToolN
   return { ...(gate ? { gate } : {}), files: FILE_ARGS, access: CHANGING.has(category) ? 'write' : 'read' };
 }
 
-/** A connected app's MCP tool: reading needs nothing of its own, anything else sends a message out; its path arguments are files. */
-export function appNeeds(read: boolean): ToolNeeds {
-  return read ? { files: FILE_ARGS, access: 'read' } : { gate: 'message', files: FILE_ARGS, access: 'write' };
+/**
+ * A connected app's MCP tool: reading needs nothing of its own, anything else sends a message out; its path arguments are
+ * files. `priced` (its mcp.json entry names a cost): it spends money first, a read too.
+ */
+export function appNeeds(read: boolean, priced = false): ToolNeeds {
+  const files: ToolNeeds = { files: FILE_ARGS, access: read ? 'read' : 'write' };
+  if (priced) return { gate: 'money', ...files, ...(read ? {} : { more: (): Need[] => [{ capability: 'message' }] }) };
+  return read ? files : { gate: 'message', ...files };
 }

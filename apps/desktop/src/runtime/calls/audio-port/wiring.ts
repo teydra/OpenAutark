@@ -8,12 +8,10 @@
 import { randomBytes } from 'node:crypto';
 import type { RuntimeServices } from '../../contracts.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
+import { AUDIO_PORT_SECRET } from '../../../shared/model/call.ts';
 import type { CallParts } from '../wiring.ts';
 import { voiceCallsOf } from '../voice/wiring.ts';
 import { AudioPortServer } from './server.ts';
-
-/** The catalog entry holding the Audio Port's token. */
-export const AUDIO_PORT_SECRET = 'autark-audio-port';
 
 interface Port { server: AudioPortServer | null; starting: Promise<void> | null; off: () => void; services: RuntimeServices; calls: CallParts }
 

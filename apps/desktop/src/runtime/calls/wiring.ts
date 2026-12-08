@@ -46,6 +46,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   log.onEnd((conversationId, callId, handOver) => talker.ended(conversationId, callId, handOver)); // the voice's last act (decision 8.4)
   registerCallPeer(services); // Team-Call: join notes and WebRTC signals between people's PCs
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
+  log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
   logs.set(services, log);
   realtimes.set(services, realtime);
   talkers.set(services, talker);

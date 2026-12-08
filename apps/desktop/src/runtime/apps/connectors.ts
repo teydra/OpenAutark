@@ -1,7 +1,8 @@
 // The connector files in <data>/connectors/ – the whole configuration of connected apps, edited by the AI (skill
 // connect-apps) or the person:
 //   mcp.json   {"mcpServers": {"<name>": {"url": "https://…", "headers": {…}} | {"command": "npx", "args": […], "env": {…}, "cwd": "…"}}}
-//              – the map Claude Code and Cursor use; "disabled": true turns one off.
+//              – the map Claude Code and Cursor use; "disabled": true turns one off;
+//              "tools": {"<MCP tool name>": {"cost": {"usdPerCall": 0.05}}} prices a tool (tool-price.ts).
 //   mail.json  {"mailboxes": {"<name>": {"address": "me@x.com", "password": "secret://<id>", "agent": "<agent id or name>",
 //              "user"?, "imap"?: {"host", "port", "tls": "implicit"|"starttls"}, "smtp"?: {…}, "disabled"?: true}}}
 // Any value may hold secret://<id> handles of the secrets catalog (resolved only when it connects; a plain value works
@@ -18,6 +19,7 @@ import type { Logger } from '../contracts.ts';
 import { jsonProblem, OpenFile, type Parsed } from '../root/open-file.ts';
 import { writeAtomic, type OwnWrites } from '../root/text-doc.ts';
 import { parseResultProjections } from './result-projection.ts';
+import { parseToolPrices } from './tool-price.ts';
 import type { Connector } from './types.ts';
 
 export const CONNECTORS_DIR = 'connectors';
@@ -129,8 +131,10 @@ export function readConnectors(from: string | ConnectorFiles): { connectors: Con
     if (!isRecord(raw)) { problems.push(`${MCP_FILE}: "${name}" must be an object.`); continue; }
     const resultProjection = Object.hasOwn(raw, 'resultProjection') ? parseResultProjections(raw.resultProjection) : undefined;
     if (resultProjection === null) problems.push(`${MCP_FILE}: a connector has invalid resultProjection rules.`);
+    const priced = parseToolPrices(raw.tools);
+    problems.push(...priced.problems.map((problem) => `${MCP_FILE}: "${name}": ${problem}`));
     const base = { name, enabled: raw.disabled !== true && raw.enabled !== false, fingerprint: fingerprint(raw),
-      ...(resultProjection !== undefined ? { resultProjection } : {}) };
+      ...(resultProjection !== undefined ? { resultProjection } : {}), ...(priced.prices !== undefined ? { toolPrices: priced.prices } : {}) };
     const url = text(raw.url) ?? text(raw.serverUrl);
     const command = text(raw.command);
     if (url) connectors.push({ ...base, id: freeId(name, taken), transport: 'http', url, ...(strings(raw.headers) ? { headers: strings(raw.headers) } : {}) });

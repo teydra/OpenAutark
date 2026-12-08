@@ -8,6 +8,8 @@
 // realtime sessions (realtime/session.ts, device 'audio-port'); the talker has no port leg yet (the attach says so).
 // `source`: only 'person', written out, counts as the person's own voice (unnamed: app:port); app:/caller: audio is data –
 // it reaches the hub as that AudioSource, and needs a WebRTC engine: the socket engines take every leg for the person.
+// Who attached beats what it writes: a client that is an agent (?agent=&proof=, the proof its `wf` shows on /ws too,
+// security/agent-proof.ts) is never the person – its 'person' or unnamed audio is app:<its name>; a false proof: 403.
 // Owns: the port's socket, its checks and one link per client. Never: a token in a log or a frame, a non-loopback client.
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
@@ -16,14 +18,15 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, LAST_WORDS_MS, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
-import type { CallDevice, RealtimeOut } from '../../../shared/model/call.ts';
+import { AUDIO_PORT_LEG, type CallDevice, type RealtimeOut } from '../../../shared/model/call.ts';
 import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import type { RuntimeServices } from '../../contracts.ts';
+import { validProof } from '../../security/agent-proof.ts';
 import type { CallLog } from '../call-log.ts';
 import { personSource } from '../live/stop-detector.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
 import { TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
-import { AUDIO_PORT_LEG, type VoiceCalls } from '../voice/voice-calls.ts';
+import type { VoiceCalls } from '../voice/voice-calls.ts';
 import { clientFrame, Framer } from './frames.ts';
 import { RuntimeLeg } from './rtc-leg.ts';
 
@@ -81,14 +84,16 @@ export class AudioPortServer {
   private async upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const refuse = (status: number, text: string) => { try { socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); } catch { /* gone */ } };
     if (!loopback(request.socket.remoteAddress)) { refuse(403, 'Forbidden'); return; }
-    let path = '';
-    try { path = new URL(request.url ?? '/', 'http://127.0.0.1').pathname; } catch { path = ''; }
-    if (path !== AUDIO_PORT_PATH) { refuse(404, 'Not Found'); return; }
+    let url: URL;
+    try { url = new URL(request.url ?? '/', 'http://127.0.0.1'); } catch { refuse(404, 'Not Found'); return; }
+    if (url.pathname !== AUDIO_PORT_PATH) { refuse(404, 'Not Found'); return; }
     let token = '';
     try { token = await this.deps.token(); } catch { token = ''; }
     if (!same(requestToken(request), token)) { refuse(401, 'Unauthorized'); return; }
+    const agentId = url.searchParams.get('agent') ?? undefined;
+    if (agentId !== undefined && !validProof(agentId, url.searchParams.get('proof'))) { refuse(403, 'Forbidden'); return; }
     this.wss.handleUpgrade(request, socket, head, (ws) => {
-      const link = new PortLink(ws, this.deps, () => this.links.delete(link));
+      const link = new PortLink(ws, this.deps, () => this.links.delete(link), agentId);
       this.links.add(link);
     });
   }
@@ -110,12 +115,14 @@ export class AudioPortServer {
 export function noPortVoice(candidates: EngineCandidate[]): string {
   const busy = candidates.find((candidate) => candidate.offer.id === 'codex-live' && candidate.account && !candidate.offer.available && candidate.offer.why);
   if (busy) return `No live voice is free for the Audio Port: ${busy.offer.label} – ${busy.offer.why}. End one of those calls and try again.`;
-  return `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on a Codex account, or allow realtime voice with an API key. The free voice has no port leg yet.`;
+  return `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account, or allow realtime voice with an API key. The free voice has no port leg yet.`;
 }
 class PortLink {
   private readonly ws: WebSocket;
   private readonly deps: AudioPortDeps;
   private readonly gone: () => void;
+  /** The agent that attached (proven at the upgrade); undefined: a client holding only the port's token. */
+  private readonly agentId: string | undefined;
   private readonly abort = new AbortController();
   private readonly framer = new Framer();
   private callId: string | null = null;
@@ -130,8 +137,9 @@ class PortLink {
   private closed = false;
   private off: Array<() => void> = [];
 
-  constructor(ws: WebSocket, deps: AudioPortDeps, gone: () => void) {
+  constructor(ws: WebSocket, deps: AudioPortDeps, gone: () => void, agentId?: string) {
     this.ws = ws;
+    this.agentId = agentId;
     this.deps = deps;
     this.gone = gone;
     ws.on('message', (data, binary) => {
@@ -176,8 +184,9 @@ class PortLink {
   }
 
   private async attach(frame: Extract<AudioPortClientFrame, { t: 'attach' }>): Promise<void> {
-    this.source = frame.source ?? 'app:port';
     const s = this.deps.services();
+    const named = frame.source ?? 'app:port';
+    this.source = this.agentId && (personSource(named) || named === 'app:port') ? `app:${s.org.get(this.agentId)?.name ?? this.agentId}` : named;
     const voice = this.deps.voice();
     const take = frame.callId;
     const conversationId = take ? this.deps.log.running().find((call) => call.callId === take)?.conversationId : frame.chatId!;
@@ -192,7 +201,8 @@ class PortLink {
   }
 
   private async attachWebrtc(voice: VoiceCalls, conversationId: string, take: string | undefined): Promise<void> {
-    const callId = take ? this.deps.log.take(conversationId, take, AUDIO_PORT_DEVICE, this.abort.signal).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
+    // a running call: the Audio Port joins it (call-log.ts attach – it is no person, so it never answers a ring or moves a call)
+    const callId = take ? this.deps.log.attach(conversationId, take, AUDIO_PORT_DEVICE, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
     this.callId = callId;
     const leg = this.newLeg();
     this.leg = leg;

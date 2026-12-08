@@ -36,7 +36,7 @@ function localPart(email: string | undefined): string | undefined {
 const firstWord = (local: string): string => local.split('.')[0].toLowerCase();
 
 /**
- * Name per plan id. `defaults`: the provider's default label (accounts/service-shape.ts PROVIDER_LABELS), so "Codex 2" counts
+ * Name per plan id. `defaults`: the provider's default label (shared/model/providers.ts PROVIDER_NAMES), so "Codex 2" counts
  * as the app's and the e-mail names the plan.
  */
 export function planNames(plans: readonly PlanNameInput[], defaults: Readonly<Partial<Record<string, string>>> = {}): Map<string, string> {

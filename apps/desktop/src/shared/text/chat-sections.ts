@@ -16,7 +16,7 @@ export type ChatSection = 'main' | 'team' | 'system';
 export type SectionInput = Pick<ConversationSummary, 'settings' | 'members'>;
 
 export function chatSection(chat: SectionInput): ChatSection {
-  if (chat.settings.system) return 'system';
+  if (chat.settings.system || chat.settings.room) return 'system';
   if (chat.settings.hiddenFromList) return 'team';
   return hasActiveHuman(chat) ? 'main' : 'team';
 }

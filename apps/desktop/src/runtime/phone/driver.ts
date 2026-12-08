@@ -20,6 +20,9 @@ export interface PhoneStepOptions {
   job?: string;
   /** The agent acting: the app's bubble names it (feedback 16.11.2026 F16). */
   by?: string;
+  /** See and reach Autark's own overlays, to check them (the Autark app, which hides them from the AI otherwise):
+   *  screenshot and uiTree include its bubble and to-do button, tap lands on the to-do button. ADB hides nothing. */
+  bubble?: boolean;
 }
 
 /** What phone.say brought back: the person's answer when it asked. */
@@ -56,8 +59,8 @@ export interface PhoneDriver {
   /** My line in the phone's bubble; with `buttons` a question the person answers with one of them or ✕ (waits for it;
    *  ✓ among them answers 'yes'). */
   say(serial: string | undefined, text: string, buttons: string[] | undefined, step?: PhoneStepOptions): Promise<PhoneSaid>;
-  /** owner 06.12.2026 (the Autark app only): the phone shows its recording state – a red bar "Recording for <by>: do
-   *  it now, tap ✓ when done" with ✕ – and records the person's own touches in whatever app is in front, passing each one
+  /** owner 06.12.2026 (the Autark app only): the phone shows its recording state – a red bar "Enter your code or pattern now –
+   *  the AI sees none of it." with "✓ Done" and "✕ Cancel", in the profile language – and records the person's own touches in whatever app is in front, passing each one
    *  on to that app, until ✓ (resolves), ✕ or RECORD_SECONDS (throws 'cancelled' / 'timeout'). */
   record?(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }>;
   /** Replays strokes (phone pixels, `t` ms after the first, `d` ms long) as one finger each, once – only while `expect`

@@ -59,6 +59,11 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
           'If you already use Autark, unlock the same keyring used for this profile. On a new setup, enable GNOME Keyring or KWallet in your desktop session.',
         ],
       };
+    case 'keyring_locked':
+      return {
+        title: 'Autark is waiting for your system keyring',
+        body: ['Answer the password window on this PC: enter your keyring password, or choose one for a new keyring.', 'Autark then starts by itself. Window gone? Try again brings it back.'],
+      };
     case 'crash_loop':
     default:
       return {

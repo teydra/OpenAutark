@@ -25,6 +25,7 @@
 // in, which task of a room an agent works on there, and removing a task's thread.
 // Never: changes the task or takes anyone out of its thread.
 
+import { taskDoneNewsSql } from '../chat/task-done-news.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -221,7 +222,7 @@ export function threadNews(s: Pick<RuntimeServices, 'db'>, memberId: string): st
     `SELECT m.conversation_id AS id FROM members m
      WHERE m.member_id = ? AND m.left_at IS NULL AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = m.conversation_id)
        AND EXISTS (SELECT 1 FROM messages x WHERE x.conversation_id = m.conversation_id AND x.seq > m.read_seq
-         AND x.silent = 0 AND x.state != 'streaming' AND x.author_id != m.member_id)`,
+         AND (x.silent = 0 OR ${taskDoneNewsSql("x", "m.member_id")}) AND x.state != 'streaming' AND x.author_id != m.member_id)`,
     [memberId],
   ).map((row) => row.id);
 }

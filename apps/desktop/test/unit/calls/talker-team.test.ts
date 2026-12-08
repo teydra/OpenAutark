@@ -32,7 +32,7 @@ function setup(answer: (input: string, index: number) => FakeSaid) {
   const log = new CallLog(() => services);
   const ring: CallRecord = { id: 'call_team', participant: 'agent:ag_ava', name: 'Ava', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ava', why: 'Logo', until: h.clock.now() + 45_000 }, agents: ['ag_ava', 'ag_ben'] };
   h.chats.send({ conversationId: chat.id, body: 'Ava calls: Logo', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ava calls: Logo' }, call: ring } });
-  log.take(chat.id, 'call_team', { key: 'pc', name: 'Office PC' });
+  log.attach(chat.id, 'call_team', { key: 'pc', name: 'Office PC', personId: 'user:1' });
   const fake = fakeVoice(answer);
   const talker = new CallTalker({ services: () => services, voice: fake.opener, calls: log });
   const say = (body: string, callId = 'call_team'): Message => {

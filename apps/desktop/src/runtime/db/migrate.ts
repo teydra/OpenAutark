@@ -1,5 +1,5 @@
 // Schema migrations: ordered, forward-only, each in its own transaction.
-// A new database starts at the 113 baseline. Existing databases from 0.3.9 (103)
+// A new database starts at the 113 baseline. Existing databases from 0.3.3 (91)
 // through 112 take the original incremental steps to 113 instead; both paths then
 // run the same newer migrations. db/upgrade.ts backs up the old database before
 // any migration and refuses anything below the supported floor or in the old folder.
@@ -51,7 +51,7 @@ export interface Migration {
 
 /** The compact baseline used only for a fresh database. */
 export const BASELINE = 113;
-/** Schema of v0.3.9, the oldest data this app upgrades directly (shared: main sets older data aside, main/old-profile.ts). */
+/** Schema of v0.3.3, the oldest data this app upgrades directly (shared: main sets older data aside, main/old-profile.ts). */
 export { MIN_UPGRADE_SCHEMA, OLD_FOLDER };
 const SAVE_ORIGINAL = 'Do not delete or overwrite the original data. Back up the entire data folder before trying to recover it.';
 

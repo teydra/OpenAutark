@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { LEAN_LIMITS, LEAN_URL, leanCodex, leanLimits, leanModel, leanRead, leanReady, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { LEAN_LIMITS, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanReady, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import { tempDir } from '../store/helpers.ts';
 import { createDecisionHub } from '../../../src/runtime/compose/decisions.ts';
@@ -172,6 +172,21 @@ test('the stream must complete; the headers give the plan’s windows; a tier pi
   assert.equal(leanModel([MODELS[0], MODELS[2]], 'strong')?.model, 'gpt-6.2-sol'); // one step away either way: the stronger one
 });
 
+test('leanDecides: only the allowed jobs, with a plan; on "auto" or the very model this way runs, never another pick', () => {
+  const { s } = services();
+  const pick = (decision?: string) => { (s as { settings: unknown }).settings = { get: () => ({ routing: { allowPaidFallback: false, ...(decision ? { decision } : {}) } }) }; };
+  pick();
+  assert.deepEqual([leanDecides(s, 'route'), leanDecides(s, 'call gate'), leanDecides(s, 'classify'), leanDecides(s, undefined), leanDecides(s, 'toString')], [true, true, false, false, false]);
+  pick('codex:gpt-6-luna');
+  assert.deepEqual([leanDecides(s, 'call gate'), leanDecides(s, 'route')], [true, false], 'Luna by name: the gate runs Luna, the router a strong model');
+  pick('codex:gpt-6.1-terra');
+  assert.deepEqual([leanDecides(s, 'call gate'), leanDecides(s, 'route')], [false, true]);
+  pick('claude:claude-haiku-5-5');
+  assert.deepEqual([leanDecides(s, 'call gate'), leanDecides(s, 'route')], [false, false], 'another model the person picked stays theirs');
+  pick();
+  assert.equal(leanDecides(services([plan('low', 85)]).s, 'route'), false, 'no plan with quota left');
+});
+
 test('in the decision hub the plan answers the router’s pick with the task’s files; other purposes and a broken plan go on to the next way', async () => {
   writeFileSync(path.join(TEMP.dir, 'auth.json'), JSON.stringify({ auth_mode: 'chatgpt', tokens: { access_token: 'token-secret-1234', account_id: 'acct-9876' } }));
   const { s, log } = services();
@@ -201,4 +216,25 @@ test('in the decision hub the plan answers the router’s pick with the task’s
   } finally {
     globalThis.fetch = real;
   }
+});
+
+test('a picture whose smaller copy is slow does not take the pick: the request still goes in time, with the picture as it is', async () => {
+  const { s } = services();
+  const bytes = Buffer.from('a phone screenshot');
+  const id = 'c'.repeat(64);
+  const shot = path.join(TEMP.dir, id);
+  writeFileSync(shot, bytes);
+  const ref = { id, name: 'screen.jpg', mime: 'image/jpeg', size: bytes.length, width: 746, height: 1600 };
+  Object.assign(s as object, {
+    files: { get: () => ref, local: async () => shot, path: () => shot },
+    paths: { temp: path.join(TEMP.dir, 'slow') },
+    // The live case scaled down (08.12.2026): the copy fails at its own job limit, after the plan's whole time is over.
+    host: { media: { image: () => new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Preparing the image took longer than 20 s.')), 1_800)) } },
+  });
+  const { calls, deps } = scripted();
+  const run = leanRunner(() => s, deps);
+  const answer = await run({ purpose: 'decision', system: 'S', prompt: 'P', files: [id], deadlineMs: 2_000 }); // the plan's share: 1.2 s
+  assert.equal(answer.text, 'a1');
+  const parts = calls[0].body.input[0].content as Array<{ type: string; image_url?: string }>;
+  assert.equal(parts[1].image_url, `data:image/jpeg;base64,${bytes.toString('base64')}`);
 });

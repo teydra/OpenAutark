@@ -4,13 +4,17 @@
 // DATA_MARKS: a company's workforce.db, a browser profile's Local State or profiles.ini) stops the plan, so nothing of it
 // goes – unless the caller lets marks pass for a throwaway copy (`allowMarks`, files-delete.ts dataCopy). A read-only file
 // loses that flag right before its delete (Windows refuses it otherwise). Both walks read and delete a folder's entries a
-// few at a time (a node_modules tree has tens of thousands) and look at the abort signal between entries.
+// few at a time (a node_modules tree has tens of thousands) and look at the abort signal between entries. They read the
+// disk without Electron's asar patch, so a built app's app.asar is deleted as the file it is (raw-fs.ts).
 // Owns: the walk, the counts and the delete order. Never: follows a link, decides where a delete may go (delete-zones.ts).
 
-import { chmod, lstat, opendir, rmdir, unlink } from 'node:fs/promises';
+import { rawFs } from './raw-fs.ts';
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import { DATA_MARKS } from './delete-zones.ts';
+
+// Electron's asar patch would call an .asar file a folder (raw-fs.ts).
+const { chmod, lstat, opendir, rmdir, unlink } = rawFs;
 
 export interface TreePlan { files: number; folders: number; links: number; bytes: number; /** The first folder holding a data mark, with its mark. */ marked?: string }
 

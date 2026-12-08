@@ -87,10 +87,47 @@ test('a sign-in that cannot start keeps one account: adding again retries it ins
   assert.deepEqual([added.label, h.made.length], ['Personal', 1]);
   assert.deepEqual(h.signIns.map((call) => call.args.join(' ')), ['auth login --claudeai']);
   assert.equal(h.signIns[0].options.env?.CLAUDE_CONFIG_DIR, added.home);
-  // Its sign-in runs: the next add is a second account.
+  // It signed in: the next add is a second account.
+  h.signIns[0].child.exit(0);
+  await h.settle();
   const second = await h.service.add({ provider: 'claude' });
   assert.notEqual(second.id, added.id);
   assert.deepEqual([h.service.list().length, second.label], [2, 'Claude Code 2']);
+});
+
+test('a sign-in that never finished stays one entry: adding again ("Start again") signs in to it (Sara\'s first setup, 0.3.37)', async () => {
+  const h = harness();
+  const first = await h.service.add({ provider: 'claude' });
+  h.answers.set(first.id, { state: 'needs_login' });
+  // while it still waits in the browser, a second click is the same sign-in: no second entry, no second program
+  assert.equal((await h.service.add({ provider: 'claude' })).id, first.id);
+  assert.equal(h.signIns.length, 1);
+  h.signIns[0].child.exit(1); // stopped after the wait, or closed
+  await h.settle();
+  assert.equal(h.service.get(first.id)?.state, 'needs_login');
+
+  const again = await h.service.add({ provider: 'claude' }); // "Start again"
+  assert.deepEqual([again.id, again.label, again.home], [first.id, 'Claude Code', first.home]);
+  assert.deepEqual([h.signIns.length, h.made.length], [2, 1], 'a new sign-in in the same home');
+  h.answers.delete(first.id);
+  h.signIns[1].child.exit(0);
+  await h.settle();
+  assert.deepEqual(h.service.list().map((a) => [a.id, a.state]), [[first.id, 'ok']]);
+});
+
+test('an add never takes over an entry that had signed in: signed out by the person, or by the provider', async (t) => {
+  const accounts = mkdtempSync(path.join(os.tmpdir(), 'accounts-service-'));
+  t.after(() => rmSync(accounts, { recursive: true, force: true }));
+  const h = harness({ accounts, realMkdir: true });
+  const first = await h.service.add({ provider: 'codex' });
+  h.signIns[0].child.exit(0);
+  await h.settle();
+  await h.service.logout(first.id);
+  const second = await h.service.add({ provider: 'codex' });
+  assert.notEqual(second.id, first.id);
+
+  h.repo.save(row('acc_expired', { provider: 'claude', auth: 'cli', state: 'needs_login', email: 'a@example.com', home: path.join(accounts, 'claude', 'acc_expired') }));
+  assert.notEqual((await h.service.add({ provider: 'claude' })).id, 'acc_expired');
 });
 
 test('a typed API key goes to the vault: the account keeps the secret id only; remove deletes the secret', async () => {

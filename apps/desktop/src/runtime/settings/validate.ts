@@ -21,6 +21,9 @@ import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { DECLINED_LOGINS_MAX, DECLINED_LOGIN_CHARS, NAV_ORDER_MAX, NOTES_MAX, PATTERNS, SECTIONS, optionsOf, rangeOf } from './schema.ts';
 
 const STUN_URL = new RegExp(PATTERNS.stun); // F25: settings.devices.stun
+const SPEAKER = new RegExp(PATTERNS.speaker);
+/** A system voice name in voice.ttsVoice (older versions kept it there): left out where settings arrive from the file (read.ts) or an older PC (devices/sync/settings.ts). */
+export const isStoredVoiceName = (value: unknown): boolean => typeof value === 'string' && !SPEAKER.test(value);
 import { validateSecurity } from './security-keys.ts';
 import { validateCalls } from './call-keys.ts';
 
@@ -147,7 +150,9 @@ export function validateSettings(s: Settings): void {
   }
 
   const v = s.voice;
-  optStr(v.ttsVoice, 'voice.ttsVoice');
+  if (v.ttsVoice !== undefined && (typeof v.ttsVoice !== 'string' || !SPEAKER.test(v.ttsVoice))) {
+    bad('voice.ttsVoice', 'a speaker number of this PC\'s voice such as "3", or null. Choose a system voice in Settings › Models on that device');
+  }
   oneOf(v.realtime, 'voice.realtime');
   if (v.talker !== undefined) boolean(v.talker, 'voice.talker');
   if (v.engine !== undefined) oneOf(v.engine, 'voice.engine'); // Calls rebuilt 07.12.2026

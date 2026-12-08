@@ -1,5 +1,9 @@
 // The Tasks page's "no AI" notice after the first run. On the Tasks page and in chats a quota outage takes its place: one line
 // with the next reset and a route to the existing account picker, never a dismissal or automatic adoption.
+// 08.12.2026 "Working forever": while work waits at the runtime's account gate, there and in chats, the line says
+// so with [Set up a model] ([Allow] when only the paid-use lock keeps it) – the runtime's own answer (the `open` list of
+// agent.activity, agents/dispatch-gate.ts), ahead of every guess from the account and model lists, which still name a model
+// whose server is gone. Those checks (quota, paid key, nothing connected) are setup guidance while nothing is held.
 // Owner 19.11.2026 (security modes; before: B-085's careful-access line): the Secure-mode notice beside it – after the
 // first run, while the company is in Secure mode (settings.json `security`) and this connection may write settings, a
 // quiet info line "Secure mode: the app asks you before the team goes beyond what you opened." with [Security settings]
@@ -9,6 +13,7 @@
 // during setup, or where the connection cannot read the accounts.
 
 import { effect, signal } from '@preact/signals';
+import type { HeldWork } from '../../shared/api/events.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { extraUsageAllowed, quotaResetAt } from '../../shared/model/plan-quota.ts';
@@ -17,6 +22,7 @@ import { securityOf, type Settings } from '../../shared/model/system.ts';
 import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { accounts, loaded, models, route, settings, updateSettings } from '../lib/store.ts';
+import { openWork } from '../lib/working.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice } from '../shell/notices.ts';
 import { asksPaidUse, noUsableModel } from './first-run-model.ts';
 
@@ -24,6 +30,8 @@ export const AI_NOTICE_ID = 'no-ai';
 export const AI_NOTICE_TEXT = "No AI is connected yet – your team can't start.";
 /** 08.12.2026: the only AI is a key billed per use while paid use is off (runtime accounts/paid-lock.ts). */
 export const PAID_NOTICE_TEXT = "Your AI key is billed per use, and paid use is off – your team can't start.";
+const HELD_TEXT = 'Work is waiting: no AI model can run it.';
+const HELD_PAID_TEXT = 'Work is waiting: only paid use could run it, and paid use is off.';
 export const SECURE_NOTICE_ID = 'secure-mode';
 export const SECURE_NOTICE_TEXT = 'Secure mode: the app asks you before the team goes beyond what you opened.';
 export const SECURE_NOTICE_ACTION = 'Security settings';
@@ -44,11 +52,23 @@ export interface AiNoticeInput {
   accounts: readonly Account[];
   /** settings.json `routing` – whether paid use is allowed. */
   routing?: Settings['routing'];
+  /** Work that waits because no account can run it now (the runtime's word). */
+  held?: HeldWork;
 }
 
 /** The band line while no model can answer after the first run, or null. */
 export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined): Notice | null {
   if ((!input.tasks && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
+  if (input.held) {
+    const { why, until, paid } = input.held;
+    const next = until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : paid ? '' : ' It starts by itself when one can.';
+    return {
+      id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
+      text: `${paid ? HELD_PAID_TEXT : HELD_TEXT}${next}`,
+      detail: why,
+      actions: [paid ? { label: 'Allow', run: allowPaid } : { label: 'Set up a model', run: connect }],
+    };
+  }
   const reset = firstQuotaReset(input.accounts, now);
   if (reset !== undefined) return {
     id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
@@ -122,6 +142,7 @@ export function registerAiNotice(): () => void {
         models: models.value,
         accounts: accounts.value,
         routing: settings.value?.routing,
+        held: openWork.value.find((entry) => entry.held)?.held,
       }, () => navigate({ view: 'settings', section: 'models' }), Date.now(),
       () => updateSettings({ routing: { allowPaidFallback: true } }));
     }),

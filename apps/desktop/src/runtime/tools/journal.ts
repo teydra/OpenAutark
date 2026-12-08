@@ -63,7 +63,7 @@ export function journalResult(services: RuntimeServices, runId: string, name: st
     : { content: output.content.filter((part) => part.type === 'text'), isError: output.isError, effect: output.effect };
   safeItem(services, runId, {
     kind: 'tool_result', name,
-    data: { callId, ok: !output.isError, preview: preview(services.secrets, textValue, 600), blobIds, output: compactOutput },
+    data: { callId, ok: !output.isError, ...(output.fileObservation ? { fileObservation: output.fileObservation } : {}), preview: preview(services.secrets, textValue, 600), blobIds, output: compactOutput },
     effectStatus: 'none', idemKey: `${idemKey}:result`,
   });
 }

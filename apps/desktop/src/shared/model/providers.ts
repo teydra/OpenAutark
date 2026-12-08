@@ -1,5 +1,5 @@
 // Provider model: engines, accounts (many plans per provider), model catalog, routing, usage.
-// Owns: shapes for "who can run which model with which effort on which account".
+// Owns: shapes for "who can run which model with which effort on which account", and each provider's name.
 // Never: holds tokens or API keys (accounts reference encrypted secrets or CLI homes only).
 
 import type { ModelUse } from './models-uses.ts';
@@ -33,6 +33,20 @@ export type ProviderId =
 
 /** The provider of a connection on the decision protocol. */
 export const DECISION_PROVIDER = 'decision-api';
+
+/**
+ * The one table of provider names: a new account's default label (runtime accounts/service-shape.ts) and the provider's name
+ * in the UI (ui/settings/providers.ts). A plan's names the installed program. Stored rows keep their label, so after a
+ * change here the old name reads as the person's own (plan-names.ts isDefaultLabel). The setup's plan buttons have their own words.
+ */
+export const PROVIDER_NAMES: Record<ProviderId, string> = {
+  codex: 'Codex', claude: 'Claude Code', openai: 'OpenAI API', anthropic: 'Anthropic API', openrouter: 'OpenRouter',
+  google: 'Gemini API', xai: 'xAI API', deepseek: 'DeepSeek API', ollama: 'Ollama', lmstudio: 'LM Studio', llamacpp: 'llama.cpp', vllm: 'vLLM',
+  compatible: 'Custom server', 'gemini-cli': 'Gemini CLI', antigravity: 'Google Antigravity', copilot: 'Copilot CLI',
+  'kimi-cli': 'Kimi Code', groq: 'Groq API', elevenlabs: 'ElevenLabs', fal: 'fal.ai', // B-058
+  'grok-cli': 'Grok Build', // #28 (Autark-Plus)
+  'decision-api': 'Decision API',
+};
 
 export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 

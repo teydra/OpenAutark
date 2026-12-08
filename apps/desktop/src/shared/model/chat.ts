@@ -24,6 +24,8 @@ export interface Member {
 export type NotificationLevel = 'default' | 'all' | 'mentions' | 'off';
 
 export interface ConversationSettings {
+  room?: true;
+  defaultRoom?: true;
   notifications?: NotificationLevel;
   sound?: boolean;
   /** Sticky model choice per member agent (agentId → model id or 'auto'). */

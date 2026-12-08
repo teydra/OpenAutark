@@ -52,10 +52,10 @@ function harness(options: { accounts?: Account[]; report?: DetectionReport | nul
   return { accounts, calls, views, focus, failures, waits: () => waits, env };
 }
 
-test('Codex plan installs a missing CLI, adds a sign-in and finishes on the signed-in event without an answer test', async () => {
+test('ChatGPT plan installs a missing CLI, adds a sign-in and finishes on the signed-in event without an answer test', async () => {
   const h = harness({ report: missing('codex') });
   const flow = startPlanSetup('codex', h.env);
-  assert.equal(h.views[0].text, 'Connecting your Codex plan – this takes about a minute…');
+  assert.equal(h.views[0].text, 'Connecting your ChatGPT plan – this takes about a minute…');
   assert.equal(h.views[0].step, 'install');
   await until(() => h.views.some((view) => view.url), 'the sign-in page came back');
   assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex']]);
@@ -72,7 +72,7 @@ test('Codex plan installs a missing CLI, adds a sign-in and finishes on the sign
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
   assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex'], ['recheck', undefined]]);
   const done = h.views.at(-1)!;
-  assert.deepEqual([done.step, done.text, done.tone, done.url], ['done', 'Codex account signed in', 'ok', undefined]);
+  assert.deepEqual([done.step, done.text, done.tone, done.url], ['done', 'ChatGPT account signed in', 'ok', undefined]);
   assert.equal(h.focus.size, 0);
 });
 
@@ -91,7 +91,7 @@ test('both plan buttons add a new account in every existing account state, then 
         assert.deepEqual(h.calls, Array.from({ length: click }, () => ['add', provider]), 'every click adds; existing accounts are never checked or signed in');
         h.accounts.value = [...before, account(`acc_new_${click}`, provider)];
         assert.deepEqual(await flow.done, { ok: true, accountId: `acc_new_${click}` });
-        assert.equal(h.views.at(-1)!.text, `${provider === 'codex' ? 'Codex' : 'Claude'} account signed in`);
+        assert.equal(h.views.at(-1)!.text, `${provider === 'codex' ? 'ChatGPT' : 'Claude'} account signed in`);
         assert.equal(h.accounts.peek()[0], existing, 'the existing account stays untouched');
       }
       assert.equal(h.focus.size, 0);
@@ -180,6 +180,20 @@ test('opening the sign-in page again asks the runtime and opens the page it hand
   assert.equal(h.focus.size, 1, 'still waiting');
   h.accounts.value = [account('acc_new', 'codex')];
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
+});
+
+test('"Start again" on the same entry drops the old reason its row shows; a new one still ends the flow', async () => {
+  const h = harness();
+  const old = { message: signInStopped(5 * 60_000), at: 1 };
+  h.failures.value = { acc_new: old }; // the stopped attempt before: add answers with that entry again
+  const forgotten: string[] = [];
+  const forget = (id: string) => { forgotten.push(id); h.failures.value = {}; };
+  const flow = startPlanSetup('codex', { ...h.env, forget });
+  await until(() => h.focus.size === 1, 'waiting');
+  assert.deepEqual(forgotten, ['acc_new']);
+  h.failures.value = { acc_new: { ...old, at: 2 } };
+  assert.equal((await flow.done).ok, false);
+  assert.deepEqual(forgotten, ['acc_new']);
 });
 
 test('a late sign-in clears only its own expired error, and retrying clears it immediately', async () => {
@@ -295,7 +309,7 @@ test('Google plan: a second click names the sign-in this PC already has', async 
 test('the model setup retains the plan buttons and the reserved sign-in link cell', () => {
   const ui = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui');
   const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
-  assert.deepEqual(PLAN_LABELS, { claude: 'Claude plan', codex: 'Codex plan', antigravity: 'Google plan' });
+  assert.deepEqual(PLAN_LABELS, { claude: 'Claude plan', codex: 'ChatGPT plan', antigravity: 'Google plan' });
   const actions = read('onboarding/plan-actions.tsx');
   assert.ok(actions.includes('busy={running === provider}'), 'busy on the pressed button only');
   const setup = read('settings/ModelSetup.tsx');
@@ -305,7 +319,29 @@ test('the model setup retains the plan buttons and the reserved sign-in link cel
   assert.ok(link.includes('class={`first-run-link inert${extra}`} aria-hidden="true">{OPEN_SIGN_IN}'), 'the placeholder holds the same text');
   const card = read('onboarding/AiCard.tsx');
   assert.ok(card.includes('disabled={silent || busy !== null}') && !card.includes('Skip'), 'Continue waits for a usable model');
-  assert.ok(card.includes('<ModelSetup />'), 'first run and Settings share the setup');
+  assert.ok(card.includes('<ModelSetup connections />'), 'first run and Settings share the setup');
   assert.doesNotMatch(setup, /uses=|\bdecision\b|\bembeddings\b/i);
   assert.ok(setup.includes('<ConnectionForm '));
+});
+
+
+test('a later sign-in clears the stopped plan line when its old account is gone', () => {
+  accounts.value = [];
+  planFlow.value = { running: null, view: { provider: 'codex', step: 'sign-in', text: 'Stopped', tone: 'error', retry: true, accountId: 'old' } };
+  accounts.value = [account('new', 'codex')];
+  assert.equal(planFlow.value.view, undefined);
+  accounts.value = [];
+});
+
+test('another provider or a running flow does not clear the stopped line', () => {
+  accounts.value = [];
+  const view: PlanView = { provider: 'codex', step: 'sign-in', text: 'Stopped', tone: 'error', retry: true, accountId: 'old' };
+  planFlow.value = { running: null, view };
+  accounts.value = [account('other', 'claude')];
+  assert.equal(planFlow.value.view, view);
+  planFlow.value = { running: 'codex', view };
+  accounts.value = [account('old', 'codex')];
+  assert.equal(planFlow.value.view, view);
+  planFlow.value = { running: null };
+  accounts.value = [];
 });

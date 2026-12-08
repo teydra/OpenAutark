@@ -11,6 +11,7 @@
 // is read only to recognise the repeat of a line 0.3.23 or older stored (sent, bridge/message-client-id.ts).
 // Never: emits events or assigns seq on its own (the service reserves seq in its transaction).
 
+import { taskDoneNewsSql } from './task-done-news.ts';
 import { createHash } from 'node:crypto';
 import { sentBefore } from '../bridge/message-client-id.ts';
 import { int, toJson, type Db } from '../db/database.ts';
@@ -142,8 +143,8 @@ export class MessageRepo {
   unreadCounts(conversationId: string, readerId: string, readSeq: number): { unread: number; important: number } {
     const row = this.db.get<{ n: number; important: number | null }>(
       `SELECT COUNT(*) AS n, SUM(CASE WHEN priority = 'important' THEN 1 ELSE 0 END) AS important FROM messages
-       WHERE conversation_id = ? AND seq > ? AND silent = 0 AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`,
-      [conversationId, readSeq, readerId],
+       WHERE conversation_id = ? AND seq > ? AND (silent = 0 OR ${taskDoneNewsSql('messages', '?')}) AND state != 'streaming' AND author_id != ? AND NOT ${CALL_LINE_SQL}`,
+      [conversationId, readSeq, readerId, readerId],
     );
     return { unread: Number(row?.n ?? 0), important: Number(row?.important ?? 0) };
   }

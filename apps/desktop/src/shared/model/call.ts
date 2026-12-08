@@ -24,8 +24,12 @@
 import type { Message } from './chat.ts';
 import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, VoiceEngineOffer, VoiceTransport } from './call-live.ts';
 
-/** The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. */
-export interface CallDevice { key: string; name: string }
+/**
+ * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
+ * human on it as the connection proved it (call-row.ts ownerPersonId – never a display name or a device label); absent for
+ * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or move a call (call-log.ts attachKind).
+ */
+export interface CallDevice { key: string; name: string; personId?: string }
 
 /** How a line was said in a call (meta.call, set by the runtime – never by a client). */
 export interface CallLineMeta {
@@ -66,12 +70,16 @@ export interface CallRecord extends CallLineMeta {
   lines: CallLine[];
   /** B-081: an agent's call – it rang until `until`; answeredAt when a device took it, declined when the person said no. */
   ring?: CallRing;
-  /** B-081: the agents in the call – the caller first, then those it brought in or who joined. */
+  /** B-081: the agents in the call – the caller first, then those it brought in or who joined. Grows only: who was ever in. */
   agents?: string[];
+  /** Calls v3: the agents in the call now, the lead first – written for the holding PC's live hub; another PC's roster reads it. */
+  present?: string[];
   /** Owner 19.11.2026: the person's other devices in the call beside the holder (participant, name, pc), in the order they joined. */
   joined?: CallJoin[];
   /** Team-Call: the person on the holder's device (its PC's profile name). */
   person?: string;
+  /** The holder's proven person (CallDevice.personId); absent on older rows and non-person legs – such a holder is never moved. */
+  personId?: string;
   /** Team-Call: the holder's device left while another person stayed in – the call runs on, still written by its PC. */
   holderOut?: true;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.7): who was in, who listened, the engine, stops, verdicts – written at the end (runtime/calls/live/hub.ts). */
@@ -79,7 +87,7 @@ export interface CallRecord extends CallLineMeta {
 }
 
 /** Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name. */
-export interface CallJoin { participant: string; name: string; pc?: string; person?: string }
+export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {
@@ -148,6 +156,24 @@ export function callState(record: Pick<CallRecord, 'ring' | 'endedAt'>, now: num
   return record.endedAt === undefined ? 'running' : 'ended';
 }
 
+/**
+ * Calls v3: whether the person may come into a chat's call – as its member, or because it is a standalone room, which adds
+ * whoever comes in. The one rule for the runtime's door (calls/live/calls-chat.ts personMayJoin, which also knows the
+ * standing "Calls" chat) and the Rooms list.
+ */
+export function personCanJoinCall(chat: { settings: { room?: boolean } }, member: boolean): boolean {
+  return member || chat.settings.room === true;
+}
+
+/** The Audio Port's device key: a program on this PC speaks into and hears a call through it (runtime/calls/audio-port). */
+export const AUDIO_PORT_LEG = 'audio-port';
+
+/** The catalog entry holding the Audio Port's token, which speaks as the person (security/policy.ts vaultRefusal keeps agents off it). */
+export const AUDIO_PORT_SECRET = 'autark-audio-port';
+
+/** A line heard through the Audio Port. Sent as "person" it counts as their words, but they opened no chat to say it. */
+export const heardThroughPort = (meta: Message['meta']): boolean => meta.call?.participant === `device:${AUDIO_PORT_LEG}`;
+
 /** B-081: who holds the call row – its PC and participant (device key 'pc' is the same on every PC). */
 export function callHolder(record: Pick<CallRecord, 'pc' | 'participant'>): string {
   return `${record.pc ?? ''}/${record.participant}`;
@@ -159,8 +185,8 @@ export function callMember(record: Pick<CallRecord, 'pc' | 'participant' | 'join
 }
 
 /** Team-Call: the devices in the call now, the holder first (not after it left: holderOut). */
-export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'holderOut'>>): CallJoin[] {
-  const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}) };
+export function callDevices(record: Pick<CallRecord, 'participant' | 'name' | 'joined'> & Partial<Pick<CallRecord, 'pc' | 'person' | 'personId' | 'holderOut'>>): CallJoin[] {
+  const holder: CallJoin = { participant: record.participant, name: record.name, ...(record.pc ? { pc: record.pc } : {}), ...(record.person ? { person: record.person } : {}), ...(record.personId ? { personId: record.personId } : {}) };
   return [...(record.holderOut ? [] : [holder]), ...(record.joined ?? [])];
 }
 
@@ -175,12 +201,19 @@ export function callDeviceNames(record: Pick<CallRecord, 'name' | 'joined'> & Pa
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 }
 
+/** One display entry of a running call's roster (LiveCall.members): an agent by id, a person's leg by name and device label. */
+export interface CallMember { kind: 'agent' | 'person'; id?: string; name: string; device?: string }
+
 /** B-081: a ringing or running call as every device lists it (calls.live): the status line's Accept / Take over. */
 export interface LiveCall {
   callId: string;
   rowId: string;
   conversationId: string;
   state: 'ringing' | 'running';
+  /** Running: who is in – one entry per leg (each device of a person, each agent in), display only; person ids never go here. */
+  members?: CallMember[];
+  /** Running: the owner's devices may move this call to themselves (call-log.ts attachKind says 'move'); absent: Join only. */
+  move?: true;
   /** The calling agent's name (a ring). */
   agentName?: string;
   why?: string;
@@ -260,7 +293,7 @@ declare module '../api/methods.ts' {
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; join?: boolean; scope?: CallScope; engine?: VoiceEngineId };
+      params: { conversationId: string; callId?: string; join?: boolean; takeover?: boolean; scope?: CallScope; engine?: VoiceEngineId };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
       result: { callId: string; holder: string; say?: string; joined?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
@@ -277,7 +310,7 @@ declare module '../api/methods.ts' {
      */
     'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'talker' | 'turn' | 'program'; model?: string }; result: { ok: true } };
     /** Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call. */
-    'calls.realtimeOpen': { params: { conversationId: string; callId?: string }; result: { sessionId: string; model: string; agentId: string } };
+    'calls.realtimeOpen': { params: { conversationId: string; callId?: string; takeover?: boolean }; result: { sessionId: string; model: string; agentId: string } };
     /** Microphone audio: base64 PCM16 LE mono 24 kHz. */
     'calls.realtimeSend': { params: { sessionId: string; audio: string }; result: { ok: true } };
     /** Waits (≤ 25 s) for the session's next audio/turn events after `after`. */

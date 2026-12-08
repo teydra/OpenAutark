@@ -1,5 +1,5 @@
 // A call as one value in its chat (src/runtime/calls/call-log.ts) with the real chat service: calls.start opens one quiet
-// row per device and chat (and returns it again), every line after it in that chat joins its lines while it is open –
+// row per chat (returns it again; another device comes into it), every line after it in that chat joins its lines while it is open –
 // the person's, every agent's answer once final (also one that arrives by the bus like a synced row), quiet lines only
 // with the call's id, a hand-over note of the call – edits and deletions follow, also after the end and only in this PC's
 // call rows; the newest CALL_LINES stay; it ends with calls.end (only its device's), the device's connection, or – let go
@@ -26,6 +26,8 @@ import { agent, harness } from '../chat/harness.ts';
 import { OWNER, PHONE, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 
 const PC = { key: 'pc', name: 'laptop' };
+/** The person the connection proves (rpc/handlers/calls.ts callDevice): only a leg with it answers a ring or moves a call. */
+const ME = 'user:1';
 const PHONE_DEVICE = { key: 'dev_phone', name: 'Pixel' };
 /** 3.1.91: a line of a call carries its id (the voice and turn-finish.ts mark it); an unmarked row stays the chat's. */
 const of = (id: string, participant = 'device:pc', name = 'laptop') => ({ meta: { call: { id, participant, name } } });
@@ -43,17 +45,18 @@ function setup() {
   return { ...h, chat, log, record, say, answer };
 }
 
-test('calls.start: one quiet row per device and chat, returned again while open; an unknown chat is not found', () => {
+test('calls.start: one quiet row per chat, returned again while open; an unknown chat is not found', () => {
   const h = setup();
   const before = h.say('Before the call');
   const id = h.log.start(h.chat.id, PC);
   assert.equal(h.log.start(h.chat.id, PC), id, 'the open one again');
   assert.equal(h.log.start(h.chat.id, PC, undefined, 'call_unknown'), id, 'a call it does not know: the open one');
-  assert.notEqual(h.log.start(h.chat.id, PHONE_DEVICE), id, 'another device has its own');
   const row = h.chats.messages(h.chat.id, { limit: 10 }).find((m) => callRecord(m)?.id === id)!;
   assert.deepEqual([row.kind, row.silent, row.body, row.authorKind], ['status', true, 'Call from laptop', 'system']);
   assert.deepEqual(callRecord(row), { id, participant: 'device:pc', name: 'laptop', person: 'Gerd', startedAt: h.clock.now(), lines: [] });
   assert.equal(callRecord(before), undefined);
+  assert.equal(h.log.start(h.chat.id, PHONE_DEVICE), id, 'another device comes into the chat\'s call: no second one beside it');
+  assert.equal(h.chats.messages(h.chat.id, { limit: 20 }).filter((m) => callRecord(m)).length, 1);
   assert.throws(() => h.log.start('ch_missing', PC), /Chat not found/);
 });
 
@@ -107,7 +110,9 @@ test('end: only its device ends it, later answers stay outside; the connection c
   assert.equal(callLength(h.record(id).endedAt! - h.record(id).startedAt), '4:42');
   h.answer('ag_jonas', 'Late answer', of(id, 'agent:ag_jonas', 'Jonas'));
   assert.equal(h.record(id).lines.length, 0, 'an answer after the end stays a row of its own');
-  assert.notEqual(h.log.start(h.chat.id, PC), id, 'a new call after the end');
+  const next = h.log.start(h.chat.id, PC);
+  assert.notEqual(next, id, 'a new call after the end');
+  h.log.end(next, PC.key);
 
   const connection = new AbortController();
   const phone = h.log.start(h.chat.id, PHONE_DEVICE, connection.signal);
@@ -156,8 +161,10 @@ test('B-081 take: another device of this PC takes the call over – no end, no s
   const told: string[] = [];
   h.log.onStart((_chat, callId) => told.push(`start ${callId}`));
   h.log.onEnd((_chat, callId, handOver) => told.push(`end ${callId} ${handOver}`));
-  const id = h.log.start(h.chat.id, PC);
-  const taken = h.log.take(h.chat.id, id, PHONE_DEVICE);
+  const id = h.log.start(h.chat.id, { ...PC, personId: ME });
+  const attached = h.log.attach(h.chat.id, id, { ...PHONE_DEVICE, personId: ME }, { move: true });
+  assert.equal(attached.kind, 'move', 'the same person asked to move it here');
+  const taken = attached.taken!;
   assert.deepEqual(told, [`start ${id}`, `start ${id}`], 'the voice hears of the start (and of the take: it keeps its session), no end');
   assert.deepEqual([taken.callId, taken.answered, taken.holder], [id, false, '/device:dev_phone']);
   assert.deepEqual([h.record(id).participant, h.record(id).name, h.record(id).endedAt], ['device:dev_phone', 'Pixel', undefined]);
@@ -168,8 +175,8 @@ test('B-081 take: another device of this PC takes the call over – no end, no s
   assert.throws(() => h.log.end(id, PC.key), /another device/);
   h.log.end(id, PHONE_DEVICE.key);
   assert.ok(h.record(id).endedAt !== undefined);
-  assert.throws(() => h.log.take(h.chat.id, id, PC), /already ended/);
-  assert.throws(() => h.log.take(h.chat.id, 'call_none', PC), /Call not found/);
+  assert.throws(() => h.log.attach(h.chat.id, id, PC), /already ended/);
+  assert.throws(() => h.log.attach(h.chat.id, 'call_none', PC), /Call not found/);
   assert.deepEqual(told.at(-1), `end ${id} true`);
 
   // A call whose row is deleted leaves this PC: its voice hears it, without a hand-over (review r2-2 finding 9).
@@ -203,7 +210,7 @@ test('B-081 take of a ring that rang out is refused', () => {
   const ring: CallRecord = { id: 'call_ring', participant: 'agent:ag_jonas', name: 'Jonas', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_jonas', why: 'x', until: h.clock.now() + 1000 } };
   h.chats.send({ conversationId: h.chat.id, body: 'Jonas calls: x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Jonas calls: x' }, call: ring } });
   h.clock.advance(1000);
-  assert.throws(() => h.log.take(h.chat.id, 'call_ring', PC), /already ended/);
+  assert.throws(() => h.log.attach(h.chat.id, 'call_ring', { ...PC, personId: ME }), /already ended/);
 });
 
 test('rpc: calls.start and calls.end with the connection\'s device; its connection closing ends its call', async (t) => {
@@ -223,11 +230,13 @@ test('rpc: calls.start and calls.end with the connection\'s device; its connecti
   assert.equal(record(callId).participant, 'device:pc');
   await assert.rejects(phone.call('calls.end', { callId }), /another device/);
   const own = await phone.call<{ callId: string }>('calls.start', { conversationId: chat.id });
-  assert.equal(record(own.callId).participant, 'device:dev_phone');
+  assert.equal(own.callId, callId);
+  assert.equal(record(callId).participant, 'device:pc');
+  assert.deepEqual(record(callId).joined?.map((d) => d.participant), ['device:dev_phone']);
+  phone.detach();
+  assert.equal(record(callId).endedAt, undefined, 'only the phone left');
   await owner.call('calls.end', { callId });
   assert.ok(record(callId).endedAt !== undefined);
-  phone.detach();
-  assert.ok(record(own.callId).endedAt !== undefined, 'the phone\'s connection closed');
 });
 
 /** The start answer without the live state and the engine offer the rebuilt calls add (own tests: calls/live, calls/voice). */
@@ -249,7 +258,7 @@ test('B-081 rpc: calls.live lists a ring; calls.start with its id answers it wit
   const listed = await phone.call<{ calls: Array<{ callId: string; state: string }> }>('calls.live');
   assert.deepEqual(listed.calls.map((call) => [call.callId, call.state]), [[rung.callId, 'ringing']]);
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, callId: rung.callId })), { callId: rung.callId, holder: '/device:dev_phone', say: 'Kurz zum Budget.' });
-  assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id, callId: rung.callId })), { callId: rung.callId, holder: '/device:pc' }, 'the PC window takes it over');
+  assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id, callId: rung.callId, takeover: true })), { callId: rung.callId, holder: '/device:pc' }, 'the PC window takes it over');
   const other = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const second = await rings.ring({ conversationId: other.id, agentId: 'ag_jonas', why: 'Later' });
   assert.deepEqual(await owner.call('calls.decline', { callId: second.callId }), { ok: true });
@@ -295,11 +304,11 @@ test('join: a second device of this PC joins beside the holder – its lines joi
 
 test('join: a take keeps the devices joined; a line of a device whose connection closed joins the running call again, one of a device that left with calls.end is a line only', () => {
   const h = setup();
-  const LAPTOP = { key: 'dev_laptop', name: 'Laptop' };
-  const id = h.log.start(h.chat.id, PC);
+  const LAPTOP = { key: 'dev_laptop', name: 'Laptop', personId: ME };
+  const id = h.log.start(h.chat.id, { ...PC, personId: ME });
   h.log.joinDevice(h.chat.id, id, PHONE_DEVICE);
   h.log.joinDevice(h.chat.id, id, LAPTOP);
-  h.log.take(h.chat.id, id, LAPTOP);
+  assert.equal(h.log.attach(h.chat.id, id, LAPTOP, { move: true }).kind, 'move');
   assert.deepEqual([h.record(id).participant, h.record(id).joined?.map((device) => device.participant)], ['device:dev_laptop', ['device:dev_phone']], 'the taker holds it, the phone stays in');
   h.log.end(id, LAPTOP.key);
   assert.deepEqual([h.record(id).participant, h.record(id).endedAt], ['device:dev_phone', undefined]);
@@ -419,7 +428,7 @@ test('rpc: calls.start with join joins the running call beside the holder (joine
   const phone = new TestClient(f.server, PHONE);
   const record = (id: string) => f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === id)!;
   const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
-  await assert.rejects(phone.call('calls.start', { conversationId: chat.id, join: true }), /join/);
+  assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, join: true })), { callId, holder: '/device:dev_phone', joined: true });
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id, callId, join: true })), { callId, holder: '/device:dev_phone', joined: true });
   assert.deepEqual(bare(await phone.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:dev_phone', joined: true }, 'the voice conversation\'s own start finds it');
   assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id })), { callId, holder: '/device:pc' }, 'the holder');
@@ -428,4 +437,20 @@ test('rpc: calls.start with join joins the running call beside the holder (joine
   assert.deepEqual([record(callId).joined, record(callId).endedAt], [undefined, undefined], 'only the phone left');
   await owner.call('calls.end', { callId });
   assert.ok(record(callId).endedAt !== undefined);
+});
+
+test('rpc: a group start without flags joins the existing call without evicting its holder', async (t) => {
+  const table = s1Table(); calls(table);
+  const f = rpcFixture({ table }); t.after(f.cleanup);
+  f.org.add(agent('ag_alex', 'Alex')); f.org.add(agent('ag_sam', 'Sam'));
+  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  t.after(() => stopCalls(f.services));
+  const chat = f.chats.create({ agentIds: ['ag_alex', 'ag_sam'], createdBy: HUMAN_ID });
+  const owner = new TestClient(f.server, OWNER); const phone = new TestClient(f.server, PHONE);
+  const { callId } = await owner.call<{ callId: string }>('calls.start', { conversationId: chat.id });
+  const joined = await phone.call<{ callId: string; joined?: boolean }>('calls.start', { conversationId: chat.id });
+  assert.equal(joined.callId, callId); assert.equal(joined.joined, true);
+  const record = f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === callId)!;
+  assert.equal(record.participant, 'device:pc');
+  assert.deepEqual(record.joined?.map((d) => d.participant), ['device:dev_phone']);
 });

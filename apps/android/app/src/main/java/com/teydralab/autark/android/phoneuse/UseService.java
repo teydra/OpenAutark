@@ -14,14 +14,17 @@
 // the app not in front, is a notification whose buttons answer it the same way – AskNotice, answerAsk) and done (owner
 // 19.11.2026: the PC's run is over – the bubble goes at once instead of lingering).
 // Each step shows the bubble (UseBubble, naming the request's agent `by`); the AI's screenshot leaves it out and its own
-// gestures pass through it. Who has the phone is UseState (owner 10.11.2026 16:18, 15.11.2026, 20.11.2026): their Pause
+// gestures pass through it – unless it asks for the screen as the person sees it (`bubble`, to check Autark's own
+// overlays): then screenshot keeps the bubble and the to-do button, ui_tree lists both first (ScreenTree.withOverlays)
+// and bubble_tap lets the to-do button take the finger. The AI's bubble never takes one: Pause, ✕ and the answers to its
+// questions stay the person's. Who has the phone is UseState (owner 10.11.2026 16:18, 15.11.2026, 20.11.2026): their Pause
 // holds until Continue, their ✕ ends the job for good; a touch or typing of the person changes nothing – the AI's next
 // look shows what changed, and a gesture of the AI that Android cancelled under a finger is a plain conflict that says to
 // look again. Turning "Use this phone"
 // on once (UseDisclosure) covers every app – no question per app (owner 10.11.2026). The PC asks through UseLink.
 // While the service is on it also carries the person's own to-do button over every app (TodoButton, shown while this
-// phone is paired); both the AI's screenshot and the to-do button's take the screen without the bubble and the button
-// (capture, one at a time).
+// phone is paired); both the AI's screenshot (without `bubble`) and the to-do button's take the screen without the bubble
+// and the button (capture, one at a time).
 // Never: acts while paused or ended, or reads a password's text.
 package com.teydralab.autark.android.phoneuse;
 
@@ -263,14 +266,16 @@ public final class UseService extends AccessibilityService {
         if (button != null) button.clearAgent(); // an open panel moves below the AI's bubble (it would cover its buttons)
         try {
             switch (op) {
-                case "ui_tree": return tree(job);
-                case "screenshot": return screenshot(job);
-                case "tap": tap(job, num(args, "x"), num(args, "y")); return Json.map();
+                case "ui_tree": return tree(job, Boolean.TRUE.equals(args.get("bubble")));
+                case "screenshot": return screenshot(job, Boolean.TRUE.equals(args.get("bubble")));
+                case "tap": tap(job, num(args, "x"), num(args, "y"), false); return Json.map();
+                // An op of its own: an app that does not know it touches nothing, where an unknown argument would tap the app below.
+                case "bubble_tap": tap(job, num(args, "x"), num(args, "y"), true); return Json.map();
                 case "swipe": swipe(num(args, "x1"), num(args, "y1"), num(args, "x2"), num(args, "y2"), (long) num(args, "durationMs"), args.get("via")); return Json.map();
                 case "type": { String now = type(job, Json.str(args, "text")); return now == null ? Json.map() : Json.map("text", now); }
                 case "key": return Json.map("key", key(step, Json.str(args, "key")));
                 case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
-                case "record": return record(by, Json.num(args, "seconds", RECORD_SECONDS));
+                case "record": return record(Json.num(args, "seconds", RECORD_SECONDS));
                 case "gesture": replay(args); return Json.map();
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
@@ -335,38 +340,63 @@ public final class UseService extends AccessibilityService {
 
     // ------------------------------------------------------------------ steps
 
-    private Map<String, Object> tree(String job) throws UseError {
+    private Map<String, Object> tree(String job, boolean asSeen) throws UseError {
+        String recording = RecordRule.whileRecording(recordClicks != null, "reading the screen (phone.ui_tree)");
+        if (recording != null) throw new UseError("conflict", recording);
+        if (asSeen) SystemClock.sleep(ShotHide.COMMIT_LIMIT_MS); // the bar this very step brought up is a window by now
         AccessibilityNodeInfo root = root();
         look(job, root);
-        return describeTree(root);
+        if (!asSeen) return describeTree(root);
+        Map<String, Object> out = screenRows(ScreenTree.withOverlays(ownOverlays(), new Wrapped(root)));
+        out.put("bubble", true); // the PC knows by this that the app understood the question
+        return out;
+    }
+
+    /** My own overlay windows on the screen: the AI's bubble and the to-do button. */
+    private List<ScreenTree.Node> ownOverlays() {
+        List<ScreenTree.Node> out = new ArrayList<>();
+        for (AccessibilityWindowInfo window : getWindows()) {
+            if (window.getType() != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue;
+            AccessibilityNodeInfo root = window.getRoot();
+            if (root != null && getPackageName().equals(str(root.getPackageName()))) out.add(new Wrapped(root));
+        }
+        return out;
     }
 
     private Map<String, Object> passiveTree() throws UseError {
+        String recording = RecordRule.whileRecording(recordClicks != null, "reading the screen");
+        if (recording != null) throw new UseError("timeout", recording); // a wait goes on reading after the recording
         if (!interactive() || locked() || authenticationPrompt()) throw new UseError("timeout", "The screen is not available for a passive read.");
         AccessibilityNodeInfo root = front();
         if (root == null) throw new UseError("timeout", "The phone has no active window to read.");
         return describeTree(root);
     }
 
-    private Map<String, Object> describeTree(AccessibilityNodeInfo root) {
+    private Map<String, Object> describeTree(AccessibilityNodeInfo root) { return screenRows(ScreenTree.flatten(new Wrapped(root))); }
+
+    private Map<String, Object> screenRows(List<Map<String, Object>> rows) {
         int[] screen = screen();
-        return Json.map("nodes", ScreenTree.flatten(new Wrapped(root)), "screen", Json.map("width", screen[0], "height", screen[1]));
+        return Json.map("nodes", rows, "screen", Json.map("width", screen[0], "height", screen[1]));
     }
 
-    private Map<String, Object> screenshot(String job) throws UseError {
+    private Map<String, Object> screenshot(String job, boolean asSeen) throws UseError {
+        String recording = RecordRule.whileRecording(recordClicks != null, "screenshots");
+        if (recording != null) throw new UseError("conflict", recording);
         if (Build.VERSION.SDK_INT < 30) throw new UseError("unavailable", "Screenshots need Android 11 or newer; phone.ui_tree reads the screen.");
         AccessibilityNodeInfo root = front(); // none on some lock screens: the picture is taken all the same
         if (root != null) look(job, root);
         Bitmap full;
-        try { full = capture(); } catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new UseError("conflict", "The step was interrupted on the phone."); }
+        try { full = capture(Long.MAX_VALUE, false, asSeen); } catch (InterruptedException error) { Thread.currentThread().interrupt(); throw new UseError("conflict", "The step was interrupted on the phone."); }
         if (full == null) throw new UseError("unavailable", "Android did not hand over a screenshot right now (at most one per second).");
         int width = Math.min(SHOT_WIDTH, full.getWidth());
         int height = Math.round(full.getHeight() * (width / (float) full.getWidth()));
         Bitmap scaled = width == full.getWidth() ? full : Bitmap.createScaledBitmap(full, width, height, true);
         ByteArrayOutputStream jpeg = new ByteArrayOutputStream();
         scaled.compress(Bitmap.CompressFormat.JPEG, 70, jpeg);
-        return Json.map("data", Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP), "mime", "image/jpeg", "width", width, "height", height,
+        Map<String, Object> out = Json.map("data", Base64.encodeToString(jpeg.toByteArray(), Base64.NO_WRAP), "mime", "image/jpeg", "width", width, "height", height,
                 "screen", Json.map("width", full.getWidth(), "height", full.getHeight()));
+        if (asSeen) out.put("bubble", true);
+        return out;
     }
 
     /** The screen as the person's apps draw it – without the bubble and the to-do button (Android 11+; a thread of the
@@ -375,7 +405,10 @@ public final class UseService extends AccessibilityService {
     Bitmap capture() throws InterruptedException { return capture(Long.MAX_VALUE, false); }
 
     /** A user send has a deadline: don't attach a different page because another capture held the lock. */
-    Bitmap capture(long deadline, boolean waitForKeyboard) throws InterruptedException {
+    Bitmap capture(long deadline, boolean waitForKeyboard) throws InterruptedException { return capture(deadline, waitForKeyboard, false); }
+
+    /** `asSeen` (the AI's screenshot with bubble): the overlays stay on; every other picture is taken without them. */
+    private Bitmap capture(long deadline, boolean waitForKeyboard, boolean asSeen) throws InterruptedException {
         if (Build.VERSION.SDK_INT < 30) return null;
         synchronized (shooting) {
             if (waitForKeyboard) {
@@ -395,8 +428,11 @@ public final class UseService extends AccessibilityService {
             try {
                 // A hide that did not finish in time never costs the picture (it is taken, a bubble in it at worst): the person
                 // asked for a screenshot of the page (owner 25.11.2026), and "no screenshot" helps nobody.
-                if (!bubble.hideForShot()) Log.w("autark", "the AI's bubble did not hide in time for a screenshot");
-                if (button != null && !button.hideForShot()) Log.w("autark", "the to-do button did not hide in time for a screenshot");
+                if (asSeen) Thread.sleep(ShotHide.COMMIT_LIMIT_MS); // the bar this very step brought up is on the screen by now
+                else {
+                    if (!bubble.hideForShot()) Log.w("autark", "the AI's bubble did not hide in time for a screenshot");
+                    if (button != null && !button.hideForShot()) Log.w("autark", "the to-do button did not hide in time for a screenshot");
+                }
                 if (SystemClock.elapsedRealtime() >= deadline || Thread.currentThread().isInterrupted()) return null;
                 takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
                     @Override public void onSuccess(ScreenshotResult result) {
@@ -413,8 +449,10 @@ public final class UseService extends AccessibilityService {
                 });
                 done.await(5_000, TimeUnit.MILLISECONDS);
             } finally {
-                bubble.showAfterShot();
-                if (button != null) button.showAfterShot();
+                if (!asSeen) {
+                    bubble.showAfterShot();
+                    if (button != null) button.showAfterShot();
+                }
             }
             return shot.get();
         }
@@ -427,16 +465,17 @@ public final class UseService extends AccessibilityService {
         return false;
     }
 
-    /** A finger's short press at (x, y) – what the person's own tap does, in every app. */
-    private void tap(String job, float x, float y) throws UseError {
+    /** A finger's short press at (x, y) – what the person's own tap does, in every app. `onTodo` (bubble_tap): the to-do
+     *  button takes it; the app's field under that point is then no target for typing. */
+    private void tap(String job, float x, float y, boolean onTodo) throws UseError {
         AccessibilityNodeInfo root = front(); // none on some lock screens: the finger works there too
         if (root != null) {
             List<ScreenTree.Node> visited = new ArrayList<>();
-            ScreenTree.flatten(new Wrapped(root), visited);
+            if (!onTodo) ScreenTree.flatten(new Wrapped(root), visited);
             target.tapped(job, str(root.getPackageName()), fieldAt(visited, Math.round(x), Math.round(y)));
         }
         int[] screen = screen();
-        gesture(Gestures.tap(x, y, screen[0], screen[1], random));
+        gesture(Gestures.tap(x, y, screen[0], screen[1], random), onTodo);
     }
 
     /** A swipe, or with `via` (x, y pairs between start and end) one stroke through those points. Needs no readable
@@ -803,7 +842,9 @@ public final class UseService extends AccessibilityService {
         }
     }
 
-    private void gesture(Gestures.Stroke stroke) throws UseError {
+    private void gesture(Gestures.Stroke stroke) throws UseError { gesture(stroke, false); }
+
+    private void gesture(Gestures.Stroke stroke, boolean onTodo) throws UseError {
         notLate();
         if (!state.acting()) throw interrupted();
         Path path = new Path();
@@ -812,8 +853,8 @@ public final class UseService extends AccessibilityService {
         GestureDescription description = new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(path, 0, stroke.durationMs)).build();
         CountDownLatch done = new CountDownLatch(1);
         AtomicBoolean ok = new AtomicBoolean(false);
-        TodoButton button = todo;
-        bubble.passThrough(true); // the AI's own finger lands on the app below, never on Pause or ✕ or the to-do dot
+        TodoButton button = onTodo ? null : todo;
+        bubble.passThrough(true); // the AI's own finger lands on the app below, never on Pause or ✕ – nor on the to-do dot unless asked (onTodo)
         if (button != null) button.passThrough(true);
         BubbleTyping.aiGesture(stroke.durationMs + 1_000); // its touch is no reason to end the person's typing
         try {
@@ -846,7 +887,7 @@ public final class UseService extends AccessibilityService {
      * "timeout"; neither keeps anything. A recording the app got more of than the recorder (RecordRule.incomplete) answers
      * "conflict" and keeps nothing either. Never logs a point or a label.
      */
-    private Map<String, Object> record(String by, long askedSeconds) throws UseError {
+    private Map<String, Object> record(long askedSeconds) throws UseError {
         if (!interactive()) throw new UseError("conflict", "The screen is off; the person turns it on first. Nothing was recorded.");
         long seconds = Math.max(5, Math.min(RECORD_SECONDS, askedSeconds));
         int[] size = screen();
@@ -871,7 +912,7 @@ public final class UseService extends AccessibilityService {
         java.util.concurrent.atomic.AtomicInteger passed = new java.util.concurrent.atomic.AtomicInteger();
         int[] lostFingers = { 0 }, cancelledPasses = { 0 }, tooMany = { 0 };
         Runnable incomplete = () -> { if (ended.compareAndSet(null, "lost")) finish.countDown(); };
-        RecordOverlay overlay = new RecordOverlay(this, by, new RecordOverlay.Listener() {
+        RecordOverlay overlay = new RecordOverlay(this, new RecordOverlay.Listener() {
             @Override public void stroke(long downAt, List<float[]> points) {
                 if (ended.get() != null || points.isEmpty()) return;
                 passOn.execute(() -> {

@@ -30,7 +30,7 @@ export function applySwitches(account: Account, next: Account, patch: AccountSwi
   }
   // calls speak with ChatGPT Live on this plan: a Codex plan login only – its auth.json is the ChatGPT login
   if (patch.planVoice === true) {
-    if (account.provider !== 'codex' || account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a Codex (ChatGPT) plan login can speak in calls.');
+    if (account.provider !== 'codex' || account.auth !== 'cli') throw new WorkforceError('bad_request', 'Only a ChatGPT plan login can speak in calls.');
     next.planVoice = true;
   } else if (patch.planVoice === false) delete next.planVoice;
 }

@@ -13,7 +13,13 @@ export type StartProblemCode =
   | 'data_unreadable' // the database file is damaged or not a database
   | 'device_key_unavailable' // the PC's essential identity key could not be read or created safely
   | 'keyring_unavailable' // Linux has no usable OS keyring
+  | 'keyring_locked' // Linux: the keyring waits for the person (unlock it, or set a new one's password); the start then goes on
   | 'crash_loop'; // several starts in a row ended before the runtime was stable
+
+/** Whether this repair code means the person must unlock or set up the OS keyring. */
+export function needsKeyring(code: StartProblemCode | string | undefined): boolean {
+  return code === 'keyring_unavailable' || code === 'keyring_locked';
+}
 
 export interface StartProblem {
   code: StartProblemCode;
@@ -26,7 +32,7 @@ export interface StartProblem {
   appSchema?: number;
   /** Starts in a row that ended before the runtime was stable (crash loop). */
   attempts?: number;
-  /** Ordered bridge releases that can open the data, when known. */
+  /** The release that can open the data first (one entry), when this version cannot. */
   bridgeVersions?: string[];
   /** The company data still lives under the previous product name. */
   legacyFolder?: true;

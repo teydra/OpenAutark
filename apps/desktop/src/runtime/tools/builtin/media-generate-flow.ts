@@ -17,16 +17,13 @@ import type { MediaInfo } from '../../../shared/model/media.ts';
 import { ABILITY, generationPhase, priceOf } from '../../media/generate.ts';
 import { generateRouted, routesFor, type Made, type RouteServices } from '../../media/generate-route.ts';
 import type { GenerationKind, GenerationRequest } from '../../media/providers/types.ts';
-import { kindOf } from '../../media/probe.ts';
-import { MediaRepo } from '../../media/repo.ts';
 import { visionImage } from '../../media/vision-image.ts';
 import { formatMoney } from '../../spend/ledger.ts';
 import type { ActionDescription, JsonSchema, ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { failure, json } from '../types.ts';
-import { library, readableMedia } from './media-common.ts';
-import { clip, defineTool, internal, isMember, readChat } from './util.ts'; // B-057: readChat
+import { library, mediaSnippet, readableMedia, SHOW_NOTE, storeForRun } from './media-common.ts';
+import { clip, defineTool, internal } from './util.ts';
 
-const GENERATED_NOTE = 'Show it in the chat with the ```ui block below (or send the fileId as an attachment).';
 const UNLINKED_NOTE = 'This run has no chat of mine, so the file stays private (not linked, not described): attach the fileId to a message to share it.';
 const CHARGED_NOTE = 'The provider may already have made and charged it; I check before I try again.';
 
@@ -77,25 +74,9 @@ function generationFailure(ctx: ToolContext, error: unknown, usd: number | undef
  * already in another chat or described keep their row as it is.
  */
 async function storeGenerated(ctx: ToolContext, made: Made, input: { name: string; description: string; tags: string[] }): Promise<MediaInfo> {
-  const s = ctx.services;
-  const file = await s.files.put(made.bytes, input.name, made.mime);
-  const home = readChat(ctx); // B-057: a split's media belong to its parent's chat (F-52 hides a people's chat's from the owner)
-  const chatId = home && isMember(ctx, home) ? home : undefined;
-  const repo = new MediaRepo(s.db);
-  const now = s.clock.now();
-  // The FileStore hook records the row in the app; insert/link keep this correct without it.
-  if (!repo.insert({ fileId: file.id, name: file.name, mime: file.mime, kind: kindOf(file.mime), conversationId: chatId, width: file.width, height: file.height, durationMs: file.durationMs ?? made.durationMs, now }) && chatId) {
-    repo.link(file.id, chatId, now);
-  }
-  const row = repo.get(file.id)!;
+  const { row, chatId } = await storeForRun(ctx, made.bytes, input.name, made.mime, made.durationMs);
   if (!chatId || row.conversationId !== chatId || row.describedBy) return row;
-  return library(ctx).describe(file.id, { description: input.description, tags: input.tags }, ctx.agent.id);
-}
-
-/** A ready ```ui media block for the chat. */
-function mediaSnippet(info: MediaInfo): string {
-  const kind = info.kind === 'audio' || info.kind === 'video' ? info.kind : 'image';
-  return `\`\`\`ui\n${JSON.stringify({ type: 'media', fileId: info.fileId, kind })}\n\`\`\``;
+  return library(ctx).describe(row.fileId, { description: input.description, tags: input.tags }, ctx.agent.id);
 }
 
 const EXTENSION: Record<string, string> = {
@@ -173,7 +154,7 @@ export function generationTool<A extends object>(spec: GenerationToolSpec<A>): T
           ok: true, fileId: info.fileId, mime: info.mime, bytes: info.size, model: made.model,
           ...(made.durationMs ? { durationS: Math.round(made.durationMs / 100) / 10 } : {}),
           ...(spec.extra?.(args, made) ?? {}), ...(made.note ? { fallback: made.note } : {}),
-          ui: mediaSnippet(info), note: info.conversationId ? GENERATED_NOTE : UNLINKED_NOTE,
+          ui: mediaSnippet(info), note: info.conversationId ? SHOW_NOTE : UNLINKED_NOTE,
         });
       } catch (error) {
         return generationFailure(ctx, error, usd, answered, `Creating the ${ABILITY[spec.kind].noun} failed.`, spec.name);

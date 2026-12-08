@@ -13,9 +13,9 @@
 // stop (an abort tells the receiver to drop it).
 
 import { createHash, randomUUID } from 'node:crypto';
-import { open, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../shared/errors.ts';
+import { rawFs } from '../files/raw-fs.ts';
 import { readPath } from '../tools/builtin/files.ts';
 import { clip, defineTool } from '../tools/builtin/util.ts';
 import { resolveDevice } from '../tools/placement.ts';
@@ -27,8 +27,10 @@ import { afterDrop, type Progress, type Put, type PutAnswer } from './send-resum
 /** `begin` may wait for the person's answer there (security.otherPcs ask). */
 const BEGIN_MS = WAIT_MS + 30_000;
 
+const { open, readdir, stat } = rawFs; // an .asar archive is sent as the file it is (task 3.4.11)
+
 /** Everything in `root`: files and empty folders by their path relative to it ('/' between parts), sorted; at most MAX_FILES files. */
-async function walk(root: string): Promise<{ files: Array<{ rel: string; abs: string }>; empty: string[]; links: number; bytes: number }> {
+export async function walk(root: string): Promise<{ files: Array<{ rel: string; abs: string }>; empty: string[]; links: number; bytes: number }> {
   const out = { files: [] as Array<{ rel: string; abs: string }>, empty: [] as string[], links: 0, bytes: 0 };
   const visit = async (dir: string, rel: string): Promise<void> => {
     const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));

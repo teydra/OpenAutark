@@ -42,7 +42,7 @@ const EACH: Readonly<Record<SecuritySwitch, string>> = {
   computer: 'each app I operate', phone: 'each use of it', message: 'each message', publish: 'each post',
   accounts: 'each sign-in, new account or use of a stored password',
   setup: 'each change to the settings, other agents\' instructions, shared skills, modes, prompts or the theme',
-  team: 'each hire, change or archive of an agent', money: 'each payment', otherPcs: 'each one runs here', feedback: 'each report to Autark\'s maker',
+  team: 'each hire, change or archive of an agent', money: 'each payment it can see (stored card data, a pay or order button it recognises in its browser; any other payment I ask them about myself)', otherPcs: 'each one runs here', feedback: 'each report to Autark\'s maker',
 };
 
 /** The fact line of `otherPcs` when it is not yes ('' then). */
@@ -69,7 +69,7 @@ function heading(mode: SecurityMode, topic: SecurityTopic, name: string): string
 function secureFact(security: SecuritySettings, key: SecuritySwitch, name: string): string {
   const label = what(key, name);
   const asks = `the app asks ${name}`;
-  if (key === 'money') return `${label}: closed – the app refuses stored cards and its spending tools, whatever a chat says; a payment the app can't see (a shop's saved card behind a Buy button) is still mine not to make.`;
+  if (key === 'money') return `${label}: closed – the app refuses stored card data (and any secret filed under Payment) and the pay or order buttons it recognises in its browser, whatever a chat says; a payment the app can't see (in another app, on a phone, behind a button it doesn't recognise) is still mine not to make.`;
   if (key === 'read' || key === 'write') {
     if (security[key] === 'all') return `${label}: open everywhere on this PC.`;
     const folders = key === 'read' ? security.readFolders : security.writeFolders;

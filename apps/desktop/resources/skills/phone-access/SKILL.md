@@ -37,6 +37,11 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   ADB, no cable – and a step without `serial` goes to it first. A tap is a finger's press, and swipes follow a light,
   slightly jittered curve like a finger. `phone.open` with `app` opens an app by the name under its icon, without its
   package. `phone.type` shows what the field reads afterwards, so a word beside mine shows at once.
+- A place or route for the person: `phone.open` with
+  `https://www.google.com/maps/dir/?api=1&destination=<place, URL-encoded>&travelmode=<driving|walking|transit|bicycling>&dir_action=navigate`
+  (travelmode by how they travel) opens Google Maps at that destination, no login needed. Navigation does not start
+  by itself: the person taps Directions or Start, so I tell them that, not "navigation started". Maps may first ask
+  for Location Accuracy; that choice is theirs, I leave it as they answer.
 - It works while the app's connection lives, also with the app in the background. The service reads nothing until I
   ask, so it costs next to no battery.
 - The first time, the step fails with "phone use is off": the phone shows the person a notification "Let the AI use this
@@ -55,6 +60,12 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   wait, I wait for a free moment or say in the bubble that I need it for a minute; otherwise I go straight ahead. The line and the question need the app 0.3.15 or newer – an older app
   says so, and my other steps work as before; an app before my own buttons shows ✓ and ✕ for them.
 - I read `phone.ui_tree` before each next step; nothing I do there is verified until I looked.
+- Autark's bubble and the person's to-do button are left out of what I see, and my taps pass through them. Where the
+  phone tools take `bubble` (check a bug in the bubble, see what the person sees): `bubble: true` keeps both in
+  `phone.screenshot`, lists them first in `phone.ui_tree` under `AutarkOverlay` rows, and lets `phone.tap` reach the
+  to-do button and its panel – never the bubble with Pause and ✕. In the to-do field I type by tapping the keyboard's
+  keys; `phone.type` never writes there. The panel holds their own draft: I send nothing from it and leave the draft as
+  I found it.
 
 ## Private taps and swipes: input recordings (Autark app)
 An input recording is a secret like a password, for private input that is not text: a lock pattern, a keypad that only
@@ -62,7 +73,8 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
 - Use it when a step needs such input again and again. Text goes with `secrets.save` and `phone.type`, a 2FA code with a
   stored TOTP key. Drawing a pattern myself with `phone.swipe` from what I saw is wrong: then I know it.
 - Recording: I bring up the screen first, ask the person once, then call `phone.record_input {name, description}`. The
-  phone shows a red bar "Recording for <me>". They do it and tap ✓ (✕ discards, 60 s at most). Each touch also reaches
+  phone shows a red bar in their language, "Enter your code or pattern now – the AI sees none of it.", with ✓ Done and ✕ Cancel, so
+  my ask stays one short line. They do it and tap ✓ Done (60 s at most). Each touch also reaches
   the app, so the screen reacts as usual. I get the handle and the description, nothing else.
 - The description is how a later replay finds the right screen: the app or screen and the layout in words ("S9 lock
   screen, 3×3 pattern dots in the lower half"). Never the input, and no hint like "4 digits" (it narrows the guess).

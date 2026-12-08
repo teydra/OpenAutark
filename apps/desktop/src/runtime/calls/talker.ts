@@ -338,11 +338,12 @@ export class CallTalker {
   /**
    * A run of the agent that ended while the call runs: one short input for the voice (decision 7.2). A run that ended
    * without words tells it nothing (real run 18.11.2026: the voice filled such a note with an answer the person had heard).
+   * A run in this call chat may end with private closing text: it remains in the run log, not an input to the voice.
    */
   private runEnded(run: Run): void {
     if (this.stopped || run.endedAt === undefined || run.splitId || !run.summary?.trim()) return;
     for (const entry of [...this.calls.values()]) {
-      if (entry.told.has(run.id) || !this.speaksFor(entry, run.agentId)) continue;
+      if (entry.told.has(run.id) || run.conversationId === entry.conversationId || !this.speaksFor(entry, run.agentId)) continue;
       entry.told.add(run.id);
       this.take(entry, voiceRunNote(this.s, run.agentId, run.summary));
     }
@@ -366,6 +367,7 @@ export class CallTalker {
     }
     if (!this.speaksFor(entry, message.authorId)) return;
     entry.told.add(message.id);
+    if (message.runId) entry.told.add(message.runId);
     this.take(entry, voiceQuietNote(this.s, message.authorId, message.body));
   }
 
@@ -415,7 +417,7 @@ export class CallTalker {
       fallback: entry.team ? entry.team.inCall.map((agent) => agent.id) : [entry.agentId],
       keep: (agentId) => { const own = bridge?.endBlock(entry.callId, agentId); return own === undefined ? block : own; }, // P2: from the agent's cursor (null: it read every line)
       skip: (agentId) => bridge?.decided(entry.callId, agentId) === true,
-    }, (input) => entry.chat.say({ input, deadlineMs: CALL_END_MS }));
+    }, (ask) => entry.chat.say({ input: `${ask}\n\n${block}`, deadlineMs: CALL_END_MS })); // this call's lines, with the ask that is about them only
   }
 
   /** The call's lines as one block, as the agents read it. */

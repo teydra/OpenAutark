@@ -268,6 +268,32 @@ test('Linux without a keyring: the fixed-key fallback of the async encryptor is 
   assert.deepEqual(await linux.call('storage.ready', {}), noKeyring, 'Linux cannot verify the keyring: refused, never assumed');
 });
 
+// Mint 22.2, 08.12.2026: with no default keyring, Cancel on the system's password window brought it back twice, while
+// Autark stood on "Loading…". The two extra windows came from the synchronous check.
+test('Linux: after the keyring’s password window was closed, Electron’s synchronous check does not open it again', async () => {
+  let closed = true;
+  let syncAsked = 0;
+  let backend = 'gnome_libsecret';
+  const h = harness({ platform: 'linux', keyringStillClosed: async () => closed, safeStorage: {
+    isAsyncEncryptionAvailable: async () => true,
+    getSelectedStorageBackend: () => backend,
+    isEncryptionAvailable: () => { syncAsked++; return true; },
+    encryptStringAsync: () => assert.fail('nothing is encrypted'),
+    decryptStringAsync: () => assert.fail('nothing is decrypted'),
+  } } as Partial<HostServicesDeps>);
+  const answer = await h.call('storage.ready', {}) as { available: boolean; reason?: string };
+  assert.equal(answer.available, false);
+  assert.match(answer.reason!, /keyring was not unlocked or set up/);
+  assert.equal(syncAsked, 0);
+
+  backend = 'kwallet6';
+  assert.deepEqual(await h.call('storage.ready', {}), { available: true }, 'KWallet is not asked about the Secret Service');
+  backend = 'gnome_libsecret';
+  closed = false;
+  assert.deepEqual(await h.call('storage.ready', {}), { available: true });
+  assert.equal(syncAsked, 2);
+});
+
 test('repair.relaunch asks the desktop to open the app again; without it the person is told what to do', async () => {
   let relaunches = 0;
   const wired = harness({ repairRelaunch: () => { relaunches++; } });

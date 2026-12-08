@@ -9,8 +9,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
-import { AUDIO_TAGGER, SILERO_VAD, SMART_TURN, type LocalSpeechModel, type LocalSpeechPull } from '../../../src/shared/model/local-speech-models.ts';
-import { AUTO_KEY, AUTO_NS, ensureTagger, LocalSpeechAuto, MAX_TRIES, type AutoRecord } from '../../../src/runtime/voice/local/auto.ts';
+import { AUDIO_TAGGER, SILERO_VAD, SMART_TURN, localSpeechModel, type LocalSpeechModel, type LocalSpeechPull } from '../../../src/shared/model/local-speech-models.ts';
+import { AUTO_KEY, AUTO_NS, AUTO_VOICE_KEY, ensureTagger, LocalSpeechAuto, MAX_TRIES, type AutoRecord } from '../../../src/runtime/voice/local/auto.ts';
 import { LocalSpeech } from '../../../src/runtime/voice/local/service.ts';
 import { LocalSpeechEngine } from '../../../src/runtime/voice/local/engine.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -18,7 +18,7 @@ import { fakeAddon, installFake, quietLog, tempData } from './local-fixture.ts';
 
 const TURN = [SILERO_VAD.id, SMART_TURN.id];
 
-interface Options { onboarded?: boolean; voice?: Record<string, unknown>; stt?: string; record?: AutoRecord; disk?: number; blocked?: boolean; fail?: boolean; profile?: string; enabled?: boolean }
+interface Options { onboarded?: boolean; voice?: Record<string, unknown>; stt?: string; record?: AutoRecord; disk?: number; blocked?: boolean; fail?: boolean; profile?: string; enabled?: boolean; voiceSeen?: boolean }
 
 function setup(options: Options = {}) {
   const data = tempData();
@@ -45,6 +45,7 @@ function setup(options: Options = {}) {
   const local = new LocalSpeech({ services: () => services, engine, install, hardware: () => ({ totalRamMb: 7_916, freeRamMb: 700, cpuCores: 8 }), systemLocale: () => 'de-AT' });
   const kv = new Map<string, unknown>();
   if (options.record) kv.set(`${AUTO_NS}/${AUTO_KEY}`, options.record);
+  if (options.voiceSeen) kv.set(`${AUTO_NS}/${AUTO_VOICE_KEY}`, true);
   const store = { get: <T>(ns: string, key: string) => kv.get(`${ns}/${key}`) as T | undefined, set: (ns: string, key: string, value: unknown) => { kv.set(`${ns}/${key}`, value); } };
   const events: LocalSpeechPull[] = [];
   bus.on('voice.pull', (event) => { events.push(event); });
@@ -54,6 +55,7 @@ function setup(options: Options = {}) {
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+const notVoice = (id: string) => localSpeechModel(id)?.purpose !== 'tts'; // the recognizer's tests look past the voice
 
 test('the recommended model downloads by itself once: auto events, the setting at the end, kv done', async () => {
   const t = setup();
@@ -61,10 +63,10 @@ test('the recommended model downloads by itself once: auto events, the setting a
     t.auto.start();
     await settle();
     await t.auto.running();
-    assert.deepEqual(t.installed, [SILERO_VAD.id, SMART_TURN.id, 'fastconformer-de-int8'], 'the German model for a German speaker, with the VAD');
+    assert.deepEqual(t.installed.filter(notVoice), [SILERO_VAD.id, SMART_TURN.id, 'fastconformer-de-int8'], 'the German model for a German speaker, with the VAD');
     assert.equal(t.settings.voice.localStt, 'fastconformer-de-int8');
     assert.ok(t.events.length > 0 && t.events.every((event) => event.auto === true));
-    assert.equal(t.events.at(-1)?.state, 'done');
+    assert.equal(t.events.filter((event) => notVoice(event.id)).at(-1)?.state, 'done');
     assert.equal(t.record()?.state, 'done');
     t.settings.voice.localStt = '';
     const again = new LocalSpeechAuto({ services: () => t.services, local: t.local, kv: { get: <T>() => t.record() as T, set: () => undefined }, delayMs: 1, enabled: true });
@@ -81,7 +83,7 @@ test('the first run does not hold it back: dictation hears with this PC model as
     t.auto.start();
     await settle();
     await t.auto.running();
-    assert.deepEqual(t.installed, [SILERO_VAD.id, SMART_TURN.id, 'fastconformer-de-int8']);
+    assert.deepEqual(t.installed.filter(notVoice), [SILERO_VAD.id, SMART_TURN.id, 'fastconformer-de-int8']);
     assert.equal(t.settings.voice.localStt, 'fastconformer-de-int8');
   } finally { t.auto.stop(); t.data.done(); }
 });
@@ -104,7 +106,7 @@ test('nothing is downloaded when the person chose something, removed a model on 
       await settle();
       await t.auto.running();
       await settle();
-      assert.deepEqual(t.installed.filter((id) => !TURN.includes(id)), [], why);
+      assert.deepEqual(t.installed.filter((id) => !TURN.includes(id) && notVoice(id)), [], why);
       assert.deepEqual(t.installed.filter((id) => TURN.includes(id)), options.enabled === false ? [] : TURN, `${why}: the turn models still come`);
     } finally { t.auto.stop(); t.data.done(); }
   }
@@ -118,7 +120,7 @@ test('removing the local model is remembered; a failed download is tried again a
     t.bus.emit('settings.updated', t.settings as never);
     await settle();
     assert.equal(t.record()?.state, 'declined');
-    assert.deepEqual(t.installed.filter((id) => !TURN.includes(id)), []);
+    assert.deepEqual(t.installed.filter((id) => !TURN.includes(id) && notVoice(id)), []);
   } finally { t.auto.stop(); t.data.done(); }
   const failing = setup({ fail: true });
   try {
@@ -126,7 +128,7 @@ test('removing the local model is remembered; a failed download is tried again a
     await settle();
     await failing.auto.running();
     assert.deepEqual(failing.record(), { state: 'failed', id: 'fastconformer-de-int8', tries: 1, at: 1_000 });
-    assert.equal(failing.events.at(-1)?.state, 'failed');
+    assert.equal(failing.events.filter((event) => notVoice(event.id)).at(-1)?.state, 'failed');
     assert.equal(failing.settings.voice.localStt, '');
     await failing.auto.check();
     assert.equal(failing.record()?.tries, 1, 'once per start');
@@ -162,4 +164,37 @@ test('ensureTagger downloads the sound model once, with auto events, and returns
       assert.ok(events.every((event) => event.id === AUDIO_TAGGER.id && event.auto === true));
     } finally { empty.done(); }
   } finally { data.done(); }
+});
+
+test('3.1.96: the reading voice comes at setup, so the first call is heard – once per PC; after a failed download the first line to read tries again', async () => {
+  const voices = (ids: string[]) => ids.filter((id) => !notVoice(id));
+  const start = async (options: Options) => {
+    const t = setup(options);
+    t.auto.start();
+    await settle();
+    await t.auto.running();
+    await settle();
+    return t;
+  };
+  const done = (t: ReturnType<typeof setup>) => { t.auto.stop(); t.data.done(); };
+
+  const fresh = await start({});
+  try {
+    assert.equal(voices(fresh.installed).length, 1, 'one voice, with no line asked');
+    assert.equal(fresh.settings.voice.localTts, '', 'the choice stays the person\'s');
+  } finally { done(fresh); }
+
+  const removed = await start({ voiceSeen: true }); // it was here once, the person removed it
+  try {
+    assert.deepEqual(voices(removed.installed), [], 'not fetched at a start again');
+  } finally { done(removed); }
+
+  const failing = await start({ fail: true });
+  try {
+    assert.equal(voices(failing.installed).length, 1);
+    await failing.local.fetchVoice(); // the first line to read
+    assert.equal(voices(failing.installed).length, 2, 'tried once more');
+    await failing.local.fetchVoice();
+    assert.equal(voices(failing.installed).length, 2, 'not with every line');
+  } finally { done(failing); }
 });
