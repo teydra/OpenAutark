@@ -22,9 +22,9 @@
    "minApp": "0.3.36"
   },
   "prompts/onboarding.md": {
-   "v": 2,
-   "sha256": "7a71e7d5f99877fad4e451e92c3effd9e85557f799d7a6fa697d92cbbb59e261",
-   "minApp": "0.3.36"
+   "v": 3,
+   "sha256": "557ff1d7e8bf284a5a723cce8d31c5c6b36beabf8cc67473bd76276eef1c6249",
+   "minApp": "0.3.37"
   },
   "prompts/router.md": {
    "v": 4,
@@ -162,9 +162,9 @@
    "minApp": "0.3.34"
   },
   "skills/app-guide/SKILL.md": {
-   "v": 7,
-   "sha256": "b28d78a029f6110bb93161f887a2f9857161a57bcba8e132f2499db7a57f2f88",
-   "minApp": "0.3.36"
+   "v": 8,
+   "sha256": "7fe9f1de3562a107d10900c8336de65965d3e55c6113980e904a20e7eb79952d",
+   "minApp": "0.3.37"
   },
   "skills/app-look/SKILL.md": {
    "v": 1,
@@ -187,9 +187,9 @@
    "minApp": "0.3.27"
   },
   "skills/browser-accounts/SKILL.md": {
-   "v": 2,
-   "sha256": "b139e6d7ba747ed0efe61e0d88af79cb6c80ecbf134b41d24f0c1203e14e5054",
-   "minApp": "0.3.33"
+   "v": 3,
+   "sha256": "26535883e9da786ee18a9553e80e14123bedad79d9ddd8f212857af2a5073b8a",
+   "minApp": "0.3.37"
   },
   "skills/ceo-assistant/SKILL.md": {
    "v": 1,

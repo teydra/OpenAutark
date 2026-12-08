@@ -16,6 +16,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as registerChats } from '../../../src/runtime/rpc/handlers/chats.ts';
 import { register as registerApp } from '../../../src/runtime/rpc/handlers/app.ts';
+import { parseMessage } from '../../../src/shared/blocks/parse.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -122,6 +123,28 @@ test('an own prompt without a start part posts the greeting alone; the shipped p
   h.settings.update({ profile: { language: 'en' } });
   const fallback = setupLines({ ...h.services, prompts: undefined } as unknown as RuntimeServices);
   assert.deepEqual(fallback, { start: '', answer: "Hi Lena Hess, I'm your Manager. What should I do first?" });
+});
+
+const PASSWORD_IMPORT = {
+  de: [/Browser-Passwörter nur mit ausdrücklichem Ja exportieren oder importieren/, /^Soll ich deine gespeicherten Browser-Passwörter/, 'Ja, Browser-Passwörter importieren', 'Nein, keine Browser-Passwörter importieren'],
+  fr: [/N’exporte ni n’importe les mots de passe du navigateur sans mon accord explicite/, /^Veux-tu que j’importe dans Autark les mots de passe/, 'Oui, importer les mots de passe du navigateur', 'Non, ne pas importer les mots de passe du navigateur'],
+  es: [/No exportes ni importes las contraseñas del navegador sin mi permiso explícito/, /^¿Quieres que importe a Autark las contraseñas/, 'Sí, importar las contraseñas del navegador', 'No, no importar las contraseñas del navegador'],
+  en: [/Do not export or import browser passwords unless I explicitly say yes to password import/, /^Can I import your saved browser passwords/, 'Yes, import my browser passwords', 'No, skip browser password import'],
+} as const;
+
+test('all four greetings ask for explicit permission to import browser passwords in both modes', () => {
+  const h = withServices(harness());
+  for (const [language, [rule, question, yes, no]] of Object.entries(PASSWORD_IMPORT)) {
+    for (const mode of ['secure', 'trust'] as const) {
+      h.settings.update({ profile: { language }, security: { mode } });
+      const { start, answer } = setupLines(h.services);
+      assert.match(start, rule, language + ': a generic reply cannot authorize password import');
+      const blocks = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
+      assert.equal(blocks.length, 1, language + ': a separate question, not assumed as part of setup');
+      assert.match(String(blocks[0].question), question);
+      assert.deepEqual(blocks[0].options, [yes, no].map((label) => ({ label, value: label })), 'both replies name what they authorize or decline');
+    }
+  }
 });
 
 test('every shipped language has the optional list; other languages get English; Secure mode asks for its own area', () => {

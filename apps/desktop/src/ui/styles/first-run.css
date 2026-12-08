@@ -71,7 +71,8 @@
 .first-run-access-row.chosen { border-color: var(--text); color: var(--text); }
 .first-run-access-row > input { flex: none; margin: 3px 0 0; }
 .first-run-access-title { color: var(--text); font-weight: 600; }
-.first-run-share { margin-top: 8px; } /* 17.11.2026: the public-library tick under the access rows (AboutCard.tsx) */
+.first-run-mode-summary { display: block; }
+.first-run-share { margin-bottom: 4px; } /* Keep the library choice next to the mode rows. */
 /* 30.11.2026 (Felix, first minute): the mode question heads About you; where to change it later stays quiet beside it */
 .first-run-mode { margin: 0 0 6px; }
 .first-run-mode > legend { color: var(--text); font-weight: 600; }

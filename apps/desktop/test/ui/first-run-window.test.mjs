@@ -336,6 +336,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await access.getByRole('radio').count(), 2, 'Trust AI and Secure');
   assert.equal(await access.getByRole('radio', { name: /^Secure/ }).isChecked(), true, 'Secure is preselected on a new company');
   assert.equal(await access.getByRole('radio', { name: /^Trust AI/ }).isChecked(), false);
+  assert.match(await access.getByRole('radio', { name: /^Trust AI/ }).evaluate((input) => input.labels[0].innerText), /saved logins without asking/);
+  assert.match(await access.getByRole('radio', { name: /^Secure/ }).evaluate((input) => input.labels[0].innerText), /Autark asks before/);
   // 17.11.2026: sharing in the public library is asked here; 08.12.2026: unticked on a new company, this run keeps it so.
   const share = about.getByRole('checkbox', { name: /^Public library/ });
   assert.equal(await share.isChecked(), false, 'sharing in the public library is visible and not ticked');
@@ -391,10 +393,13 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.deepEqual(await page.locator('article.message').evaluateAll((list) => list.map((item) => item.dataset.messageId)), [startLine.id, welcome[0].id], 'the window shows the start line, then the greeting');
   assert.equal(await page.locator(`article.message.human[data-message-id="${startLine.id}"]`).count(), 1, 'the start line as the person\'s own');
   assert.deepEqual((await rpc.call('agents.activity')).filter((run) => run.chats?.includes(chatId)), [], 'nobody works until the person answers');
+  const consent = page.locator('article.message.agent').first();
+  const yes = consent.getByRole('radio', { name: /^Ja, Browser-Passwörter importieren$/ });
+  const no = consent.getByRole('radio', { name: /^Nein, keine Browser-Passwörter importieren$/ });
+  await no.scrollIntoViewIfNeeded();
+  assert.ok(await yes.isVisible() && await no.isVisible(), 'both choices are shown in the first message');
   await shot('first-run-08-manager-welcome-light');
-  const composer = page.locator('textarea').first();
-  await composer.fill('English with me and inside the team. Start right away.');
-  await page.locator('button.send-button').first().click();
+  await no.click();
   await page.waitForFunction(() => document.querySelectorAll('article.message.agent').length >= 2, undefined, { timeout: 90_000 }); // the Manager's turn
   messages = await rpc.call('messages.list', { conversationId: chatId, limit: 20 });
   const own = messages.filter((message) => message.authorKind === 'human');
@@ -402,10 +407,11 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(own.length, 2, "the start line and the person's answer");
   const answer = messages.filter((message) => message.authorId === manager.id).at(-1);
   assert.ok(answer && answer.id !== welcome[0].id, 'the Manager answered');
+  assert.match(own[1].body, /Nein, keine Browser-Passwörter importieren/, 'the click sends an unambiguous refusal in the person’s voice');
   assert.ok(own[1].createdAt <= answer.createdAt, 'the answer came after the reply');
   // The demo engine echoes the turn's new input (its own greeting is not new to it): the start line, then the reply.
   const read = answer.body.indexOf(startLine.body);
-  assert.ok(read >= 0 && answer.body.indexOf('English with me and inside the team.') > read, `the Manager's first turn read the start line and the reply (${answer.body.slice(0, 300)})`);
+  assert.ok(read >= 0 && answer.body.indexOf('Nein, keine Browser-Passwörter importieren') > read, `the Manager's first turn read the start line and the reply (${answer.body.slice(0, 300)})`);
   await shot('first-run-08-manager-chat-light');
 
   // The Tasks page after the first run while no model can answer – the status line says so with Connect (the signals

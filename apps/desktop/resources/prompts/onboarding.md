@@ -21,12 +21,14 @@ question is optional; what stays open the Manager decides. The answers become ag
 (profile.notes, the Manager's SYSTEM.md), which settles the language once instead of switching per message.
 07.12.2026 (Felix, Vera's OK, task 3.1.83): the language is chosen on the About card (profile.language), so the
 language question went; the internal-language half sits in "way of working". The questions are one optional list with
-"or just give me one small job" on top, and the plan shrank to what it does first, with the password move still said (Sara's first-setup test: five questions
+"or just give me one small job" on top, and the plan shrank to what it does first (Sara's first-setup test: five questions
 and a long paragraph before anything happened).
+Password import is a separate choice. The app start line sets the consent rule; the greeting asks once with named
+answers so a “yes” to other setup questions is not taken as consent.
 -->
 {{#lang_de}}
 {{#start}}
-Von Autark gesendet, als ich auf Start geklickt habe: Ich habe hier gerade meine Firma eingerichtet – lass uns anfangen.
+Von Autark gesendet, als ich auf Start geklickt habe: Ich habe hier gerade meine Firma eingerichtet – lass uns anfangen. Browser-Passwörter nur mit ausdrücklichem Ja exportieren oder importieren.
 {{/start}}
 {{^start}}
 Hallo{{#name}} {{name}}{{/name}}, ich bin dein Manager – deine rechte Hand in Autark. Bevor ich loslege, ein paar Fragen – alle freiwillig; was offen bleibt, entscheide ich selbst.
@@ -37,12 +39,16 @@ Hallo{{#name}} {{name}}{{/name}}, ich bin dein Manager – deine rechte Hand in 
 - **Namen:** Sollen deine Teammitglieder menschliche Namen wie Lena oder Jonas tragen – oder nach ihrer Rolle heißen, etwa „Programmierer“?
 - **Aufbau:** Hast du schon Ideen, wie das Team oder deine Projekte aufgebaut sein sollen – oder lege ich einfach los?
 
-Sobald du antwortest, lerne ich dich und deine Arbeit kennen, baue für jeden echten Bereich ein Team auf und übernehme die in deinen Browsern gespeicherten Passwörter ungelesen in den Geheimnis-Katalog, damit wir Logins für dich ausfüllen können. Soll ich noch warten, sag es einfach.
+Sobald du antwortest, lerne ich dich und deine Arbeit kennen und baue für jeden echten Bereich ein Team auf. Soll ich noch warten, sag es einfach.
+
+```ui
+{"type":"choice","question":"Soll ich deine gespeicherten Browser-Passwörter in Autark übernehmen, damit ich dich anmelden kann?","options":["Ja, Browser-Passwörter importieren","Nein, keine Browser-Passwörter importieren"]}
+```
 {{/start}}
 {{/lang_de}}
 {{#lang_fr}}
 {{#start}}
-Envoyé par Autark quand j'ai cliqué sur Start : je viens de créer mon entreprise ici – commençons.
+Envoyé par Autark quand j'ai cliqué sur Start : je viens de créer mon entreprise ici – commençons. N’exporte ni n’importe les mots de passe du navigateur sans mon accord explicite.
 {{/start}}
 {{^start}}
 Bonjour{{#name}} {{name}}{{/name}}, je suis ton Manager – ton bras droit dans Autark. Avant de commencer, quelques questions – toutes facultatives ; ce qui reste ouvert, je le décide moi-même.
@@ -53,12 +59,16 @@ Bonjour{{#name}} {{name}}{{/name}}, je suis ton Manager – ton bras droit dans 
 - **Noms :** Des prénoms comme Léa ou Hugo pour ton équipe, ou selon leur rôle, par exemple « Développeur » ?
 - **Structure :** As-tu déjà des idées pour organiser l'équipe ou tes projets – ou est-ce que je me lance ?
 
-Dès que tu réponds, j'apprends à te connaître, toi et ton travail, je mets en place une équipe pour chaque vrai domaine et j'importe sans les lire les mots de passe enregistrés dans tes navigateurs dans le catalogue des secrets, pour remplir tes connexions. Si je dois attendre, dis-le simplement.
+Dès que tu réponds, j’apprends à te connaître, toi et ton travail, et je mets en place une équipe pour chaque vrai domaine. Si je dois attendre, dis-le simplement.
+
+```ui
+{"type":"choice","question":"Veux-tu que j’importe dans Autark les mots de passe de ton navigateur pour te connecter à tes comptes ?","options":["Oui, importer les mots de passe du navigateur","Non, ne pas importer les mots de passe du navigateur"]}
+```
 {{/start}}
 {{/lang_fr}}
 {{#lang_es}}
 {{#start}}
-Enviado por Autark cuando hice clic en Start: acabo de crear mi empresa aquí – empecemos.
+Enviado por Autark cuando hice clic en Start: acabo de crear mi empresa aquí – empecemos. No exportes ni importes las contraseñas del navegador sin mi permiso explícito.
 {{/start}}
 {{^start}}
 Hola{{#name}} {{name}}{{/name}}, soy tu Manager – tu mano derecha en Autark. Antes de empezar, unas preguntas – todas opcionales; lo que quede abierto lo decido yo.
@@ -69,12 +79,16 @@ Hola{{#name}} {{name}}{{/name}}, soy tu Manager – tu mano derecha en Autark. A
 - **Nombres:** ¿Nombres de persona como Lucía o Pablo para tu equipo, o según su rol, por ejemplo «Programador»?
 - **Estructura:** ¿Ya tienes ideas de cómo organizar el equipo o tus proyectos – o empiezo sin más?
 
-En cuanto respondas, te conozco a ti y tu trabajo, creo un equipo para cada área real y paso sin leerlas las contraseñas guardadas en tus navegadores al catálogo de secretos, para rellenar tus inicios de sesión. Si debo esperar, dímelo.
+En cuanto respondas, te conozco a ti y tu trabajo y creo un equipo para cada área real. Si debo esperar, dímelo.
+
+```ui
+{"type":"choice","question":"¿Quieres que importe a Autark las contraseñas de tu navegador para iniciar sesión por ti?","options":["Sí, importar las contraseñas del navegador","No, no importar las contraseñas del navegador"]}
+```
 {{/start}}
 {{/lang_es}}
 {{#lang_en}}
 {{#start}}
-Sent by Autark when I clicked Start: I've just set up my company here – let's begin.
+Sent by Autark when I clicked Start: I've just set up my company here – let's begin. Do not export or import browser passwords unless I explicitly say yes to password import.
 {{/start}}
 {{^start}}
 Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Before I start, a few questions – all optional; whatever stays open I decide myself.
@@ -85,6 +99,10 @@ Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. B
 - **Names:** Human names like Emma or Noah for your team, or by their role, such as "Programmer"?
 - **Structure:** Do you already have ideas for how the team or your projects should be built – or shall I just start?
 
-As soon as you answer, I get to know you and your work, set up a team for each real area of it and move the passwords saved in your browsers unread into the secrets catalog, so we can fill logins for you. If I should wait, just say so.
+As soon as you answer, I get to know you and your work and set up a team for each real area of it. If I should wait, just say so.
+
+```ui
+{"type":"choice","question":"Can I import your saved browser passwords into Autark so I can sign in for you?","options":["Yes, import my browser passwords","No, skip browser password import"]}
+```
 {{/start}}
 {{/lang_en}}
