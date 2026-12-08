@@ -96,7 +96,7 @@ test('a card says its work waits only while the agent\'s PC is off and none of i
   pcs.upsert(record('dev_a', { name: 'desk-1', self: true }));
   pcs.upsert(record('dev_z', { name: 'laptop-1', status: 'offline', lastSeenAt: h.clock.now() }));
   watchAwayFrom(h.db, h.clock.now());
-  Object.assign(h.org.get('ag_jonas')!, { deviceId: 'dev_z' });
+  Object.assign(h.org.get('ag_jonas')!, { deviceId: 'dev_z', homes: ['dev_z'] }); // its own home is listed: no PC of its own goes on with it
   Object.assign(h.org.get('ag_leo')!, { deviceId: 'dev_z', homes: ['dev_a'] }); // this PC goes on with Leo
   const cards = async () => { await h.route({ title: 'Fix the login page' }); return h.asked.at(-1)!.context!; };
   const jonas = /### Jonas – Main builder\nagent · specialist · reports to Konrad · 0 open · free\n/;
