@@ -32,7 +32,7 @@ import sys
 import time
 
 from linux_atspi import (APP, MAX_DEPTH, SESSION, Atspi, Fail, center, do_action, extents, foreground, gi, has, node, resolve,
-                         role_of, states, tree, walk, window_by_id, windows_list, windows_raw)
+                         role_of, states, tree, walk, window_by_id, windows_list, windows_raw, mapped_rect, window_transform)
 from linux_guard import guard_element, guard_keyboard, guard_point, idle_ms, pointer_now, pointer_zone
 import linux_path
 
@@ -102,7 +102,7 @@ def window_at(x, y):
     """The title of the window under (x, y): the active window when it holds the point, else the only shown one; or None."""
     hits = []
     for _hwnd, win, _app, _pid in windows_raw():
-        st, rect = states(win), extents(win)
+        st, rect = states(win), mapped_rect(win, window_transform(win, _pid))
         if rect is None or has(st, Atspi.StateType.ICONIFIED) or not (rect[0] <= x < rect[0] + rect[2] and rect[1] <= y < rect[1] + rect[3]):
             continue
         if has(st, Atspi.StateType.ACTIVE):
@@ -148,10 +148,11 @@ def act(a):
         raise Fail('conflict', 'The element changed: expected "%s" but found "%s". Observe again before acting.' % (expect_name[:80], (acc.get_name() or '')[:80]))
     if expect_role is not None and role_of(acc) != expect_role:
         raise Fail('conflict', 'The element changed: expected a %s but found a %s. Observe again before acting.' % (expect_role, role_of(acc)))
+    transform = window_transform(win, pid)
     action, value = a.get('action'), a.get('value')
     clicked = None
     if action not in ('scroll', 'scroll_into_view'):
-        guard_element(pid, acc, cleared(a))
+        guard_element(pid, acc, cleared(a), transform)
     st = states(acc)
     if action in ('invoke', 'select'):
         if not do_action(acc, ['click', 'press', 'activate', 'jump', 'select']):
@@ -181,12 +182,12 @@ def act(a):
         if comp is None or not comp.scroll_to(Atspi.ScrollType.ANYWHERE):
             raise Fail('unavailable', 'This element cannot be scrolled into view.')
     elif action == 'scroll':
-        x, y = center(acc)
+        x, y = center(acc, transform)
         button = {'up': 4, 'page_up': 4, 'down': 5, 'page_down': 5, 'left': 6, 'right': 7}.get(value or 'down', 5)
         for _ in range(3 if (value or '').startswith('page') else 1):
             send_mouse(x, y, 'b%dc' % button)
     elif action in ('click', 'double_click', 'right_click'):
-        x, y = center(acc)
+        x, y = center(acc, transform)
         if isinstance(a.get('path'), dict):
             needs_input()
             io = PathIo(a)
@@ -199,7 +200,7 @@ def act(a):
         raise Fail('unavailable' if action and action.startswith('window_') else 'bad_request', 'Not available on Linux: %s.' % action)
     time.sleep(min(3000, max(0, int(a.get('settleMs') or 250))) / 1000.0)
     try:
-        after = node(acc, 0, -1, str(a.get('rid') or ''))
+        after = node(acc, 0, -1, str(a.get('rid') or ''), transform)
         exists = True
     except Exception:  # noqa: BLE001
         after, exists = None, False

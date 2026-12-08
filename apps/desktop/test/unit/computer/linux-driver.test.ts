@@ -189,3 +189,17 @@ test('presence: tick counts where the helper has them; the host seconds otherwis
   assert.throws(() => judgePresence({ idleUnknown: true, injectedAgoMs: 2500 }, 1000), code('conflict'));
   assert.throws(() => judgePresence({ idleUnknown: true, injectedAgoMs: 100 }), code('unavailable', /cannot tell whether the person is using it/));
 });
+
+test('Linux AT-SPI scale: match X11 client and transform descendant center', { skip: python ? false : 'no Python interpreter' }, () => {
+  const result = spawnSync(python!, [path.join(here, 'linux-scale-check.py')], {
+    env: { ...process.env, PYTHONPATH: path.join(here, 'fake-gi') }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('Linux AT-SPI scale: guard uses mapped bounds and ambiguous windows fall back', { skip: python ? false : 'no Python interpreter' }, () => {
+  const result = spawnSync(python!, [path.join(here, 'linux-scale-guard-check.py')], {
+    env: { ...process.env, PYTHONPATH: path.join(here, 'fake-gi') }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
