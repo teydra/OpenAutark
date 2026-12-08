@@ -7,7 +7,7 @@
 //    (router/context.ts) – with the similar open work and the company picture, under resources/prompts/router.md; the
 //    task's own pictures and documents go along (engines/lean-codex.ts reads them). A sure
 //    pick carries its one-line why (Receiver.routed): it stands in the handoff line of the task's room, the pick in
-//    ledger.routed. The router's own "Unclear – the manager decides", "none" or no answer → the lead of the task's space,
+//    ledger.routed. The router's own "Unclear – the manager decides" or no answer → the lead of the task's space,
 //    else the personal manager (owners.ts responsibleManager), with what is unclear, the closest target and the rule in the
 //    line – unsure is the model's choice, never a confidence under a threshold (replay 08.12.2026); no model or fewer than two → the
 //    same rules without a line; no agent at all → the giver keeps it (an agent or a colleague) or it lands on the person's
@@ -150,7 +150,7 @@ function routerInstructions(s: TaskServiceImpl['s']): string {
  * "team": the one owner the task router picks now (task router, 07.12.2026, owner: "richtige Intelligenz"): one decision
  * with explain over every target's card (router/context.ts – role, "## My role", open work, chats), the similar open work
  * and the company picture, under resources/prompts/router.md. A named target is the pick, with its one-line why (`routed`);
- * UNCLEAR_OPTION, "none" or no answer → the manager, with what is unclear and the closest target (`routed.unsure`) – never a
+ * UNCLEAR_OPTION or no answer → the manager, with what is unclear and the closest target (`routed.unsure`) – never a
  * random agent. The task's own row (row first, owner after) is no "similar work" of itself (`task.id`).
  * `team` (the composer's team label) narrows it to that team's agents. Without a model or with fewer than two targets the
  * rules decide as before. Never undefined: the personal manager, else the giver (an agent), else the person.
@@ -175,14 +175,15 @@ export async function pickOwner(t: TaskServiceImpl, task: Pick<Task, 'title' | '
     const result = await s.decisions!.decide({
       purpose: 'route', type: 'choice', timeoutMs: PICK_TIMEOUT_MS, explain: true, contextChars: ROUTE_CONTEXT_CHARS,
       question: PICK_QUESTION, instructions: routerInstructions(s),
-      options: [...targets.map((target) => target.label), UNCLEAR_OPTION],
+      options: targets.map((target) => target.label),
+      none: UNCLEAR_OPTION,
       context: routeContext(s, { id: task.id, title: task.title, notes: task.notes, files: task.files, from: fromLine(s, by) }, targets, picture),
       ...(task.files?.length ? { files: task.files.map((file) => file.fileId) } : {}),
     });
     const byLabel = (label?: string) => (label && label.trim() !== UNCLEAR_OPTION ? targets.find((target) => target.label === label.trim()) : undefined);
     const pick = byLabel(result.choice);
     const second = byLabel(result.second?.choice);
-    // A target the router names is its pick, however sure it says it is; unsure is UNCLEAR_OPTION, "none" or no answer.
+    // A target the router names is its pick, however sure it says it is; unsure is UNCLEAR_OPTION or no answer.
     if (pick) return { ...receiverOf(pick.id, by), routed: { why: result.reason?.trim() || `${nameOf(s, pick.id)} – the router's pick.`, by: result.by } } as Receiver;
     return fallback({
       why: result.choice === UNCLEAR_OPTION ? result.reason?.trim() ?? '' : '', by: result.by, unsure: true,

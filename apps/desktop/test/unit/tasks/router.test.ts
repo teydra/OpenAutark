@@ -6,6 +6,7 @@
 // Owns: these assertions only. Never: real engines.
 
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { DecisionRequest, DecisionResult, RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -73,7 +74,8 @@ test('the router sees each target\'s card – role, "## My role", open work, cha
   assert.equal(request.explain, true);
   assert.equal(request.instructions, 'I am the router of this company.');
   assert.equal(request.contextChars, ROUTE_CONTEXT_CHARS);
-  assert.deepEqual(request.options, ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin', UNCLEAR_OPTION]);
+  assert.deepEqual(request.options, ['Lukas – Personal manager · head of staff', 'Konrad – Head of Software & Product', 'Jonas – Main builder', 'Leo – The person\'s twin']);
+  assert.equal(request.none, UNCLEAR_OPTION);
   const context = request.context!;
   assert.match(context, /## The work\nFrom: the person – the owner of this company\n/);
   assert.match(context, /Title: Review all GitHub forks and the open PR/);
@@ -266,4 +268,15 @@ test('LLM way, explain: the caller\'s instructions follow the generic lines; the
   assert.deepEqual([answer.choice, answer.reason, answer.second], ['A', 'A – fits.', { choice: 'B', reason: 'B – close.' }]);
   const empty = await backend.decide(request, new AbortController().signal).then(() => new LlmDecisionBackend(async () => ({ text: '', structured: { choice: 'A', confidence: 0.9, reason: '', second: { choice: '', reason: '' } }, by: 'm' })).decide(request, new AbortController().signal));
   assert.deepEqual([empty.reason, empty.second], [undefined, undefined]);
+});
+
+
+test('the router prompt names the exact unclear option', () => {
+  assert.ok(readFileSync(new URL('../../../resources/prompts/router.md', import.meta.url), 'utf8').includes(UNCLEAR_OPTION));
+});
+
+test('an unclear pick keeps its reason in routed.why', async () => {
+  const h = company(() => ({ choice: UNCLEAR_OPTION, confidence: 0.9, reason: 'The work crosses areas.' }));
+  const task = await h.route({ title: 'Work across areas' });
+  assert.match(task.ledger.routed!.why, /The work crosses areas\./);
 });
