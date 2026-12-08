@@ -11,6 +11,7 @@ import {
   andList, captionView, costLine, digestLine, engineBadge, engineDetails, gateLine, inAgents, knockingAgents, listeningLine,
   pillLine, resumeWordFor, runningLine, stopBanner, titleLine,
 } from '../../../src/ui/calls/in-call-model.ts';
+import { fallbackLine } from '../../../src/shared/model/voice-line.ts';
 
 const NOW = Date.UTC(2026, 11, 7, 14, 0, 0);
 
@@ -90,4 +91,9 @@ test('no voice named by the runtime: connecting, or the voice chat this device r
   assert.equal(engineBadge(undefined), 'Connecting…');
   assert.equal(engineBadge(undefined, true), 'Voice chat');
   assert.equal(engineBadge({ engine: 'talker', mode: 'live' }, true), 'Free voice', 'a named voice wins');
+});
+
+test('one name per voice: the badge and the fallback line say it alike', () => {
+  assert.equal(engineBadge({ engine: 'gpt-realtime', mode: 'live' }), 'GPT Realtime');
+  assert.equal(fallbackLine('gpt-realtime', 'talker'), 'GPT Realtime didn\'t connect – using the free voice.');
 });

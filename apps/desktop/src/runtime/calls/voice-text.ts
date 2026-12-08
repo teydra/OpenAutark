@@ -19,6 +19,11 @@ const MAIN_MAX = 2000;
 const SILENT = /<\s*\/?\s*silent\b[^>]*>/i;
 
 const flat = (text: string, max = Infinity) => text.replace(/\s+/g, ' ').trim().slice(0, max);
+/** Any tag, also one of mine written loosely or never closed. */
+const TAG = /<\s*\/?\s*(?:silent|main|as)\b[^<>]*>?|<\/?[a-z][^<>]*>/gi;
+
+/** Words a person reads outside the voice's own row (the call card, a wake note): no tag in them, whatever was written. */
+export const untagged = (text: string): string => flat(text.replace(TAG, ' '));
 
 /** The whole answer read apart; `say` empty is silence (the normal answer to a line that is not for me). */
 export function readVoice(text: string): VoiceAnswer {
@@ -34,7 +39,7 @@ export function readVoice(text: string): VoiceAnswer {
   });
   return {
     ...(named ? { as: flat(named[1], 80) } : {}),
-    say: flat(rest.replace(/<\/?[a-z][^>]*>/gi, ' ')), // whole: what was read aloud while it streamed is where it starts
+    say: flat(rest.replace(TAG, ' ').replace(/<\/?[a-z_]*$/i, '')), // whole: what was read aloud while it streamed is where it starts
     ...(hands.has('now') ? { now: hands.get('now') } : {}),
     ...(hands.has('next') ? { next: hands.get('next') } : {}),
   };

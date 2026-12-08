@@ -118,7 +118,7 @@ export function devicesList(link?: DeviceLink): ToolDef {
           };
         }),
         ...(phones.length ? { phones, phoneNote: `phone.* works on these phones: without serial on the Autark app phone, another one with its serial; a phone on a PC other than ${self.name} with device: that PC.` } : {}),
-        ...(oneHome.length ? { oneHome: `${oneHome.join(', ')} ${oneHome.length === 1 ? 'is' : 'are'} at home on one PC only: while it is off, ${oneHome.length === 1 ? 'it waits' : 'they wait'} – agents.update homes adds a second home (or I ask the person).` } : {}),
+        ...(oneHome.length ? { oneHome: `${oneHome.join(', ')} ${oneHome.length === 1 ? 'is' : 'are'} at home on one PC only: while it is off, ${oneHome.length === 1 ? 'it waits' : 'they wait'} – agents.update homes [] puts one at home on all of the person's PCs (or I ask the person).` } : {}),
       });
     },
   });

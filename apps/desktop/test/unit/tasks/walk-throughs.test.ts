@@ -111,8 +111,9 @@ test('walk-through A (§2.8): a quick to-do from the phone bubble – it stands 
 test('walk-through B (§2.9): a bigger job to the manager, split into parts – no chat, no 1:1 between agents, every wake on the task, one notice at the end', async () => {
   const h = world();
   for (const [id, name, role] of [['ag_max', 'Max', 'Manager'], ['ag_ida', 'Ida', 'DevOps'], ['ag_leo', 'Leo', 'Build'], ['ag_tom2', 'Tom', 'QA']]) h.org.add(agent(id, name, { role }));
-  // 1: typed into the field, chip: Max.
-  const [task] = (await addLine(h.services, { text: 'Get Windows code signing done: buy a certificate, sign the build, test the installer on a clean VM.', clientId: 'field-204', target: { kind: 'agent', id: 'ag_max' } }, HUMAN_ID)).tasks;
+  // 1: typed into the field, then "Give to… › Max" on the task.
+  const [typed] = (await addLine(h.services, { text: 'Get Windows code signing done: buy a certificate, sign the build, test the installer on a clean VM.', clientId: 'field-204' }, HUMAN_ID)).tasks;
+  const task = await h.tasks.give(typed.id, 'ag_max', HUMAN_ID);
   assert.equal(task.assigneeId, 'ag_max');
   // 2: Max plans and makes three parts in the task's room.
   const max = await h.turn('ag_max', task.id);

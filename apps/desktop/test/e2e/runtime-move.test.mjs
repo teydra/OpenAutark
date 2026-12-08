@@ -7,9 +7,9 @@
 //    logged done); B's record goes on after A's last ids, and that turn reads the move line.
 // 0. Homes (part 2) – each agent makes itself at home on both PCs with one call (agents.update {homes}); the row travels.
 //    (identity-sync P6c: no "settled" announcement any more – the record entries are units of the sync.)
-// 3. Takeover (P6c: the lease) – A's process gone, a message to the agent on B: after TAKEOVER_MS (120 s, no knob – the
+// 3. Takeover (P6c: the lease) – A's process gone, a message to the agent on B: after TAKEOVER_MS (60 s, no knob – the
 //    test waits) B, one of its homes, takes the lease – writes itself as the agent's PC ('agent lease taken') – and runs the
-//    turn; the turn reads the takeover line. Part 2, in the same two minutes: Jonas is in the middle of a turn on A when A
+//    turn; the turn reads the takeover line. Part 2, in the same minute: Jonas is in the middle of a turn on A when A
 //    goes ([[hang:…]]) – there is no "settled" gate: B takes his lease too and answers the line written on B; what A did
 //    meanwhile joins his record at their next link-up.
 // 4. Merge – B gone, A back alone (it still holds the old agents row) and runs a turn of its own; then B back: the agents
@@ -18,7 +18,7 @@
 //    both mirrors equal (ids, kinds, states, orders), and the agent reads "both ran me; my record now holds the work of both".
 // The databases are read read-only (node:sqlite, <data>/workforce.db) where no RPC shows the record. Both profiles live
 // in one temp folder that is removed at the end, also on failure.
-// Run: npm run build && node --test test/e2e/runtime-move.test.mjs   (about 8–12 minutes: two waits of 2 minutes)
+// Run: npm run build && node --test test/e2e/runtime-move.test.mjs   (about 8–12 minutes: two waits of 1 minute)
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -32,7 +32,7 @@ import { startRuntime, connectYes } from './lib/runtime-client.mjs';
 const A_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.2,127.0.0.3' };
 const B_ENV = { WORKFORCE_DISCOVERY_TARGETS: '127.0.0.3,127.0.0.2' };
 /** devices/sync/home.ts TAKEOVER_MS (the lease, takeover.ts). */
-const TAKEOVER_MS = 120_000;
+const TAKEOVER_MS = 60_000;
 
 async function until(read, ok, what, timeoutMs = 30_000, stepMs = 250) {
   const deadline = Date.now() + timeoutMs;
@@ -212,7 +212,7 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
   let idaShared; // Ida's record both PCs held when A went away
   let idaOnB; // B's record after its own turn
   let offlineAt;
-  await t.test('3 takeover: A gone, a message on B – after 2 min B takes Ida and runs the turn', async () => {
+  await t.test('3 takeover: A gone, a message on B – after 1 min B takes Ida and runs the turn', async () => {
     for (const n of [1, 2]) {
       await live.a.client.call('messages.send', { conversationId: chatI.id, body: `before the cut ${n} for Ida` });
       await answerOn(live.a, chatI.id, ida.id, `before the cut ${n} for Ida`);
@@ -239,7 +239,7 @@ test('an agent\'s record mirrors, moves, is taken over and merges between two li
       .catch((error) => { throw new Error(`${error.message} – wakes ${JSON.stringify(wakesOnB())}, A ${JSON.stringify(query(dirB, 'SELECT status, last_seen_at FROM devices WHERE id = ?', aId))}, now ${Date.now()}`); });
     const tookMs = Date.now() - offlineAt;
     t.diagnostic(`3: B took Ida ${tookMs} ms after A went offline`);
-    assert.ok(tookMs >= TAKEOVER_MS - 2_000, `not before 2 minutes (${tookMs} ms)`);
+    assert.ok(tookMs >= TAKEOVER_MS - 2_000, `not before a minute (${tookMs} ms)`);
     const answer = await answerOn(live.b, chatI.id, ida.id, 'while A is gone');
     t.diagnostic(`3: answer ${Date.now() - offlineAt} ms after A went offline`);
     await idle(live.b, ida.id);

@@ -37,6 +37,7 @@ import { chatAccess, readsTask } from '../people/access.ts';
 import { activePerson } from '../people/repo.ts';
 import { personalAssistant } from '../day/assistant.ts';
 import { taskSpace } from './space.ts';
+import { LINE_ELSEWHERE } from '../../shared/model/kept-line.ts';
 
 type ThreadDeps = Pick<RuntimeServices, 'db' | 'chats' | 'tasks'> & Partial<Pick<RuntimeServices, 'org' | 'log'>>;
 
@@ -149,9 +150,6 @@ function settle(s: ThreadDeps, chat: Conversation, wanted: string[], lead: strin
   if (missing.length || leads) s.chats.setMembers(chat.id, { add: missing, ...(lead ? { lead } : {}) }, by, { quiet: true });
 }
 
-/** The text of a person's line kept in a thread whose people do not all read the chat it was written in (its link stays). */
-export const LINE_ELSEWHERE = 'Asked in another chat – the words stay there.';
-
 /** A person's line kept in a thread (tools/builtin/tasks-util.ts keepPersonLine): where, which line, whose, when. */
 export interface KeptQuote { conversationId: string; messageId: string; seq: number; authorId: string; at: number }
 
@@ -166,19 +164,21 @@ export function readQuote(s: Pick<RuntimeServices, 'db' | 'chats'>, people: read
 }
 
 /**
- * Chat line `line` kept as a quoted entry in task `taskId`'s room (a quiet line linked to the original, by its author):
+ * Chat line `line` kept as a quoted entry in task `taskId`'s room (a quiet system line linked to the original, its writer
+ * named in the quote – never the writer's own line there: that would count as read by an agent that owns the task):
  * whole when every person of that room reads the chat it was written in, else only its link – its words stay where they
  * were written. Used for the person's line an agent's turn started from (tools/builtin/tasks-util.ts keepPersonLine) and
- * for "New task from this message" (tasks/line.ts). Never throws (threadEvent logs a failure).
+ * for "New task from this message" (tasks/quick.ts firstLine; there it is the task's request – shared/model/kept-line.ts
+ * requestOf). Answers whether the words stand there. Never throws (threadEvent logs a failure).
  */
-export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id' | 'conversationId' | 'seq' | 'authorId' | 'createdAt' | 'body'>): void {
+export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id' | 'conversationId' | 'seq' | 'authorId' | 'createdAt' | 'body'>): boolean {
   const quote: KeptQuote = { conversationId: line.conversationId, messageId: line.id, seq: line.seq, authorId: line.authorId, at: line.createdAt };
   let whole = false;
   try {
     const people = s.chats.members(threadOf(s, taskId).id).filter((member) => member.kind === 'human' && !member.leftAt).map((member) => member.memberId);
     whole = readQuote(s, people, quote);
   } catch { whole = false; }
-  threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } }, line.authorId);
+  return Boolean(threadEvent(s, taskId, { type: 'note', text: whole ? line.body : LINE_ELSEWHERE, details: { taskId, quote } })) && whole;
 }
 
 /**

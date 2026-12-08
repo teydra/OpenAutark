@@ -100,7 +100,9 @@ async function recorderCheck(run) {
   const recording = await rpc.call('tasks.create', { title: 'Record the intro video for the course', widget: { type: 'record', mode: 'video', instructions: 'Record the intro video for the course' } });
   assert.equal(recording.widget?.type, 'record');
   assert.equal(recording.widget?.mode, 'video');
-  const [other] = (await rpc.call('tasks.addLine', { text: 'Water the plants', private: true, clientId: 'ui-plants' })).tasks; // "Only me": the person's own (tasks rebuild P5: else the assistant's)
+  await rpc.call('settings.update', { day: { aiHelps: false } }); // the person's own (tasks rebuild P5: else the assistant's)
+  const [other] = (await rpc.call('tasks.addLine', { text: 'Water the plants', clientId: 'ui-plants' })).tasks;
+  await rpc.call('settings.update', { day: { aiHelps: true } });
   const go = (hash) => page.evaluate((target) => { location.hash = target; }, hash);
   const tasksPage = page.locator('.tasks-page:not(.in-pane)');
   const row = (task) => tasksPage.locator(`.tasks-list .todo-row[data-task-id="${task.id}"]`);

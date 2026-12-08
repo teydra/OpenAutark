@@ -21,13 +21,12 @@ export interface QuickTaskTarget {
 
 /**
  * One line of the person's text as runtime/tasks/quick.ts quickCreate takes it (tasks.addLine makes each line through it):
- * a task now – the router's to place by default, the target's, or their own with "Only me".
+ * a task now – the router's to place, or their own with a time they confirmed or with Settings › day.aiHelps off.
  */
 export interface QuickTaskParams {
   text: string;
   /** Files uploaded with files.upload (kept with the task). */
   attachments?: Array<{ fileId: string; name?: string; durationMs?: number }>;
-  target?: QuickTaskTarget;
   priority?: 0 | 1 | 2;
   /** The space a chat-free task belongs to. */
   spaceId?: string;
@@ -36,8 +35,6 @@ export interface QuickTaskParams {
   minutes?: number;
   /** The quest the to-do goes into. */
   quest?: string;
-  /** "Only me": the person does it themselves; the AI keeps it in view and never takes it over. Absent: Settings › day.aiHelps (on: Autark picks who does it). */
-  private?: boolean;
   /** Idempotency key: a retried post returns the task the first one made. */
   clientId?: string;
 }
@@ -59,8 +56,6 @@ export interface AddLineParams {
   /** Files uploaded with files.upload; they go on the first to-do. */
   attachments?: Array<{ fileId: string; name?: string }>;
   quest?: string;
-  target?: QuickTaskTarget;
-  private?: boolean;
   /** A click into a calendar slot: every line gets this time (and the default length). */
   slotAt?: number;
   /** The time phrase (its lower-cased words, as in the text) the person picked – used even when it is a day alone or one of several. */

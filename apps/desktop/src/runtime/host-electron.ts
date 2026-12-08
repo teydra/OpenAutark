@@ -128,6 +128,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
       ...(app.companies ? { companies: app.companies } : {}), // B-072: where the companies on this PC live
       ...(app.start ? { start: app.start } : {}), // B-078: the "+" menu's --start=join
       ...(app.pid ? { pid: app.pid } : {}), // B-080: the app's process – a start under it followed no install
+      ...(app.sandboxOff ? { sandboxOff: app.sandboxOff } : {}), // Linux: started without Chromium's sandbox
     },
   };
 }

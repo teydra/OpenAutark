@@ -17,9 +17,11 @@ import { totalmem } from 'node:os';
 import { MemoryReadings, appText, type HeavyApp } from '../system/memory-reading.ts';
 
 const MIB = 1024 ** 2;
-// A cold Claude CLI was measured around 290–350 MiB. Debit recent starts until the OS
-// reading is likely to reflect them, leaving additional headroom for the OS and tools.
-const START_COST = 350 * MIB;
+// A cold Claude CLI was measured around 290–350 MiB of RAM, and it takes more in Windows commit. Debit recent starts until
+// the OS reading is likely to reflect them: START_COST where the commit limit is known, RAM_START_COST where only RAM is
+// read (Linux, macOS, headless Windows).
+const START_COST = 420 * MIB;
+const RAM_START_COST = 350 * MIB;
 const START_WINDOW_MS = 5000;
 const RECHECK_MS = 3000;
 
@@ -28,11 +30,13 @@ export function startHeadroom(totalBytes: number): number {
 }
 
 /**
- * Windows: below this much commit still available no further turn starts – a new engine process takes ~400 MiB of commit at
- * once, and an allocation Windows refuses kills programs although RAM looks free (system/memory-reading.ts).
+ * Windows: below this much commit still available no further turn starts – 10 % of the commit LIMIT (RAM plus page file, not
+ * physical RAM), at least 1 GiB. An allocation Windows refuses kills programs although RAM looks free
+ * (system/memory-reading.ts), and running engines and tools still grow after the last start. 08.12.2026: 1 GiB on
+ * teydra-server held only at 96 % (peak 96.7 %).
  */
-export function commitHeadroom(totalBytes: number): number {
-  return Math.max(1024 * MIB, Math.ceil(totalBytes * 0.08));
+export function commitHeadroom(limitBytes: number): number {
+  return Math.max(1024 * MIB, Math.ceil(limitBytes * 0.1));
 }
 
 /** While memory is short Autark frees its own (agents/memory-relief.ts) at most this often. */
@@ -49,7 +53,8 @@ export interface MemoryDeps {
   schedule: (check: () => void) => () => void;
   /** Windows: commit still available in bytes (cached reading); undefined elsewhere or unknown. */
   commit?: () => number | undefined;
-  commitHeadroom?: number;
+  /** Windows: the commit limit in bytes, from the same reading as commit(); commitHeadroom(limit) stays free. */
+  commitLimit?: () => number | undefined;
   /** Windows: the share of the commit limit in use, 0..1 (the status line). */
   commitUsed?: () => number | undefined;
   /** Linux/macOS: the system already reclaims hard (PSI, macOS critical level). */
@@ -79,11 +84,11 @@ export function systemTurnMemory(enabled: MemoryDeps['enabled'], waitingForSplit
   return {
     free: () => readings.available(),
     commit: () => readings.commit(),
+    commitLimit: () => readings.commitLimit(),
     commitUsed: () => readings.commitUsed(),
     pressured: () => readings.pressured(),
     now: () => performance.now(),
     headroom: startHeadroom(total),
-    commitHeadroom: commitHeadroom(total),
     enabled,
     waitingForSplit,
     schedule: (check) => {
@@ -150,7 +155,7 @@ interface Waiter {
   told: number;
 }
 
-interface Reading { free: number; commit?: number; pressured: boolean }
+interface Reading { free: number; commit?: number; commitLimit?: number; pressured: boolean }
 
 export class TurnMemoryGate {
   private readonly queue = new Set<Waiter>();
@@ -208,10 +213,11 @@ export class TurnMemoryGate {
 
   private read(): Reading {
     let commit: number | undefined;
+    let commitLimit: number | undefined;
     let pressured = false;
-    try { commit = this.deps.commit?.(); } catch { commit = undefined; }
+    try { commit = this.deps.commit?.(); commitLimit = this.deps.commitLimit?.(); } catch { commit = undefined; }
     try { pressured = this.deps.pressured?.() === true; } catch { pressured = false; }
-    this.last = { free: this.deps.free(), ...(commit !== undefined ? { commit } : {}), pressured };
+    this.last = { free: this.deps.free(), ...(commit !== undefined ? { commit, commitLimit } : {}), pressured };
     return this.last;
   }
 
@@ -220,7 +226,7 @@ export class TurnMemoryGate {
    * pressure signal. The one place the thresholds are compared – the live line and STATUS.md read its answer (WaitNote.short).
    */
   private short(reading: Reading, reserved: number): MemoryShort | undefined {
-    if (reading.commit !== undefined && reading.commit - reserved < (this.deps.commitHeadroom ?? 0)) return 'commit';
+    if (reading.commit !== undefined && reading.commit - reserved < commitHeadroom(reading.commitLimit ?? 0)) return 'commit';
     if (reading.free - reserved < this.deps.headroom) return 'ram';
     return reading.pressured ? 'pressure' : undefined;
   }
@@ -244,10 +250,11 @@ export class TurnMemoryGate {
     const enabled = this.deps.enabled();
     const now = this.deps.now();
     const reading = enabled ? this.read() : undefined;
+    const cost = reading?.commit !== undefined ? START_COST : RAM_START_COST;
     let reserved = 0;
     let splitActive = false;
     for (const active of this.active.values()) {
-      if (now - active.startedAt < START_WINDOW_MS) reserved += START_COST;
+      if (now - active.startedAt < START_WINDOW_MS) reserved += cost;
       splitActive ||= active.split;
     }
     if (reading && this.short(reading, reserved)) this.relieve(now);
@@ -265,7 +272,7 @@ export class TurnMemoryGate {
       this.queue.delete(next);
       turn.signal.removeEventListener('abort', cancel);
       this.active.set(turn.runId, { startedAt: now, split: Boolean(turn.split) });
-      reserved += START_COST;
+      reserved += cost;
       splitActive ||= Boolean(turn.split);
       resolve(() => { if (this.active.delete(turn.runId)) this.drain(); });
     }

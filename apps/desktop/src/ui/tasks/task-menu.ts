@@ -18,7 +18,7 @@ import { agents } from '../lib/store.ts';
 import { dropTask } from '../lib/task-map.ts';
 import { toastError } from '../lib/toasts.ts';
 import { recipientGroups } from './center-model.ts';
-import { recipientPeople } from './RecipientMenu.tsx';
+import { recipientPeople } from './recipient-people.ts';
 import { canOpenChat, closeTask, openTaskInChat } from './jump.ts';
 import { applyTask, rename } from './page-actions.ts';
 import { isFinished, ownerOf } from './work-model.ts';
@@ -78,10 +78,9 @@ export function giveTo(task: TaskView): MenuSection[] {
   if (isFinished(task.status)) return [];
   const owner = ownerOf(task);
   const mine = owner.kind === 'human';
-  const groups = recipientGroups(agents.value, recipientPeople(true));
+  const groups = recipientGroups(agents.value, recipientPeople());
   const current = (id: string) => 'id' in owner && owner.id === id;
-  const pick = (list: ReadonlyArray<{ label: string; hint?: string; target: { kind: string; id: string } }>) => list
-    .filter((recipient) => recipient.target.kind === 'agent' || recipient.target.kind === 'person')
+  const pick = (list: ReadonlyArray<{ label: string; hint?: string; target: { id: string } }>) => list
     .filter((recipient) => !current(recipient.target.id))
     .map((recipient) => ({ label: recipient.label, hint: recipient.hint, onSelect: () => void give(task, recipient.target.id) }));
   const sections: MenuSection[] = [

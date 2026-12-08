@@ -1,6 +1,7 @@
-// A Linux .deb install belongs to the system's package manager: Autark finds that out from resources/package-type, only
-// offers the new .deb as a download (never downloads or installs by itself, no install from a file), and the repair
-// screen offers .deb files. The AppImage keeps its names and its self-update.
+// A Linux .deb install belongs to the system's package manager: Autark finds that out from resources/package-type; where
+// it cannot install a package itself (deb-self-update.test.ts has where it can) it only offers the new .deb as a download
+// with the terminal command, takes no build from a file, and the repair screen offers .deb files. The AppImage keeps its
+// names and its self-update.
 // Owns: these assertions. Never: electron, network, dpkg or a real install.
 
 import { test } from 'node:test';
@@ -31,7 +32,7 @@ test('only a Linux app with the deb marker beside it counts as a .deb install', 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('.deb: an update is offered as a download of the new package, even with automatic downloads on', async () => {
+test('.deb without self-update: the new package is offered as a download, even with automatic downloads on', async () => {
   const h = harness({ platform: 'linux', deb: true, autoDownload: () => true });
   assert.equal(h.service.state.automaticInstall, false);
   assert.equal(h.service.state.downloadURL, `${LATEST}autark-linux-x64.deb`);
@@ -44,7 +45,7 @@ test('.deb: an update is offered as a download of the new package, even with aut
   assert.equal(h.calls.download, 0, 'electron-updater never downloads the package');
   assert.equal(h.calls.install, 0, 'and never installs it (that would ask for root)');
   assert.equal(updateControl(h.service.state, 'linux')?.label, 'Download');
-  assert.match(aboutUpdateAction(h.service.state)?.hint ?? '', /quit Autark, then open the file/);
+  assert.match(aboutUpdateAction(h.service.state)?.hint ?? '', /run in a terminal: sudo apt install "\$\(ls -t ~\/Downloads\/autark-linux-x64\*\.deb \| head -n1\)"/);
   assert.equal(autoDownloadApplies(h.service.state), false);
   h.service.dispose();
 });

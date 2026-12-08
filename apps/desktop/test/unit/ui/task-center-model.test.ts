@@ -1,16 +1,11 @@
-// Pure task center rules of the UI (src/ui/tasks/center-model.ts): the recipient menu (agents,
-// managers' branches, teams; archived agents left out; the active people when
-// the owner's composer passes them – F-52; "Me" – B-041) and its labels, and what the one field sends for its receiver chip and
-// whose assistant names its default (rebuild tasks P5).
+// Pure task center rules of the UI (src/ui/tasks/center-model.ts): who "Give to…" offers (agents, archived ones left out;
+// the active people when the owner's window passes them – F-52), and the member's assistant (shared/model/assistant.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { Person } from '../../../src/shared/model/people.ts';
-import {
-  ME_RECIPIENT, ME_TARGET, TO_TASKS, lineReceiver, recipientGroups, sameTarget,
-  targetLabel,
-} from '../../../src/ui/tasks/center-model.ts';
+import { recipientGroups } from '../../../src/ui/tasks/center-model.ts';
 import { ownAssistant } from '../../../src/shared/model/assistant.ts';
 
 const agent = (id: string, name: string, extra: Partial<Agent> = {}) => ({ id, name, role: '', ...extra }) as Agent;
@@ -21,25 +16,10 @@ const ORG = [
   agent('ag_old', 'Old', { archivedAt: 1, team: 'Sales' }),
 ];
 
-test('recipients: agents by name, managers with reports as branches, teams by name – archived agents left out', () => {
+test('recipients: agents by name with their role, archived agents left out', () => {
   const groups = recipientGroups(ORG);
   assert.deepEqual(groups.agents.map((entry) => entry.label), ['Mia', 'Ted', 'Vic']);
-  assert.deepEqual(groups.agents.find((entry) => entry.label === 'Vic')?.hint, 'Video editor');
-  assert.deepEqual(groups.branches.map((entry) => [entry.label, entry.hint, entry.target.kind]), [['Mia', '2 agents', 'branch'], ['Vic', '1 agent', 'branch']]);
-  assert.deepEqual(groups.teams.map((entry) => [entry.label, entry.hint, entry.target]), [['Video', '2 agents', { kind: 'team', id: 'Video' }]], 'one team, names folded');
-});
-
-test('recipient labels: Auto, the agent, a branch, a team – undefined once it is gone', () => {
-  assert.equal(targetLabel(undefined, ORG), 'Auto');
-  assert.equal(targetLabel({ kind: 'agent', id: 'ag_vic' }, ORG), 'Vic');
-  assert.equal(targetLabel({ kind: 'branch', id: 'ag_mia' }, ORG), "Mia's branch");
-  assert.equal(targetLabel({ kind: 'team', id: 'video' }, ORG), 'Video team');
-  assert.equal(targetLabel({ kind: 'team', id: 'Ops team' }, [agent('ag_o', 'O', { team: 'Ops team' })]), 'Ops team', 'no "team team"');
-  assert.equal(targetLabel({ kind: 'agent', id: 'ag_old' }, ORG), undefined, 'archived');
-  assert.equal(targetLabel({ kind: 'branch', id: 'ag_ted' }, ORG), undefined, 'nobody reports to Ted');
-  assert.equal(targetLabel({ kind: 'team', id: 'Sales' }, ORG), undefined, 'only an archived agent was in it');
-  assert.equal(sameTarget({ kind: 'team', id: 'Video' }, { kind: 'team', id: 'video ' }), true);
-  assert.equal(sameTarget({ kind: 'agent', id: 'ag_vic' }, { kind: 'branch', id: 'ag_vic' }), false);
+  assert.deepEqual(groups.agents.find((entry) => entry.label === 'Vic'), { target: { kind: 'agent', id: 'ag_vic' }, label: 'Vic', hint: 'Video editor' });
 });
 
 const person = (id: string, name: string, extra: Partial<Person> = {}) => ({ id, name, title: '', status: 'active', owner: false, ...extra }) as Person;
@@ -51,7 +31,7 @@ const PEOPLE = [
   person('per_rod', 'Rod Removed', { status: 'revoked' }),
 ];
 
-test("recipients: the active people only when passed (the owner's composer) – never the owner, an invited or a removed person", () => {
+test("recipients: the active people only when passed (the owner's window) – never the owner, an invited or a removed person", () => {
   assert.deepEqual(recipientGroups(ORG).people, [], 'no people unless the caller passes them');
   const groups = recipientGroups(ORG, PEOPLE);
   assert.deepEqual(groups.people, [
@@ -59,27 +39,9 @@ test("recipients: the active people only when passed (the owner's composer) – 
     { target: { kind: 'person', id: 'per_zoe' }, label: 'Zoe Hart', hint: 'Designer' },
   ]);
   assert.deepEqual(groups.agents.map((entry) => entry.label), ['Mia', 'Ted', 'Vic'], 'agents unchanged');
-  assert.equal(targetLabel({ kind: 'person', id: 'per_zoe' }, ORG, PEOPLE), 'Zoe Hart');
-  assert.equal(targetLabel({ kind: 'person', id: 'per_zoe' }, ORG), undefined, 'without the people list (a phone): back to Auto');
-  assert.equal(targetLabel({ kind: 'person', id: 'per_ina' }, ORG, PEOPLE), undefined, 'not joined yet');
-  assert.equal(targetLabel({ kind: 'person', id: 'per_rod' }, ORG, PEOPLE), undefined, 'removed');
-  assert.equal(targetLabel({ kind: 'person', id: 'human' }, ORG, PEOPLE), undefined, 'never the owner');
-  assert.equal(sameTarget({ kind: 'person', id: 'per_zoe' }, { kind: 'agent', id: 'per_zoe' }), false);
 });
 
-test('"Me" (B-041): a recipient right after Auto that names the person, its label, never a colleague', () => {
-  assert.deepEqual(ME_RECIPIENT, { target: { kind: 'me', id: 'human' }, label: 'Me', hint: '→ Tasks' });
-  assert.equal(targetLabel(ME_TARGET, ORG), 'Me');
-  assert.equal(targetLabel({ kind: 'me', id: 'per_zoe' }, ORG, PEOPLE), undefined, '"me" names the person only');
-  assert.equal(sameTarget(ME_TARGET, { kind: 'person', id: 'human' }), false);
-  assert.equal(TO_TASKS, '→ Tasks');
-});
-
-test('the receiver chip (rebuild tasks P5): nothing picked is Autark picking – "Only me" while "AI helps" is off –, "Me" is "Only me", anyone else gets it', () => {
-  assert.deepEqual(lineReceiver(undefined, true), { onlyMe: false }, 'no target: the runtime picks the owner');
-  assert.deepEqual(lineReceiver(undefined, false), { onlyMe: true });
-  assert.deepEqual(lineReceiver(ME_TARGET, true), { onlyMe: true });
-  assert.deepEqual(lineReceiver({ kind: 'agent', id: 'ag_vic' }, false), { target: { kind: 'agent', id: 'ag_vic' }, onlyMe: false });
+test('the member\'s assistant: hired as one and reporting to them – the shallowest, then the oldest', () => {
   const staff = [
     agent('ag_boss', 'Boss', { template: 'manager', createdAt: 1 }),
     agent('ag_sec', 'Sara', { template: 'secretary', managerId: 'ag_boss', createdAt: 3 }),
