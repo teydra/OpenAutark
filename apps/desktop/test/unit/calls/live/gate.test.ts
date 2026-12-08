@@ -200,6 +200,32 @@ test('Gate: fast talk – a waiting sentence with a newer one behind it is dropp
   assert.deepEqual(g.asked.map((input) => input.utterance), ['Eins', 'Vier']);
 });
 
+test('Gate: three sentences faster than Luna, then a pause – one decision, on the third, with the first two in its lines', async () => {
+  let release: () => void = () => {};
+  const first = new Promise<void>((resolve) => { release = resolve; });
+  const g = gateSetup({ answer: async (_input, index) => { if (index === 0) await first; return { live: true, bids: [] }; } });
+  // the person speaks as a real hub hears it: each final lands in the caption before the gate gets the sentence
+  let heard = 1_000;
+  const say = (text: string) => {
+    const state = g.hub.state('call_1')!;
+    g.advance(400);
+    heard += 400;
+    g.hub.calls.set('call_1', { ...state, caption: [...state.caption, { at: heard, from: 'person', name: 'You', text }] });
+    return g.gate.utterance('call_1', text, 'person-mic');
+  };
+  const one = say('Wie läuft es mit dem Launch?');
+  await new Promise((resolve) => setImmediate(resolve));
+  const two = say('Und was ist mit den Mails?');
+  const three = say('Und der Server, läuft der?');
+  release(); // the pause: Luna's answer to the first comes back only now
+  const decisions = (await Promise.all([one, two, three])).filter((decision) => decision !== undefined);
+  assert.equal(decisions.length, 1, 'exactly one decision lands');
+  assert.equal(g.asked.at(-1)?.utterance, 'Und der Server, läuft der?', 'the newest sentence decides');
+  assert.deepEqual(g.asked.at(-1)?.lines, ['You: Wie läuft es mit dem Launch?', 'You: Und was ist mit den Mails?'], 'with the first two in its lines');
+  assert.deepEqual(g.asked.map((input) => input.utterance), ['Wie läuft es mit dem Launch?', 'Und der Server, läuft der?'], 'the waiting second was dropped, never asked');
+  assert.equal(g.hub.state('call_1')?.gate?.pending, false, 'nothing pending at the end');
+});
+
 test('lunaAsk: one kept Luna conversation per call, started anew after GATE_SESSION_ASKS sentences', async () => {
   const opened: Array<{ asks: number; closed: boolean }> = [];
   const opener = (() => {
