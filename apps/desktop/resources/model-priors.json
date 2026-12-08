@@ -1,7 +1,7 @@
 {
-  "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-11-06). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. First matching entry wins; 'match' is a provider model id or a glob with '*'.",
+  "$comment": "Curated routing priors of the Autark project: OUR OWN judgement (public evidence + user experience, state 2026-11-06). NOT Artificial Analysis data. strengths: category -> prior in [-1, 1]. smarts: how capable the model is overall, 0..100, curated from public rankings (LMArena, Artificial Analysis) and our own use – a newer, cheaper model that is as smart ranks above an older, pricier one (Fable 5.1 and GPT-6 Astra sit below Opus 5.5 and GPT-6.1 Sol). relCost: relative marginal price 0..1 – derived from the list prices when both are given ((3 x input + output) / 4 per 1M, $20 = 1.0), else set by hand; subscriptions are discounted by the router while quota remains. note: our own practice line per model – \"Good for: … Not for: …\" – shown to every agent in models.list as \"ours\" (08.12.2026). First matching entry wins; 'match' is a provider model id or a glob with '*'.",
   "$prices": "Optional per model: priceInputPerM / priceOutputPerM = API list price in USD per 1M input/output tokens; priceCachedInputPerM = the list price per 1M cached input tokens (cache reads), for the cached part of the input the engine reports (without it a cached token counts a tenth of the input price); priceCacheWritePerM = the list price per 1M input tokens written into the cache (Claude Code: the 1-hour write, from the CLI's own price table, KI-Runde 17.11.2026) – without it a written token counts at the input price. Used to book pay-per-use turns whose provider reported no cost (runtime/models/pricing.ts) and shown to the agents (models.list, the models line of 'My environment'). Only verified list prices; leave them out when unsure (a keyless daily OpenRouter price list fills missing ones, runtime/models/price-feed.ts; an unpriced turn is booked with amount 0 and flagged, never guessed).",
-  "version": "2026-11-17",
+  "version": "2026-12-08",
   "categories": {
     "chat": "Everyday conversation and quick answers",
     "manager-planner": "Planning, delegation, review and final judgement",
@@ -28,7 +28,7 @@
         "coding": 0.7, "research": 0.6, "chat": 0.4, "personal-assistant": 0.6,
         "social-media": 0.6, "business-workflows": 0.5, "cheap-chat": -0.6, "decision": -0.5
       },
-      "note": "The smartest Claude model now: best animation, video pacing, UI taste, writing and computer use in public comparisons."
+      "note": "Good for: leading, planning, structure, clean code, writing, UI, video and animation, computer use – heads and main agents run here. Not for: small helper calls (too costly)."
     },
     {
       "match": "claude-fable-5-2*", "name": "Claude Fable 5.2", "tier": "frontier", "smarts": 92, "priceInputPerM": 8, "priceOutputPerM": 40, "priceCachedInputPerM": 0.2, "priceCacheWritePerM": 16,
@@ -38,7 +38,7 @@
         "writing": 0.8, "manager-planner": 0.6, "research": 0.5, "coding": 0.4, "video-animation": 0.5,
         "frontend-ui": 0.5, "chat": 0.2, "cheap-chat": -0.8, "decision": -0.7
       },
-      "note": "Twice the price of Opus 5.5 and not smarter now; a distinct writing voice when a text asks for it. Prices from Claude Code's own table."
+      "note": "Good for: one hard text where its own writing voice clearly wins. Not for: everyday work – twice the price of Opus 5.5 and not smarter."
     },
     {
       "match": "claude-fable-5-1*", "name": "Claude Fable 5.1", "tier": "frontier", "smarts": 92, "priceInputPerM": 10, "priceOutputPerM": 50, "priceCachedInputPerM": 0.25, "priceCacheWritePerM": 20,
@@ -48,7 +48,7 @@
         "writing": 0.8, "manager-planner": 0.6, "research": 0.5, "coding": 0.4, "video-animation": 0.5,
         "frontend-ui": 0.5, "chat": 0.2, "cheap-chat": -0.8, "decision": -0.7
       },
-      "note": "Older and 2.5x the price of Opus 5.5, not smarter now; a distinct writing voice when a text asks for it."
+      "note": "Older Fable at 2.5x the price of Opus 5.5, not smarter. Not for: anything Opus 5.5 or Fable 5.2 can do."
     },
     {
       "match": "claude-sonnet-5-5*", "name": "Claude Sonnet 5.5", "tier": "strong", "smarts": 88, "priceInputPerM": 2, "priceOutputPerM": 10, "priceCachedInputPerM": 0.1, "priceCacheWritePerM": 4,
@@ -59,7 +59,7 @@
         "research": 0.5, "manager-planner": 0.5, "social-media": 0.5,
         "personal-assistant": 0.5, "business-workflows": 0.4, "chat": 0.5, "cheap-chat": -0.2
       },
-      "note": "Cost-efficient Anthropic coding point (xhigh)."
+      "note": "Good for: split parts that need more than medium smarts, coding at xhigh. Not for: leading a team."
     },
     {
       "match": "claude-haiku-5-5*", "name": "Claude Haiku 5.5", "tier": "small", "smarts": 74, "priceInputPerM": 0.1, "priceOutputPerM": 0.5, "priceCachedInputPerM": 0.01, "priceCacheWritePerM": 0.2,
@@ -69,7 +69,7 @@
         "cheap-chat": 0.8, "chat": 0.4, "decision": 0.5, "personal-assistant": 0.3, "social-media": 0.2,
         "coding": -0.2, "video-animation": -0.5, "frontend-ui": -0.3, "manager-planner": -0.3
       },
-      "note": "Fast and cheap: summaries, extraction, compaction, helper calls. Its prices hold for prompts up to 100K tokens; above that 5x."
+      "note": "Good for: small fast pieces – summaries, extraction, checks, helper calls. Not for: building, judgement, video. Prices x5 above 100K-token prompts."
     },
     {
       "match": "gpt-6.1-sol*", "name": "GPT-6.1 Sol", "tier": "frontier", "relCost": 0.3, "smarts": 93,
@@ -80,7 +80,7 @@
         "computer-use": 0.5, "writing": 0.3, "frontend-ui": 0.1, "social-media": 0.3, "personal-assistant": 0.4,
         "video-animation": -0.7, "cheap-chat": -0.3
       },
-      "note": "Strong, cheap routine coding and research; the user reports it is bad at video editing and animation."
+      "note": "Good for: split parts with medium smarts – routine coding, research, crawling; cheap on a Codex plan. Not for: video editing and animation (our experience), leading."
     },
     {
       "match": "gpt-6-astra*", "name": "GPT-6 Astra", "tier": "frontier", "smarts": 92, "priceInputPerM": 10, "priceOutputPerM": 50,
@@ -90,20 +90,21 @@
         "coding": 0.6, "manager-planner": 0.4, "research": 0.6,
         "writing": 0.3, "video-animation": -0.7, "cheap-chat": -0.8, "decision": -0.6
       },
-      "note": "Over 3x the price of GPT-6.1 Sol and not smarter now."
+      "note": "Not for: anything GPT-6.1 Sol does – over 3x the price and not smarter."
     },
     {
       "match": "gpt-6.1-terra*", "name": "GPT-6.1 Terra", "tier": "strong", "smarts": 86, "priceInputPerM": 1, "priceOutputPerM": 5, "priceCachedInputPerM": 0.05,
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "efforts": ["low", "medium", "high", "xhigh"], "defaultEffort": "medium",
       "strengths": { "coding": 0.6, "research": 0.5, "business-workflows": 0.5, "chat": 0.4, "writing": 0.3, "cheap-chat": 0.2, "video-animation": -0.6 },
-      "note": "Cheap strong routine model."
+      "note": "Good for: cheap split parts – outreach, web crawling, simple coding, on a Codex plan with quota left. Not for: leading or judgement."
     },
     {
       "match": "gpt-6-sol*", "name": "GPT-6 Sol", "tier": "strong", "relCost": 0.25, "smarts": 88,
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "efforts": ["low", "medium", "high", "xhigh"], "defaultEffort": "medium",
-      "strengths": { "coding": 0.6, "research": 0.6, "business-workflows": 0.5, "chat": 0.3, "video-animation": -0.6, "frontend-ui": -0.1 }
+      "strengths": { "coding": 0.6, "research": 0.6, "business-workflows": 0.5, "chat": 0.3, "video-animation": -0.6, "frontend-ui": -0.1 },
+      "note": "Older Sol: take GPT-6.1 or 6.2 Sol instead."
     },
     {
       "match": "gpt-6-luna*", "name": "GPT-6 Luna", "tier": "small", "relCost": 0.03, "smarts": 72,
@@ -112,13 +113,14 @@
       "strengths": {
         "cheap-chat": 0.8, "decision": 0.6, "chat": 0.4, "personal-assistant": 0.3, "coding": -0.1,
         "video-animation": -0.6, "manager-planner": -0.3
-      }
+      },
+      "note": "Good for: research crawls and small cheap pieces on a Codex plan. Not for: building or judgement."
     },
     {
       "match": "gemini-4-argon*", "name": "Gemini 4 Argon", "tier": "frontier", "relCost": 0.3, "smarts": 90,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.6, "coding": 0.5, "video-animation": 0.2, "writing": 0.4, "cheap-chat": -0.4 },
-      "note": "Native video input: good for footage understanding."
+      "note": "Good for: understanding video footage (native video input)."
     },
     {
       "match": "gemini-3.8-flash*", "name": "Gemini 3.8 Flash", "tier": "strong", "relCost": 0.08, "smarts": 82,
@@ -134,62 +136,62 @@
       "match": "gemini-4-hydrogen*", "name": "Gemini 4 Hydrogen", "tier": "strong", "relCost": 0.08, "smarts": 83,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "cheap-chat": 0.4, "coding": 0.4, "research": 0.4, "chat": 0.4 },
-      "note": "The model Google Antigravity offers (07.12.2026, our judgement: the Flash successor)."
+      "note": "Google Antigravity's model, the Flash successor (our judgement 07.12.2026)."
     },
     {
       "match": "gemini-2*-flash-lite*", "tier": "small", "relCost": 0.01, "smarts": 60,
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "strengths": { "cheap-chat": 0.5, "decision": 0.2, "chat": 0.1, "coding": -0.4, "video-animation": -0.6 },
-      "note": "AF-024 (Autark-Plus): older Gemini Flash-Lite ids the Gemini CLI and the Gemini API list."
+      "note": "Older Gemini Flash-Lite: tiny helper calls only."
     },
     {
       "match": "gemini-2*-flash*", "tier": "small", "relCost": 0.03, "smarts": 70,
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "strengths": { "cheap-chat": 0.4, "chat": 0.3, "research": 0.2, "coding": 0.1 },
-      "note": "AF-024: older Gemini Flash ids."
+      "note": "Older Gemini Flash: small cheap pieces only."
     },
     {
       "match": "gemini-2*-pro*", "tier": "strong", "relCost": 0.25, "smarts": 80,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.5, "coding": 0.4, "writing": 0.3, "chat": 0.3, "cheap-chat": -0.3 },
-      "note": "AF-024: older Gemini Pro ids."
+      "note": "Older Gemini Pro: take a current Gemini or Opus instead."
     },
     {
       "match": "gemini-*-flash-lite*", "tier": "small", "relCost": 0.02, "smarts": 66,
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "strengths": { "cheap-chat": 0.6, "decision": 0.3, "chat": 0.2, "video-animation": -0.6 },
-      "note": "AF-024: any other Gemini Flash-Lite."
+      "note": "Gemini Flash-Lite: tiny helper calls only."
     },
     {
       "match": "gemini-*-flash*", "tier": "strong", "relCost": 0.08, "smarts": 80,
       "caps": { "vision": true, "tools": true, "structuredOutput": true },
       "strengths": { "cheap-chat": 0.5, "coding": 0.4, "research": 0.4, "chat": 0.4 },
-      "note": "AF-024: any other Gemini Flash."
+      "note": "Gemini Flash: cheap routine work."
     },
     {
       "match": "gemini-*-pro*", "tier": "frontier", "relCost": 0.3, "smarts": 88,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 1000000 },
       "strengths": { "research": 0.6, "coding": 0.5, "writing": 0.4, "video-animation": 0.2, "cheap-chat": -0.4 },
-      "note": "AF-024: any other Gemini Pro."
+      "note": "Gemini Pro: strong all-rounder; good with long documents and video."
     },
     {
       "match": "auto-gemini*", "tier": "strong", "relCost": 0.15, "smarts": 82,
       "caps": { "vision": true, "tools": true },
       "strengths": { "research": 0.5, "coding": 0.4, "writing": 0.3, "chat": 0.4, "cheap-chat": 0.1 },
-      "note": "AF-024: Gemini CLI's automatic choice (Pro or Flash per request)."
+      "note": "Gemini CLI's own choice (Pro or Flash per request)."
     },
     {
       "match": "grok-4.7*", "name": "Grok 4.7", "tier": "strong", "smarts": 85, "priceInputPerM": 2, "priceOutputPerM": 6, "priceCachedInputPerM": 0.5,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 500000 },
       "strengths": { "research": 0.3, "social-media": 0.4, "coding": 0.3, "chat": 0.3 },
-      "note": "#28 (Autark-Plus): xAI's flagship (docs.x.ai/developers/models, 07.12.2026: $2/$6 below 200k prompt tokens)."
+      "note": "xAI's flagship; $2/$6 below 200K prompt tokens (docs.x.ai, 07.12.2026)."
     },
     {
       "match": "grok-4.6*", "name": "Grok 4.6", "tier": "strong", "smarts": 83, "priceInputPerM": 2, "priceOutputPerM": 6, "priceCachedInputPerM": 0.5,
       "caps": { "vision": true, "tools": true, "structuredOutput": true, "contextTokens": 500000 },
       "efforts": ["low", "medium", "high", "xhigh"], "defaultEffort": "high",
       "strengths": { "research": 0.3, "social-media": 0.4, "coding": 0.3, "chat": 0.3 },
-      "note": "#28: Grok Build's default model (grok agent stdio 1.0.104 offers efforts low…xhigh, default high)."
+      "note": "Grok Build's default model."
     },
     {
       "match": "grok-4.5*", "name": "Grok 4.5", "tier": "strong", "smarts": 81, "priceInputPerM": 2, "priceOutputPerM": 6, "priceCachedInputPerM": 0.3,
