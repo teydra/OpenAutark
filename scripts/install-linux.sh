@@ -48,11 +48,11 @@ install_missing() {
   missing=$(missing_parts)
   [ -n "$missing" ] || return 0
   if ! has_command apt-get; then
-    say "Missing on this system: $(echo $missing) (nss = NSS libraries, alsa = ALSA library, fuse = fusermount3)."
+    say "Missing on this system: ${missing//$'\n'/ } (nss = NSS libraries, alsa = ALSA library, fuse = fusermount3)."
     say 'Install them with your package manager if Autark does not start.'
     return 0
   fi
-  say "Autark needs a few system packages ($(echo $missing)). Linux may ask for your password once."
+  say "Autark needs a few system packages (${missing//$'\n'/ }). Linux may ask for your password once."
   local sudo=()
   [ "$(id -u)" -eq 0 ] || sudo=(sudo)
   # </dev/null: apt must not read the rest of this script from the pipe. sudo asks on the terminal itself.
@@ -129,7 +129,7 @@ Exec=$(exec_quote "$app") %U
 Icon=$icon
 Terminal=false
 Categories=Office;
-StartupWMClass=Autark
+StartupWMClass=autark
 EOF
   chmod 644 "$entry"
   if has_command update-desktop-database; then update-desktop-database "$data/applications" >/dev/null 2>&1 || true; fi
