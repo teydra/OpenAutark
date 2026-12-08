@@ -67,7 +67,7 @@ import { recordStart } from './session-key.ts'; // S2
 import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn's answer is spoken only while its call runs
 import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
-import { effectful, takenTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
+import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
 import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
@@ -142,8 +142,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let paused = false; // an account outage: no failure, no line – the run is cut and its work goes on
   let idle = false; // 04.12.2026: the final text held <idle/> (chatBlocks) – runtime/idle/turn-end.ts reads it
   let unanswered: string | undefined; // 04.12.2026: the person's line this turn left unanswered – an open loop
-  // How far this turn's own chat reached the model: its input, then the steered lines a request had (a line only offered is read again).
-  const had = Math.max(turn.lastSeq, takenTo(request.control, conversationId, request.control.steeredSeq));
+  // How far this turn's own chat reached the model (hadTo: a line only offered is read again); turn.lastSeq: the input that ran.
+  const had = Math.max(turn.lastSeq, hadTo(request.control, conversationId, conversationId));
   // B-050 round 4: how far chat.read showed this turn its own chat completely – seen, like its input, once it ends done.
   const readTo = takeTurnRead(services, request.runId, conversationId);
 
@@ -198,8 +198,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       // Seen before the post, so the agent's own line moves its cursor along (ChatService advanceReadIfCaughtUp).
       const seen = Math.max(cursor, readTo);
       if (conversationId && member && seen > plan.memberCursor) services.chats.markRead(conversationId, agentId, seen);
-      for (const [chatId, folded] of request.control.others ?? []) { // one context: lines folded in are seen
-        const seq = takenTo(request.control, chatId, folded.seq);
+      for (const chatId of request.control.others?.keys() ?? []) { // one context: lines folded in are seen
+        const seq = hadTo(request.control, chatId, conversationId);
         if (chatId !== conversationId && seq > 0) services.chats.markRead(chatId, agentId, seq);
       }
       if (where && (body || files.length)) {
@@ -358,7 +358,7 @@ export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agen
   for (const [chatId, folded] of request.control.others ?? []) {
     if (chatId === plan.conversationId || folded.seq <= 0) continue;
     const from = services.chats.members(chatId).find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
-    ranges.push([chatId, from, takenTo(request.control, chatId, folded.seq)]);
+    ranges.push([chatId, from, hadTo(request.control, chatId, plan.conversationId)]);
   }
   let newest: { chatId: string; at: number } | undefined;
   for (const [chatId, from, to] of ranges) {

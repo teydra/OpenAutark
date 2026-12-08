@@ -219,6 +219,8 @@ export class ClaudeTurns {
       if (backgroundWaits > 0) this.deps.lifecycle?.('claude background wait after result', {
         durationMs: backgroundWaitMs, waits: backgroundWaits, interrupted, streamEnded: broken,
       });
+      // Written, never replayed: the next turn reads them again. A CLI that stops echoing our uuid would show only here.
+      if (turn.waiting.size) this.deps.lifecycle?.('claude steered lines never replayed', { count: turn.waiting.size, interrupted, streamEnded: broken });
     }
     // `exited` may come before the last stdout data: a start without a line counts only once stdout ended (at most 2 s).
     const stdout = lease.child.stdout;

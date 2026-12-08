@@ -69,11 +69,15 @@ export interface TurnControl {
 /** One steered stretch of a chat: the lines after `after` up to `upTo`. */
 export interface OfferedLines { conversationId: string; after: number; upTo: number }
 
-/** How far up to `seq` the lines of a chat really reached the model: never past lines it was only offered. */
-export function takenTo(control: Pick<TurnControl, 'unconfirmed'>, conversationId: string | undefined, seq: number): number {
-  let to = seq;
-  for (const lines of control.unconfirmed ?? []) if (lines.conversationId === conversationId) to = Math.min(to, lines.after);
-  return to;
+/**
+ * What the turn had of a chat, the one definition: in its own chat the input, then the steered lines; in another the lines
+ * folded in; never past a line that was only offered. 0: nothing of it.
+ */
+export function hadTo(control: Pick<TurnControl, 'lastSeq' | 'steeredSeq' | 'others' | 'unconfirmed'>, chatId: string | undefined, ownChat: string | undefined): number {
+  const own = chatId === ownChat;
+  let to = own ? control.steeredSeq : control.others?.get(chatId!)?.seq ?? 0;
+  for (const lines of control.unconfirmed ?? []) if (lines.conversationId === chatId) to = Math.min(to, lines.after);
+  return own ? Math.max(control.lastSeq, to) : to;
 }
 
 export type StopKind = 'human' | 'urgent' | 'shutdown';

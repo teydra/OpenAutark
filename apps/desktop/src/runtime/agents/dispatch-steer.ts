@@ -203,7 +203,7 @@ function cannotSteer(run: SteeredRun): SteerResult | undefined {
 /**
  * Hands `text` to the running turn's engine and journals `note` as a run note (best effort); 'refused' when the engine did not
  * take it or the turn ended meanwhile. `lines`: the chat lines in `text` – on an engine that confirms later they stay
- * unconfirmed, and so unread (turn-types.ts takenTo), until it does.
+ * unconfirmed, and so unread (turn-types.ts hadTo), until it does.
  */
 async function push(services: RuntimeServices, run: SteeredRun, text: string, note: Record<string, unknown>, stillRunning: () => boolean, lines?: OfferedLines): Promise<'all' | 'refused'> {
   const engine = run.control.engine!;
