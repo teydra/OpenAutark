@@ -16,7 +16,7 @@ import { createSocket, type Socket } from 'node:dgram';
 import os from 'node:os';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import type { Logger } from '../contracts.ts';
-import { defaultGateways } from './gateway.ts';
+import { defaultGateways, localAddressFor, subnetAddress } from './gateway.ts';
 
 /** A mapping in place: the outside address and port, and how to remove it. */
 export interface Mapped { url: string; via: 'nat-pmp' | 'upnp'; lease: number; remove(): Promise<void> }
@@ -238,25 +238,6 @@ export class PortMap {
 /** The host of an http(s) URL ('' when it is none). */
 function hostOf(url: string): string {
   try { const parsed = new URL(url); return /^https?:$/.test(parsed.protocol) ? parsed.hostname : ''; } catch { return ''; }
-}
-
-/** This PC's LAN address in the router's subnet (by its netmask, else a /24 match), or undefined. */
-export function subnetAddress(router: string, interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]>): string | undefined {
-  const lan = Object.values(interfaces).flatMap((entries) => entries ?? []).filter((entry) => !entry.internal && entry.family === 'IPv4');
-  const num = (ip: string) => ip.split('.').reduce((sum, part) => sum * 256 + Number(part), 0);
-  const inMask = lan.find((entry) => {
-    const block = 2 ** 32 - num(entry.netmask); // addresses in the subnet: 256 for 255.255.255.0
-    const network = (ip: string) => num(ip) - (num(ip) % block);
-    return block > 1 && block < 2 ** 32 && network(entry.address) === network(router);
-  });
-  const prefix = router.split('.').slice(0, 3).join('.');
-  return inMask?.address ?? lan.find((entry) => entry.address.startsWith(`${prefix}.`))?.address;
-}
-
-/** This PC's LAN address in the router's subnet, else its first LAN address. */
-function localAddressFor(router: string, interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]>): string | undefined {
-  return subnetAddress(router, interfaces)
-    ?? Object.values(interfaces).flatMap((entries) => entries ?? []).find((entry) => !entry.internal && entry.family === 'IPv4')?.address;
 }
 
 /**

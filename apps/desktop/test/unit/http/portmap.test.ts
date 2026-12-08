@@ -8,8 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { Socket } from 'node:dgram';
-import { parseGateways } from '../../../src/runtime/http/gateway.ts';
-import { guessGateways, pmpAnswer, pmpRequest, PortKeeper, PortMap, subnetAddress, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
+import { parseGateways, subnetAddress } from '../../../src/runtime/http/gateway.ts';
+import { guessGateways, pmpAnswer, pmpRequest, PortKeeper, PortMap, unreachableIp, wanService } from '../../../src/runtime/http/portmap.ts';
 import { PACE, againIn } from '../../../src/shared/flow/again.ts';
 import { silentLog } from '../devices/fakes.ts';
 

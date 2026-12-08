@@ -1,9 +1,11 @@
 // The system's default IPv4 gateway – where the home router really is (08.12.2026, task 3.1.115: an A1 Zyxel at
 // 10.0.0.138 was never asked by port mapping, which only guessed x.x.x.1 of each subnet, WSL and Hyper-V ones too).
 // Read from the routing table: Linux /proc/net/route, Windows `route print -4 0.0.0.0`, macOS/BSD `route -n get default`.
-// Owns: reading and parsing that table. Never: changes a route, or asks the router anything (http/portmap.ts does).
+// Owns: reading and parsing that table, and which address of this PC faces a router.
+// Never: changes a route, or asks the router anything (http/portmap.ts does).
 
 import { readFile } from 'node:fs/promises';
+import type os from 'node:os';
 import { execFile } from '../../host/child-process.ts';
 
 const TIMEOUT_MS = 2_000;
@@ -54,3 +56,21 @@ export async function defaultGateways(platform: NodeJS.Platform = process.platfo
   } catch { return []; }
 }
 
+/** This PC's LAN address in the router's subnet (by its netmask, else a /24 match), or undefined. */
+export function subnetAddress(router: string, interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]>): string | undefined {
+  const lan = Object.values(interfaces).flatMap((entries) => entries ?? []).filter((entry) => !entry.internal && entry.family === 'IPv4');
+  const num = (ip: string) => ip.split('.').reduce((sum, part) => sum * 256 + Number(part), 0);
+  const inMask = lan.find((entry) => {
+    const block = 2 ** 32 - num(entry.netmask); // addresses in the subnet: 256 for 255.255.255.0
+    const network = (ip: string) => num(ip) - (num(ip) % block);
+    return block > 1 && block < 2 ** 32 && network(entry.address) === network(router);
+  });
+  const prefix = router.split('.').slice(0, 3).join('.');
+  return inMask?.address ?? lan.find((entry) => entry.address.startsWith(`${prefix}.`))?.address;
+}
+
+/** This PC's LAN address in the router's subnet, else its first LAN address. */
+export function localAddressFor(router: string, interfaces: NodeJS.Dict<os.NetworkInterfaceInfo[]>): string | undefined {
+  return subnetAddress(router, interfaces)
+    ?? Object.values(interfaces).flatMap((entries) => entries ?? []).find((entry) => !entry.internal && entry.family === 'IPv4')?.address;
+}
