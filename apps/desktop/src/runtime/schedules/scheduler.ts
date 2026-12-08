@@ -20,11 +20,12 @@ import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import type { RuntimeServices, Scheduler } from '../contracts.ts';
-import type { Schedule, ScheduleSpec } from '../../shared/model/tasks.ts';
+import type { Schedule, ScheduleRun, ScheduleSpec } from '../../shared/model/tasks.ts';
 import type { NextDueSink } from './next-due.ts';
 import { ScheduleRepo } from './repo.ts';
 import { anchoredSpec, firesBetween, isOneOff, nextFire, validateSpec } from './spec.ts';
 import { ScheduleGone, announceCreated, fireSchedule } from './fire.ts';
+import { previewTimes } from './preview.ts';
 
 export const MAX_TIMER_MS = 2 ** 31 - 1; // setTimeout overflows above this (~24.8 days)
 /** How long the person's posts wait after a start, a resume or a clock jump: the sync brings the other PCs' news first. */
@@ -184,10 +185,11 @@ export class SchedulerImpl implements Scheduler {
     const first = this.firstFire(schedule.spec, now);
     if (first === undefined) schedule.active = false; else schedule.nextAt = first;
     this.repo.insert(schedule);
-    this.s.bus.emit('schedule.upserted', schedule);
+    const shown = this.shown(schedule);
+    this.s.bus.emit('schedule.upserted', shown);
     try { announceCreated(schedule, this.s); } catch (err) { this.s.log?.warn('schedule status line failed', { error: String(err) }); }
     this.arm();
-    return schedule;
+    return shown;
   }
 
   update(id: string, patch: Partial<Pick<Schedule, 'conversationId' | 'title' | 'spec' | 'payload' | 'active'>>, by?: string): Schedule {
@@ -214,9 +216,10 @@ export class SchedulerImpl implements Scheduler {
       if (next === undefined || exhausted) { schedule.active = false; delete schedule.nextAt; } else schedule.nextAt = next;
     }
     this.repo.save(schedule);
-    this.s.bus.emit('schedule.upserted', schedule);
+    const shown = this.shown(schedule);
+    this.s.bus.emit('schedule.upserted', shown);
     this.arm();
-    return schedule;
+    return shown;
   }
 
   remove(id: string): void {
@@ -238,11 +241,20 @@ export class SchedulerImpl implements Scheduler {
    * display, never written to the row (firing stays with repo.nextAt/take on the PC that fires it).
    */
   private shown(schedule: Schedule): Schedule {
-    if (!schedule.active || schedule.nextAt !== undefined) return schedule;
-    if (schedule.spec.maxRuns !== undefined && schedule.runs >= schedule.spec.maxRuns) return schedule;
-    let next: number | undefined;
-    try { next = this.firstFire(schedule.spec, this.s.clock.now()); } catch { return schedule; } // a spec that no longer computes shows none
-    return next === undefined ? schedule : { ...schedule, nextAt: next };
+    // A copy: nextAt, nextRuns and recentRuns are display only – the caller's object (maybe one repo.save writes later) stays as stored.
+    const recentRuns = this.repo.recentRuns(schedule.id);
+    const view: Schedule = recentRuns.length ? { ...schedule, recentRuns } : { ...schedule };
+    if (!view.active) return view;
+    const now = this.s.clock.now();
+    try {
+      if (view.spec.maxRuns !== undefined && view.runs >= view.spec.maxRuns) return view;
+      const next = view.nextAt ?? this.firstFire(view.spec, now);
+      if (next !== undefined) {
+        view.nextAt = next;
+        view.nextRuns = previewTimes(view.spec, now, { firstAt: next, runs: view.runs });
+      }
+    } catch { /* a spec that no longer computes has no preview */ }
+    return view;
   }
 
   next(spec: ScheduleSpec, after: number): number | undefined { return nextFire(spec, after); }
@@ -273,18 +285,33 @@ export class SchedulerImpl implements Scheduler {
     const policy = spec.catchUp ?? 'once';
     let next: number | undefined;
     let occurrences = [occurrence];
+    let missed: { at: number; reason: string } | undefined;
     try {
       next = nextFire(anchored, now);
-      if (policy === 'skip' && now - occurrence > this.o.graceMs) occurrences = [];
-      if (policy === 'all') occurrences = [occurrence, ...firesBetween(anchored, occurrence, now, this.o.maxCatchUp - 1)];
+      if (policy === 'skip' && now - occurrence > this.o.graceMs) {
+        occurrences = [];
+        missed = { at: occurrence, reason: 'Too late to catch up' };
+      } else {
+        if (policy === 'all') occurrences = [occurrence, ...firesBetween(anchored, occurrence, now, this.o.maxCatchUp - 1)];
+        const remaining = spec.maxRuns === undefined ? Infinity : Math.max(0, spec.maxRuns - schedule.runs);
+        occurrences = occurrences.slice(0, remaining);
+        // Keep one entry for the first omitted occurrence, not a row for every minute a PC was off.
+        if (occurrences.length && occurrences.length < remaining && occurrence < now) {
+          const omitted = nextFire(anchored, occurrences[occurrences.length - 1]);
+          if (omitted !== undefined && omitted <= now) missed = {
+            at: omitted, reason: policy === 'all' ? 'Catch-up limit reached' : policy === 'skip' ? 'Missed runs are not replayed' : 'Only one missed run is replayed',
+          };
+        }
+      }
     } catch (error) {
       // A stored spec that no longer computes (e.g. restored from another version) must not
       // stop the single timer or the runtime start: switch it off, visibly.
       this.s.log?.error('schedule fire failed', { scheduleId: schedule.id, error: String(error) });
-      this.deactivate(schedule.id);
+      if (this.repo.take(schedule.id, occurrence, { lastAt: schedule.lastAt ?? now, addRuns: 0, active: false, lease: `${this.lease}:${now}`, spec })) {
+        this.publishRuns(schedule.id, [{ plannedAt: occurrence, handledAt: now, status: 'failed', reason: 'Invalid schedule rule' }]);
+      }
       return;
     }
-    if (spec.maxRuns !== undefined) occurrences = occurrences.slice(0, Math.max(0, spec.maxRuns - schedule.runs));
     const runs = schedule.runs + occurrences.length;
     const active = next !== undefined && (spec.maxRuns === undefined || runs < spec.maxRuns);
     const taken = this.repo.take(schedule.id, occurrence, {
@@ -292,11 +319,21 @@ export class SchedulerImpl implements Scheduler {
       addRuns: occurrences.length, active, lease: `${this.lease}:${now}`, spec, // bridge 0.3.21: an old interval's start is stored with it
     });
     if (!taken) return; // another process (or a re-entrant tick) fired this occurrence
+    const history: ScheduleRun[] = [];
     for (const at of occurrences) {
-      if (this.posted(schedule, at)) continue; // another PC fired it while this one was away (24.11.2026)
-      if (!this.execute(schedule, at)) break;
+      const result = this.execute(schedule, at);
+      history.push({ plannedAt: at, handledAt: now, status: result.status, ...(result.reason ? { reason: result.reason } : {}) });
+      if (result.stop) { missed = undefined; break; }
     }
-    const updated = this.repo.get(schedule.id);
+    if (missed) history.push({ plannedAt: missed.at, handledAt: now, status: 'missed', reason: missed.reason });
+    this.publishRuns(schedule.id, history);
+  }
+
+  private publishRuns(id: string, history: ScheduleRun[]): void {
+    try { this.repo.recordRuns(id, history); } catch (error) {
+      this.s.log?.warn('schedule history write failed', { scheduleId: id, error: String(error) });
+    }
+    const updated = this.get(id);
     if (updated) this.s.bus.emit('schedule.upserted', updated);
   }
 
@@ -314,30 +351,30 @@ export class SchedulerImpl implements Scheduler {
     } catch { return false; }
   }
 
-  /** Runs the schedule's effect; returns false when the schedule was deactivated. */
-  private execute(schedule: Schedule, occurrence: number): boolean {
+  /** Records the scheduler's effect, not whether the dispatcher started or finished the agent's turn. */
+  private execute(schedule: Schedule, occurrence: number): Pick<ScheduleRun, 'status' | 'reason'> & { stop?: boolean } {
+    if (this.posted(schedule, occurrence)) return { status: 'skipped', reason: 'Already sent on another PC' };
     try {
       fireSchedule(schedule, occurrence, this.s);
-      return true;
+      return { status: schedule.kind === 'reminder' ? 'wake-queued' : 'sent' };
     } catch (error) {
       if (error instanceof ScheduleGone) {
-        this.deactivate(schedule.id, false);
+        this.deactivate(schedule.id);
         this.s.log?.info('schedule deactivated', { scheduleId: schedule.id, reason: error.message });
-        return false;
+        return { status: 'skipped', reason: error.message, stop: true };
       }
       this.s.log?.error('schedule fire failed', { scheduleId: schedule.id, error: String(error) });
-      return true;
+      return { status: 'failed', reason: schedule.kind === 'reminder' ? 'Could not queue the wake' : 'Could not send the message' };
     }
   }
 
-  /** Switches a schedule off (`emit`: tell the UI now; fire() emits after its own run). */
-  private deactivate(id: string, emit = true): void {
+  /** Switches a schedule off; fire() emits after recording this run. */
+  private deactivate(id: string): void {
     const current = this.repo.get(id);
     if (!current) return;
     current.active = false;
     delete current.nextAt;
     this.repo.save(current);
-    if (emit) this.s.bus.emit('schedule.upserted', current);
   }
 
   private announce(agentIds: string[]): void {

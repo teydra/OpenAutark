@@ -74,6 +74,10 @@
    quiet colour (colour only); the picked agent's Show; the dialog's fields one under the other, the kept rule's line beside "New rule" */
 #settings-scheduled > .set-rows:empty { display: none; }
 .set-row.scheduled-off .set-row-label { color: var(--secondary); }
+.schedule-timing { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; }
+.schedule-timing time { white-space: nowrap; }
+.schedule-history summary { cursor: pointer; color: var(--secondary); }
+.schedule-history ul { margin: 4px 0; padding-inline-start: 18px; }
 /* the agent whose schedules show below: its Show button as a held choice – a line under the word, no box (a ghost
    button sits flush with the row's edge; a box would stick out past it) */
 #settings-scheduled-agents .button.ghost[aria-pressed="true"] { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }

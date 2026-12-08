@@ -2,8 +2,8 @@
 // next run ("next"), active without one known here ("none"), paused by someone ("paused" – pausedBy names who), or
 // stopped by itself because its runs are used up ("ended" – a one-shot reminder that fired, an until or maxRuns
 // reached). Plus the agent page's split of an agent's schedules: its next AGENT_SCHEDULES_SHOWN active ones by their next
-// run, the rest under "More (n)" – the later active ones, then the paused ones; the ended ones are left out – their job is
-// done, and the chat's Scheduled list still shows them as "Ended". Used by ui/team/AgentDetails.tsx and
+// run, the rest under "More (n)" – the later active ones, then the paused ones and ended ones with local history.
+// An ended chatless reminder has no chat where its history can be read. Used by ui/team/AgentDetails.tsx and
 // ui/chat/details/Schedules.tsx.
 // Owns: that rule and that split. Never: imports the store, rpc or the DOM.
 
@@ -27,10 +27,11 @@ export function byNextRun(a: Ordered, b: Ordered): number {
 /** How many of an agent's schedules its page shows before "More". */
 export const AGENT_SCHEDULES_SHOWN = 3;
 
-/** An agent's schedules for its page: the next ones by their next run, then under "More" the later active ones and the paused ones (newest first). */
-export function agentSchedules<S extends Stated & Ordered & Pick<Schedule, 'ownerId'>>(list: readonly S[], agentId: string): { next: S[]; more: S[] } {
+/** The next runs first, then under "More" later active ones, paused ones and ended ones with history. */
+export function agentSchedules<S extends Stated & Ordered & Pick<Schedule, 'ownerId' | 'recentRuns'>>(list: readonly S[], agentId: string): { next: S[]; more: S[] } {
   const own = list.filter((item) => item.ownerId === agentId);
   const active = own.filter((item) => item.active).sort(byNextRun);
   const paused = own.filter((item) => scheduleState(item) === 'paused').sort((a, b) => b.createdAt - a.createdAt);
-  return { next: active.slice(0, AGENT_SCHEDULES_SHOWN), more: [...active.slice(AGENT_SCHEDULES_SHOWN), ...paused] };
+  const ended = own.filter((item) => scheduleState(item) === 'ended' && item.recentRuns?.length).sort((a, b) => b.createdAt - a.createdAt);
+  return { next: active.slice(0, AGENT_SCHEDULES_SHOWN), more: [...active.slice(AGENT_SCHEDULES_SHOWN), ...paused, ...ended] };
 }

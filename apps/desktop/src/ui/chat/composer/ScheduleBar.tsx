@@ -9,7 +9,7 @@
 
 import { Icon } from '../../lib/ui.tsx';
 import { Segmented } from '../../settings/controls.tsx';
-import { whenText } from '../details/Schedules.tsx';
+import { whenText } from '../../tasks/ScheduleTiming.tsx';
 import type { NextRun } from './schedule-next.ts';
 import { ruleWords } from './schedule-rule.ts';
 import { quickPicks, scheduleSpec, todayIn, UNITS } from './schedule-form.ts';

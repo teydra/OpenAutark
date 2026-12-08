@@ -14,8 +14,11 @@ const names = {
   win32: 'dist/win-unpacked/Autark.exe',
   // AUTARK_MAC_APP: another bundle (the mac-adhoc-verify workflow re-signs copies as controls); the release builds dist/mac-universal.
   darwin: path.join(process.env.AUTARK_MAC_APP || 'dist/mac-universal/Autark.app', 'Contents/MacOS/Autark'),
-  linux: 'dist/linux-unpacked/autark',
+  // AUTARK_LINUX_APP: the installed .deb's program (linux-deb-check.sh); the release checks dist/linux-unpacked first.
+  linux: process.env.AUTARK_LINUX_APP || 'dist/linux-unpacked/autark',
 };
+// AUTARK_NATIVE_RESULTS: where this run's evidence goes, so a second run leaves the first one's files alone.
+const results = process.env.AUTARK_NATIVE_RESULTS || 'test-results';
 const exe = path.resolve(names[process.platform]);
 const resources = path.join(path.dirname(exe), ...(process.platform === 'darwin' ? ['..', 'Resources'] : ['resources']));
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key === 'XAUTHORITY' || !/TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH|ACTIONS_|GITHUB_|API_KEY/iu.test(key)));
@@ -25,7 +28,7 @@ const data = awaitRoot();
 
 async function awaitRoot() {
   const profile = await fs.mkdtemp(path.join(os.tmpdir(), 'workforce-native-release-'));
-  await fs.mkdir('test-results', { recursive: true });
+  await fs.mkdir(results, { recursive: true });
   return profile;
 }
 
@@ -112,8 +115,8 @@ async function main() {
         const lines = (await fs.readFile(path.join(profile, 'desktop/logs', name), 'utf8')).split('\n').filter(Boolean).slice(-30);
         diagnostics.logs.push({ file: name, entries: lines.map(line => { try { const row = JSON.parse(line); return { level: row.level, message: row.msg, error: typeof row.data?.error === 'string' ? row.data.error.slice(0, 2000) : undefined }; } catch { return { message: line.slice(0, 1000) }; } }) });
       }
-      await page.screenshot({ path: `test-results/native-${process.platform}-failure.png` }).catch(() => {});
-      await fs.writeFile(`test-results/native-${process.platform}-failure.json`, JSON.stringify(diagnostics, null, 2));
+      await page.screenshot({ path: `${results}/native-${process.platform}-failure.png` }).catch(() => {});
+      await fs.writeFile(`${results}/native-${process.platform}-failure.json`, JSON.stringify(diagnostics, null, 2));
       console.log(JSON.stringify(diagnostics));
       throw error;
     }
@@ -126,10 +129,10 @@ async function main() {
     // 07.12.2026, from desquerteur/Autark-Plus 29290e4 (their #88): an available backend is no proof – the app's own key goes through the OS keyring and back.
     // Not on macOS: mac-adhoc-verify starts re-signed copies in one job, and a copy reading another's keychain item would wait on a prompt.
     if (process.platform !== 'darwin') { result.secureStorage.roundtrip = await app.evaluate(({ safeStorage }) => { const probe = `native-release-check-${Date.now()}`; const sealed = safeStorage.encryptString(probe); return !sealed.toString('latin1').includes(probe) && safeStorage.decryptString(sealed) === probe; }); assert.equal(result.secureStorage.roundtrip, true); }
-    await page.screenshot({ path: `test-results/native-${process.platform}.png` });
+    await page.screenshot({ path: `${results}/native-${process.platform}.png` });
     result.window = { ...facts, firstRunVisible: true, rendererErrors: errors };
   } finally { await app.close(); }
-  await fs.writeFile(`test-results/native-${process.platform}.json`, JSON.stringify(result, null, 2));
+  await fs.writeFile(`${results}/native-${process.platform}.json`, JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));
   await fs.rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }

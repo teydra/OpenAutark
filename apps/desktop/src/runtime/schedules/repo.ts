@@ -9,12 +9,13 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
 import { nul, opt, optNumber } from '../store/rows.ts';
 import { withIntervalStart } from '../bridge/interval-start-1129.ts';
-import type { Schedule } from '../../shared/model/tasks.ts';
+import type { Schedule, ScheduleRun } from '../../shared/model/tasks.ts';
 
 type Row = Record<string, unknown>;
 
 /** Which due schedules: all, only the person's posts, or every other (the scheduler holds the person's posts after a start). */
 export type Which = 'all' | 'posts' | 'others';
+const HISTORY_LIMIT = 30;
 const POST = `owner_id = '${HUMAN_ID}' AND kind = 'message'`;
 const WHICH: Record<Which, string> = { all: '', posts: ` AND ${POST}`, others: ` AND NOT (${POST})` };
 
@@ -76,6 +77,29 @@ export class ScheduleRepo {
        WHERE id = ? AND active = 1 AND next_at = ?`,
       [nul(update.nextAt), update.lastAt, update.addRuns, int(update.active), update.lease, toJson(update.spec), id, expectedNext],
     ).changes > 0;
+  }
+
+  recentRuns(id: string): ScheduleRun[] {
+    return this.db.all<{ planned_at: number; handled_at: number; status: ScheduleRun['status']; reason: string | null }>(
+      'SELECT planned_at, handled_at, status, reason FROM schedule_runs WHERE schedule_id = ? ORDER BY id DESC LIMIT ?',
+      [id, HISTORY_LIMIT],
+    ).map(({ planned_at, handled_at, status, reason }) => ({
+      plannedAt: planned_at, handledAt: handled_at, status, ...(reason ? { reason } : {}),
+    }));
+  }
+
+  recordRuns(id: string, runs: ScheduleRun[]): void {
+    if (!runs.length) return;
+    this.db.tx(() => {
+      for (const run of runs.slice(-HISTORY_LIMIT)) this.db.run(
+        'INSERT INTO schedule_runs (schedule_id, planned_at, handled_at, status, reason) VALUES (?, ?, ?, ?, ?)',
+        [id, run.plannedAt, run.handledAt, run.status, nul(run.reason)],
+      );
+      this.db.run(
+        'DELETE FROM schedule_runs WHERE schedule_id = ? AND id IN (SELECT id FROM schedule_runs WHERE schedule_id = ? ORDER BY id DESC LIMIT -1 OFFSET ?)',
+        [id, id, HISTORY_LIMIT],
+      );
+    });
   }
 
   delete(id: string): boolean {
