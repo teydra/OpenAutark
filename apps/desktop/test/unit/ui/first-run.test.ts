@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import {
-  CARDS, TOUR_STEP, firstRunShown, hasCompany, libraryPatch, nextStep, noUsableModel, previousStep, profilePatch, replyLine, stepText,
+  CARDS, TOUR_STEP, firstRunShown, hasCompany, libraryPatch, nextStep, noUsableModel, previousStep, profilePatch, stepText,
 } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
@@ -117,10 +117,4 @@ test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode que
     assert.doesNotMatch(text, /Nothing runs until/, `${file}: no promise the code does not hold`);
     assert.doesNotMatch(text.replace(/^\/\/.*$/gm, ''), /[äöüß]|Willkommen|Mein Team/, `${file}: no German out of the box`);
   }
-});
-
-test('the About card names the model that answered and how fast; a failed check shows its plain reason', () => {
-  assert.deepEqual(replyLine({ ok: true, ms: 2_600, model: 'claude:x', name: 'Claude Opus 5.5' }), { text: 'Claude Opus 5.5 answered in 3 s.', tone: 'ok' });
-  assert.equal(replyLine({ ok: true, ms: 120, model: 'ollama:q', name: 'Qwen' }).text, 'Qwen answered in 1 s.', 'never 0 s');
-  assert.deepEqual(replyLine({ ok: false, reason: 'limit', message: 'Plan limit reached' }), { text: 'Plan limit reached', tone: 'error' });
 });

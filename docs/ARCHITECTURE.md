@@ -1565,8 +1565,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   a key from an environment variable). Detection scans installed CLIs, their login state, ACP probes and local model
   servers (`detect.ts`); sign-in and sign-out run the official CLIs (browser, or a visible terminal for Copilot and
   Kimi – `sign-in.ts`, `terminal-login.ts`); a status command that gives no answer (a CLI that crashed on a loaded PC)
-  leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn on one account, or with `firstReply` on the account and
-  model routing picks for the Manager's reply (`try-turn.ts`).
+  leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
   sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s
@@ -3178,8 +3177,7 @@ area). On the phone, files open with the system app.
   `TOURS.desktop`, `TOURS.phone`: the shipped feedback flow – press to freeze, paint, talk or type, send; "Connect to my
   other PC" beside Skip opens the connect card, §8; the Android app shows the phone variant once before pairing, bundled by
   `scripts/tour-page.mjs` from `ui/tour/phone-page.tsx` into the app's `assets/tour.html`) → the AI card (the model
-  setup; one usable AI is needed to continue) → About you (name and company only; its status line says which model answered
-  one tiny test turn and how fast, `accounts.try` `firstReply`; Start never waits for it). `onboarding.start` then writes two
+  setup; one usable AI is needed to continue) → About you (name and company only). `onboarding.start` then writes two
   lines into the Manager's first chat in one transaction (`prompts/onboarding.md`, fallback `onboarding/brief.ts`
   `setupLines`): the start line as the person's own ("Sent by Autark when I clicked Start: I've just set up my company
   here – let's begin.", F07, owner 15.11.; stored with `ChatService.send` `deliver: false` – no delivery, notification or

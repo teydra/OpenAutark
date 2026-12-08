@@ -1,11 +1,8 @@
-// One tiny real turn on one account (B-051 L6, `accounts.try`): "does it answer?". One tool-less,
-// session-less helper turn like decision/engine-runner.ts runOnce (cwd <temp>/helper, every native
-// approval denied, no tools), system TRY_SYSTEM, input TRY_INPUT, at most 60 s. A named account runs on
-// the cheapest model the catalog lists for it (relCost, then tier; a fresh sign-in the catalog has not
-// listed yet: the models its engine lists for it). `firstReply` (08.12.2026, first setup's last card:
-// "GPT-6.1-Sol answered in 3 s.") names none: the turn runs on the account and model routing picks for the
-// Manager now – where the person's first reply would run – for every account kind (plan, key, local).
-// It spends money only where settings already allow paid use.
+// One tiny real turn on exactly one account (B-051 L6, `accounts.try`): "does it answer?" – the first
+// run's "Works – ChatGPT answered in 2.1 s". One tool-less, session-less helper turn like
+// decision/engine-runner.ts runOnce (cwd <temp>/helper, every native approval denied, no tools) on the
+// cheapest model the catalog lists for that account (relCost, then tier; a fresh sign-in the catalog has
+// not listed yet: the models its engine lists for it), system TRY_SYSTEM, input TRY_INPUT, at most 60 s.
 // Any non-empty answer counts. A failure says what it says about the account through accounts/failure.ts
 // like an agent turn's (cooling, needs_login with the one sign-in to-do, error), so the account's state
 // follows; the answer names the reason in plain words (missing, signed_out, plan, limit, error).
@@ -13,14 +10,13 @@
 // person's yes for exactly this test (allowPaid, kept nowhere); without it the account is only checked for free – its
 // models listed, no turn, no retry.
 // Owns: the model pick for this check, the one turn and its mapping to AccountTry.
-// Never: changes routing (it only asks the router; no policy, setting or catalog change, no failover to
-// another account), tools, sessions, or the account's e-mail or plan details in a message.
+// Never: routing (no policy, setting or catalog outcome changes, no failover to another account),
+// tools, sessions, or the account's e-mail or plan details in a message.
 
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
-import type { Account, Effort, EngineId, ModelInfo, RouteDecision } from '../../shared/model/providers.ts';
-import type { AccountService, Clock, EngineRegistry, ModelCatalog, NotificationService, Paths, RuntimeServices } from '../contracts.ts';
-import { managerAgent } from '../../shared/text/manager-chat.ts';
+import type { Account, Effort, EngineId, ModelInfo } from '../../shared/model/providers.ts';
+import type { AccountService, Clock, EngineRegistry, ModelCatalog, NotificationService, Paths } from '../contracts.ts';
 import type { EngineEvent, EngineModel, EngineTurnResult } from '../engines/types.ts';
 import type { AccountTry } from '../../shared/api/methods-providers.ts';
 import { accountFailure, recordAccountFailure, recordAccountSuccess } from './failure.ts';
@@ -30,7 +26,7 @@ import { PROVIDER_LABELS } from './service-shape.ts';
 import { HELPER_DIR } from '../decision/engine-runner.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { accountPaidError, paidAllowed, paidCause, paidOffText, paidSince, type PaidCause, type PaidSettings } from './paid-lock.ts';
+import { accountPaidError, paidCause, paidOffText, paidSince, type PaidCause } from './paid-lock.ts';
 
 export const TRY_SYSTEM = 'I am a connection check.';
 export const TRY_INPUT = 'Reply with the single word OK.';
@@ -101,36 +97,15 @@ async function freeCheck(deps: Pick<TryDeps, 'engines'>, account: Account, label
   return fail('paid', `${paidOffText(`a test turn on ${label} costs money, so none ran`)}. ${found} For this one test call accounts.try with allowPaid: true.`);
 }
 
-export interface FirstReplyDeps extends TryDeps, Pick<RuntimeServices, 'router' | 'org' | 'modes'> {
-  settings: PaidSettings;
-}
-
-/** The check where the person's first reply would run: the Manager's route as it stands now, its account and model. */
-export async function tryFirstReply(deps: FirstReplyDeps): Promise<AccountTry> {
-  const manager = managerAgent(deps.org.list());
-  if (!manager) return fail('error', 'There is no Manager on the team.');
-  let route: RouteDecision;
-  try {
-    route = await deps.router.route({ agent: manager, mode: deps.modes.get(manager.mode), text: '' });
-  } catch (error) {
-    return fail('error', firstLine(error instanceof WorkforceError ? error.message : undefined) || 'No model can answer yet.');
-  }
-  const info = deps.catalog.list().find((entry) => entry.id === route.modelId);
-  const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1); // like a turn's (agents/turn-prepare.ts)
-  const target: TryTarget = { id: route.modelId, model, engine: route.engine, effort: lightEffort(info?.efforts ?? [], route.effort) };
-  return tryAccount(deps, route.accountId, { allowPaid: paidAllowed(deps.settings) }, target);
-}
-
-/** Runs the check turn on account `id`; never throws for the account's own failures. `allowPaid`: the person's yes for this one.
- *  `aim`: the model to run (tryFirstReply's route); else pickTarget's cheapest. */
-export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid?: boolean } = {}, aim?: TryTarget): Promise<AccountTry> {
+/** Runs the check turn on account `id`; never throws for the account's own failures. `allowPaid`: the person's yes for this one. */
+export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid?: boolean } = {}): Promise<AccountTry> {
   const account = deps.accounts.get(id);
   if (!account) return fail('error', 'This account does not exist.');
   if (!account.enabled || account.state === 'disabled') return fail('error', 'This account is switched off.');
   // B-051 L5: the status check found a Claude Free sign-in – no turn can change that.
   if (account.provider === 'claude' && account.state === 'error' && account.plan?.trim().toLowerCase() === 'free') return fail('plan', CLAUDE_FREE_PLAN);
   const label = PROVIDER_LABELS[account.provider] ?? account.label;
-  const target = aim ?? await pickTarget(deps, account);
+  const target = await pickTarget(deps, account);
   if (!target) return fail('error', `No model of ${label} is known yet – try again in a moment.`);
   const timeoutMs = deps.timeoutMs ?? TRY_TIMEOUT_MS;
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -173,8 +148,7 @@ export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid
   if (overPaid) return fail('paid', accountPaidError(now(), overPaid, 'test turn', { now: deps.clock.now(), model: target.model }).message);
   if (result.stop === 'done' && result.text.trim()) {
     try { recordAccountSuccess(deps, account); } catch { /* bookkeeping only */ } // 06.12.2026: a payment hold is over
-    const name = deps.catalog.list().find((entry) => entry.id === target.id)?.name ?? target.model; // the catalog's display name
-    return { ok: true, ms, model: target.id, name };
+    return { ok: true, ms, model: target.id };
   }
   if (timeout.aborted) return fail('error', `${label} did not answer within ${Math.max(1, Math.round(timeoutMs / 1000))} s – try again in a moment.`);
   if (result.stop === 'done') return fail('error', `${label} answered with nothing – try again in a moment.`);

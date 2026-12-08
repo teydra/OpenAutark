@@ -39,7 +39,7 @@ import { boundaryOf } from '../../agents/boundary.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { tryAccount, tryFirstReply } from '../../accounts/try-turn.ts';
+import { tryAccount } from '../../accounts/try-turn.ts';
 import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
@@ -296,11 +296,11 @@ export function register(table: HandlerTable): void {
     await ctx.services.accounts.install(provider);
     return { ok: true };
   });
-  // B-051: one tiny real turn on one account (accounts/try-turn.ts) – never a routing change.
+  // B-051: one tiny real turn on exactly this account (accounts/try-turn.ts) – never a routing change.
   table.add('accounts.try', { agent: 'accounts', secure: true, params: {
     type: 'object',
-    description: 'one tiny real tool-less turn on account `id`; or with firstReply: true (no id) on the model routing picks for the Manager\'s reply. Answers with the model and the time.',
-    properties: { id: { type: ['string', 'null'], maxLength: 128 }, firstReply: { type: ['boolean', 'null'] }, allowPaid: { type: ['boolean', 'null'] } },
+    description: 'one tiny real tool-less turn on this account (first run\'s "Works – answered in 2 s").',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, allowPaid: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
     // 30.11.2026 (feedback 3EF84743): a test that costs money needs the person's yes for exactly this
@@ -309,11 +309,9 @@ export function register(table: HandlerTable): void {
     const consent = { allowPaid: optBool(o, 'allowPaid') === true };
     if (consent.allowPaid) personOnly(ctx, 'A test that costs money');
     const s = ctx.services;
-    const deps = () => ({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications });
-    if (optBool(o, 'firstReply') === true) return tryFirstReply({ ...deps(), router: s.router, org: s.org, modes: s.modes, settings: s.settings });
     const decision = s.accounts.get(id(o));
     if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision, undefined, consent); // no engine: one question of its own protocol
-    return tryAccount(deps(), id(o), consent);
+    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o), consent);
   });
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
   table.add('accounts.useReset', { agent: 'accounts', secure: true, params: {
