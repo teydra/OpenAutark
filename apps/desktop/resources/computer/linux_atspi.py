@@ -103,15 +103,18 @@ def window_transform(win, pid):
                 for shape in shapes:
                     for factor in (1, 2):
                         error = abs(shape[2] - source[2] * factor) + abs(shape[3] - source[3] * factor)
-                        if error <= max(8, (shape[2] + shape[3]) * 0.02):
-                            distance = abs(shape[0] - source[0] * factor) + abs(shape[1] - source[1] * factor)
-                            candidates.append((error, distance, factor, shape))
+                        distance = abs(shape[0] - source[0] * factor) + abs(shape[1] - source[1] * factor)
+                        # Only allow small origin differences (rounding), not a jump to a
+                        # different window of the same process with a similar size.
+                        if distance <= 8 and error <= max(8, (shape[2] + shape[3]) * 0.02):
+                            candidates.append((distance, error, factor, shape))
             if depth < 2:
                 for child in display.children(window)[:100]:
                     visit(child, depth + 1)
         for window in display.top_windows():
             visit(window, 0)
-        if not candidates:
+        # A plausible 1x match is not evidence to move or scale any coordinates.
+        if not candidates or any(c[2] == 1 for c in candidates):
             return None
         candidates.sort()
         best = candidates[0]

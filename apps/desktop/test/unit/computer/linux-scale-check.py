@@ -106,4 +106,23 @@ for hwnd, pid, rid, name, rect in (
             same(name + ' guard', (failure.code, failure.app), ('app_window', {'rect': rect}))
         finally:
             a.APP.clear()
+# Two windows from the same process: a remote exact-size sibling is not our window.
+class Siblings(Display):
+    RECTS = {1: [2000, 200, 400, 300], 2: [200, 200, 401, 300], 3: [104, 100, 200, 150]}
+    PIDS = {1: 50, 2: 50, 3: 50}
+    EDGES = {}
+
+    def top_windows(self): return [1, 2]
+
+
+siblings = Siblings()
+g._X11[:] = [siblings]
+scaled = Accessible('frame', 'Same-process window', rect=(100, 100, 200, 150))
+same('nearby 2x beats remote exact size', a.window_transform(scaled, 50)[1], [200, 200, 401, 300])
+siblings.top_windows = lambda: [1]
+same('remote 2x alone is not evidence', a.window_transform(scaled, 50), None)
+siblings.top_windows = lambda: [3]
+same('nearby 1x does not translate', a.mapped_rect(scaled, a.window_transform(scaled, 50)), [100, 100, 200, 150])
+siblings.top_windows = lambda: [2, 3]
+same('plausible 1x prevents uncertain scaling', a.window_transform(scaled, 50), None)
 print('scale checks passed')
