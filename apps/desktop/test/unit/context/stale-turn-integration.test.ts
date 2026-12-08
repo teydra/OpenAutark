@@ -7,6 +7,7 @@ import { runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
 import { SessionStore } from '../../../src/runtime/agents/sessions.ts';
 import { buildTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { foldPending } from '../../../src/runtime/agents/rebuild.ts';
+import { recordSent } from '../../../src/runtime/agents/volatile-delta.ts';
 import { GENERAL_MODE } from '../../../src/runtime/modes/service.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { Blobs } from '../../../src/runtime/files/store.ts';
@@ -75,7 +76,7 @@ test('turn preparation marks a changed native Read in the real ledger and schedu
   } finally { w.cleanup(); }
 });
 
-test('a file read in one chat stays whole, and another chat asking after a new file arrived in its folder is told once', async () => {
+test('a file read in one chat stays whole, and every session that has not been told of a new file in its folder is', async () => {
   const w = world();
   try {
     const path = join(w.folder, 'offer.pdf');
@@ -85,14 +86,22 @@ test('a file read in one chat stays whole, and another chat asking after a new f
     await w.versioned();
     await sleep(20);
     writeFileSync(join(w.folder, 'offer-v2.pdf'), 'new offer');
+    const real = w.services.context.prompt.bind(w.services.context);
+    w.services.context.prompt = input => ({ ...real(input), sections: [{ name: 'now', text: '## Now' }] });
     const other = w.chats.create({ agentIds: [w.tom.id], createdBy: 'human' });
     const turn = await buildTurn(w.services, w.plan(other.id), w.request({ runId: 'run_2', conversationId: other.id }), w.route, []);
     // S3 live test, case B: the old letter is still exact – setting it aside made the agent deny it had ever read it.
     assert.equal(w.tool().state, 'keep');
     assert.equal(foldPending(w.services, w.tom.id, 'main'), false, 'no rebuild for a folder change');
     assert.match(JSON.stringify(turn), /Folders changed since I read files in them[^"]*My copies of offer\.pdf are still exactly/, 'the turn in chat B names the folder');
-    const again = await buildTurn(w.services, w.plan(other.id), w.request({ runId: 'run_3', conversationId: other.id }), w.route, []);
-    assert.doesNotMatch(JSON.stringify(again), /Folders changed since I read files in them/, 'said once per change');
+    const ask = (runId: string) => buildTurn(w.services, w.plan(other.id), w.request({ runId, conversationId: other.id }), w.route, []);
+    assert.match((await ask('run_3')).prompt.volatile, /Folders changed/, 'no session holds it (the first turn may have been another chat or have failed)');
+    w.engine.caps.sessions = true;
+    new SessionStore(w.db).save({ agentId: w.tom.id, conversationId: 'main', engine: 'claude', accountId: w.account.id, ref: 'engine-a', generation: 1, cursorSeq: 0, updatedAt: w.clock.now() });
+    const first = await ask('run_4');
+    assert.match(first.prompt.volatile, /Folders changed/, 'a resumed session that never got it');
+    recordSent(w.db, { agentId: w.tom.id, conversationId: 'main', engine: first.engine.id }, 'engine-a', first.volatileSent!, w.clock.now());
+    assert.doesNotMatch((await ask('run_5')).prompt.volatile, /Folders changed since/, 'once per session and change');
   } finally { w.cleanup(); }
 });
 

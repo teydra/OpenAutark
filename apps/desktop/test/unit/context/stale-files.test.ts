@@ -69,8 +69,8 @@ test('a read is current until its file changes', () => inFolder(async dir => {
   assert.deepEqual(await run(), ['r0']);
   assert.equal(marks[0].by, 'stale');
   // It stands where the old result stood: it says the call did return the content, or the model takes back right answers.
-  assert.match(marks[0].condensed!, /this call returned its content; what I said from it was right for that version/);
-  assert.match(marks[0].condensed!, /changed afterwards.*set aside here\. I open it again/);
+  assert.match(marks[0].condensed!, /that read returned its content; what I said from it was right for that version/);
+  assert.match(marks[0].condensed!, /changed afterwards.*out of date\. I open it again/);
 }));
 
 test('each read of a file is held against the version it saw', () => inFolder(async dir => {
@@ -89,16 +89,16 @@ test('replacement with the same mtime and size is detected by identity', () => i
   assert.deepEqual(await ledgerOf([before]).run(), ['r0']);
 }));
 
-test('a file under a new name keeps the old read and names its folder once per change', () => inFolder(async dir => {
+test('a file under a new name keeps the old read and names its folder', () => inFolder(async dir => {
   const { run, notes } = ledgerOf([seen(add(dir, 'offer.pdf'))]);
   assert.deepEqual(await run(), []);
   add(dir, 'offer-v2.pdf');
   assert.deepEqual(await run(), ['folder'], 'the copy of offer.pdf is still exact: no mark, one line for the folder');
   assert.match(notes[0], /^## Folders changed since I read files in them\n- .* changed at .*: .*My copies of offer\.pdf are still exactly what those files say.*I list the folder/);
-  assert.deepEqual(await run(), [], 'said once');
+  assert.deepEqual(await run(), ['folder'], 'stands while the folder is unlisted; the session record says it once');
   await sleep(20);
   add(dir, 'offer-v3.pdf');
-  assert.deepEqual(await run(), ['folder'], 'a further change is named again');
+  assert.deepEqual(await run(), ['folder'], 'a further change keeps being named');
 }));
 
 test('an own write, then a new file within the same second, is still seen', () => inFolder(async dir => {

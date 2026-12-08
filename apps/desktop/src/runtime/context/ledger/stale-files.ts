@@ -21,8 +21,6 @@ const key = (path: string): string => process.platform === 'win32' ? normalize(p
 
 // Paths a timed-out check did not finish, per agent and thread: they go first next turn.
 const unfinished = new Map<string, string[]>();
-// Folder versions already named in a turn, per agent and thread: one line per folder change, not one per turn.
-const noticed = new Map<string, Map<string, number>>();
 
 /** Checks are bounded by concurrency and wall time; inaccessible or unchecked paths are not called stale. */
 export async function markStaleFileReads(ledger: ContextLedger, agentId: string, thread: string, log?: Pick<Logger, 'warn'>, timezone?: string): Promise<{ marked: number; unchecked: number; folders?: string }> {
@@ -102,7 +100,7 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
     try { return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: timezone }).format(new Date(ms)); } catch { return ''; }
   };
   const later = (v: FileVersion | null | undefined): string => v ? ` at ${at(v.mtimeMs)}` : '';
-  // The text stands where the old result stood, so it says first that the call did return the content: a model that
+  // The text stands where the old result stood (or in the live notice), so it says first that the read did return the content: a model that
   // reads only a warning there concludes it never saw the file and "corrects" answers that were right then (S3 live test).
   const mark = (itemId: string, reason: string, condensed: string) =>
     marks.push({ itemId, state: 'condensed', by: 'stale', reason, condensed });
@@ -117,11 +115,13 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
     const what = seen.kind === 'list' ? 'listing' : 'content';
     if (seen.changedDuringRead) {
       mark(itemId, 'file changed while it was read',
-        `I read ${seen.path} on ${at(readAt)}, but it changed while I read it, so that ${what} may be mixed and is set aside here. I open it again before relying on it.`);
+        `I read ${seen.path} on ${at(readAt)}, but it changed while I read it, so that ${what} may be mixed. I open it again before relying on it.`);
     } else if (current === null || (seen.kind === 'list' && baseline.get(itemId)?.dirty) || (current && changed(recorded, current, readAt))) {
       mark(itemId, 'file changed since it was read',
-        `I read ${seen.path} on ${at(readAt)} and this call returned its ${what}; what I said from it was right for that version. ` +
-        `${current === null ? 'It was removed or renamed afterwards' : `It changed afterwards${later(current)}`}, so the old ${what} is set aside here. I open it again before relying on it.`);
+        `I read ${seen.path} on ${at(readAt)} and that read returned its ${what}; what I said from it was right for that version. ` +
+        (current === null
+          ? `It was removed or renamed afterwards, so that ${what} is out of date. I check the folder for it before relying on it.`
+          : `It changed afterwards${later(current)}, so that ${what} is out of date. I open it again before relying on it.`));
     } else if (seen.kind === 'list') listedNow.add(key(seen.path));
     else {
       // A changed folder leaves this copy exact: the read keeps its content, and the folder gets one line (a newer file may stand beside it).
@@ -134,18 +134,12 @@ export async function markStaleFileReads(ledger: ContextLedger, agentId: string,
     }
   }
   if (marks.length) ledger.mark(agentId, thread, marks);
-  // Once per folder change: a folder listed again since is current, and one already named stays quiet until it changes again.
-  const said = noticed.get(scope) ?? new Map<string, number>();
   const lines: string[] = [];
   for (const [folderKey, folder] of folders) {
     if (listedNow.has(folderKey)) continue;
-    const version = folder.at?.mtimeMs ?? 0;
-    if (said.get(folderKey) === version) continue;
-    said.set(folderKey, version);
     const files = [...folder.files];
-    lines.push(`- ${folder.path} changed${later(folder.at)}: a file was added, removed or renamed. My copies of ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''} are still exactly what those files say, but a newer file may stand beside them – I list the folder before answering about its files.`);
+    lines.push(`- ${folder.path} changed${later(folder.at)}: a file was added, removed or renamed. My copies of ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''} are still exactly what those files say, but a newer file may stand beside them – before I answer anything that rests on them, I list the folder.`);
   }
-  noticed.set(scope, said);
   return { marked: marks.length, unchecked, folders: lines.length ? `## Folders changed since I read files in them\n${lines.join('\n')}` : undefined };
 }
 
