@@ -1,9 +1,9 @@
 // RPC handler: the person's line – tasks.addLine, the one task door (runtime/tasks/line.ts) for the Tasks page's line, the
 // floating to-do button, the Android bubble, "/todo" in a chat and "New task from this message": each line a task now through
-// runtime/tasks/quick.ts quickCreate (the function) – the router's to place by default, or their own with
-// "Only me" (`private`), in a quest, at a time they confirmed; `from` names the door (phone · float · a chat · a message –
+// runtime/tasks/quick.ts quickCreate (the function) – the router's to place by default, or their own at a time they
+// confirmed, in a quest; `from` names the door (phone · float · a chat · a message –
 // the task's origin, rebuild tasks P7). Files are checked like a chat message's (messages.ts attachmentsOf: stored files only).
-// `target` (Send to…) hands work to others. Einfach-Runde 2 (30.11.2026): the old second door tasks.quickCreate is gone.
+// The line names no owner (08.12.2026); "Give to…" on the task hands it on. Einfach-Runde 2 (30.11.2026): the old second door tasks.quickCreate is gone.
 // Owns: param checks and scope rules. Never: business logic.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -13,13 +13,6 @@ import { bad, id, input, oneOf, onlyKeys, optBool, optId, optNum, optObj, optStr
 import type { HandlerTable } from '../table.ts';
 import { attachmentsOf } from './messages.ts';
 
-
-function targetOf(o: Obj): QuickTaskTarget | undefined {
-  const t = optObj(o, 'target');
-  if (!t) return undefined;
-  onlyKeys(t, ['kind', 'id'], 'target');
-  return { kind: oneOf(t, 'kind', QUICK_TARGET_KINDS), id: text(t, 'id', { max: 120 }) };
-}
 
 export function register(table: HandlerTable): void {
   // One task door – the raw text, the line rule runs in runtime/tasks/line.ts. Need 'open' (the team's own work).
@@ -31,8 +24,6 @@ export function register(table: HandlerTable): void {
       clientId: { type: 'string', maxLength: 100 },
       attachments: { type: ['array', 'null'], maxItems: 20 },
       quest: { type: ['string', 'null'], maxLength: 128 },
-      target: { type: ['object', 'null'] },
-      private: { type: ['boolean', 'null'] },
       slotAt: { type: ['number', 'null'] },
       picked: { type: ['string', 'null'] },
       dropped: { type: ['array', 'null'], maxItems: 20 },
@@ -42,15 +33,13 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    const target = targetOf(o);
     const quest = optId(o, 'quest');
-    const onlyMe = optBool(o, 'private');
-    return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(target ? { target } : {}), ...(quest ? { quest } : {}), ...(onlyMe !== undefined ? { private: onlyMe } : {}) }, HUMAN_ID);
+    return addLine(ctx.services, { ...lineOf(o), attachments: attachmentsOf(ctx.services, o.attachments), ...(quest ? { quest } : {}) }, HUMAN_ID);
   });
 }
 
 /** The keys tasks.addLine takes – the person's variant checks them (people/rpc-tasks.ts); the owner's are its schema above. */
-export const LINE_KEYS = ['text', 'clientId', 'attachments', 'quest', 'target', 'private', 'slotAt', 'picked', 'dropped', 'from'];
+export const LINE_KEYS = ['text', 'clientId', 'attachments', 'quest', 'slotAt', 'picked', 'dropped', 'from'];
 
 /** Where the line comes from (shared/model/task-center.ts LineFrom); whether the caller reads that chat or message is runtime/tasks/line.ts's. */
 function fromOf(o: Obj): LineFrom | undefined {

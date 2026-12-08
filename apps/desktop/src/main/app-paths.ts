@@ -5,6 +5,7 @@
 
 import path from 'node:path';
 import type { AppInfo } from '../shared/api/host-bridge.ts';
+import { thisSandbox } from '../host/linux-sandbox.ts';
 
 export interface AppPaths {
   /** Directory holding package.json, app/, resources/, assets/ (app.asar when packaged). */
@@ -55,6 +56,7 @@ export interface AppInfoInput {
   paths: AppPaths;
   executable: string; // process.execPath
   companies?: AppInfo['companies']; // B-072: where the companies live (main/companies.ts); none in a test profile
+  noSandbox?: boolean; // this process's --no-sandbox switch (host/linux-sandbox.ts says what it means)
 }
 
 /**
@@ -64,6 +66,7 @@ export interface AppInfoInput {
  * (resources/**\/*.ps1) are unpacked next to the archive (app.asar.unpacked) by electron-builder.
  */
 export function appInfo(input: AppInfoInput): AppInfo {
+  const sandboxOff = thisSandbox(input.packaged, input.noSandbox === true);
   return {
     version: input.version,
     packaged: input.packaged,
@@ -71,6 +74,7 @@ export function appInfo(input: AppInfoInput): AppInfo {
     dataDir: input.paths.data,
     executable: input.executable,
     ...(input.companies ? { companies: input.companies } : {}),
+    ...(sandboxOff ? { sandboxOff } : {}),
   };
 }
 

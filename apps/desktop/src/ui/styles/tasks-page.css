@@ -1,6 +1,6 @@
 /* The Tasks page (Quests round 20.11.2026; ui/tasks/TasksPage.tsx and its parts): the head (the day line, the month,
    Day | Week or Tasks | Calendar), "Next" and a day's own lines,
-   the list column – the one field with its time marks and chips (the receiver first), Needs you, Yours, Working,
+   the list column – the one field with its time marks and chips, Needs you, Yours, Working,
    Waiting, Done today (rebuild tasks P5) – beside the calendar, the quest column in the sidebar and the quests as chips
    on a phone. One title size: 14 px in the lists. Nothing moves on a click or when data arrives: rows keep their box,
    the chips row is always one line, the side column keeps its width. The page's headers – the day and the quest
@@ -137,10 +137,6 @@
 .task-chip.important { color: var(--warn); }
 .task-chip-x { padding: 0 0 0 2px; color: var(--muted); font: inherit; line-height: 1; }
 .task-chip-x:hover { color: var(--text); }
-/* who gets it (RecipientMenu.tsx): always the row's first chip, a button with its menu; a long name ends in "…" */
-button.task-chip.receiver { flex: 0 1 auto; min-width: 0; max-width: min(200px, 100%); border-color: var(--line); background: var(--surface); }
-button.task-chip.receiver:hover, button.task-chip.receiver[aria-expanded=true] { border-color: var(--field); background: var(--hover); }
-button.task-chip.receiver > .icon:last-child { color: var(--muted); }
 
 /* ---------------------------------------------------------------- sections and rows */
 .tasks-sec { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; padding: 4px 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }

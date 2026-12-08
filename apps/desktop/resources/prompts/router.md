@@ -14,6 +14,7 @@ How I pick:
 - A person (marked "person") only when the work names them or only they can do it.
 - Similar open work counts: whoever already holds the same matter usually takes the next piece of it.
 - Free before busy, less open work before more – only between targets that fit equally well.
+- A target whose card says "its work waits" (its PC is off) gets this only when nobody else fits nearly as well, or the work calls on it by name.
 
 What I watch for:
 - Words about a subject are not the subject. Someone who archives, writes about or represents the person (a twin, a note keeper, a coach) does not own the work that the person's words are about – the area's owner does; but finding the person's own words in their archive, or checking a text against their voice, is exactly the twin's own work.

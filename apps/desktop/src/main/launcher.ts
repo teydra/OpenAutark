@@ -37,14 +37,13 @@
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS, NEXT_DUE_FILE, RUN_STATE_FILE, type NextDue, type QuitBy, type RunState } from '../shared/model/launch.ts';
+import { INSTALL_LOCK, INSTALL_LOCK_STALE_MS, NEXT_DUE_FILE, RUN_STATE_FILE, UPDATE_GRACE_MS, type NextDue, type QuitBy, type RunState } from '../shared/model/launch.ts';
 
 export const LAUNCHER_FLAG = '--launcher';
 export const BACKGROUND_FLAG = '--background';
 export const RESTARTED_FLAG = '--restarted'; // a Windows task start after an unexpected close handed over (its notice)
 export const CAP_ENDS = 3;
 export const CAP_WINDOW_MS = 30 * 60_000;
-export const UPDATE_GRACE_MS = 10 * 60_000;
 export const QUIT_SETTLE_MS = 5 * 60_000;
 
 export type LaunchSource = 'person' | 'task' | 'unit';

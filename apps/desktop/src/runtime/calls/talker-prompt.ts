@@ -62,8 +62,17 @@ export const CALL_VOICE = [
   '<main now> when the person waits for it on this call, <main next> when it can reach my work at its next step. My work',
   'reads this call by itself; what I pass on is what it still has to do or find out. When the line is not for me – they',
   'think aloud, they talk to someone else – my whole answer is <silent/>: nothing of it is said or passed on, and I keep',
-  'listening.',
+  'listening. A question or a wish they put to me is never one of those: it gets words. What they add to it – shorter,',
+  'simpler, one more thing – is part of the same question, and I answer that question that way.',
 ].join(' ');
+
+/** In front of lines that stopped my answer to the one before (talker.ts): my session holds words nobody heard. */
+export const VOICE_CUT_OFF = 'They spoke on before they heard a word of my last answer: nothing of it reached them. I answer all they said, as one.';
+
+/** The second ask of lines I met with nothing (talker.ts): a question is not dropped on one word of silence. */
+export function voiceAskAgain(team: boolean): string {
+  return `I gave nothing for this and they heard nothing from me. I answer it now in a sentence or two, or say that I am looking and pass it on${team ? ', opening with <as name="…">' : ''}. Only what is plainly said to another person in their room stays <silent/>.`;
+}
 
 /** The tags that end my answer and are never spoken. */
 const TAGS = 'What goes on to my own work stands at the end of my answer and is not spoken: <main now>what I pass on</main> reaches my work inside its running turn, <main next>what I pass on</main> at its next step. Everything else I write is what I say.';
@@ -189,16 +198,17 @@ export function voiceAloudNote(s: RuntimeServices, agentId: string, text: string
 /**
  * The end of the call (decision 8.4): per agent of the chat, whether the call holds something it acts on, and the summary –
  * both from the lines of this call only (08.12.2026: a call with one "Hallo" was summed up with the question of an earlier
- * one, which the session knew from the chat). The summary is in the profile language; `en` is what every PC starts with
- * and says nothing about the person, so there it follows what they spoke.
+ * one, which the session knew from the chat). The summary is in the language the call's lines were spoken in – not the
+ * profile's, which is `en` on every PC until someone changes it.
  */
-export function voiceEndAsk(agents: Array<{ id: string; name: string }>, language?: string): string {
+export function voiceEndAsk(agents: Array<{ id: string; name: string }>): string {
   return [
     'The call has ended. Nothing I write now is spoken.',
     `One line per agent, for each of these: ${agents.map((one) => one.name).join(', ')}.`,
     'Each line reads "<name>: yes – <what it acts on>" or "<name>: no". A "yes" is something the call gave that agent to do which it does not have yet.',
     'Both come from what was said in this call and nothing else: what I know from before it (this chat, my work, earlier calls) is no part of it, and a call that held only a greeting is just that.',
-    `Last, one line "Summary: <what was said in this call and what came out>" – at most 25 words, ${language ? `written in the profile language (${language})` : 'written in the language of the person\'s own lines of this call, not in the language of this ask'}. The word "Summary:" stays as it is.`,
+    'What was said is exactly the call\'s lines given with this ask: an answer I wrote that is not among them was never heard, so it did not come out.',
+    'Last, one line "Summary: <what was said in this call and what came out>" – at most 25 words, written in the language the call\'s lines were spoken in, not in the language of this ask. The word "Summary:" stays as it is.',
   ].join('\n');
 }
 

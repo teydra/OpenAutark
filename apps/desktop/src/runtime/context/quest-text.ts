@@ -274,15 +274,20 @@ export function reminderSnapshot(s: QuestDeps, taskId: string, readerId: string,
   return task ? [nowLabel(task), ...questSnapshot(s, task, readerId, zone)].join('\n') : undefined;
 }
 
-/** The lines of a person this turn takes in its chat (after my read mark there), oldest first – the turn started from them. */
-export function personLinesOf(s: Pick<RuntimeServices, 'chats'>, agentId: string, conversationId: string | undefined): Message[] {
+/** The lines this turn takes in its chat (after my read mark there), oldest first. */
+export function takenLines(s: Pick<RuntimeServices, 'chats'>, agentId: string, conversationId: string | undefined): Message[] {
   if (!conversationId) return [];
   try {
     const member = s.chats.members(conversationId).find((item) => item.memberId === agentId && !item.leftAt);
     if (!member) return [];
-    return s.chats.messages(conversationId, { afterSeq: member.readSeq, limit: 200 })
-      .filter((line) => line.authorKind === 'human' && line.kind === 'text' && line.state !== 'streaming' && line.body.trim());
+    return s.chats.messages(conversationId, { afterSeq: member.readSeq, limit: 200 });
   } catch { return []; }
+}
+
+/** The lines of a person among them – the turn started from them. */
+export function personLinesOf(s: Pick<RuntimeServices, 'chats'>, agentId: string, conversationId: string | undefined): Message[] {
+  return takenLines(s, agentId, conversationId)
+    .filter((line) => line.authorKind === 'human' && line.kind === 'text' && line.state !== 'streaming' && line.body.trim());
 }
 
 /** The newest of them – the line the turn started from. */

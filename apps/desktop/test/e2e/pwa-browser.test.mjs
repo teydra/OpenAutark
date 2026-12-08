@@ -135,8 +135,10 @@ test('PWA on a phone-sized browser: the own token, the task lists, chat, badge, 
     title: 'Pick a thumbnail', to: 'me', at: Date.now() - 60 * 60_000, // overdue: it needs the person now (the badge)
     widget: { type: 'choice', question: 'Which thumbnail?', options: ['Bright', 'Dark'] },
   });
-  // "Only me": the person's own note under Yours (tasks P5: a typed line without it goes to their assistant)
-  const [note] = (await owner.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'e2e-note', private: true })).tasks;
+  // "AI helps" off: the person's own note under Yours (tasks P5: else a typed line goes to their assistant)
+  await owner.call('settings.update', { day: { aiHelps: false } });
+  const [note] = (await owner.call('tasks.addLine', { text: 'Sign the delivery note', clientId: 'e2e-note' })).tasks;
+  await owner.call('settings.update', { day: { aiHelps: true } });
   const port = runtime.port;
 
   // ---------------------------------------------------------------- the phone

@@ -9,20 +9,10 @@ import { useState } from 'preact/hooks';
 import type { RelayState } from '../../shared/model/relay.ts';
 import { openPath } from '../blocks/host.ts';
 import { Dialog, DialogActions } from '../lib/dialog.tsx';
-import { pushToast, toastError } from '../lib/toasts.ts';
+import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { OWN_SERVER_DOCKER, ownServerCommand } from './connect-text.ts';
-import { ActionButton } from './controls.tsx';
-
-function Command(props: { text: string }) {
-  const copy = () => navigator.clipboard.writeText(props.text).then(() => pushToast({ title: 'Copied' }), (cause: unknown) => toastError(cause, 'Could not copy'));
-  return (
-    <div class="own-server-command">
-      <code>{props.text}</code>
-      <ActionButton label="Copy" variant="ghost" onClick={() => void copy()} />
-    </div>
-  );
-}
+import { ActionButton, Command } from './controls.tsx';
 
 export function OwnServerButton(props: { relay?: RelayState }) {
   const [open, setOpen] = useState(false);

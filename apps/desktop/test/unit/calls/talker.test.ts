@@ -23,6 +23,8 @@ import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 import { fakeVoice, type FakeSaid } from './voice-fake.ts';
+import { summaryText } from '../../../src/runtime/calls/call-end.ts';
+import { readVoice } from '../../../src/runtime/calls/voice-text.ts';
 
 const CALL = 'call_talk1';
 
@@ -49,8 +51,8 @@ function setup(answers: (input: string, index: number) => FakeSaid, voice: Recor
     services: () => h.services as RuntimeServices, voice: fake.opener,
     calls: { record: () => record as never, join: (_chat, _call, agentId) => joined.push(agentId) },
   });
-  const say = (body: string, conversationId = solo.id): Message => {
-    const message = h.chats.send({ conversationId, body, authorId: HUMAN_ID, authorKind: 'human', silent: true, speech: { source: 'endpoint', live: true }, meta: { call: { id: CALL, participant: 'device:pc', name: 'Office PC' } } });
+  const say = (body: string, conversationId = solo.id, marks: { cut?: true } = {}): Message => {
+    const message = h.chats.send({ conversationId, body, authorId: HUMAN_ID, authorKind: 'human', silent: true, speech: { source: 'endpoint', live: true, ...marks }, meta: { call: { id: CALL, participant: 'device:pc', name: 'Office PC' } } });
     talker.heard(message);
     return message;
   };
@@ -152,7 +154,7 @@ test('now: steered into the running turn wherever it runs, else delivered with t
 
 test('a line that is not for me: the voice says nothing and the line stays quiet in the chat', async () => {
   const h = setup(() => '   ');
-  h.say('… also dann machen wir das so, oder?');
+  h.say('… also dann machen wir das so.');
   await settled();
   assert.equal(h.rows().length, 0, 'no line of the voice');
   assert.equal(h.wakes.list('ag_ava').length, 0, 'and nobody is woken');
@@ -261,12 +263,12 @@ test("my own work during the call: a quiet line to the call's chat and a run tha
   assert.equal(h.fake.inputs.length, 3, 'nothing asked while it writes');
   h.say('Hallo?');
   await settled();
-  const last = h.fake.inputs.at(-1)!;
+  const last = h.fake.inputs.at(-2)!; // the very last one asks the unanswered question once more
   assert.match(last, /just finished a step: Bericht verschickt\./);
   assert.match(last, /Gerd said: "Und der Umsatz\?" "Hallo\?"/);
   assert.equal(h.fake.inputs.filter((input) => input.includes('just finished a step')).length, 1, 'one input per run');
-  assert.equal(h.rows().length, 2, 'nothing to say to it: silence');
-  assert.equal(h.wakes.list('ag_ava').length, 0);
+  assert.equal(h.rows().length, 2, 'the voice gave nothing');
+  assert.equal(h.wakes.list('ag_ava').length, 1, 'it had begun to answer the revenue question: the agent answers it (08.12.2026)');
 });
 
 test('who it serves, and what the hand-over and the end verdict read as', async () => {
@@ -549,7 +551,7 @@ test('what passes on from a call is work, not news: the voice text says it, and 
   assert.equal(/answered on the call and passed on already/.test(ask), false, 'one principle, not cases');
 });
 
-test('the end ask is about this call\'s lines only and wants the summary in the profile language (08.12.2026)', async () => {
+test('the end ask is about this call\'s lines only and wants the summary in the language they were spoken in (08.12.2026)', async () => {
   const h = setup(() => 'Bin da.');
   h.chats.send({ conversationId: h.solo.id, body: 'Frage von früher', authorId: HUMAN_ID, authorKind: 'human', silent: true });
   h.say('Hallo');
@@ -560,9 +562,107 @@ test('the end ask is about this call\'s lines only and wants the summary in the 
   const ask = h.fake.inputs.at(-1)!;
   assert.match(ask, /^The call has ended\./);
   assert.match(ask, /Both come from what was said in this call and nothing else/);
-  assert.match(ask, /written in the profile language \(de\)/);
+  // The stored profile language is `en` on every PC until changed, so it says nothing about what was spoken.
+  assert.match(ask, /written in the language the call's lines were spoken in/);
+  assert.equal(/profile language/.test(ask), false);
+  assert.match(ask, /an answer I wrote that is not among them was never heard/, 'the card claims nothing that was not said');
   assert.match(ask, /What was said in it, in order:\nGerd: Hallo$/);
   assert.equal(ask.includes('Frage von früher'), false);
-  // A German transcript does not override the stored English profile language.
-  assert.match(voiceEndAsk([{ id: 'ag_ava', name: 'Ava' }], 'en'), /written in the profile language \(en\)/);
+});
+
+// ------------------------------------------------------------------ free voice (08.12.2026: a spoken answer in 1 of 4 test calls)
+
+const QUESTION = 'Was brauche ich für einen Apfelstrudel?';
+
+test('a question met with <silent/> is asked once more and gets words; no tag reaches the chat', async () => {
+  const h = setup((_input, index) => (index === 0 ? '<silent/>' : 'Äpfel, Teig, Zucker und Zimt.'));
+  h.say(QUESTION);
+  await settled();
+  assert.equal(h.fake.inputs.length, 2);
+  assert.match(h.fake.inputs[1], /they heard nothing from me[\s\S]*Gerd said: "Was brauche ich für einen Apfelstrudel\?"/);
+  assert.deepEqual(h.rows().map((row) => row.body), ['Äpfel, Teig, Zucker und Zimt.']);
+  assert.equal(h.wakes.list('ag_ava').length, 0);
+});
+
+test('a question met with <silent/> twice stays silent: the voice chose it again, the line stands in the chat', async () => {
+  const h = setup(() => '<silent/>');
+  h.say(QUESTION);
+  await settled();
+  assert.equal(h.fake.inputs.length, 2, 'asked once more, then not again');
+  assert.deepEqual(h.rows().map((row) => row.body), [], 'the voice wrote no words and no tag');
+  assert.equal(h.wakes.list('ag_ava').length, 0, 'nobody is woken');
+});
+
+test('a question met with a blank answer twice goes to the agent (a team\'s untagged one: talker-voice.test.ts)', async () => {
+  const blank = setup(() => '   ');
+  blank.say(QUESTION);
+  await settled();
+  assert.equal(blank.fake.inputs.length, 2);
+  assert.equal(blank.rows().length, 0);
+  assert.equal(blank.wakes.list('ag_ava').length, 1, 'the agent is brought in with the question');
+});
+
+test('a follow-up before any word was heard joins the question, and the voice is told nothing of its answer reached them', async () => {
+  const h = setup((input) => (input.includes('ganz kurz') ? 'Äpfel, Teig, Zimt.' : { stream: 'Du brauchst', then: 'hang' }));
+  h.say(QUESTION);
+  await settled();
+  h.say('Sag mirs bitte ganz kurz.');
+  await settled();
+  assert.match(h.fake.inputs[1], /nothing of it reached them[\s\S]*"Was brauche ich für einen Apfelstrudel\?" "Sag mirs bitte ganz kurz\."/);
+  assert.deepEqual(h.rows().map((row) => row.body), ['Äpfel, Teig, Zimt.']);
+});
+
+test('a follow-up while the answer is heard does not cut it: it ends whole and the follow-up is answered after it', async () => {
+  const h = setup((input) => (input.includes('ganz kurz') ? 'Kurz: Äpfel, Teig, Zimt.' : { stream: 'Du brauchst Äpfel und Teig. Dazu', then: 'hang' }));
+  h.say(QUESTION);
+  await settled();
+  h.say('Sag mirs bitte ganz kurz.');
+  await settled();
+  assert.equal(h.fake.inputs.length, 1, 'the running answer goes on');
+  assert.equal(h.rows()[0].state, 'streaming');
+  h.fake.writing[0]!(); // the answer ends (this fake then fails it: what was said stays)
+  await settled();
+  assert.match(h.fake.inputs[1], /Gerd said: "Sag mirs bitte ganz kurz\."$/);
+  assert.deepEqual(h.rows().map((row) => row.body), ['Du brauchst Äpfel und Teig.', 'Kurz: Äpfel, Teig, Zimt.']);
+});
+
+test('a line the person said over the voice (cut) stops the running answer and is answered with the question', async () => {
+  const h = setup((input) => (input.includes('ganz kurz') ? 'Kurz: Äpfel, Teig, Zimt.' : { stream: 'Du brauchst Äpfel und Teig. Dazu', then: 'hang' }));
+  h.say(QUESTION);
+  await settled();
+  h.say('Sag mirs bitte ganz kurz.', h.solo.id, { cut: true });
+  await settled();
+  assert.equal(h.fake.inputs.length, 2, 'asked again at once');
+  assert.match(h.fake.inputs[1], /"Was brauche ich für einen Apfelstrudel\?" "Sag mirs bitte ganz kurz\."$/);
+  assert.equal(h.fake.inputs[1].includes('nothing of it reached them'), false, 'words were out');
+  assert.deepEqual(h.rows().map((row) => [row.body, row.state]), [['Du brauchst Äpfel und Teig.', 'final'], ['Kurz: Äpfel, Teig, Zimt.', 'final']]);
+
+  // joined before any word, then talked over once words are out: the voice is not told that nothing reached them
+  const later = setup((_input, index) => (index === 0 ? { stream: 'Du brauchst', then: 'hang' } : index === 1 ? { stream: 'Du brauchst Äpfel und Teig. Dazu', then: 'hang' } : 'Gut.'));
+  later.say(QUESTION);
+  await settled();
+  later.say('Sag mirs bitte ganz kurz.');
+  await settled();
+  later.say('Stopp, reicht.', later.solo.id, { cut: true });
+  await settled();
+  assert.match(later.fake.inputs[1], /nothing of it reached them/);
+  assert.equal(later.fake.inputs[2].includes('nothing of it reached them'), false);
+});
+
+test('a question the voice had begun to answer and then drops goes to the agent', async () => {
+  const h = setup((input) => (input.includes('ganz kurz') ? '<silent/>' : { stream: 'Du brauchst', then: 'hang' }));
+  h.say(QUESTION);
+  await settled();
+  h.say('Sag mirs bitte ganz kurz.');
+  await settled();
+  assert.equal(h.fake.inputs.length, 3, 'asked, asked again with the follow-up, and once more');
+  assert.equal(h.rows().length, 0);
+  assert.equal(h.wakes.list('ag_ava').length, 1);
+});
+
+test('no tag of the voice reaches the call card: the summary line and what an agent acts on are plain words', async () => {
+  assert.equal(summaryText('Ava: no\nSummary: <silent/>'), undefined);
+  assert.equal(summaryText('Summary: Gerd asked about strudel. <silent />'), 'Gerd asked about strudel.');
+  assert.equal(summaryText('Summary: Strudel. <main next>look it up</main'), 'Strudel. look it up');
+  assert.equal(readVoice('Ich schaue nach. <main now').say, 'Ich schaue nach.', 'a tag cut off at the end');
 });

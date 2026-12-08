@@ -8,7 +8,7 @@
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
 
 import { callLength } from '../../shared/model/call.ts';
-import { FREE_VOICE_NAME } from '../../shared/model/free-voice.ts';
+import { VOICE_NAME } from '../../shared/model/voice-line.ts';
 import type { CallAgentState, CallCaptionLine, CallLiveState, CallVoiceState } from '../../shared/model/call-live.ts';
 
 /** The agents the voice speaks for: the lead first, then in the order they came in. */
@@ -90,17 +90,13 @@ export function gateLine(state: Pick<CallLiveState, 'gate'>): string | undefined
   return state.gate?.pending ? 'Luna is listening…' : undefined;
 }
 
-const ENGINE_NAMES: Record<CallVoiceState['engine'], string> = {
-  'codex-live': 'ChatGPT Live', 'gpt-live': 'GPT-Live', 'gpt-realtime': 'Realtime', 'gemini-live': 'Gemini Live', talker: FREE_VOICE_NAME,
-};
-
 /**
  * The badge in the title row: the engine's short name ("ChatGPT Live"), "Quiet" added while the voice only listens. The
  * runtime names no voice for the chat's plain voice conversation: while this device runs it, the badge says "Voice chat".
  */
 export function engineBadge(voice: Pick<CallVoiceState, 'engine' | 'mode'> | undefined, conversation = false): string {
   if (!voice) return conversation ? 'Voice chat' : 'Connecting…';
-  return `${ENGINE_NAMES[voice.engine]}${voice.mode === 'quiet' ? ' · quiet' : ''}`;
+  return `${VOICE_NAME[voice.engine]}${voice.mode === 'quiet' ? ' · quiet' : ''}`;
 }
 
 /** What paying looks like: "your plan · unofficial", "API key · ~$0.05/min · 4:10 so far ≈ $0.21", "free". */
@@ -117,7 +113,7 @@ export function costLine(voice: Pick<CallVoiceState, 'paid' | 'unofficial' | 'co
 export function engineDetails(voice: CallVoiceState | undefined, ranMs: number, perMinuteUsd?: number, conversation = false): Array<[string, string]> {
   if (!voice) return [['Voice', conversation ? 'Voice chat on this device' : 'Connecting…']];
   const rows: Array<[string, string]> = [
-    ['Voice', ENGINE_NAMES[voice.engine]],
+    ['Voice', VOICE_NAME[voice.engine]],
     ['Model', voice.model],
   ];
   if (voice.account) rows.push(['Account', voice.account]);
