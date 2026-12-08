@@ -27,7 +27,7 @@ export const installSteps = {
     </ol>
     <p>The DMG and ZIP contain the same app, notarized by Apple. If macOS blocks it, stop and contact us.</p>`,
   // Mouse first, the terminal closed. The file manager labels are read from GNOME Files and Nemo source, not tried on a desktop.
-  linux: ({ requirements = true } = {}) => `
+  linux: () => `
     <ol>
       <li>Download ${app.name}. Open your <strong>Downloads</strong> folder.</li>
       <li>Right-click <strong>${files.linux}</strong> and choose <strong>Properties</strong>.</li>
@@ -40,8 +40,7 @@ export const installSteps = {
       <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads ${app.name}, checks it, adds it to your app menu and starts it. It asks for your password only if a system package is missing.</p>
       <p><code>${linuxInstallLine}</code></p>
       <p><button class="btn btn--sm btn--ghost" type="button" data-copy="${linuxInstallLine}">Copy</button></p>
-    </details>${requirements ? `
-    <p><strong>What it needs.</strong> Needs libnss3 and libasound2 (Ubuntu 24.04: <code>sudo apt install libnss3 libasound2t64</code>), no libfuse2 needed. It also needs a working Chromium sandbox and a running system keyring. Without a keyring, secrets cannot be stored; there is no plain-text fallback.</p>` : ''}`,
+    </details>`,
   android: () => `
     <ol>
       <li><strong>Download</strong> <code>${files.android}</code> on the phone. Chrome warns that the file might be harmful, as it does for every APK from outside the Play Store: tap <em>Download anyway</em>. Android may recommend a scan: tap <em>Scan app</em>, wait about a minute, then tap <em>Install</em>.</li>

@@ -63,7 +63,7 @@ const androidLite = () => `<p class="small plat-hero__alt" data-chrome-note styl
 
 // Linux: a downloaded AppImage needs one permission switch before a double-click starts it, so the click steps stand right
 // under the button. They are the page's only install steps (#steps).
-const linuxStart = () => `<div class="prose linux-start" id="steps"><h2>Open ${site.name} without a terminal</h2>${installSteps.linux({ requirements: false })}</div>`;
+const linuxStart = () => `<div class="prose linux-start" id="steps"><h2>Open ${site.name} without a terminal</h2>${installSteps.linux()}</div>`;
 
 function bigButton(p, rel) {
   if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the iPhone app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
@@ -88,7 +88,7 @@ function fileFacts(p, rel) {
 
 function platformPage(p, rel) {
   const f = facts[p.id];
-  const steps = installSteps[p.id]({ requirements: false });
+  const steps = installSteps[p.id]();
   const slug = `download/${p.id}`;
   const v = rel[p.id];
   const description = p.file
