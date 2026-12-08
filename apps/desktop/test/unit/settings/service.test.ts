@@ -42,6 +42,16 @@ test('the speech word list is plain words; term objects of an older file read as
   assert.throws(() => settings.update({ voice: { vocabulary: ['x'.repeat(121)] } }), /voice\.vocabulary/);
 });
 
+test('voice.ttsVoice takes only a speaker number; a system voice name is refused and says where it is chosen', () => {
+  const { settings } = setup();
+  assert.equal(settings.update({ voice: { ttsVoice: '3' } }).voice.ttsVoice, '3');
+  for (const name of ['Anna', '', '123']) {
+    assert.throws(() => settings.update({ voice: { ttsVoice: name } }), /voice\.ttsVoice.*Choose a system voice in Settings › Models on that device/, JSON.stringify(name));
+  }
+  assert.equal(settings.get().voice.ttsVoice, '3', 'a refused name changes nothing');
+  assert.equal(settings.update({ voice: { ttsVoice: null as never } }).voice.ttsVoice, undefined, 'null: the default speaker');
+});
+
 test('language and timezone come from the OS when not given', () => {
   const s = defaultSettings();
   assert.match(s.profile.language, /^[a-z]{2,3}$/);

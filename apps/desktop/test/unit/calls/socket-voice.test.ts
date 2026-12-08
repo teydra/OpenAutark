@@ -71,6 +71,15 @@ test('the engine: its id, a socket transport, the key only in the header, instru
   assert.equal((await openGemini()).engine.id, 'gemini-live');
 });
 
+test('OpenAI speed is applied and clamped; unset keeps provider default', async () => {
+  const normal = await openOpenAi({ speed: 1.2 });
+  assert.equal(normal.socket.of('session.update')[0].session.audio.output.speed, 1.2);
+  const high = await openOpenAi({ speed: 4 });
+  assert.equal(high.socket.of('session.update')[0].session.audio.output.speed, 1.5);
+  const unset = await openOpenAi();
+  assert.equal(unset.socket.of('session.update')[0].session.audio.output.speed, undefined);
+});
+
 test('the voice tools are offered only when the config asks for them; hand_over always is', async () => {
   const none = await openOpenAi({ tools: false });
   assert.deepEqual(none.socket.of('session.update')[0].session.tools.map((tool: { name: string }) => tool.name), ['hand_over']);

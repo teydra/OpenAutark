@@ -23,7 +23,7 @@ export function buildSummaries(conversations: Conversation[], repos: { conversat
   return conversations.map(conversation => {
     const list = members.get(conversation.id) ?? [];
     const human = list.find(m => m.memberId === HUMAN_ID);
-    const counts = human !== undefined && chatSection({ settings: conversation.settings, members: list }) === 'main';
+    const counts = human !== undefined && (conversation.settings.room === true || chatSection({ settings: conversation.settings, members: list }) === 'main');
     const last = repos.messages.last(conversation.id);
     const unread = counts ? repos.messages.unreadCounts(conversation.id, HUMAN_ID, human.readSeq) : undefined;
     const summary: ConversationSummary = {

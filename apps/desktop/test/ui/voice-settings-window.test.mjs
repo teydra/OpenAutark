@@ -1,5 +1,7 @@
 // Electron window check of the voice settings on Settings › Models (B-078 D17: the Voice page is a group of Models) with the
 // demo engine in an isolated test profile:
+//   * a reading voice picked in the window is kept on this device over a reload; the shared voice.ttsVoice takes only a
+//     speaker number and stays as it was;
 //   * #/settings/models: the Voice group (#settings-voice) holds "Reading voice" and "Learned words"; the call voice is the
 //     "Voice conversation" use row in #settings-uses (provider: the keys that talk, or This PC);
 //   * while paid use is off (routing.allowPaidFallback) the OpenAI key billed per use is in the provider list, disabled, with
@@ -18,6 +20,7 @@ import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -30,6 +33,7 @@ import { VOICE_DEFAULTS } from '../../src/shared/model/models-uses.ts';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
+const PERSON_TOKEN = randomBytes(24).toString('hex'); // FX1: a test profile hands main the person token (main/runtime-link.ts personTokenOf)
 
 /** An OpenAI-shaped model list on localhost: the key's connection check passes without the internet. */
 async function fakeOpenAi() {
@@ -48,11 +52,13 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   await mkdir(shots, { recursive: true });
   const app = await electron.launch({
     executablePath: electronPath, args: [root], cwd: root, timeout: 60_000,
-    env: testNetworkEnv(profile, { WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
+    env: testNetworkEnv(profile, { WORKFORCE_PERSON_TOKEN: PERSON_TOKEN, WORKFORCE_FAKE_ENGINE: '1', ELECTRON_ENABLE_LOGGING: '0' }),
   });
   let rpc;
+  let person;
   t.after(async () => {
     rpc?.close?.();
+    person?.close?.();
     await app.close().catch(() => undefined);
     if (!process.env.SCREENSHOTS) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() => undefined);
   });
@@ -75,12 +81,30 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
     assert.fail(`timed out: ${what}`);
   };
 
+  // One system voice with a known name, in every load of the page (a test PC may have none).
+  await page.addInitScript(() => { speechSynthesis.getVoices = () => [{ name: 'Test voice', lang: 'en-US', voiceURI: 'test', default: false, localService: true }]; });
+  await page.reload();
+  await page.waitForSelector('.shell', { timeout: 60_000 });
   await page.evaluate(() => { location.hash = '#/settings/models'; });
   const group = page.locator('#settings-voice');
   await group.waitFor({ timeout: 15_000 });
   const labels = (await group.locator('.set-row-label').allTextContents()).map((text) => text.trim());
   assert.deepEqual(labels.map((label) => label.replace(/ \(\d+\)$/, '')), ['Reading voice', 'Learned words'], 'the Voice group keeps only these two');
 
+  // The reading voice is this device's own (08.12.2026): the shared setting takes only the speaker number of the PC's voice;
+  // a system voice picked here is kept on this device, over a reload.
+  await assert.rejects(rpc.call('settings.update', { voice: { ttsVoice: 'Test voice' } }), /Choose a system voice in Settings › Models on that device/);
+  await rpc.call('settings.update', { voice: { ttsVoice: '3' } });
+  const readingVoice = group.getByRole('combobox', { name: 'Reading voice' });
+  await until(async () => /Default/.test(await readingVoice.textContent()), 'nothing picked on this device: Default');
+  await readingVoice.click();
+  await page.getByRole('option', { name: 'Test voice', exact: true }).click();
+  await until(async () => /Test voice/.test(await readingVoice.textContent()), 'the voice is picked');
+  await page.reload();
+  await group.waitFor({ timeout: 60_000 });
+  await until(async () => /Test voice/.test(await readingVoice.textContent()), 'the pick is still there after a reload');
+  assert.equal(await page.evaluate(() => localStorage.getItem('autark.readingVoice')), 'Test voice', 'kept on this device');
+  assert.equal((await voice()).ttsVoice, '3', 'a pick on this device never writes the shared settings');
   // The call voice: the uses' Voice conversation row, behind "Advanced" (0.3.21, d1e229d8: the uses are chosen automatically).
   const advanced = page.locator('#settings-uses button', { hasText: 'Advanced' });
   await advanced.waitFor({ timeout: 15_000 });
@@ -181,7 +205,8 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   // the talker is no {say, relay}, so the agent itself answers, with a line the device reads (the talker's own line: talker.test.ts).
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const call = await rpc.call('chats.create', { title: 'Call', agentIds: [manager.id] });
-  const line = await rpc.call('messages.send', { conversationId: call.id, body: 'Hello in the call', speech: { source: 'endpoint', live: true } });
+  person = await connect(info.port, PERSON_TOKEN, 'cli'); // calls v3: a call line is the person's own; runtime.json's launch token is no person
+  const line = await person.call('messages.send', { conversationId: call.id, body: 'Hello in the call', speech: { source: 'endpoint', live: true } });
   assert.equal(line.silent, true, 'a live line is stored quiet');
   assert.ok(line.meta.call, 'as a call line');
   await until(async () => (await rpc.call('messages.list', { conversationId: call.id })).some((message) => message.authorId === manager.id && message.state === 'final' && !message.silent && message.meta.call), 'the agent answers the live line');
@@ -195,7 +220,7 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   assert.equal((await bubble.locator('.call-item-state').textContent()).trim(), 'On call');
   assert.equal(await page.locator('.message-scroller .message', { hasText: 'Hello in the call' }).count(), 0, 'the line is no row of the chat');
   await shot('voice-settings-07-talk-in-chat');
-  await rpc.call('calls.end', { callId: line.meta.call.id });
+  await person.call('calls.end', { callId: line.meta.call.id });
   await until(async () => /^Call · .+ · \d+:\d{2}$/.test((await bubble.getAttribute('aria-label') ?? '').trim()), 'the ended call shows how long it ran');
   assert.equal((await bubble.locator('.call-item-state').textContent()).trim(), 'Call ended');
   await bubble.click();

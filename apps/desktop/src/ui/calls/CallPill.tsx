@@ -1,39 +1,45 @@
-// Calls rebuilt (DESIGN 07.12.2026 §2.4, owner: "the call stays with me while I look at other things"): the phone's call
-// layer. While this device talks in a call whose live state is known, the in-call screen (InCall.tsx) fills the phone
-// screen over the stack; ▾ or the phone's Back shrinks it to a green pill ("● 3:12 Ava") that every screen shows – in its own
-// row under the top row (CallPillRow, placed by MobileShell.tsx), so it covers none of the row's cells – and a tap on the
-// pill brings the screen back. A call that starts opens the screen once by itself. On a PC the
-// call lives in its chat (the docked panel or the floating card, chat/call/CallCard.tsx) – this layer draws nothing there.
+// Calls rebuilt (DESIGN 07.12.2026 §2.4, owner: "the call stays with me while I look at other things"): the call layer of
+// every window. While this device talks in a call whose live state is known: on the phone the in-call screen (InCall.tsx)
+// fills the screen over the stack; ▾ or the phone's Back shrinks it to a green pill ("● 3:12 Ava") that every screen shows –
+// in its own row under the top row (CallPillRow, placed by MobileShell.tsx), so it covers none of the row's cells. On a PC
+// it is the global call bar (calls v3): the in-call panel, or shrunk the pill with Mute and End. A tap on the pill brings
+// the screen back; a call that starts opens it once by itself. Of two conversations the bar shows the one that listens.
 // A ring accepted in the Android app's own call screen arrives as #/chat/<id>?answer=<callId>&autoAudio=1 and is answered
 // here – only after the app confirms that Accept and while the call still rings (accepted-call.ts).
-// Owns: the phone's full screen / pill switch, answering an accepted ring. Never: starts or ends audio (CallHeader.tsx hangUp), changes the call.
+// Owns: the full screen / pill switch, answering an accepted ring. Never: starts or ends audio (CallHeader.tsx hangUp), changes the call.
 
 import { useEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { addBackLayer } from '../lib/back-layers.ts';
-import { isMobile } from '../lib/store.ts';
+import { conversationMap, isMobile } from '../lib/store.ts';
+import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
-import { answerRequest, navigate, route, type AnswerRequest } from '../lib/router.ts';
+import { answerRequest, navigate, type AnswerRequest } from '../lib/router.ts';
+import { voiceSessions } from '../lib/shell-state.ts';
+import { realtimeChat } from '../chat/call/realtime-call.ts';
 import { demo, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
 import { mayAnswer } from './accepted-call.ts';
 import { InCall, useNow } from './InCall.tsx';
 import { pillLine } from './in-call-model.ts';
 
-/** The call this device is in (the demo's call counts), if its live state is known. */
+/** The call this device is in (the demo's call counts), if its live state is known; of two, the one it listens in. */
 export function myCall(): CallLiveState | undefined {
-  return liveStates.value.find((state) => state.state === 'running' && (!!demo || talking(state.conversationId)));
+  const mine = liveStates.value.filter((state) => state.state === 'running' && (!!demo || talking(state.conversationId)));
+  const listens = realtimeChat.value ?? voiceSessions.value.find((chat) => chat.listening)?.conversationId;
+  return mine.find((state) => state.conversationId === listens) ?? mine[0];
 }
 
 const seen = new Set<string>();
 
-/** The phone's call layer: the full in-call screen, or the pill. */
+/** The call layer: the full in-call screen or panel, or the pill. */
 export function CallLayer() {
   useEffect(() => watchLive(), []); // the live states, for every screen of this window
   const ask = answerRequest.value;
   useEffect(() => { if (ask) { answerRequest.value = null; takeAnswer(ask); } }, [ask]);
-  const state = isMobile.value ? myCall() : undefined;
+  const state = myCall();
+  const mobile = isMobile.value;
   const callId = state?.callId;
   // a call that starts opens its screen once; after ▾ it stays a pill until tapped
   useEffect(() => {
@@ -46,10 +52,16 @@ export function CallLayer() {
     if (!open) return;
     return addBackLayer({ open: () => inCallOpen.peek() !== null, close: () => { inCallOpen.value = null; } });
   }, [open]);
-  if (!state || !open) return null;
+  if (!state) return null;
   const minimize = () => { inCallOpen.value = null; };
+  if (mobile && !open) return null;
   return createPortal(
-    <div class="in-call-layer"><InCall state={state} layout="phone" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>,
+    mobile
+      ? <div class="in-call-layer"><InCall state={state} layout="phone" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>
+      : <div class="global-call-bar">
+          {open && <div class="global-call-panel"><InCall state={state} layout="panel" onMinimize={minimize} onHangUp={() => hangUp(state.conversationId, state.callId)} /></div>}
+          {!open && <CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} />}
+        </div>,
     document.body,
   );
 }
@@ -73,7 +85,7 @@ export function takeAnswer(ask: AnswerRequest): void {
 /** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */
 export function CallPillRow() {
   const state = isMobile.value ? myCall() : undefined;
-  if (!state || inCallOpen.value === state.callId || route.value.view === 'calls') return null; // the Calls page shows the running call itself
+  if (!state || inCallOpen.value === state.callId) return null; // the Calls page shows the running call itself
   return <div class="call-pill-row"><CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} /></div>;
 }
 
@@ -81,11 +93,16 @@ export function CallPillRow() {
 export function CallPill(props: { state: CallLiveState; onOpen(): void }) {
   const now = useNow();
   const stopped = !!props.state.stop;
+  const muted = callMuted.value;
+  const chat = conversationMap.value.get(props.state.conversationId);
   return (
-    <button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the call${stopped ? ' (work stopped)' : ''}`} onClick={props.onOpen}>
+    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the call${stopped ? ' (work stopped)' : ''}`} onClick={props.onOpen}>
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
+      {chat?.settings.room && !!chat.unread && <span>{chat.unread} unread</span>}
       {stopped && <><Icon name="stop" size={12} /><span>Stopped</span></>}
     </button>
+    <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>
+    <button type="button" class="icon-button" aria-label="End call" onClick={() => hangUp(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>
   );
 }

@@ -22,13 +22,12 @@
 
 import type { Clock, Logger } from '../contracts.ts';
 import type { Bus } from '../bus.ts';
-import type { Account, AccountLimits, EngineId, UsageSummary } from '../../shared/model/providers.ts';
+import { PROVIDER_NAMES, type Account, type AccountLimits, type EngineId, type UsageSummary } from '../../shared/model/providers.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
 import { weeklyWindow } from './limits.ts';
 import { planNames } from '../../shared/model/plan-names.ts';
-import { PROVIDER_LABELS } from './service-shape.ts';
 
 const MINUTE = 60_000;
 export const REFRESH_MS = { codex: 15_000, claude: MINUTE } as const;
@@ -85,7 +84,7 @@ export function usageSummaries(accounts: Account[], now: number, staleMs = STALE
     if (first) active.add(first.id);
   }
   const plans = accounts.filter((account) => account.enabled && account.state !== 'needs_login' && isPlanProvider(account.provider));
-  const names = planNames(plans, PROVIDER_LABELS);
+  const names = planNames(plans, PROVIDER_NAMES);
   return plans.map((account) => {
     const weekly = weeklyWindow(account.limits, now);
     const name = names.get(account.id);

@@ -1,6 +1,7 @@
 // Shared parts of the media library tools (media.ts, media-generate.ts, media-look.ts): the
 // prompt fragment that asks agents to describe what they look at, the file id from a blob path or
 // a media: reference ("Use in chat", shared/text/media-ref.ts) and the part such a reference names,
+// storing a file a tool made or received and linking it to the run's chat (with its ```ui media block),
 // the agent's view of a media row, the membership rule and waiting until a turn is stopped. B-080 (live: 310 of 635
 // rows – my own screenshots, files without a chat – could never be described, though MEDIA_DESCRIBE_HINT asks for it):
 // a file without a chat I read, view and describe by its exact id; media.search still lists only shared ones.
@@ -10,6 +11,8 @@
 import type { MediaInfo } from '../../../shared/model/media.ts';
 import { parseMediaRef, spanText } from '../../../shared/text/media-ref.ts';
 import { MediaLibrary } from '../../media/library.ts';
+import { kindOf } from '../../media/probe.ts';
+import { MediaRepo } from '../../media/repo.ts';
 import type { ToolContext, ToolOutput } from '../types.ts';
 import { failure } from '../types.ts';
 import { clip, iso, isMember, readChat } from './util.ts'; // B-057: readChat
@@ -23,6 +26,31 @@ export const MEDIA_DESCRIBE_HINT = 'What I describe with media.describe now, med
 /** The name argument and the result line every generation tool shares. */
 export const NAME = { type: 'string', minLength: 1, maxLength: 80, description: 'File name.' } as const;
 export const STORED = 'I get its fileId and a ready ```ui media block.';
+export const SHOW_NOTE = 'Show it in the chat with the ```ui block below (or send the fileId as an attachment).';
+
+/**
+ * Stores bytes in the file store and links them to the run's chat (when the agent is a member). Without a chat of the
+ * agent the file stays private: `chatId` is then undefined.
+ */
+export async function storeForRun(ctx: ToolContext, bytes: Uint8Array, name: string, mime?: string, durationMs?: number): Promise<{ row: MediaInfo; chatId?: string }> {
+  const s = ctx.services;
+  const file = await s.files.put(bytes, name, mime);
+  const home = readChat(ctx); // B-057: a split's media belong to its parent's chat (F-52 hides a people's chat's from the owner)
+  const chatId = home && isMember(ctx, home) ? home : undefined;
+  const repo = new MediaRepo(s.db);
+  const now = s.clock.now();
+  // The FileStore hook records the row in the app; insert/link keep this correct without it.
+  if (!repo.insert({ fileId: file.id, name: file.name, mime: file.mime, kind: kindOf(file.mime), conversationId: chatId, width: file.width, height: file.height, durationMs: file.durationMs ?? durationMs, now }) && chatId) {
+    repo.link(file.id, chatId, now);
+  }
+  return { row: repo.get(file.id)!, chatId };
+}
+
+/** A ready ```ui media block for the chat. */
+export function mediaSnippet(info: Pick<MediaInfo, 'fileId' | 'kind'>): string {
+  const kind = info.kind === 'audio' || info.kind === 'video' ? info.kind : 'image';
+  return `\`\`\`ui\n${JSON.stringify({ type: 'media', fileId: info.fileId, kind })}\n\`\`\``;
+}
 
 /** The file id, also when the agent passes the blob path ("stored at …/ab/cd/<id>") or a media: reference. */
 export function mediaFileId(value: string): string | undefined {

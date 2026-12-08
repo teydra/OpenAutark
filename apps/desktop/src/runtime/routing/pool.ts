@@ -1,4 +1,4 @@
-// The candidate pool of one route (router.ts; model-list.ts filters on its own, with this tier preference – preferTier): stage-wise hard filters – connected
+// The candidate pool of one route (router.ts; model-list.ts and context/setup-facts.ts also read the available entries): stage-wise hard filters – connected
 // and not excluded → capability needs → not "never" for the category → inside the agent's policy band –, the mode's
 // minimum tier as a preference (models below it only when none at or above it is connected), the accounts that can
 // run each model now (its provider and listed accounts, healthy for that model – accounts.candidates gets it –, not
@@ -8,7 +8,8 @@
 // and accounts.candidates (accounts/candidates.ts) lists it before the same model's paying keys, whatever their priority.
 // Last, the newest version of each model family (models/family.ts) stands for the older ones that can run now (owner
 // 14.11.2026: "Warum Fabel Fünf. Eins … 5.2"): an older version leaves the entries while a newer one of its family is in
-// them, and entryFor maps a named older version to it. A pin of the older version still runs it (unusable is unchanged).
+// them, and entryFor maps an older version to it. This is for automatic picks: a pin of the older version still runs it
+// (unusable is unchanged), and so does a model named for a turn or a part (router.ts, 08.12.2026).
 // 17.11.2026 (the model settles): `runs` answers whether one model can run this turn at all – usable, inside the band, with an
 // account under the same rule –, whatever its tier or version: the model a live session is on stays while it can.
 // `whole` is the same pool as if every enabled account were healthy and nothing excluded (a used-up plan included, paying
@@ -68,9 +69,9 @@ export function runnableAccounts(s: Pick<RuntimeServices, 'accounts'>, model: Mo
   } catch { return []; }
 }
 
-export function buildPool(input: PoolInput): Pool {
-  const { s, category, policy, needs, minTier } = input;
-  const exclude = input.exclude ?? new Set<string>();
+/** Read availability and the paid-use lock once per model. The same account rules apply to picking a
+ * route (including splits), the prompt shortlist, and the comparison tool's diagnostics. */
+export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = new Set()) {
   const allowPaid = paidAllowed(s.settings);
   const now = s.clock.now();
   const cost = (model: ModelInfo, account: Account) => (allowPaid ? undefined : paidCause(account, now, model.model));
@@ -78,13 +79,32 @@ export function buildPool(input: PoolInput): Pool {
   const healthy = (model: ModelInfo): Account[] => {
     let list = memo.get(model.id);
     if (!list) {
-      list = runnableAccounts(s, model).filter((account) => !exclude.has(account.id));
+      list = model.available && !exclude.has(model.id)
+        ? runnableAccounts(s, model).filter((account) => !exclude.has(account.id)) : [];
       memo.set(model.id, list);
     }
     return list;
   };
   const accountsFor = (model: ModelInfo): Account[] => healthy(model).filter((account) => !cost(model, account));
   const lockedFor = (model: ModelInfo) => healthy(model).flatMap((account) => { const cause = cost(model, account); return cause ? [{ account, cause }] : []; });
+  return { healthy, accountsFor, lockedFor, allowPaid, now };
+}
+
+/** Every model that can run now, each with its usable accounts – older versions too, since a model named runs as named. */
+export function runnableEntries(models: readonly ModelInfo[], accountsFor: (model: ModelInfo) => Account[]): PoolEntry[] {
+  return models.filter((model) => model.available).map((model) => ({ model, accounts: accountsFor(model) }))
+    .filter((entry) => entry.accounts.length > 0);
+}
+
+/** One eligibility filter for agents' own model choices: the runnable ones, newest version per family. Keep same-version routes separate for scoring and fallback. */
+export function availableEntries(models: readonly ModelInfo[], accountsFor: (model: ModelInfo) => Account[]): PoolEntry[] {
+  return newestOnly(runnableEntries(models, accountsFor));
+}
+
+export function buildPool(input: PoolInput): Pool {
+  const { s, category, policy, needs, minTier } = input;
+  const exclude = input.exclude ?? new Set<string>();
+  const { accountsFor, lockedFor, allowPaid, now } = modelAccess(s, exclude);
   const structured = (model: ModelInfo) => { try { return s.engines.get(model.engine).caps.structured; } catch { return false; } };
   const inBand = (model: ModelInfo) => withinTiers(model.tier, policy.floorTier, policy.ceilingTier) && !policy.avoid.includes(model.id);
   const unusable = (model: ModelInfo): string | undefined => {
@@ -102,14 +122,10 @@ export function buildPool(input: PoolInput): Pool {
     const suitable = tiered.filter((model) => strengthOf(model, category) > NEVER);
     return { connected, capable, tiered, suitable, bounded: suitable.filter(inBand) };
   };
-  /** The runnable entries of `bounded` with `accounts`. */
-  const entriesOf = (bounded: ModelInfo[], accounts: (model: ModelInfo) => Account[]) =>
-    newestOnly(bounded.map((model) => ({ model, accounts: accounts(model) }))
-      .filter((entry) => entry.accounts.length > 0));
   const { connected, capable, tiered, suitable, bounded } = stages(input.models.filter((model) => model.available && !exclude.has(model.id)));
-  const entries = entriesOf(bounded, accountsFor);
+  const entries = availableEntries(bounded, accountsFor);
   // a used-up plan counts here (it is healthy "as if"), so its readings do not lock it; a paying or unknown account still does
-  const whole = () => entriesOf(stages(input.models.filter((model) => model.available)).bounded, (model) => s.accounts.list()
+  const whole = () => availableEntries(stages(input.models.filter((model) => model.available)).bounded, (model) => s.accounts.list()
     .filter((account) => account.provider === model.provider && account.enabled && (!model.accounts.length || model.accounts.includes(account.id))
       && (allowPaid || (!account.credits && !['pay_per_use', 'unclassified'].includes(paidCause(account, now, model.model) ?? '')))));
   const runs = (model: ModelInfo): PoolEntry | undefined => {

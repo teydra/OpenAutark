@@ -59,6 +59,8 @@ export interface DecisionResult {
   by: string; // backend/model
   /** Addition (RT9), choice requests only (DecisionHub sets it): what the answer means – see DecisionOutcome. */
   outcome?: DecisionOutcome;
+  /** A choice only: the model answered "none of these" – an answer, unlike a timeout, no backend or an unknown option. */
+  none?: true;
   /** Addition (task router), an `explain` choice only: why this option, in one short line. */
   reason?: string;
   /** Addition (task router), an `explain` choice only: the next-best option (one of the caller's, never "none") and why. */

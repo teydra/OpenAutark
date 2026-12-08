@@ -182,7 +182,7 @@ export class SettingsStore implements SettingsService {
     this.rejected = rejected;
     this.problems = problems;
     this.setNotice(parsed.whole);
-    if (dropped.length) this.deps.log?.info('unknown settings left out of settings.json', { keys: dropped });
+    if (dropped.length) this.deps.log?.info('settings no longer known, left out of settings.json', { keys: dropped });
     // Whole and current: written only when the text differs – never over a file whose sections only fail together.
     if (!problems.some((problem) => problem.section === 'settings')) this.write(settings, false);
     this.applied(settings);

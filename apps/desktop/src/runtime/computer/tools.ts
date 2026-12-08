@@ -64,6 +64,15 @@ export function imageOutput(shot: Pick<Screenshot, 'data' | 'mime'>, caption: st
   };
 }
 
+/** Where this PC's screens lie, so a screen coordinate says which screen it is on and the others can be asked for. */
+function screensLine(screens: NonNullable<Screenshot['screens']>, shown: Screenshot['shown']): string {
+  const list = screens.map((screen) => `${screen.index}${screen.primary ? ' (primary)' : ''} at ${screen.x},${screen.y} ${screen.width}×${screen.height}`).join(' · ');
+  const now = shown === 'all'
+    ? 'This picture shows all of them (black: on no screen); for small text take one screen with display.'
+    : `This picture shows screen ${shown}; display picks another, "all" shows them together.`;
+  return `Screens (display number, top-left in screen coordinates, size): ${list}. ${now}`;
+}
+
 export function windowLine(window: WindowInfo): string {
   const flags = [
     window.foreground ? '[foreground]' : '', window.minimized ? '[minimized]' : '', window.app ? '[Autark – this app]' : '',
@@ -77,13 +86,13 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   const apps = new WindowApps();
   const inFront = () => apps.app(apps.front);
   const forgetFront = () => { apps.front = undefined; };
-  const screenshot = defineTool<{ display?: number; window?: number; region?: { x: number; y: number; width: number; height: number }; ocr?: boolean; maxEdge?: number }>({
+  const screenshot = defineTool<{ display?: number | 'all'; window?: number; region?: { x: number; y: number; width: number; height: number }; ocr?: boolean; maxEdge?: number }>({
     name: 'computer.screenshot',
     description: 'Takes a screenshot of a screen, a window or a region. The text says how its pixels map to the screen; for drawn content it is the way, for structure computer.ui_tree.',
     inputSchema: {
       type: 'object',
       properties: {
-        display: { type: 'integer', minimum: 0, maximum: 16, description: '0 = primary.' },
+        display: { anyOf: [{ type: 'integer', minimum: 0, maximum: 16 }, { type: 'string', enum: ['all'] }], description: '0 = primary, then left to right; "all" = every screen in one picture.' },
         window: WINDOW,
         region: { type: 'object', properties: { x: INT, y: INT, width: { type: 'integer', minimum: 1 }, height: { type: 'integer', minimum: 1 } }, required: ['x', 'y', 'width', 'height'], additionalProperties: false, description: 'Screen pixels.' },
         ocr: { type: 'boolean', description: 'Adds the recognised text lines (Windows).' },
@@ -101,6 +110,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
         `Screenshot ${shot.width}×${shot.height} (${shot.source}). Image pixel (0,0) = screen (${shot.origin.x},${shot.origin.y}); 1 image pixel = ${round(shot.scale)} screen pixels.`,
         'To click something seen here, pass its image pixel with coords:"screenshot", or use the screen coordinates from computer.ui_tree.',
       ];
+      if (shot.screens) lines.push(screensLine(shot.screens, shot.shown));
       // B-080: a window draws itself into its picture, also where a click by coordinates would hit another window; a covered
       // browser draws no page (live 09.11.: the person's Chrome behind their app read as blank).
       if (shot.covered) lines.push('This window is behind another one or off the screen: the picture is the window itself, and a click by coordinates lands on what is in front there – I bring it forward first with computer.act focus_window. A browser behind another window may not draw its page.');
@@ -113,7 +123,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
       } else if (args.ocr) {
         lines.push('No text recognised.');
       }
-      return imageOutput(shot, lines.join('\n'), { width: shot.width, height: shot.height, origin: shot.origin, scale: shot.scale, ocr: shot.ocr });
+      return imageOutput(shot, lines.join('\n'), { width: shot.width, height: shot.height, origin: shot.origin, scale: shot.scale, screens: shot.screens, ocr: shot.ocr });
     },
   });
 

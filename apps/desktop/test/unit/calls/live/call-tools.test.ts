@@ -206,6 +206,16 @@ test('who may join a call in "Calls": anyone, and it becomes a member when it tu
   assert.match(mayJoin(f.services as RuntimeServices, { conversationId: 'ch_gone' }, 'ag_theo', 'person') ?? '', /not known/);
 });
 
+test('standalone room join adds the agent; listening does not, normal groups stay private', (t) => {
+  const f = setup(t);
+  f.chats.update(f.chat.id, { settings: { room: true } }, HUMAN_ID);
+  const call = { conversationId: f.chat.id };
+  assert.equal(mayJoin(f.services as RuntimeServices, call, 'ag_theo', 'agent:ag_theo', 'listening'), undefined);
+  assert.equal(members(f, f.chat.id).includes('ag_theo'), false);
+  assert.equal(mayJoin(f.services as RuntimeServices, call, 'ag_theo', 'agent:ag_theo', 'in'), undefined);
+  assert.equal(members(f, f.chat.id).includes('ag_theo'), true);
+});
+
 test('P3-9: in the "Calls" chat the voice is told this call\'s lines only, not an older call\'s', (t) => {
   const f = setup(t);
   const room = callsChat(f.services as RuntimeServices, 'ag_ava');

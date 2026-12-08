@@ -137,7 +137,7 @@ export class AcpEngine implements Engine {
       }
     } catch (error) { return { state: 'error', message: error instanceof StartFailure ? error.message : `${account.label} could not start.` }; }
     const name = probed.proc.launch.name;
-    if (!probed.error) return { state: 'ok' };
+    if (!probed.error) return { state: 'ok', ...(probed.proc.email ? { email: probed.proc.email } : {}) };
     if (isAuthError(probed.error)) return { state: 'needs_login', message: `Sign in to ${name}.` };
     return { state: 'error', message: `${name} did not answer the account check.` };
   }

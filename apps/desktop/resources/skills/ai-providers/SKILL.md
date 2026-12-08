@@ -96,7 +96,7 @@ wf call accounts.try  '{"id":"deepinfra"}'
 
 `accounts.test` lists what a server offers before anything is stored (`compatible` is `openai-chat`, `openai` is
 `openai-responses`, `anthropic` is `anthropic`). `accounts.try` runs one tiny real turn on the connection, or one question on a
-decision connection, and says in plain words if it fails, so I know it works rather than assume. ElevenLabs and fal.ai have
+decision connection, and says in plain words if it fails, so I know it works rather than assume. On a pay-per-use key it runs no paid turn: it only checks the models for free (outing.allowPaidFallback decides paid use, not a test). ElevenLabs and fal.ai have
 no chat: I read their state in `accounts.list` and `models.uses` instead. `wf call models.list '{"refresh":true}'` brings new
 models in at once. Removing the entry removes the account; the person's catalog entry stays.
 

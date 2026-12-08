@@ -1,10 +1,12 @@
 // Screen images for computer use: from the Windows helper (GDI capture, downscaled JPEG, same
 // physical coordinate space as UIA and SendInput – also on headless PCs) or from the host
-// (Electron capture; PNGs are downscaled here without native image libraries).
+// (Electron capture; PNGs are downscaled here without native image libraries). Either way the geometry
+// is the real screen rectangle of the picture, also for a screen that does not start at 0,0.
 // Owns: the Screenshot shape, both capture paths and the geometry they report.
 // Never: decides when to capture (service.ts) or keeps images.
 
 import type { Host } from '../host.ts';
+import type { ScreenArea } from '../../shared/api/host-bridge.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { SECRET_LABEL } from '../../shared/secrets/secret-places.ts';
 import type { Rect, ShotGeometry } from './geometry.ts';
@@ -19,10 +21,13 @@ export interface Screenshot extends ShotGeometry {
   ocr?: Array<{ text: string; rect: [number, number, number, number] }>;
   /** B-080: a window picture of a window that is behind another one or off the screen (it draws itself; a click by coordinates hits what is in front). */
   covered?: boolean;
+  /** Host captures on a PC with several screens: all of them (by number) and which one the picture shows. */
+  screens?: ScreenArea[];
+  shown?: number | 'all';
 }
 
 export interface HelperShotInput {
-  display?: number;
+  display?: number | 'all';
   window?: number;
   region?: Rect;
   maxEdge: number;
@@ -59,18 +64,27 @@ export async function helperShot(helper: HelperClient, input: HelperShotInput, a
 }
 
 /**
- * Screenshot of a display through the host. PNG (default) is downscaled to `maxEdge` here;
+ * Screenshot of a screen (or 'all') through the host. PNG (default) is downscaled to `maxEdge` here;
  * 'jpeg' is passed through as the host encoded it (previews – cheap, full size).
  */
-export async function hostShot(host: Host, display: number | undefined, maxEdge: number, at: number, format: 'png' | 'jpeg' = 'png'): Promise<Screenshot> {
+export async function hostShot(host: Host, display: number | 'all' | undefined, maxEdge: number, at: number, format: 'png' | 'jpeg' = 'png'): Promise<Screenshot> {
   const capture = host.capture;
   if (!capture) throw new WorkforceError('unavailable', 'This PC has no screen to capture (headless runtime).');
-  const raw = await capture.screenshot({ display: display ?? 0 }, format);
-  const data = raw.data instanceof Uint8Array ? raw.data : new Uint8Array(raw.data);
-  if (raw.mime === 'image/png' || isPng(data)) {
+  const shown = display ?? 0;
+  const raw = await capture.screenshot({ display: shown }, format, shown === 'all' ? maxEdge : undefined);
+  let data = raw.data instanceof Uint8Array ? raw.data : new Uint8Array(raw.data);
+  let { width, height, mime } = raw;
+  let scale = 1;
+  if (mime === 'image/png' || isPng(data)) {
     const small = shrinkPng(data, maxEdge);
     const size = pngSize(small.data);
-    return { data: small.data, mime: 'image/png', width: size?.width ?? raw.width, height: size?.height ?? raw.height, origin: { x: 0, y: 0 }, scale: small.scale, source: 'host', at };
+    ({ data, scale } = small);
+    [width, height, mime] = [size?.width ?? width, size?.height ?? height, 'image/png'];
   }
-  return { data, mime: raw.mime, width: raw.width, height: raw.height, origin: { x: 0, y: 0 }, scale: 1, source: 'host', at };
+  return {
+    data, mime, width, height, source: 'host', at,
+    origin: { x: raw.area?.x ?? 0, y: raw.area?.y ?? 0 },
+    scale: raw.area && width ? raw.area.width / width : scale, // screen pixels per image pixel, whatever size the capture came in
+    ...(raw.screens && raw.screens.length > 1 ? { screens: raw.screens, shown } : {}),
+  };
 }

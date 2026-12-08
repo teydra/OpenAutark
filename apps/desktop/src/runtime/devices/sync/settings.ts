@@ -17,7 +17,7 @@
 
 import type { Settings, SettingsPatch } from '../../../shared/model/system.ts';
 import { SECTIONS } from '../../settings/schema.ts';
-import { isSettingsSection, unknownKeys } from '../../settings/validate.ts';
+import { isSettingsSection, isStoredVoiceName, unknownKeys } from '../../settings/validate.ts';
 
 /** The keys each section carries as one unit – what PCs since 0.3.13 send in it (frozen 22.11.2026: never changed). */
 const BASE: Readonly<Record<string, readonly string[]>> = {
@@ -134,6 +134,12 @@ export function settingsPatch(local: Settings, incoming: Plain, merge = false): 
     const change = diff(plain(mine[name]) ? mine[name] : {}, plain(theirs) ? theirs : {}, merge);
     for (const key of unknownKeys(name, change)) delete change[key]; // a key this PC does not know stays kept (receive)
     if (Object.keys(change).length) addPart(patch, name, change);
+  }
+  // An older PC still sends a system voice name, which the store refuses: the name stays out, the rest applies.
+  const voice = patch.voice as Plain | undefined;
+  if (voice && isStoredVoiceName(voice.ttsVoice)) {
+    delete voice.ttsVoice;
+    if (!Object.keys(voice).length) delete patch.voice;
   }
   return patch as SettingsPatch;
 }

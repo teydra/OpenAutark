@@ -50,7 +50,7 @@ export async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: st
     if (endTaken(s, callId)) return;
     claims.set(s, (claims.get(s) ?? new Set<string>()).add(callId));
   }
-  const verdict = await say(voiceEndAsk(agents)).catch((error: unknown) => {
+  const verdict = await say(voiceEndAsk(agents, quiet(() => s.settings.get().profile?.language?.trim(), undefined))).catch((error: unknown) => {
     s.log.info('call voice gave no end verdict', { conversationId, error: String(error) });
     return undefined;
   });

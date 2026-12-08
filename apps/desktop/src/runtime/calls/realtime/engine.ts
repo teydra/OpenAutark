@@ -25,6 +25,8 @@ export interface VoiceEngineConfig {
   instructions: string;
   /** Provider voice name, when the agent has one the provider knows. */
   voice?: string;
+  /** Preferred speech speed; providers may not support it. */
+  speed?: number;
   /** Recent chat lines as context, oldest first. */
   history: Array<{ role: 'user' | 'assistant'; text: string }>;
   /** Offer the hand-over function (work that needs the agent's tools). */

@@ -49,8 +49,8 @@ test('the failing case: a Tasks-page task closed quietly – the closing words s
   assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => [message.body, message.silent]), [[LIST, false]], 'one visible line of the owner with the closing words');
   assert.deepEqual(h.lines(task.id, HUMAN_ID).map((message) => message.body), [ASK], 'still once');
   // the UI draws no second bubble of the same words (TaskStart): the stored line holds them
-  assert.equal(startOf(h.tasks.get(task.id)!, task.id, asked[0]), null);
-  assert.notEqual(startOf(h.tasks.get(task.id)!, task.id, undefined), null, 'a room without that line still starts with the task');
+  assert.equal(startOf(h.tasks.get(task.id)!, task.id, h.chats.messages(task.id, { limit: 50 })), null);
+  assert.notEqual(startOf(h.tasks.get(task.id)!, task.id), null, 'a room without that line still starts with the task');
 });
 
 test('owner change: after Tom hands the person\'s task to Ida, Ida owes the answer in its room; Tom\'s closing words there stay in his run log', async () => {

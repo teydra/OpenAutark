@@ -45,7 +45,7 @@ export function readCodexTokens(home: string, files: TokenFiles = realFiles): Co
 
 /** The Codex account's ChatGPT login with its account id, read now. Throws a WorkforceError with a safe sentence when there is none. */
 export function readLoginToken(account: Pick<Account, 'provider' | 'home'>, files: TokenFiles = realFiles): LoginToken {
-  if (account.provider !== 'codex' || !account.home) throw new WorkforceError('unavailable', 'Only a Codex (ChatGPT) account can carry a call on its plan.');
+  if (account.provider !== 'codex' || !account.home) throw new WorkforceError('unavailable', 'Only a ChatGPT account can carry a call on its plan.');
   const login = readCodexTokens(account.home, files);
   if (!login?.accountId || (login.authMode !== undefined && login.authMode !== 'chatgpt')) throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN);
   return { token: login.token, accountId: login.accountId };

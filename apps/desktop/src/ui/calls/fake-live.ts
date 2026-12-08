@@ -29,7 +29,7 @@ function base(conversationId: string, now: number): CallLiveState {
       { agentId: 'agent-noel', name: 'Noel', role: 'knocking', by: 'agent:agent-noel', why: 'I built that page', since: now - 8_000 },
     ],
     people: [],
-    voice: { engine: 'codex-live', model: 'gpt-live-1.1-codex', transport: 'webrtc', account: 'Codex plan', paid: 'plan', unofficial: true, mode: 'live', wordsSpoken: 312 },
+    voice: { engine: 'codex-live', model: 'gpt-live-1.1-codex', transport: 'webrtc', account: 'ChatGPT plan', paid: 'plan', unofficial: true, mode: 'live', wordsSpoken: 312 },
     gate: { pending: false },
     caption: [
       { at: now - 9_000, from: 'person', name: 'You', text: 'Nimm den Server, nicht Linux.', source: 'person-mic' },

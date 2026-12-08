@@ -7,7 +7,7 @@
 // anyone can be called from here. A missed call counts for the tab's badge until the page was shown on this device.
 // Owns: these rules. Never: reads stores, the clock or the DOM (callers pass `now`, the chats and the seen time), renders.
 
-import { callState, type CallRecord, type CallState } from '../../shared/model/call.ts';
+import { callState, personCanJoinCall, type CallRecord, type CallState } from '../../shared/model/call.ts';
 import type { RecentCall } from '../../shared/model/call-live.ts';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -73,6 +73,23 @@ export function variantOf(chat: ListChat | undefined, call?: RecentCall): EntryV
   if (chat.task) return 'bar';
   const others = chat.members.filter((member) => !member.leftAt && member.memberId !== HUMAN_ID);
   return others.length > 1 ? 'bar' : 'row';
+}
+
+/** Whether a chat has a standing voice room: a room, or more than one other member. The header cell and the Rooms list share it. */
+export function hasRoom(chat: ListChat): boolean {
+  return chat.settings.room === true || variantOf(chat) === 'bar';
+}
+
+/**
+ * The Calls page's Rooms: the chats with a room that the person may come into – the rule of the runtime's door
+ * (shared/model/call.ts personCanJoinCall), so an agents-only group is not offered. The default room first.
+ */
+export function roomList<T extends ListChat>(chats: readonly T[], search: { query: string; title: (chat: T) => string }): T[] {
+  const query = search.query.trim().toLowerCase();
+  return chats.filter((chat) => !chat.archivedAt && !chat.task && hasRoom(chat)
+    && personCanJoinCall(chat, chat.members.some((member) => member.memberId === HUMAN_ID && !member.leftAt))
+    && (!query || search.title(chat).toLowerCase().includes(query)))
+    .sort((a, b) => Number(!!b.settings.defaultRoom) - Number(!!a.settings.defaultRoom));
 }
 
 /** Whether a call is a missed one this device has not shown on the Calls page yet. */

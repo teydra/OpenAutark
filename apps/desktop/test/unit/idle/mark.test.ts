@@ -1,6 +1,7 @@
 // The idle mark `<idle/>` (round 04.12.2026, DESIGN B1) where it is read – agents/chat-out.ts chatBlocks and stripIdle – and
 // where it becomes the turn's outcome – agents/turn-finish.ts finishTurn: alone on a line (also `<idle>`, `<idle />`,
-// `<idle></idle>`, with spaces), as a block's last line, never inside a ``` fence, never in `rest`, a posted body, the
+// `<idle></idle>`, with spaces) or beside words (08.12.2026), as a block's last line, never quoted (``` fence, inline
+// code), never in `rest`, a posted body, the
 // journaled answer or a spoken one; `idle` only for a whole text; a text of only the mark leaves the person's line
 // unanswered; an effectful call marks the turn as worked; a call turn says so.
 // Owns: these assertions only. Never: real engines.
@@ -27,9 +28,32 @@ test('the mark alone on a line – every accepted form, with spaces – leaves r
   assert.equal(chatBlocks('<idle/>', { final: true }).rest, '', 'a text of only the mark has no rest');
 });
 
-test('not the mark: words beside it on the line, inside a ``` fence, or no mark at all', () => {
-  const beside = chatBlocks('Done for today <idle/>', { final: true });
-  assert.deepEqual([beside.rest, beside.idle], ['Done for today <idle/>', false]);
+// 08.12.2026 (Sara, 3.4.6): a short reply came as "ok<idle/>" and stood so in the chat.
+test('the mark on the same line as words leaves them and counts', () => {
+  for (const [text, rest] of [
+    ['ok<idle/>', 'ok'], ['Done. <idle />', 'Done.'], ['ok <IDLE/>', 'ok'], ['ok<idle></idle>  ', 'ok'], ['ok<idle>', 'ok'],
+    ['<idle/> Done.', 'Done.'], ['Sent.<idle/>\r\nBye.', 'Sent.\nBye.'], ['One.\nTwo.<idle/>\nThree.', 'One.\nTwo.\nThree.'],
+    ['I end with `<idle/>`.<idle/>', 'I end with `<idle/>`.'], ['A stray ` here <idle/>', 'A stray ` here'],
+    ['```not a fence``` ok <idle/>', '```not a fence``` ok'],
+  ]) {
+    const final = chatBlocks(text, { final: true });
+    assert.deepEqual([final.rest, final.idle], [rest, true], JSON.stringify(text));
+  }
+  const body = chatBlocks('<chat to="ch_a">ok<idle/></chat>', { final: true });
+  assert.deepEqual([body.blocks[0].body, body.idle], ['ok', true], 'in a block body too');
+  const tail = chatBlocks('Sent it.\n<chat to="ch_a">Here.</chat><idle/>', { final: true });
+  assert.deepEqual([tail.blocks[0].body, tail.rest, tail.idle], ['Here.', 'Sent it.', true], 'right after a closing tag');
+  const beside = chatBlocks('Noted. <chat to="ch_a">Here.</chat> <idle/>', { final: true });
+  assert.deepEqual([beside.rest, beside.idle], ['Noted.', true], 'on the line of a block and words');
+});
+
+test('not the mark: quoted in inline code or a ``` fence, or no mark at all', () => {
+  for (const text of ['I end with `<idle/>` when nothing is left.', '`ok<idle/>`', 'Write ``a ` <idle />`` so.']) {
+    const code = chatBlocks(text, { final: true });
+    assert.deepEqual([code.rest, code.idle], [text, false], text);
+  }
+  const inBody = chatBlocks('<chat to="ch_a">The mark is `<idle/>`.</chat>', { final: true });
+  assert.deepEqual([inBody.blocks[0].body, inBody.idle], ['The mark is `<idle/>`.', false]);
   const quoted = 'I end with the mark like this:\n```\n<idle/>\n```';
   assert.deepEqual([chatBlocks(quoted, { final: true }).rest, chatBlocks(quoted, { final: true }).idle], [quoted, false]);
   const after = chatBlocks('Example:\n```text\n<idle/>\n```\nNow for real.\n<idle/>', { final: true });
@@ -84,6 +108,13 @@ test('finishTurn: the mark is on the outcome, the person reads the text without 
   assert.equal(outcome.worked, undefined, 'no call ran');
   const plain = await finished('Yes – all four are filed.');
   assert.equal(plain.outcome.idle, undefined, 'no mark, no idle');
+});
+
+test('finishTurn: "ok<idle/>" reaches the person as "ok" and ends the turn idle', async () => {
+  const { outcome, mine, journaled } = await finished('ok<idle/>');
+  assert.equal(outcome.idle, true);
+  assert.deepEqual(mine, ['ok']);
+  assert.deepEqual(journaled, ['ok']);
 });
 
 test('finishTurn: a text of only the mark sends nothing – the person\'s line stays unanswered (an open loop)', async () => {

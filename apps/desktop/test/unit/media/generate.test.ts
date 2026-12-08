@@ -163,8 +163,8 @@ test('the tools without a model fail with what to add; agent voices are validate
     assert.equal(cleanVoice(' en-US-Ava '), 'en-US-Ava');
     // migration 007: the voice is stored with the agent
     const repo = new AgentRepo(t.h.db);
-    repo.save({ ...t.h.org.require('ag_ada'), voice: 'shimmer' });
-    assert.equal(repo.get('ag_ada')?.voice, 'shimmer');
+    repo.save({ ...t.h.org.require('ag_ada'), voice: { name: 'shimmer' } });
+    assert.deepEqual(repo.get('ag_ada')?.voice, { name: 'shimmer' });
     repo.save({ ...t.h.org.require('ag_ada'), voice: undefined });
     assert.equal(repo.get('ag_ada')?.voice, undefined);
   } finally { t.temp.cleanup(); }

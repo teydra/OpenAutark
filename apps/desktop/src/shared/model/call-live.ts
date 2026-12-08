@@ -219,6 +219,8 @@ export interface LiveVoiceConfig {
   engine: VoiceEngineId;
   model: string;
   voice?: string;
+  /** Preferred speech speed; providers may not support it. */
+  speed?: number;
   /** Standing rules + who speaks (runtime/calls/live/voice-context.ts). */
   instructions: string;
   /** The context pack of the in-call agents (≤ 3k tokens). */

@@ -2,8 +2,10 @@
 // one launch per OS:
 //   Windows – a hidden PowerShell starts a visible PowerShell window and waits for that window
 //             process to close (not for a browser it opened). Both scripts are fixed and
-//             -EncodedCommand; the CLI path, its arguments and the title travel only in
-//             environment variables, so nothing is quoted.
+//             -EncodedCommand; the CLI path, its command line and the title travel only in
+//             environment variables, so no script holds them. The CLI is started as a .NET process:
+//             Windows PowerShell 5.1 switches the console's colour codes off for what it starts with `&`,
+//             and the window then showed them as text (08.12.2026, `grok login`).
 //   macOS   – Terminal through osascript (`do script`); Terminal's shell does not inherit our
 //             environment, so the account's own variables are written into the command, single-quoted,
 //             and it starts in the home folder, so the command first changes into `cwd` (quoted).
@@ -19,6 +21,7 @@ import { promises as fsp, constants as fsConstants } from 'node:fs';
 import type { Lease, Supervisor } from '../system/supervisor.ts';
 import type { Executable } from './executables.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { quoteArg } from '../../shared/windows-args.ts';
 
 export interface TerminalRequest {
   exe: Executable;
@@ -51,11 +54,13 @@ export const encodePowerShell = (script: string) => Buffer.from(script, 'utf16le
 /** POSIX single quotes ('it'\''s'). */
 export const shellQuote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
 
-/** The visible window: runs the CLI with the arguments from the environment, then waits for Enter. */
+/** The visible window: runs the CLI with the command line from the environment, then waits for Enter. */
 const WINDOW_SCRIPT = [
   '$Host.UI.RawUI.WindowTitle = $env:WORKFORCE_TERMINAL_TITLE',
-  '$argv = @(ConvertFrom-Json $env:WORKFORCE_TERMINAL_ARGS)',
-  '& $env:WORKFORCE_TERMINAL_EXE @argv',
+  '$cli = New-Object Diagnostics.ProcessStartInfo $env:WORKFORCE_TERMINAL_EXE',
+  '$cli.Arguments = $env:WORKFORCE_TERMINAL_ARGS',
+  '$cli.UseShellExecute = $false', // same window, same console mode
+  '[Diagnostics.Process]::Start($cli).WaitForExit()',
   "Write-Host ''",
   `Read-Host '${CLOSE_PROMPT}' | Out-Null`,
 ].join('\n');
@@ -82,7 +87,7 @@ export function terminalLaunch(platform: NodeJS.Platform, request: TerminalReque
     return {
       command: path.win32.join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
       args: ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodePowerShell(LAUNCH_SCRIPT)],
-      env: { ...request.env, WORKFORCE_TERMINAL_EXE: request.exe.command, WORKFORCE_TERMINAL_ARGS: JSON.stringify(argv), WORKFORCE_TERMINAL_TITLE: request.title },
+      env: { ...request.env, WORKFORCE_TERMINAL_EXE: request.exe.command, WORKFORCE_TERMINAL_ARGS: argv.map(quoteArg).join(' '), WORKFORCE_TERMINAL_TITLE: request.title },
     };
   }
   const assignments = Object.entries(request.extra).map(([key, value]) => `${key}=${value}`);

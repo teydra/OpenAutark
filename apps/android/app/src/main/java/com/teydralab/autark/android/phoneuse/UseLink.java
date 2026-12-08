@@ -67,6 +67,10 @@ public final class UseLink {
     static final String UNLINKED = PageLink.UNLINKED;
     private static volatile UseLink linked;
     private static volatile Runnable linkChanged;
+    private static Runnable callStarted;
+    /** Main thread: the pending bubble entry observes the page's ordinary voice.live call event. */
+    static void watchCall(Runnable listener) { callStarted = listener; }
+    public static void pageCallStarted() { Runnable listener = callStarted; callStarted = null; if (listener != null) listener.run(); }
 
     private final Context context;
     private final String origin;
@@ -95,6 +99,9 @@ public final class UseLink {
 
     /** The company this link goes to (its local origin, no secret): what a value read from the PC belongs to. */
     String origin() { return origin; }
+
+    /** Whether the paired company has a live device link now. */
+    boolean reachable() { return !stopped && link.linked(); }
 
     /** This phone's device id in the paired company: the bubble keeps its recipient per company under it (BubbleTarget). */
     public String deviceId() { return deviceId; }

@@ -8,6 +8,7 @@
 // Never: a phone or a PC.
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.relay.Json;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -22,6 +23,23 @@ public final class OutboxTest {
     private static int assertions;
     /** The company the entries are for (its link's place, UseLink.origin). */
     private static final String HERE = "http://127.0.0.1:47920";
+
+    private static void callFailure(File root) throws Exception {
+        Outbox outbox = new Outbox(root);
+        Outbox.Entry saved = outbox.putLog(HERE, 123L, "call.failed", Json.map("reason", "unreachable", "chatId", "head"));
+        Outbox restarted = new Outbox(root);
+        Outbox.Entry loaded = restarted.entries().get(0);
+        check("log".equals(loaded.kind) && saved.clientId.equals(loaded.clientId), "failure survives restart with id");
+        Outbox.Round waiting = restarted.round((method, params) -> { throw new Outbox.Waiting(); }, HERE);
+        check(waiting.waiting && restarted.size() == 1, "offline failure remains queued");
+        Outbox.Round sent = new Outbox(root).round((method, params) -> {
+            check("phone.log".equals(method), "failure RPC");
+            check(saved.clientId.equals(params.get("id")) && "1970-01-01T00:00:00.123Z".equals(params.get("at")), "stable id and timestamp");
+            check("call.failed".equals(params.get("event")) && Json.map("reason", "unreachable", "chatId", "head").equals(params.get("fields")), "failure details");
+            return null;
+        }, HERE);
+        check(sent.sent.size() == 1 && restarted.isEmpty(), "delivered failure removed");
+    }
 
     private static void check(boolean ok, String what) {
         assertions++;
@@ -67,6 +85,7 @@ public final class OutboxTest {
     public static void main(String[] args) throws Exception {
         File root = Files.createTempDirectory("outbox-test").toFile();
         try {
+            callFailure(new File(root, "failure"));
             lift(new File(root, "lift"));
             lostAnswer(new File(root, "lost"));
             refusals(new File(root, "refused"));

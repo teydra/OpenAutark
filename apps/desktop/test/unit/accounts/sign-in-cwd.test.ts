@@ -46,7 +46,7 @@ test('sign-in cwd: without a folder the OS temp folder is used; the Kimi Code te
   assert.match(calls[1].command, /powershell\.exe$/i, 'the visible terminal launcher');
   assert.equal(calls[1].options.cwd, os.tmpdir(), 'the window inherits the launcher folder');
   assert.equal(calls[1].options.env?.WORKFORCE_TERMINAL_EXE, '/bin/kimi', 'the kimi executable for provider kimi-cli');
-  assert.equal(calls[1].options.env?.WORKFORCE_TERMINAL_ARGS, JSON.stringify(['login']));
+  assert.equal(calls[1].options.env?.WORKFORCE_TERMINAL_ARGS, 'login');
   assert.equal(calls[1].options.env?.KIMI_CODE_HOME, '/fake-data/accounts/kimi-cli/acc_kimi');
   await service.dispose();
 });

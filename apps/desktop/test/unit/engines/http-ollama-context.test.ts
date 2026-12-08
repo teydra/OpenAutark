@@ -55,7 +55,7 @@ test('a turn larger than the model can hold fails with the reason, and nothing i
   const engine = new CompatibleEngine({ apiKey: async () => undefined });
   const result = await engine.run(turnInput({ account: account({ provider: 'ollama', baseUrl: `${server.url}/v1` }), model: 'small', input: [{ type: 'text', text: 'word '.repeat(6000) }] }).input);
   assert.equal(result.stop, 'error');
-  assert.match(result.error?.message ?? '', /larger than small's context window \(8k tokens\)/);
+  assert.match(result.error?.message ?? '', /small's maximum context is 8192.*Choose a model/);
   assert.equal(server.hits('/v1/chat/completions').length, 0);
 });
 
@@ -78,4 +78,18 @@ test('other compatible servers never hear of it', async (t) => {
   await engine.run(turnInput({ account: account({ provider: 'lmstudio', baseUrl: `${server.url}/v1` }), model: 'gemma4:12b' }).input);
   assert.equal(server.hits('/api/show').length, 0);
   assert.equal(server.hits('/v1/chat/completions')[0].body.model, 'gemma4:12b');
+});
+
+ test('a failed context model creation stops before the completion instead of using an unknown default', async (t) => {
+  const server = await serve((req, res) => {
+    if (req.path === '/api/show') sendJson(res, 200, { model_info: { 'llama.context_length': 131072 } });
+    else if (req.path === '/api/create') sendJson(res, 500, { error: 'failed' });
+    else sendSse(res, [{ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }, '[DONE]']);
+  });
+  t.after(() => server.close());
+  const engine = new CompatibleEngine({ apiKey: async () => undefined });
+  const result = await engine.run(turnInput({ account: account({ provider: 'ollama', baseUrl: `${server.url}/v1` }), model: 'small', input: [{ type: 'text', text: 'word '.repeat(6000) }] }).input);
+  assert.equal(result.stop, 'error');
+  assert.match(result.error?.message ?? '', /could not set small's context to 32768 tokens.*Check that Ollama can create models/);
+  assert.equal(server.hits('/v1/chat/completions').length, 0);
 });

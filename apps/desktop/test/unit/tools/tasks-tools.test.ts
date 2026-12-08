@@ -24,6 +24,7 @@ import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 import { onlyMeLine } from '../../../src/runtime/tasks/service.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { markUsed } from '../../../src/runtime/library/used.ts';
+import { followUpPass } from '../../../src/runtime/tasks/follow-up.ts';
 
 function setup() {
   const h = harness(); // Sat 17 Oct 2026 09:00 UTC
@@ -187,6 +188,34 @@ test('a wait line: a name first waits on them, a to-do\'s id on that to-do, else
   assert.equal(h.tasks.get(work.id)!.waitingOn?.on, 'outside');
   await h.run('tasks.update', { id: work.id, status: 'open' });
   assert.equal(h.tasks.get(work.id)!.status, 'open');
+});
+
+test('a wait line naming a finished task: the name first still waits on them, a finished task is no wait, and the follow-up pass leaves it (feedback 4DC52B8C)', async () => {
+  const h = setup();
+  h.org.add(agent('ag_lea', 'Lea'));
+  const work = h.tasks.create({ title: 'Release 0.3.39', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: HUMAN_ID });
+  const build = h.tasks.create({ title: 'Signed build', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
+  const open = h.tasks.create({ title: 'Store review', assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: HUMAN_ID });
+  h.tasks.finish(build.id, { status: 'done', summary: 'Signed.' }, 'ag_jonas');
+  const pass = () => followUpPass(h.tasks as never, () => true, true);
+
+  await h.run('tasks.update', { id: work.id, status: 'waiting', waiting: `Jonas: merge it (after ${build.id} and ${open.id})` });
+  assert.deepEqual([h.tasks.get(work.id)!.waitingOn?.on, h.tasks.get(work.id)!.waitingOn?.who], ['who', 'ag_jonas'], 'the name first wins over ids in the line');
+  pass();
+  assert.equal(h.tasks.get(work.id)!.status, 'waiting', 'the follow-up repair does not reopen a wait on a person');
+
+  await h.run('tasks.update', { id: work.id, waiting: `${build.id} is done; the notary signs` });
+  assert.equal(h.tasks.get(work.id)!.waitingOn?.on, 'outside', 'a finished task is context, never a wait');
+  pass();
+  assert.equal(h.tasks.get(work.id)!.status, 'waiting');
+
+  await h.run('tasks.update', { id: work.id, after: [], status: 'waiting', waiting: `Lea: release it (${build.id} done)` });
+  assert.deepEqual([h.tasks.get(work.id)!.status, h.tasks.get(work.id)!.waitingOn?.who], ['waiting', 'ag_lea'], 'clearing after in the same call keeps the wait');
+  pass();
+  assert.equal(h.tasks.get(work.id)!.status, 'waiting', 'no reopening, so no repeated completion wake');
+
+  await h.run('tasks.update', { id: work.id, waiting: `${open.id}: the store review` });
+  assert.deepEqual(h.tasks.get(work.id)!.waitingOn?.ids, [open.id], 'an unfinished task still is a wait');
 });
 
 test('tasks.list: my quests; one quest whole with its to-dos and thread; the open work a text is about; the person\'s; what ended', async () => {
