@@ -1,0 +1,127 @@
+// Owns: the call the to-do bubble asked the page for (owner 19.11.2026: a call from the bubble runs without the app coming
+// up). The call is the page's – the same as the app's call button (PhoneRoutes.call); this only follows what the page says
+// about it ('voice.live' {on, kind, connected}, MainActivity.voiceLive): when the app steps back (once, as soon as the voice
+// is connected, only when the tap came from outside the app), what the dot shows, whether a tap on the dot has a call to
+// end, and when a call that never started or that ended is over. Main thread only. Pure Java, so a host test pins it.
+// Never: starts, stops or hears any audio, or knows Android.
+package com.teydralab.autark.android.phoneuse;
+
+public final class DotCall {
+    /** One phone, one bubble: the activity tells it, the bubble asks it. */
+    public static final DotCall PHONE = new DotCall();
+    /** The page has this long after the tap to start the call. */
+    public static final long START_MS = 20_000;
+    /** The page's voice may be off this long inside one call (the live voice hands over to the free one). */
+    public static final long GAP_MS = 3_000;
+
+    /** What the dot shows: no call, a call on its way (or between two voices), a connected call. */
+    public enum Dot { NONE, CONNECTING, LIVE }
+    /** What the app does after the page's report: nothing, step back behind the app the person was in, end the page's call. */
+    public enum Step { NOTHING, BACK, STOP }
+    /** Whether the bubble's call is over by itself: not, it ran and ended, it never connected. */
+    public enum Over { NO, ENDED, FAILED }
+
+    private boolean asked;    // a call of the bubble's is on its way or runs
+    private boolean live;     // it was connected
+    private boolean pageCall; // the page holds a call now
+    private boolean back;     // the app still owes the step back
+    private boolean unwanted; // ended on the dot before the page had started it
+    private long askedAt;
+    private long goneAt = -1; // when the page's call went off (-1: not)
+    private Runnable watcher;
+
+    /** The bubble's own look follows (null: nobody watches). */
+    void watch(Runnable changed) { watcher = changed; }
+
+    /**
+     * The tap on Call. `fromOutside`: another app (or the home screen) was in front, so the person is brought back there
+     * once the voice is connected. While the page already holds a call the app stays: the page swaps one call for the other,
+     * and from the background the new one would not get the microphone.
+     */
+    void ask(boolean fromOutside, long now) {
+        asked = true;
+        live = false;
+        back = fromOutside && !pageCall;
+        unwanted = false;
+        askedAt = now;
+        goneAt = -1;
+        changed();
+    }
+
+    /** The page's voice now: `call` while it holds a call, `connected` once that call's voice is up. */
+    public Step heard(boolean call, boolean connected, long now) {
+        boolean had = pageCall;
+        pageCall = call;
+        if (unwanted && call) {
+            unwanted = false;
+            if (now - askedAt <= START_MS) return Step.STOP;
+        }
+        if (!asked) return Step.NOTHING;
+        Step step = Step.NOTHING;
+        if (call) {
+            goneAt = -1;
+            if (connected) {
+                live = true;
+                if (back && now - askedAt <= START_MS) step = Step.BACK;
+                back = false;
+            }
+        } else if (had) goneAt = now;
+        changed();
+        return step;
+    }
+
+    /** The app left the screen by itself or by the person: nothing is stepped back later. */
+    public void left() { back = false; }
+
+    /** The app did not open: no call. */
+    void drop() {
+        asked = false;
+        back = false;
+        changed();
+    }
+
+    /** The dot's tap. True: the bubble's call is to be ended now. */
+    boolean end() {
+        if (!asked) return false;
+        asked = false;
+        back = false;
+        unwanted = !pageCall; // not started yet: it is ended as soon as the page has it
+        changed();
+        return true;
+    }
+
+    boolean active() { return asked; }
+
+    Dot dot() {
+        if (!asked) return Dot.NONE;
+        return live && pageCall ? Dot.LIVE : Dot.CONNECTING;
+    }
+
+    /** How long until due() may say the call is over; -1 while the page holds it (or none is asked). */
+    long overIn(long now) {
+        if (!asked || pageCall) return -1;
+        long until = goneAt >= 0 ? goneAt + GAP_MS : askedAt + START_MS;
+        return Math.max(0, until - now);
+    }
+
+    /** Says once that the call is over: the page's voice stayed off, or never came. */
+    Over due(long now) {
+        if (overIn(now) != 0) return Over.NO;
+        Over over = live ? Over.ENDED : Over.FAILED;
+        asked = false;
+        back = false;
+        changed();
+        return over;
+    }
+
+    /** The letter on the dot: the first of `name`, a phone when there is none. */
+    static String initial(String name) {
+        String plain = name == null ? "" : name.trim();
+        if (plain.isEmpty()) return "☎";
+        return new String(Character.toChars(Character.toUpperCase(plain.codePointAt(0))));
+    }
+
+    private void changed() {
+        if (watcher != null) watcher.run();
+    }
+}
