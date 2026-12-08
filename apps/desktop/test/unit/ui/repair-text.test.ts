@@ -81,3 +81,9 @@ test('the keyring screen says what happened in the check’s own line and never 
   assert.equal(problemText(problem('keyring_unavailable'), []).body[0], 'Your data was not opened.');
   assert.doesNotMatch(body.join(' '), /quit/i);
 });
+
+test('a lost device key on Linux points back to KDE before support; other systems never read it', () => {
+  const lost = problem('device_key_unavailable');
+  assert.equal(problemText(lost, [], true).body[1], 'Set up under KDE? Start Autark in KDE again.');
+  assert.doesNotMatch(problemText(lost, []).body.join(' '), /KDE/);
+});

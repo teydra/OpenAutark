@@ -15,6 +15,7 @@ import type { RepairReleases, RepairState } from '../../shared/model/repair.ts';
 import { confirm, ConfirmHost } from '../lib/dialog.tsx';
 import { errorText } from '../lib/rpc.ts';
 import { fullDate } from '../lib/format.ts';
+import { os } from '../lib/platform.ts';
 import { Button, Icon } from '../lib/ui.tsx';
 import { copyLabel, KEYRING_HELP_URL, problemText, restorable, screenStatus, type LastAction, type RepairAction } from './repair-text.ts';
 import { exportData, exportDiagnostics, getVersion, listVersions, restoreCopy, retryStart, startFresh } from './repair-state.ts';
@@ -32,7 +33,7 @@ export function RepairScreen(props: { state: RepairState }) {
   const needsKeyring = problem.code === 'keyring_unavailable';
   const canRestore = !needsKeyring && problem.code !== 'device_key_unavailable';
   const copies = state.backups.filter((copy) => restorable(copy, state.appSchema));
-  const text = problemText(problem, copies);
+  const text = problemText(problem, copies, os === 'linux');
   const twoChoices = !!needed || problem.code === 'data_unreadable';
   const keepHint = needed && (followUp
     ? `Two steps: install and open ${needed}, then ${followUp}. Then update.`
