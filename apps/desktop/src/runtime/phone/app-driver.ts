@@ -90,6 +90,8 @@ export function phoneGone(acts = true): string {
     : 'The phone went offline before it answered this step. phone.devices shows when it is back; then I read it again.';
 }
 
+const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
+
 /** Appended where the PC refuses before anything left for the phone. */
 const NOT_SENT = 'The step was not sent.';
 
@@ -157,8 +159,9 @@ export class AppPhones implements PhoneDriver {
 
   async screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> {
     const device = this.pick(serial);
-    const shot = await this.ask(device, 'screenshot', {}, step) as { data?: unknown; mime?: unknown; width?: unknown; height?: unknown; screen?: { width?: unknown; height?: unknown } };
+    const shot = await this.ask(device, 'screenshot', step?.bubble ? { bubble: true } : {}, step) as { data?: unknown; mime?: unknown; width?: unknown; height?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
     if (typeof shot?.data !== 'string') throw new WorkforceError('unavailable', 'The phone sent no screenshot (it needs Android 11 or newer).');
+    if (step?.bubble && shot.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
     const width = num(shot.width);
     const screen = { width: num(shot.screen?.width) || width, height: num(shot.screen?.height) || num(shot.height) };
     return {
@@ -184,15 +187,21 @@ export class AppPhones implements PhoneDriver {
 
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {
     const device = this.pick(serial);
-    const tree = await this.ask(device, 'ui_tree', step?.passive ? { passive: true } : {}, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown } };
+    const args = { ...(step?.passive ? { passive: true } : {}), ...(step?.bubble ? { bubble: true } : {}) };
+    const tree = await this.ask(device, 'ui_tree', args, step) as { nodes?: unknown; screen?: { width?: unknown; height?: unknown }; bubble?: unknown };
+    if (step?.bubble && tree?.bubble !== true) throw new WorkforceError('unavailable', NEEDS_BUBBLE_APP);
     const nodes = Array.isArray(tree?.nodes) ? tree.nodes.slice(0, 3000).map(safeNode) : [];
     const rendered = renderDump(nodes);
     const screen = tree?.screen && num(tree.screen.width) ? { width: num(tree.screen.width), height: num(tree.screen.height) } : screenOf(nodes);
     return { serial: device, text: rendered.text, count: rendered.count, truncated: rendered.truncated, nodes, ...(screen ? { screen } : {}) };
   }
 
+  /** With `bubble` a step of its own: an app that does not know it touches nothing, never the app under the bubble. */
   async tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<void> {
-    await this.ask(this.pick(serial), 'tap', { x: Math.round(x), y: Math.round(y) }, step);
+    await this.ask(this.pick(serial), step?.bubble ? 'bubble_tap' : 'tap', { x: Math.round(x), y: Math.round(y) }, step).catch((error: unknown) => {
+      if (error instanceof WorkforceError && /^Unknown step bubble_tap\b/i.test(error.message)) throw new WorkforceError('unavailable', `${NEEDS_BUBBLE_APP} Nothing was touched.`);
+      throw error;
+    });
   }
 
   async swipe(serial: string | undefined, from: { x: number; y: number }, to: { x: number; y: number }, durationMs = 400, step?: PhoneStepOptions, via?: Array<{ x: number; y: number }>): Promise<void> {
