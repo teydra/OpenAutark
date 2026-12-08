@@ -81,3 +81,11 @@ test('the keyring screen says what happened in the check’s own line and never 
   assert.match(problemText(problem('keyring_unavailable'), []).body[0], /^No system keyring is available/);
   assert.doesNotMatch(body.join(' '), /quit/i);
 });
+
+test('a German system gets the keyring page in German, whatever the check’s reason', () => {
+  const german = problemText(problem('keyring_unavailable', { detail: 'Secure storage is not available on this system.' }), [], 'de-DE');
+  assert.equal(german.title, 'Autark braucht einen entsperrten System-Schlüsselbund');
+  assert.equal(german.body[0], 'Auf diesem System gibt es keinen sicheren Speicher. Deine Daten wurden nicht geöffnet.');
+  assert.match(problemText(problem('keyring_unavailable'), [], 'de_AT').body[0], /^Es ist kein System-Schlüsselbund/);
+  assert.equal(problemText(problem('keyring_unavailable'), [], 'fr-FR').title, 'Autark needs an unlocked system keyring');
+});

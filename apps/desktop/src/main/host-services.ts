@@ -22,6 +22,7 @@ import { audioRequest, type AudioRequest } from './media-audio.ts'; // B-058 T2
 import { imageRequest, type ImageRequest } from './media-image.ts';
 import { previewRequest, type PreviewRequest } from '../shared/model/video-preview.ts'; // 17.11.2026
 import { externalUrl } from './security.ts';
+import { NO_KEYRING, NO_SECURE_STORAGE } from '../shared/text/keyring-texts.ts';
 import type { SideBrowserCall, SideBrowserResult } from '../shared/model/side-browser.ts'; // B-055
 
 /** Electron's asynchronous safeStorage (the synchronous calls are gone in Electron 46); reads secrets the synchronous calls wrote. */
@@ -200,20 +201,19 @@ export class HostServices {
 
   private async storageProblem(): Promise<string | undefined> {
     try {
-      if (!(await this.deps.safeStorage.isAsyncEncryptionAvailable())) return 'Secure storage is not available on this system.';
-    } catch { return 'Secure storage is not available on this system.'; }
+      if (!(await this.deps.safeStorage.isAsyncEncryptionAvailable())) return NO_SECURE_STORAGE;
+    } catch { return NO_SECURE_STORAGE; }
     let backend: string | undefined;
     try { backend = this.deps.safeStorage.getSelectedStorageBackend?.(); } catch { backend = undefined; }
     const linux = (this.deps.platform ?? process.platform) === 'linux';
-    const noKeyring = 'No system keyring is available, so secrets cannot be stored safely.';
     // Linux without a verifiable keyring: never accept Chromium's fixed-key fallback.
-    if (backend === 'basic_text' || (linux && (!backend || backend === 'unknown'))) return noKeyring;
+    if (backend === 'basic_text' || (linux && (!backend || backend === 'unknown'))) return NO_KEYRING;
     // task_e0x770nd: without D-Bus the backend still names gnome_libsecret and the async encryptor falls back to the fixed key;
     // only the synchronous check sees the missing keyring. Linux only – on macOS it would read the Keychain a second time.
     if (linux) {
       let keyring = false;
       try { keyring = this.deps.safeStorage.isEncryptionAvailable?.() === true; } catch { keyring = false; }
-      if (!keyring) return noKeyring;
+      if (!keyring) return NO_KEYRING;
     }
     return undefined;
   }

@@ -96,6 +96,7 @@ export class RepairService {
         problem: { ...problem, ...(legacy ? { legacyFolder: true as const } : {}), bridgeVersions: bridgeVersions(problem, !!legacy) },
         ...(legacy ? { legacyDataFolder: legacy } : {}),
         dataFolder: this.deps.dataDir,
+        ...(process.env.AUTARK_SYSTEM_LANGUAGE ? { language: process.env.AUTARK_SYSTEM_LANGUAGE } : {}),
         canStartFresh: !!this.deps.host.repairFresh,
         canExportData: !!this.deps.host.repairDownloads,
         platformAsset: !!downloadName(process.platform, process.arch),

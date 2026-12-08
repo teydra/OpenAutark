@@ -16,6 +16,7 @@ import { confirm, ConfirmHost } from '../lib/dialog.tsx';
 import { errorText } from '../lib/rpc.ts';
 import { fullDate } from '../lib/format.ts';
 import { Button, Icon } from '../lib/ui.tsx';
+import { keyringWords } from '../../shared/text/keyring-texts.ts';
 import { copyLabel, KEYRING_HELP_URL, problemText, restorable, screenStatus, type LastAction, type RepairAction } from './repair-text.ts';
 import { exportData, exportDiagnostics, getVersion, listVersions, restoreCopy, retryStart, startFresh } from './repair-state.ts';
 
@@ -32,7 +33,9 @@ export function RepairScreen(props: { state: RepairState }) {
   const needsKeyring = problem.code === 'keyring_unavailable';
   const canRestore = !needsKeyring && problem.code !== 'device_key_unavailable';
   const copies = state.backups.filter((copy) => restorable(copy, state.appSchema));
-  const text = problemText(problem, copies);
+  const text = problemText(problem, copies, state.language);
+  // Only the keyring page speaks the system's language so far; the other repair states stay English.
+  const w = keyringWords(needsKeyring ? state.language : undefined);
   const twoChoices = !!needed || problem.code === 'data_unreadable';
   const keepHint = needed && (followUp
     ? `Two steps: install and open ${needed}, then ${followUp}. Then update.`
@@ -50,8 +53,8 @@ export function RepairScreen(props: { state: RepairState }) {
       setLast({ kind, state: on, done: true, note: { text: errorText(error), error: true } });
     }
   };
-  const retry = () => run('retry', async () => { await retryStart(); return 'Starting again…'; });
-  const diagnostics = () => run('diagnostics', async () => `Saved to ${(await exportDiagnostics()).path}`);
+  const retry = () => run('retry', async () => { await retryStart(); return w.starting; });
+  const diagnostics = () => run('diagnostics', async () => `${w.savedTo} ${(await exportDiagnostics()).path}`);
   const restore = async (id: string, label: string) => {
     const ok = await confirm({
       title: 'Restore this copy?',
@@ -60,7 +63,7 @@ export function RepairScreen(props: { state: RepairState }) {
     });
     if (ok) await run(`restore:${id}`, async () => { await restoreCopy(id); return 'Restored. Starting again…'; });
   };
-  const exportZip = () => run('export', async () => `Saved to ${(await exportData()).path}`);
+  const exportZip = () => run('export', async () => `${w.savedTo} ${(await exportData()).path}`);
   const fresh = async () => {
     const folder = state.dataFolder;
     if (!folder) return;
@@ -96,10 +99,10 @@ export function RepairScreen(props: { state: RepairState }) {
         {problem.detail && !twoChoices && !needsKeyring && <p class="repair-detail">{problem.detail}</p>}
         {needsKeyring ? (
           <>
-            <Button variant="primary" class="repair-main" busy={busy === 'retry'} disabled={busy !== null} onClick={() => void retry()}>Try again</Button>
+            <Button variant="primary" class="repair-main" busy={busy === 'retry'} disabled={busy !== null} onClick={() => void retry()}>{w.tryAgain}</Button>
             <div class="repair-links">
-              <a href={KEYRING_HELP_URL} target="_blank" rel="noreferrer">Help</a>
-              <Button variant="ghost" onClick={() => setMore(!more)} aria-expanded={more}>More…</Button>
+              <a href={KEYRING_HELP_URL} target="_blank" rel="noreferrer">{w.help}</a>
+              <Button variant="ghost" onClick={() => setMore(!more)} aria-expanded={more}>{w.more}</Button>
             </div>
           </>
         ) : twoChoices ? (
@@ -167,10 +170,10 @@ export function RepairScreen(props: { state: RepairState }) {
         )}
         {!twoChoices && (!needsKeyring || more) && (
           <div class="repair-actions">
-            {needsKeyring && <Button disabled={busy !== null} onClick={toggleVersions} aria-expanded={versionsOpen}>Other version…</Button>}
-            {state.canExportData && <Button busy={busy === 'export'} disabled={busy !== null} onClick={() => void exportZip()}>Export my data</Button>}
-            {state.canStartFresh && <Button busy={busy === 'fresh'} disabled={busy !== null} onClick={() => void fresh()}>Start fresh – keep my old data</Button>}
-            <Button busy={busy === 'diagnostics'} disabled={busy !== null} onClick={() => void diagnostics()}>Export diagnostics</Button>
+            {needsKeyring && <Button disabled={busy !== null} onClick={toggleVersions} aria-expanded={versionsOpen}>{w.otherVersion}</Button>}
+            {state.canExportData && <Button busy={busy === 'export'} disabled={busy !== null} onClick={() => void exportZip()}>{w.exportData}</Button>}
+            {state.canStartFresh && <Button busy={busy === 'fresh'} disabled={busy !== null} onClick={() => void fresh()}>{w.startFresh}</Button>}
+            <Button busy={busy === 'diagnostics'} disabled={busy !== null} onClick={() => void diagnostics()}>{w.diagnostics}</Button>
           </div>
         )}
         {canRestore && copies.length > 0 && (

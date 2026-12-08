@@ -8,13 +8,14 @@
 // Owns: the texts and those rules. Never: renders or calls the runtime (RepairScreen.tsx does).
 
 import type { RepairState, StartProblem, UpgradeBackupInfo } from '../../shared/model/repair.ts';
+import { keyringWords, NO_SECURE_STORAGE } from '../../shared/text/keyring-texts.ts';
 
 export interface ProblemText { title: string; body: string[] }
 
 /** The small Help link of the keyring screen: the README says how to get an unlocked keyring on Linux. */
 export const KEYRING_HELP_URL = 'https://github.com/teydra/OpenAutark#installing';
 
-export function problemText(problem: StartProblem, backups: readonly UpgradeBackupInfo[]): ProblemText {
+export function problemText(problem: StartProblem, backups: readonly UpgradeBackupInfo[], language?: string): ProblemText {
   const kept = backups.length > 0;
   if (problem.bridgeVersions?.length) {
     return { title: 'This data is from an older Autark', body: ['Nothing was deleted. Choose how to go on:'] };
@@ -48,15 +49,12 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
           'If that secure storage is no longer available, contact support before reconnecting this device. Restoring a data copy will not unlock it.',
         ],
       };
-    case 'keyring_unavailable':
-      return {
-        title: 'Autark needs an unlocked system keyring',
-        body: [
-          // What happened, from the check itself (host-services storageProblem).
-          `${problem.detail ?? 'No system keyring is available, so secrets cannot be stored safely.'} Your data was not opened.`,
-          'If you already use Autark, unlock the same keyring used for this profile. On a new setup, enable GNOME Keyring or KWallet in your desktop session.',
-        ],
-      };
+    case 'keyring_unavailable': {
+      // What happened (from the check itself, host-services storageProblem), then the one thing to do.
+      const words = keyringWords(language);
+      const reason = problem.detail === NO_SECURE_STORAGE ? words.noSecureStorage : words.noKeyring;
+      return { title: words.title, body: [`${reason} ${words.notOpened}`, words.unlock] };
+    }
     case 'crash_loop':
     default:
       return {

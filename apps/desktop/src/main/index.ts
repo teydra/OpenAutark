@@ -25,6 +25,7 @@ import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingC
 import type { Desktop } from './desktop.ts';
 import { copyMacKeyring } from './mac-keyring-copy.ts';
 import { applyKeyringName } from './keyring-name.ts';
+import { addedPasswordStore, keyringNotice } from './linux-keyring.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
 import { applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
@@ -53,6 +54,9 @@ const companies = testData ? null : { first: company ? firstData : app.getPath('
 
 if (process.platform !== 'darwin') Menu.setApplicationMenu(null); // macOS gets a minimal Edit menu after ready
 protocol.registerSchemesAsPrivileged(PRIVILEGED_SCHEMES);
+// 3.1.81: before 'ready', so the system keyring is asked also on a desktop Chromium does not know (linux-keyring.ts).
+const passwordStore = addedPasswordStore(process.platform, process.env, app.commandLine.hasSwitch('password-store'));
+if (passwordStore) app.commandLine.appendSwitch('password-store', passwordStore);
 
 const flags = launchFlags(process.argv);
 const now = Date.now();
@@ -147,6 +151,9 @@ if (!launch) {
   app.whenReady()
     .then(async () => {
       const { startDesktop } = await composition;
+      // 3.1.81: one line before anything asks the keyring (startDesktop starts the runtime, whose first step does).
+      const keyring = keyringNotice({ platform: process.platform, testData: !!testData, background: flags.background, dataDir: firstData, language: app.getPreferredSystemLanguages()[0] });
+      if (keyring) await dialog.showMessageBox({ type: 'info', title: 'Autark', message: keyring.beforePrompt, buttons: [keyring.proceed] });
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
       if (fresh?.kind === 'failed') {
         void dialog.showMessageBox({ type: 'warning', title: 'Autark', message: 'Could not start fresh', detail: fresh.message });
