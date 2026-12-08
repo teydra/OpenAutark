@@ -197,7 +197,7 @@ function service(login: { default: boolean; own: boolean }) {
     if (msg.method === 'authenticate') {
       if (msg.params?.methodId !== 'cached_token') { reply.error(-32000, 'not in this test'); return true; }
       authed.add(child);
-      reply.result({});
+      reply.result({ _meta: { email: 'grok@example.com' } }); // Grok Build names the login here (seen 08.12.2026)
       return true;
     }
     if (msg.method === 'session/new' && !authed.has(child)) {
@@ -252,7 +252,7 @@ test('grok: a login in ~/.grok is reused silently (cached_token, headless) and o
   assert.deepEqual([added.home, added.auth, added.state, h.folders], [home, 'cli', 'needs_login', [home]]);
   const window = h.other.calls.find((call) => call.options.env?.WORKFORCE_TERMINAL_EXE === '/home/p/.grok/bin/grok');
   assert.ok(window, 'the sign-in runs in a visible terminal window');
-  assert.equal(window.options.env?.WORKFORCE_TERMINAL_ARGS, JSON.stringify(['login']));
+  assert.equal(window.options.env?.WORKFORCE_TERMINAL_ARGS, 'login');
   assert.equal(window.options.env?.GROK_HOME, home);
 
   const checked = await h.accounts.check(added.id);
@@ -274,6 +274,7 @@ test('grok: a sign-in made after its agent started shows on the next check', asy
   login.own = true; // `grok login` finished in the terminal window
   const checked = await h.accounts.check(added.id);
   assert.equal(checked.state, 'ok', 'the first check after the sign-in, not the one after it');
+  assert.equal(checked.email, 'grok@example.com', 'the row shows whose login it is');
   assert.ok(!h.agent.state.requests.some((msg) => msg.method === 'authenticate' && msg.params?.methodId !== 'cached_token'), 'the browser sign-in never starts by itself');
   await h.accounts.dispose();
   await h.registry().dispose();

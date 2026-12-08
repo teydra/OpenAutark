@@ -149,7 +149,7 @@ export class SystemOneBackend implements DecisionBackend {
  *  the person's yes for this one test (`allowPaid`, kept nowhere). */
 export async function tryDecisionConnection(s: Services, account: Account, fetchFn?: FetchFn, consent: { allowPaid?: boolean } = {}): Promise<AccountTry> {
   if (consent.allowPaid !== true && paidCause(account, Date.now())) {
-    return { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}. For this one test call accounts.try with allowPaid: true.` };
+    return { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}.` };
   }
   const settings = s.settings.get();
   const value = useValue(settings.routing, 'decision');
@@ -162,7 +162,7 @@ export async function tryDecisionConnection(s: Services, account: Account, fetch
     const live = s.accounts.get(account.id);
     if (!live) return { ok: false, reason: 'error', message: `${account.label} is no longer available.` };
     if (consent.allowPaid !== true && paidCause(live, Date.now())) {
-      return { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}. For this one test call accounts.try with allowPaid: true.` };
+      return { ok: false, reason: 'paid', message: `${paidOffText(`a question to ${account.label} costs money, so none was asked`)}.` };
     }
     const answer = await askConnection(account, model, key, question, AbortSignal.timeout(CALL_MS), fetchFn);
     if (typeof answer.value !== 'boolean') return { ok: false, reason: 'error', message: `${account.label} answered, but not with what the decision protocol describes.` };

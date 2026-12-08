@@ -1,7 +1,7 @@
 // Electron window check of Settings › Models (the model setup – settings/ModelSetup.tsx) for an installed Codex CLI
 // whose sign-in the scan could not tell (runtime accounts/detect.ts loginUnknown: its status command did not answer in
 // time) – "Installed · sign-in unknown" with "Check again", which scans again (force) and then shows what the status
-// command said ("Not signed in" – the fixed "Codex plan" button signs in, the row offers no second button). The plans
+// command said ("Not signed in · use Codex plan below" – the fixed "Codex plan" button signs in, the row offers no second button). The plans
 // Claude Code, Codex and Google Antigravity always keep their rows, and so do Grok Build and Kimi Code, whose row installs them
 // (others only when found), and "Check again" moves no neighbour
 // (expectStable, test/ui/lib/stable.mjs).
@@ -116,7 +116,7 @@ test('Settings › Models: "Installed · sign-in unknown" with "Check again"', {
   // "Check again": a forced scan; the status command answered this time – and no row moves.
   await expectStable(page, ['#settings-models .cli-row:nth-of-type(1)', '#settings-models .cli-row:nth-of-type(2)', '#settings-models .model-setup-buttons'], async () => {
     await codex.getByRole('button', { name: 'Check again' }).click();
-    await codex.locator('.set-row-hint', { hasText: /^Not signed in$/ }).waitFor({ timeout: 15_000 });
+    await codex.locator('.set-row-hint', { hasText: /^Not signed in · use Codex plan below$/ }).waitFor({ timeout: 15_000 });
   });
   assert.deepEqual(await page.evaluate(() => window.__wfDetect.at(-1)), { force: true }, '"Check again" scans again');
   assert.equal(await codex.getByRole('button', { name: 'Check again' }).count(), 0);

@@ -99,7 +99,7 @@ test('kimi: a login in the default home is found by the ACP probe and adopted af
   assert.deepEqual([added.home, added.auth, added.state, h.folders], [home, 'cli', 'needs_login', [home]]);
   const window = h.other.calls.find((call) => call.options.env?.WORKFORCE_TERMINAL_EXE === '/bin/kimi');
   assert.ok(window, 'the sign-in runs in a visible terminal window');
-  assert.equal(window.options.env?.WORKFORCE_TERMINAL_ARGS, JSON.stringify(['login']));
+  assert.equal(window.options.env?.WORKFORCE_TERMINAL_ARGS, 'login');
   assert.equal(window.options.env?.KIMI_CODE_HOME, home);
   assert.equal(window.options.cwd, NEUTRAL);
 

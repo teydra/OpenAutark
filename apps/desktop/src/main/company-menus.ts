@@ -12,6 +12,7 @@
 
 import type { JumpListCategory, JumpListItem, JumpListSettings, Menu, MenuItemConstructorOptions } from 'electron';
 import { companyMenuName, type CompanyEntry } from '../shared/model/companies.ts';
+import { quoteArg } from '../shared/windows-args.ts';
 import { companyArgs } from './companies.ts';
 
 /** One company as the menus show it. */
@@ -30,12 +31,6 @@ export function menuCompanies(list: readonly CompanyEntry[]): MenuCompany[] {
     const ordinal = names.slice(0, index + 1).filter((other) => other === name).length;
     return { id: entry.id, title: (same > 1 ? `${name} ${ordinal}` : name).slice(0, 120), current: entry.current };
   });
-}
-
-/** One Windows command-line argument, quoted where it needs it (CommandLineToArgvW rules). */
-export function quoteArg(arg: string): string {
-  if (arg && !/[\s"]/.test(arg)) return arg;
-  return `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, '$1$1')}"`;
 }
 
 /** What starts a company: [program, args] (companies.ts appCommand). */

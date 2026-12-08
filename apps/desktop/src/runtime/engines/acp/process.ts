@@ -60,6 +60,8 @@ export class AcpProcess {
   private readonly options: AcpProcessOptions;
   private readonly idle: IdleStop;
   private disposed = false;
+  /** The login the agent named when it reused its saved sign-in (Grok Build: `_meta.email`). */
+  email?: string;
 
   private constructor(options: AcpProcessOptions, lease: Lease, conn: AcpConnection, info: AgentInfo) {
     this.options = options;
@@ -98,7 +100,8 @@ export class AcpProcess {
     const pattern = this.launch.silentAuth;
     const method = pattern ? this.info.authMethods.find((one) => pattern.test(one.id)) : undefined;
     if (!method) return;
-    await this.conn.request('authenticate', { methodId: method.id, _meta: { headless: true } }, SILENT_AUTH_MS).catch(() => undefined);
+    const answer = await this.conn.request('authenticate', { methodId: method.id, _meta: { headless: true } }, SILENT_AUTH_MS).catch(() => undefined);
+    this.email = isRecord(answer) && isRecord(answer._meta) ? str(answer._meta.email)?.slice(0, 200) : undefined;
   }
 
   private wire(): void {

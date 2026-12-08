@@ -8,7 +8,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { JumpListCategory, Menu, MenuItemConstructorOptions } from 'electron';
-import { CompanyMenus, electronCompanyMenus, jumpList, menuCompanies, quoteArg, type CompanyMenusDeps } from '../../../src/main/company-menus.ts';
+import { CompanyMenus, electronCompanyMenus, jumpList, menuCompanies, type CompanyMenusDeps } from '../../../src/main/company-menus.ts';
+import { quoteArg } from '../../../src/shared/windows-args.ts';
 import { trayMenu } from '../../../src/main/tray.ts';
 import type { CompanyEntry } from '../../../src/shared/model/companies.ts';
 

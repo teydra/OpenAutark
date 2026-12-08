@@ -100,6 +100,16 @@ test('gateway 403 is model access, not a rejected key; another model on the same
   assert.deepEqual(await tryAccount(r.deps, 'acc_k', paid), { ok: false, reason: 'signed_out', message: 'The API key was not accepted' });
 });
 
+test('a signed-out plan asks for the sign-in, not for money; the paid refusal names no call nobody can make', async () => {
+  const models = [model('codex:gpt-mini', { accounts: ['acc_a'] })];
+  const out = rig({ accounts: [acct('acc_a', { state: 'needs_login' })], models }); // a plan without a reading: its test would count as paid
+  assert.deepEqual(await tryAccount(out.deps, 'acc_a'), { ok: false, reason: 'signed_out', message: 'Sign-in needed' });
+  assert.equal(out.runs.length, 0);
+  const answer = await tryAccount(rig({ models }).deps, 'acc_a') as { reason?: string; message: string };
+  assert.equal(answer.reason, 'paid');
+  assert.doesNotMatch(answer.message, /allowPaid|accounts\.try/);
+});
+
 test('ok: one helper turn on exactly that account with its cheapest chat model; any answer counts with its time', async () => {
   const r = rig({
     accounts: [acct('acc_a'), acct('acc_b')],

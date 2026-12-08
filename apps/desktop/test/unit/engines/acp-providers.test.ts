@@ -158,7 +158,7 @@ test('acp providers: Gemini CLI signs in through ACP authenticate, Copilot CLI w
   const windows = () => h.scripted.other.calls.filter((call) => /powershell\.exe$/i.test(call.command));
   const [window] = windows();
   assert.ok(window, 'a visible terminal window');
-  assert.deepEqual([window.options.env?.WORKFORCE_TERMINAL_EXE, window.options.env?.WORKFORCE_TERMINAL_ARGS], ['/bin/copilot', '[]']);
+  assert.deepEqual([window.options.env?.WORKFORCE_TERMINAL_EXE, window.options.env?.WORKFORCE_TERMINAL_ARGS], ['/bin/copilot', '']);
   // Copilot CLI is itself an agent (commands, files, folder trust): its window gets a new empty folder below temp, never the engine folder.
   assert.equal(path.dirname(window.options.cwd!), path.join(PATHS.temp, 'agent-sign-in'));
   assert.deepEqual(h.folders, [window.options.cwd]);

@@ -89,12 +89,15 @@ export async function pickTarget(deps: Pick<TryDeps, 'catalog' | 'engines'>, acc
   return { id: `${account.provider}:${pick.model.model}`, model: pick.model.model, engine, effort: lightEffort(pick.model.efforts, pick.model.defaultEffort) };
 }
 
+const signedOutText = (account: Account) => (account.auth === 'cli' ? 'Sign-in needed' : 'The API key was not accepted');
+
 /** The check without a turn, for one that would cost money: the account's models are listed, which providers do not bill. */
 async function freeCheck(deps: Pick<TryDeps, 'engines'>, account: Account, label: string, engine: EngineId): Promise<AccountTry> {
+  if (account.state === 'needs_login') return fail('signed_out', signedOutText(account)); // 08.12.2026: signing in comes before any question of cost
   const found = await deps.engines.get(engine).listModels(account).then(
     (models) => `Checked for free: ${models.length} models listed.`,
     (error: unknown) => `The free check failed: ${firstLine(error instanceof Error ? error.message : undefined) || 'no model list'}.`);
-  return fail('paid', `${paidOffText(`a test turn on ${label} costs money, so none ran`)}. ${found} For this one test call accounts.try with allowPaid: true.`);
+  return fail('paid', `${paidOffText(`a test turn on ${label} costs money, so none ran`)}. ${found}`);
 }
 
 /** Runs the check turn on account `id`; never throws for the account's own failures. `allowPaid`: the person's yes for this one. */
@@ -131,7 +134,7 @@ export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid
   try {
     const cwd = path.join(deps.paths.temp, HELPER_DIR);
     await (deps.mkdir ?? ((dir: string) => mkdir(dir, { recursive: true, mode: 0o700 }).then(() => undefined)))(cwd); // temp is scratch: the folder may be gone
-    if (costs()) return await freeCheck(deps, account, label, target.engine); // right before the turn
+    if (costs()) return await freeCheck(deps, now(), label, target.engine); // right before the turn
     result = await deps.engines.get(target.engine).run({
       runId: newId('run', deps.clock.now()), agentId: SYSTEM_ID, account, model: target.model, effort: target.effort,
       system: { stable: TRY_SYSTEM, volatile: '' }, input: [{ type: 'text', text: TRY_INPUT }],
@@ -143,7 +146,7 @@ export async function tryAccount(deps: TryDeps, id: string, consent: { allowPaid
     const data = error instanceof WorkforceError ? error.toData() : undefined;
     result = { text: '', stop: 'error', error: data ?? { code: 'internal', message: 'The test turn could not start.' } };
   }
-  if (result.error?.details?.reason === 'paid_fallback_off') return freeCheck(deps, account, label, target.engine);
+  if (result.error?.details?.reason === 'paid_fallback_off') return freeCheck(deps, now(), label, target.engine);
   const ms = Math.max(0, deps.clock.now() - started);
   if (overPaid) return fail('paid', accountPaidError(now(), overPaid, 'test turn', { now: deps.clock.now(), model: target.model }).message);
   if (result.stop === 'done' && result.text.trim()) {
@@ -166,7 +169,7 @@ function explain(deps: TryDeps, account: Account, label: string, model: string, 
   if (kind) { try { recordAccountFailure(deps, account, model, result); } catch { /* bookkeeping only: the answer still says why */ } }
   if (kind === 'missing' || (kind === 'overload' && /\bis not installed\b/i.test(message))) return fail('missing', kind === 'missing' ? `${label} is not installed.` : message);
   if (kind === 'billing') return fail('plan', message); // 06.12.2026: the provider's words, the account now switched off
-  if (kind === 'signed_out') return fail('signed_out', account.auth === 'cli' ? 'Sign-in needed' : 'The API key was not accepted');
+  if (kind === 'signed_out') return fail('signed_out', signedOutText(account));
   if (kind === 'limit') return fail('limit', limitMessage(deps, account.id, result));
   return fail('error', message || `${label} did not answer – try again in a moment.`);
 }

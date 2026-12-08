@@ -157,7 +157,7 @@ function byThePerson(scope: ClientScope): boolean {
 }
 
 function personOnly(ctx: HandlerContext, what: string): void {
-  if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click in Settings › Accounts – an agent or a script cannot do it for them.`);
+  if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
 }
 
 /** A refresh asks providers / the catalog again (every caller of these methods may: the owner and their phones). */
