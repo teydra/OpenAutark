@@ -52,10 +52,10 @@ function harness(options: { accounts?: Account[]; report?: DetectionReport | nul
   return { accounts, calls, views, focus, failures, waits: () => waits, env };
 }
 
-test('Codex plan installs a missing CLI, adds a sign-in and finishes on the signed-in event without an answer test', async () => {
+test('ChatGPT plan installs a missing CLI, adds a sign-in and finishes on the signed-in event without an answer test', async () => {
   const h = harness({ report: missing('codex') });
   const flow = startPlanSetup('codex', h.env);
-  assert.equal(h.views[0].text, 'Connecting your Codex plan – this takes about a minute…');
+  assert.equal(h.views[0].text, 'Connecting your ChatGPT plan – this takes about a minute…');
   assert.equal(h.views[0].step, 'install');
   await until(() => h.views.some((view) => view.url), 'the sign-in page came back');
   assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex']]);
@@ -72,7 +72,7 @@ test('Codex plan installs a missing CLI, adds a sign-in and finishes on the sign
   assert.deepEqual(await flow.done, { ok: true, accountId: 'acc_new' });
   assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex'], ['recheck', undefined]]);
   const done = h.views.at(-1)!;
-  assert.deepEqual([done.step, done.text, done.tone, done.url], ['done', 'Codex account signed in', 'ok', undefined]);
+  assert.deepEqual([done.step, done.text, done.tone, done.url], ['done', 'ChatGPT account signed in', 'ok', undefined]);
   assert.equal(h.focus.size, 0);
 });
 
@@ -91,7 +91,7 @@ test('both plan buttons add a new account in every existing account state, then 
         assert.deepEqual(h.calls, Array.from({ length: click }, () => ['add', provider]), 'every click adds; existing accounts are never checked or signed in');
         h.accounts.value = [...before, account(`acc_new_${click}`, provider)];
         assert.deepEqual(await flow.done, { ok: true, accountId: `acc_new_${click}` });
-        assert.equal(h.views.at(-1)!.text, `${provider === 'codex' ? 'Codex' : 'Claude'} account signed in`);
+        assert.equal(h.views.at(-1)!.text, `${provider === 'codex' ? 'ChatGPT' : 'Claude'} account signed in`);
         assert.equal(h.accounts.peek()[0], existing, 'the existing account stays untouched');
       }
       assert.equal(h.focus.size, 0);
@@ -309,7 +309,7 @@ test('Google plan: a second click names the sign-in this PC already has', async 
 test('the model setup retains the plan buttons and the reserved sign-in link cell', () => {
   const ui = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui');
   const read = (file: string) => readFileSync(path.join(ui, file), 'utf8');
-  assert.deepEqual(PLAN_LABELS, { claude: 'Claude plan', codex: 'Codex plan', antigravity: 'Google plan' });
+  assert.deepEqual(PLAN_LABELS, { claude: 'Claude plan', codex: 'ChatGPT plan', antigravity: 'Google plan' });
   const actions = read('onboarding/plan-actions.tsx');
   assert.ok(actions.includes('busy={running === provider}'), 'busy on the pressed button only');
   const setup = read('settings/ModelSetup.tsx');

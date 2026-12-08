@@ -79,7 +79,7 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
             <div key={label}><dt>{label}</dt><dd data-unofficial={value.includes('unofficial') ? '' : undefined}>{value}</dd></div>
           ))}
         </dl>
-        {voice?.unofficial && <p class="call-unofficial-note">Not an official OpenAI way – it may stop working. Turn it off in Settings → Models → your Codex account.</p>}
+        {voice?.unofficial && <p class="call-unofficial-note">Not an official OpenAI way – it may stop working. Turn it off in Settings → Models → your ChatGPT account.</p>}
       </Popover>
     </>
   );

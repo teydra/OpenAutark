@@ -98,7 +98,7 @@ export function AboutCard() {
     } catch (failure) { toastError(failure, 'Could not go back'); } finally { setBusy(null); }
   };
   return (
-    <Card id="first-run-about" title="About you" actions={<>
+    <Card id="first-run-about" title="About you" status={<StatusLine text={error ?? (model && `Your Manager answers with ${model}.`)} tone={error ? 'error' : undefined} />} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
       <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>Start</Button>
     </>}>
@@ -133,7 +133,6 @@ export function AboutCard() {
         </label>
       </div>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
-      <StatusLine text={error ?? (model && `Your Manager answers with ${model}.`)} tone={error ? 'error' : undefined} />
     </Card>
   );
 }

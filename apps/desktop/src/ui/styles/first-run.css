@@ -1,22 +1,23 @@
 /* The first-run layer (onboarding/FirstRun.tsx: B-085 the choice card, then its two cards: AI, About you). The layer takes the Tasks page's place in
    the main zone: one airy column, one card at a time. Nothing moves: the card's status line and
    every async hint are reserved one-line slots and busy buttons keep their box (base.css). One card build and one card height for every
-   step: the title with its rule, the body from the top, the status line on the body's foot and the action row
-   at the card's foot, so Continue, Back and Start sit at the same place on every step. On the phone the card
+   step: the title with its rule, the body from the top and the action row at the card's foot, which also holds
+   the status line and sticks to the bottom of a long step, so Continue, Back and Start are always in view. On the phone the card
    is the page and its action row is pinned to the bottom of the scroll area (sticky).
    Owns: `first-run-*` classes. Never: colors outside tokens.css. */
 
 .first-run-view { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--surface); }
-.first-run-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.first-run-scroll { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable; scroll-padding-bottom: 72px; } /* a focused field never ends up behind the sticky action row */
 .first-run-column { max-width: 620px; margin: 0 auto; padding: 28px clamp(16px, 4vw, 40px) 56px; }
 .first-run-step { min-height: 18px; margin: 0 0 8px; padding: 0 2px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); } /* empty on the choice card, same slot */
 
 .first-run-card { display: flex; flex-direction: column; gap: 12px; min-height: 552px; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
 .first-run-title { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--text); font-size: calc(17px * var(--ui-text, 1)); font-weight: 600; line-height: max(24px, calc(24px * var(--ui-text, 1))); }
 .first-run-body { display: flex; flex-direction: column; flex: 1 0 auto; gap: 10px; min-width: 0; }
-.first-run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.first-run-actions { position: sticky; z-index: 1; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 -22px -20px; padding: 12px 22px 20px; border-top: 1px solid var(--line); border-radius: 0 0 calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px); background: var(--surface); } /* the radius keeps the card's own corners */
 .first-run-status { min-height: 18px; margin: 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
-.first-run-body > .first-run-status { margin-top: auto; } /* the status line sits on the body's foot in every card */
+.first-run-actions > .first-run-status { flex: 1 1 260px; min-width: 0; } /* beside the buttons, so why one is grey is never hidden behind them; its own line where narrow */
+.first-run-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; } /* Back and Continue stay together */
 .first-run-status.error { color: var(--danger); }
 .first-run-status.ok { color: var(--success); }
 
@@ -87,6 +88,7 @@
 
 @media (max-width: 640px) {
   .first-run-card { padding: 16px; }
+  .first-run-actions { margin: 0 -16px -16px; padding: 12px 16px 16px; }
   .first-run-rows .set-row-control { flex-wrap: wrap; justify-content: flex-start; }
   .first-run-fields { grid-template-columns: minmax(0, 1fr); }
 }
@@ -100,6 +102,7 @@
 .mobile-shell .first-run-card { flex: 1 0 auto; min-height: 0; padding: 0; border: 0; border-radius: 0; }
 .mobile-shell .first-run-actions {
   position: sticky; z-index: 1; bottom: 0; margin: 0 -16px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  border: 0; border-radius: 0; /* the inset divider below is this bar's only line */
   background: var(--line-fill) 16px top / calc(100% - 32px) 1px no-repeat, var(--surface);
 }
 /* pinned over a long step, the content above fades out into the bar (12 px, the card's gap) instead of its

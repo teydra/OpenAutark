@@ -1,16 +1,18 @@
 // The first-run cards' frame (B-044 §2, nothing moves): a card with its heading, a body and one
-// action row at its foot, the card's one reserved status line – always drawn (empty when there is
-// nothing to say), so a note or an error that arrives later never changes the card's height.
+// action row at its foot. A card's one status line stands in that row, beside its buttons, and is always drawn
+// (empty when there is nothing to say), so a note or an error that arrives later never changes the card's height.
 // Owns: this markup. Never: what a card says or does.
 
 import type { ComponentChildren } from 'preact';
 
-export function Card(props: { id: string; title: string; children: ComponentChildren; actions: ComponentChildren; busy?: boolean }) {
+export function Card(props: { id: string; title: string; children: ComponentChildren; actions: ComponentChildren; status?: ComponentChildren; busy?: boolean }) {
   return (
     <section class="first-run-card" aria-labelledby={`${props.id}-title`} aria-busy={props.busy || undefined} data-card={props.id}>
       <h2 class="first-run-title" id={`${props.id}-title`}>{props.title}</h2>
       <div class="first-run-body">{props.children}</div>
-      <div class="first-run-actions">{props.actions}</div>
+      <div class="first-run-actions">
+        {props.status ? <>{props.status}<div class="first-run-buttons">{props.actions}</div></> : props.actions}
+      </div>
     </section>
   );
 }
