@@ -198,7 +198,7 @@ export function voiceEndAsk(agents: Array<{ id: string; name: string }>, languag
     `One line per agent, for each of these: ${agents.map((one) => one.name).join(', ')}.`,
     'Each line reads "<name>: yes – <what it acts on>" or "<name>: no". A "yes" is something the call gave that agent to do which it does not have yet.',
     'Both come from what was said in this call and nothing else: what I know from before it (this chat, my work, earlier calls) is no part of it, and a call that held only a greeting is just that.',
-    `Last, one line "Summary: <what was said in this call and what came out>" – at most 25 words, ${language && language !== 'en' ? `written in the profile language (${language})` : 'written in the language of the person\'s own lines of this call, not in the language of this ask'}. The word "Summary:" stays as it is.`,
+    `Last, one line "Summary: <what was said in this call and what came out>" – at most 25 words, ${language ? `written in the profile language (${language})` : 'written in the language of the person\'s own lines of this call, not in the language of this ask'}. The word "Summary:" stays as it is.`,
   ].join('\n');
 }
 

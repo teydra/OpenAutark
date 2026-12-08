@@ -254,7 +254,7 @@ test("my own work during the call: a quiet line to the call's chat and a run tha
   // While the voice writes, what my work tells it waits and comes with the next input – nothing is lost.
   h.say('Und der Umsatz?');
   await settled();
-  const run = { id: 'run_main', agentId: 'ag_ava', endedAt: 5, status: 'done', summary: 'Bericht verschickt.' };
+  const run = { id: 'run_other', agentId: 'ag_ava', endedAt: 5, status: 'done', summary: 'Bericht verschickt.' };
   h.bus.emit('run.upserted', run as never);
   h.bus.emit('run.upserted', run as never); // a run is announced again as it settles
   await settled();
@@ -341,7 +341,7 @@ test('what my work said aloud in the call reaches the voice with its next input,
   h.chats.postAgentMessage(h.solo.id, 'ag_ava', 'run_main', { body: 'Oktober: 3,2 Mio. Umsatz.' });
   await settled();
   assert.equal(h.fake.inputs.length, 1, 'a line read aloud starts no answer by itself');
-  h.bus.emit('run.upserted', { id: 'run_main', agentId: 'ag_ava', endedAt: 5, status: 'done', summary: 'Zahlen gesagt.' } as never);
+  h.bus.emit('run.upserted', { id: 'run_main', agentId: 'ag_ava', conversationId: h.solo.id, endedAt: 5, status: 'done', summary: 'Zahlen gesagt.' } as never);
   await settled();
   assert.equal(h.fake.inputs.length, 1, 'the run whose answer was read aloud gives no run note');
   h.say('Und jetzt?');
@@ -364,6 +364,27 @@ test('a call turn\'s spoken answer (it carries the call in its meta) is what my 
   h.say('Danke.');
   await settled();
   assert.match(h.fake.inputs[1], /said this aloud in the call, so the person has heard it: "Weber schrieb am 14\.11\.: Lagerhalle 3 statt Zentrale\."/);
+});
+
+test('a suppressed closing note in this call stays in the run log, not the voice input', async () => {
+  const h = setup(() => 'Ok.');
+  h.say('Hallo?');
+  await settled();
+  h.bus.emit('run.upserted', { id: 'private_run', agentId: 'ag_ava', conversationId: h.solo.id, endedAt: 5, status: 'done', summary: 'Private closing note.' } as never);
+  await settled();
+  assert.equal(h.fake.inputs.length, 1);
+});
+
+test('a quiet post is not repeated as a run completion note', async () => {
+  const h = setup(() => 'Ok.');
+  h.say('Hallo?');
+  await settled();
+  h.chats.postAgentMessage(h.solo.id, 'ag_ava', 'quiet_run', { body: 'A list for reading.', silent: true });
+  await settled();
+  assert.equal(h.fake.inputs.length, 2);
+  h.bus.emit('run.upserted', { id: 'quiet_run', agentId: 'ag_ava', endedAt: 5, status: 'done', summary: 'A list for reading.' } as never);
+  await settled();
+  assert.equal(h.fake.inputs.length, 2);
 });
 
 test('a run of mine that ended without words gives the voice nothing to say (real run 18.11.: it repeated an earlier answer)', async () => {
@@ -542,6 +563,6 @@ test('the end ask is about this call\'s lines only and wants the summary in the 
   assert.match(ask, /written in the profile language \(de\)/);
   assert.match(ask, /What was said in it, in order:\nGerd: Hallo$/);
   assert.equal(ask.includes('Frage von früher'), false);
-  // `en` is what every PC starts with: the summary follows what the person spoke, not the English ask
-  assert.match(voiceEndAsk([{ id: 'ag_ava', name: 'Ava' }], 'en'), /written in the language of the person's own lines of this call, not in the language of this ask/);
+  // A German transcript does not override the stored English profile language.
+  assert.match(voiceEndAsk([{ id: 'ag_ava', name: 'Ava' }], 'en'), /written in the profile language \(en\)/);
 });

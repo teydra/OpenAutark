@@ -338,15 +338,14 @@ export class CallTalker {
   /**
    * A run of the agent that ended while the call runs: one short input for the voice (decision 7.2). A run that ended
    * without words tells it nothing (real run 18.11.2026: the voice filled such a note with an answer the person had heard).
-   * A run of this chat whose answer reached no chat (a call turn beside the voice, turn-finish.ts) gives that answer whole.
+   * A run in this call chat may end with private closing text: it remains in the run log, not an input to the voice.
    */
   private runEnded(run: Run): void {
     if (this.stopped || run.endedAt === undefined || run.splitId || !run.summary?.trim()) return;
     for (const entry of [...this.calls.values()]) {
-      if (entry.told.has(run.id) || !this.speaksFor(entry, run.agentId)) continue;
+      if (entry.told.has(run.id) || run.conversationId === entry.conversationId || !this.speaksFor(entry, run.agentId)) continue;
       entry.told.add(run.id);
-      const unposted = run.conversationId === entry.conversationId ? quiet(() => this.s.runs.items(run.id).find((item) => item.name === 'Answer' && item.data.visibility === 'internal')?.data.text, undefined) : undefined;
-      this.take(entry, voiceRunNote(this.s, run.agentId, typeof unposted === 'string' && unposted.trim() ? unposted : run.summary));
+      this.take(entry, voiceRunNote(this.s, run.agentId, run.summary));
     }
   }
 
@@ -368,6 +367,7 @@ export class CallTalker {
     }
     if (!this.speaksFor(entry, message.authorId)) return;
     entry.told.add(message.id);
+    if (message.runId) entry.told.add(message.runId);
     this.take(entry, voiceQuietNote(this.s, message.authorId, message.body));
   }
 

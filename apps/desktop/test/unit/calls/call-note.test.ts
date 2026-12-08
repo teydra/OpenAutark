@@ -49,22 +49,21 @@ async function inCall(t: TestContext, answered: boolean) {
   return { h, voice, finish, mine };
 }
 
-test('the voice answered: the lead\'s closing note is not posted or read – it is the voice\'s input', async (t) => {
+test('the voice answered: the lead\'s closing note is neither posted nor fed to the voice', async (t) => {
   const { voice, finish, mine } = await inCall(t, true);
   assert.deepEqual(mine().map((message) => message.body), [GREETING]);
   const outcome = await finish(NOTE);
   assert.deepEqual(mine().map((message) => message.body), [GREETING], 'nothing of the note in the call or its chat');
   assert.equal(outcome.messageId, undefined);
   const told = voice.inputs.filter((input) => input.includes('just finished a step'));
-  assert.equal(told.length, 1);
-  assert.ok(told[0].includes(NOTE), 'the voice knows what its work wrote and decides what of it she hears');
+  assert.equal(told.length, 0, 'the private closing note stays out of the voice input');
 });
 
-test('the voice gets a long closing text whole, not its first line', async (t) => {
+test('a long closing text is not fed to the voice', async (t) => {
   const { voice, finish } = await inCall(t, true);
   const list = `Für die Suppe:\n${Array.from({ length: 20 }, (_, i) => `- Zutat Nummer ${i + 1}`).join('\n')}`;
   await finish(list);
-  assert.match(voice.inputs.at(-1)!, /Zutat Nummer 20/);
+  assert.equal(voice.inputs.some((input) => input.includes('Zutat Nummer')), false);
 });
 
 test('what the lead addresses to the call\'s chat is said; its note beside the block is not', async (t) => {

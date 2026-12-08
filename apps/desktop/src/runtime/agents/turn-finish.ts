@@ -187,7 +187,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when it addressed none
     services.db.tx(() => {
       // A call's answer is spoken: the blocks to the call's chat (its outbox left those out); without one, the text outside
-      // blocks – unless the call's voice answered the person already (net-repeat.ts): then it stays in the run log, which the voice reads (talker.ts).
+      // blocks – unless the call's voice answered the person already (net-repeat.ts): then it stays in the run log and is not sent to the voice.
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
       const person = call || out?.addressed ? undefined : personChat(services, plan, request, cursor);
