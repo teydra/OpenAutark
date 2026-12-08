@@ -328,4 +328,3 @@ declare module '../api/events.ts' {
     'calls.signal': { conversationId: string; callId: string; from: string; data: CallSignal };
   }
 }
-
