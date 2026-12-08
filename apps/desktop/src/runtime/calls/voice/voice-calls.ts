@@ -296,8 +296,7 @@ export class VoiceCalls {
       held.session = personSource(held.source) ? session : guardOutside(session, config.instructions);
       this.attach(held, candidate);
       if (!held.own) this.guard(held, candidate);
-      // the engine a call really speaks with, named once it is open – a failure alone logs 'call voice engine failed' (08.12.2026)
-      try { this.s.log.info('call voice engine opened', { callId: held.callId, engine: candidate.offer.id, model: candidate.model, leg: held.leg, source: held.source }); } catch { /* no log */ }
+      try { this.s.log.info('call voice engine opened', { callId: held.callId, engine: candidate.offer.id, model: candidate.model, leg: held.leg, source: held.source }); } catch { /* the engine a call really speaks with; no log */ }
       return opened;
     } catch (error) {
       this.remove(held);
