@@ -1,4 +1,4 @@
-// Settings › Models › Voice (B-078: was the Voice page): the reading voice (voice.ttsVoice, this device's voices for the profile language, voice-list.ts) and
+// Settings › Models › Voice (B-078: was the Voice page): the reading voice (this device's own pick among its voices for the profile language, voice-list.ts) and
 // the learned words (voice.vocabulary; Edit opens
 // the list in a dialog of fixed height: the field on top, the list filling the rest, Done – adding a word moves nothing).
 // A word is added by the one rule the subconscious's voice.words follows too (shared/voice/vocabulary.ts withWords): a full list drops its oldest.
@@ -7,10 +7,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { VoiceSettings } from '../../shared/model/system.ts';
 import { withWords, WORD_CHARS } from '../../shared/voice/vocabulary.ts';
+import { pickReadingVoice, readingVoice, systemVoicePicked } from '../chat/composer/device-speech.ts';
 import { can } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { Button, Dialog, DialogActions } from '../lib/ui.tsx';
-import { act, CLEAR, Note, Row, Select, type Option } from './controls.tsx';
+import { act, Note, Row, Select, type Option } from './controls.tsx';
 import { voiceChoice } from './voice-list.ts';
 
 /** All of this device's voices, loaded when the browser has them. */
@@ -31,15 +32,16 @@ const setVoice = (patch: Partial<VoiceSettings>) => void act(() => updateSetting
 export function ReadingVoiceRow() {
   const voices = useDeviceVoices();
   const current = settings.value;
-  const voice = current?.voice;
-  if (!current || !voice) return null;
-  const reading = voiceChoice(voices, current.profile.language, voice.ttsVoice);
+  if (!current?.voice) return null;
+  const picked = readingVoice();
+  const name = systemVoicePicked(picked) ? picked! : ''; // a speaker number belongs to the PC's voice: "Default" here
+  const reading = voiceChoice(voices, current.profile.language, name);
   const options: Array<Option<string>> = [{ value: '', label: 'Default' }, ...reading.offered.map((entry) => ({ value: entry.name, label: entry.name }))];
-  if (voice.ttsVoice && !options.some((option) => option.value === voice.ttsVoice)) options.push({ value: voice.ttsVoice, label: voice.ttsVoice });
+  if (name && !options.some((option) => option.value === name)) options.push({ value: name, label: name });
   return (
     <Row label="Reading voice" reserve hint={reading.missing ? <Note>Not on this device – the default voice is used</Note>
-      : reading.otherLanguage ? <Note>Not a voice for the profile language – replies are read with it anyway</Note> : 'Reads replies aloud in conversations'}>
-      <Select label="Reading voice" value={voice.ttsVoice ?? ''} options={options} disabled={!can('settings.update')} onChange={(name) => setVoice({ ttsVoice: name || CLEAR })} />
+      : reading.otherLanguage ? <Note>Not a voice for the profile language – replies are read with it anyway</Note> : 'Reads replies aloud on this device'}>
+      <Select label="Reading voice" value={name} options={options} onChange={pickReadingVoice} />
     </Row>
   );
 }

@@ -155,7 +155,7 @@ export const SECTIONS: readonly SectionDef[] = [
       options: ['todo', 'blocker', 'important', 'done', 'reply'], default: ['todo', 'blocker', 'important'] },
   ] },
   { key: 'voice', title: 'Voice – how the app hears and speaks', keys: [
-    text('ttsVoice', 'The voice that reads answers aloud', 'a speaker number of this PC\'s voice ("0"–"9"), a system voice name (then every device reads with its own voice), or null (this PC\'s voice)', { maxLength: 200 }),
+    text('ttsVoice', 'The voice that reads answers aloud', 'a speaker number of this PC\'s voice ("0"–"9") or null (this PC\'s voice). Each device picks a system voice in its own Settings › Models; a name here is only what the PC\'s window starts with', { maxLength: 200 }),
     { key: 'vocabulary', about: 'Extra names and terms speech recognition knows (for words it otherwise gets wrong)', type: 'array',
       allowed: `a list of up to ${MAX_WORDS} words, each up to 120 characters`, default: [], schema: { maxItems: MAX_WORDS, items: { type: 'string', minLength: 1, maxLength: 120 } } },
     choice('realtime', 'Voice conversations: auto = Realtime voice when an OpenAI or Google key offers it (billed per minute), off = this PC\'s speech', ['auto', 'off'], 'off'),

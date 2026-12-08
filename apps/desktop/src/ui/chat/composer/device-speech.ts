@@ -7,7 +7,7 @@
 // whether anything is read aloud right now (echo guard for every reader, not only the conversation's own).
 // B-047 D14 / VOICE 19.11.2026: with voice.speak allowed here, a line is read by the PC's own voice model – whichever
 // it has; the person chose none and gets it anyway (runtime/voice/local/service.ts fetches one by itself), only a
-// system voice picked by name (settings.voice.ttsVoice) keeps the device's voice – split into sentences, each one
+// system voice picked by name on this device (readingVoice) keeps the device's voice – split into sentences, each one
 // asked of voice.speak while the one before plays (Web Audio), so speaking starts after the first sentence. This
 // device's own voice reads whatever the PC's voice cannot – speechSynthesis, or in the Android app (no voices in its
 // WebView) the phone's voice over the native port: a refused call (no voice on the PC yet: the next REST_MS of lines
@@ -25,6 +25,7 @@ import type { VoiceSettings } from '../../../shared/model/system.ts';
 import type { SpokenAudio } from '../../../shared/model/local-speech-models.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { hasNativePort, onNative, sendNative } from '../../pwa/native-port.ts';
+import { platform } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { settings } from '../../lib/store.ts';
@@ -315,8 +316,30 @@ export function prepareLocalVoice(): void {
 /** A system voice picked by name is the person's choice of the device's voice (a number picks a speaker of the PC's voice). */
 export const systemVoicePicked = (ttsVoice: string | null | undefined): boolean => Boolean(ttsVoice) && !/^\d{1,2}$/.test(ttsVoice ?? '');
 
+/** localStorage: the voice picked on this device ('' = "Default"; absent: none picked here yet). */
+const READING_VOICE_KEY = 'autark.readingVoice';
+const storedVoice = (): string | null => { try { return localStorage.getItem(READING_VOICE_KEY); } catch { return null; } };
+const ownVoice = signal<string | null>(storedVoice());
+
+/**
+ * 08.12.2026: the reading voice belongs to the device that speaks it – its own pick, else its default, never another
+ * device's. The shared voice.ttsVoice counts in two cases: a speaker number (the PC's voice, which the PC speaks) and, in
+ * the PC's own window while nothing was picked there, the name stored before.
+ */
+export function readingVoice(desktop = platform === 'desktop'): string | undefined {
+  const own = ownVoice.value;
+  if (own) return own;
+  const shared = settings.value?.voice?.ttsVoice;
+  return !systemVoicePicked(shared) || (own === null && desktop) ? shared : undefined;
+}
+
+export function pickReadingVoice(name: string): void {
+  ownVoice.value = name;
+  try { localStorage.setItem(READING_VOICE_KEY, name); } catch { /* storage may be blocked: this page only */ }
+}
+
 const browserLocalVoice: LocalVoiceDeps = {
-  active: () => can('voice.speak') && !systemVoicePicked(settings.value?.voice?.ttsVoice),
+  active: () => can('voice.speak') && !systemVoicePicked(readingVoice()),
   speak: (params) => rpc.call('voice.speak', params),
   prepare: () => prepareLocalVoice(),
   heard: (spoken) => { cannotSpeak.value = !spoken; },
@@ -336,7 +359,7 @@ const browserLocalVoice: LocalVoiceDeps = {
   },
 };
 
-const readingFromSettings = (): SpeechReading => ({ voice: settings.value?.voice, language: settings.value?.profile.language });
+const readingFromSettings = (): SpeechReading => ({ voice: { ttsVoice: readingVoice() }, language: settings.value?.profile.language });
 
 /** This page's one speech output (the PC's voice, else the device's own). */
 export const deviceSpeech = new DeviceSpeech(localVoiceEngine(browserLocalVoice, synthesisEngine()));
