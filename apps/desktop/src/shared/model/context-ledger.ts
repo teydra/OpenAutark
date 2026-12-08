@@ -39,6 +39,15 @@ export interface LedgerOrigin {
   model?: string;
 }
 
+export interface FileVersion { dev: number; ino: number; size: number; mtimeMs: number; ctimeMs: number }
+export interface FileObservation {
+  path: string;
+  kind: 'read' | 'write' | 'list';
+  version?: FileVersion;
+  parentVersion?: FileVersion;
+  changedDuringRead?: boolean;
+}
+
 /** One ledger row as callers read it. */
 export interface LedgerItem {
   agentId: string;
@@ -66,6 +75,7 @@ export interface LedgerItem {
   markReason?: string;
   /** B-049 F9: a call a code-mode script ran inside one engine call – 0 tokens of the live context (liveTokens), never condensed or hidden. */
   nested?: boolean;
+  fileObservation?: FileObservation;
 }
 
 /** What a capture hands to record(). */

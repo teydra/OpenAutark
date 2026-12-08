@@ -24,12 +24,12 @@ import { legacyNativeShell } from '../../engines/rebuild-text.ts';
 import type { ContextLedger, LedgerRun, RebuildNeed, RuntimeServices } from '../../contracts.ts';
 import '../../contracts/ledger.ts';
 import {
-  estimateTokens, ledgerTitle, liveTokens, PIN_TURNS, type LedgerItem, type LedgerKind, type LedgerMark, type LedgerView, type LedgerViewItem, type NewLedgerItem,
+  estimateTokens, ledgerTitle, liveTokens, PIN_TURNS, type FileObservation, type LedgerItem,type LedgerKind, type LedgerMark, type LedgerView, type LedgerViewItem, type NewLedgerItem,
 } from '../../../shared/model/context-ledger.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { renderContext } from '../delta.ts';
 import { redactText, renderMessages } from '../render.ts';
-import { LedgerCapture } from './capture.ts';
+import { LedgerCapture, observation } from './capture.ts';
 import { callArgsOf, originalOf, readJournal, withheldTool } from './originals.ts';
 import { forgetChat, prune, pruneAll, type RetentionDeps } from './retention.ts';
 import { forgetInLedger, type LedgerForget } from './forget.ts';
@@ -231,6 +231,13 @@ export class ContextLedgerService implements ContextLedger {
   traceView(agentId: string, conversationId: string, limit: number): LedgerView {
     const deps = this.viewDeps();
     return this.store.traceRows(agentId, conversationId, limit).flatMap((row) => viewItem(deps, row) ?? []);
+  }
+
+  fileCalls(agentId: string, conversationId: string): Array<{ itemId: string; observation: FileObservation }> {
+    return this.store.unobservedCalls(agentId, conversationId).flatMap((call) => {
+      const seen = observation(call.name, call.args);
+      return seen ? [{ itemId: call.item_id, observation: seen }] : [];
+    });
   }
 
   pendingStale(agentId: string, conversationId: string): string[] {

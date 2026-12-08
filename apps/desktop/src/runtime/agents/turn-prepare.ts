@@ -313,13 +313,12 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
   // Mark changed file reads before deciding whether the native session needs a rebuild.
-  if (services.ledger) {
-    try { markStaleFileReads(services.ledger, plan.agent.id, plan.thread); } catch (error) {
-      services.log.warn('stale file read check failed', { agentId: plan.agent.id, error: String(error) });
-    }
-  }
+  const staleCheck = services.ledger ? markStaleFileReads(services.ledger, plan.agent.id, plan.thread).catch(error => {
+    services.log.warn('stale file read check failed', { agentId: plan.agent.id, error: String(error) });
+  }) : undefined;
   // KI-Texte 02.12.2026: a fold rebuilds the session on the current prompt – the text feed is looked at first (at most 5 s).
   if (services.texts && foldPending(services, plan.agent.id, plan.thread)) await services.texts.beforeFold();
+  await staleCheck;
   let prompt = services.context.prompt(promptInput);
   let offer = offeredTools(services, plan, engine.caps); // B-049 F4: may grow by learned tools below (fresh session only); a part gets its agent's, like its parent
   let key = promptKey(prompt.stable, offer.names);
@@ -411,7 +410,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // a session from before the start record counts against nothing, so every current section comes once.
   const held = start ? Object.fromEntries(start.sections.map((section) => [section.name, section.text])) : whole ? {} : undefined;
   const changed = held && prompt.stableSections ? stableDelta(prompt.stableSections, sent?.stable ?? held) : undefined;
-  const staleNotice = pendingStaleNotice(services.ledger, plan.agent.id, plan.thread);
+  const staleNotice = session && !rebuilt ? pendingStaleNotice(services.ledger, plan.agent.id, plan.thread) : undefined;
   const volatile = [changed?.text, shown ? shown.text : prompt.volatile, staleNotice].filter(Boolean).join('\n\n');
   // B-066: what goes out this turn, readable; B-076: the main lane only, like last-run.md beside it.
   const dataDir = plan.split ? undefined : services.paths?.data;

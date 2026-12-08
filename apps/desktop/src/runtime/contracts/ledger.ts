@@ -3,7 +3,7 @@
 // Owns: the ContextLedger interface.
 // Never: behaviour.
 
-import type { LedgerItem, LedgerKind, LedgerMark, LedgerView, NewLedgerItem } from '../../shared/model/context-ledger.ts';
+import type { FileObservation, LedgerItem,LedgerKind, LedgerMark, LedgerView, NewLedgerItem } from '../../shared/model/context-ledger.ts';
 
 /** What a turn attempt hands the ledger so the run's journal items become ledger items (context/ledger/capture.ts). */
 export interface LedgerRun {
@@ -62,6 +62,8 @@ export interface ContextLedger {
   view(agentId: string, conversationId: string): LedgerView;
   /** Addition: the newest `limit` of the subconscious's calls in view form, in order (a stateless engine's next history, context/ledger/marks.ts). */
   traceView?(agentId: string, conversationId: string, limit: number): LedgerView;
+  /** The file calls behind kept rows that carry no `fileObservation` (older rows): path and kind from the journal, no version. */
+  fileCalls?(agentId: string, conversationId: string): Array<{ itemId: string; observation: FileObservation }>;
   /** Stale-file notices not yet applied to the native session. */
   pendingStale?(agentId: string, conversationId: string): string[];
   /** Marks the native session does not hold yet; undefined when it holds what the ledger says. `from` (B-080): only items from this order on – the part the session holds (window.ts). */

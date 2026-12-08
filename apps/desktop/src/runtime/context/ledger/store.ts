@@ -13,7 +13,7 @@
 import type { Db } from '../../db/database.ts';
 import { TRACE_CALL_PREFIX } from '../../../shared/model/subconscious.ts';
 import { CODE_EXEC, CODE_WAIT } from '../../engines/code-mode.ts';
-import { KIND_PREFIX, NESTED_CALL_PREFIX, type LedgerItem, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
+import { KIND_PREFIX, NESTED_CALL_PREFIX, type FileObservation, type LedgerItem, type LedgerKind, type LedgerState, type MarkBy } from '../../../shared/model/context-ledger.ts';
 
 export interface LedgerRow {
   agent_id: string;
@@ -39,6 +39,7 @@ export interface LedgerRow {
   pruned_at: number | null;
   /** B-049 F9: 1 when the row is a call made inside a code-mode script (read from its journal row, not stored). */
   nested?: number;
+  file_observation?: string | null;
 }
 
 export type ReplayChange = Pick<LedgerRow, 'order' | 'tokens' | 'state' | 'applied' | 'condensed'>;
@@ -48,7 +49,7 @@ export type NewRow = Pick<LedgerRow, 'agent_id' | 'conversation_id' | 'kind' | '
 /** B-049 F9: a tool/skill/file row whose journal result names an "exec-" call id (the prefix has no LIKE wildcard). */
 const NESTED = `COALESCE(kind IN ('tool', 'skill', 'file') AND ref LIKE 'item:%' AND EXISTS (SELECT 1 FROM run_items ri WHERE ri.id = substr(context_items.ref, 6)
   AND (CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.callId') END) LIKE '${NESTED_CALL_PREFIX}%'), 0)`;
-const COLUMNS = `agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens, title, state, condensed, pinned_until, origin_engine, origin_model, ref, applied, marked_by, mark_reason, marked_at, bytes, pruned_at, ${NESTED} AS nested`;
+const COLUMNS = `(SELECT CASE WHEN json_valid(ri.data) THEN json_extract(ri.data, '$.fileObservation') END FROM run_items ri WHERE ri.id = substr(context_items.ref, 6) AND context_items.ref LIKE 'item:%') AS file_observation, agent_id, conversation_id, item_id, kind, run_id, "order", created_at, tokens, title, state, condensed, pinned_until, origin_engine, origin_model, ref, applied, marked_by, mark_reason, marked_at, bytes, pruned_at, ${NESTED} AS nested`;
 const KEY = 'agent_id = ? AND conversation_id = ?';
 
 export const REPLAY_SQL = {
@@ -65,6 +66,11 @@ export const REPLAY_SQL = {
 };
 
 /** The row as callers see it; a pin shows only while it holds (`turns`: the agent's turn count in the chat now). */
+function observation(raw: string | null | undefined): FileObservation | undefined {
+  if (!raw) return undefined;
+  try { return JSON.parse(raw) as FileObservation; } catch { return undefined; }
+}
+
 export function toItem(row: LedgerRow, turns: number): LedgerItem {
   const pinned = row.pinned_until !== null && Number(row.pinned_until) >= turns;
   return {
@@ -78,6 +84,7 @@ export function toItem(row: LedgerRow, turns: number): LedgerItem {
     ...(row.pruned_at !== null ? { pruned: true } : {}),
     ...(row.marked_by ? { markedBy: row.marked_by } : {}),
     ...(row.mark_reason ? { markReason: row.mark_reason } : {}),
+    ...(observation(row.file_observation) ? { fileObservation: observation(row.file_observation) } : {}),
     ...(Number(row.nested) ? { nested: true } : {}),
   };
 }
@@ -240,7 +247,24 @@ export class LedgerStore {
     return this.db.all<ReplayChange>(REPLAY_SQL.changed, [agentId, conversationId, from]);
   }
 
-  /** Stale warnings not yet represented in the native session. */
+  /** The journaled calls behind kept rows that carry no file observation (rows from before it was recorded). Local calls that did not fail. */
+  unobservedCalls(agentId: string, conversationId: string): Array<{ item_id: string; name: string; args: string | null }> {
+    return this.db.all(
+      `WITH wanted AS MATERIALIZED (
+         SELECT context_items.item_id, r.run_id, json_extract(r.data, '$.callId') AS call_id
+         FROM context_items CROSS JOIN run_items r ON r.id = substr(context_items.ref, 6)
+         WHERE ${KEY} AND state = 'keep' AND context_items.kind IN ('tool', 'file') AND ref LIKE 'item:%'
+           AND CASE WHEN json_valid(r.data) THEN json_extract(r.data, '$.fileObservation') IS NULL AND json_extract(r.data, '$.ok') IS NOT 0 ELSE 0 END
+       ), runs AS (SELECT DISTINCT run_id FROM wanted)
+       SELECT wanted.item_id, c.name, json_extract(c.data, '$.args') AS args
+       FROM runs CROSS JOIN run_items c INDEXED BY run_items_run ON c.run_id = runs.run_id
+       CROSS JOIN wanted ON wanted.run_id = c.run_id AND wanted.call_id = CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.callId') END
+       WHERE c.kind = 'tool_call' AND CASE WHEN json_valid(c.data) THEN json_extract(c.data, '$.device') IS NULL ELSE 0 END`,
+      [agentId, conversationId],
+    );
+  }
+
+  /** Stale warnings not yet represented in the rebuilt ledger view. */
   pendingStale(agentId: string, conversationId: string): string[] {
     return this.db.all<{ condensed: string }>(
       `SELECT condensed FROM context_items WHERE ${KEY} AND state = 'condensed' AND state <> applied AND marked_by = 'stale' AND NOT ${NESTED} ORDER BY "order"`,

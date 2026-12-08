@@ -21,6 +21,10 @@
 // Owns: the run map (bounded), these mappings, titles and token estimates. Never: captures runs nobody attached,
 // throws into the journal or the turn, or stores text beyond the title (originals stay where they are).
 
+import { stat } from 'node:fs/promises';
+import { dirname, isAbsolute, normalize } from 'node:path';
+import type { FileVersion, FileObservation } from '../../../shared/model/context-ledger.ts';
+
 import type { ChatService, FileStore, LedgerRun, Logger } from '../../contracts.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import type { Run, RunItem } from '../../../shared/model/runs.ts';
@@ -75,8 +79,34 @@ function restoredIds(first: string): string[] {
   return (/^Restored (.+?) –/.exec(first)?.[1] ?? '').split(',').map((id) => id.trim()).filter(Boolean);
 }
 
+async function version(path: string): Promise<FileVersion | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const s = await Promise.race([stat(path), new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), 200); })]);
+    return s ? { dev: s.dev, ino: s.ino, size: s.size, mtimeMs: s.mtimeMs, ctimeMs: s.ctimeMs } : undefined;
+  } catch { return undefined; } finally { if (timer) clearTimeout(timer); }
+}
+const READ_NAMES = new Set(['files.read', 'media.view', 'Read', 'read_file', 'view_image']);
+const WRITE_NAMES = new Set(['files.write', 'Write', 'Edit', 'MultiEdit', 'write_file']);
+const LIST_NAMES = new Set(['files.list']);
+export function observation(name: string, args: unknown): FileObservation | undefined {
+  const kind = READ_NAMES.has(name) ? 'read' : WRITE_NAMES.has(name) ? 'write' : LIST_NAMES.has(name) ? 'list' : undefined;
+  if (!kind) return undefined;
+  let a = args;
+  if (typeof a === 'string') { try { a = JSON.parse(a); } catch { return undefined; } }
+  if (!a || typeof a !== 'object') return undefined;
+  const obj = a as Record<string, unknown>, raw = obj.file_path ?? obj.path ?? obj.file;
+  if (typeof raw !== 'string' || !isAbsolute(raw)) return undefined;
+  return { path: normalize(raw), kind };
+}
+async function withVersions(obs: FileObservation): Promise<FileObservation> {
+  const [v, parentVersion] = await Promise.all([version(obs.path), version(dirname(obs.path))]);
+  return { ...obs, version: v, parentVersion };
+}
+
 export class LedgerCapture {
   private readonly deps: CaptureDeps;
+  private readonly beforeFiles = new Map<string, Promise<FileObservation>>();
   private readonly runs = new Map<string, LedgerRun>();
 
   constructor(deps: CaptureDeps) {
@@ -109,6 +139,14 @@ export class LedgerCapture {
     const run = this.runs.get(item.runId);
     if (!run) return;
     try {
+      if (item.kind === 'tool_call') {
+        const obs = observation(item.name ?? '', item.data.args);
+        const id = str(item.data.callId);
+        if (obs && id) {
+          this.beforeFiles.set(item.runId + ':' + id, withVersions(obs));
+          if (this.beforeFiles.size > 2000) this.beforeFiles.delete(this.beforeFiles.keys().next().value!);
+        }
+      }
       if (item.kind === 'tool_result') this.toolResult(run, item);
       else if (item.kind === 'reasoning') this.reasoning(run, item);
       else if (item.kind === 'note') this.note(run, item);
@@ -145,6 +183,26 @@ export class LedgerCapture {
     const callId = str(item.data.callId);
     const call = callRow(this.deps.db, item.runId, callId);
     const name = item.name ?? call?.name ?? 'tool';
+    const key = item.runId + ':' + callId;
+    const beforeFile = this.beforeFiles.get(key);
+    this.beforeFiles.delete(key);
+    if (item.data.ok !== false && !call?.data.device) {
+      const provided = item.data.fileObservation as FileObservation | undefined;
+      const current = provided ?? observation(name, call?.data.args);
+      if (current) {
+        const save = (obs: FileObservation) => this.deps.db.run("UPDATE run_items SET data = json_set(data, '$.fileObservation', json(?)) WHERE id = ? AND json_valid(data)", [JSON.stringify(obs), item.id]);
+        save(current);
+        const resultAt = Date.now();
+        if (!provided) void Promise.all([withVersions(current), beforeFile]).then(([after, before]) => {
+          if (after.kind !== 'write' && after.version && Math.max(after.version.mtimeMs, after.version.ctimeMs) > resultAt) after.changedDuringRead = true;
+          if (before && before.path === after.path && before.version && after.version && after.kind !== 'write' && JSON.stringify(before.version) !== JSON.stringify(after.version)) after.changedDuringRead = true;
+          // A folder that changed after the result may hold a name the read never saw: no version, so the row's own time judges it.
+          if (after.kind === 'read' && after.parentVersion && Math.max(after.parentVersion.mtimeMs, after.parentVersion.ctimeMs) > resultAt) delete after.parentVersion;
+          save(after);
+        }).catch(() => { /* journal may have closed; time-based fallback remains */ });
+      }
+    }
+
     const opened = name === 'knowledge.open' ? argOf(call?.data.args, 'id') : '';
     // A note the call before the turn opened (subconscious/look.ts, the subconscious's trace) is what the later work keeps to – kept in full like a
     // loaded skill; a note the main AI opened itself is the output of its work and goes lean like any (review 14.11.: else the rule came
