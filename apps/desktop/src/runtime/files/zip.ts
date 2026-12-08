@@ -32,6 +32,8 @@ export interface ZipEntry {
   name: string;
   method: number;
   flags: number;
+  /** Central directory attributes, including the UNIX file type, when supplied. */
+  externalAttributes: number;
   compressed: number;
   size: number;
   /** Offset of the entry's local header. */
@@ -53,8 +55,8 @@ function findEnd(buf: Buffer): number {
   throw new ZipError('not a zip archive');
 }
 
-/** Every entry of the central directory by name (later duplicates are ignored). */
-export function zipEntries(buf: Buffer): Map<string, ZipEntry> {
+/** Every entry of the central directory by name (later duplicates are ignored unless rejected). */
+export function zipEntries(buf: Buffer, options?: { maxEntries?: number; rejectDuplicates?: boolean }): Map<string, ZipEntry> {
   if (buf.length < EOCD_MIN) throw new ZipError('not a zip archive');
   const end = findEnd(buf);
   const disk = buf.readUInt16LE(end + 4);
@@ -63,7 +65,7 @@ export function zipEntries(buf: Buffer): Map<string, ZipEntry> {
   const start = buf.readUInt32LE(end + 16);
   if (disk !== 0) throw new ZipError('multi-disk archives are not supported');
   if (count === 0xffff || size === 0xffffffff || start === 0xffffffff) throw new ZipError('zip64 archives are not supported');
-  if (count > ZIP_LIMITS.entries) throw new ZipError('too many entries');
+  if (count > Math.min(ZIP_LIMITS.entries, options?.maxEntries ?? ZIP_LIMITS.entries)) throw new ZipError('too many entries');
   if (start + size > end) throw new ZipError('damaged central directory');
   const out = new Map<string, ZipEntry>();
   let at = start;
@@ -77,9 +79,12 @@ export function zipEntries(buf: Buffer): Map<string, ZipEntry> {
     const extraLength = buf.readUInt16LE(at + 30);
     const commentLength = buf.readUInt16LE(at + 32);
     const offset = buf.readUInt32LE(at + 42);
+    const next = at + 46 + nameLength + extraLength + commentLength;
+    if (next > start + size) throw new ZipError('damaged central directory');
     const name = buf.toString('utf8', at + 46, at + 46 + nameLength);
-    if (!out.has(name)) out.set(name, { name, method, flags, compressed, size: length, offset });
-    at += 46 + nameLength + extraLength + commentLength;
+    if (out.has(name) && options?.rejectDuplicates) throw new ZipError('duplicate zip entry');
+    if (!out.has(name)) out.set(name, { name, method, flags, compressed, size: length, offset, externalAttributes: buf.readUInt32LE(at + 38) });
+    at = next;
   }
   return out;
 }

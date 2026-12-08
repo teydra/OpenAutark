@@ -189,7 +189,7 @@ export class SubconsciousImpl implements Subconscious {
    * turn starts at once at its settled effort and the line runs beside it. A line the turn no longer waits for still keeps its
    * notes (mind.ts); its pointers reach the thread's next turn (hints.ts keepHints) and its effort is dropped. Each line leaves one
    * info event: agent, what woke the turn, the effort it set (or 'same effort', 'held by request', 'beside', cut / failed) with
-   * how many hints it gave and notes it kept, whether the mind was new, the model that answered with its tokens, and its time in
+   * how many hints it gave and notes it kept (`dropped`: of both, by grounds.ts), whether the mind was new, the model that answered with its tokens, and its time in
    * ms (runtime.log). Returns the hints for this turn. Never throws.
    */
   private async lookFirst(input: BeforeTurn): Promise<MemoryHint[]> {
@@ -213,7 +213,7 @@ export class SubconsciousImpl implements Subconscious {
         const ms = Date.now() - started;
         this.took(ms, look.by);
         if (!input.signal?.aborted) keepHints(services, input.agent.id, input.thread, look.hints);
-        this.logRoute(input.agent.id, wake.from, outcome, ms, { hints: look.hints.length, kept: look.kept, fresh: look.fresh }, look);
+        this.logRoute(input.agent.id, wake.from, outcome, ms, { hints: look.hints.length, kept: look.kept, dropped: look.dropped, fresh: look.fresh }, look);
       };
       if (pace === 'beside') {
         void line.then((look) => late(look, 'beside'));
@@ -232,7 +232,7 @@ export class SubconsciousImpl implements Subconscious {
       if (!look) { this.logRoute(input.agent.id, wake.from, held ? 'held by request' : 'failed', ms, {}, {}); return []; }
       this.took(ms, look.by);
       const effort = !held && look.effort ? takeEffort(services, input.agent, look.effort) : undefined;
-      this.logRoute(input.agent.id, wake.from, effort ?? (held ? 'held by request' : 'same effort'), ms, { hints: look.hints.length, kept: look.kept, fresh: look.fresh }, look);
+      this.logRoute(input.agent.id, wake.from, effort ?? (held ? 'held by request' : 'same effort'), ms, { hints: look.hints.length, kept: look.kept, dropped: look.dropped, fresh: look.fresh }, look);
       return look.hints;
     } catch (error) {
       this.log('subconscious look failed', error);
@@ -251,7 +251,7 @@ export class SubconsciousImpl implements Subconscious {
    * The counts sit under `use` with keys the log's safety net leaves alone: a key with "token" in its name is written as
    * '[redacted]' (system/log.ts → shared/secrets/secret-names.ts) – measured 18.11.2026 on the first real run, every count of this line was.
    */
-  private logRoute(agentId: string, wake: string, outcome: string, ms: number, did: { hints?: number; kept?: number; fresh?: boolean }, use: Partial<Pick<MindLook, 'by' | 'usage'>>): void {
+  private logRoute(agentId: string, wake: string, outcome: string, ms: number, did: { hints?: number; kept?: number; dropped?: number; fresh?: boolean }, use: Partial<Pick<MindLook, 'by' | 'usage'>>): void {
     const tokens = use.usage ? { use: { input: use.usage.inputTokens, cached: cachedInput(use.usage), output: use.usage.outputTokens } } : {};
     try { this.deps.services().log.info('subconscious route', { agentId, wake, outcome, ...did, ...(use.by ? { model: use.by } : {}), ...tokens, ms }); } catch { /* nothing to report to */ }
   }

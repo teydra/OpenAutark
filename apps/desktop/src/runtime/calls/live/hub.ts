@@ -14,7 +14,7 @@ import { callDevices, callHolder, callState, type CallRecord } from '../../../sh
 import {
   CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
   type CallPersonState, type CallRole, type CallRoleBy, type CallScope, type CallStopState, type CallSummary, type CallVoiceState,
-  type GateDecision, type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
+  type LiveVoiceEvents, type LiveVoiceSession, type VoiceToolName,
 } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
@@ -95,6 +95,7 @@ export class CallLive implements CallLiveHub {
   private readonly entries = new Map<string, LiveEntry>();
   private readonly changes: Array<(state: CallLiveState) => void> = [];
   private readonly utterances: Array<(callId: string, text: string, source: AudioSource) => void> = [];
+  private readonly answers: Array<(callId: string, agentId: string) => void> = [];
   private readonly offs: Array<() => void>;
   parts?: LiveParts;
   /** The calls' floors (live-wiring.ts sets it); a call has one only while it fits (CallFloor.sync). */
@@ -255,7 +256,7 @@ export class CallLive implements CallLiveHub {
     this.touch(entry, true);
   }
 
-  setGate(callId: string, gate: { pending: boolean; last?: GateDecision }): void {
+  setGate(callId: string, gate: { pending: boolean }): void {
     const entry = this.require(callId);
     entry.state = { ...entry.state, gate };
     this.touch(entry);
@@ -282,6 +283,16 @@ export class CallLive implements CallLiveHub {
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {
     this.utterances.push(listener);
     return () => { const at = this.utterances.indexOf(listener); if (at >= 0) this.utterances.splice(at, 1); };
+  }
+
+  onAnswerDone(listener: (callId: string, agentId: string) => void): () => void {
+    this.answers.push(listener);
+    return () => { const at = this.answers.indexOf(listener); if (at >= 0) this.answers.splice(at, 1); };
+  }
+
+  /** The voice finished an answer as this agent (voice-events.ts answerDone): the listeners hear it. */
+  answerDone(entry: LiveEntry, agentId: string): void {
+    for (const listener of this.answers) { try { listener(entry.state.callId, agentId); } catch { /* a listener's own failure */ } }
   }
 
   onChange(listener: (state: CallLiveState) => void): () => void {

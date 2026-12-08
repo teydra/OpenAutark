@@ -1,0 +1,16 @@
+/* Meetings with AIs F2: the call floor's queue on the in-call screen (ui/calls/FloorQueue.tsx) – who is next and who
+   wants to speak, as rows like the knock chip's (calls.css .call-knock) but calm: the call's own surface, the next one
+   marked in the speaking colour. Shown only while the call has a floor.
+   Owns: the queue's rows. Never: colour values (tokens.css), the faces or the knock chip (calls.css). */
+
+.call-in.next .call-in-face::after { border-color: var(--call-agent); border-style: dashed; } /* Roster.tsx: the face of who speaks next */
+.call-floor { display: flex; flex-direction: column; gap: 6px; }
+.call-floor-row {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--call-edge); border-radius: 12px;
+  background: var(--call-control); color: var(--call-fg); font-size: calc(13px * var(--ui-text, 1));
+}
+.call-floor-row.next { border-color: var(--call-agent); }
+.call-floor-text { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.call-floor-row.next .call-floor-text > strong { color: var(--call-agent); }
+.call-floor-actions { display: flex; gap: 6px; margin-left: auto; }
+.call-floor .button.ghost { color: var(--call-fg); }

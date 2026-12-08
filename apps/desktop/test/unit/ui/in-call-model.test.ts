@@ -55,13 +55,11 @@ test('the caption: the last three lines; a partial line greyed; a voice line cut
   assert.equal(captionView(fakeLive('normal', 'c1', NOW).caption, 1).length, 1);
 });
 
-test('Luna: "is listening…" while it decides, its pick for 5 s, then nothing', () => {
+test('Luna: "is listening…" while it decides, then nothing – its pick shows on the face (why), its bids in the floor queue', () => {
   const quiet = fakeLive('quiet', 'c1', NOW);
-  assert.equal(gateLine(quiet, NOW), 'Luna is listening…');
-  const decided = { ...quiet, gate: { ...quiet.gate!, pending: false } };
-  assert.equal(gateLine(decided, NOW + 4_000, NOW), 'Luna: Ben – only listening for now');
-  assert.equal(gateLine(decided, NOW + 6_000, NOW), undefined);
-  assert.equal(gateLine({ agents: [] }, NOW), undefined);
+  assert.equal(gateLine(quiet), 'Luna is listening…');
+  assert.equal(gateLine({ ...quiet, gate: { pending: false } }), undefined);
+  assert.equal(gateLine({}), undefined);
 });
 
 test('the engine badge and its details: "unofficial" for the plan voice, the money so far for an API key', () => {

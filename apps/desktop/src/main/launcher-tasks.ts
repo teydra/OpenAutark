@@ -9,7 +9,7 @@
 // Only in packaged builds outside test mode (it would register electron.exe); turning the preference off
 // removes all of it; an unchanged registration is not written again. Never throws (logged). B-072: another company
 // registers its own task, LaunchAgent, units and autostart entry ("<name> <id>", with --company=<id>); the login
-// item stays the first company's.
+// item stays the first company's. Linux (3.1.102): an AppImage whose .deb has taken over registers the package.
 // Owns: applying the preference, the macOS/Linux unit texts and the login item. Never: decides a launch
 // (launcher.ts) or imports electron at runtime (types only).
 
@@ -20,6 +20,7 @@ import path from 'node:path';
 import type { App } from 'electron';
 import { companyArgs } from './companies.ts';
 import { BACKGROUND_FLAG } from './launcher.ts';
+import { linuxPackageDeps, signInProgram } from './linux-package.ts';
 import { launcherArgs, windowsTask, type RunCommand, type WindowsTaskDeps } from './launcher-windows.ts';
 
 export const MAC_LABEL = 'com.teydralab.workforce.launcher';
@@ -29,7 +30,7 @@ export const macLabel = (company?: string | null) => (company ? `${MAC_LABEL}.${
 export interface LauncherDeps extends WindowsTaskDeps {
   getLoginItemSettings(): { openAtLogin: boolean };
   setLoginItemSettings(settings: { openAtLogin: boolean }): void;
-  executable: string; // the binary to start (APPIMAGE when running as AppImage, else process.execPath)
+  executable: string; // the binary to start (an AppImage: APPIMAGE or the .deb that took over; else process.execPath)
   user: string; // Windows: DOMAIN\user; elsewhere the user name
   uid: number; // macOS launchctl domain
   home: string;
@@ -163,6 +164,13 @@ export async function applyLauncher(enabled: boolean, deps: LauncherDeps): Promi
   }
 }
 
+/** A .deb installed while the AppImage runs: the sign-in start moves to the package now, not only at the next start. Only an entry still exactly as written for the AppImage. */
+export async function followPackage(deps: LauncherDeps, appImage: string): Promise<void> {
+  if (deps.platform !== 'linux' || deps.executable === appImage) return;
+  const written = linuxAutostartEntry({ name: deps.name, executable: appImage, company: deps.company });
+  if (await readText(autostartFile(deps.configHome, deps.name)) === written) await applyLauncher(true, deps);
+}
+
 /** Runs a command without a window or shell (15 s limit unless given); never rejects. */
 export const runCommand: RunCommand = (command, args, timeoutMs = 15_000) => new Promise((resolve) => {
   execFile(command, args, { windowsHide: true, timeout: timeoutMs, encoding: 'utf8' }, (error, stdout, stderr) => {
@@ -181,7 +189,10 @@ export function launcherDeps(app: App, input: { platform: string; testMode: bool
     testMode: input.testMode,
     getLoginItemSettings: () => app.getLoginItemSettings(),
     setLoginItemSettings: (settings) => app.setLoginItemSettings(settings),
-    executable: process.env.APPIMAGE || process.execPath,
+    get executable() { // asked each time: the .deb can be installed while this app runs
+      const appImage = process.env.APPIMAGE;
+      return appImage ? signInProgram(appImage, linuxPackageDeps(app.getVersion())) : process.execPath;
+    },
     name: input.company ? `${input.name} ${input.company}` : input.name, // B-072: a task, unit and entry of its own
     company: input.company ?? null,
     user,

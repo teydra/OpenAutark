@@ -29,7 +29,7 @@ import { FakeHub } from './fake-hub.ts';
 const NAMES = ['Markus', 'Oskar', 'Carla', 'Greta', 'Hugo', 'Lina', 'Ben', 'Mia', 'Ida', 'Tobias', 'Theo', 'Ava'];
 const id = (name: string) => `ag_${name.toLowerCase()}`;
 
-function setup(t: { after(fn: () => void): void }, luna: (input: string, index: number) => string = () => '{"pick":[],"live":true,"why":""}') {
+function setup(t: { after(fn: () => void): void }, luna: (input: string, index: number) => string = () => '{"live":true,"bids":[]}') {
   const table = s1Table();
   calls(table);
   callsRing(table);
@@ -57,7 +57,7 @@ function setup(t: { after(fn: () => void): void }, luna: (input: string, index: 
 const until = async (check: () => boolean) => { for (let i = 0; i < 50 && !check(); i += 1) await settle(); };
 
 test('proof (a)+(d): "Call everyone" with 12 agents – the lead in, 11 listening; a sentence brings in at most Luna\'s two; the background costs nothing', async (t) => {
-  const f = setup(t, (_input, index) => index === 0 ? '{"pick":["Carla","Greta","Hugo","Lina"],"live":true,"why":"posts and mails"}' : '{"pick":[],"live":true,"why":""}');
+  const f = setup(t, (_input, index) => index === 0 ? '{"live":true,"bids":[{"agentId":"Carla","about":"posts and mails"},{"agentId":"Greta","about":""},{"agentId":"Hugo","about":""},{"agentId":"Lina","about":""}]}' : '{"live":true,"bids":[]}');
   const home = f.chats.create({ agentIds: [id('Oskar')], createdBy: HUMAN_ID });
   const started = await f.owner.call<{ callId: string; live?: CallLiveState }>('calls.start', { conversationId: home.id, scope: { kind: 'system' } });
   const live = started.live!;
@@ -70,9 +70,9 @@ test('proof (a)+(d): "Call everyone" with 12 agents – the lead in, 11 listenin
   assert.equal(live.agents.filter((one) => one.role === 'listening').length, 11);
 
   f.hub.say(started.callId, 'Wie stehen unsere Posts und die Mails?');
-  await until(() => f.hub.state(started.callId)?.gate?.last !== undefined);
+  await until(() => f.hub.inAgents(started.callId).length > 1);
   const after = f.hub.state(started.callId)!;
-  assert.deepEqual(after.gate?.last?.pick, [id('Carla'), id('Greta')], 'Luna named four, two come in');
+  assert.deepEqual(after.agents.filter((one) => one.by === 'gate').map((one) => one.agentId), [id('Carla'), id('Greta')], 'Luna named four, two come in');
   assert.deepEqual(f.hub.inAgents(started.callId).sort(), [id('Carla'), id('Markus'), id('Greta')].sort());
   assert.equal(after.agents.filter((one) => one.role === 'listening').length, 9);
   assert.equal(f.luna.inputs.length, 1, 'one Luna ask for the sentence');

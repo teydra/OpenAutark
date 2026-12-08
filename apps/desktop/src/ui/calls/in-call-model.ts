@@ -3,7 +3,7 @@
 // when they came), who listens ("Cleo, Dan +8"), who knocks, the Digest line under each face ("running tests · 2m",
 // "on hold (was: running tests)", "idle"), the Stop banner ("Stopped · Ava's work is on hold. Explain, then say
 // "weiter" – or tap Continue."), the caption's last three lines (a partial one greyed, a voice line cut by barge-in
-// split into heard and unheard), Luna's quiet line, the engine badge and its details (engine, model, account, plan /
+// split into heard and unheard), Luna's quiet line while it decides, the engine badge and its details (engine, model, account, plan /
 // API key with the money so far / free, voice mode, words spoken).
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
 
@@ -82,15 +82,12 @@ export function captionView(lines: readonly CallCaptionLine[], count = 3): Capti
   });
 }
 
-/** Luna's quiet line: "Luna is listening…" while it decides, its pick for 5 s after ("Luna: Ben – it's about Instagram"). */
-export function gateLine(state: Pick<CallLiveState, 'gate' | 'agents'>, now: number, decidedAt?: number): string | undefined {
-  const gate = state.gate;
-  if (!gate) return undefined;
-  if (gate.pending) return 'Luna is listening…';
-  const last = gate.last;
-  if (!last || !last.pick.length || decidedAt === undefined || now - decidedAt > 5_000) return undefined;
-  const names = last.pick.map((id) => state.agents.find((agent) => agent.agentId === id)?.name ?? id);
-  return `Luna: ${andList(names)}${last.why ? ` – ${last.why}` : ''}`;
+/**
+ * Luna's quiet line: "Luna is listening…" while it decides. Whom it brought in shows on that agent's face ("Luna – it's
+ * about Instagram", CallAgentState.why), whom it heard wanting to speak in the floor's queue (FloorQueue.tsx).
+ */
+export function gateLine(state: Pick<CallLiveState, 'gate'>): string | undefined {
+  return state.gate?.pending ? 'Luna is listening…' : undefined;
 }
 
 const ENGINE_NAMES: Record<CallVoiceState['engine'], string> = {

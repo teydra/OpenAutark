@@ -61,6 +61,11 @@ test('library.publish: refused when built on an entry with licence none, shared 
   const lost = await publishEntry({ kind: 'skill', name: 'mine', text: derived('vanished') }, gone.deps);
   assert.ok(!lost.ok && /built on vanished.*cannot check its licence/.test(lost.text), JSON.stringify(lost));
   assert.equal(gone.shared.length, 0);
+  const linked = deps({ source });
+  const fromUrl = derived('free').replace('library:free@abcdef123456', 'url:https://example.com/SKILL.md');
+  const unknownLicence = await publishEntry({ kind: 'skill', name: 'mine', text: fromUrl }, linked.deps);
+  assert.ok(!unknownLicence.ok && /licence is not verified/.test(unknownLicence.text));
+  assert.equal(linked.shared.length, 0);
   const plain = deps({ source });
   assert.deepEqual(await publishEntry({ kind: 'skill', name: 'mine', text: derived('free').replace(/derived-from.*\n/, '') }, plain.deps), { ok: true, id: 'mine' });
 });
