@@ -368,6 +368,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await share.isChecked(), false, 'sharing in the public library is visible and not ticked');
   assert.notEqual((await settings()).library?.publish, false, 'the setting itself is untouched until Start');
   await shot('first-run-04b-about-library-default');
+  await share.scrollIntoViewIfNeeded(); // scrolling to the box is not a move; the sticky action row needs it in view first
   await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => { await share.check(); await share.uncheck(); }); // ticking moves nothing
   t.diagnostic(`card heights: AI ${aiHeight}px, About ${await cardHeight()}px`);
   await shot('first-run-05-about-light');
