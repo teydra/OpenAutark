@@ -71,7 +71,7 @@ export function creditError(): WorkforceErrorData {
 }
 
 export function statusError(status: number): WorkforceErrorData {
-  if (status === 401) return { code: 'unavailable', message: 'The provider rejected this connection. Reconnect in Settings.' };
+  if (status === 401) return { code: 'unavailable', message: 'The provider did not accept this API key. Add a working key in Settings › AI.' };
   // B-079 (live 07.11.: a gateway's free credit ran out and every decision call failed with 402 for hours, never moving
   // on): a used-up credit is a limit of the account – it cools, and routing takes another model until it is topped up.
   if (status === 402) return { code: 'rate_limited', message: 'The credit of this key is used up (HTTP 402). Another model takes over until it is topped up.', retryAfterMs: CREDIT_COOLDOWN_MS };

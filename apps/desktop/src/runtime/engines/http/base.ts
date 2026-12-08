@@ -22,7 +22,7 @@ import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, Engine
 import type { ToolOutput } from '../../tools/types.ts';
 import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.ts';
-import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, readJson, redact, refusal, turnError, type FetchFn } from './common.ts';
+import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
 
 /** A call the model chose before a steered message arrived is not started; the model re-checks it with the message. */
 export const NOT_RUN_STEERED = 'Not run: a new message from the person arrived. Read it and decide again before doing this.';
@@ -200,7 +200,7 @@ export abstract class HttpEngine implements Engine {
     } catch (error) {
       const data = error instanceof HttpEngineError ? error.data : undefined;
       if (data?.code === 'rate_limited') return { state: 'cooling', message: data.message };
-      if (data?.message.startsWith('The provider rejected')) return { state: 'needs_login', message: data.message };
+      if (data?.message === statusError(401).message) return { state: 'needs_login', message: data.message };
       return { state: 'error', message: data?.message ?? (error instanceof Error ? error.message : 'The connection check failed.') };
     }
   }
