@@ -10,14 +10,14 @@ import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { conversationMap } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { invite, setRole } from './call-live-store.ts';
-import { addRow, type SheetMember } from './call-sheet-model.ts';
+import { addRow, privateChat, type SheetMember } from './call-sheet-model.ts';
 import { chatMembers, MemberList, MemberRow, SheetFrame } from './CallSheet.tsx';
 
 export function AddSheet(props: { state: CallLiveState; open: boolean; onClose(): void; anchor: HTMLElement | null }) {
   const [whole, setWhole] = useState(false);
   const chat = conversationMap.value.get(props.state.conversationId);
   const members = chatMembers(chat);
-  const direct = chat?.settings.direct === true;
+  const direct = privateChat(chat);
   const inChat = new Set((chat?.members ?? []).filter((member) => !member.leftAt).map((member) => member.memberId));
   const run = (member: SheetMember, tap: 'in' | 'invite') => {
     if (tap === 'in') setRole(props.state.callId, member.id, 'in');

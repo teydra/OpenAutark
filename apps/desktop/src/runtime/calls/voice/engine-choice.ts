@@ -12,13 +12,15 @@ import { MAX_MOUTHS, PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live
 import type { Account } from '../../../shared/model/providers.ts';
 import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import { FREE_VOICE_LABEL } from '../../../shared/model/free-voice.ts';
+import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
 import { GPT_LIVE_USD_PER_MIN } from './gpt-live.ts';
 import { CODEX_LIVE_MODEL, GPT_LIVE_MODEL } from './live-webrtc.ts';
 
 export const TRANSPORT: Record<VoiceEngineId, VoiceTransport> = { 'codex-live': 'webrtc', 'gpt-live': 'webrtc', 'gpt-realtime': 'socket', 'gemini-live': 'socket', talker: 'device-speech' };
 
-const NAME: Record<VoiceEngineId, string> = { 'codex-live': 'ChatGPT Live', 'gpt-live': 'GPT-Live', 'gpt-realtime': 'GPT Realtime', 'gemini-live': 'Gemini Live', talker: 'the free voice' };
+/** The caption line when a voice fails and another takes over – the one builder (a device's leg uses it too). */
+export { fallbackLine } from '../../../shared/model/voice-line.ts';
 
 /** One engine as Auto would try it: the offer shown, and the account and model it runs on. */
 export interface EngineCandidate { offer: VoiceEngineOffer; account?: Account; model: string }
@@ -84,7 +86,7 @@ export const socketEngineOf = (account: Pick<Account, 'provider'>): 'gpt-realtim
 /** The socket engine of a call a device opened (realtime/session.ts): the account and model the Voice use routes to, as a candidate. */
 export function socketCandidate(account: Account, model: string): EngineCandidate {
   const id = socketEngineOf(account);
-  return { account, model, offer: { id, model, label: `${NAME[id]} · API key`, paid: 'api', perMinuteUsd: id === 'gpt-realtime' ? 0.1 : 0.02, available: true } };
+  return { account, model, offer: { id, model, label: `${VOICE_NAME[id]} · API key`, paid: 'api', perMinuteUsd: id === 'gpt-realtime' ? 0.1 : 0.02, available: true } };
 }
 
 /** The engine Auto takes (the first available – the talker at the latest). */
@@ -122,10 +124,6 @@ export async function firstThatOpens<T>(order: EngineCandidate[], open: (candida
   }
   return { failed, error };
 }
-
-/** The caption line when one engine failed and the next takes over (`why`: the reason, when one is known – 3.1.100). */
-export const fallbackLine = (from: VoiceEngineId, to: VoiceEngineId, why?: string): string =>
-  `${NAME[from]} didn't connect${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''} – using ${NAME[to]}.`;
 
 /**
  * 3.1.100: the live (WebRTC) voice the person expects a call to run on – the one they picked; with Auto, Auto's pick when it
