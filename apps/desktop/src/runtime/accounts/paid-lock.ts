@@ -12,7 +12,7 @@
 // account, reads a key, or changes the setting.
 
 import type { Account, AccountLimits } from '../../shared/model/providers.ts';
-import { accountCharge, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
+import { accountCharge, extraUsageOf, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
 import { windowApplies } from '../../shared/model/plan-quota.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { cleanLabel } from './plan-hold.ts';
@@ -59,6 +59,9 @@ export function paidCause(account: Account | undefined, now: number, model?: str
   if (account.credits && charge === 'plan') return 'extra_usage_unverified';
   if (charge === 'plan') {
     if (includedGone(account, now, model)) return 'extra_usage';
+    // 08.12.2026: a plan whose provider bills no extra usage (charge.ts extraUsageOf – Gemini, Grok, Kimi …) stops at its limit
+    // instead of charging, so a missing reading cannot hide a cost. Before, such ACP plans report no windows and never ran a turn.
+    if (account.auth === 'cli' && !extraUsageOf(account).ok) return undefined;
     const windows = account.limits?.windows.filter((reading) => windowApplies(reading.name, model));
     if (!windows?.length || windows.some((reading) => !Number.isFinite(reading.usedPercent) || (reading.resetsAt !== undefined && reading.resetsAt <= now))) return 'extra_usage_unverified';
   }
