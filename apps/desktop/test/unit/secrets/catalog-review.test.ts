@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
@@ -50,17 +50,19 @@ const all = (out: ToolOutput) => JSON.stringify(out);
 test('route files: a named section without an id gets one and stays "value missing"; a section in another route file moves the entry', async (t) => {
   const temp = tempDir('wf-secret-review-');
   t.after(temp.cleanup);
-  const { vault } = vaultSetup();
   const clock = new ManualClock();
   const root = new RootWatcher({ root: temp.dir, clock, log: new MemoryLogger(), watch: false });
   root.start();
-  const files = new SecretFiles({ dataDir: temp.dir, vault, clock, log: new MemoryLogger(), root });
+  const files = new SecretFiles({ dataDir: temp.dir, clock, log: new MemoryLogger(), root });
+  const db = new Db(':memory:');
+  migrate(db);
+  const vault = new SecretVault({ db, host, clock, files });
+  await vault.init();
   t.after(() => { files.stop(); root.stop(); });
   const file = (name: string) => path.join(temp.dir, ROOT_SECRETS, `${name}.md`);
-  const edit = async (name: string, text: string) => { writeFileSync(file(name), text); root.nudge(ROOT_SECRETS, [`${name}.md`]); await files.flush(); };
+  const edit = async (name: string, text: string) => { writeFileSync(file(name), text); root.nudge(ROOT_SECRETS, [`${name}.md`]); files.flush(); };
 
   const key = await vault.save({ label: 'Deploy key', kind: 'api_key', value: 'deploy-key-value-0001', description: 'Deploys.' });
-  await files.start();
   assert.equal(vault.list()[0].route, 'keys');
 
   // An AI appends an entry without an id to servers.md.
@@ -74,8 +76,8 @@ test('route files: a named section without an id gets one and stays "value missi
   await edit('servers', moved);
   const after = vault.list().find((entry) => entry.id === key.id)!;
   assert.deepEqual([after.route, after.description], ['servers', 'Deploys to the build server.']);
-  await files.flush();
   assert.ok(!readFileSync(file('servers'), 'utf8').includes('deploy-key-value'), 'never a value');
+  assert.equal(existsSync(file('keys')), false, 'its old file dropped it');
 });
 
 test('a description that starts like an info line stays description', () => {

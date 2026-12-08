@@ -89,7 +89,11 @@ export function world(options: { now?: number; fetch?: FetchFn; env?: Record<str
     h.tasks.create({ title, assigneeKind: 'human', createdBy: HUMAN_ID, ...extra });
   const sourceRows = () => h.db.all<Record<string, unknown>>('SELECT * FROM calendar_sources');
   const eventRows = (sourceId: string) => h.db.all<Record<string, unknown>>('SELECT * FROM calendar_events WHERE source_id = ? ORDER BY start_at', [sourceId]);
-  const secretRows = () => h.db.all<{ id: string; label: string; kind: string; agents: string; domains: string; source: string | null; cipher: Uint8Array | null }>('SELECT * FROM secrets');
+  /** The vault's rows with each entry's name and source (round Schlank: those live in its route file, read by the vault). */
+  const secretRows = () => h.db.all<{ id: string; kind: string; agents: string; domains: string; cipher: Uint8Array | null }>('SELECT * FROM secrets').map((row) => {
+    const info = vault.list().find((entry) => entry.id === row.id);
+    return { ...row, label: info?.label ?? '', source: info?.source ?? null };
+  });
   /** Every place a text could be stored in plain form (the whole database dump). */
   const dump = () => {
     const out: string[] = [];

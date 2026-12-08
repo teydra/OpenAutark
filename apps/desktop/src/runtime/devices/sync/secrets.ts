@@ -93,7 +93,7 @@ export class SecretSync {
   }
 
   private read(id: string): Promise<Unit | undefined> {
-    return readUnit(this.s.db, (cipher) => this.s.host.decrypt(cipher), id);
+    return readUnit(this.s, (cipher) => this.s.host.decrypt(cipher), id);
   }
 
   private async post(peer: string, items: Item[]): Promise<boolean> {

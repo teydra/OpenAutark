@@ -163,22 +163,23 @@ test('one invalid 2FA key writes nothing; removeGroup removes fields and redacti
 test('B-080: a login\'s description takes 4000 characters like a single secret – saved and taken over from its route file without a notice; 4001 refused', async (t) => {
   const temp = tempDir('wf-secret-groups-');
   t.after(temp.cleanup);
-  const s = setup();
+  const clock = new ManualClock();
   const log = new MemoryLogger();
-  const root = new RootWatcher({ root: temp.dir, clock: s.clock, log, watch: false });
+  const root = new RootWatcher({ root: temp.dir, clock, log, watch: false });
   root.start();
-  const files = new SecretFiles({ dataDir: temp.dir, vault: s.vault, clock: s.clock, log, root });
+  const files = new SecretFiles({ dataDir: temp.dir, clock, log, root });
+  const s = { vault: new SecretVault({ db: migrated(), host, clock, files }) };
+  await s.vault.init();
   t.after(() => { files.stop(); root.stop(); });
   const { saved } = await login(s.vault);
   const long = `IONOS webmail for hello@ – ${'out of office and absences. '.repeat(70)}`.slice(0, 2000);
   await s.vault.saveGroup({ id: saved.group.id, description: long });
   assert.equal(s.vault.groups()[0].description, long.trim(), 'saved');
-  await files.start();
   const file = path.join(temp.dir, ROOT_SECRETS, 'logins.md');
   const edited = `${long.trim().slice(0, 1990)} – edited.`;
   writeFileSync(file, readFileSync(file, 'utf8').replace(long.trim(), edited));
   root.nudge(ROOT_SECRETS, ['logins.md']);
-  await files.flush();
+  files.flush();
   assert.equal(s.vault.groups()[0].description, edited, 'taken over from the route file');
   assert.deepEqual(files.notices(), [], 'no invalid notice');
   await assert.rejects(s.vault.saveGroup({ id: saved.group.id, description: 'x'.repeat(4001) }), /at most 4000 characters/);

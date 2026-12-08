@@ -125,7 +125,7 @@ export async function exportSecrets(
   let payment = 0;
   for (const [id, asked] of named) {
     let unit: SecretUnit | undefined;
-    try { unit = await readUnit(db, (cipher) => services.host.decrypt(cipher), id); } catch { skipped++; continue; } // a value this PC cannot decrypt
+    try { unit = await readUnit(services, (cipher) => services.host.decrypt(cipher), id); } catch { skipped++; continue; } // a value this PC cannot decrypt
     if (!unit) { notFound.push(asked); continue; }
     if (options.withoutPayment && paymentUnit(unit, routes.get(id))) { payment++; continue; }
     const written = exportRows(unit, routes.get(id) ?? 'notes');

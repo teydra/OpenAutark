@@ -1,5 +1,5 @@
 // A catalog entry as one unit with its values (owner 04.11.2026): a single secret or a whole group (a login, a card) –
-// its metadata and each value decrypted at the moment it is read, a 2FA key as its otpauth link (what the vault takes
+// its description (the vault's, from its route file) and each value decrypted at the moment it is read, a 2FA key as its otpauth link (what the vault takes
 // again). The device sync (devices/sync/secrets.ts, between the CEO's own PCs) and the export (export.ts) read units;
 // catalogUnits names the entries an export or a delete works on when none are named: every single secret and group,
 // of one route when given, but not what the app keeps for itself – createdBy SYSTEM_ID (Settings › Secrets hides it too)
@@ -8,7 +8,7 @@
 // Owns: reading a unit and that choice. Never: logs or keeps a value; hands one to anything but its caller.
 
 import type { RuntimeServices } from '../contracts.ts';
-import { json, type Db } from '../db/database.ts';
+import { json } from '../db/database.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { fieldRows, groupRow, type SecretRow } from './groups.ts';
@@ -33,18 +33,24 @@ export async function unitValue(decrypt: Decrypt, row: SecretRow): Promise<strin
   return row.kind === 'totp' ? toOtpauth(readTotp(plain)) : plain;
 }
 
-/** The unit stored under `id` (a group or a single secret; a grouped field's id is no unit); throws when a value cannot be decrypted. */
-export async function readUnit(db: Db, decrypt: Decrypt, id: string): Promise<SecretUnit | undefined> {
-  const meta = (row: { description?: string | null; source?: string | null; route?: string | null; tags?: string | null }) => ({
-    description: row.description ?? '', ...(row.source ? { source: row.source } : {}), ...(row.route ? { route: row.route } : {}), tags: json<string[]>(row.tags ?? '[]', []),
+/**
+ * The unit stored under `id` (a group or a single secret; a grouped field's id is no unit) – its description as the vault
+ * reads it from its route file; throws when a value cannot be decrypted.
+ */
+export async function readUnit(services: Pick<RuntimeServices, 'db' | 'secrets'>, decrypt: Decrypt, id: string): Promise<SecretUnit | undefined> {
+  const { db, secrets } = services;
+  const meta = (entry: { description?: string; source?: string; route?: string; tags?: string[] }) => ({
+    description: entry.description ?? '', ...(entry.source ? { source: entry.source } : {}), ...(entry.route ? { route: entry.route } : {}), tags: entry.tags ?? [],
   });
-  const group = groupRow(db, id);
-  if (group) {
+  if (groupRow(db, id)) {
+    const group = secrets.groups().find((entry) => entry.id === id);
+    if (!group) return undefined;
     const fields = await Promise.all(fieldRows(db, id).map(async (row) => ({ id: row.id, field: row.field ?? '', kind: row.kind as SecretInfo['kind'], value: await unitValue(decrypt, row) })));
     return { group: true, label: group.label, kind: group.kind, ...meta(group), fields };
   }
   const row = db.get<SecretRow>('SELECT * FROM secrets WHERE id = ? AND group_id IS NULL', [id]);
-  return row ? { group: false, label: row.label, kind: row.kind, ...meta(row), value: await unitValue(decrypt, row) } : undefined;
+  const info = row ? secrets.list().find((entry) => entry.id === id) : undefined;
+  return row && info ? { group: false, label: info.label, kind: row.kind, ...meta(info), value: await unitValue(decrypt, row) } : undefined;
 }
 
 /** One entry of the catalog as a unit: its id, name and route (the vault's, chosen automatically when none is stored). */
