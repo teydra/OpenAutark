@@ -60,7 +60,7 @@ export class OllamaContext {
     if (shown.remote || !shown.max) return model;
     const size = contextSize(chars, shown.max);
     if (size === undefined) {
-      throw new HttpEngineError({ code: 'unavailable', message: `This turn (about ${Math.round(tokensOf(chars) / 1000)}k tokens) is larger than ${model}'s context window (${Math.round(shown.max / 1000)}k tokens).` });
+      throw new HttpEngineError({ code: 'unavailable', message: `This turn needs about ${Math.ceil(tokensOf(chars) + ANSWER_TOKENS)} tokens including room for the answer; ${model}'s maximum context is ${shown.max}. Choose a model with a larger context window.` });
     }
     const name = contextModelName(model, size);
     const key = `${root}\n${name}`;
@@ -70,7 +70,10 @@ export class OllamaContext {
       this.made.set(key, making);
       making.catch(() => this.made.delete(key));
     }
-    try { await making; } catch { return model; } // could not make it: the model as it is (the default window) rather than no turn
+    try { await making; } catch (error) {
+      if (signal.aborted) throw error;
+      throw new HttpEngineError({ code: 'unavailable', message: `Autark could not set ${model}'s context to ${size} tokens (about ${Math.ceil(tokensOf(chars) + ANSWER_TOKENS)} needed including the answer). Check that Ollama can create models, then try again.` });
+    }
     return name;
   }
 
