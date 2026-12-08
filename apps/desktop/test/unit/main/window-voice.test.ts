@@ -45,9 +45,25 @@ test('a quit lets go: a close during a call closes; a page that is gone has no v
   assert.equal(gone.close(), 'close');
 });
 
+test('without a bubble a close during voice minimizes, and still closes when the voice ends unless the person came back', () => {
+  const hold = new VoiceHold('minimize');
+  assert.equal(hold.close(), 'close', 'no voice: a close closes');
+  hold.setLive(true);
+  assert.equal(hold.close(), 'minimize');
+  assert.equal(hold.setLive(false), true, 'nobody came back: the close is due');
+  hold.setLive(true);
+  hold.close();
+  hold.shown();
+  assert.equal(hold.setLive(false), false, 'back from the dock: the window stays');
+  hold.setLive(true);
+  hold.letGo();
+  assert.equal(hold.close(), 'close', 'a quit closes');
+});
+
 test('wiring: the window asks the hold at close and on voice changes; the quit, an update and the session end let go', () => {
   const window = read('main/window.ts');
-  assert.match(window, /if \(this\.voice\.close\(\) === 'close'\) return;\s*event\.preventDefault\(\);[^\n]*\n\s*window\.hide\(\);/);
+  assert.match(window, /const keep = this\.voice\.close\(\);\s*if \(keep === 'close'\) return;\s*event\.preventDefault\(\);[^\n]*\n\s*if \(keep === 'hide'\) \{ window\.hide\(\); return; \}\s*window\.minimize\(\);\s*window\.once\('focus', \(\) => this\.voice\.shown\(\)\);/);
+  assert.match(window, /new VoiceHold\(deps\.noBubble \? 'minimize' : 'hide'\)/);
   assert.match(window, /if \(this\.voice\.setLive\(on\)\) this\.browserWindow\?\.close\(\);/);
   assert.match(window, /this\.voice\.shown\(\);/);
   assert.match(window, /private goneNow\(\): void \{\n\s*this\.voice\.pageGone\(\);/);
