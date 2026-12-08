@@ -15,14 +15,14 @@ import {
   lockedState, LOCK_WORD, MODE_ROWS, MONEY_CLOSED_HINT, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, opensToTexts, placeName, plainNote,
   SWITCH_HINT, PC_USE_HINT, switchChoices, switchHint, switchMode, topicWrite,
 } from '../../../src/ui/settings/security-model.ts';
-import { classifyBrowserCommit } from '../../../src/runtime/browser/commit-classify.ts';
+import { classifyBrowserCommit, commitSwitchOf } from '../../../src/runtime/browser/commit-classify.ts';
 
 test('the two modes: Trust AI and Secure, one or two plain sentences each, and the page\'s two-line text', () => {
   assert.deepEqual(MODE_ROWS.map((row) => [row.id, row.title]), [['trust', 'Trust AI'], ['secure', 'Secure']]);
   // 30.11.2026 (Felix): the rows name what each mode does without asking – Trust AI: money too; Secure: money closed.
-  // Round 2 (Mika): both start with "Without asking"; Secure says what the gate does not hold (a click on an allowed site)
+  // Round 2 (Mika): both start with "Without asking"; Secure says what the gate holds on an allowed site and what not
   assert.match(MODE_ROWS[0].text, /^Without asking, agents change files anywhere your account can, run commands.*spend money in your name\. .*Settings › Security\.$/);
-  assert.match(MODE_ROWS[1].text, /^Without asking, agents work in their own folders, search the web and hire, change or archive agents\. The app asks before .*a new website\. On a website you have allowed, they can click and send without being asked again\. The app blocks stored cards and the pay or order buttons it recognises in its browser\.$/);
+  assert.match(MODE_ROWS[1].text, /^Without asking, agents work in their own folders, search the web and hire, change or archive agents\. The app asks before .*a new website\. On a website you have allowed, the app still asks before a send or post button it recognises, but not before other clicks\. The app blocks stored cards and the pay or order buttons it recognises in its browser\.$/);
   assert.doesNotMatch(MODE_ROWS[1].text, /Spending money stays closed|for anything else|sign-ins/, 'Secure promises no more than the gate holds');
   assert.ok(MODE_ROWS[0].text.split(/(?<=\.) /).length <= 2, 'Trust AI: one or two sentences');
   assert.ok(MODE_ROWS[1].text.split(/(?<=\.) /).length <= 4, 'Secure: at most four short sentences');
@@ -46,16 +46,20 @@ test('30.11.2026 (Felix): what the mode rows claim is what a first run writes', 
 test('round 2 (Mika, 30.11.2026): what the Secure row says about sites, messages and money is what the gate does', () => {
   const secure = securityDefaults('secure');
   const places = { data: '/autark-data', workspace: '/autark-data/workspace', resources: '/autark-resources', temp: ['/autark-data/tmp'] };
-  const verdict = (need: { capability: 'web' | 'message' | 'money' | 'team'; web?: 'search' | 'tab'; site?: string }) => decide(secure, places, { agentId: 'ag_test', ...need }).verdict;
-  // "On a website you have allowed, they can click and send without being asked again": a step in an open tab is web 'tab', open
+  const verdict = (need: { capability: 'web' | 'message' | 'publish' | 'money' | 'team'; web?: 'search' | 'tab'; site?: string }) => decide(secure, places, { agentId: 'ag_test', ...need }).verdict;
+  // "On a website you have allowed ... not before other clicks": for the tool gate a step in an open tab is web 'tab', open
   for (const name of ['browser.act', 'browser.batch']) {
     const needs = needsOf(realTool(name), { action: 'click', submit: true }, { summary: name, external: true }, { agentId: 'ag_test' });
     assert.deepEqual(needs, [{ capability: 'web', web: 'tab' }], `${name}: only the tab's web need, no message or publish`);
     assert.equal(verdict(needs[0] as { capability: 'web'; web: 'tab' }), 'open');
   }
+  // "... the app still asks before a send or post button it recognises": the commit gate inside the step (browser/commit-gate.ts)
+  const clicked = (name: string) => commitSwitchOf(classifyBrowserCommit({ action: 'click', role: 'button', name }));
+  assert.deepEqual([clicked('Send'), clicked('Post'), clicked('Next')], ['message', 'publish', undefined]);
+  assert.equal(verdict({ capability: 'publish' }), 'ask', 'a recognised post button asks');
   assert.equal(verdict(webNeed('search', {}) as { capability: 'web'; web: 'search' }), 'open', '"search the web"');
   assert.equal(verdict({ capability: 'web', site: 'example.com' }), 'ask', '"a new website"');
-  assert.equal(verdict({ capability: 'message' }), 'ask', '"messages through connected apps"');
+  assert.equal(verdict({ capability: 'message' }), 'ask', '"messages through connected apps" and a recognised send button');
   assert.equal(verdict({ capability: 'money' }), 'closed', '"blocks stored cards and the pay or order buttons it recognises"');
   assert.equal(classifyBrowserCommit({ action: 'click', role: 'button', name: 'Buy now' }).kind, 'money', '"the pay or order buttons it recognises" (browser/commit-gate.ts)');
   assert.equal(verdict({ capability: 'team' }), 'open', '"hire, change or archive agents"');

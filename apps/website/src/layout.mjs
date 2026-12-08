@@ -126,7 +126,7 @@ export function softwareLd(rel) {
       'Proactive agents that wake on schedules, messages, tasks and events',
       'Runs on existing ChatGPT plans (OpenAI Codex) and paid Claude plans (Claude Code)',
       'Chats, group chats, one task inbox, Calendar, Team',
-      'Two security modes: Trust AI (agents work with the user\'s rights, text steers them) and Secure (the app asks before every command; declined steps are not executed; stored cards and the app\'s spending tools refused; a purchase or post clicked on a website is not stopped by code)',
+      'Two security modes: Trust AI (agents work with the user\'s rights, text steers them) and Secure (the app asks before every command; declined steps are not executed; stored cards and the pay or order buttons the app recognises in its browser refused; a purchase or post it cannot see or recognise is not stopped by code)',
       'Open files: settings, skills and memory are plain files the person and the AI can change',
       'Connected apps via MCP, any REST API, email over IMAP/SMTP; the AI can build its own connections',
       'Secrets catalog: agents use IDs, values stay out of prompts',
