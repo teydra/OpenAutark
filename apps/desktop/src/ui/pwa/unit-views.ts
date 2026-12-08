@@ -82,7 +82,7 @@ export function chatOf(row: Row, facts: ChatFacts): ConversationSummary {
   const newest = stored[stored.length - 1];
   let shown: Message | undefined;
   for (let i = stored.length - 1; i >= 0 && !shown; i--) if (previewable(stored[i])) shown = stored[i];
-  const counts = facts.marks && members.some((member) => member.memberId === HUMAN_ID) && chatSection({ settings: toConversation(row).settings, members }) === 'main';
+  const counts = facts.marks && members.some((member) => member.memberId === HUMAN_ID) && (toConversation(row).settings.room === true || chatSection({ settings: toConversation(row).settings, members }) === 'main');
   const unread = counts ? stored.filter((line) => line.seq > readAt && !line.silent && line.state !== 'streaming' && line.authorId !== HUMAN_ID && !callLine(line)) : [];
   const important = unread.filter((line) => line.priority === 'important').length;
   return compact({

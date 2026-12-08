@@ -12,10 +12,11 @@ import { useEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { addBackLayer } from '../lib/back-layers.ts';
-import { isMobile } from '../lib/store.ts';
+import { conversationMap, isMobile } from '../lib/store.ts';
+import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
-import { answerRequest, navigate, route, type AnswerRequest } from '../lib/router.ts';
+import { answerRequest, navigate, type AnswerRequest } from '../lib/router.ts';
 import { demo, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
 import { mayAnswer } from './accepted-call.ts';
 import { InCall, useNow } from './InCall.tsx';
@@ -80,7 +81,7 @@ export function takeAnswer(ask: AnswerRequest): void {
 /** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */
 export function CallPillRow() {
   const state = isMobile.value ? myCall() : undefined;
-  if (!state || inCallOpen.value === state.callId || route.value.view === 'calls') return null; // the Calls page shows the running call itself
+  if (!state || inCallOpen.value === state.callId) return null; // the Calls page shows the running call itself
   return <div class="call-pill-row"><CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} /></div>;
 }
 
@@ -88,11 +89,16 @@ export function CallPillRow() {
 export function CallPill(props: { state: CallLiveState; onOpen(): void }) {
   const now = useNow();
   const stopped = !!props.state.stop;
+  const muted = callMuted.value;
+  const chat = conversationMap.value.get(props.state.conversationId);
   return (
-    <button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the call${stopped ? ' (work stopped)' : ''}`} onClick={props.onOpen}>
+    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the call${stopped ? ' (work stopped)' : ''}`} onClick={props.onOpen}>
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
+      {chat?.settings.room && !!chat.unread && <span>{chat.unread} unread</span>}
       {stopped && <><Icon name="stop" size={12} /><span>Stopped</span></>}
     </button>
+    <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>
+    <button type="button" class="icon-button" aria-label="End call" onClick={() => hangUp(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>
   );
 }

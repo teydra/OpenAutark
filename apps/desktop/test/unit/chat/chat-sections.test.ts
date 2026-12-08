@@ -33,6 +33,7 @@ function chat(members: Member[], settings: ConversationSummary['settings'] = {})
 }
 
 test('chatSection: main, agent-only, human left, human back, agent-hidden, To-do and Customize', () => {
+  assert.equal(chatSection(chat([member('human', 'human')], { room: true })), 'system', 'standalone room is outside the chat list');
   assert.equal(chatSection(chat([member('human', 'human'), member('ag_a', 'agent')])), 'main');
   assert.equal(chatSection(chat([member('ag_a', 'agent'), member('ag_b', 'agent')])), 'team', 'agent-only room');
   assert.equal(chatSection(chat([member('human', 'human', 5), member('ag_a', 'agent')])), 'team', 'the human left');
@@ -57,6 +58,18 @@ test('chat service: the default list holds main chats only; includeHidden adds t
   const all = h.chats.list({ includeHidden: true });
   const section = (id: string) => chatSection(all.find((c) => c.id === id)!);
   assert.deepEqual([section(direct.id), section(room.id), section(todo)], ['main', 'team', 'system']);
+});
+
+test('standalone room remains searchable and counts unread while omitted from chat list', () => {
+  const h = harness();
+  h.org.add(agent('ag_tom', 'Tom'));
+  const room = h.chats.create({ title: 'Voice room', agentIds: ['ag_tom'], createdBy: 'human' });
+  h.chats.update(room.id, { settings: { room: true } }, 'human');
+  h.chats.send({ conversationId: room.id, body: 'Room update', authorId: 'ag_tom' });
+  assert.equal(h.chats.summary(room.id).unread, 1);
+  assert.equal(h.chats.list().some(c => c.id === room.id), false);
+  assert.ok(h.chats.list({ includeHidden: true }).some(c => c.id === room.id));
+  assert.ok(h.chats.search('Room update').some(hit => hit.message.conversationId === room.id));
 });
 
 test('team rooms never count unread or push; a human leaving and writing again moves the room', () => {

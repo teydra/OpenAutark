@@ -33,6 +33,8 @@ export interface ConversationSettings {
   efforts?: Record<string, string>;
   mode?: string; // active mode for this chat (status line on change)
   image?: string; // file id or emoji for groups
+  room?: true; // standalone voice room
+  defaultRoom?: true; // company room
   hiddenFromList?: boolean; // agent-only work groups ("Team activity")
   /**
    * App-owned chat (C1): the Customize chat, or the inert pre-B-054 To-do / Inbox chat. Such a chat is in no chat

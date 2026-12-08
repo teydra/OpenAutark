@@ -37,7 +37,6 @@ import { CallShare } from './CallShare.tsx';
 import { callShare, canShare, stopShare, toggleShare, type ShareKind } from './call-view.ts';
 import { callLinkLost } from './call-link.ts';
 import { liveInChat } from '../../calls/call-live-store.ts';
-import { InCall } from '../../calls/InCall.tsx';
 import { CANNOT_SPEAK, cannotSpeak } from '../composer/device-speech.ts';
 
 const LEVEL_MS = 90;
@@ -116,15 +115,12 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
     </button>
   );
 
-  const panel = live && host.parentElement
-    ? createPortal(<InCall state={live} layout="panel" onHangUp={props.onHangUp} />, host.parentElement)
-    : null;
   const cardView = createPortal(
-    <section ref={card} class={`call-card phase-${phase}${realtime ? ' metered' : ''}${panel ? ' has-panel' : ''}${live?.stop ? ' stopped' : ''}`} aria-label={`Call with ${name}`}>
+    <section ref={card} class={`call-card phase-${phase}${realtime ? ' metered' : ''}`} aria-label={`Call with ${name}`}>
       <span class="call-face">{agentId ? <AgentAvatar agentId={agentId} size={FACE} /> : <ChatFace chat={chat} size={FACE} />}</span>
       <span class="call-who">
         <span class="call-name">{name}</span>
-        <span class="call-status tabular">{voice && cannotSpeak.value && <span class="call-muted">{CANNOT_SPEAK} · </span>}{muted && <span class="call-muted">Microphone off · </span>}{statusLine(phase, call ? callSince(call) : undefined, now)}{people && ` · ${people}`}{live?.stop && <strong class="call-card-stopped"> · Stopped</strong>}</span>
+        <span class="call-status tabular">{voice && cannotSpeak.value && <span class="call-muted">{CANNOT_SPEAK} · </span>}{muted && <span class="call-muted">Microphone off · </span>}{statusLine(phase, call ? callSince(call) : undefined, now)}{people && ` · ${people}`}</span>
       </span>
       <span class="call-controls">
         <button type="button" class="call-control" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} onClick={() => setCallMuted(!muted)}>
@@ -142,5 +138,5 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
     </section>,
     host,
   );
-  return <>{panel}{cardView}</>;
+  return <>{cardView}</>;
 }
