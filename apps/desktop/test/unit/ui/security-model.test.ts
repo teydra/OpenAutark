@@ -15,13 +15,14 @@ import {
   lockedState, LOCK_WORD, MODE_ROWS, MONEY_CLOSED_HINT, MODE_TEXT, modeTitle, needsDoubleConfirm, nextLock, opensToTexts, placeName, plainNote,
   SWITCH_HINT, PC_USE_HINT, switchChoices, switchHint, switchMode, topicWrite,
 } from '../../../src/ui/settings/security-model.ts';
+import { classifyBrowserCommit } from '../../../src/runtime/browser/commit-classify.ts';
 
 test('the two modes: Trust AI and Secure, one or two plain sentences each, and the page\'s two-line text', () => {
   assert.deepEqual(MODE_ROWS.map((row) => [row.id, row.title]), [['trust', 'Trust AI'], ['secure', 'Secure']]);
   // 30.11.2026 (Felix): the rows name what each mode does without asking – Trust AI: money too; Secure: money closed.
   // Round 2 (Mika): both start with "Without asking"; Secure says what the gate does not hold (a click on an allowed site)
   assert.match(MODE_ROWS[0].text, /^Without asking, agents change files anywhere your account can, run commands.*spend money in your name\. .*Settings › Security\.$/);
-  assert.match(MODE_ROWS[1].text, /^Without asking, agents work in their own folders, search the web and hire, change or archive agents\. The app asks before .*a new website\. On a website you have allowed, they can click and send without being asked again\. The app blocks stored cards and its spending tools\.$/);
+  assert.match(MODE_ROWS[1].text, /^Without asking, agents work in their own folders, search the web and hire, change or archive agents\. The app asks before .*a new website\. On a website you have allowed, they can click and send without being asked again\. The app blocks stored cards and the pay or order buttons it recognises in its browser\.$/);
   assert.doesNotMatch(MODE_ROWS[1].text, /Spending money stays closed|for anything else|sign-ins/, 'Secure promises no more than the gate holds');
   assert.ok(MODE_ROWS[0].text.split(/(?<=\.) /).length <= 2, 'Trust AI: one or two sentences');
   assert.ok(MODE_ROWS[1].text.split(/(?<=\.) /).length <= 4, 'Secure: at most four short sentences');
@@ -55,7 +56,8 @@ test('round 2 (Mika, 30.11.2026): what the Secure row says about sites, messages
   assert.equal(verdict(webNeed('search', {}) as { capability: 'web'; web: 'search' }), 'open', '"search the web"');
   assert.equal(verdict({ capability: 'web', site: 'example.com' }), 'ask', '"a new website"');
   assert.equal(verdict({ capability: 'message' }), 'ask', '"messages through connected apps"');
-  assert.equal(verdict({ capability: 'money' }), 'closed', '"blocks … its spending tools"');
+  assert.equal(verdict({ capability: 'money' }), 'closed', '"blocks stored cards and the pay or order buttons it recognises"');
+  assert.equal(classifyBrowserCommit({ action: 'click', role: 'button', name: 'Buy now' }).kind, 'money', '"the pay or order buttons it recognises" (browser/commit-gate.ts)');
   assert.equal(verdict({ capability: 'team' }), 'open', '"hire, change or archive agents"');
 });
 
