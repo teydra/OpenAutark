@@ -150,7 +150,7 @@ export function standIn(services: Pick<RuntimeServices, 'db' | 'org' | 'clock' |
  * 24.11.2026 (0.3.20, no main PC): whether `record` – a PC linked here – is gone: out of reach for TAKEOVER_MS (from the
  * later of its last-seen time and the start of the watch, as for an agent's PC). Without that watch (takeover.ts attach:
  * no links yet) or without the online view, every PC counts, as before. A gone PC is out of the person's schedules and
- * rings (firstOwnPc), and an agent's work waits for it (waitsFor).
+ * rings (firstOwnPc), and an agent's work waits for it (awaitedPc).
  */
 function gone(services: Partial<Pick<RuntimeServices, 'db' | 'clock' | 'devices'>>, record: DeviceRecord): boolean {
   const since = services.db ? watching.get(services.db) : undefined;
@@ -162,7 +162,7 @@ function gone(services: Partial<Pick<RuntimeServices, 'db' | 'clock' | 'devices'
  * The PC an agent's work would wait for (task router), else undefined: it runs on another PC that is gone, and the
  * takeover has nobody for it (goesOn: no `to`, not `soon`).
  */
-export function waitsFor(services: Parameters<typeof goesOn>[0], agentId: string): DeviceRecord | undefined {
+export function awaitedPc(services: Parameters<typeof goesOn>[0], agentId: string): DeviceRecord | undefined {
   const home = homeElsewhere(services, agentId);
   const record = home ? new DevicesRepo(services.db).get(home) : undefined;
   if (!record || !gone(services, record)) return undefined;

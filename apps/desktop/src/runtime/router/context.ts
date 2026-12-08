@@ -88,7 +88,7 @@ export interface AgentCardInput {
   personalManagerId?: string;
   open: number;
   busy: boolean;
-  /** The PC its work would wait for (devices/sync/home.ts waitsFor); none: it runs. */
+  /** The PC its work would wait for (devices/sync/home.ts awaitedPc); none: it runs. */
   waitsOn?: string;
 }
 

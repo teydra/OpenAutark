@@ -43,7 +43,7 @@ import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
 import { recordChange } from './changes.ts';
 import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLabels, type Target } from '../router/context.ts';
 import { readCompanyPicture } from '../router/picture.ts';
-import { waitsFor } from '../devices/sync/home.ts';
+import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
 import '../contracts/open-fs.ts';
@@ -127,7 +127,7 @@ function candidates(t: TaskServiceImpl, by: string, team?: string, personalId?: 
   const load = loads(s);
   const busy = busyNow(s);
   return uniqueLabels([
-    ...agents.map((agent: Agent) => agentTarget(s, { agent, all, personalManagerId: personalId, open: load.get(agent.id) ?? 0, busy: busy.has(agent.id), waitsOn: waitsFor(s as RuntimeServices, agent.id)?.name })),
+    ...agents.map((agent: Agent) => agentTarget(s, { agent, all, personalManagerId: personalId, open: load.get(agent.id) ?? 0, busy: busy.has(agent.id), waitsOn: awaitedPc(s as RuntimeServices, agent.id)?.name })),
     ...people.map((person) => personTarget(s, person, load.get(person.id) ?? 0)),
   ]);
 }
