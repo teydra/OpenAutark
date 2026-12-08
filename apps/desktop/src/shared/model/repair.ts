@@ -26,7 +26,7 @@ export interface StartProblem {
   appSchema?: number;
   /** Starts in a row that ended before the runtime was stable (crash loop). */
   attempts?: number;
-  /** Ordered bridge releases that can open the data, when known. */
+  /** The release that can open the data first (one entry), when this version cannot. */
   bridgeVersions?: string[];
   /** The company data still lives under the previous product name. */
   legacyFolder?: true;

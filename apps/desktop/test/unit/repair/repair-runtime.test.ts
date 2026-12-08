@@ -145,7 +145,7 @@ test('bridge versions match the old schema and old folder, not ordinary migratio
   const dataDir = path.join(parent, 'Autark');
   mkdirSync(dataDir);
   const host = failedUpgrade(t).host;
-  for (const [schema, expected] of [[90, ['0.3.14', '0.3.20']], [91, ['0.3.20']], [102, ['0.3.20']], [103, []]] as const) {
+  for (const [schema, expected] of [[90, ['0.3.14']], [91, []], [102, []], [103, []]] as const) {
     const problem: StartProblem = { code: 'migration_failed', version: '0.3.31', at: 1, dataSchema: schema };
     const repair = startRepairRuntime({ dataDir, version: problem.version, host, journal: new BootJournal({ dataDir }), problem });
     const call = client(connection => repair.attach(connection));
@@ -161,7 +161,7 @@ test('bridge versions match the old schema and old folder, not ordinary migratio
   const call = client(connection => repair.attach(connection));
   const state = await call<RepairState>('repair.state');
   assert.equal(state.legacyDataFolder, old);
-  assert.deepEqual(state.problem?.bridgeVersions, ['0.3.14', '0.3.20']);
+  assert.deepEqual(state.problem?.bridgeVersions, ['0.3.14']);
   const downloads = path.join(parent, 'Downloads');
   host.repairDownloads = async () => downloads;
   const zipped = readFileSync((await call<{ path: string }>('repair.exportData')).path);

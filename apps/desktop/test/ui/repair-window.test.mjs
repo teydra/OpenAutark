@@ -126,7 +126,7 @@ test('fallback repair screens offer the right escape routes when data could not 
     const data = path.join(profile, 'workforce.db');
     if (name === 'too-old-data') {
       const db = new DatabaseSync(data);
-      try { db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('schema','91')"); }
+      try { db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('schema','90')"); }
       finally { db.close(); }
     } else if (name === 'too-old-folder') {
       const legacy = path.join(dir, 'Proactive Agent Workforce');
@@ -158,7 +158,7 @@ test('fallback repair screens offer the right escape routes when data could not 
         const choices = card.locator('.repair-choices');
         assert.equal(await choices.getByRole('button').count(), 2);
         assert.equal(await choices.getByRole('button', { name: 'Start fresh' }).isEnabled(), true);
-        assert.match((await choices.textContent()) ?? '', name === 'too-old-folder' ? /Two steps:.*0\.3\.14.*0\.3\.20/ : /Install Autark 0\.3\.20/);
+        assert.match((await choices.textContent()) ?? '', /Install Autark 0\.3\.14, open it once, then update\./);
         assert.equal(await card.getByRole('button', { name: 'Release page' }).count(), 0);
       }
       await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(900, 690); });

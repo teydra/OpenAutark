@@ -11,7 +11,7 @@
 //  3. Data saved by a newer app is refused: the runtime does not start, says why, and the data
 //     stays untouched (the desktop app shows the repair screen for it – unit-tested in
 //     test/unit/repair/*; the headless runtime has no window).
-//  4. Data from before 0.3.9 (below the supported floor) is refused the same way, with the release that updates it (0.3.20).
+//  4. Data from before 0.3.3, the first public release (below the supported floor), is refused the same way.
 //  5. A profile at the 0.3.9 schema starts directly and keeps chat history and the person's old security rules.
 // Run: npm run build && node --test test/e2e/runtime-upgrade.test.mjs
 
@@ -118,17 +118,17 @@ test('data saved by a newer app: the runtime refuses to start, says why, and lea
   assert.equal(schemaOf(dataDir), 9999, 'nothing migrated');
 });
 
-test('data from before 0.3.9 (schema 102): the runtime refuses to start, names the release that updates it and where it is, and leaves the data as it is', { timeout: 120_000 }, async (t) => {
+test('data from before the first public release (schema 90): the runtime refuses to start, says to keep the data, and leaves it as it is', { timeout: 120_000 }, async (t) => {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), 'workforce-e2e-older-'));
   t.after(() => rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   writeOldProfile(dataDir);
   const db = new DatabaseSync(path.join(dataDir, 'workforce.db'));
-  db.prepare(`UPDATE meta SET value = '102' WHERE key = 'schema'`).run();
+  db.prepare(`UPDATE meta SET value = '90' WHERE key = 'schema'`).run();
   db.close();
   const run = spawnSync(process.execPath, [path.join(root, 'app', 'runtime-cli.mjs'), '--data', dataDir, '--resources', path.join(root, 'resources'), '--ui', path.join(root, 'app', 'ui'), '--port', '0', '--fake'], { cwd: root, encoding: 'utf8', timeout: 60_000, env: testNetworkEnv(dataDir) });
   assert.equal(run.status, 1);
-  assert.match(run.stderr, /older Autark \(schema 102\).*Do not delete or overwrite the original data.*Back up the entire data folder/);
-  assert.equal(schemaOf(dataDir), 102, 'nothing migrated');
+  assert.match(run.stderr, /older Autark \(schema 90\).*Do not delete or overwrite the original data.*Back up the entire data folder/);
+  assert.equal(schemaOf(dataDir), 90, 'nothing migrated');
   assert.equal(readdirSync(dataDir).includes('backups') && readdirSync(path.join(dataDir, 'backups')).includes('pre-upgrade') ? readdirSync(path.join(dataDir, 'backups', 'pre-upgrade')).length : 0, 0, 'no pre-update copy');
 });
 
