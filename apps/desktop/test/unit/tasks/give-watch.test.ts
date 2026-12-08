@@ -125,10 +125,10 @@ test('"team" with no decision model: the giver keeps it when no manager exists',
 });
 
 test('"team" with the decision model: it sees who fits and who is free right now; a paused colleague is no choice (task_3d1wvxtq 4)', async () => {
-  const asked: Array<{ question: string; options: string[]; context: string }> = [];
+  const asked: Array<{ question: string; options: string[]; context: string; none?: string }> = [];
   const decisions = {
     available: () => true,
-    decide: async (request: { question: string; options: string[]; context: string }) => {
+    decide: async (request: { question: string; options: string[]; context: string; none?: string }) => {
       asked.push(request);
       return { choice: request.options.find((option) => option.startsWith('Mara')), confidence: 0.9, by: 'test' };
     },
