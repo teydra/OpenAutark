@@ -80,15 +80,16 @@ export class DeliveryRouter {
     if (message.kind !== 'text') return; // task anchors and answer receipts wake explicitly
     if (message.authorKind === 'agent') this.withdrawNudge(message, members); // 06.12.2026: one of us spoke here – the lead's nudge is moot
     const agents = members.filter(m => m.kind === 'agent' && m.memberId !== message.authorId).map(m => m.memberId);
-    // whoever has a task waiting on the writer hears this line with that task, whatever the routing below decides
-    const waiters = agents.filter(agentId => this.waitingTask(message.conversationId, agentId, message.authorId));
-    if (waiters.length) this.wakeAll(message, waiters, { fold: true });
     const agentLike = message.authorKind === 'agent' || isExternalAgent(message.authorId); // C8
     const mentioned = message.mentions.filter(id => agents.includes(id));
     // B-080: our agent's @mention of a colleague is addressed; an external agent's (C8) still counts as back-and-forth.
     const toColleague = message.authorKind === 'agent' && mentioned.length > 0;
     if (agentLike && (agents.length || members.some(m => isExternalAgent(m.memberId) && m.memberId !== message.authorId)) && !this.agentLine(message, toColleague)) return;
     if (!agents.length) return;
+    // Whoever has a task waiting on the writer hears this line with that task, whatever the routing below decides – after the
+    // loop guard (08.12.2026): a wait no longer ends on a line, so two agents waiting on each other would talk unbounded.
+    const waiters = agents.filter(agentId => this.waitingTask(message.conversationId, agentId, message.authorId));
+    if (waiters.length) this.wakeAll(message, waiters, { fold: true });
 
     if (agentLike) {
       // 13.11.2026: a push line reaches every agent here at once (their running turn at its next step).
