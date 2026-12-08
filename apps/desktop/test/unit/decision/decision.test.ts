@@ -138,3 +138,13 @@ test('caller none replaces hub none and keeps its reason, never as second', asyn
   await hub.decide({ ...request, options: ['record', 'No fit'] });
   assert.deepEqual(backend.seen[2].options, ['record', 'No fit']);
 });
+
+
+test('custom none is redacted, trimmed and mapped back', async () => {
+  const backend = stub('x', () => ({ choice: 'private [redacted]', confidence: 0.9, by: 'x', reason: 'unsure' }));
+  const hub = new DecisionHub({ backends: [backend.backend], redact: (text) => text.replaceAll('secret-value', '[redacted]') });
+  const result = await hub.decide({ ...choice, none: ' private secret-value ', explain: true });
+  assert.equal(backend.seen[0].none, 'private [redacted]');
+  assert.equal(result.choice, ' private secret-value ');
+  assert.equal(result.reason, 'unsure');
+});
