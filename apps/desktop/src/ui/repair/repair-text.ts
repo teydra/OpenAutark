@@ -11,7 +11,10 @@ import type { RepairState, StartProblem, UpgradeBackupInfo } from '../../shared/
 
 export interface ProblemText { title: string; body: string[] }
 
-export function problemText(problem: StartProblem, backups: readonly UpgradeBackupInfo[]): ProblemText {
+/** The small Help link of the keyring screen: the README says how to get an unlocked keyring on Linux. */
+export const KEYRING_HELP_URL = 'https://github.com/teydra/OpenAutark#installing';
+
+export function problemText(problem: StartProblem, backups: readonly UpgradeBackupInfo[], linux = false): ProblemText {
   const kept = backups.length > 0;
   if (problem.bridgeVersions?.length) {
     return { title: 'This data is from an older Autark', body: ['Nothing was deleted. Choose how to go on:'] };
@@ -42,6 +45,8 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
         title: 'Autark could not open this device’s identity key',
         body: problem.detail ? [] : [
           'Open Autark under the original OS account with its secure storage unlocked, then try again. This key cannot be re-entered like a password.',
+          // A profile set up with KWallet and started in another desktop asks the Secret Service (linux-keyring.ts).
+          ...(linux ? ['Set up under KDE? Start Autark in KDE again.'] : []),
           'If that secure storage is no longer available, contact support before reconnecting this device. Restoring a data copy will not unlock it.',
         ],
       };
@@ -49,9 +54,9 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
       return {
         title: 'Autark needs an unlocked system keyring',
         body: [
-          'Autark did not open your data or enable features that use secrets.',
+          // What happened, in the check's own line (host-services storageProblem), then the one thing to do.
+          `${problem.detail ? `${problem.detail} ` : ''}Your data was not opened.`,
           'If you already use Autark, unlock the same keyring used for this profile. On a new setup, enable GNOME Keyring or KWallet in your desktop session.',
-          'Then quit Autark completely and open it again.',
         ],
       };
     case 'crash_loop':

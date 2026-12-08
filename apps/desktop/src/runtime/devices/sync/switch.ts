@@ -17,6 +17,7 @@
 // Owns: telling a device from before and who may place whom. Never: merges lists (runtime/numbers) or decides access.
 
 import type { DeviceEntry, UserEntry } from '../../numbers/types.ts';
+import { seat } from '../../company/index.ts';
 import { DevicesRepo } from '../repo.ts';
 import type { SyncEngine } from './engine.ts';
 
@@ -37,7 +38,7 @@ function founder(engine: SyncEngine): boolean {
 
 /** This device holds lists of its own although it joined another company as an employee before P5 (an employer's PC is stored here). */
 export function ownLists(engine: SyncEngine): boolean {
-  return founder(engine) && new DevicesRepo(engine.s.db).list({ kinds: ['pc'] }).some((record) => !record.self && record.joinedAs === 'employee');
+  return founder(engine) && seat(engine.s.db);
 }
 
 /** `id` is an employer's PC this device from before has no number for: the switch comes before any sync with it. */

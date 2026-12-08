@@ -108,7 +108,7 @@ export class CodexEngine implements Engine {
     let server = this.servers.get(account.id);
     if (!server) {
       const executable = await this.deps.finder.find('codex');
-      if (!executable) throw Object.assign(new Error('Codex is not installed.'), { code: 'unavailable' });
+      if (!executable) throw Object.assign(new Error('Codex is not installed.'), { code: 'unavailable', missing: true });
       server = new CodexServer({
         key: account.id, home: account.home, executable, supervisor: this.deps.supervisor, cwd: this.deps.cwd,
         version: this.deps.version, idleMs: this.deps.idleMs, env: this.deps.env,
@@ -137,7 +137,10 @@ export class CodexEngine implements Engine {
   /** The account and its limits – a reading that costs no process cycle (reads.ts checkCodexAccount, Einfach-Runde 2). */
   async checkAccount(account: Account, options: { details?: boolean } = {}): Promise<AccountCheck> {
     try { return await checkCodexAccount(await this.server(account), { details: options.details === true, now: this.now, seen: (raw) => this.lastLimits.set(account.id, raw) }); }
-    catch { return { state: 'error', message: 'Codex is not installed or could not start.' }; }
+    catch (error) {
+      if ((error as { missing?: boolean } | undefined)?.missing) return { state: 'error', message: 'Codex is not installed.', missing: true };
+      return { state: 'error', message: 'Codex is not installed or could not start.' };
+    }
   }
 
   /** B-044: redeems one banked reset (reset-credit.ts – key per attempt, outcome as sent); a Codex that cannot start refuses with 'unavailable'. */

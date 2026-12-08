@@ -256,6 +256,13 @@ export interface ScheduleSpec {
   catchUp?: 'once' | 'all' | 'skip'; // what to do with fires missed while the PC was off
 }
 
+export interface ScheduleRun {
+  plannedAt: number;
+  handledAt: number;
+  status: 'wake-queued' | 'sent' | 'missed' | 'skipped' | 'failed';
+  reason?: string;
+}
+
 export interface Schedule {
   id: string;
   ownerId: string; // 'human' or agent id
@@ -267,6 +274,10 @@ export interface Schedule {
   payload: { body?: string; note?: string; mentions?: string[]; priority?: 'normal' | 'important'; silent?: boolean; ultra?: true }; // silent (B-050 K4): a quiet scheduled message; ultra (B-057): Ultra suggested for it
   nextAt?: number;
   lastAt?: number;
+  /** Read only: up to three upcoming times, starting with the next armed (or displayed) occurrence. */
+  nextRuns?: number[];
+  /** Read only: attempts recorded on this PC, newest first. */
+  recentRuns?: ScheduleRun[];
   runs: number;
   /** Still runs (neither paused nor ended). Owner 21.11.2026: what no longer runs reaches an agent only when it asks. */
   active: boolean;

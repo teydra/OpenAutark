@@ -54,6 +54,19 @@ test('signed out, failing and switched off are named for every chat account; med
   assert.equal(accountsReason(services([accounts[0]!]), [model('codex', 'gpt-6.1-sol')], T0), undefined, 'nothing explains it: the caller keeps its fixed sentence');
 });
 
+test('a failing account says why, one group per reason (07.12.2026: "failing" alone hid a missing program for an hour)', () => {
+  const failing = (id: string, label: string, checkMessage?: string) => account(id, 'claude', { label, state: 'error', ...(checkMessage ? { checkMessage } : {}) });
+  const accounts = [
+    failing('acc_c1', 'Claude Code', 'Claude Code is not installed.'),
+    account('acc_key', 'openai', { label: 'OpenAI key', enabled: false, state: 'disabled' }),
+    failing('acc_c2', 'Claude Code 2', 'Claude Code is not installed.'),
+    failing('acc_c3', 'Claude Code 3', 'Claude Code did not answer the account check.'),
+    account('acc_out', 'claude', { label: 'Claude Code 4', state: 'needs_login' }),
+  ];
+  assert.equal(accountsReason(services(accounts), [], T0),
+    'Claude Code 4 signed out · Claude Code, Claude Code 2 failing: Claude Code is not installed · Claude Code 3 failing: Claude Code did not answer the account check · OpenAI key switched off');
+});
+
 test('an account free for another fitting model, or listed for none of them, explains nothing; a model window binds only its model', () => {
   const opusWeek = { windows: [{ name: 'weekly-opus', windowMinutes: 10080, usedPercent: 100, resetsAt: T0 + DAY }], readAt: T0 };
   const claude = account('acc_claude', 'claude', { label: 'Claude Code', limits: opusWeek });

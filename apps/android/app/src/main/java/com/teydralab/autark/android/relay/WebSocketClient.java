@@ -67,6 +67,11 @@ public final class WebSocketClient {
         return connect(url, listener, "", maxMessage, timeoutMs, timeoutMs);
     }
 
+    /** The same with their own bounds for the TCP connect and the upgrade answer (ms). */
+    public static WebSocketClient connect(String url, Listener listener, int maxMessage, int connectMs, int answerMs) throws IOException {
+        return connect(url, listener, "", maxMessage, connectMs, answerMs);
+    }
+
     private static WebSocketClient connect(String url, Listener listener, String headers, int maxMessage, int connectMs, int answerMs) throws IOException {
         if (headers.indexOf('\n') >= 0 && !headers.endsWith("\r\n")) throw new IOException("Bad header lines");
         URI uri = URI.create(url);

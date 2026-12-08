@@ -21,14 +21,18 @@
 // Realtime voice streams the call's audio to an OpenAI, Google or compatible API key (calls/realtime/setup.ts usable,
 // adapters.ts) only after a Voice model is picked in Settings › Models (shared/model/models-uses.ts useWrite), so it is
 // not on this card.
-// Owns: this card and its two lines. Never: settings writes (the uses stay as they are; Settings › Models picks one).
+// 08.12.2026: a key billed per use got no reply after the first run – paid use is off by default (runtime
+// accounts/paid-lock.ts) and the setup never said so. While such a key is connected, one row asks; Yes switches it on.
+// Owns: this card, its two lines and that question. Never: another settings write (the uses stay as they are;
+// Settings › Models picks one).
 
 import { useState } from 'preact/hooks';
-import { accounts, models } from '../lib/store.ts';
+import { accounts, models, settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
+import { ActionButton, Row, useBusy } from '../settings/controls.tsx';
 import { ModelSetup } from '../settings/ModelSetup.tsx';
-import { nextStep, noUsableModel, previousStep } from './first-run-model.ts';
+import { asksPaidUse, nextStep, noUsableModel, previousStep } from './first-run-model.ts';
 import { goStep } from './first-run.ts';
 import { Card } from './parts.tsx';
 
@@ -38,8 +42,11 @@ export const PROVIDER_TEXT = 'Your messages and whatever agents read for a task 
 export const VOICE_HEAD = 'Dictation and calls:';
 export const VOICE_TEXT = 'With a ChatGPT plan connected, recordings go to OpenAI, which keeps a copy – even if you work with Claude. Without one, this computer transcribes them; if it can\'t, a connected AI may get the audio. You can change this in Settings › Models.';
 
+export const PAID_KEY_QUESTION = 'This key is billed per use. Allow Autark to use it?';
+
 export function AiCard() {
   const [busy, setBusy] = useState<'next' | 'back' | null>(null);
+  const [allowing, allow] = useBusy();
   const silent = noUsableModel(models.value, accounts.value);
   const move = (which: 'next' | 'back') => {
     setBusy(which);
@@ -51,7 +58,14 @@ export function AiCard() {
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>Back</Button>
       <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} title={silent ? 'Connect one AI first' : undefined} onClick={() => move('next')}>Continue</Button>
     </>}>
-      <div class="first-run-rows"><ModelSetup /></div>
+      <div class="first-run-rows">
+        <ModelSetup />
+        {asksPaidUse(accounts.value, settings.value) && (
+          <Row label={PAID_KEY_QUESTION}>
+            <ActionButton variant="primary" label="Yes" busy={allowing} onClick={() => void allow(() => updateSettings({ routing: { allowPaidFallback: true } }))} />
+          </Row>
+        )}
+      </div>
       <p class="first-run-note"><span class="first-run-note-head">{PROVIDER_HEAD}</span> {PROVIDER_TEXT}</p>
       <p class="first-run-note"><span class="first-run-note-head">{VOICE_HEAD}</span> {VOICE_TEXT}</p>
     </Card>

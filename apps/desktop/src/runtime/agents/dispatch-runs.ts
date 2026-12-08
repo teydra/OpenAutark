@@ -134,12 +134,15 @@ export class RunningTurns {
   private readonly running = new Map<string, RunEntry>(); // by lane (B-057): the agent id = its main lane
   /** Einfach-Runde 2 point 3: could routing take an account for the agent now (the dispatcher's gate, dispatch-gate.ts)? */
   private readonly accountsUsable?: (agentId: string) => boolean;
+  /** A turn just got its engine (turn.ts bindTurn). */
+  private readonly onBound?: (entry: RunEntry) => void;
 
-  constructor(deps: TurnDeps, live: LiveStatus, onEnded: (agentId: string, split: boolean, ended: RunEntry) => void, accountsUsable?: (agentId: string) => boolean) {
+  constructor(deps: TurnDeps, live: LiveStatus, onEnded: (agentId: string, split: boolean, ended: RunEntry) => void, accountsUsable?: (agentId: string) => boolean, onBound?: (entry: RunEntry) => void) {
     this.deps = deps;
     this.live = live;
     this.onEnded = onEnded;
     this.accountsUsable = accountsUsable;
+    this.onBound = onBound;
   }
 
   /** Every running lane (main and split). */
@@ -340,6 +343,7 @@ export class RunningTurns {
   /** B-048 E4.5: the turn (re)built its route – the activity rows say so at once (only on a change). */
   private onRoute(entry: RunEntry, route: LiveRoute): void {
     if (this.running.get(entry.lane) !== entry) return;
+    this.onBound?.(entry);
     const before = entry.route;
     entry.route = {
       model: route.model, modelName: route.modelName, effort: route.effort, engine: route.engine, ...(route.accountId ? { accountId: route.accountId } : {}),

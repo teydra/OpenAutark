@@ -6,13 +6,13 @@
 // state (tasks/schedule-state.ts) and the level; on the right a switch (on = it runs, off = paused), Edit and Delete in
 // fixed cells – the same three in the row's right-click menu. Edit and "New message" open ScheduleDialog.tsx. The list is
 // the shared schedules signal (tasks/schedules.ts), kept fresh by schedule.upserted / schedule.removed, so a change from a
-// chat or another PC shows here. `rowHint` is the one second line of a schedule row (the agent page uses it too).
+// chat or another PC shows here. `rowHint` is shared with the agent page.
 // Owns: this page. Never: builds specs or holds its own copy of the schedules.
 
 import { useEffect, useState } from 'preact/hooks';
 import type { Schedule } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
-import { STATE_TEXT, whenText } from '../chat/details/Schedules.tsx';
+import { ScheduleTiming } from '../tasks/ScheduleTiming.tsx';
 import { localZone } from '../chat/composer/schedule-mode.ts';
 import { repeats, ruleLine } from '../chat/composer/schedule-rule.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
@@ -23,7 +23,6 @@ import { can } from '../lib/session.ts';
 import { conversations } from '../lib/store.ts';
 import { confirm } from '../lib/ui.tsx';
 import { groupByChat, levelOf, scheduleText } from '../tasks/schedule-edit.ts';
-import { scheduleState } from '../tasks/schedule-state.ts';
 import { ensureSchedules, schedules, schedulesLoaded } from '../tasks/schedules.ts';
 import { act, Group, Row, Toggle } from './controls.tsx';
 import { ScheduleDialog, type ScheduleTarget } from './ScheduleDialog.tsx';
@@ -35,15 +34,14 @@ function chatName(conversationId: string | undefined): string {
   return chat ? chatTitle(chat) : 'Other chat';
 }
 
-/** The second line: where (an agent's: its chat, or "Reminder"), the rule, the next run or the state, the level. */
-export function rowHint(schedule: Schedule, where: boolean): string {
-  const state = scheduleState(schedule);
-  return [
+/** Row details shared with the agent page: where, the rule, the level and the run times. */
+export function rowHint(schedule: Schedule, where: boolean) {
+  const description = [
     where && (schedule.kind === 'reminder' ? 'Reminder' : `In ${chatName(schedule.conversationId)}`),
     repeats(schedule.spec) && ruleLine(schedule.spec, { tz: schedule.spec.tz || localZone() }),
-    state === 'next' ? `Next ${whenText(schedule.nextAt!)}` : STATE_TEXT[state],
     schedule.kind === 'message' && LEVEL_TEXT[levelOf(schedule)],
   ].filter(Boolean).join(' · ');
+  return <>{description && <div>{description}</div>}<ScheduleTiming schedule={schedule} /></>;
 }
 
 function ScheduleRow(props: { schedule: Schedule; onEdit: () => void }) {
@@ -58,7 +56,7 @@ function ScheduleRow(props: { schedule: Schedule; onEdit: () => void }) {
     ...(can('schedules.delete') ? [{ label: 'Delete', danger: true, onSelect: () => void remove() }] : []),
   ] }];
   return (
-    <Row label={plainPreview(scheduleText(schedule), 120)} hint={rowHint(schedule, false)} reserve menu={menu} class={schedule.active ? undefined : 'scheduled-off'}>
+    <Row label={plainPreview(scheduleText(schedule), 120)} hint={rowHint(schedule, false)} menu={menu} class={schedule.active ? undefined : 'scheduled-off'}>
       <Toggle checked={schedule.active} label={schedule.active ? 'Pause' : 'Resume'} disabled={!can('schedules.update')} onChange={setActive} />
       {can('schedules.update') && <button type="button" class="button ghost small" aria-haspopup="dialog" onClick={props.onEdit}>Edit</button>}
       {can('schedules.delete') && <button type="button" class="button ghost small" onClick={() => void remove()}>Delete</button>}

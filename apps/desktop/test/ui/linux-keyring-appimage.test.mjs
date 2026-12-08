@@ -47,6 +47,8 @@ test('AppImage guides setup without a keyring; a real keyring preserves and read
     await page.getByRole('heading', { name: 'Autark needs an unlocked system keyring' }).waitFor({ timeout });
     assert.equal(await page.locator('.shell').count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Restore', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('button', { name: 'Export diagnostics' }).count(), 0, 'behind More…');
     if (shots) await page.screenshot({ path: path.join(shots, 'appimage-keyring-setup.png') });
   };
   const withVault = async (app, page, timeout, create) => {

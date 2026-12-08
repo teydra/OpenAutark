@@ -98,7 +98,9 @@ export type RuntimeStatus =
 
 export type PickKind = 'files' | 'folder' | 'images' | 'audio' | 'video';
 /** What a picked folder is for – main chooses the dialog's title and button from it (Settings › About: the backup to restore; Settings › Security: a folder the team works in). */
-export type FolderPurpose = 'backup' | 'restore' | 'chats' | 'security';
+export type FolderPurpose = 'backup' | 'restore' | 'chats' | 'security' | 'agent-home';
+export interface AgentFolderChoice { home: string; name: string; role: string }
+export type FolderSelection<P extends FolderPurpose> = P extends 'agent-home' ? AgentFolderChoice : string;
 
 /** Where the app window opens: a chat or a task; `call` (the floating to-do button, owner 18.11.2026) starts the chat's call there. */
 export interface NavigateRequest { conversationId?: string; taskId?: string; call?: true }
@@ -148,7 +150,7 @@ export interface WorkforceDesktopApi {
     pick(kind: PickKind): Promise<FileRef[]>; // uploaded into the runtime blob store
     openPath(fileId: string, reveal?: boolean): Promise<void>;
     /** The absolute path of a folder the person chose (nothing is read or uploaded); null when cancelled. */
-    pickFolder?(purpose: FolderPurpose): Promise<string | null>;
+    pickFolder?<P extends FolderPurpose>(purpose: P): Promise<FolderSelection<P> | null>;
   };
   clipboard: { writeText(text: string): Promise<void> };
   openExternal(url: string): Promise<void>;

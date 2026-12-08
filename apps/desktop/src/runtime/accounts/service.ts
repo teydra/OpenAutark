@@ -25,6 +25,8 @@
 // Every Codex account runs in a home of its own: one found in the default home runs on a copy of that login (cli-homes.ts
 // found – also, once, for an account from before), and when that copy is signed out while the default home holds a newer
 // login of the same person, it takes that one again before it counts as signed out.
+// 07.12.2026: what a check leaves on the account, its reason too, is check-result.ts; a Codex/Claude Code plan whose program
+// is not here (it came by device sync) gets it installed in the background (cli-installs.ts).
 // B-091: a check that finds a working Codex/Claude Code plan signed out reports it like a turn would (failure.ts
 // reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone.
 // 16.11.2026: a plan's home lives once per PC in its logins folder, shared by every company there (cli-homes.ts): a login
@@ -45,9 +47,9 @@ import { detect as scan } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
 import { mergeLimits } from './limits.ts';
 import { AccountMonitor } from './monitor.ts';
-import { installCli } from './install.ts';
+import { CliInstalls } from './cli-installs.ts';
+import { CheckReadings } from './check-result.ts';
 import { SignIns } from './sign-in.ts';
-import { planBlocked } from './cli.ts';
 import { envKey } from './env-keys.ts';
 import { connection, handleId, vaultId } from './connect.ts';
 import { DismissedLogins, dismissalKeys, serverKey, whoseKey } from './dismissed.ts';
@@ -85,6 +87,8 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly homes: CliHomes;
   private readonly launches: AcpLaunches;
   private readonly resets: Resets;
+  private readonly installs: CliInstalls;
+  private readonly readings: CheckReadings;
   /** settings.json's connections (absent without a settings service: tests). */
   private readonly file?: ProviderFile;
   /** Set when the constructor is through: its own sync checks nothing (the engines come later; the monitor reads every account). */
@@ -125,6 +129,11 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.acp = new AcpPlans({
       ...store, check: (id) => this.monitor.checkNow(id), signIns: this.signIns, engine: () => this.deps.engines().get('acp'),
       failed: (id, message) => this.deps.bus.emit('account.sign_in_failed', { id, message }), // AF-024 (Autark-Plus #24)
+    });
+    this.readings = new CheckReadings(deps.log);
+    this.installs = new CliInstalls({
+      ...deps, now: () => this.now(), rescan: () => void this.detect(true).catch(() => undefined),
+      accounts: () => (this.disposed ? [] : this.repo.list()), check: (id) => void this.monitor.checkNow(id),
     });
     this.resets = new Resets({ get: (id) => this.repo.get(id), engine: () => this.deps.engines().get('codex'), check: (id) => this.monitor.checkNow(id) });
     if (deps.settings) {
@@ -182,7 +191,8 @@ export class AccountServiceImpl implements AccountServiceContract {
     return account;
   }
 
-  private save(account: Account): Account {
+  private save(input: Account): Account {
+    const account = input.state === 'error' || input.checkMessage === undefined ? input : { ...input, checkMessage: undefined }; // a reason lasts as long as the failing
     this.homes.note(account); // the home's note names the login's e-mail: another company adopts it by that
     this.repo.save(account);
     this.deps.bus.emit('account.upserted', account);
@@ -222,11 +232,11 @@ export class AccountServiceImpl implements AccountServiceContract {
     const label = input.label?.trim().slice(0, 80) || (same.length ? `${PROVIDER_LABELS[provider]} ${same.length + 1}` : PROVIDER_LABELS[provider]!);
     // Kimi Code and Grok Build have a home variable: each added account gets its own home like Codex (cli-homes.ts).
     if (AcpPlans.handles(provider) && !acpProvider(provider)?.home && input.envVar === undefined) {
-      if (provider === 'antigravity') await this.ensureCli(provider); // the Google plan: one click installs it too
+      if (provider === 'antigravity') await this.installs.ensure(provider); // the Google plan: one click installs it too
       return this.acp.add(provider, label);
     }
     if (CLI_PROVIDERS.has(provider) && input.envVar === undefined) {
-      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.ensureCli(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
+      if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
       return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true);
     }
     const connected = await connection({ ...input, label }, { env: this.env(), secrets: this.deps.secrets });
@@ -317,13 +327,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** AF-024 (Autark-Plus #24): answers once the CLI is there; the rescan (every CLI's status and ACP start) runs behind it. */
-  async install(provider: InstallableCli): Promise<void> { await this.ensureCli(provider); }
-
-  /** B-051 L3: the plan's CLI before its account – throws the install error (nothing created); a fresh install rescans in the background. */
-  private async ensureCli(provider: InstallableCli): Promise<void> {
-    const installed = await installCli(provider, { supervisor: this.deps.supervisor, finder: this.deps.finder, env: this.deps.env, demo: this.deps.demo });
-    if (installed) void this.detect(true).catch(() => undefined);
-  }
+  async install(provider: InstallableCli): Promise<void> { await this.installs.ensure(provider); }
 
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 
@@ -375,9 +379,9 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /**
-   * Runs the engine's official status check and stores state/plan/email/limits; readings the check
-   * did not return stay. `background` (the monitor): a check that failed ('error') changes nothing;
-   * `details`: Codex reads its banked resets' credit details too (else the count, monitor.ts).
+   * Runs the engine's official status check and stores what it read (check-result.ts). `background` (the monitor): a
+   * check that failed changes no state, except for what is certain; `details`: Codex reads its banked resets' credit
+   * details too (else the count, monitor.ts).
    * An environment key that is not set is 'needs_login'; a set one without an engine (model data) is 'ok'.
    */
   async check(id: string, background = false, details = false): Promise<Account> {
@@ -398,14 +402,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.retaking.delete(id);
     const fresh = this.require(id);
     if (result.state === 'needs_login' && this.retake(fresh)) { this.retaking.add(id); void this.monitor.checkNow(id); return fresh; } // the default home's newer login, checked next
-    if (background && result.state === 'error' && !planBlocked(result)) return fresh; // a plan that cannot run agents is a reading (B-051 L5)
-    const cooling = fresh.coolingUntil !== undefined && fresh.coolingUntil > this.now();
-    const next: Account = {
-      ...fresh, state: !fresh.enabled ? 'disabled' : cooling && result.state === 'ok' ? 'cooling' : result.state,
-      plan: result.plan ?? fresh.plan, email: result.email ?? fresh.email,
-      limits: result.limits ? mergeLimits(fresh.limits, result.limits) : fresh.limits,
-      coolingUntil: cooling ? fresh.coolingUntil : undefined, checkedAt: this.now(),
-    };
+    this.installs.follow(fresh, result);
+    const next = this.readings.after(fresh, result, background, this.now());
+    if (!next) return fresh;
     const saved = this.save(next);
     if (result.state === 'ok') signedOut.clear(this.deps.db, saved); // a login works here again: the sign-out mark ends
     // B-091: a plan that worked and is signed out now – the sign-in work, like a turn that met the sign-out (failure.ts);

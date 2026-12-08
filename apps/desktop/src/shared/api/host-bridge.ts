@@ -31,7 +31,8 @@ export type PowerEvent = 'resume' | 'suspend' | 'lock' | 'unlock' | 'online' | '
 
 /** Ops the runtime may ask the host for, with argument and result types. */
 export interface HostOps {
-  'storage.ready': { args: Record<string, never>; result: { available: boolean } };
+  /** Not available: `reason` is one plain line for the repair screen. */
+  'storage.ready': { args: Record<string, never>; result: { available: true } | { available: false; reason: string } };
   encrypt: { args: { plain: string }; result: { cipher: Uint8Array } };
   decrypt: { args: { cipher: Uint8Array }; result: { plain: string } };
   /** Native notification; result.clicked is true when the user clicked it (false on close/timeout). */
@@ -54,6 +55,8 @@ export interface HostOps {
   setBadge: { args: { count: number }; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
   'repair.fresh': { args: { schema?: number }; result: { ok: true } };
+  /** Repair only: main answers, then quits and opens this company again. */
+  'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
   'repair.downloads': { args: Record<string, never>; result: { path: string } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
@@ -147,7 +150,7 @@ export type HostOp = keyof HostOps;
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
   'keepAwake', 'releaseAwake', 'setBadge',
-  'repair.fresh', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
+  'repair.fresh', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058
