@@ -28,7 +28,7 @@ import { MailUpkeep } from './mail-upkeep.ts';
 import { type AttemptMode, type Item, realTimers, resolveHandles } from './service-parts.ts';
 import { addressOf, clip, failureText, hasAuthorization, mailRefusedText, notRunning, signInText } from './texts.ts';
 import { cleanServerText } from './tools-schema.ts';
-import { appToolDefs } from './tools.ts';
+import { appToolDefs, unlistedPrices } from './tools.ts';
 import {
   McpAuthRequired, McpTransportError, OAuthUnsupported, ReconnectNeeded,
   type AppsService, type AppToolHost, type Connector, type MailMark, type McpCallResult, type McpToolDef, type OAuthStart,
@@ -438,7 +438,7 @@ export class Apps implements AppsService {
   }
 
   private writeStatus(): void {
-    writeStatus(this.d.dataDir, this.list(), this.problems, this.d.now ? this.d.now() : Date.now(), this.files.writes);
+    writeStatus(this.d.dataDir, this.list(), [...this.problems, ...unlistedPrices(this.items.values())], this.d.now ? this.d.now() : Date.now(), this.files.writes);
   }
 
   private track(work: Promise<unknown>): void {

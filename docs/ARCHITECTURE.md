@@ -1821,6 +1821,10 @@ via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bo
   (`status: "DNC"`, `addresses`, `organization_domains`); mail delivery reads it before login and SMTP,
   checks the whole envelope and fails closed on invalid configuration. Domain entries include subdomains.
   Any credential value may be a `secret://<id>` handle, resolved only at connect time.
+* **Paid tools** (`apps/tool-price.ts`): an entry's `"tools": {"<MCP tool name>": {"cost": {"usdPerCall": 0.05}}}` – from
+  the file only, never from the server. Such a tool names its price, is refused while paid use is off (`accounts/paid-lock.ts`,
+  before the gate asks anyone), needs the `money` switch and books each answered call (`spend`, ref `app:<app>:<tool>`).
+  An unreadable price holds the tool.
 * `apps/service.ts` applies the files at start and on every change, connects lazily (`apps/connections.ts`), registers
   `app.<id>.<tool>` for every agent, caches tool lists (a start needs no server), runs the MCP OAuth sign-in
   (`apps/oauth/*`; the browser opens only for a new or changed entry or `apps.reconnect`) and writes `status.json`.

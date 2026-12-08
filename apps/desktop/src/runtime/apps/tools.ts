@@ -6,6 +6,9 @@
 // * A secret://<id> handle in the arguments is filled in from the vault when the call goes out; whatever comes back
 //   has those values masked by their handles (secrets/handles.ts maskValues).
 // * Every answer is outside content: it starts with "[untrusted content from app …]". Nothing is retried.
+// * A tool with a price in its mcp.json entry (tool-price.ts) names it, is refused while paid use is off, passes the money
+//   switch, and each call the app answered without an error is booked on the agent (spend/ledger.ts). One sent without an
+//   answer may have been charged: said so, not booked – as with media (tools/builtin/media-generate-flow.ts).
 // * B-059: a mailbox's call in a run a mail started gets mail/loops.ts AUTO_REPLY_ARG (in-process only).
 // Owns: turning a connector's tool list into ToolDefs and the call path around host.call. Never: opens connections
 // itself or follows an app's text as an instruction.
@@ -15,6 +18,8 @@ import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { failure, json } from '../tools/types.ts';
 import { safeRedact } from '../tools/outputs.ts';
 import { appNeeds } from '../security/needs.ts';
+import { paidAllowed, pricedCallText } from '../accounts/paid-lock.ts';
+import { priceOfTool, priceText } from './tool-price.ts';
 import { handlesIn, maskValues } from '../secrets/handles.ts';
 import { ReconnectNeeded, type AppToolHost, type Connector, type McpCallResult, type McpToolDef } from './types.ts';
 import { signInText } from './texts.ts';
@@ -24,6 +29,7 @@ import { projectRows } from './result-projection.ts';
 import { errorOutput, mailRefusedLine, mapResult, signInLine } from './tools-result.ts';
 
 export { APP_TOOL_PREFIX, appToolName, appToolNames } from './tools-schema.ts';
+export { unlistedPrices } from './tool-price.ts';
 
 /** Why a call cannot go to the connector now, or undefined. */
 function refusal(host: AppToolHost, appId: string, app: string): string | undefined {
@@ -56,6 +62,15 @@ function masked(output: ToolOutput, plain: ReadonlyMap<string, string>): ToolOut
   return { ...output, content: output.content.map((part) => (part.type === 'text' ? { ...part, text: maskValues(part.text, plain) } : part)), structured: undefined };
 }
 
+/** Books one answered call of a priced tool; a journal that fails never loses the app's answer. */
+function book(ctx: ToolContext, usd: number, ref: string): void {
+  try {
+    ctx.services.spend.record({ agentId: ctx.agent.id, amount: usd, currency: 'USD', kind: 'other', ref });
+  } catch (error) {
+    ctx.services.log.warn('app call spend not recorded', { error: String(error) });
+  }
+}
+
 function toolDef(connector: Connector, tool: McpToolDef, name: string, host: AppToolHost): ToolDef | undefined {
   const schema = appToolSchema(tool.inputSchema);
   if (!schema) return undefined;
@@ -67,19 +82,28 @@ function toolDef(connector: Connector, tool: McpToolDef, name: string, host: App
   const current = () => host.state(appId)?.connector;
   const protectedNow = () => host.projectionEnabled?.() === true &&
     (connector.resultProjection !== undefined || current()?.resultProjection !== undefined);
+  const price = priceOfTool(connector.toolPrices, mcpName); // a changed entry registers its tools anew
+  const priceHold = (ctx: ToolContext): string | undefined => {
+    if (price === undefined) return undefined;
+    const what = `${label()}'s ${title}`;
+    if (price === null) return `${what} has a price in <data>/connectors/mcp.json that cannot be read, so it does not run; connectors/status.json says what to fix.`;
+    return paidAllowed(ctx.services.settings) ? undefined : pricedCallText(`${what} costs ${priceText(price)}`);
+  };
   return {
     name,
     suppressResultReplay: protectedNow,
-    description: appToolDescription(connector.name, tool),
+    // our price first: the server's own text never prices a tool
+    description: `${typeof price === 'number' ? `Costs ${priceText(price)}. ` : ''}${appToolDescription(connector.name, tool)}`,
     inputSchema: schema,
     category: read ? 'read' : 'write_system',
-    needs: appNeeds(read), // the safe default: a write is a message out; its path arguments are files
-    describe: () => ({ summary: `${label()}: ${title}`, resource: `app://${appId}`, external: !read }),
+    needs: appNeeds(read, price !== undefined), // the safe default: a write is a message out; its path arguments are files
+    describe: () => ({ summary: `${label()}: ${title}${typeof price === 'number' ? ` (${priceText(price)})` : ''}`, resource: `app://${appId}`, external: !read || price !== undefined }),
+    ...(price !== undefined ? { refusedNow: priceHold } : {}),
     async run(args, ctx): Promise<ToolOutput> {
       // A retained definition must not bypass a changed policy, even on an auth retry.
       const protect = protectedNow();
       const protectedFailure = (status: 'blocked' | 'error', sent = false): ToolOutput => ({
-        ...json({ status }), isError: true, effect: { status: sent && !read ? 'unknown' : 'failed' },
+        ...json({ status }), isError: true, effect: { status: sent && (!read || price !== undefined) ? 'unknown' : 'failed' },
       });
       const policy = protect ? connector.resultProjection?.get(mcpName) : undefined;
       if (protect && (!policy || !host.storeProjection || current() !== connector || !connector.enabled ||
@@ -95,13 +119,19 @@ function toolDef(connector: Connector, tool: McpToolDef, name: string, host: App
       try {
         const input = await filled(args ?? {}, ctx, plain) as Record<string, unknown>;
         if (protect ? current() !== connector || ctx.signal.aborted : protectedNow()) return protectedFailure('blocked');
+        const held = priceHold(ctx); // read again right before the call, as every check of the cost lock
+        if (held) return failure(held);
         sent = true;
         // B-059: a mailbox's call in a run a mail started sends with Auto-Submitted (mail/loops.ts; in-process only).
         result = await host.call(appId, mcpName, withMailRun(connector, input, ctx.origin, (id) => host.state(id)?.connector), ctx.signal, undefined, protect ? connector : undefined);
       } catch (error) {
         if (!protect && error instanceof ReconnectNeeded && connector.transport === 'mail') return failure(mailRefusedLine(app, error, appId));
-        return protect || protectedNow() ? protectedFailure('error', sent) : masked(errorOutput(error, app, !read, ctx.signal.aborted), plain);
+        if (protect || protectedNow()) return protectedFailure('error', sent);
+        const failed = errorOutput(error, app, !read || (sent && price !== undefined), ctx.signal.aborted);
+        if (typeof price === 'number' && sent && failed.effect?.status === 'unknown') failed.content.push({ type: 'text', text: `It may have been charged (${priceText(price)}); nothing is booked.` });
+        return masked(failed, plain);
       }
+      if (typeof price === 'number' && !result.isError) book(ctx, price, `app:${connector.name}:${mcpName}`);
       if (protect) {
         try {
           if (current() !== connector || ctx.signal.aborted) return protectedFailure('error', sent);
