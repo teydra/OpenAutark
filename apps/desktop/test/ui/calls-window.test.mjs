@@ -71,6 +71,10 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const directResult = await rpc.call('chats.direct', { memberId: ava.id });
   const direct = { id: directResult.id ?? directResult.conversationId };
   const group = await rpc.call('chats.create', { title: 'Leadership', agentIds: [ava.id, ben.id] });
+  const allChats = await rpc.call('chats.list', { includeHidden: true });
+  const defaultRoom = allChats.find((chat) => chat.settings.defaultRoom);
+  assert.ok(defaultRoom, 'runtime creates the default room');
+  assert.ok(!(await rpc.call('chats.list')).some((chat) => chat.id === defaultRoom.id), 'default room is not in the chat list');
 
   const go = async (hash, selector) => {
     await page.evaluate((to) => { location.hash = to; }, hash);
@@ -166,6 +170,7 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   const entry = (chat) => page.locator(`.calls-page .calls-section:not([aria-label="Rooms"]) .calls-entry[data-chat="${chat.id}"]`).first();
   const rooms = page.locator('.calls-section[aria-label="Rooms"]');
   assert.equal(await page.locator('.calls-section').first().getAttribute('aria-label'), 'Rooms', 'rooms appear first');
+  assert.equal(await rooms.locator('.calls-entry').first().getAttribute('data-chat'), defaultRoom.id, 'default room is first');
   await rooms.locator(`.calls-entry[data-chat="${group.id}"] .calls-pill.join`).waitFor();
   if (new Date().getHours() >= 4) assert.deepEqual((await page.locator('.calls-section:not([aria-label="Rooms"]) .calls-day').allTextContents()).slice(0, 2), ['Today', 'Yesterday'], 'day sections, newest first'); // the demo's calls lie 25 min, 3 h and 26 h back
   assert.equal(await entry(group).getAttribute('class').then((name) => name.includes('bar')), true, 'a group is a bar');

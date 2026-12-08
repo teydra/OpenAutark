@@ -200,7 +200,6 @@ export interface LiveCall {
   last?: { name: string; text: string };
   /** Team-Call: another person's PC holds it – this device joins it beside them (no take-over of someone else's place). */
   others?: true;
-  members?: { kind: 'agent' | 'person'; id?: string; name: string; device?: string }[];
   /** Calls rebuilt (DESIGN 07.12.2026 §2.5): a ring's loudness, the names of agents that joined the ring, and its opening line. */
   alert?: RingAlert;
   also?: string[];
