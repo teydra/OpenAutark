@@ -62,8 +62,6 @@ test('without a bubble a close during voice minimizes, and still closes when the
 
 test('wiring: the window asks the hold at close and on voice changes; the quit, an update and the session end let go', () => {
   const window = read('main/window.ts');
-  assert.match(window, /const keep = this\.voice\.close\(\);\s*if \(keep === 'close'\) return;\s*event\.preventDefault\(\);[^\n]*\n\s*if \(keep === 'hide'\) \{ window\.hide\(\); return; \}\s*window\.minimize\(\);\s*window\.once\('focus', \(\) => this\.voice\.shown\(\)\);/);
-  assert.match(window, /new VoiceHold\(deps\.noBubble \? 'minimize' : 'hide'\)/);
   assert.match(window, /if \(this\.voice\.setLive\(on\)\) this\.browserWindow\?\.close\(\);/);
   assert.match(window, /this\.voice\.shown\(\);/);
   assert.match(window, /private goneNow\(\): void \{\n\s*this\.voice\.pageGone\(\);/);

@@ -14,7 +14,7 @@
 // app keeps it, not settings.json).
 // 01.12.2026: in the Windows app, Behavior says when the desktop broker is not set up and offers it (BrokerRow.tsx).
 // task_ss5jx8n6: Behavior says in one line when no bash runs on the Windows PC (bash-view.ts).
-// 08.12.2026: on a Wayland PC, Behavior says in one line that there is no floating bubble (BubbleRow.tsx).
+// 08.12.2026: on a Wayland PC, Behavior says in one line that there is no floating bubble (main/bubble-owner.ts).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
@@ -26,8 +26,8 @@ import { isPersonSession } from '../lib/people.ts';
 import { bridge, os } from '../lib/platform.ts';
 import { canEditOwnerSettings, canUploadOwnerPhoto, settingsLockNote } from '../lib/session.ts';
 import { settings, systemInfo, updateSettings } from '../lib/store.ts';
+import { desktopBubble } from '../shell/DesktopBubbleHandle.tsx';
 import { BrokerRow } from './BrokerRow.tsx';
-import { BubbleRow } from './BubbleRow.tsx';
 import { bashRowView } from './bash-view.ts';
 import { CompaniesGroup } from './CompaniesGroup.tsx';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
@@ -132,7 +132,7 @@ export function GeneralPage() {
             <Toggle label="Enter sends" checked={prefs.enterSends} onChange={(enterSends) => void setPrefs({ enterSends })} />
           </Row>
         )}
-        <BubbleRow />
+        {desktopBubble.value.wayland && <Row label="Floating bubble isn't available on Wayland yet" />}
         <BrokerRow />
         {bash && <Row label={bash.label} hint={bash.hint} />}
       </Group>
