@@ -62,7 +62,9 @@ export type FloorEffect =
   /** Bring the agent in now (hub.setRole 'in', by 'gate', addressed): its post is spoken by the voice as today. */
   | { t: 'grant'; agentId: string; about?: string }
   /** The holder sent nothing for FLOOR_HOLDER_SILENT_MS or its session ended: its turn is over. */
-  | { t: 'release'; agentId: string };
+  | { t: 'release'; agentId: string }
+  /** Rule 0 while an agent speaks (F3, 08.12.2026): its own mouth is closed – it is deaf and has no barge-in of its own. */
+  | { t: 'cut'; agentId: string };
 
 export interface FloorStep { state: FloorState; effects: FloorEffect[] }
 export type FloorStepFn = (state: FloorState, input: FloorInput, view: FloorView) => FloorStep;

@@ -36,26 +36,27 @@ export function register(table: HandlerTable): void {
   });
   table.add('calls.voiceOffer', { agent: 'person', params: {
     type: 'object',
-    description: 'A WebRTC engine: this device\'s SDP offer for its running call → the provider\'s answer SDP. renew: a fresh offer for its mute voice (autark.voice_renew) – the call and its voice go on.',
-    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, sdp: { type: ['string', 'null'], maxLength: MAX_SDP }, renew: { type: ['boolean', 'null'] } },
+    description: 'A WebRTC engine: this device\'s SDP offer for its running call → the provider\'s answer SDP. renew: a fresh offer for its mute voice (autark.voice_renew) – the call and its voice go on. agentId: that agent\'s own voice beside the call\'s (autark.mouth).',
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, sdp: { type: ['string', 'null'], maxLength: MAX_SDP }, renew: { type: ['boolean', 'null'] }, agentId: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, async (params, ctx) => {
     const o = input(params);
     const callId = text(o, 'callId', { max: 64 });
     const sdp = text(o, 'sdp', { max: MAX_SDP });
     if (!sdp.startsWith('v=0')) throw new WorkforceError('bad_request', 'Invalid parameter sdp: expected an SDP offer.', { details: { param: 'sdp' } });
-    const answer = await voice(ctx).connect(callId, callDevice(ctx).key, sdp, optBool(o, 'renew') === true ? { renew: true } : {});
+    const agentId = optText(o, 'agentId', { max: 128 });
+    const answer = await voice(ctx).connect(callId, callDevice(ctx).key, sdp, optBool(o, 'renew') === true ? { renew: true } : agentId ? { agentId } : {});
     return { sdp: answer.sdp };
   });
   table.add('calls.voiceEvents', { agent: 'person', params: {
     type: 'object',
-    description: 'Fallback when the runtime has no sideband: the provider\'s data-channel events, relayed by the device that holds the call.',
-    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, events: { type: ['array', 'null'], maxItems: 200 } },
+    description: 'Fallback when the runtime has no sideband: the provider\'s data-channel events, relayed by the device that holds the call. agentId: of that agent\'s own voice only (session.closed: its connection on this device is gone).',
+    properties: { callId: { type: ['string', 'null'], maxLength: 64 }, events: { type: ['array', 'null'], maxItems: 200 }, agentId: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
     const events = Array.isArray(o.events) ? o.events : [];
-    voice(ctx).relayed(text(o, 'callId', { max: 64 }), callDevice(ctx).key, events);
+    voice(ctx).relayed(text(o, 'callId', { max: 64 }), callDevice(ctx).key, events, optText(o, 'agentId', { max: 128 }));
     return { ok: true as const };
   });
   // 3.1.100 (07.12.2026: the ChatGPT voice was switched on, the call ran on the free voice and nothing said why): the device

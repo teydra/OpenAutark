@@ -2,7 +2,8 @@
 // runtime and the answer comes back, Mute disables the track, a stop (calls.voiceControl 'autark.output_cut') mutes the
 // voice here and nothing else reaches the provider unasked, the meters drive the phase, a lost connection, a call that
 // ended or moved ends the leg – plus realtime-call.ts startLive (the call card's state, End ends the call, a failure
-// carries the call it opened) and the remembered device choice (audio-devices.ts).
+// carries the call it opened) and the remembered device choice (audio-devices.ts). F3: an agent's mouth (mouth-leg.ts) is
+// a second, deaf connection that offers with its agentId, is cut and closed on its own and leaves the shared voice alone.
 // Owns: these assertions only. Never: a real microphone, peer connection, speaker or runtime.
 
 import { test } from 'node:test';
@@ -10,7 +11,8 @@ import assert from 'node:assert/strict';
 import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
-import { MediaLeg, OUTPUT_CUT, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
+import { MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
+import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { LiveFailed, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
 
@@ -18,7 +20,7 @@ const CHAT = 'ch_medialeg001';
 const CALL = 'call_leg_1';
 const ME = 'device:dev_ben';
 
-class FakeTrack { kind = 'audio'; enabled = true; stopped = false; stop() { this.stopped = true; } }
+class FakeTrack { kind = 'audio'; enabled = true; stopped = false; stop() { this.stopped = true; } clone() { const copy = new FakeTrack(); copy.enabled = this.enabled; return copy; } }
 class FakeStream {
   readonly tracks = [new FakeTrack()];
   getAudioTracks() { return this.tracks; }
@@ -36,7 +38,10 @@ class FakePeer implements LegPeer {
   channels: Array<{ label: string; channel: FakeChannel }> = [];
   remote?: { type: string; sdp: string };
   closed = false;
-  addTrack(track: MediaStreamTrack) { this.added.push(track); return {}; }
+  replaced: unknown[] = [];
+  private sender(track: unknown) { return { track, replaceTrack: async (next: unknown) => { this.replaced.push(next); } }; }
+  addTrack(track: MediaStreamTrack) { this.added.push(track); return this.sender(track); }
+  getSenders() { return this.added.map((track) => this.sender(track)); }
   createDataChannel(label: string) { const channel = new FakeChannel(); this.channels.push({ label, channel }); return channel; }
   async createOffer() { return { type: 'offer', sdp: 'v=0\r\no=- offer' }; }
   async setLocalDescription(description: { type: string; sdp?: string }) { this.localDescription = { sdp: description.sdp ?? '' }; }
@@ -44,9 +49,9 @@ class FakePeer implements LegPeer {
   close() { this.closed = true; }
   state(next: string) { this.connectionState = next; this.onconnectionstatechange?.(); }
 }
-class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; sink?: string; async play() { this.played++; } pause() {} async setSinkId(id: string) { this.sink = id; } }
+class FakeAudio implements LegAudio { srcObject: MediaStream | null = null; muted = false; autoplay = false; played = 0; paused = false; sink?: string; async play() { this.played++; } pause() { this.paused = true; } async setSinkId(id: string) { this.sink = id; } }
 
-function harness(options: { answer?: () => Promise<{ sdp: string }> } = {}) {
+function harness(options: { answer?: () => Promise<{ sdp: string }>; transport?: 'webrtc' | 'socket' } = {}) {
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const listeners = new Map<string, (data: unknown) => void>();
   const peer = new FakePeer();
@@ -60,7 +65,7 @@ function harness(options: { answer?: () => Promise<{ sdp: string }> } = {}) {
   const deps: MediaLegDeps = {
     call: (async (method: string, params: Record<string, unknown>) => {
       calls.push({ method, params });
-      if (method === 'calls.start') return { callId: CALL, holder: ME, voice: { engine: 'codex-live', transport: 'webrtc', offer: { id: 'codex-live', model: 'gpt-realtime', label: 'ChatGPT Live · your plan', paid: 'plan', available: true } } };
+      if (method === 'calls.start') return { callId: CALL, holder: ME, voice: { engine: 'codex-live', transport: options.transport ?? 'webrtc', offer:{ id: 'codex-live', model: 'gpt-realtime', label: 'ChatGPT Live · your plan', paid: 'plan', available: true } } };
       if (method === 'calls.voiceOffer') return options.answer ? options.answer() : { sdp: 'v=0\r\no=- answer' };
       return { ok: true };
     }) as MediaLegDeps['call'],
@@ -286,4 +291,211 @@ test('audio choice: one key, defaults stay absent, a bad value is ignored', asyn
   assert.deepEqual(audioChoice(store), {});
   assert.deepEqual(inputConstraints('mic-2').deviceId, { exact: 'mic-2' });
   assert.equal('deviceId' in inputConstraints(undefined), false);
+});
+
+// ------------------------------------------------------------------ F3: mouths
+
+const AVA = 'ag_ava';
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+/** A running leg whose every further connection and audio element is a new fake: [0] the shared voice's, then the mouths'. */
+async function withMouths(options: Parameters<typeof harness>[0] = {}) {
+  const h = harness(options);
+  const peers: FakePeer[] = [];
+  const audios: FakeAudio[] = [];
+  h.deps.peer = () => { const one = peers.length ? new FakePeer() : h.peer; peers.push(one); return one; };
+  h.deps.audio = () => { const one = audios.length ? new FakeAudio() : h.audio; audios.push(one); return one; };
+  const e = events();
+  const leg = new MediaLeg(CALL, ME, h.deps, e.events);
+  await leg.start();
+  const control = (event: Record<string, unknown>) => h.listeners.get('calls.voiceControl')?.({ callId: CALL, event });
+  const mouth = async (agentId: string, open = true) => { control({ type: MOUTH, agentId, open }); await settle(); };
+  const offers = () => h.calls.filter((one) => one.method === 'calls.voiceOffer').map((one) => one.params);
+  /** The track a connection sends. */
+  const sent = (index: number) => peers[index].added[0] as FakeTrack;
+  /** The provider's audio arrives on a connection. */
+  const voiceOn = (index: number) => { const remote = new FakeStream(); peers[index].ontrack?.({ track: remote.tracks[0] as unknown as MediaStreamTrack, streams: [remote as unknown as MediaStream] }); return remote; };
+  return { h, e, leg, peers, audios, control, mouth, offers, sent, voiceOn };
+}
+
+test('mouth: a second connection offers with the agentId, hears nobody, and plays on the same speaker', async () => {
+  const kept = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } } });
+  try {
+    setCallMuted(false);
+    rememberAudio({ output: 'speaker-2' });
+    const m = await withMouths();
+    await m.mouth(AVA);
+    assert.equal(m.peers.length, 2);
+    assert.deepEqual(m.offers().at(-1), { callId: CALL, sdp: 'v=0\r\no=- offer', agentId: AVA });
+    assert.deepEqual(m.peers[1].remote, { type: 'answer', sdp: 'v=0\r\no=- answer' });
+    assert.deepEqual(m.peers[1].channels.map((one) => one.label), ['oai-events']);
+    const mic = m.h.mics[0].stream.tracks[0];
+    assert.equal(m.peers[1].added.length, 1);
+    assert.notEqual(m.sent(1), mic, 'a copy of the microphone, not the track the shared voice hears with');
+    assert.equal(m.sent(1).enabled, false);
+    assert.equal(mic.enabled, true, 'the shared voice still hears');
+    setCallMuted(true);
+    setCallMuted(false);
+    assert.equal(m.sent(1).enabled, false, 'unmuting never opens the mouth\'s ears');
+    assert.equal(m.h.mics.length, 1, 'no second microphone');
+    const remote = m.voiceOn(1);
+    assert.equal(m.audios[1].srcObject, remote);
+    assert.equal(m.audios[1].played, 1);
+    assert.equal(m.audios[1].sink, 'speaker-2');
+    assert.equal(m.h.audio.srcObject, null, 'the shared voice\'s element is not touched');
+    await m.leg.setOutput('speaker-3');
+    assert.deepEqual([m.h.audio.sink, m.audios[1].sink], ['speaker-3', 'speaker-3']);
+    await m.mouth(AVA);
+    assert.equal(m.peers.length, 2, 'asked twice: one mouth');
+    assert.deepEqual(m.peers[0].channels[0].channel.sent, [], 'the mouth word never reaches the provider');
+    m.leg.stop();
+  } finally {
+    Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+});
+
+test('mouth: a stop mutes the shared voice only – a mouth is closed, never muted or renewed', async () => {
+  const m = await withMouths();
+  await m.mouth(AVA);
+  m.voiceOn(0);
+  m.voiceOn(1);
+  const [shared, own] = m.audios;
+  m.control({ type: OUTPUT_CUT, on: true });
+  assert.deepEqual([shared.muted, own.muted], [true, false]);
+  m.control({ type: OUTPUT_CUT, on: false });
+  assert.deepEqual([shared.muted, own.muted], [false, false]);
+  m.control({ type: VOICE_RENEW, agentId: AVA });
+  await settle();
+  assert.equal(m.peers.length, 2);
+  assert.equal(m.offers().length, 2);
+  assert.deepEqual(m.peers.map((one) => one.channels[0].channel.sent), [[], []]);
+  m.leg.stop();
+});
+
+test('mouth: its voice shows on the call card, also while the shared voice is cut', async () => {
+  const m = await withMouths();
+  await m.mouth(AVA);
+  m.control({ type: OUTPUT_CUT, on: true });
+  m.voiceOn(1);
+  m.h.levels.voice = 0.6;
+  m.h.tick();
+  assert.equal(m.e.phases.at(-1), 'speaking');
+  await m.mouth(AVA, false);
+  m.h.clock.now += 700;
+  m.h.tick();
+  assert.equal(m.e.phases.at(-1), 'listening');
+  m.leg.stop();
+});
+
+test('mouth: closed by the runtime, by hang-up and with the leg – connection, copy of the microphone and playback', async () => {
+  const gone = (m: Awaited<ReturnType<typeof withMouths>>) => [m.peers[1].closed, m.peers[1].channels[0].channel.closed, m.sent(1).stopped, m.audios[1].paused, m.audios[1].srcObject];
+  const all = [true, true, true, true, null];
+  {
+    const m = await withMouths();
+    await m.mouth(AVA);
+    m.voiceOn(1);
+    await m.mouth(AVA, false);
+    assert.deepEqual(gone(m), all);
+    assert.ok(!m.h.calls.some((one) => one.method === 'calls.voiceEvents'), 'the runtime closed it: nothing to tell');
+    assert.equal(m.peers[0].closed, false, 'the shared voice goes on');
+    assert.equal(m.h.mics[0].stream.tracks[0].stopped, false);
+    await m.mouth(AVA);
+    assert.equal(m.peers.length, 3, 'the next turn opens a fresh one');
+    m.leg.stop();
+    assert.equal(m.peers[2].closed, true);
+  }
+  {
+    const m = await withMouths();
+    m.h.deps.wait = () => new Promise(() => undefined); // the last words are still on their way
+    await m.mouth(AVA);
+    m.voiceOn(1);
+    m.leg.hangUp();
+    assert.deepEqual(gone(m), all, 'hung up: the mouth is gone at once');
+    assert.equal(m.peers[0].closed, false);
+    m.leg.stop();
+  }
+  {
+    const m = await withMouths();
+    await m.mouth(AVA);
+    m.control({ type: VOICE_ENDED, reason: 'The live voice ended – using the free voice' });
+    assert.equal(m.peers[1].closed, true);
+    assert.equal(m.sent(1).stopped, true);
+  }
+});
+
+test('mouth: a refused offer or a lost connection drops the mouth quietly and tells the runtime – the shared voice goes on', async () => {
+  let refuse = false;
+  const m = await withMouths({ answer: async () => { if (refuse) throw new Error('No plan voice can open another session.'); return { sdp: 'v=0\r\no=- answer' }; } });
+  m.voiceOn(0);
+  refuse = true;
+  await m.mouth(AVA);
+  assert.equal(m.peers[1].closed, true);
+  assert.equal(m.sent(1).stopped, true);
+  assert.deepEqual([m.peers[0].closed, m.h.audio.muted, m.h.audio.paused, m.h.mics[0].stream.tracks[0].stopped], [false, false, false, false]);
+  assert.deepEqual(m.e.ends, []);
+  assert.deepEqual(m.e.phases, ['listening']);
+  refuse = false;
+  await m.mouth(AVA);
+  assert.equal(m.peers.length, 3, 'a later turn may try again');
+  m.peers[2].state('connected');
+  const told = () => m.h.calls.filter((one) => one.method === 'calls.voiceEvents').map((one) => one.params);
+  const before = told().length;
+  m.peers[2].state('failed');
+  assert.equal(m.peers[2].closed, true);
+  assert.deepEqual(m.e.ends, [], 'a mouth\'s lost connection is not the call\'s');
+  assert.deepEqual(told().slice(before), [{ callId: CALL, agentId: AVA, events: [{ type: 'session.closed', reason: 'its connection on the device was lost' }] }], 'the runtime closes the session nobody hears');
+  await m.mouth(AVA);
+  assert.equal(m.peers.length, 4);
+  m.leg.stop();
+});
+
+test('mouth: closed while still connecting – its late answer or refusal leaves the newer mouth alone', async () => {
+  const waiting: Array<{ resolve(answer: { sdp: string }): void; reject(error: Error): void }> = [];
+  let hold = false;
+  const m = await withMouths({ answer: () => (hold ? new Promise<{ sdp: string }>((resolve, reject) => { waiting.push({ resolve, reject }); }) : Promise.resolve({ sdp: 'v=0\r\no=- answer' })) });
+  hold = true;
+  for (const open of [true, false, true, false, true]) await m.mouth(AVA, open);
+  assert.equal(m.peers.length, 4);
+  waiting[0].resolve({ sdp: 'v=0\r\no=- late' });
+  waiting[1].reject(new Error('The call ended while its voice opened.'));
+  await settle();
+  assert.equal(m.peers[1].remote, undefined);
+  assert.equal(m.peers[3].closed, false);
+  waiting[2].resolve({ sdp: 'v=0\r\no=- new' });
+  await settle();
+  assert.deepEqual(m.peers[3].remote, { type: 'answer', sdp: 'v=0\r\no=- new' });
+  await m.mouth(AVA);
+  assert.equal(m.peers.length, 4, 'the newer mouth is still the one held');
+  m.leg.stop();
+});
+
+test('mouth: another microphone during the call – the mouth lets go of the old one and stays deaf', async () => {
+  const m = await withMouths();
+  await m.mouth(AVA);
+  const old = m.sent(1);
+  await m.leg.setInput('mic-2');
+  await settle();
+  assert.equal(old.stopped, true);
+  const next = m.peers[1].replaced as FakeTrack[];
+  assert.deepEqual(next.map((one) => [one.enabled, one.stopped]), [[false, false]]);
+  assert.notEqual(next[0], m.h.mics[1].stream.tracks[0]);
+  m.leg.stop();
+  assert.equal(next[0].stopped, true);
+});
+
+test('mouth: ignored where no WebRTC leg runs the call – another transport, or a leg that ended', async () => {
+  const h = harness({ transport: 'socket' });
+  let peers = 0;
+  h.deps.peer = () => { peers++; return h.peer; };
+  await assert.rejects(startLive(CHAT, () => undefined, null, undefined, h.deps), LiveFailed);
+  assert.equal(h.listeners.has('calls.voiceControl'), false, 'nothing here hears the mouth word');
+  assert.equal(peers, 0);
+
+  const m = await withMouths();
+  const control = m.h.listeners.get('calls.voiceControl')!;
+  m.leg.stop();
+  control({ callId: CALL, event: { type: MOUTH, agentId: AVA, open: true } });
+  await settle();
+  assert.equal(m.peers.length, 1);
 });

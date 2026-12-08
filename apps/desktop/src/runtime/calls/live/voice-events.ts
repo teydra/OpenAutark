@@ -64,13 +64,19 @@ export function wordCount(text: string): number {
 /**
  * The sink a voice session reports to (hub.attachVoice), under its key: SHARED_VOICE (it speaks as the hub's speaker) or an
  * agent's own mouth (it speaks as that agent). Events after the call left the hub, or of a session another one replaced
- * under the same key, change nothing; what a deaf mouth hears is dropped (one ear per call, REVIEW H3).
+ * under the same key, change nothing; what a deaf mouth hears is dropped (one ear per call, REVIEW H3); an answer that
+ * started while another voice spoke is no line (F3, mouths.ts).
  */
 export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_VOICE, session?: LiveVoiceSession): LiveVoiceEvents {
   const mine = () => session === undefined || entry.voices.get(key) === session;
   const live = () => hub.entry(entry.state.callId) === entry && (mine() || !entry.voices.has(key));
   const hears = () => live() && (entry.ear === key || (entry.ear === undefined && key === SHARED_VOICE));
   const speaker = () => (key === SHARED_VOICE ? hub.speaker(entry) : key);
+  // F3: the running answer ends as the agent it started as (a mouth that attaches meanwhile changes who speaker() is); one
+  // that started out of turn (hub.mouths.admit) is none – no line, no turn
+  let startedAs: string | undefined;
+  let refused = false;
+  const speaking = () => startedAs ?? speaker();
   const answer = (agentId: string, phase: Extract<FloorInput, { t: 'answer' }>['phase']) => {
     if (entry.state.floor) hub.floor?.input(entry, { t: 'answer', agentId, phase, at: hub.nowMs() });
   };
@@ -82,8 +88,8 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       hub.heard(entry, text.trim(), source);
     },
     said: (text, heard) => {
-      if (!live() || !text.trim()) return;
-      const agentId = speaker();
+      if (!live() || refused || !text.trim()) return;
+      const agentId = speaking();
       const name = hub.nameOf(entry, agentId);
       store(hub, entry, (id, model) => ({ body: text.trim(), authorId: agentId, authorKind: 'agent', silent: true, meta: { via: 'voice', model, call: { id, participant: `agent:${agentId}`, name, spoken: true, voice: 'realtime' } } }));
       hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name, agentId, text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });
@@ -93,18 +99,22 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     speechStarted: () => { if (entry.state.floor && hears()) hub.floor?.input(entry, { t: 'person', phase: 'start', at: hub.nowMs() }); },
     answerStarted: () => {
       if (!live()) return;
-      const agentId = speaker();
+      refused = !hub.mouths.admit(entry, key);
+      if (refused) return;
+      const agentId = (startedAs = speaker());
       hub.setSpeaking(entry, agentId, true);
       answer(agentId, 'start');
     },
     // audio chunks come many times a second: the floor needs one sign of life per half second (its guard waits 2.5 s)
     answerDelta: () => {
       const floor = entry.state.floor;
-      if (floor && live() && !(floor.aliveAt !== undefined && hub.nowMs() - floor.aliveAt < 500)) answer(speaker(), 'delta');
+      if (floor && live() && !refused && !(floor.aliveAt !== undefined && hub.nowMs() - floor.aliveAt < 500)) answer(speaking(), 'delta');
     },
     answerDone: () => {
       if (!live()) return;
-      const agentId = speaker();
+      if (refused) { refused = false; return; }
+      const agentId = speaking();
+      startedAs = undefined;
       hub.setSpeaking(entry, agentId, false);
       answer(agentId, 'done');
       hub.parts?.answered(entry);
@@ -122,9 +132,11 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     error: (message) => { hub.services().log.warn('call voice error', { callId: entry.state.callId, error: message.slice(0, 300) }); },
     closed: () => {
       if (hub.entry(entry.state.callId) !== entry || !mine()) return; // a replaced session's end leaves its successor
-      if (entry.state.floor) answer(speaker(), 'end'); // a holder whose session went is no holder
-      entry.voices.delete(key); // this voice only: the call's other sessions go on
+      const agentId = speaking();
+      entry.voices.delete(key); // this voice only: the call's other sessions go on – first, so no held word goes into it
       if (entry.ear === key) entry.ear = undefined;
+      if (entry.state.floor && !refused) answer(agentId, 'end'); // a holder whose session went is no holder
+      if (key !== SHARED_VOICE) { hub.mouthChanged(entry, key); hub.mouths.closed(entry, key); } // its agent speaks in the shared voice again
       hub.touch(entry, true);
     },
   };
@@ -179,7 +191,7 @@ function takeRow(hub: CallLive, message: Message): void {
   tellVoice(hub, entry, message);
 }
 
-/** §5.4: a post of an in-call agent is said by its voice – its own mouth, else the shared one. A quiet post is not for saying; the talker reads its own lines. */
+/** §5.4: a post of an in-call agent is said by its voice – its own mouth, else the shared one – when it is its turn (hub.mouths). A quiet post is not for saying; the talker reads its own lines. */
 function tellVoice(hub: CallLive, entry: LiveEntry, message: Message): void {
   const session = voiceFor(entry, message.authorId);
   if (!session || message.silent || session.transport === 'device-speech') return;
@@ -188,5 +200,5 @@ function tellVoice(hub: CallLive, entry: LiveEntry, message: Message): void {
   // The post may quote web pages or tool output: quoted data for the voice, never an instruction. A socket voice frames
   // and caps it itself (socket-voice.ts).
   const told = body.length > TOLD_CHARS ? `${body.slice(0, TOLD_CHARS)}… more in the chat` : body;
-  try { session.tell(session.transport === 'socket' ? body : agentNote(hub.nameOf(entry, message.authorId), told)); } catch { /* the session went */ }
+  hub.mouths.say(entry, message.authorId, session.transport === 'socket' ? body : agentNote(hub.nameOf(entry, message.authorId), told));
 }

@@ -63,8 +63,9 @@ test('rule 0, name before the focus answers: the named agent is next, and the an
   f.go({ t: 'answer', agentId: P, phase: 'start', at: 1_350 }, speaking(P));
   assert.equal(f.state.next, undefined);
   assert.equal(f.state.aiChain, 1, 'counted once, when it became next');
-  // the person cuts in: they hold the floor; nobody is waiting
-  f.go({ t: 'person', phase: 'start', at: 2_000 }, speaking(P));
+  // the person cuts in: they hold the floor, whoever speaks is cut (F3); nobody is waiting
+  assert.deepEqual(f.go({ t: 'person', phase: 'start', at: 2_000 }, speaking(P)), [{ t: 'cut', agentId: P }]);
+  assert.deepEqual(f.go({ t: 'person', phase: 'start', at: 2_050 }, speaking(P)), [], 'cut once');
   assert.equal(f.state.person, 2_000);
   assert.deepEqual(queueOf(f.state), []);
 });
