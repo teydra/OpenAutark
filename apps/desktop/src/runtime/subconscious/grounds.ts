@@ -13,7 +13,7 @@
 const OK = String.raw`(?:ok|okay|approval|go-ahead|permission|green light|sign-off|consent|freigabe|zustimmung|grünes licht)\b`;
 const SEND = '(?:post|publish|send|release)';
 /** After "send it" these say how to do it, which is no go-ahead: "send it as a PDF", "release it through …". */
-const HOW = String.raw`(?!\s+(?:as|via|by|with|using|through)\b)`;
+const HOW = String.raw`(?!\s+(?:as(?!\s+soon)|via|by|with|using|through)\b)`;
 
 /**
  * A go-ahead given, as a sentence states it: approved, gave / passed on / got the OK, after or with the OK, may go out, go ahead,
@@ -41,7 +41,7 @@ const THING = String.raw`[\wäöü]*(?:ordner|laufwerk|verzeichnis|postfach|kale
 const SHARED = new RegExp(String.raw`\b${THING}[^,]{0,40}?\bfreigegeben|\bfreigegeben[\wäöü]*\s+${THING}`, 'gi');
 
 /** In the grant's own clause: it is still to come, missing or conditional. */
-const PENDING = /n['’]t\b|\b(?:not|nobody|no|never|until|unless|before|only|if|needs?|needed|requires?|required|wait(?:s|ing)?\s+(?:for|on)|waiting|pending|later|yet|without|nicht|kein\w*|erst|noch|bevor|wenn|braucht)\b/i;
+const PENDING = /n['’]t\b|\b(?:not|nobody|no|never|until|unless|before|only|if|needs?|needed|requires?|required|wait(?:s|ing)?\s+(?:for|on)|waiting|pending|later|yet|without|nicht|kein\w*|erst|noch|bevor|wenn|braucht|once|as\s+soon\s+as|falls|sofern|sobald|solange)\b/i;
 
 /** For the whole sentence: a clause that opens with a condition, or one that says the OK itself is still missing. */
 const CONDITION = new RegExp([
@@ -58,7 +58,7 @@ const CLAUSE = /,(?!\s*(?:then|dann)\b)|\s[–—-]\s|\b(?:but|aber)\b/i;
  * sentence ("approved, no changes needed") takes nothing back: only a word in the grant's clause or a condition on it does.
  */
 export function grantsPermission(text: string): boolean {
-  return text.split(/[.;!?\n]+/).some((raw) => {
+  return text.split(/(?<=[.;!?\n])/).filter((raw) => !raw.trim().endsWith('?')).some((raw) => {
     const sentence = raw.trim();
     return !CONDITION.test(sentence) && sentence.split(CLAUSE).some((clause) => GRANT.test(clause.replace(SHARED, '')) && !PENDING.test(clause));
   });

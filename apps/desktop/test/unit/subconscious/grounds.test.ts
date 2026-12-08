@@ -76,6 +76,22 @@ test('grantsPermission: German go-aheads', () => {
   ]);
 });
 
+test('grantsPermission: a question grants nothing, and a condition needs no comma (Vera, 08.12.2026)', () => {
+  is(false, [
+    'Has he given the OK?',
+    'Gibt es schon ein OK?',
+    'Kann raus?',
+    'Can I post it?',
+    'Kann raus sobald er OK gibt.',
+    'Post it once Konrad approves.',
+    'Schick es raus falls sie zustimmt.',
+    'Release it as soon as the lead approves.',
+  ]);
+  is(true, ['Can I post it? Yes, post it.', 'Kann raus? Ja, kann raus.']);
+  assert.equal(grounded('Stanislaus gave the OK for the post.', 'Has he given the OK?'), false);
+  assert.equal(grounded('Stanislaus gave the OK for the post.', 'Gibt es schon ein OK?'), false);
+});
+
 test('grounded: a text without a go-ahead always stands; one with a go-ahead only on a ground that states one', () => {
   assert.equal(grounded('The post goes to the owner first.', ''), true);
   assert.equal(grounded("The lead passed on the owner's OK.", "The post waits for the owner's OK."), false);
