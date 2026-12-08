@@ -76,7 +76,9 @@ test('08.12.2026: a key billed per use asks for paid use while it is off; the AI
   assert.equal(asksPaidUse([key], routing(false)), true, 'an API key');
   assert.equal(asksPaidUse([account({ provider: 'openai', auth: 'env' })], routing(false)), true, 'a key from the environment');
   assert.equal(asksPaidUse([account({ plan: 'api' })], routing(false)), true, 'a CLI signed in with an API key');
-  assert.equal(asksPaidUse([account(), key], routing(false)), true, 'a key beside a plan is as locked');
+  assert.equal(asksPaidUse([account(), key], routing(false)), false, 'a key beside a plan: the plan answers, and Yes would let paid use in over it');
+  assert.equal(asksPaidUse([account({ provider: 'ollama', auth: 'local' }), key], routing(false)), false, 'a key beside a local server: the server answers');
+  assert.equal(asksPaidUse([], routing(false)), false, 'no account yet');
   assert.equal(asksPaidUse([key], routing(true)), false, 'allowed already');
   assert.equal(asksPaidUse([account(), account({ provider: 'ollama', auth: 'local' })], routing(false)), false, 'a plan and a local server cost nothing per use');
   assert.equal(asksPaidUse([account({ provider: 'anthropic', auth: 'api_key', enabled: false })], routing(false)), false, 'switched off');

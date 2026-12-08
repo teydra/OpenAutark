@@ -65,7 +65,10 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
  * accounts/paid-lock.ts holds the work without a word) – the AI card asks before the person goes on.
  */
 export function asksPaidUse(accounts: readonly Account[], settings: Pick<Settings, 'routing'> | null): boolean {
-  return Boolean(settings) && !settings!.routing.allowPaidFallback && accounts.some((account) => account.enabled && accountCharge(account) === 'paid');
+  // Only when a paid key is all there is: beside a plan or a local server the work runs without it, and the global
+  // switch would also let paid use in where the person has a plan – more than the question says.
+  const usable = accounts.filter((account) => account.enabled);
+  return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid');
 }
 
 /** Company is required on the About card, including for a personal team. */
