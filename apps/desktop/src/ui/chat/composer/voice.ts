@@ -9,7 +9,8 @@
 //              the hint. B-082: the pieces' text goes in once with its marks hidden beside it (draft-marks.ts); a piece
 //              whose hearing failed becomes an audio chip (play, "Transcribe again" = retryTake, delete), one held
 //              while the link is down too (take-store.ts; uploaded when it is back); a take without words adds
-//              nothing. A field that cannot take an attachment (the Tasks page: stopDictation({ attach: false })) gets a
+//              nothing and says "Nothing heard" (take-outcome.ts). A field that cannot take an attachment
+//              (the Tasks page: stopDictation({ attach: false })) gets a
 //              lasting toast with "Transcribe again" instead (offerRetry). Send while recording or transcribing (feedback
 //              FCMWNZ0H, 20.11.2026, an empty field too) stops the take, waits for its text and sends it (settleTake); it does
 //              not send a take that came back as a recording, failed or was cancelled (the composer's + turned × cancels). D13: the text goes where the caret or
@@ -32,20 +33,22 @@ import { can } from '../../lib/session.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import { toAttachment, uploadRef } from '../../lib/files.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recordingProblem, type KeptPiece } from '../../lib/dictation.ts';
-import { heldAttachment, heldKey, HELD_PREFIX, takeStore, type HeldTake } from '../../lib/take-store.ts';
-import type { MarkedText, TextMarks } from '../../../shared/voice/marks.ts';
+import { DictationCancelled, TakeNotTranscribed, dictation, dictationNote, recordingProblem } from '../../lib/dictation.ts';
+import { heldAttachment, heldKey, HELD_PREFIX, takeStore } from '../../lib/take-store.ts';
+import type { MarkedText } from '../../../shared/voice/marks.ts';
 import { draftFor, updateDraft } from './draft.ts';
 import { markDictated } from './draft-speech.ts';
 import { insertMarked } from './draft-marks.ts';
 import { shiftTarget, type DictationTarget } from './dictation-insert.ts';
 import { primeSpeech } from './conversation-audio.ts';
 import { fieldTake } from './field-words.ts';
+import { dropRecording, keptOutcome, recordingOnly, sayNothingHeard, type DictationOutcome } from './take-outcome.ts';
 import { setCallMuted } from '../call/mute.ts';
 import { cannotSpeak } from './device-speech.ts';
 import { ConversationCancelled, createBrowserConversation, type PageConversation } from './pwa-conversation.ts';
 
 export { clearDraftSpeech } from './draft-speech.ts';
+export type { DictationOutcome } from './take-outcome.ts';
 
 /** "Start conversation" is offered: this connection may transcribe and send, and this page can record (reactive). */
 export function conversationAvailable(): boolean {
@@ -201,18 +204,12 @@ function setTranscribing(conversationId: string, on: boolean): void {
   transcribing.value = next;
 }
 
-/**
- * What a stopped take gave: its text (marks beside it), its unheard pieces as audio chips (`kept`, `error`: why), or
- * `failed` (a toast said why).
- */
-export interface DictationOutcome { text?: string; marks?: TextMarks; kept?: Attachment[]; error?: string; failed?: boolean }
-
 export interface StopDictationOptions {
   /** false: the field cannot take an attachment – unheard pieces come back in `kept` for a toast, not as chips. */
   attach?: boolean;
 }
 
-/** Stops dictation: the transcript text, unheard pieces as audio chips, or a failure; {} when nothing was heard. */
+/** Stops dictation: the transcript text, unheard pieces as audio chips, or a failure; {} when nothing was heard (and a toast says so). */
 export async function stopDictation(options: StopDictationOptions = {}): Promise<DictationOutcome> {
   const attach = options.attach !== false;
   const conversationId = dictating.value;
@@ -229,6 +226,7 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
     if (kind === 'recording') return attach ? await recordingOnly() : dropRecording();
     const heard = await dictation.finish(settings.value?.profile.language, { chatId: conversationId }); // the language: a hint
     if (cancelled()) return { failed: true };
+    if (!heard.text.trim() && !heard.kept?.length) sayNothingHeard(); // no speech, too short, only the login's name
     return keptOutcome(heard.text ? { text: heard.text, ...(heard.marks ? { marks: heard.marks } : {}) } : {}, heard.kept ?? [], attach);
   } catch (error) {
     if (cancelled()) return { failed: true };
@@ -239,34 +237,6 @@ export async function stopDictation(options: StopDictationOptions = {}): Promise
   } finally {
     if (!cancelled()) { awaited.delete(conversationId); setTranscribing(conversationId, false); }
   }
-}
-
-const keptAttachment = (piece: KeptPiece): Attachment => (piece.ref ? toAttachment(piece.ref) : heldAttachment(piece.held as HeldTake));
-
-/** The unheard pieces as chips (a toast says why); a field without chips gets them back to offer "Transcribe again". */
-function keptOutcome(outcome: DictationOutcome, pieces: KeptPiece[], attach: boolean): DictationOutcome {
-  if (!pieces.length) return outcome;
-  const error = pieces.find((piece) => piece.error)?.error;
-  const title = outcome.text ? 'Part of the dictation was not transcribed' : 'Dictation not transcribed';
-  if (attach) pushToast({ title, body: `${error ? `${error} ` : ''}The recording was attached instead.`, tone: 'error' }, 10_000);
-  return { ...outcome, kept: pieces.map(keptAttachment), ...(error ? { error } : {}) };
-}
-
-/** Nothing can transcribe here: the take becomes audio attachments, with the reason as a hint. */
-async function recordingOnly(): Promise<DictationOutcome> {
-  const hint = dictationNote();
-  const kept = (await dictation.keep()).map(keptAttachment);
-  if (!kept.length) return {};
-  pushToast({ title: 'Dictation attached as a recording', ...(hint ? { body: hint } : {}) }, 10_000);
-  return { kept };
-}
-
-/** Nothing can transcribe here and the field cannot attach: the take is dropped, with the reason as a hint. */
-function dropRecording(): DictationOutcome {
-  const hint = dictationNote();
-  dictation.cancel();
-  pushToast({ title: 'Dictation not transcribed', ...(hint ? { body: hint } : {}), tone: 'error' }, 10_000);
-  return { failed: true };
 }
 
 /**

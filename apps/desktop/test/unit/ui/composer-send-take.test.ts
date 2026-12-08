@@ -124,6 +124,38 @@ test(`review: the Tasks page's Add while the toast's "Transcribe again" is heard
   assert.deepEqual(got, ['Brot']);
 });
 
+const nothingHeard = () => toasts.peek().filter((toast) => toast.title === 'Nothing heard').length;
+
+test('a take that ends without words says "Nothing heard" once and leaves the draft as it was', async () => {
+  const chat = 'ch_silent';
+  updateDraft(chat, { text: 'Typed' });
+  toasts.value = [];
+  await voice.startDictation(chat);
+  const done = voice.dictateIntoDraft();
+  void hear('');
+  assert.equal(await done, true);
+  assert.equal(nothingHeard(), 1);
+  assert.equal(toasts.peek()[0].tone, undefined, 'a calm notice, not an error');
+  assert.equal(toasts.peek()[0].action, undefined, 'nothing to click');
+  assert.equal(draftFor(chat).peek().text, 'Typed');
+});
+
+test('a take with words, a cancelled one and a cancelled transcription do not say "Nothing heard"', async () => {
+  toasts.value = [];
+  await voice.startDictation('ch_words');
+  const words = voice.dictateIntoDraft();
+  void hear('Hi');
+  await words;
+  await voice.startDictation('ch_thrown');
+  voice.takeCancel('ch_thrown')?.run(); // the × while recording
+  await voice.startDictation('ch_dropped');
+  const dropped = voice.dictateIntoDraft();
+  voice.takeCancel('ch_dropped')?.run(); // the × while transcribing: even an empty answer says nothing
+  void hear('');
+  await dropped;
+  assert.equal(nothingHeard(), 0);
+});
+
 test('the composer sends through settleTake; the model chip shows no stuck hover box on touch', () => {
   const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
   const composer = read('src/ui/chat/Composer.tsx');
