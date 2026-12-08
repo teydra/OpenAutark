@@ -37,18 +37,14 @@ test('a ring: "<Agent> calls · AI voice (machine-generated) · <why>" with Acce
   assert.equal(inChat.id, 'ring:call_r');
 });
 
-test('a call on another device: "Call on <device> · <name>: <line>" with Take over and Join; Join opens its chat first when another one is open', async () => {
+test('a call on another device: "Call on <device> · <name>: <line>" with Take over only', async () => {
   const { done, actions: run } = actions();
   const [notice] = callNotices([running], { now: NOW, open: 'ch_a', talking: () => false }, run);
   assert.equal(notice.text, 'Call on Pixel · Ava: Das Budget reicht.');
   assert.equal(notice.priority, NOTICE_PRIORITY.call);
-  assert.deepEqual(notice.actions?.map((action) => action.label), ['Take over', 'Join']);
+  assert.deepEqual(notice.actions?.map((action) => action.label), ['Take over']);
   await notice.actions![0].run();
-  await notice.actions![1].run();
-  assert.deepEqual(done, ['answer ch_b call_x', 'open ch_b', 'join ch_b call_x']);
-  const here = actions();
-  await callNotices([running], { now: NOW, open: 'ch_b', talking: () => false }, here.actions)[0].actions![1].run();
-  assert.deepEqual(here.done, ['join ch_b call_x'], 'its chat is open: it only joins');
+  assert.deepEqual(done, ['answer ch_b call_x']);
   assert.equal(callNotices([{ ...running, device: 'Pixel and laptop' }], { now: NOW, open: null, talking: () => false }, run)[0].text, 'Call on Pixel and laptop · Ava: Das Budget reicht.');
 });
 
