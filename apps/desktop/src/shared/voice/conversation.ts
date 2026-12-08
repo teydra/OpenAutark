@@ -13,7 +13,7 @@
 // Parallel voice (SM11, simplest form): up to MAX_VOICE_SESSIONS chats talk at once over the one microphone. The
 // chat started or focused last hears the next utterance; replies are read one at a time, the listening chat's
 // first, another chat's with its title in front. Speech while a reply is awaited goes out at once (that reply is
-// then not read; it stays in the chat); speech while the last line is still heard or a reply is read waits and goes out
+// then not read; it stays in the chat – but one already being read is read to its end, 08.12.2026); speech while the last line is still heard or a reply is read waits and goes out
 // as the next line, in the order it was said. The page discards what its microphone picks up while a reading is heard (the
 // echo guard) and a person talking stops the reading, so a take that arrives here during one is the person's own words. Talking
 // never stops agent work. Besides the agents' lines, a system line of the chat's own call is read (runtime/calls/no-lane.ts).
@@ -33,10 +33,10 @@
 // third). Never: touches a microphone, timer or platform global (all injected), or changes what was said.
 
 import { HUMAN_ID } from '../ids.ts';
-import { callMember, callRecord, type CallRecord } from '../model/call.ts';
+import { callRecord } from '../model/call.ts';
 import type { Attachment, Message } from '../model/chat.ts';
 import { runsFor } from '../model/runs.ts';
-import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lostCalls, noLineOut, sentencesDone, speakable, spokenMeta } from './conversation-parts.ts';
+import { CALL_LOST, MAX_VOICE_SESSIONS, REPLY_TIMEOUT_MS, REPEAT_HINT, SESSIONS_FULL, TRANSCRIBE_TIMEOUT_MS, echoOf, languageHint, lostCalls, noLineOut, otherReads, outOf, readingAloud, remember, sentencesDone, speakable, spokenMeta, unread } from './conversation-parts.ts';
 import type { TalkingChat as Chat, Reading, VoiceSessionEntry, VoiceSessionView, VoiceSessionsDeps } from './conversation-parts.ts';
 
 export * from './conversation-parts.ts';
@@ -159,7 +159,7 @@ export class VoiceSessions {
       this.transcribing = false;
       const target = this.chats.includes(chat) ? chat : this.chats[0];
       if (!text || !target) { this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again
-      if (this.otherReads(target) && echoOf(text, target.lately?.values() ?? [])) { this.publish(); return; } // another device of the call speaking
+      if (otherReads(target) && echoOf(text, target.lately?.values() ?? [])) { this.publish(); return; } // another device of the call speaking
       this.submit(target, text);
     } catch {
       if (micId !== this.micId) return;
@@ -232,10 +232,12 @@ export class VoiceSessions {
   private submit(chat: Chat, text: string): void {
     chat.pending = [chat.pending, text].filter(Boolean).join('\n');
     if (chat.pending.length > MAX_TEXT) { this.end(chat, 'The spoken message is too long. Start another conversation.'); return; }
-    // New speech supersedes the reply still awaited and what of this chat waits to be read.
+    // New speech supersedes the reply still awaited and what of this chat waits to be read – but not the rest of the
+    // reply already being heard (08.12.2026: "sag's kurz" cut the answer under way; talking over it still stops it, bargeIn).
     chat.awaiting = false;
     this.clearTimer(chat);
-    this.queue = this.queue.filter((reading) => reading.chat !== chat);
+    const under = (this.reading?.chat === chat ? this.reading.row : undefined) ?? chat.said?.id;
+    this.queue = this.queue.filter((reading) => reading.chat !== chat || (under !== undefined && reading.row === under));
     void this.drain(chat);
   }
 
@@ -270,45 +272,37 @@ export class VoiceSessions {
     const chat = this.chats.find((entry) => entry.conversationId === message.conversationId);
     const record = chat?.callId ? callRecord(message) : undefined;
     if (chat && record && record.id === chat.callId && chat.holder) {
-      if (this.outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
+      if (outOf(chat, record)) { chat.callId = undefined; this.end(chat); return; } // taken over, or over
       // Ended at the PC, not by this device. With a line on its way the chat stays: the runtime answers it with a new call.
       if (record.endedAt !== undefined && noLineOut(chat)) { chat.callId = undefined; this.end(chat, CALL_LOST); return; }
     }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.authorId === HUMAN_ID && message.kind !== 'status' && message.meta.call?.id === chat.callId) { this.personSaid(chat, message); return; }
-    if (chat?.callId !== undefined && message.authorKind === 'human' && message.kind !== 'status' && message.meta.call?.id === chat.callId) this.remember(chat, message.id, message.body); // another person's line: its sound may reach my microphone (echoOf)
+    if (chat?.callId !== undefined && message.authorKind === 'human' && message.kind !== 'status' && message.meta.call?.id === chat.callId) remember(chat, message.id, message.body); // another person's line: its sound may reach my microphone (echoOf)
     const voice = message.authorKind === 'agent' || (message.authorKind === 'system' && chat?.callId !== undefined && message.meta.call?.id === chat.callId); // a system line of my call: the program speaks (runtime/calls/no-lane.ts)
-    if (chat && voice && message.kind !== 'status' && !message.silent) this.remember(chat, message.id, message.body);
-    if (!chat || chat.sentSeq === null || !voice || message.seq <= chat.sentSeq || message.kind === 'status' || message.silent || this.otherReads(chat)) return;
-    if (message.state === 'streaming') { this.piece(chat, message); this.working(chat); return; }
+    if (chat && voice && message.kind !== 'status' && !message.silent) remember(chat, message.id, message.body);
+    const begun = chat?.said?.id === message.id; // already being read: its rest follows, whatever was said meanwhile
+    if (!chat || chat.sentSeq === null || !voice || (message.seq <= chat.sentSeq && !begun) || message.kind === 'status' || message.silent || otherReads(chat)) return;
+    const older = message.seq <= chat.sentSeq; // the wait for the newer line's reply goes on
+    if (message.state === 'streaming') { this.piece(chat, message); if (!older) this.working(chat); return; }
     if (chat.spoken.has(message.id)) return;
     chat.spoken.add(message.id);
     if (chat.spoken.size > 200) chat.spoken = new Set([...chat.spoken].slice(-100));
+    if (older) { const tail = unread(chat, message, message.state === 'final' ? speakable(message.body) : ''); if (tail) this.read(chat, message, tail); return; }
     chat.awaiting = false;
     this.clearTimer(chat);
     if (message.state === 'failed') { this.end(chat, message.meta.error ?? 'The voice reply failed.'); return; }
-    if (chat.pending) { chat.said = undefined; void this.drain(chat); return; } // the person already spoke again
+    if (chat.pending && !begun) { chat.said = undefined; void this.drain(chat); return; } // the person already spoke again
     const whole = message.state === 'final' ? speakable(message.body) : '';
-    const text = this.rest(chat, message, whole); // KI-Runde 17.11.: what of this answer was not already read while it was written
+    const text = unread(chat, message, whole); // KI-Runde 17.11.: what of this answer was not already read while it was written
     if (text) this.read(chat, message, text); else this.publish();
-  }
-
-  /** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). */
-  private outOf(chat: Chat, record: CallRecord): boolean {
-    return chat.joined ? record.endedAt !== undefined : !callMember(record, chat.holder!);
-  }
-
-  /** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
-  private otherReads(chat: Chat): boolean {
-    if (chat.heard === undefined) return chat.joined === true && chat.sentSeq === null;
-    return chat.sentSeq === null || chat.heard > chat.sentSeq;
   }
 
   /** Owner 19.11.2026: a person's line of my call, here or on another device; said there, this device goes quiet: the other one reads. */
   private personSaid(chat: Chat, message: Message): void {
     if (message.seq <= (chat.heard ?? -1)) return;
     chat.heard = message.seq;
-    if (chat.out || !this.otherReads(chat)) return; // a line of mine on its way
-    this.remember(chat, message.id, message.body);
+    if (chat.out || !otherReads(chat)) return; // a line of mine on its way
+    remember(chat, message.id, message.body);
     this.queue = this.queue.filter((reading) => reading.chat !== chat);
     chat.said = undefined;
     chat.awaiting = false;
@@ -318,17 +312,9 @@ export class VoiceSessions {
     if (this.micId && !this.reading && !this.transcribing && this.held.length) void this.drainHeld(this.micId);
   }
 
-  /** The newest words said in the call by others, by row (the echo check). */
-  private remember(chat: Chat, id: string, body: string): void {
-    const lately = chat.lately ??= new Map();
-    lately.delete(id);
-    lately.set(id, speakable(body));
-    if (lately.size > 4) lately.delete(lately.keys().next().value!);
-  }
-
   /** A line of this device went out: its reply is awaited – unless another device heard a newer line meanwhile. */
   private awaitReply(chat: Chat): void {
-    chat.awaiting = !this.otherReads(chat);
+    chat.awaiting = !otherReads(chat);
     if (chat.awaiting) this.armTimer(chat);
   }
 
@@ -337,7 +323,7 @@ export class VoiceSessions {
    * a row goes to the reader at once; the rest follows when the row is final.
    */
   private piece(chat: Chat, message: Message): void {
-    if (message.meta.call?.voice !== 'talker' || chat.callId === undefined || message.meta.call.id !== chat.callId || chat.pending || chat.spoken.has(message.id)) return; // talked over (bargeIn marks it spoken): never read again from its start
+    if (message.meta.call?.voice !== 'talker' || chat.callId === undefined || message.meta.call.id !== chat.callId || (chat.pending && chat.said?.id !== message.id) || chat.spoken.has(message.id)) return; // talked over (bargeIn marks it spoken): never read again from its start
     const done = sentencesDone(speakable(message.body));
     const already = chat.said?.id === message.id ? chat.said.text : '';
     if (!done || done.length <= already.length) return;
@@ -345,27 +331,19 @@ export class VoiceSessions {
     this.read(chat, message, already && done.startsWith(already) ? done.slice(already.length).trim() : done);
   }
 
-  /** The part of a finished answer that was not read while it was being written. */
-  private rest(chat: Chat, message: Message, whole: string): string {
-    const already = chat.said?.id === message.id ? chat.said.text : '';
-    chat.said = undefined;
-    if (!already || !whole) return whole;
-    return whole.startsWith(already) ? whole.slice(already.length).trim() : whole;
-  }
-
   /** One piece of an agent's answer into the reading queue, with the speaker's name when it changed. */
   private read(chat: Chat, message: Message, text: string): void {
     const changed = chat.speaker !== undefined && chat.speaker !== message.authorId;
     chat.speaker = message.authorId;
     const name = changed ? speakable(this.deps.nameOf?.(message.authorId) ?? message.meta.call?.name ?? '', 60) : '';
-    this.enqueue({ chat, text, ...(name ? { name } : {}) });
+    this.enqueue({ chat, text, row: message.id, ...(name ? { name } : {}) });
   }
 
   /** The listening chat's replies go before other chats' waiting ones (never before the one being read). */
   private enqueue(reading: Reading): void {
     const at = reading.chat === this.chats[0] ? this.queue.findIndex((other) => other.chat !== reading.chat) : -1;
     if (at < 0) this.queue.push(reading); else this.queue.splice(at, 0, reading);
-    if (!this.readNext()) this.publish();
+    if (!this.readNext()) { this.publish(); this.makeAhead(); }
   }
 
   private readNext(): boolean {
@@ -373,11 +351,15 @@ export class VoiceSessions {
     const next = this.queue.shift();
     if (!next) return false;
     this.reading = next;
-    const other = this.chats.length > 1 && this.chats[0] !== next.chat;
-    const name = [other ? speakable(next.chat.title, 80) || 'Another chat' : '', next.name ?? ''].filter(Boolean).join(', ');
     this.publish();
-    this.deps.speak(this.micId, name ? `${name}: ${next.text}` : next.text);
+    this.deps.speak(this.micId, readingAloud(next, this.chats));
+    this.makeAhead();
     return true;
+  }
+
+  /** The voice makes the next line while this one plays: sentence by sentence it was silent for as long as it took to make each. */
+  private makeAhead(): void {
+    if (this.reading && this.queue[0]) this.deps.ahead?.(readingAloud(this.queue[0], this.chats));
   }
 
   private focus(chat: Chat): void {

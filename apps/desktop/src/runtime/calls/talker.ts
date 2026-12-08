@@ -4,8 +4,11 @@
 //   messages.send stores a live line quiet and hands it here (heard) when the chat has an agent the voice speaks as
 //   (B-081: the agent who rang this call, call-log.ts record; else realtime/setup.ts voiceAgent: its one agent, in a
 //   default 1:1 with more members the agent of its pair; else the chat's lead). A line that names someone outside the call
-//   goes the normal way. Lines that arrive while the voice still writes are answered together (the running ask is
-//   cancelled and asked again with all of them).
+//   goes the normal way. A line that arrives before the person heard any of the answer belongs to what they asked: the
+//   running ask is cancelled and asked again with all of them, saying that nothing of it reached them. Once words are out
+//   the answer is not cut: the new line is answered after it (08.12.2026: "sag's kurz" cancelled the answer under way and
+//   the voice, which thought it had answered, was then silent). A question answered with nothing is asked once more; one
+//   the voice had already begun to answer and then leaves is the agent's own turn's.
 //   KI-Runde 17.11.2026 (decisions 7 and 8): the voice is ONE kept session for as long as the call runs
 //   (decision/engine-runner.ts createChatOpener on the helper lane), opened when the call starts (call-log.ts → started) –
 //   its stable part (talker-prompt.ts voiceSystem: who I am, CALL_VOICE and what my main work knows) is sent once, each
@@ -43,10 +46,10 @@ import { CALL_WAKE, handOver } from './call-hand-over.ts';
 import { CALL_END_MS, endVerdict } from './call-end.ts';
 import { liveOf } from './live/live-wiring.ts';
 import { noLane, sayNoLane } from './no-lane.ts';
-import { voiceAgent } from './realtime/setup.ts';
-import { voiceAloudNote, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
+import { VOICE_CUT_OFF, voiceAskAgain, voiceAloudNote, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
 import { readVoice, sayableSoFar, sentencesDone, type VoiceAnswer } from './voice-text.ts';
 import { VoiceRow } from './voice-row.ts';
+import { agentsOf, speakerOf, voiceOf } from './voice-speaker.ts';
 
 export { voiceSystem, type TalkTeam } from './talker-prompt.ts';
 export { actsOn } from './call-verdict.ts'; // its home; the voice's verdict is read there
@@ -58,6 +61,8 @@ export const TALKER_TIMEOUT_MS = 12_000;
 export { CALL_END_MS };
 const BLOCK_LINES = 120;
 const BLOCK_CHARS = 12_000;
+/** A line that asks something (speech-to-text writes the mark): one word of silence is not enough for it. */
+const ASKS = /[?？؟]/;
 
 const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
 
@@ -90,10 +95,13 @@ interface Live {
   keys: Map<string, string>;
   seq: number;
   controller?: AbortController;
+  /** The row of the running answer: once it holds words the person is hearing it. */
+  row?: VoiceRow;
+  /** About the unanswered lines: an ask of them was stopped unheard; the voice had begun to answer them; it gave nothing once. */
+  cutOff?: boolean;
+  begun?: boolean;
+  again?: boolean;
 }
-
-/** Who speaks an answer; `known` false while the opening tag is still being written. */
-interface Speaker { known: boolean; id: string }
 
 export class CallTalker {
   private readonly deps: CallTalkerDeps;
@@ -123,7 +131,11 @@ export class CallTalker {
     const speakers = team ? [...team.inCall, ...team.listening].map((agent) => agent.id) : [agentId];
     if (this.stopped || !agentId || message.mentions.some((id) => !speakers.includes(id) && id !== message.authorId)) { this.deliver(message); return; }
     const entry = this.open(message.conversationId, message.meta.call?.id ?? '', agentId, team);
+    const unanswered = entry.lines.length > 0;
     entry.lines.push(message);
+    entry.again = false;
+    if (entry.controller && entry.row?.message) return; // its words are out: it ends, then this line is answered
+    if (entry.controller && unanswered) entry.cutOff = true;
     entry.controller?.abort(); // a newer line: asked again with every unanswered one
     void this.answer(entry, ++entry.seq).catch((error: unknown) => this.s.log.warn('call voice failed', { conversationId: entry.conversationId, error: String(error) }));
   }
@@ -176,31 +188,8 @@ export class CallTalker {
     this.calls.clear();
   }
 
-  /**
-   * Who the voice speaks as: the agent who rang the call, else voiceAgent, else the chat's lead (KI-Runde 17.11.: every
-   * call has a voice) – an agent whose work is paused only when every agent of the chat is. A call in a chat with more
-   * agents has a team: that speaker first, every other agent listening.
-   */
   private voiceOf(conversationId: string, callId: string | undefined): { agentId?: string; team?: TalkTeam } {
-    const s = this.s;
-    const record = callId ? quiet(() => this.deps.calls?.record(conversationId, callId), undefined) : undefined;
-    const active = this.agentsOf(conversationId);
-    const atWork = active.filter((agent) => !agent.paused);
-    const known = (id: string | undefined) => (id && (atWork.length ? atWork : active).some((agent) => agent.id === id) ? id : undefined);
-    const speaker = known(record?.ring?.by) ?? known(quiet(() => voiceAgent(s, conversationId), undefined)) ?? known(quiet(() => s.chats.lead(conversationId), undefined)) ?? active[0]?.id;
-    if (!speaker || active.length < 2 || !callId) return { agentId: speaker };
-    const inCall = [speaker, ...(record?.agents ?? []).filter((id) => id !== speaker)].flatMap((id) => active.filter((agent) => agent.id === id));
-    const ringBy = active.find((agent) => agent.id === record?.ring?.by)?.name;
-    return { agentId: speaker, team: { callId, inCall, listening: active.filter((agent) => !inCall.includes(agent)), why: record?.ring?.why, ...(ringBy ? { ringBy } : {}) } };
-  }
-
-  /** The chat's agents that are in it now, the ones at work first. */
-  private agentsOf(conversationId: string): Array<{ id: string; name: string; paused: boolean }> {
-    const s = this.s;
-    return quiet(() => s.chats.members(conversationId), []).filter((member) => member.kind === 'agent' && member.leftAt === undefined)
-      .map((member) => s.org.get(member.memberId)).filter((agent) => agent && agent.archivedAt === undefined)
-      .sort((a, b) => Number(a!.status === 'paused') - Number(b!.status === 'paused'))
-      .map((agent) => ({ id: agent!.id, name: agent!.name, paused: agent!.status === 'paused' }));
+    return voiceOf(this.s, this.deps.calls, conversationId, callId);
   }
 
   /** The call's voice, opened with its stable part at the first line; a new call in that chat opens a new session. */
@@ -224,15 +213,17 @@ export class CallTalker {
     const notes = [...entry.notes];
     const aloud = [...entry.aloud];
     const row = new VoiceRow(this.deps.services, { conversationId: entry.conversationId, callId: entry.callId, agentId: entry.agentId, name: this.nameOf(entry.agentId) });
+    entry.row = row;
     let raw = '';
     let spoken = '';
     let nobody = false;
     const onText = (delta: string) => {
       raw += delta;
       if (nobody || this.stopped || entry.seq !== run) return;
-      const who = this.speakerOf(entry, raw);
+      const who = speakerOf(entry, raw);
       if (!who.known) return;
       if (!who.id) { nobody = true; return; } // no opening tag: nobody speaks
+      if (lines.length && sayableSoFar(raw).trim()) entry.begun = true;
       const piece = sentencesDone(sayableSoFar(raw));
       if (piece.length <= spoken.length) return;
       spoken = piece;
@@ -243,18 +234,37 @@ export class CallTalker {
     // stays, so the new text is read on only past it and the opening is never heard twice.
     const onRestart = () => { raw = ''; nobody = false; };
     let failed: unknown;
-    const input = [...aloud, ...notes, ...(lines.length ? [voiceLine(this.s, lines)] : [])].join('\n\n');
+    const before = !lines.length ? [] : entry.again ? [voiceAskAgain(entry.team !== undefined)] : entry.cutOff ? [VOICE_CUT_OFF] : [];
+    const input = [...aloud, ...notes, ...before, ...(lines.length ? [voiceLine(this.s, lines)] : [])].join('\n\n');
     const said = await entry.chat.say({ input, signal: controller.signal, deadlineMs: this.deps.timeoutMs ?? TALKER_TIMEOUT_MS, onText, onRestart })
       .catch((error: unknown) => { failed = error; return undefined; });
     if (this.stopped || entry.seq !== run) { this.keep(row, spoken, true); return; } // a newer line asked again: that run answers these too
     // The call ended while the voice wrote: what it said stands, and the end's hand-over carries the call's lines.
     if (this.calls.get(entry.conversationId) !== entry) { this.keep(row, spoken, true); return; }
     entry.controller = undefined;
-    entry.lines = [];
+    // Neither words nor a hand-over for lines of theirs (a team call's answer without its tag says nothing either).
+    const left = said !== undefined && lines.length > 0 && !spoken && this.saysNothing(entry, said.text || raw);
+    if (left && !entry.again && (entry.begun || lines.some((line) => ASKS.test(line.body)))) {
+      entry.again = true;
+      entry.notes = entry.notes.slice(notes.length); // the session holds them: the second ask is about their lines
+      entry.aloud = entry.aloud.slice(aloud.length);
+      this.keep(row, '', true);
+      void this.answer(entry, ++entry.seq).catch(() => undefined);
+      return;
+    }
+    const unheard = left && entry.begun === true; // it was answering these and now will not
+    entry.lines = entry.lines.slice(lines.length);
+    if (lines.length) { entry.cutOff = false; entry.begun = false; entry.again = false; }
     entry.notes = entry.notes.slice(notes.length);
     if (said) entry.aloud = entry.aloud.slice(aloud.length); // the voice knows it now
-    if (entry.notes.length) void this.answer(entry, ++entry.seq).catch(() => undefined); // a note that came while it wrote
+    // a note, or a line said while the answer was heard, that came while it wrote
+    if (entry.notes.length || entry.lines.length) void this.answer(entry, ++entry.seq).catch(() => undefined);
     const last = lines.at(-1);
+    if (unheard) {
+      this.keep(row, '', true);
+      if (last) this.deliver(last, entry.team ? entry.agentId : undefined);
+      return;
+    }
     if (!said) {
       if (noLane(failed)) sayNoLane(this.s, entry.conversationId, entry.callId || undefined); // no model can run: the call hears it at once
       this.keep(row, spoken, true);
@@ -262,7 +272,7 @@ export class CallTalker {
       return;
     }
     const text = said.text || raw;
-    const who = this.speakerOf(entry, text);
+    const who = speakerOf(entry, text);
     const answer = readVoice(text);
     if (!who.id) { // nobody speaks: the lines stay quiet in the chat, the agents read them next turn – and what the voice passes on goes on
       this.keep(row, spoken, true);
@@ -288,16 +298,10 @@ export class CallTalker {
     }
   }
 
-  /** Without a team the agent speaks; with one the `<as …>` tag names who does, and words without that tag are nobody. */
-  private speakerOf(entry: Live, text: string): Speaker {
-    if (!entry.team) return { known: true, id: entry.agentId };
-    const as = readVoice(text).as;
-    if (as !== undefined) {
-      const wanted = as.trim().toLowerCase();
-      const who = [...entry.team.inCall, ...entry.team.listening].find((agent) => agent.id.toLowerCase() === wanted || agent.name.toLowerCase() === wanted);
-      return { known: true, id: who?.id ?? (wanted ? entry.team.inCall[0]?.id ?? '' : '') };
-    }
-    return sayableSoFar(text).trim() ? { known: true, id: '' } : { known: false, id: '' };
+  /** Whether an answer gives the person nothing and the agent's work nothing. */
+  private saysNothing(entry: Live, text: string): boolean {
+    const answer = readVoice(text);
+    return !answer.now && !answer.next && (!answer.say || !speakerOf(entry, text).id);
   }
 
   private nameOf(agentId: string): string {
@@ -408,7 +412,7 @@ export class CallTalker {
   /** Decision 8.4: the voice's per-agent verdict of the ended call, the wakes it causes and the block every agent gets. */
   private async handOver(entry: Live): Promise<void> {
     const s = this.s;
-    const agents = this.agentsOf(entry.conversationId);
+    const agents = agentsOf(this.s, entry.conversationId);
     const block = this.callBlock(entry);
     if (!agents.length || !block) return;
     const bridge = entry.callId ? liveOf(s)?.bridge : undefined;

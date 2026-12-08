@@ -271,3 +271,52 @@ test('VOICE: only a system voice picked by name keeps the device voice; a speake
   assert.equal(systemVoicePicked(null), false);
   assert.equal(systemVoicePicked(undefined), false);
 });
+
+// Free voice (08.12.2026): the voice makes a piece about as slowly as it says it, so a long sentence asked whole was
+// seconds of silence, each next line was only asked after the one before had played, and the model loaded at the first.
+test('a long sentence is asked clause by clause; no word is lost and no piece is a scrap', () => {
+  const line = 'Für einen Apfelstrudel brauchst du Mehl, ein Ei, etwas Öl und lauwarmes Wasser für den Teig, dazu säuerliche Äpfel, Zucker, Zimt, Rosinen, Semmelbrösel und reichlich Butter zum Bestreichen.';
+  const pieces = sentences(line);
+  assert.ok(pieces.length >= 2, 'asked in parts');
+  assert.equal(pieces.join(' '), line);
+  assert.ok(pieces.every((piece) => piece.length >= 24 && piece.length <= 115));
+});
+
+test('a line still waiting is made ahead and asked once; a voice that is cold is warmed when a call starts', async () => {
+  const h = harness();
+  h.engine.warm!({});
+  assert.deepEqual(h.asked, ['Ok.'], 'the model loads before the first answer');
+  assert.equal(h.playing.length, 0, 'nothing of it is played');
+  h.engine.play('Das ist der erste Satz für den Test.', {}, () => {});
+  h.engine.ahead!('Das ist der zweite Satz für den Test.', {});
+  assert.deepEqual(h.asked.slice(1), ['Das ist der erste Satz für den Test.', 'Das ist der zweite Satz für den Test.']);
+  await tick(); await tick();
+  h.playing[0].ended();
+  await tick();
+  h.engine.play('Das ist der zweite Satz für den Test.', {}, () => {});
+  await tick(); await tick();
+  assert.equal(h.asked.length, 3, 'what was made ahead is not asked again');
+  assert.equal(h.playing.length, 2);
+  h.engine.warm!({});
+  assert.equal(h.asked.length, 3, 'a warm voice needs no warming');
+});
+
+test('warming and making ahead say nothing when they fail: the line asks again at its turn', async () => {
+  const h = harness({ failAt: 0 });
+  h.engine.ahead!('Das ist der zweite Satz für den Test.', {});
+  await tick();
+  h.engine.play('Das ist der zweite Satz für den Test.', {}, () => {});
+  await tick(); await tick();
+  assert.equal(h.asked.length, 2);
+  assert.deepEqual(h.fallback, []);
+  assert.equal(h.playing.length, 1);
+});
+
+test('making ahead waits until the line being read has asked all its own sentences: the PC makes one at a time', async () => {
+  const h = harness();
+  h.engine.play('Das ist der erste Satz für den Test. Das ist der zweite Satz für den Test.', {}, () => {});
+  h.engine.ahead!('Das ist die nächste Zeile für den Test.', {});
+  assert.deepEqual(h.asked, ['Das ist der erste Satz für den Test.']);
+  await tick(); await tick();
+  assert.deepEqual(h.asked.slice(1), ['Das ist der zweite Satz für den Test.', 'Das ist die nächste Zeile für den Test.']);
+});

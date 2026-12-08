@@ -15,7 +15,7 @@ import { callWake } from './call-hand-over.ts';
 import { callRowId, quiet, writeCallRow } from './call-row.ts';
 import { actsOn } from './call-verdict.ts';
 import { flat, voiceEndAsk } from './talker-prompt.ts';
-import { readVoice } from './voice-text.ts';
+import { readVoice, untagged } from './voice-text.ts';
 
 /** How long the closing verdict may take. */
 export const CALL_END_MS = 30_000;
@@ -50,13 +50,14 @@ export async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: st
     if (endTaken(s, callId)) return;
     claims.set(s, (claims.get(s) ?? new Set<string>()).add(callId));
   }
-  const verdict = await say(voiceEndAsk(agents, quiet(() => s.settings.get().profile?.language?.trim(), undefined))).catch((error: unknown) => {
+  const verdict = await say(voiceEndAsk(agents)).catch((error: unknown) => {
     s.log.info('call voice gave no end verdict', { conversationId, error: String(error) });
     return undefined;
   });
   // FIXES-3b F2: the form of silence names nobody to act; a verdict that cannot be read otherwise (none came, or it names
   // nobody): the agents who took part in the call look for themselves.
-  const read = verdict ? actsOn(verdict.text, agents) : undefined;
+  const found = verdict ? actsOn(verdict.text, agents) : undefined;
+  const read = found && new Map([...found].map(([id, what]) => [id, untagged(what)])); // it goes into a wake note and onto the card
   const silent = !read && verdict !== undefined && readVoice(verdict.text).silent === true;
   const acts = read ?? new Map((silent ? [] : end.fallback).map((id) => [id, '']));
   s.log.info('call end verdict', { conversationId, callId, agents: agents.length, act: acts.size, read: read !== undefined, silent });
@@ -78,7 +79,7 @@ export async function endVerdict(s: RuntimeServices, end: CallEnd, say: (ask: st
 
 /** 1.4.7679: the verdict's "Summary: …" line – the call item's two lines (undefined without one). */
 export function summaryText(verdict: string): string | undefined {
-  const line = /^[\s*_-]*summary[*_]*\s*:\s*(.+)$/im.exec(verdict)?.[1]?.replace(/[*_`]/g, '').trim();
+  const line = untagged(/^[\s*_-]*summary[*_]*\s*:\s*(.+)$/im.exec(verdict)?.[1]?.replace(/[*_`]/g, '') ?? '');
   return line ? flat(line, SUMMARY_CHARS) : undefined;
 }
 

@@ -1,12 +1,14 @@
 // The voice conversation's shapes and pure helpers (conversation.ts holds the loop and re-exports these): the views the
 // page shows, the runtime surface and the injected platform, a talking chat's state, the limits, and how a spoken line
-// is marked, an answer made speakable and a take told apart from others' words (echoOf).
-// Owns: these shapes and helpers. Never: state, timers or platform globals.
+// is marked, an answer made speakable, a take told apart from others' words (echoOf) and what a talking chat's fields
+// say (who reads, what of a row is still unread).
+// Owns: these shapes and helpers. Never: state of its own, timers or platform globals.
 
 import type { EventMap } from '../api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
-import type { Attachment, SpeechMeta } from '../model/chat.ts';
+import { callMember, type CallRecord } from '../model/call.ts';
+import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
 
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */
 export interface VoiceSessionView {
@@ -37,6 +39,8 @@ export interface VoiceSessionsDeps {
   publish(mic: VoiceSessionView | null, error: string | undefined, chats: VoiceSessionEntry[]): void;
   /** Read `text` aloud, then call spokenDone(micId). */
   speak(micId: string, text: string): void;
+  /** `text` is spoken after what is read now (device-speech.ts ahead). */
+  ahead?(text: string): void;
   /** Stop reading now. */
   silence(): void;
   newId(): string;
@@ -81,7 +85,41 @@ export interface TalkingChat {
 }
 
 /** A reply waiting to be read: its chat, its words and the speaker's name when it changed. */
-export interface Reading { chat: TalkingChat; text: string; name?: string }
+export interface Reading { chat: TalkingChat; text: string; name?: string; /** The message it is read from. */ row?: string }
+
+/** A reading as it is said: another chat's title and a new speaker's name in front (`chats`: the listening one first). */
+export function readingAloud(reading: Reading, chats: readonly TalkingChat[]): string {
+  const other = chats.length > 1 && chats[0] !== reading.chat;
+  const name = [other ? speakable(reading.chat.title, 80) || 'Another chat' : '', reading.name ?? ''].filter(Boolean).join(', ');
+  return name ? `${name}: ${reading.text}` : reading.text;
+}
+
+/** B-081 / owner 19.11.2026: this device is out of the call – another device took it (the holder), or it is over (joined). */
+export function outOf(chat: TalkingChat, record: CallRecord): boolean {
+  return chat.joined ? record.endedAt !== undefined : !callMember(record, chat.holder!);
+}
+
+/** Owner 19.11.2026: another device of the call reads the replies – it heard the person's newest line (or this one joined and heard none yet). */
+export function otherReads(chat: TalkingChat): boolean {
+  if (chat.heard === undefined) return chat.joined === true && chat.sentSeq === null;
+  return chat.sentSeq === null || chat.heard > chat.sentSeq;
+}
+
+/** The newest words said in the call by others, by row (the echo check). */
+export function remember(chat: TalkingChat, id: string, body: string): void {
+  const lately = chat.lately ??= new Map();
+  lately.delete(id);
+  lately.set(id, speakable(body));
+  if (lately.size > 4) lately.delete(lately.keys().next().value!);
+}
+
+/** The part of a finished answer that was not read while it was being written (the row is done with `said` then). */
+export function unread(chat: TalkingChat, message: Message, whole: string): string {
+  const already = chat.said?.id === message.id ? chat.said.text : '';
+  chat.said = undefined;
+  if (!already || !whole) return whole;
+  return whole.startsWith(already) ? whole.slice(already.length).trim() : whole;
+}
 
 export const MAX_VOICE_SESSIONS = 3;
 export const SESSIONS_FULL = `At most ${MAX_VOICE_SESSIONS} voice conversations run at once. End one to start another.`;

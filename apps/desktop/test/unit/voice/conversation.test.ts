@@ -30,6 +30,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
   const working = new Set<string>();
   const timers: Array<() => void> = [];
   const spoken: string[] = [];
+  const ahead: string[] = [];
   const states: Array<{ mic: VoiceSessionView | null; error?: string; chats: VoiceSessionEntry[] }> = [];
   let seq = 10;
   let silenced = 0;
@@ -71,6 +72,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
     rpc,
     publish: (mic, error, chats) => states.push({ mic, error, chats }),
     speak: (_micId, text) => spoken.push(text),
+    ahead: (text) => ahead.push(text),
     silence: () => { silenced += 1; },
     newId: () => `id${++id}`,
     after: (_ms, fn) => { timers.push(fn); return () => { const at = timers.indexOf(fn); if (at >= 0) timers.splice(at, 1); }; },
@@ -87,7 +89,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
     emit('message.created', { id: `m${++seq}`, conversationId, seq, authorKind: 'human', authorId, kind: 'text', state: 'final', body, meta: { call: { id: callId, participant: 'device:dev_other', name: 'Other' } } } as unknown as Message);
   };
   return {
-    voice, sent, spoken, states, reply, emit, said, ended, starts, working, transcribed,
+    voice, sent, spoken, ahead, states, reply, emit, said, ended, starts, working, transcribed,
     /** The reply timers run out now. */
     elapse: async () => { for (const fn of timers.splice(0)) fn(); await tick(); },
     mic: () => voice.view(),
@@ -585,4 +587,48 @@ test('owner 19.11.2026 (review): a line whose chat ended while its picture was t
   await tick();
   assert.deepEqual(t.sent, []);
   assert.deepEqual(t.ended, ['call_ch_a']);
+});
+
+// Free voice (08.12.2026): "sag's kurz" said into a heard answer cut off everything after its first sentence.
+test('a follow-up while an answer is heard leaves its rest: queued sentences and what still streams are read, then the new reply', async () => {
+  const row = (body: string, state: Message['state']) => ({
+    id: 'm_voice', conversationId: 'ch_a', seq: 12, authorKind: 'agent', authorId: 'ag_ava', kind: 'text', state, body, silent: false,
+    meta: { via: 'voice', call: { id: 'call_ch_a', participant: 'agent:ag_ava', name: 'Ava', voice: 'talker' } },
+  }) as unknown as Message;
+  const asking = async () => {
+    const t = setup(['Was brauche ich für den Strudel?', 'Sag es bitte kurz.']);
+    const view = await t.voice.start('ch_a');
+    await t.voice.utterance(view.id, 'f1');
+    await tick();
+    return { t, view };
+  };
+
+  const { t, view } = await asking();
+  const take = t.voice.utterance(view.id, 'f2'); // heard while the answer begins
+  t.emit('message.created', row('Du brauchst Mehl und Äpfel. Dazu', 'streaming'));
+  t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und', 'streaming'));
+  assert.deepEqual(t.spoken, ['Du brauchst Mehl und Äpfel.']);
+  assert.deepEqual(t.ahead, ['Dazu kommt Zimt.'], 'the voice makes the next sentence while this one plays');
+  await take;
+  await tick();
+  assert.equal(t.sent.length, 2);
+  t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und etwas Butter.', 'final'));
+  t.voice.spokenDone(view.id);
+  t.voice.spokenDone(view.id);
+  assert.deepEqual(t.spoken, ['Du brauchst Mehl und Äpfel.', 'Dazu kommt Zimt.', 'Und etwas Butter.']);
+  t.voice.spokenDone(view.id);
+  t.reply('ch_a', 'Kurz: Mehl, Äpfel, Zimt, Butter.');
+  assert.equal(t.spoken.at(-1), 'Kurz: Mehl, Äpfel, Zimt, Butter.', 'the wait for the new reply went on');
+
+  // said in the pause before the next sentence: what still streams is read all the same
+  const gap = await asking();
+  gap.t.emit('message.created', row('Du brauchst Mehl und Äpfel. Dazu', 'streaming'));
+  gap.t.voice.spokenDone(gap.view.id);
+  await gap.t.voice.utterance(gap.view.id, 'f2');
+  await tick();
+  assert.equal(gap.t.sent.length, 2);
+  gap.t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und', 'streaming'));
+  gap.t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und etwas Butter.', 'final'));
+  gap.t.voice.spokenDone(gap.view.id);
+  assert.deepEqual(gap.t.spoken, ['Du brauchst Mehl und Äpfel.', 'Dazu kommt Zimt.', 'Und etwas Butter.']);
 });
