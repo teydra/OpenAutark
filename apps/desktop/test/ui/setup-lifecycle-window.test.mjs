@@ -87,6 +87,9 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   assert.equal(await startButton.isDisabled(), true, 'Start waits for the company name');
   await about.getByLabel('Company').fill('Studio North');
   assert.equal(await startButton.isEnabled(), true, 'a company name enables Start');
+  // This company takes Trust AI and sharing – both equal a new install's stored settings (about-defaults.test.ts).
+  await about.getByRole('radio', { name: /^Trust AI/ }).check();
+  await about.getByRole('checkbox', { name: /^Public library/ }).check();
   const before = (await rpc.call('agents.list')).length;
   await startButton.click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
@@ -134,8 +137,6 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await palette.fill('Set up team');
   await page.locator('.palette-row', { has: page.locator('.palette-label', { hasText: exactly('Set up team again') }) }).click();
   await ask.waitFor({ timeout: 5_000 });
-  // This company now runs Trust AI with sharing on – both equal a new install's stored settings (about-defaults.test.ts).
-  await rpc.call('settings.update', { security: { mode: 'trust' }, library: { publish: true } });
   await ask.getByRole('button', { name: 'Start setup', exact: true }).click();
   await page.locator('.first-run-view').waitFor({ timeout: 20_000 });
   assert.match(await page.evaluate(() => location.hash), /^#\/(tasks)?$/, 'on the Tasks page');
