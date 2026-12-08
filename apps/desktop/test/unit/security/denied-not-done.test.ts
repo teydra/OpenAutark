@@ -85,7 +85,7 @@ test('service: a step closed for good (money in Secure mode) is BLOCKED and show
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   const result = await h.sec.gate(req({ capability: 'money', summary: 'Pay 20 € at shop.example', chatId: chat.id }));
   isBlocked((result as { text: string }).text);
-  assert.deepEqual(blockedLines(h, chat.id), [`Blocked: Tom – "Pay 20 € at shop.example" did not run (Spending money is closed on this PC).`]);
+  assert.deepEqual(blockedLines(h, chat.id), [`Blocked: Tom – "Pay 20 € at shop.example" did not run (Spending money is closed on this PC in Secure mode).`]);
 });
 
 test('claude: a declined native step is denied with the BLOCKED text; a failing gate too', async () => {

@@ -109,3 +109,4 @@
 }
 /* 02.12.2026: the usage count's line (no tick) sits a little below the ticks */
 .first-run-note.first-run-usage { margin-top: 8px; }
+.first-run-note.first-run-secure-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; color: var(--text); }
