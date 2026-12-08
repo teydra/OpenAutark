@@ -32,8 +32,11 @@ const INSTALLED = 'autark-update installed';
  * Run as root: `pkexec /bin/sh -c SCRIPT autark-update <size> <sha512 hex>`, the package on stdin (pkexec sets its own
  * PATH). Exit codes: 10 bad values · 11 the copy failed · 12 checksum differs · 13 not Autark's package · 14 dpkg busy ·
  * 15 apt failed. `head -c` takes exactly the package, so the `install` line that follows stays for `read`.
+ * The password window quotes the first 38 characters of the command line: `/bin/sh -c ` and the 27 of the first line,
+ * which is therefore what the person reads there.
  */
-export const DEB_INSTALL_SCRIPT = `export LC_ALL=C
+export const DEB_INSTALL_SCRIPT = `# Install the Autark update
+export LC_ALL=C
 umask 022
 size=$1 want=$2
 case $size in ''|*[!0-9]*) exit 10 ;; esac

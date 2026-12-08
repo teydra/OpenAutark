@@ -46,6 +46,7 @@ test('root installs its own checked copy: a file swapped after the password chan
   try {
     const authorized = await authorizeDebInstall(here.deb, sha512(here.body), here.spawn);
     assert.deepEqual(here.seen[0]!.slice(0, 6), [PKEXEC, '--disable-internal-agent', '/bin/sh', '-c', DEB_INSTALL_SCRIPT, 'autark-update']);
+    assert.ok(DEB_INSTALL_SCRIPT.startsWith('# Install the Autark update\n'), 'the line the password window shows');
     assert.ok(!here.seen[0]!.includes(here.deb), 'no path of the user reaches root');
     assert.equal(here.installed(), null, 'nothing is installed before the app says so');
     writeFileSync(here.deb, 'something else');
