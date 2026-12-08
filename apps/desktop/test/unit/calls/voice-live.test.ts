@@ -312,12 +312,19 @@ test('VoiceCalls: codex-live\'s login needs a sign-in → gpt-live takes the cal
     if (candidate.offer.id === 'codex-live') throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN);
     return { session: opened, answer: ANSWER };
   } });
+  const logged: Array<{ message: string; data?: Record<string, unknown> }> = [];
+  Object.assign(h.services, { log: { debug() {}, warn() {}, error() {}, info: (message: string, data?: Record<string, unknown>) => logged.push({ message, data }) } });
   const voice = new VoiceCalls({ services: () => services, log, fetch: fakeFetch(500, '').fetch, connect: fakeConnect().connect, engine });
   const device = { key: 'pc-1', name: 'PC' };
   const callId = log.start(chat.id, device);
   const result = await voice.connect(callId, device.key, OFFER);
   assert.deepEqual(tried, ['codex-live', 'gpt-live']);
   assert.equal(result.engine, 'gpt-live');
+  // the log names the engine the call really speaks with, not only the one that failed (3.1.100, 08.12.2026)
+  const voiceLines = logged.filter((line) => line.message.startsWith('call voice engine'));
+  assert.deepEqual(voiceLines.map((line) => [line.message, line.data?.engine]), [['call voice engine failed', 'codex-live'], ['call voice engine opened', 'gpt-live']]);
+  assert.equal(voiceLines[1].data?.callId, callId);
+  assert.equal(voiceLines[1].data?.leg, device.key);
   assert.equal(result.sdp, ANSWER);
   const notes = h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.body === fallbackLine('codex-live', 'gpt-live'));
   assert.equal(notes.length, 1, 'one caption line, from the agent');
