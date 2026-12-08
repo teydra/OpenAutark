@@ -327,6 +327,12 @@ export function workerNotes(runs: RunJournal, group: SplitGroup, split: Split, s
 /** Most steps agents.split_results {steps} shows per part. */
 export const STEPS_MAX = 30;
 
+/** A tool call of a part as one step: the tool, its short subject, "(failed)" when its result says so (also digest.ts). */
+export function stepLine(call: Pick<RunItem, 'name' | 'data'>, failed: ReadonlySet<string>): string {
+  const summary = String(call.data.summary ?? '').replace(/\s+/g, ' ').trim();
+  return `${call.name ?? 'a tool'}${summary ? `: ${summary.length > 200 ? `${summary.slice(0, 199)}…` : summary}` : ''}${failed.has(String(call.data.callId)) ? ' (failed)' : ''}`;
+}
+
 /**
  * B-083 (agents.split_results {steps: n}): what my parts do – the last `n` steps of each working part of the group (or of
  * part #`idx`, whatever its status), each a tool with its short subject and "(failed)" when it failed, from its newest run.
@@ -340,10 +346,7 @@ export function stepsText(runs: Pick<RunJournal, 'items' | 'get' | 'listBySplit'
     let run: PartRun['run'] = part.run;
     try { run = part.run ? runs.get(part.run.id) ?? part.run : undefined; } catch { /* the view's run then (no route reason) */ }
     const failed = new Set(items.filter((item) => item.kind === 'tool_result' && item.data.ok === false).map((item) => String(item.data.callId)));
-    const steps = items.filter((item) => item.kind === 'tool_call').slice(-count).map((item) => {
-      const summary = String(item.data.summary ?? '').replace(/\s+/g, ' ').trim();
-      return `- ${item.name ?? 'a tool'}${summary ? `: ${summary.length > 200 ? `${summary.slice(0, 199)}…` : summary}` : ''}${failed.has(String(item.data.callId)) ? ' (failed)' : ''}`;
-    });
+    const steps = items.filter((item) => item.kind === 'tool_call').slice(-count).map((item) => `- ${stepLine(item, failed)}`);
     const found = readPart(items, run);
     let own: Run[] = [];
     if (part.fork?.how === 'text' && found.pastWindow === undefined) {

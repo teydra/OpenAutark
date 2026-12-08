@@ -134,11 +134,10 @@ export function waitedResults(core: SplitCore, group: SplitGroup, splits: readon
   return [block, ...notesText(notes), ...(working ? [STILL_WORKING] : [])].join('\n');
 }
 
-/** What a part did, as its subconscious kept it (digest.ts); '' when nothing can be read. */
+/** What a part did, as its run journal has it (digest.ts); '' when nothing can be read. */
 function digestOf(core: SplitCore, split: Split): string {
-  const services = core.services();
-  if (!services?.ledger) return '';
-  try { return partDigest(services.ledger, services.runs, split); } catch (error) {
+  const secrets = core.services()?.secrets;
+  try { return partDigest(core.deps.runs, split, secrets ? (text) => secrets.redact(text) : undefined); } catch (error) {
     core.deps.log.debug('a part\'s digest unavailable', { splitId: split.id, error: String(error) });
     return '';
   }

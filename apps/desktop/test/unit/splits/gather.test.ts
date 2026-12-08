@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
-import { TOLD_ITEM, fairShare } from '../../../src/runtime/splits/results.ts';
+import { DID_LEAD, TOLD_ITEM, fairShare } from '../../../src/runtime/splits/results.ts';
 import { NOTHING_BACK } from '../../../src/runtime/agents/split-turn.ts';
 import { CHAT, part, splitAndEnd, world } from './fixture.ts';
 
@@ -113,6 +113,8 @@ test('B-080: a done part that reported through agents.split_tell to its origin s
   w.lanes.end(splitId, 'done');
   const block = w.splits.pendingResults('ag_ava', CHAT)!.text;
   assert.match(block, /### #1 Pairs – done · codex:gpt-6\.1-sol · low\nAsked: Do pairs\.\nEU-IN pairs: Anna and Ben\./, 'its last note to its origin, not "(no result text)"');
-  assert.doesNotMatch(block, /no result text|Take the EU pairs|First pair found/);
+  const [result, did] = block.split(DID_LEAD);
+  assert.doesNotMatch(result, /no result text|Take the EU pairs|First pair found/);
+  assert.match(did, /- agents\.split_tell: To my part #2: Take the EU pairs\./, 'its note to a sibling is a step, never its result');
   assert.match(w.splits.results('ag_ava', { groupId, idx: 1 }), /### #1 Pairs – done · codex:gpt-6\.1-sol · low\nAsked: Do pairs\.\nEU-IN pairs: Anna and Ben\.$/);
 });

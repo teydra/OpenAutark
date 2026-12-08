@@ -1,33 +1,50 @@
 // What a part did, for its origin (owner 13.11.2026: "dass das Unterbewusstsein sich so ein paar Dinge raussucht … dass es
-// wirklich wieder verschmelzen kann"): the part's own context ledger (its thread `split:<id>`, the runs it worked in) as its
-// marks left it – a condensed step comes as its condensed text (since v1, 14.11.2026, the rebuild's lean marks, window.ts
-// leanText; older ones the subconscious's), any other step as its title, a hidden step stays out. Nothing new is asked of a
-// model. Newest steps win when it is long.
+// wirklich wieder verschmelzen kann"): the run journal of the runs the part worked in, oldest first – each tool call as
+// agents.split_results {steps} shows it (results.ts stepLine; an engine's own shell call by its name only, as at every
+// model boundary, engines/rebuild-text.ts legacyNativeShell), each closed reasoning block's headline and each working
+// note between steps (note 'Update'). Its last words are not repeated here. Newest steps win when it is long. Nothing new
+// is asked of a model.
+// 08.12.2026: the journal, not the context ledger – a part's run is never captured there (agents/turn-attempt.ts), so a
+// digest read from the ledger was always empty.
 // The "Split results" block carries it under the part's last words (gather.ts pendingResults, results.ts DID_LEAD).
-// Owns: that choice of lines and their bound. Never: writes the ledger, or reads another agent's.
+// Owns: that choice of lines and their bound. Never: writes anything, or reads a run that is not the part's.
 
-import type { ContextLedger, RunJournal } from '../contracts.ts';
-import type { LedgerKind } from '../../shared/model/context-ledger.ts';
-import { splitThread, type Split } from '../../shared/model/splits.ts';
+import type { RunJournal } from '../contracts.ts';
+import type { Run, RunItem } from '../../shared/model/runs.ts';
+import type { Split } from '../../shared/model/splits.ts';
+import { legacyNativeShell } from '../engines/rebuild-text.ts';
+import { stepLine } from './results.ts';
 import { runsBySplit } from './views.ts';
 
 /** Characters a part's digest gets at most (its last words come on top). */
 export const DIGEST_CHARS = 1_800;
 const LINE_CHARS = 240;
-/** Its work – the lines it read (its brief, chat lines) its origin knows or finds in the chats. */
-const KINDS: LedgerKind[] = ['tool', 'reasoning', 'assistant', 'file', 'skill'];
 
 const oneLine = (text: string) => {
   const flat = text.replace(/\s+/g, ' ').trim();
   return flat.length > LINE_CHARS ? `${flat.slice(0, LINE_CHARS - 1)}…` : flat;
 };
 
-/** The part's digest as lines "- …", newest within DIGEST_CHARS; '' when its ledger holds nothing of its runs. */
-export function partDigest(ledger: Pick<ContextLedger, 'items'>, runs: RunJournal, split: Pick<Split, 'id' | 'agentId'>): string {
-  const own = new Set((runsBySplit(runs, [split.id]).get(split.id) ?? []).map((run) => run.id));
-  const lines = ledger.items(split.agentId, splitThread(split.id), { kinds: KINDS })
-    .filter((item) => item.state !== 'hidden' && (!item.runId || own.has(item.runId)))
-    .map((item) => oneLine(item.state === 'condensed' && item.condensed ? item.condensed : item.title))
+const headline = (text: unknown) => (typeof text === 'string' ? text.trim().split('\n')[0] : '');
+
+/** The lines of one run, in the order the journal has them. */
+function runLines(items: readonly RunItem[], run: Pick<Run, 'engine'>): string[] {
+  const failed = new Set(items.filter((item) => item.kind === 'tool_result' && item.data.ok === false).map((item) => String(item.data.callId)));
+  return items.map((item) => {
+    if (item.kind === 'tool_call') {
+      const hidden = legacyNativeShell({ name: item.name ?? '', ...(item.data.managed === true ? { managed: true as const } : {}) }, run.engine);
+      return stepLine(hidden ? { ...item, data: { callId: item.data.callId } } : item, failed);
+    }
+    if (item.kind === 'reasoning') return item.data.live === true ? '' : headline(item.data.summary);
+    return item.kind === 'note' && item.data.commentary === true ? headline(item.data.text) : '';
+  });
+}
+
+/** The part's digest as lines "- …", newest within DIGEST_CHARS; '' when its runs hold no step. */
+export function partDigest(runs: RunJournal, split: Pick<Split, 'id'>, redact: (text: string) => string = (text) => text): string {
+  const own = runsBySplit(runs, [split.id]).get(split.id) ?? [];
+  const lines = own.flatMap((run) => runLines(runs.items(run.id), run))
+    .map((line) => oneLine(redact(line)))
     .filter(Boolean)
     .map((line) => `- ${line}`);
   const kept: string[] = [];
