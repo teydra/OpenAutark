@@ -60,13 +60,15 @@ export function toErrorData(error: unknown): WorkforceErrorData {
  */
 function fileErrorData(error: unknown): WorkforceErrorData | undefined {
   if (!error || typeof error !== 'object') return undefined;
-  const { code, path } = error as { code?: unknown; path?: unknown };
+  const { code, path, syscall } = error as { code?: unknown; path?: unknown; syscall?: unknown };
   if (typeof code !== 'string') return undefined;
+  // A program that is not installed or not executable (spawn ENOENT/EACCES) is not a path problem: it stays internal.
+  if (typeof syscall === 'string' && syscall.startsWith('spawn')) return undefined;
   const where = typeof path === 'string' && path ? path : undefined;
   switch (code) {
     case 'EACCES':
     case 'EPERM':
-      return { code: 'forbidden', message: `No permission for ${where ?? 'this path'}. Use a path in the workspace folder instead, or ask the person for access.` };
+      return { code: 'forbidden', message: `No permission for ${where ?? 'this path'}. Use a path in the workspace folder instead, or get access to it.` };
     case 'EROFS':
       return { code: 'forbidden', message: `${where ?? 'This path'} is on a read-only disk. Use a path in the workspace folder instead.` };
     case 'ENOENT':

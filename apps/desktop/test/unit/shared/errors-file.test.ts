@@ -23,7 +23,7 @@ test('EACCES and EPERM: forbidden, with the path and the next step', () => {
   for (const code of ['EACCES', 'EPERM']) {
     const data = toErrorData(fsError(code, '/data/readonly/note.md'));
     assert.equal(data.code, 'forbidden', code);
-    assert.equal(data.message, 'No permission for /data/readonly/note.md. Use a path in the workspace folder instead, or ask the person for access.');
+    assert.equal(data.message, 'No permission for /data/readonly/note.md. Use a path in the workspace folder instead, or get access to it.');
     assert.equal(data.retryAfterMs, undefined);
   }
 });
@@ -42,7 +42,7 @@ test('ENOENT: not_found, with the path and a check', () => {
 
 test('without a path the texts stay whole', () => {
   const bare = (code: string) => Object.assign(new Error(code), { code });
-  assert.equal(toErrorData(bare('EACCES')).message, 'No permission for this path. Use a path in the workspace folder instead, or ask the person for access.');
+  assert.equal(toErrorData(bare('EACCES')).message, 'No permission for this path. Use a path in the workspace folder instead, or get access to it.');
   assert.equal(toErrorData(bare('EROFS')).message, 'This path is on a read-only disk. Use a path in the workspace folder instead.');
   assert.equal(toErrorData(bare('ENOENT')).message, 'No file or folder at this path. Check the path and its spelling.');
 });
@@ -70,7 +70,7 @@ test('a real read-only folder: files.write fails with forbidden and the path', {
   const error = await tool.run({ path: file, content: 'hi' } as never, ctx).then(() => assert.fail('a write into a read-only folder must fail'), (caught: unknown) => caught);
   const data = toErrorData(error);
   assert.equal(data.code, 'forbidden');
-  assert.equal(data.message, `No permission for ${file}. Use a path in the workspace folder instead, or ask the person for access.`);
+  assert.equal(data.message, `No permission for ${file}. Use a path in the workspace folder instead, or get access to it.`);
 });
 
 test('a real missing file: readFile fails with not_found and the path', async () => {
@@ -79,4 +79,11 @@ test('a real missing file: readFile fails with not_found and the path', async ()
   const data = toErrorData(error);
   assert.equal(data.code, 'not_found');
   assert.equal(data.message, `No file or folder at ${missing}. Check the path and its spelling.`);
+});
+
+test('spawn errors stay internal: a program that is missing or not executable is not a path problem', () => {
+  for (const code of ['ENOENT', 'EACCES']) {
+    const error = Object.assign(new Error(`spawn adb ${code}`), { code, errno: -1, syscall: 'spawn adb', path: 'adb' });
+    assert.deepEqual(toErrorData(error), { code: 'internal', message: GENERIC }, code);
+  }
 });
