@@ -42,9 +42,10 @@ test('Linux: the process group counts too â€“ also a helper whose parent ended â
   assert.deepEqual(treeWithoutBrowsers(list, 10).sort((a, b) => a - b), [10, 11, 16]);
 });
 
-/** A Windows PC where `grok login` started Chrome: the supervisor's own tree kill, with the system's programs faked. */
-function windowsWithGrok() {
+/** A Windows with the system's programs faked: a process listing prints `rows`, any other command starts the launcher. */
+function fakeWindows(rows: string[]) {
   const kills: string[][] = [];
+  let listings = 0;
   let launcher: (ChildLike & EventEmitter) | undefined;
   const child = (pid: number) => {
     const one = new EventEmitter() as ChildLike & EventEmitter;
@@ -56,19 +57,26 @@ function windowsWithGrok() {
     if (command === 'taskkill') {
       kills.push(args);
       const killer = child(2);
-      setImmediate(() => { end(killer); end(launcher!); });
+      setImmediate(() => { end(killer); if (launcher) end(launcher); });
       return killer;
     }
     if (command === 'powershell.exe') { // the process listing
+      listings++;
       const lister = child(3);
       setImmediate(() => {
-        (lister.stdout as PassThrough).end('100 1 5 powershell.exe\r\n101 100 6 powershell.exe\r\n102 101 7 grok.exe\r\n103 102 8 chrome.exe\r\n104 103 9 chrome.exe\r\n');
+        (lister.stdout as PassThrough).end(rows.map((row) => `${row}\r\n`).join(''));
         (lister.stdout as PassThrough).once('end', () => end(lister));
       });
       return lister;
     }
     return launcher = child(100);
   };
+  return { spawn, kills, listings: () => listings };
+}
+
+/** A Windows PC where `grok login` started Chrome: the supervisor's own tree kill. */
+function windowsWithGrok() {
+  const { spawn, kills } = fakeWindows(['100 1 5 powershell.exe', '101 100 6 powershell.exe', '102 101 7 grok.exe', '103 102 8 chrome.exe', '104 103 9 chrome.exe']);
   const signIns = new SignIns({
     supervisor: new Supervisor({ spawn, os: { platform: 'win32' } }),
     finder: { find: async () => ({ command: 'C:\\tools\\grok.exe', prefixArgs: [] }) } as never,
@@ -94,6 +102,19 @@ test('quitting while the sign-in runs spares the browser too', async () => {
   assert.deepEqual(kills, WITHOUT_CHROME);
 });
 
+test('the reaper ends all orphans from one process list with one taskkill, browsers left out', async () => {
+  const reap = async (rows: string[]) => {
+    const pc = fakeWindows(rows);
+    const supervisor = new Supervisor({ spawn: pc.spawn, os: { platform: 'win32' } }); // an injected spawn: no reaping by itself
+    const count = await supervisor['defaultReap']({ pid: 100, since: 0, until: 100, spareBrowsers: true });
+    return { count, listings: pc.listings(), kills: pc.kills };
+  };
+  const browsers = ['203 100 8 chrome.exe', '204 203 9 chrome.exe'];
+  assert.deepEqual(await reap(['201 100 6 bash.exe', '202 201 7 rg.exe', ...browsers, '205 100 10 node.exe', '206 205 11 msedge.exe', '207 205 12 conhost.exe']),
+    { count: 3, listings: 1, kills: [['/F', '/PID', '201', '/PID', '202', '/PID', '205', '/PID', '207']] });
+  assert.deepEqual((await reap(browsers)).kills, [], 'only a browser left behind: no taskkill at all');
+});
+
 test('real processes: ending a lease that may open a browser leaves the browser running and ends the rest', { skip: process.platform !== 'win32' && process.platform !== 'linux' }, async (t) => {
   const win = process.platform === 'win32';
   const dir = mkdtempSync(path.join(os.tmpdir(), 'spare-browser-'));
@@ -116,8 +137,12 @@ test('real processes: ending a lease that may open a browser leaves the browser 
     lease.mayOpenBrowser();
     await lease.release();
     assert.equal(alive(chrome), true, 'the browser still runs');
-    // a PC too loaded to list its processes within 20 s: only the CLI itself is ended then
-    if (warned.some((message) => message.startsWith('processes not listed'))) return t.skip('this PC could not list its processes in time');
+    // a PC too loaded to list its processes within 20 s: only the CLI itself is ended then. CI fails on it, so the
+    // real path cannot go untested there unnoticed.
+    if (warned.some((message) => message.startsWith('processes not listed'))) {
+      assert.ok(!process.env.CI, 'CI could not list its processes in time');
+      return t.skip('this PC could not list its processes in time');
+    }
     for (let waited = 0; alive(helper) && waited < 20_000; waited += 100) await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(alive(helper), false, 'the CLI\'s helper ended with it');
     assert.equal(alive(lease.pid!), false, 'the CLI ended');

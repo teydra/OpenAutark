@@ -172,7 +172,9 @@ export class Supervisor {
     }
     const list = (await this.processList()).map((entry) => ({ ...entry, created: entry.created ?? 0 }));
     const orphans = orphansOf(list, root);
-    for (const pid of orphans) await this.killTreeFn(pid, root.spareBrowsers).catch(() => undefined);
+    // Sparing browsers: every orphan's tree comes from this one list (another listing takes about 2 s each) and one call ends them.
+    if (root.spareBrowsers) await this.taskkill([...new Set(orphans.flatMap((pid) => treeWithoutBrowsers(list, pid)))]).catch(() => undefined);
+    else for (const pid of orphans) await this.killTreeFn(pid).catch(() => undefined);
     return orphans.length;
   }
 
@@ -304,18 +306,21 @@ export class Supervisor {
     const list = spareBrowsers && this.os.platform !== 'darwin' ? await this.processList() : undefined;
     if (list?.length === 0) this.log?.warn('processes not listed: ending only the process itself, so no browser is hit', { pid });
     const named = list && treeWithoutBrowsers(list, pid);
-    if (this.os.platform === 'win32') {
-      if (named?.length === 0) return; // a browser left behind (the reaper): nothing to end
-      const args = named ? ['/F', ...named.flatMap((one) => ['/PID', String(one)])] : ['/PID', String(pid), '/T', '/F'];
-      return new Promise((resolve) => {
-        const killer = this.spawnFn('taskkill', args, { stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true });
-        killer.once('exit', () => resolve());
-        killer.once('error', () => resolve());
-      });
-    }
+    if (this.os.platform === 'win32') return this.taskkill(named ?? [pid], !named);
     const targets = named ?? [-pid]; // a negative pid is the whole group
     const signal = (name: NodeJS.Signals) => { for (const one of targets) { try { process.kill(one, name); } catch { /* gone */ } } };
     signal('SIGTERM');
     setTimeout(() => signal('SIGKILL'), 3000).unref?.();
+  }
+
+  /** One Windows `taskkill` for these processes – each by itself, or (`tree`) with all below it; none named: no call. */
+  private taskkill(pids: readonly number[], tree = false): Promise<void> {
+    if (pids.length === 0) return Promise.resolve();
+    const named = pids.flatMap((pid) => ['/PID', String(pid)]);
+    return new Promise((resolve) => {
+      const killer = this.spawnFn('taskkill', tree ? [...named, '/T', '/F'] : ['/F', ...named], { stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true });
+      killer.once('exit', () => resolve());
+      killer.once('error', () => resolve());
+    });
   }
 }
