@@ -7,12 +7,12 @@
 //   * "Connect to an existing company" opens the Connect card ("Enter a code" of Settings › Devices – identity-sync P5:
 //     no role, no code of its own yet) without writing a step; the frame does not move; Back returns to the choice;
 //   * the AI card is the model setup (settings/ModelSetup.tsx): the rows Claude Code and Codex, the four fixed buttons
-//     Claude plan · Codex plan · API key · Local server, the reserved "Open sign-in page" cell and one status line;
+//     Claude plan · ChatGPT plan · API key · Local server, the reserved "Open sign-in page" cell and one status line;
 //     the scan only fills the rows (nothing moves); API key opens its form inline under the buttons (they stay);
 //   * the plan flow on fake runtime answers in the renderer (the demo runtime never installs or signs in for real:
 //     the runtime port answers accounts.detect with both CLIs missing and holds accounts.install / add until
-//     the test releases them): Codex plan runs install → "Finish signing in in your browser…" → "Open sign-in page"
-//     in its reserved cell → the account event → "Codex account signed in"; clicking again adds another account;
+//     the test releases them): ChatGPT plan runs install → "Finish signing in in your browser…" → "Open sign-in page"
+//     in its reserved cell → the account event → "ChatGPT account signed in"; clicking again adds another account;
 //     no accounts.try or accounts.login call is sent, even with an existing account. A failed
 //     Claude Code install says why in the same line; busy shows on the pressed button only; nothing moves; the flow
 //     survives the remount across the phone layout; Continue is disabled while no model can answer (no Skip);
@@ -181,7 +181,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   });
   for (const label of ['Claude Code', 'Codex']) assert.equal(await ai.locator('.cli-row .set-row-label', { hasText: label }).count(), 1, label);
   const buttons = ai.locator('.model-setup-buttons');
-  for (const label of ['Claude plan', 'Codex plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label, exact: true }).count(), 1, label);
+  for (const label of ['Claude plan', 'ChatGPT plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label, exact: true }).count(), 1, label);
   assert.equal(await buttons.locator('.first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');
   const continueButton = ai.getByRole('button', { name: 'Continue' });
   await ai.locator('.first-run-actions button.primary:enabled').waitFor({ timeout: 10_000 }); // the demo model answers
@@ -219,9 +219,9 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const status = ai.locator('.model-setup-status');
   const waitStatus = (pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('.first-run-card .model-setup-status')?.textContent ?? ''), pattern.source, { timeout: 10_000 });
   const plansFrame = [...frame, '.first-run-card .model-setup-plan', '.first-run-card .model-setup-plan + .model-setup-plan', '.first-run-card .model-setup-buttons .first-run-link', '.first-run-actions button.primary'];
-  const codex = buttons.locator('button.model-setup-plan', { hasText: 'Codex plan' });
+  const codex = buttons.locator('button.model-setup-plan', { hasText: 'ChatGPT plan' });
   const claude = buttons.locator('button.model-setup-plan', { hasText: 'Claude plan' });
-  await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Connecting your Codex plan – this takes about a minute…$/); });
+  await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Connecting your ChatGPT plan – this takes about a minute…$/); });
   assert.equal(await codex.getAttribute('aria-busy'), 'true', 'busy on the pressed button');
   assert.equal(await claude.getAttribute('aria-busy'), null, 'and on that one only');
   await shot('first-run-04a-plan-installing');
@@ -255,7 +255,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // The finished flow scans again; the fake lists must already contain the signed-in account.
   await page.evaluate((account) => { window.__planFake.empty = false; window.__planFake.accounts = [account]; window.__planFake.installed = ['codex']; }, { ...fakeAccount, state: 'ok' });
   await pushEvent('account.upserted', { ...fakeAccount, state: 'ok' });
-  await waitStatus(/^Codex account signed in$/);
+  await waitStatus(/^ChatGPT account signed in$/);
   await ai.locator('.account-row.plan.provider-codex .account-limits').waitFor({ timeout: 5_000 });
   assert.equal(await ai.locator('.cli-row', { hasText: 'Codex' }).count(), 0, 'the Codex CLI row gave way to the account row');
   assert.ok(await ai.locator('.model-setup-status.ok').isVisible(), 'the success line is green');
@@ -271,7 +271,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await page.waitForTimeout(500);
     await shot(`first-run-04f-plan-works-${label}`);
     await noScroll(`plan ${label}`);
-    assert.equal(await status.textContent(), 'Codex account signed in', `the line stays at ${label}`);
+    assert.equal(await status.textContent(), 'ChatGPT account signed in', `the line stays at ${label}`);
   }
   await size(1280, 820);
   await page.waitForTimeout(300);
@@ -285,7 +285,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await status.textContent(), 'Finish signing in in your browser…', 'the existing account cannot finish the new sign-in');
   await page.evaluate((list) => { window.__planFake.accounts = list; }, [{ ...fakeAccount, state: 'ok' }, { ...secondAccount, state: 'ok' }]);
   await pushEvent('account.upserted', { ...secondAccount, state: 'ok' });
-  await waitStatus(/^Codex account signed in$/);
+  await waitStatus(/^ChatGPT account signed in$/);
   assert.equal(await ai.locator('.account-row.plan.provider-codex').count(), 2, 'both accounts remain connected');
   assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'neither sign-in sent a model turn or replaced an account');
   // Claude plan: a failed install says why in the same line, red; nothing moves.
@@ -305,10 +305,12 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await page.evaluate(() => { window.__planFake.on = false; });
   await page.waitForTimeout(300);
 
-  // Continue → About you.
+  // A long first step must not leave the next step scrolled down.
+  await page.locator('.first-run-scroll').evaluate(el => { el.scrollTop = el.scrollHeight; });
   await continueButton.click();
   const about = page.locator('.first-run-card[data-card="first-run-about"]');
   await about.waitFor({ timeout: 15_000 });
+  assert.equal(await page.locator('.first-run-scroll').evaluate(el => el.scrollTop), 0, 'next step opens at its top');
   assert.equal((await settings()).onboarding.step, 'about');
   assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 2');
   // The card's one line: the model routing picks for the Manager now (the demo model here), by its short name –
@@ -426,7 +428,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await page.waitForFunction(() => location.hash === '#/settings/models', undefined, { timeout: 5_000 });
   const modelsGroup = page.locator('#settings-models');
   await modelsGroup.waitFor({ timeout: 10_000 });
-  for (const label of ['Claude plan', 'Codex plan', 'API key', 'Local server']) {
+  for (const label of ['Claude plan', 'ChatGPT plan', 'API key', 'Local server']) {
     assert.equal(await modelsGroup.locator('.model-setup-buttons').getByRole('button', { name: label, exact: true }).count(), 1, `Settings › Models: ${label}`);
   }
   await shot('first-run-11-settings-models');

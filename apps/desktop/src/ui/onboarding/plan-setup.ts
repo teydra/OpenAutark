@@ -19,10 +19,10 @@ export type PlanProvider = 'codex' | 'claude' | 'antigravity';
 
 /** The three buttons, in this order. */
 export const PLAN_PROVIDERS: readonly PlanProvider[] = ['claude', 'codex', 'antigravity'];
-export const PLAN_LABELS: Record<PlanProvider, string> = { claude: 'Claude plan', codex: 'Codex plan', antigravity: 'Google plan' };
+export const PLAN_LABELS: Record<PlanProvider, string> = { claude: 'Claude plan', codex: 'ChatGPT plan', antigravity: 'Google plan' };
 /** The program that is installed. */
 const CLI: Record<PlanProvider, string> = { codex: 'Codex', claude: 'Claude Code', antigravity: 'Google Antigravity' };
-const SIGNED_IN: Record<PlanProvider, string> = { codex: 'Codex account signed in', claude: 'Claude account signed in', antigravity: 'Google account signed in' };
+const SIGNED_IN: Record<PlanProvider, string> = { codex: 'ChatGPT account signed in', claude: 'Claude account signed in', antigravity: 'Google account signed in' };
 export const GOOGLE_ALREADY = 'Already signed in – Antigravity keeps one Google account per PC.';
 
 export const SIGN_IN_TEXT = 'Finish signing in in your browser…';

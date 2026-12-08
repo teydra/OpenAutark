@@ -14,7 +14,7 @@
 .first-run-card { display: flex; flex-direction: column; gap: 12px; min-height: 552px; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
 .first-run-title { margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); color: var(--text); font-size: calc(17px * var(--ui-text, 1)); font-weight: 600; line-height: max(24px, calc(24px * var(--ui-text, 1))); }
 .first-run-body { display: flex; flex-direction: column; flex: 1 0 auto; gap: 10px; min-width: 0; }
-.first-run-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.first-run-actions { position: sticky; z-index: 1; bottom: 0; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 0 -22px -20px; padding: 12px 22px 20px; background: var(--surface); border-top: 1px solid var(--line); }
 .first-run-status { min-height: 18px; margin: 0; overflow: hidden; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); text-overflow: ellipsis; white-space: nowrap; }
 .first-run-body > .first-run-status { margin-top: auto; } /* the status line sits on the body's foot in every card */
 .first-run-status.error { color: var(--danger); }
@@ -84,6 +84,7 @@
 
 @media (max-width: 640px) {
   .first-run-card { padding: 16px; }
+  .first-run-actions { margin: 0 -16px -16px; padding: 12px 16px 16px; }
   .first-run-rows .set-row-control { flex-wrap: wrap; justify-content: flex-start; }
   .first-run-fields { grid-template-columns: minmax(0, 1fr); }
 }
