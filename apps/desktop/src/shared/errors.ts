@@ -1,5 +1,5 @@
 // Error codes that cross process boundaries (runtime → UI, runtime → peers, tools → agents).
-// Owns: the stable code list and the plain-data error shape.
+// Owns: the stable code list, the plain-data error shape and the file-system errno → code map (fileErrorData).
 // Never: carries secrets, raw provider bodies or stack traces to the UI.
 
 export type ErrorCode =
@@ -49,7 +49,31 @@ export function toErrorData(error: unknown): WorkforceErrorData {
       return { code: value.code, message: value.message };
     }
   }
+  const fileError = fileErrorData(error);
+  if (fileError) return fileError;
   return { code: 'internal', message: 'Something went wrong. It was logged.' };
+}
+
+/**
+ * A failed file-system call (Node errno: EACCES, EPERM, EROFS, ENOENT) says why and what to do, with the path:
+ * the tool result is what an agent reads at that moment. No workspace path here – the next step stays generic.
+ */
+function fileErrorData(error: unknown): WorkforceErrorData | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const { code, path } = error as { code?: unknown; path?: unknown };
+  if (typeof code !== 'string') return undefined;
+  const where = typeof path === 'string' && path ? path : undefined;
+  switch (code) {
+    case 'EACCES':
+    case 'EPERM':
+      return { code: 'forbidden', message: `No permission for ${where ?? 'this path'}. Use a path in the workspace folder instead, or ask the person for access.` };
+    case 'EROFS':
+      return { code: 'forbidden', message: `${where ?? 'This path'} is on a read-only disk. Use a path in the workspace folder instead.` };
+    case 'ENOENT':
+      return { code: 'not_found', message: `No file or folder at ${where ?? 'this path'}. Check the path and its spelling.` };
+    default:
+      return undefined;
+  }
 }
 
 const CODES: ReadonlySet<string> = new Set([
