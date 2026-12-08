@@ -1,0 +1,52 @@
+// What a stopped dictation take gave and what the person is told about it (voice.ts stopDictation): its unheard pieces
+// as audio chips, a recording where nothing can hear, and "Nothing heard" for a take that ended without words
+// (08.12.2026: such a take just ended, so nobody could tell whether it had worked). One toast in the status line,
+// gone by itself.
+// Owns: those outcomes and their toasts. Never: starts, stops or cancels a take on the person's behalf (dropRecording
+// only discards one nothing can hear and the field cannot hold), or touches the draft.
+
+import type { Attachment } from '../../../shared/model/chat.ts';
+import type { TextMarks } from '../../../shared/voice/marks.ts';
+import { dictation, dictationNote, type KeptPiece } from '../../lib/dictation.ts';
+import { toAttachment } from '../../lib/files.ts';
+import { heldAttachment, type HeldTake } from '../../lib/take-store.ts';
+import { pushToast } from '../../lib/toasts.ts';
+
+/**
+ * What a stopped take gave: its text (marks beside it), its unheard pieces as audio chips (`kept`, `error`: why), or
+ * `failed` (a toast said why).
+ */
+export interface DictationOutcome { text?: string; marks?: TextMarks; kept?: Attachment[]; error?: string; failed?: boolean }
+
+/** The take ended without words and without a recording to keep. */
+export function sayNothingHeard(): void {
+  pushToast({ title: 'Nothing heard' }, 4000);
+}
+
+const keptAttachment = (piece: KeptPiece): Attachment => (piece.ref ? toAttachment(piece.ref) : heldAttachment(piece.held as HeldTake));
+
+/** The unheard pieces as chips (a toast says why); a field without chips gets them back to offer "Transcribe again". */
+export function keptOutcome(outcome: DictationOutcome, pieces: KeptPiece[], attach: boolean): DictationOutcome {
+  if (!pieces.length) return outcome;
+  const error = pieces.find((piece) => piece.error)?.error;
+  const title = outcome.text ? 'Part of the dictation was not transcribed' : 'Dictation not transcribed';
+  if (attach) pushToast({ title, body: `${error ? `${error} ` : ''}The recording was attached instead.`, tone: 'error' }, 10_000);
+  return { ...outcome, kept: pieces.map(keptAttachment), ...(error ? { error } : {}) };
+}
+
+/** Nothing can transcribe here: the take becomes audio attachments, with the reason as a hint. */
+export async function recordingOnly(): Promise<DictationOutcome> {
+  const hint = dictationNote();
+  const kept = (await dictation.keep()).map(keptAttachment);
+  if (!kept.length) { sayNothingHeard(); return {}; }
+  pushToast({ title: 'Dictation attached as a recording', ...(hint ? { body: hint } : {}) }, 10_000);
+  return { kept };
+}
+
+/** Nothing can transcribe here and the field cannot attach: the take is dropped, with the reason as a hint. */
+export function dropRecording(): DictationOutcome {
+  const hint = dictationNote();
+  dictation.cancel();
+  pushToast({ title: 'Dictation not transcribed', ...(hint ? { body: hint } : {}), tone: 'error' }, 10_000);
+  return { failed: true };
+}

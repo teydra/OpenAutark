@@ -1,6 +1,7 @@
 // Shared chat notes for agents: chat.notes.read and chat.notes.write on the Markdown notes every member of a chat
 // edits (runtime/notes/store.ts) – the current chat by default, another chat when the agent is a member. A whole
-// write replaces the text (last write wins); append adds at the end atomically, so several writers lose nothing.
+// write replaces the text (last write wins); append adds at the end atomically, so appends never lose each other –
+// but a later whole write (an agent's or the editor's save) still replaces them, and no older text is kept.
 // Named chat.notes.* so every mode offering chat.* offers them.
 // Owns: these tools and their wording. Never: posts a chat message.
 
@@ -32,7 +33,7 @@ const readNotes = defineTool<{ chatId?: string }>({
 
 const writeTool = defineTool<{ chatId?: string; text: string; append?: boolean }>({
   name: 'chat.notes.write',
-  description: "Writes a chat's shared notes, whole or appended at the end. A whole write replaces what others wrote too; an append loses nothing.",
+  description: "Writes a chat's shared notes, whole or appended at the end. A whole write replaces the whole text, also what others added since you read it, and no older text is kept – to add, append.",
   inputSchema: {
     type: 'object',
     properties: { chatId: CHAT_ID_PROPERTY, text: { type: 'string', maxLength: NOTES_MAX_CHARS }, append: { type: 'boolean', description: 'true: adds the text at the end.' } },

@@ -7,7 +7,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
 import { listTime } from '../lib/format.ts';
-import { errorText, rpc, RpcError } from '../lib/rpc.ts';
+import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { agentName } from '../lib/store.ts';
 import { Spinner } from '../lib/ui.tsx';
@@ -34,8 +34,7 @@ export function NotesView(props: { conversationId: string }) {
   const { conversationId } = props;
   const sync = useMemo(() => new NotesSync({
     get: () => rpc.call('notes.get', { conversationId }),
-    save: (text, baseVersion) => rpc.call('notes.save', { conversationId, text, baseVersion }),
-    conflict: (error) => error instanceof RpcError && error.code === 'conflict',
+    save: (text) => rpc.call('notes.save', { conversationId, text }),
     errorText,
   }), [conversationId]);
   const area = useRef<HTMLTextAreaElement>(null);

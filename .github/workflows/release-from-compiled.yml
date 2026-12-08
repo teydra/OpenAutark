@@ -80,9 +80,6 @@ jobs:
       - name: Require the tagged commit to be on main
         shell: bash
         run: node scripts/require-main-ancestor.mjs --tag "$RELEASE_TAG"
-      - name: Use the native check from the same commit
-        shell: bash
-        run: cp ../../.github/release-ci/native-release-check.cjs scripts/native-release-check.cjs
       - name: Install the pinned package dependencies
         run: npm ci --no-fund --no-audit
       - name: Prepare both macOS native architectures
