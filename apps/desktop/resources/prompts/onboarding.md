@@ -23,7 +23,7 @@ question is optional; what stays open the Manager decides. The answers become ag
 language question went; the internal-language half sits in "way of working". The questions are one optional list with
 "or just give me one small job" on top, and the plan shrank to what it does first (Sara's first-setup test: five questions
 and a long paragraph before anything happened).
-Password import is a separate choice. The app start line sets the consent rule; the greeting asks once with named
+Password import is a separate choice. The consent rule lives in browser-accounts; the greeting asks once with named
 answers so a “yes” to other setup questions is not taken as consent.
 -->
 {{#lang_de}}
