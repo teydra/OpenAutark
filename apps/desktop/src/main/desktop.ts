@@ -35,6 +35,7 @@ import { removeCompany, sweepRemoved } from './company-remove.ts';
 import { desktopIpcDeps } from './desktop-ipc.ts';
 import { hiddenWindows } from './hidden-windows.ts';
 import { HostServices } from './host-services.ts';
+import { quietShell } from './quiet-shell.ts';
 import { registerIpc } from './ipc.ts';
 import { applyLauncher, launcherDeps } from './launcher-tasks.ts';
 import { reportPowerSource } from './power-source.ts';
@@ -86,15 +87,6 @@ export interface Desktop {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'error';
-}
-
-/** UI tests: opening a file, a folder or a link stays in the log instead of a window on the PC's real desktop (Lea 08.12). */
-function quietShell(real: typeof shell, log: { line(message: string): void }): typeof shell {
-  return Object.assign(Object.create(real) as typeof shell, {
-    openPath: async (target: string) => { log.line(`test: openPath not shown: ${target}`); return ''; },
-    showItemInFolder: (target: string) => { log.line(`test: showItemInFolder not shown: ${target}`); },
-    openExternal: async (url: string) => { log.line(`test: openExternal not shown: ${url}`); },
-  });
 }
 
 export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
