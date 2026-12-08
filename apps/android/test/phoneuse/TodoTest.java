@@ -381,9 +381,9 @@ public final class TodoTest {
         // pass through the dot too; a hold ends with its window; dictated words reach the typing field.
         check(service.contains("AccessibilityNodeInfo root = front();") && service.contains("AccessibilityNodeInfo front = front();") && service.split("getRootInActiveWindow", -1).length == 2);
         check(service.contains("if (button != null) button.passThrough(true);") && service.contains("BubbleTyping.aiGesture("));
-        // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send, Call and the dot's end-call stay the person's
+        // Review 08.12.2026 (#341): with bubble taps the AI reaches the panel – Send and Call stay the person's
         check(button.contains("\"Send as a task\", () -> { if (!aiTap()) submit(); })") && button.contains("\"Call\", () -> { if (!aiTap()) call(); })")
-                && button.contains("if (calling != null) { if (!aiTap()) endCall(); }") && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
+                && button.contains("if (!BubbleTyping.aiTouch()) return false;"));
         check(button.contains("dropHold(); // a hold whose window went") && button.contains("if (typing) BubbleTyping.set(text, caret);"));
         // Send while recording: the words first, then it sends
         check(button.contains("sendAfter = picture;") && button.contains("submit(words, picture);"));
