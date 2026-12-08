@@ -45,7 +45,7 @@ test('.deb without self-update: the new package is offered as a download, even w
   assert.equal(h.calls.download, 0, 'electron-updater never downloads the package');
   assert.equal(h.calls.install, 0, 'and never installs it (that would ask for root)');
   assert.equal(updateControl(h.service.state, 'linux')?.label, 'Download');
-  assert.match(aboutUpdateAction(h.service.state)?.hint ?? '', /run in a terminal: sudo apt install ~\/Downloads\/autark-linux-x64\.deb/);
+  assert.match(aboutUpdateAction(h.service.state)?.hint ?? '', /run in a terminal: sudo apt install "\$\(ls -t ~\/Downloads\/autark-linux-x64\*\.deb \| head -n1\)"/);
   assert.equal(autoDownloadApplies(h.service.state), false);
   h.service.dispose();
 });

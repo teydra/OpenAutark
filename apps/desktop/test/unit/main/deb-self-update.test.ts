@@ -7,9 +7,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import { PassThrough } from 'node:stream';
 import { authorizeDebInstall, canInstallDeb, debSelfUpdate, DEB_INSTALL_SCRIPT, PKEXEC, refusal } from '../../../src/main/updates/deb-self-update.ts';
 import type { HelperLaunch } from '../../../src/main/updates/install-helper.ts';
 import { InstallRefused, type Updater } from '../../../src/main/updates/update-service.ts';
@@ -84,7 +87,7 @@ test('a closed prompt, a busy package manager and a failing apt each say their o
 });
 
 test('the exit codes: no prompt and any other failure end with the terminal command', () => {
-  for (const code of [127, 13, 15, null]) assert.match(refusal(code).message, /sudo apt install ~\/Downloads\/autark-linux-x64\.deb/);
+  for (const code of [127, 13, 15, null]) assert.match(refusal(code).message, /sudo apt install "\$\(ls -t ~\/Downloads\/autark-linux-x64\*\.deb/);
   assert.equal(refusal(126).quiet, true);
   assert.equal(refusal(12).next, 'redownload');
 });
@@ -117,6 +120,28 @@ test('a package installed meanwhile needs no password, only the restart – of t
   assert.deepEqual(launches[0]!.args.slice(3), ['42', '/opt/Autark/autark', '--updated', '--company=company-2']);
   assert.equal(quits.length, 1);
   await assert.rejects(updater.authorizeInstall!('0.4.0'), refused('redownload'), 'a newer one without a downloaded file');
+});
+
+// The three names the install reads are private to electron-updater: renamed by a bump, every .deb would download in a loop.
+test('the real electron-updater keeps the checked file and its sha512 where the .deb install reads them', async () => {
+  const { AppUpdater } = createRequire(import.meta.url)('electron-updater/out/AppUpdater.js');
+  const here = pc();
+  try {
+    const updater = Object.assign(Object.create(AppUpdater.prototype), { app: { baseCachePath: here.dir }, configOnDisk: { value: Promise.resolve({ updaterCacheDirName: 'cache' }) }, _logger: {} });
+    const helper = await updater.getOrCreateDownloadHelper();
+    await helper.setDownloadedFile(here.deb, null, null, { info: { sha512: sha512(here.body) } }, 'a.deb', false);
+    let asked: string[] = [];
+    const spawn = ((_command: string, args: string[]) => {
+      asked = args;
+      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+      setImmediate(() => child.emit('close', 126)); // the password window, closed
+      return child;
+    }) as unknown as typeof nodeSpawn;
+    debSelfUpdate(updater, { pid: 1, exe: '/opt/Autark/autark', installedVersion: () => undefined, spawnHelper: () => {}, quit: () => {}, spawn });
+    await assert.rejects(updater.authorizeInstall('9.9.9'), refused('retry'));
+    assert.deepEqual(asked.slice(-2), [String(here.body.length), createHash('sha512').update(here.body).digest('hex')]);
+    assert.equal(typeof helper.clear, 'function');
+  } finally { here.end(); }
 });
 
 /** The fake updater of a .deb that installs itself: `answers` are what the next prompts do. */
