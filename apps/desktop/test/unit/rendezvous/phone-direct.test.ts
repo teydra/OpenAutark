@@ -197,6 +197,8 @@ test('phone traffic: time per way – direct wins while one is open, a midnight 
   const relayA = traffic.opened('dev_a', 'relay'); // 22:00 tunnel only
   now = at(22, 30);
   const directA = traffic.opened('dev_a', 'direct'); // 22:30 direct too: direct wins
+  now = at(22, 45);
+  assert.deepEqual(traffic.list()[0], { deviceId: 'dev_a', via: 'direct', direct: 0, relay: 0, since: at(22), directMs: 15 * 60_000, relayMs: 30 * 60_000 }, 'live: the time so far, without waiting for a close');
   now = at(23);
   relayA();
   now = at(23, 10);
@@ -210,7 +212,7 @@ test('phone traffic: time per way – direct wins while one is open, a midnight 
     { deviceId: 'dev_b', direct: 0, relay: 0, directMs: 0, relayMs: 50 * 60_000 },
   ], 'dev_b gets only its time up to midnight');
   assert.equal(lines[0].data?.directShare, 33, '40 of 120 connected minutes ran direct');
-  assert.deepEqual(traffic.list(), [{ deviceId: 'dev_b', via: 'relay', direct: 0, relay: 100, since: at(0, 0, 8) }], 'the UI rows stay as they were');
+  assert.deepEqual(traffic.list(), [{ deviceId: 'dev_b', via: 'relay', direct: 0, relay: 100, since: at(0, 0, 8), directMs: 0, relayMs: 20 * 60_000 }], 'the row counts the open channel\'s time up to now');
   now = at(0, 50, 8);
   relayB();
   traffic.flush();

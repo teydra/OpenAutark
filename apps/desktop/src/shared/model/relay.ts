@@ -55,6 +55,9 @@ export interface PhoneLink {
   direct: number;
   relay: number;
   since: number;
+  /** Milliseconds since `since` its channel ran direct / only through the tunnel, up to now (08.12.2026, task 3.1.115). */
+  directMs?: number;
+  relayMs?: number;
   overShare?: true;
 }
 

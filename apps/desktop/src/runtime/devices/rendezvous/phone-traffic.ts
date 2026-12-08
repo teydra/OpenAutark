@@ -26,7 +26,7 @@ const OVER_BYTES = RELAY_DAY_BUDGET * PHONE_RELAY_SHARE;
 
 /** One phone's counts since `since` (ms): bytes both ways per path, the path of its open channel (none: not connected),
  *  and `overShare` once its tunnel bytes today passed its share of the meeting server's budget. */
-export interface PhoneCount { deviceId: string; via?: PhonePath; direct: number; relay: number; since: number; overShare?: true }
+export interface PhoneCount { deviceId: string; via?: PhonePath; direct: number; relay: number; since: number; directMs?: number; relayMs?: number; overShare?: true }
 
 type Ways = Record<PhonePath, number>;
 const none = (): Ways => ({ direct: 0, relay: 0 });
@@ -101,14 +101,21 @@ export class PhoneTraffic {
     else this.running.delete(deviceId);
   }
 
-  /** Every phone with bytes today or an open channel now. */
+  /** Every phone with bytes or time today or an open channel now; its time counts up to this moment (`directMs`/`relayMs` once it has any). */
   list(): PhoneCount[] {
     this.roll();
-    return [...new Set([...this.bytes.keys(), ...this.open.keys()])].map((deviceId) => {
+    const now = this.now();
+    return [...new Set([...this.bytes.keys(), ...this.time.keys(), ...this.open.keys()])].map((deviceId) => {
       const bytes = this.bytes.get(deviceId) ?? none();
       const open = this.open.get(deviceId);
       const via: PhonePath | undefined = open?.direct ? 'direct' : open?.relay ? 'relay' : undefined;
-      return { deviceId, ...(via ? { via } : {}), direct: bytes.direct, relay: bytes.relay, since: this.since, ...(bytes.relay > OVER_BYTES ? { overShare: true as const } : {}) };
+      const ms = { ...(this.time.get(deviceId) ?? none()) };
+      const run = this.running.get(deviceId);
+      if (run && now > run.at) ms[run.path] += now - run.at;
+      return {
+        deviceId, ...(via ? { via } : {}), direct: bytes.direct, relay: bytes.relay, since: this.since,
+        ...(ms.direct + ms.relay > 0 ? { directMs: ms.direct, relayMs: ms.relay } : {}), ...(bytes.relay > OVER_BYTES ? { overShare: true as const } : {}),
+      };
     });
   }
 
