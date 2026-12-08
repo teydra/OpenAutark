@@ -24,7 +24,7 @@ import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { ownerPersonId, quiet } from '../call-row.ts';
 import { voiceAgent } from '../realtime/setup.ts';
-import { callPeople, LEG_PERSON } from './call-people.ts';
+import { callPeople, LEG_PERSON, writePresent } from './call-people.ts';
 import { writeCallSummary } from './call-summary.ts';
 import { CallMouths } from './mouths.ts';
 import { StopDetector, defaultWords, personSource, type StopWords } from './stop-detector.ts';
@@ -159,9 +159,10 @@ export class CallLive implements CallLiveHub {
     const known = (id: string | undefined) => (id && ids.includes(id) ? id : undefined);
     const s = this.s;
     // a call of people only: no lead until an agent comes in (applyRole)
-    const lead = known(record?.ring?.by) ?? known(quiet(() => voiceAgent(s, conversationId), undefined)) ?? known(quiet(() => s.chats.lead(conversationId), undefined)) ?? ids[0] ?? '';
+    const kept = record?.present?.filter((id) => ids.includes(id)); // a call that came here (moved from another PC): who was in stays in
+    const lead = kept ? kept[0] ?? '' : known(record?.ring?.by) ?? known(quiet(() => voiceAgent(s, conversationId), undefined)) ?? known(quiet(() => s.chats.lead(conversationId), undefined)) ?? ids[0] ?? '';
     const now = this.now();
-    const ins = new Set([...(lead ? [lead] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))]);
+    const ins = new Set(kept ?? [...(lead ? [lead] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))]);
     const state: CallLiveState = {
       callId, conversationId, scope: 'chat', state: record ? callState(record, now) : 'running', startedAt: record?.startedAt ?? now, lead,
       agents: agents.map((agent) => ({ agentId: agent.id, name: agent.name, role: ins.has(agent.id) ? 'in' : 'listening', by: 'start', since: now })),
@@ -176,6 +177,7 @@ export class CallLive implements CallLiveHub {
     };
     if (record) this.refresh(entry, record);
     this.entries.set(callId, entry);
+    writePresent(s, entry.state);
     this.floor?.sync(entry);
     this.touch(entry, true);
     return entry;
@@ -228,6 +230,7 @@ export class CallLive implements CallLiveHub {
     entry.state = { ...entry.state, scope: init.scope, ...(init.lead ? { lead: init.lead } : {}) };
     for (const [agentId, role] of Object.entries(init.roles ?? {})) this.applyRole(entry, agentId, role, 'start', init.why);
     if (init.lead) this.applyRole(entry, init.lead, 'in', 'start', init.why);
+    writePresent(this.s, entry.state);
     this.floor?.sync(entry);
     this.touch(entry, true);
     return entry.state;
@@ -236,6 +239,7 @@ export class CallLive implements CallLiveHub {
   setRole(callId: string, agentId: string, role: CallRole, by: CallRoleBy, why?: string): CallLiveState {
     const entry = this.require(callId);
     if (this.applyRole(entry, agentId, role, by, why)) {
+      writePresent(this.s, entry.state);
       this.floor?.sync(entry);
       this.touch(entry, true);
       try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId, error: String(error) }); }

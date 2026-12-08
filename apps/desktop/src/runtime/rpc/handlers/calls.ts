@@ -18,9 +18,9 @@
 // start-scope.ts); an answered ring starts with its agents in. The answer carries the live state (`live`, whose
 // conversationId says where the call lives) and the engine offer (`voice`, P4).
 // Calls v3 (08.12.2026): the device carries the person the connection proves (CallDevice.personId – the PC's owner for its
-// window and its paired devices; an agent's `wf` or the launch token is no call leg). calls.start checks that person may be
-// in the chat's call (calls-chat.ts personMayJoin), finds the chat's running call when no callId is given and comes in
-// through call-log.ts attach: join by default, answer a ring, move only with `takeover` and only for the holder's person.
+// window and its paired devices; an agent's `wf` or the launch token is no call leg), checked before anything else. The way
+// in is call-log.ts start/attach, which hold membership and the chat's running call (call-door.ts): join by default, answer
+// a ring, move only with `takeover` and only for the holder's person.
 // Owns: param checks and the device identity. Never: provider protocol or audio.
 
 import { WorkforceError } from '../../../shared/errors.ts';
@@ -29,7 +29,6 @@ import type { CallLiveState, CallScope, VoiceEngineId } from '../../../shared/mo
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { callPeers, sendSignal } from '../../calls/call-peer.ts';
 import { ownerPersonId } from '../../calls/call-row.ts';
-import { personMayJoin } from '../../calls/live/calls-chat.ts';
 import { callHub } from '../../calls/live/hub-of.ts';
 import { ringColleague } from '../../calls/live/ring-person.ts';
 import { configureCall, ringRoles, startPlace } from '../../calls/live/start-scope.ts';
@@ -109,9 +108,10 @@ export function register(table: HandlerTable): void {
     },
     additionalProperties: false,
   } }, async (params, ctx) => {
+    const device = callDevice(ctx);
     const o = input(params);
     const requested = id(o, 'conversationId');
-    let take = optText(o, 'callId', { max: 64 });
+    const take = optText(o, 'callId', { max: 64 });
     const join = optBool(o, 'join');
     const takeover = optBool(o, 'takeover');
     if (join && takeover) bad('takeover', 'takeover cannot be combined with join');
@@ -119,20 +119,11 @@ export function register(table: HandlerTable): void {
     const scope = callScope(o);
     const engine = o['engine'] === undefined || o['engine'] === null ? undefined : oneOf(o, 'engine', VOICE_ENGINES);
     const log = callLog(ctx);
-    const device = callDevice(ctx);
     const hub = callHub(ctx.services);
     // Calls rebuilt §2.3: a system call and a pick beyond this chat live in the standing "Calls" chat – only with the live
     // hub, which tells the device where (live.conversationId); without it every call is today's call in this chat.
     const place = !take && hub ? startPlace(ctx.services, requested, scope) : { conversationId: requested, scope: 'chat' as const, people: [] as string[] };
     const conversationId = place.conversationId;
-    const refused = personMayJoin(ctx.services, conversationId);
-    if (refused) throw new WorkforceError('forbidden', `You cannot be in this call: ${refused}.`, { details: { conversationId } });
-    // Every conversation has one voice room: without a callId this device comes into the call running there (a device
-    // already in it stays as it is), never a second call beside it.
-    if (!take) {
-      const current = ringsOf(ctx.services)?.current(conversationId);
-      if (current?.state === 'running') take = current.callId;
-    }
     const answer = (callId: string, say?: string, live?: CallLiveState) => {
       const holder = log.who(device.key);
       const record = log.record(conversationId, callId);
@@ -142,8 +133,11 @@ export function register(table: HandlerTable): void {
         ...(live ?? hub?.state(callId) ? { live: live ?? hub!.state(callId)! } : {}), ...(voice ? { voice } : {}),
       };
     };
+    const move = takeover === true && !join;
     if (!take) {
-      const callId = log.start(conversationId, device, ctx.signal);
+      let opened = false;
+      const callId = log.start(conversationId, device, ctx.signal, undefined, { move, opened: () => { opened = true; } });
+      if (!opened) return answer(callId); // the chat's running call: this device is in it, its roles stay
       const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
       for (const person of place.people) {
         const state = hub?.state(callId);
@@ -153,7 +147,7 @@ export function register(table: HandlerTable): void {
     }
     // call-log.ts attachKind decides: join (default, nobody leaves), answer a ring, or move – only asked for (takeover) and
     // only when this connection's person holds the call.
-    const attached = log.attach(conversationId, take, device, { move: takeover === true && !join, signal: ctx.signal });
+    const attached = log.attach(conversationId, take, device, { move, signal: ctx.signal });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
     const opening = taken.answered ? ringsOf(ctx.services)?.answered(conversationId, taken.callId) : undefined;
@@ -219,11 +213,9 @@ export function register(table: HandlerTable): void {
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, takeover: { type: ['boolean', 'null'] } },
     additionalProperties: false,
   } }, (params, ctx) => {
+    const device = callDevice(ctx);
     const o = input(params);
-    const conversationId = id(o, 'conversationId');
-    const refused = personMayJoin(ctx.services, conversationId);
-    if (refused) throw new WorkforceError('forbidden', `You cannot be in this call: ${refused}.`, { details: { conversationId } });
-    return realtimeOf(ctx.services).open(conversationId, callDevice(ctx), ctx.signal, optText(o, 'callId', { max: 64 }), { move: optBool(o, 'takeover') === true });
+    return realtimeOf(ctx.services).open(id(o, 'conversationId'), device, ctx.signal, optText(o, 'callId', { max: 64 }), { move: optBool(o, 'takeover') === true });
   });
   table.add('calls.realtimeSend', { agent: 'open', params: {
     type: 'object',

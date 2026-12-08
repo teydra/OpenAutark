@@ -189,7 +189,7 @@ export function registerMessages(table: HandlerTable): void {
     if (pin && model === undefined) bad('pin', 'pin: true only together with a model');
     const ultra = optBool(o, 'ultra'); // B-057 (owner 30.10.2026): Ultra suggested for this one message – a hint, the agent decides
     const mentions = optMemberIds(o, 'mentions', 50);
-    // A line said live belongs to this device's call in the chat (the one speech.call names, else the open one, else a new
+    // A line said live belongs to this device's call in the chat (the one speech.call names, else the open one, else the one running there, else a new
     // one – calls/call-log.ts). A plain one the call talker answers (calls/talker.ts), stored quiet until it passes it on.
     const speech = o.speech as { live?: unknown; call?: unknown } | undefined;
     const device = speech?.live === true && personCaller(ctx.scope) ? callDevice(ctx) : undefined;
