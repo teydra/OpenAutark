@@ -36,8 +36,13 @@ export function linkOf(record: Device | undefined): Link | undefined {
   return record.joinedAs === 'employee' ? { kind: 'employer' } : { kind: 'ceo' };
 }
 
-/** Whether this PC is an employee's seat: linked now to the PC of the company it joined as an employee (the one seat check). */
-export function isSeat(db: RuntimeServices['db']): boolean {
+/**
+ * Whether this PC is an employee's seat (the one seat check). `linked`: linked now to the PC of the company it joined as an
+ * employee. `ever`: an employee's PC from before P5 – it keeps a link to its employer's PC (devices/repo.ts joinedAs
+ * 'employee'), also while pairing or revoked.
+ */
+export function isSeat(db: RuntimeServices['db'], scope: 'linked' | 'ever' = 'linked'): boolean {
+  if (scope === 'ever') return new DevicesRepo(db).list({ kinds: ['pc'] }).some((record) => !record.self && record.joinedAs === 'employee');
   return links(db).some(({ link }) => link.kind === 'employer');
 }
 
@@ -142,14 +147,27 @@ export function standIn(services: Pick<RuntimeServices, 'db' | 'org' | 'clock' |
 }
 
 /**
- * 24.11.2026 (0.3.20, no main PC): whether `record` – one of my PCs linked here – is out of the person's schedules and
- * rings: out of reach for TAKEOVER_MS (from the later of its last-seen time and the start of the watch, as for an agent's
- * PC). Without that watch (takeover.ts attach: no links yet) or without the online view, every PC counts, as before.
+ * 24.11.2026 (0.3.20, no main PC): whether `record` – a PC linked here – is gone: out of reach for TAKEOVER_MS (from the
+ * later of its last-seen time and the start of the watch, as for an agent's PC). Without that watch (takeover.ts attach:
+ * no links yet) or without the online view, every PC counts, as before. A gone PC is out of the person's schedules and
+ * rings (firstOwnPc), and an agent's work waits for it (awaitedPc).
  */
 function gone(services: Partial<Pick<RuntimeServices, 'db' | 'clock' | 'devices'>>, record: DeviceRecord): boolean {
   const since = services.db ? watching.get(services.db) : undefined;
   if (since === undefined || !services.clock || !services.devices || services.devices.online(record.id)) return false;
   return services.clock.now() - Math.max(record.lastSeenAt ?? 0, since) >= TAKEOVER_MS;
+}
+
+/**
+ * The PC an agent's work would wait for (task router), else undefined: it runs on another PC that is gone, and the
+ * takeover has nobody for it (goesOn: no `to`, not `soon`).
+ */
+export function awaitedPc(services: Parameters<typeof goesOn>[0], agentId: string): DeviceRecord | undefined {
+  const home = homeElsewhere(services, agentId);
+  const record = home ? new DevicesRepo(services.db).get(home) : undefined;
+  if (!record || !gone(services, record)) return undefined;
+  const { to, soon } = goesOn(services, agentId);
+  return to || soon ? undefined : record;
 }
 
 /**
@@ -178,7 +196,7 @@ function firstOwnPc(services: PcDeps): boolean {
  * picks – and the company picture (router/digest.ts). One of the CEO's own PCs (firstOwnPc), never an employee's PC.
  */
 export function companyHere(services: PcDeps): boolean {
-  return !isSeat(services.db) && firstOwnPc(services);
+  try { return !isSeat(services.db) && firstOwnPc(services); } catch { return true; } // the devices cannot be read: done here
 }
 
 /**
