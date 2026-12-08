@@ -28,7 +28,7 @@
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company, language), security and library.publish, or
 // draws the tour.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
 import { modelShortName } from '../lib/model-name.ts';
 import { useRoutePreview } from '../lib/route-preview.ts';
@@ -82,6 +82,8 @@ export function AboutCard() {
   const firstRun = !ranBefore(settings.value, conversations.value);
   const untouched = untouchedSecure({ firstRun, chosen: chosenMode, mode });
   const secureNote = noted && untouched; // shown once said, until the person picks a row
+  const noteLine = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (secureNote) noteLine.current?.scrollIntoView({ block: 'nearest' }); }, [secureNote]); // once, not on every keystroke
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const route = useRoutePreview(managerAgent(agents.value)?.id, undefined, [models.value], false); // asked anew when the catalog changes
@@ -148,7 +150,7 @@ export function AboutCard() {
       </div>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       {secureNote && (
-        <p class="first-run-note first-run-secure-note" role="status" ref={(line) => line?.scrollIntoView({ block: 'nearest' })}>
+        <p class="first-run-note first-run-secure-note" role="status" ref={noteLine}>
           <span>{SECURE_NOTE}</span>
           <Button variant="secondary" disabled={busy !== null} onClick={() => void start('trust')}>{SECURE_SWITCH}</Button>
         </p>
