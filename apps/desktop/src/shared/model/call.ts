@@ -84,7 +84,12 @@ export interface CallRecord extends CallLineMeta {
   holderOut?: true;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.7): who was in, who listened, the engine, stops, verdicts – written at the end (runtime/calls/live/hub.ts). */
   summary?: CallSummary;
+  /** Voices that failed in this call, newest last, with the raw reason – for debugging; the screen shows the plain line only (voice-line.ts). */
+  voiceFailures?: CallVoiceFailure[];
 }
+
+/** One voice that did not connect or ended in a call. `act`: the reason is one the person can act on. */
+export interface CallVoiceFailure { at: number; engine: VoiceEngineId; why: string; act?: true }
 
 /** Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name. */
 export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string }
@@ -261,7 +266,7 @@ export type RealtimeOut =
   | { seq: number; type: 'speaking' } // the model started an answer
   | { seq: number; type: 'done' } // the answer ended
   | { seq: number; type: 'interrupted' } // the person talked over it: stop playback now
-  | { seq: number; type: 'error'; message: string };
+  | { seq: number; type: 'error'; message: string }; // a provider's own words: for the Audio Port's program, never a screen
 
 export interface RealtimePull { events: RealtimeOut[]; next: number; closed?: string }
 

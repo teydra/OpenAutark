@@ -11,6 +11,7 @@ import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type { Account } from '../../../shared/model/providers.ts';
+import { PERSON_CAN_ACT } from '../../../shared/model/voice-line.ts';
 import { MAX_LOGIN_FILE, parseLogin } from '../../accounts/login-file.ts';
 
 /** The bearer of a ChatGPT-login call and the account header that goes with it. */
@@ -47,7 +48,7 @@ export function readCodexTokens(home: string, files: TokenFiles = realFiles): Co
 export function readLoginToken(account: Pick<Account, 'provider' | 'home'>, files: TokenFiles = realFiles): LoginToken {
   if (account.provider !== 'codex' || !account.home) throw new WorkforceError('unavailable', 'Only a ChatGPT account can carry a call on its plan.');
   const login = readCodexTokens(account.home, files);
-  if (!login?.accountId || (login.authMode !== undefined && login.authMode !== 'chatgpt')) throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN);
+  if (!login?.accountId || (login.authMode !== undefined && login.authMode !== 'chatgpt')) throw new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN, { details: PERSON_CAN_ACT });
   return { token: login.token, accountId: login.accountId };
 }
 

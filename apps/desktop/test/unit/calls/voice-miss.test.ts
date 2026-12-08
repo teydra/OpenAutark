@@ -89,12 +89,14 @@ test('calls.voiceMiss: the one fallback line in the chat (with its callId) and t
   t.after(() => stopVoice(f.services));
   const owner = new TestClient(f.server, OWNER);
   const answer = await owner.call('calls.voiceMiss', { conversationId: 'c1', callId: 'call_1', engine: 'codex-live', why: 'The live voice did not connect.' });
-  const line = 'ChatGPT Live didn\'t connect: The live voice did not connect – using the free voice.';
+  // no plan is on in this runtime: the runtime's own reason is said; the device's words go to the log, not the line
+  const line = 'ChatGPT Live didn\'t connect: turn on "Live voice with my ChatGPT plan" on your ChatGPT account – using the free voice.';
   assert.deepEqual(answer, { line });
   assert.deepEqual(lines, [{ conversationId: 'c1', status: { type: 'note', text: line, details: { callId: 'call_1' } } }]);
   const entry = logged.find((one) => one.msg === 'call live voice missed');
   assert.equal(entry?.data.engine, 'codex-live');
   assert.equal(entry?.data.callId, 'call_1');
+  assert.equal(entry?.data.why, 'The live voice did not connect.');
   await assert.rejects(owner.call('calls.voiceMiss', { conversationId: 'c1', engine: 'auto', why: 'x' }), /engine/);
   await assert.rejects(owner.call('calls.voiceMiss', { conversationId: 'c1', engine: 'codex-live', why: 'x'.repeat(301) }), /why/);
 });
