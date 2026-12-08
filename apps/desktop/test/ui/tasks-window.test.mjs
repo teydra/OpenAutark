@@ -187,8 +187,10 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
   const room = page.locator('.main-slot .chat-view');
   await room.waitFor({ timeout: 15_000 });
   assert.equal((await room.locator('.chat-title').textContent())?.trim(), 'Water the plants', 'the task names its chat');
-  await room.locator('article.message.task-start', { hasText: 'Water the plants' }).waitFor({ timeout: 15_000 }); // the start message: the person's words
+  const words = room.locator('article.message.human', { hasText: 'Water the plants' }); // the person's words stand once: the room's first line, no second start bubble (task-start.ts wordsStand)
+  await words.first().waitFor({ timeout: 15_000 });
   await room.locator('.task-start-tool .todo-tool').waitFor();
+  assert.equal(await words.count(), 1, 'the person\'s words, once');
   const write = room.locator('.composer-area textarea');
   await write.waitFor({ timeout: 15_000 });
   assert.equal(await write.getAttribute('placeholder'), 'Write in this task…');
@@ -293,7 +295,9 @@ test('Tasks page: head, quests, the one field with time marks and its receiver, 
     await venue.waitFor({ timeout: 15_000 });
     assert.equal((await venue.locator('.ai-who').textContent())?.trim(), agent);
     await venue.locator('.work-open').click();
-    await room.locator('article.message.task-start', { hasText: 'Book the venue for the offsite' }).waitFor({ timeout: 15_000 }); // its chat starts with the person's words
+    const asked = room.locator('article.message.human', { hasText: 'Book the venue for the offsite' }); // its chat starts with the person's words, once
+    await asked.first().waitFor({ timeout: 15_000 });
+    assert.equal(await asked.count(), 1, 'the person\'s words, once');
     await shot('tasks-09-working-view-light');
     await room.getByRole('button', { name: 'Back', exact: true }).click();
   } else {
