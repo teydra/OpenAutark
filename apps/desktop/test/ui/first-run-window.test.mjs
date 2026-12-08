@@ -391,7 +391,25 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // Start: the profile is saved, nobody is created, the Manager's chat opens with its two opening lines – F07 the start
   // line in the person's name, then the Manager's first message directly below it (B-090: both written by the app, no
   // turn) – and the Manager answers the person's reply; that first turn reads the start line too.
+  // 08.12.2026 (task 3.4.14): Secure preselected and untouched – the first Start says once what Secure means, with a
+  // one-tap switch to Trust AI, and starts nothing; the button then reads "Start with Secure".
   await start.click();
+  const secureNote = about.locator('.first-run-secure-note');
+  await secureNote.waitFor({ timeout: 5_000 });
+  assert.match((await secureNote.innerText()).trim(), /^Secure: your team asks you before many steps and can't do everything on its own\. You can switch any time in Settings › Security\.\s+Switch to Trust AI$/);
+  assert.equal((await settings()).onboarding.step, 'about', 'the first Start with Secure untouched starts nothing');
+  assert.equal(await about.getByRole('button', { name: 'Start with Secure', exact: true }).count(), 1);
+  await shot('first-run-07b-about-secure-note-light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shot('first-run-07c-about-secure-note-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await size(420, 860);
+  await page.waitForTimeout(500);
+  await shot('first-run-07d-about-secure-note-phone');
+  await noScroll('phone with the Secure line');
+  await size(1280, 820);
+  await page.waitForTimeout(400);
+  await about.getByRole('button', { name: 'Start with Secure', exact: true }).click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   const done = await settings();
