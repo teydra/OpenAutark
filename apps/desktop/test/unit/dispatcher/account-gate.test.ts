@@ -17,6 +17,8 @@ import { account } from '../models/harness.ts';
 import { flush, openWakes, setup } from './fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../../../src/runtime/accounts/failure.ts';
+import { NO_MODEL_MESSAGE } from '../../../src/runtime/routing/unfit.ts';
+import { openWorkOf } from '../../../src/runtime/rpc/handlers/org.ts';
 import type { AccountService, ModelCatalog, SplitService } from '../../../src/runtime/contracts.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 
@@ -216,6 +218,63 @@ test('keeps what redelivery knew: a chat that moved on drops the wake that went 
   await flush();
   // 04.12.2026: never repeated blindly – only the agent's check-in looks again, after half an hour (runtime/idle)
   assert.deepEqual(openWakes(h.db).map((wake) => [wake.reason, wake.due_at - h.clock.now()]), [['schedule', 30 * MIN]]);
+  await h.dispatcher.stop();
+});
+
+test('"Working forever": held work says why in the open list, at once, and the moment a model is back it runs and the word goes', async () => {
+  const h = rig();
+  // The model server is gone after setup: its account cools down, a second one fails its check, the model is still listed.
+  const down = h.clock.now() + 5 * MIN;
+  h.state.models = [model('ollama:q', 'ollama', 'qwen', { engine: 'compatible' } as Partial<ModelInfo>)];
+  h.state.accounts = [account('acc_local', 'ollama', { label: 'Ollama', state: 'cooling', coolingUntil: down })];
+  let told = 0;
+  h.bus.on('agent.activity', () => { told++; });
+  h.dispatcher.start();
+  const before = told;
+  h.tasks.create({ title: 'Write three jobs', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'human' });
+  await flush();
+  assert.equal(h.executor.calls.length, 0);
+  assert.ok(told > before, 'the windows hear of it without any account event');
+  const held = openWorkOf(h.services).find((entry) => entry.agentId === 'ag_tom')?.held;
+  assert.match(held?.why ?? '', /^Ollama paused until /);
+  assert.equal(held?.until, down);
+
+  h.state.accounts = [account('acc_local', 'ollama', { label: 'Ollama', state: 'error', checkMessage: 'The server is not reachable.' })];
+  h.upsert(h.state.accounts);
+  await flush();
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Ollama failing: The server is not reachable' }, 'broken: no time frees it');
+
+  h.state.models = [];
+  h.state.accounts = [];
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: NO_MODEL_MESSAGE }, 'nothing connected at all');
+
+  const heard = told;
+  h.state.models = [model('claude:sonnet', 'claude', 'claude-sonnet-5')];
+  h.upsert([account('acc_cc', 'claude')]); // the person added a model
+  await flush();
+  assert.equal(h.executor.calls.length, 1, 'it runs by itself');
+  assert.ok(told > heard);
+  assert.equal(h.dispatcher.heldWork('ag_tom'), undefined);
+  assert.equal(openWorkOf(h.services).some((entry) => entry.held), false);
+  h.executor.last().finish();
+  await flush();
+  await h.dispatcher.stop();
+});
+
+test('08.12.2026: an agent with nothing due is not said to wait; paid use off is said as such', async () => {
+  const h = rig();
+  h.state.accounts = [];
+  h.dispatcher.start();
+  h.dispatcher.pump('ag_tom');
+  await flush();
+  assert.equal(h.dispatcher.heldWork('ag_tom'), undefined, 'held at the gate, but no work waits');
+
+  h.paid.allowed = false;
+  h.state.models = [model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5')];
+  h.state.accounts = [account('acc_key', 'anthropic')];
+  h.wakes.wake({ agentId: 'ag_tom', reason: 'manual' });
+  await flush();
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: 'Only paid use could run a model, and it is switched off.' });
   await h.dispatcher.stop();
 });
 

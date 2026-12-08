@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
-import { ageOf, canResume, sinceText, stateLine, waitingLine } from '../../../src/ui/tasks/waiting.ts';
+import { ageOf, canResume, roomLine, sinceText, stateLine, waitingLine } from '../../../src/ui/tasks/waiting.ts';
 import { time } from '../../../src/ui/lib/format.ts';
 
 const SINCE = new Date(2026, 10, 13, 10, 14).getTime();
@@ -50,4 +50,11 @@ test('state: working only while a run is live', () => {
   assert.equal(stateLine(task({ running: true }), names, NOW), 'Ida is on it');
   assert.equal(stateLine(task({ status: 'dropped' }), names, NOW), 'Dropped');
   assert.equal(stateLine(task({ assigneeKind: 'human', assigneeId: undefined }), names, NOW), 'Yours');
+});
+
+test('08.12.2026: an owner\'s open task whose work waits for a model says so instead of "has it"; a running one is on it', () => {
+  assert.equal(stateLine(task(), names, NOW, undefined, true), 'Waiting for an AI model');
+  assert.equal(roomLine(task(), names, NOW, undefined, true), 'Waiting for an AI model');
+  assert.equal(stateLine(task({ running: true }), names, NOW, undefined, true), 'Ida is on it');
+  assert.equal(stateLine(task(), names, NOW), 'Ida has it');
 });

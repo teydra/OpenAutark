@@ -8,10 +8,11 @@
 // 04.12.2026: the five words of presence (Working · Not finished · Stuck · Free · Paused – shownPresence): the running runs plus
 // the runtime's `open` list (agent.activity, idle/presence.ts); the same pure map for the Team page, the tree and the agent page.
 // Nobody is told of a stuck agent (DESIGN-2 §3): its tooltip says its check-ins ended.
+// 08.12.2026: the same list says whose work waits for an AI model (heldOf) – the task lines and the band say it from here.
 
 import { computed, signal } from '@preact/signals';
 import { runsFor, type AgentActivity } from '../../shared/model/runs.ts';
-import type { OpenWork } from '../../shared/api/events.ts';
+import type { HeldWork, OpenWork } from '../../shared/api/events.ts';
 import { time } from './format.ts';
 import { activity } from './store.ts';
 
@@ -61,6 +62,11 @@ export const openWork = signal<OpenWork[]>([]);
 
 const openByAgent = computed(() => new Map(openWork.value.map((entry) => [entry.agentId, entry])));
 
+/** Why this agent's due work waits for an AI model (the runtime's account gate); undefined: it does not. */
+export function heldOf(agentId: string | undefined): HeldWork | undefined {
+  return agentId ? openByAgent.value.get(agentId)?.held : undefined;
+}
+
 export type PresenceKey = 'working' | 'open' | 'stuck' | 'idle' | 'paused';
 
 /** What the person reads for each state. */
@@ -76,6 +82,7 @@ export interface ShownPresence { key: PresenceKey; label: string; tip?: string }
 export function shownPresence(agent: { status: string }, working: boolean, open: OpenWork | undefined, at?: (ms: number) => string): ShownPresence {
   if (agent.status === 'paused') return { key: 'paused', label: PRESENCE_LABELS.paused };
   if (working) return { key: 'working', label: PRESENCE_LABELS.working };
+  if (open?.held) return { key: 'open', label: PRESENCE_LABELS.open, tip: `Waiting for an AI model. ${open.held.why}` };
   if (open?.stuck !== undefined) return { key: 'stuck', label: PRESENCE_LABELS.stuck, tip: 'Stopped with work open and did not go on. Its check-ins ended.' };
   if (open) {
     const again = open.nextLookAt !== undefined && at ? ` Autark asks again at ${at(open.nextLookAt)}.` : '';

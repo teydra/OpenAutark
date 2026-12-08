@@ -25,7 +25,8 @@
 // nothing reachable – is no failure: its run ends 'interrupted', nothing goes to the chat (no failed bubble, no Paused line;
 // its partial text stays in the run journal) and its wake goes back (TurnOutcome.wait, waitAfter) to run the moment an
 // account can. A timeout or internal error goes back too but keeps its bubble; every failure nothing retries by itself
-// keeps its bubble and Retry (a chat turn's; a task turn's failure stays in the run journal).
+// keeps its bubble and Retry – in a chat, and (08.12.2026) in a task's room while the person's request there awaits this
+// agent (personChat): said once, not again per retry with the same error. Other task turns' failures stay in the run journal.
 // The native session, its turn record, the volatile-delta record and the repair notes (invalid ```ui blocks, blocks to a chat
 // I am no member of) are keyed by the turn's thread. An interrupted run keeps why it was cut (its abort reason) as its error.
 // B-057 S9: a split's turn (plan.split) has no cursor, outage lines or ownership, no compaction pass; kept: its session under
@@ -236,9 +237,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing – the live
     // bar simply ends). Other interrupts leave nothing behind; an account outage leaves no line at all – no failed bubble,
     // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
-    // in the run journal.
+    // in the run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
-    const shown = member && !plan.task && !plan.split;
+    const failure = result.error?.message ?? 'The turn failed.';
+    const owed = () => stop === 'error' && personChat(services, plan, request, had) === conversationId && !alreadySaid(services, conversationId!, agentId, failure);
+    const shown = member && !plan.split && (!plan.task || owed());
     const goes = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : paused);
     if (goes) {
       // nothing goes to the chat
@@ -246,7 +249,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       finalMessage = services.chats.postAgentMessage(conversationId!, agentId, request.runId, {
         ...(files.length ? { files } : {}),
         body: partial, state: stop === 'interrupted' ? 'stopped' : 'failed',
-        meta: { ...meta, error: stop === 'interrupted' ? undefined : (result.error?.message ?? 'The turn failed.') },
+        meta: { ...meta, error: stop === 'interrupted' ? undefined : failure },
       });
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
@@ -391,6 +394,12 @@ function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string):
     return task !== undefined && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
       && (message.authorId === task.createdBy || message.authorId === task.assignedBy);
   };
+}
+
+/** The room's newest line is already this agent's failed one with this error: a retry that fails the same way adds nothing. */
+function alreadySaid(services: RuntimeServices, chatId: string, agentId: string, error: string): boolean {
+  const last = services.chats.messages(chatId, { limit: 20 }).filter((message) => message.kind === 'text').at(-1);
+  return last?.authorId === agentId && last.state === 'failed' && last.meta.error === error;
 }
 
 function summaryOf(text: string | undefined): string | undefined {

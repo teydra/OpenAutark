@@ -52,6 +52,24 @@ test('registered once by the status line; Connect leads to Settings › Models',
   assert.equal(sources.match(/registerAiNotice\(\)/g)?.length, 1);
   assert.match(readFileSync(path.join(ui, 'onboarding', 'ai-notice.ts'), 'utf8'), /navigate\(\{ view: 'settings', section: 'models' \}\)/);
 });
+test('08.12.2026: work waiting at the runtime\'s gate shows on the Tasks page and in its chat, though a model is still listed', () => {
+  const opened: string[] = [];
+  const held = { why: 'Ollama failing: The server is not reachable' };
+  for (const tasks of [true, false]) {
+    const notice = aiNotice(input({ tasks, chat: !tasks, accounts: [account({ state: 'cooling' })], models: [model()], held }), () => opened.push('models'));
+    assert.equal(notice?.id, AI_NOTICE_ID);
+    assert.equal(notice?.text, 'Work is waiting: no AI model can run it. It starts by itself when one can.');
+    assert.equal(notice?.detail, held.why);
+    assert.deepEqual(notice?.actions?.map((action) => action.label), ['Set up a model']);
+    notice?.actions?.[0].run();
+  }
+  assert.deepEqual(opened, ['models', 'models']);
+  const now = Date.UTC(2026, 11, 8, 11);
+  assert.equal(aiNotice(input({ held: { why: 'x', until: now + 300_000 } }), () => undefined, now)?.text, `Work is waiting: no AI model can run it. Next try ${resetClock(now + 300_000, now)}.`);
+  assert.equal(aiNotice(input({ held, tasks: false }), () => undefined), null, 'not beside the settings');
+  assert.equal(aiNotice(input({ held, readable: false }), () => undefined), null);
+});
+
 const at = Date.UTC(2026, 10, 24, 20);
 const full = (reset: number, extra: Partial<Account> = {}): Account => account({
   ...extra, limits: { windows: [{ name: '5h', usedPercent: 100, windowMinutes: 300, resetsAt: reset }], readAt: at },
