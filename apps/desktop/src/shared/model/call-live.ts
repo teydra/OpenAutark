@@ -277,11 +277,7 @@ export interface LiveVoiceSession {
   /** New standing instructions from now on. */
   redirect(instructions: string): void;
   setQuiet(quiet: boolean): void;
-  /**
-   * The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about
-   * 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller;
-   * close() still ends the session at once. Engines without it close at once.
-   */
+  /** The person hung up: the voice is silent and answers nothing more, but the transcript of their last words comes about 1 s after the speech – resolves once that line went out (heard) or after `maxMs`. The same promise for every caller; close() still ends the session at once. Engines without it close at once. */
   drain?(maxMs: number): Promise<void>;
   close(): void;
 }
@@ -304,10 +300,7 @@ export interface CallLiveHub {
   setVoiceMode(callId: string, mode: 'live' | 'quiet'): void;
   setGate(callId: string, gate: { pending: boolean; last?: GateDecision }): void;
   setPeople(callId: string, people: CallPersonState[]): void;
-  /**
-   * VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared
-   * voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`.
-   */
+  /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
   onChange(listener: (state: CallLiveState) => void): () => void;
