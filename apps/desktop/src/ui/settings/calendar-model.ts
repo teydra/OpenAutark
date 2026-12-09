@@ -40,7 +40,7 @@ export function syncLine(source: Pick<CalendarSource, 'status' | 'error' | 'last
 
 /** The hint of "Connect Google Calendar". */
 export function googleHint(view: GoogleView): string {
-  if (!view.configured) return 'Needs a Google client ID – add one under “Use your own Google app”';
+  if (!view.configured) return 'No Google app in this build – add your own under Advanced';
   if (view.waiting) return 'Finish signing in in your browser';
   if (view.error) return view.error;
   return 'Reads your main calendar and writes to-do blocks to an “Autark” calendar';
@@ -48,7 +48,7 @@ export function googleHint(view: GoogleView): string {
 
 /** The hint of "Connect Outlook / Microsoft 365 (Teams)". */
 export function microsoftHint(view: GoogleView): string {
-  if (!view.configured) return "Needs a Microsoft app for Autark (not in this build) or your own below – or add Outlook's published ICS link above.";
+  if (!view.configured) return "No Microsoft app in this build – add your own under Advanced, or add Outlook's published ICS link above.";
   if (view.waiting) return 'Finish signing in in your browser';
   if (view.error) return view.error;
   return 'Reads your calendar; meetings Autark makes get a Teams link';
