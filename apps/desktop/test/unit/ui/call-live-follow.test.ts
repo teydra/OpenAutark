@@ -15,6 +15,8 @@ import { rpc } from '../../../src/ui/lib/rpc.ts';
 const CHAT = 'ch_follow000001';
 const CALL = 'call_follow_1';
 const state = (extra: Partial<CallLiveState>): CallLiveState => ({ callId: CALL, conversationId: CHAT, state: 'running', startedAt: 0, scope: 'chat', agents: [], people: [], caption: [], seq: 1, ...extra } as unknown as CallLiveState);
+// the list is read-only for views; the test plays the runtime's 'calls.live' answer by writing the signal itself
+const setCalls = (list: LiveCall[]): void => { (liveCalls as unknown as { value: LiveCall[] }).value = list; };
 const running = { callId: CALL, conversationId: CHAT, state: 'running' } as unknown as LiveCall;
 
 test('callTopics: one chat topic per running call', () => {
@@ -31,15 +33,15 @@ test('a running call is followed on its chat from any screen, and its voice show
   rpc.on = ((event: string, handler: (data: unknown) => void) => { handlers.set(event, handler); return () => handlers.delete(event); }) as typeof rpc.on;
   rpc.subscribe = ((topics: string[]) => { subscribed.push(...topics); }) as typeof rpc.subscribe;
   rpc.unsubscribe = ((topics: string[]) => { released.push(...topics); }) as typeof rpc.unsubscribe;
-  t.after(() => { Object.assign(rpc, { call, on, subscribe, unsubscribe }); liveCalls.value = []; });
+  t.after(() => { Object.assign(rpc, { call, on, subscribe, unsubscribe }); setCalls([]); });
   store.watchLive();
   assert.deepEqual(subscribed, [], 'no call, nothing followed');
-  liveCalls.value = [running];
+  setCalls([running]);
   assert.deepEqual(subscribed, [`chat:${CHAT}`], 'the call\'s chat is followed without a share and without the chat on screen');
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
   assert.equal(engineBadge(store.liveInChat(CHAT)?.voice), 'Connecting…', 'the first state: the voice is not up yet');
   handlers.get('calls.state')!(state({ seq: 2, voice: { engine: 'codex-live', model: 'm', transport: 'webrtc', paid: 'plan', mode: 'live', wordsSpoken: 0 } }));
   assert.equal(engineBadge(store.liveInChat(CHAT)?.voice), 'ChatGPT Live', 'the agent\'s voice is up: the screen says so');
-  liveCalls.value = [];
+  setCalls([]);
   assert.deepEqual(released, [`chat:${CHAT}`], 'the call ended: its chat is let go');
 });
