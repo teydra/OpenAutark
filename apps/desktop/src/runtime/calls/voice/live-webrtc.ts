@@ -146,6 +146,12 @@ export class LiveSideband implements LiveVoiceSession {
   private heardText = '';
   private saidText = '';
   private answering = false;
+  /**
+   * Something asked for an answer and none has begun: the greeting at the start, the person's words, a post to pass on
+   * (tell). A status note (inform) asks for none – the voice that answers it anyway is saying a filler of its own.
+   */
+  private asked = true;
+  private answerAsked = true;
   private delegation: string | null = null;
   private informed = new Map<string, string>();
   private instructions: string;
@@ -194,6 +200,7 @@ export class LiveSideband implements LiveVoiceSession {
           if (this.answering && !this.turns) this.finishAnswer(''); // no turn events (public dialect): the person talks, the answer is over
           this.uncut(); // the person talks: what the voice says next is an answer to them
         }
+        this.asked = true;
         if (!this.heardText) { this.userFlushed = false; events.speechStarted(); }
         this.heardText += text;
         events.heardPartial(this.heardText.trim(), 'person-mic');
@@ -284,6 +291,8 @@ export class LiveSideband implements LiveVoiceSession {
   private startAnswer(): void {
     if (this.cutAnswerOver) this.uncut();
     this.answering = true;
+    this.answerAsked = this.asked; // one ask, one answer: what follows with nothing new is the voice speaking on its own
+    this.asked = false;
     this.options.events.answerStarted();
   }
 
@@ -305,9 +314,10 @@ export class LiveSideband implements LiveVoiceSession {
     if (this.cutting) this.cutAnswerOver = true;
     const text = (transcript || this.saidText).trim();
     const was = this.answering;
+    const unasked = was && !this.answerAsked;
     this.saidText = '';
     this.answering = false;
-    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length });
+    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...(unasked ? { unasked: true as const } : {}) });
     if (was || text) this.options.events.answerDone();
   }
 
@@ -352,7 +362,9 @@ export class LiveSideband implements LiveVoiceSession {
 
   tell(text: string): void {
     const clean = text.trim();
-    if (clean) this.context(clean, 'speakable');
+    if (!clean) return;
+    this.asked = true;
+    this.context(clean, 'speakable');
   }
 
   redirect(instructions: string): void {

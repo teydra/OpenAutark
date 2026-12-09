@@ -240,8 +240,12 @@ export interface LiveVoiceConfig {
 export interface LiveVoiceEvents {
   heardPartial(text: string, source: AudioSource): void;
   heard(text: string, source: AudioSource): void;
-  /** A finished voice answer: its text, words spoken and how much the person heard (barge-in). */
-  said(text: string, heard: { words: number; heardChars?: number }): void;
+  /**
+   * A finished voice answer: its text, words spoken and how much the person heard (barge-in). `unasked`: nobody asked for
+   * it – no person's words, no post to pass on, not the greeting; the voice spoke on its own over a status note ("one
+   * moment…"). It is heard, never kept as a line of the call or the chat.
+   */
+  said(text: string, heard: { words: number; heardChars?: number; unasked?: true }): void;
   speechStarted(): void;
   answerStarted(): void;
   answerDelta?(): void; // a piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive

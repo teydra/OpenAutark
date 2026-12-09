@@ -224,6 +224,32 @@ test('sideband: a user turn the answer split into pieces is heard piece by piece
   session.close();
 });
 
+test('sideband: what the voice says over a status note on its own is unasked; the greeting, an answer to the person and a post it is told to pass on are asked', () => {
+  const unasked: string[] = [];
+  const { connect, last } = fakeConnect();
+  const { log, events } = recorder();
+  const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events: { ...events, said: (text, heard) => { if (heard.unasked) unasked.push(text); } }, connect, instructions: 'You are Ava.' });
+  const socket = last();
+  socket.emit('open');
+  const answer = (text: string) => { socket.message({ type: 'session.turn.created', turn: { role: 'assistant' } }); socket.message({ type: 'session.turn.done', turn: { role: 'assistant', transcript: text } }); };
+  answer('Hallo, hier ist Ava.'); // the greeting
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Erzähl mir vom Buch' });
+  socket.message({ type: 'session.turn.done', turn: { role: 'user', transcript: 'Erzähl mir vom Buch' } });
+  session.inform('Status of Ava: working 2s', 'status:ag_ava'); // a status note after the person's words…
+  answer('Alles klar, ich schau mal.'); // …still leaves their answer an answer
+  session.inform('Status of Ava: working 12s · step 3', 'status:ag_ava');
+  answer('Dauert noch einen Moment.'); // nobody asked
+  session.inform('Status of Ava: working 22s · step 5', 'status:ag_ava');
+  answer('Kleinen Moment noch.');
+  session.tell('Ava wrote: the file is 267 pages.');
+  answer('Das Buch hat 267 Seiten.'); // told to pass on: asked
+  session.inform('Status of Ava: not working right now.', 'status:ag_ava');
+  answer('Ich bin gleich so weit.');
+  assert.deepEqual(unasked, ['Dauert noch einen Moment.', 'Kleinen Moment noch.', 'Ich bin gleich so weit.']);
+  assert.ok(log.includes('answer'), 'the other events still reach the sink');
+  session.close();
+});
+
 test('sideband: what is sent before the socket opens waits; inform with the same key and text goes once; long context is chunked', () => {
   const { session, socket } = sideband();
   session.inform('Ava is on the build.', 'status');
