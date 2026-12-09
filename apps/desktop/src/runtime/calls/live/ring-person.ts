@@ -31,6 +31,9 @@ export interface RingPersonRequest {
   agents?: string[];
   devices: 'auto' | string[];
   alert: RingAlert;
+  /** chat.call volume (0–100) and vibrate; not a decision of RingPolicy – passed on to the ring. */
+  volume?: number;
+  vibrate?: boolean;
   urgent: boolean;
 }
 
@@ -150,7 +153,7 @@ export async function ringPerson(services: RuntimeServices, rings: Rings, reques
     case 'ring': {
       const rung = await rings.ring({
         conversationId: request.conversationId, agentId: request.agentId, why: request.why, ...(request.say ? { say: request.say } : {}),
-        ...(request.agents ? { agents: request.agents } : {}), devices: plan.devices, alert: request.alert, urgent: request.urgent, everyPhone: request.devices === 'auto',
+        ...(request.agents ? { agents: request.agents } : {}), devices: plan.devices, alert: request.alert, ...(request.volume !== undefined ? { volume: request.volume } : {}), ...(request.vibrate !== undefined ? { vibrate: request.vibrate } : {}), urgent: request.urgent, everyPhone: request.devices === 'auto',
       });
       return { callId: rung.callId, state: 'ringing', ...base, until: rung.until, note: '' };
     }

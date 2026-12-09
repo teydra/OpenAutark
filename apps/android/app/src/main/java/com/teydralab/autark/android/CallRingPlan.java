@@ -6,6 +6,7 @@
 // tone repeats, whether Android's own call machinery – the self-managed Telecom connection – and its full-screen call screen
 // are used, whether the CallStyle notification is). The route the Accept tap opens (#/chat/<id>?answer=<call>&autoAudio=1:
 // the page answers that ring and starts its audio inside the tap's own start) and the "With: Paula" line are made here too.
+// `volume` (0–100) and `vibrate` (bool) are the agent's own choice of how a sound ring feels; absent (an older PC) = full volume, vibrating.
 // Rules: `alert` absent (an older PC) = sound; a word that is neither 'sound' nor 'display' = display (never louder than
 // asked); `devices` present = this phone rings only when its own device id is listed, with that entry's alert (an id the phone
 // does not know rings, a missed call is worse than a ring too many); a cellular call running = display only, never Telecom;
@@ -22,14 +23,20 @@ import java.util.Map;
 public final class CallRingPlan {
     private CallRingPlan() {}
 
-    /** The channel of a sound ring ("Calls": the phone's ring tone and vibration). */
-    public static final String CHANNEL_SOUND = "calls";
+    /** The channel of a sound ring ("Calls"): silent itself – the tone and the vibration come from CallRinger, so the agent's volume and vibrate choice can follow each call. */
+    public static final String CHANNEL_SOUND = "calls-ring";
+    /** The first sound channel: its ring tone and vibration are fixed by Android once made, so a ring that sets its own volume and vibration (CallRinger) uses a silent new one and this one is deleted. */
+    public static final String CHANNEL_LEGACY = "calls";
     /** The channel of a display-only ring ("Calls – quiet": a heads-up notice without sound or vibration). */
     public static final String CHANNEL_QUIET = "calls-quiet";
     public static final String SOUND = "sound";
     public static final String DISPLAY = "display";
     /** A ring lasts RING_MS (45 s) on the PC; a notice never rings longer than this, whatever the clocks say. */
     public static final long RING_MAX_MS = 60_000;
+    /** Today's ring volume: the phone's own, unscaled. */
+    public static final int VOLUME_FULL = 100;
+    /** Vibration of a sound ring: wait, buzz, pause, buzz, then a long pause – repeated from index 0 until the ring ends (ms). */
+    public static final long[] VIBRATION = {0, 400, 250, 400, 1950};
     /** The names of other agents in the line "With: …" are cut here, so a long ring still fits one line. */
     static final int WITH_MAX = 3;
 
@@ -44,17 +51,23 @@ public final class CallRingPlan {
         public final List<String> with;
         /** False when the PC's device list does not name this phone: no ring (an end signal still clears one). */
         public final boolean forThisPhone;
+        /** The agent's volume for a sound ring, 0–100 of the phone's ring volume ({@link #VOLUME_FULL} when the PC said none: an older PC). */
+        public final int volume;
+        /** The agent's choice to vibrate with a sound ring (true when the PC said none). */
+        public final boolean vibrate;
 
-        Ring(String callId, long until, String alert, List<String> with, boolean forThisPhone) {
+        Ring(String callId, long until, String alert, List<String> with, boolean forThisPhone, int volume, boolean vibrate) {
             this.callId = callId;
             this.until = until;
             this.alert = alert;
             this.with = with;
             this.forThisPhone = forThisPhone;
+            this.volume = volume;
+            this.vibrate = vibrate;
         }
 
         /** The same ring on the display only (Telecom refused it, or a cellular call began). */
-        public Ring display() { return new Ring(callId, until, DISPLAY, with, forThisPhone); }
+        public Ring display() { return new Ring(callId, until, DISPLAY, with, forThisPhone, volume, vibrate); }
     }
 
     /** What the phone says of itself when the ring comes. */
@@ -68,8 +81,15 @@ public final class CallRingPlan {
         public final boolean telecomPermitted;
         /** Android 14+ lets this app show a full-screen call screen (NotificationManager.canUseFullScreenIntent); before: true. */
         public final boolean fullScreenAllowed;
+        /** The ringer is on silent (AudioManager.RINGER_MODE_SILENT): nothing to hear, nothing to feel. */
+        public final boolean silent;
 
         public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed) {
+            this(sdk, cellular, locked, telecomPermitted, fullScreenAllowed, false);
+        }
+
+        public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed, boolean silent) {
+            this.silent = silent;
             this.sdk = sdk;
             this.cellular = cellular;
             this.locked = locked;
@@ -90,8 +110,14 @@ public final class CallRingPlan {
         public final boolean callStyle;
         /** The notice carries a full-screen intent: Android shows the call screen at once on a locked phone. */
         public final boolean fullScreen;
+        /** The tone's volume, 0–100 of the phone's ring volume; 0 for a display ring, a ring the agent set to 0 and a phone on silent. */
+        public final int volume;
+        /** CallRinger vibrates (a sound ring the agent did not set to no vibration, on a phone not on silent). */
+        public final boolean vibrate;
 
-        Plan(String channel, boolean sound, boolean telecom, boolean callStyle, boolean fullScreen) {
+        Plan(String channel, boolean sound, boolean telecom, boolean callStyle, boolean fullScreen, int volume, boolean vibrate) {
+            this.volume = volume;
+            this.vibrate = vibrate;
             this.channel = channel;
             this.sound = sound;
             this.telecom = telecom;
@@ -130,7 +156,21 @@ public final class CallRingPlan {
                 if (name instanceof String && !((String) name).trim().isEmpty() && with.size() < WITH_MAX) with.add(((String) name).trim());
             }
         }
-        return new Ring(callId, Json.num(call, "until", 0), alert, Collections.unmodifiableList(with), forThisPhone);
+        return new Ring(callId, Json.num(call, "until", 0), alert, Collections.unmodifiableList(with), forThisPhone, volumeOf(call.get("volume")), !Boolean.FALSE.equals(call.get("vibrate")));
+    }
+
+    /** The agent's volume: a number 0–100 (cut to that); absent or not a number = full, as before the agent could choose. */
+    static int volumeOf(Object value) {
+        if (!(value instanceof Number)) return VOLUME_FULL;
+        double v = ((Number) value).doubleValue();
+        if (Double.isNaN(v)) return VOLUME_FULL;
+        return (int) Math.round(Math.max(0, Math.min(100, v)));
+    }
+
+    /** The gain CallRinger puts on its tone: the volume squared, so 50 is clearly softer; on top of the phone's ring volume, never above it. */
+    public static float gain(int volume) {
+        double v = Math.max(0, Math.min(100, volume)) / 100.0;
+        return (float) (v * v);
     }
 
     /** Absent = sound (an older PC); 'display' = display; any other word = display, never louder than asked. */
@@ -152,7 +192,10 @@ public final class CallRingPlan {
         // Android 12+ refuses a CallStyle notice that is neither a foreground service's nor carries a full-screen intent (seen on the
         // emulator, 07.12.2026), so every sound ring carries one where allowed; Android itself shows only a heads-up while the phone is in use.
         boolean fullScreen = sound && phone.fullScreenAllowed;
-        return new Plan(sound ? CHANNEL_SOUND : CHANNEL_QUIET, sound, telecom, callStyle, fullScreen);
+        // the agent's volume and vibrate only shape a sound ring: a display ring (the person's own "Display only", the night, a cellular call) is silent and still, whatever was asked
+        int volume = sound && !phone.silent ? ring.volume : 0;
+        boolean vibrate = sound && ring.vibrate && !phone.silent;
+        return new Plan(sound ? CHANNEL_SOUND : CHANNEL_QUIET, sound, telecom, callStyle, fullScreen, volume, vibrate);
     }
 
     /** The place the Accept tap opens: the call's chat, answering this ring with audio ('autoAudio' = the page starts its media leg without a second tap). */

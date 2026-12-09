@@ -99,6 +99,8 @@ export interface CallRing {
   by: string; why: string; say?: string; until: number; answeredAt?: number; declined?: { at: number; name: string };
   /** Calls rebuilt (DESIGN 07.12.2026 §5.7): sound or display only (RingPolicy), the devices it rings, urgent, and the agents that joined the ring. */
   alert?: RingAlert; devices?: string[]; urgent?: true; also?: string[];
+  /** chat.call volume (0–100) and vibrate: how a sound ring feels; absent = full ring volume, vibrating. */
+  volume?: number; vibrate?: boolean;
 }
 
 /** B-081: an agent's call rings this long on every device of the person. */
@@ -234,6 +236,8 @@ export interface LiveCall {
   alert?: RingAlert;
   also?: string[];
   say?: string;
+  /** The agent's volume (0–100) for this ring's tone (absent: full). */
+  volume?: number;
 }
 
 /** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). */

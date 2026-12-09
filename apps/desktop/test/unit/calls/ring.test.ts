@@ -244,3 +244,19 @@ test('an employee\'s seat PC neither rings nor lists the owner\'s calls; at star
   assert.equal(h.alerts.length, 1, 'no second alert for a ring read at start');
   again.stop();
 });
+
+test('chat.call volume and vibrate: the ring keeps them, the notify event and the live list carry them; without them nothing is added', async () => {
+  const h = setup();
+  const rung = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Quick one', alert: 'sound', volume: 40, vibrate: false });
+  assert.deepEqual([h.record(rung.callId).ring?.volume, h.record(rung.callId).ring?.vibrate], [40, false]);
+  const event = h.of('notify').at(-1)!;
+  assert.deepEqual(event.call, { id: rung.callId, until: rung.until, alert: 'sound', volume: 40, vibrate: false });
+  assert.equal(h.rings.live().find((one) => one.callId === rung.callId)?.volume, 40);
+  const display = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Only shown', alert: 'display', volume: 90, vibrate: true });
+  assert.equal(h.of('notify').at(-1)?.call?.alert, 'display', 'the alert still says display: the phone shows the call and ignores volume and vibrate');
+  assert.ok(display.callId);
+  const plain = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'No choice' });
+  const call = h.of('notify').at(-1)!.call!;
+  assert.ok(!('volume' in call) && !('vibrate' in call), 'an agent that chose nothing sends nothing: older phones and PCs stay as they were');
+  assert.ok(plain.callId);
+});

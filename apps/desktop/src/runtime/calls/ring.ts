@@ -68,6 +68,9 @@ export interface RingRequest {
   devices?: RingDevice[];
   /** The agent's own wish (the row's ring.alert); each device's loudness is in `devices`. */
   alert?: RingAlert;
+  /** chat.call volume (0–100) and vibrate (absent: full ring volume, vibrating). */
+  volume?: number;
+  vibrate?: boolean;
   urgent?: boolean;
   /** 'auto' rang: phones whose subscription names no device are rung too. */
   everyPhone?: boolean;
@@ -129,7 +132,7 @@ export class Rings {
       id, participant: `agent:${request.agentId}`, name, ...(pc ? { pc } : {}), startedAt: now, lines: [],
       ring: {
         by: request.agentId, why, ...(say ? { say } : {}), until,
-        ...(request.alert ? { alert: request.alert } : {}), ...(chosen ? { devices: chosen.map((one) => one.device) } : {}), ...(request.urgent ? { urgent: true as const } : {}),
+        ...(request.alert ? { alert: request.alert } : {}), ...(request.volume !== undefined ? { volume: request.volume } : {}), ...(request.vibrate !== undefined ? { vibrate: request.vibrate } : {}), ...(chosen ? { devices: chosen.map((one) => one.device) } : {}), ...(request.urgent ? { urgent: true as const } : {}),
       },
       agents: [request.agentId, ...(request.agents ?? []).filter((agentId) => agentId !== request.agentId)],
     };
@@ -144,7 +147,7 @@ export class Rings {
     const tag = `call:${id}`;
     for (const alert of ['sound', 'display'] as const) {
       const group = phones.filter((sub) => loudness(sub) === alert);
-      const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : {}) };
+      const payload = { kind: 'important', title: `${name} calls`, body: ringBody(why), url, tag, id, conversationId: request.conversationId, ring: true, alert, ...(alert === 'display' ? { silent: true } : request.vibrate === false ? { vibrate: false } : {}) };
       void pushTo(s, group, payload, { urgent: true, ttl: RING_MS / 1000, fetch: this.deps.fetch }).catch((error: unknown) => s.log.debug('ring push failed', { error: String(error) }));
     }
     const pcs = 1 + quiet(() => links(s.db).filter(({ record: peer, link }) => link.kind === 'ceo' && s.devices.online(peer.id)).length, 0);
@@ -375,10 +378,10 @@ export class Rings {
   }
 
   /** Calls rebuilt (DESIGN §2.5): what the incoming-call screen adds – this PC's loudness (display only: no tone), who rings with it, the opening line. */
-  private ringExtras(ring: CallRing, pc: string | undefined): Pick<LiveCall, 'alert' | 'also' | 'say'> {
+  private ringExtras(ring: CallRing, pc: string | undefined): Pick<LiveCall, 'alert' | 'also' | 'say' | 'volume'> {
     const alert = ring.alert || ring.devices || ring.urgent ? this.ownAlert(ring, pc) ?? 'display' : undefined; // a B-081 ring keeps today's list entry
     const also = (ring.also ?? []).map((agentId) => this.nameOf(agentId));
-    return { ...(alert ? { alert } : {}), ...(also.length ? { also } : {}), ...(ring.say ? { say: ring.say } : {}) };
+    return { ...(alert ? { alert } : {}), ...(ring.volume !== undefined ? { volume: ring.volume } : {}), ...(also.length ? { also } : {}), ...(ring.say ? { say: ring.say } : {}) };
   }
 
   /** The 'notify' event of a ring (B-081 shape; Calls rebuilt adds alert, the devices with their loudness and the agents with it). */
@@ -392,7 +395,12 @@ export class Rings {
     return {
       kind: 'call' as const, title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId, toast: false,
       // `alert` is always said, capped: the app reads an absent one, and its own unknown device id, from it (CallRingPlan)
-      call: { id: callId, until: ring.until, alert: this.phoneAlert(ring) ?? 'display', ...(devices ? { devices } : {}), ...(also.length ? { with: also } : {}) },
+      call: {
+        id: callId, until: ring.until, alert: this.phoneAlert(ring) ?? 'display', ...(devices ? { devices } : {}), ...(also.length ? { with: also } : {}),
+        // the agent's choice of how a sound ring feels (chat.call): an older phone ignores these two, a missing one is today's ring
+        ...(ring.volume !== undefined ? { volume: ring.volume } : {}),
+        ...(ring.vibrate !== undefined ? { vibrate: ring.vibrate } : {}),
+      },
     };
   }
 

@@ -30,6 +30,7 @@ public final class CallRingPlanTest {
         parsing();
         plans();
         routeAndLine();
+        feel();
         wiring();
         System.out.println(assertions + " call-ring assertions passed.");
     }
@@ -105,6 +106,34 @@ public final class CallRingPlanTest {
         check("Mit: Paula".equals(CallRingPlan.withLine(List.of("Paula"), true)) && CallRingPlan.withLine(List.of(), false) == null && CallRingPlan.withLine(null, false) == null, "German, and nothing for a ring alone");
     }
 
+    private static CallRingPlan.Ring feelRing(String alert, String extra) {
+        return CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"alert\":\"" + alert + "\"" + extra + "}"), null);
+    }
+
+    /** The agent's own volume and vibrate (chat.call): a sound ring follows them; the person's Display only, the night and a cellular call win; an older PC's ring is as before. */
+    private static void feel() {
+        CallRingPlan.Plan old = CallRingPlan.plan(ring("sound"), UNLOCKED);
+        check(old.volume == 100 && old.vibrate && old.sound, "no volume and no vibrate (an older PC): today's ring – full ring volume, vibrating");
+        CallRingPlan.Plan soft = CallRingPlan.plan(feelRing("sound", ",\"volume\":30,\"vibrate\":false"), UNLOCKED);
+        check(soft.sound && soft.volume == 30 && !soft.vibrate, "the agent's volume 30 and no vibration reach the plan");
+        CallRingPlan.Plan buzz = CallRingPlan.plan(feelRing("sound", ",\"volume\":0,\"vibrate\":true"), UNLOCKED);
+        check(buzz.sound && buzz.volume == 0 && buzz.vibrate && buzz.telecom, "volume 0: still a call (Telecom, full screen) that only vibrates");
+        check(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"volume\":250}"), null).volume == 100 && CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"volume\":-4}"), null).volume == 0, "a volume outside 0–100 is cut to it");
+        check(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"volume\":\"loud\",\"vibrate\":\"no\"}"), null).volume == 100 && CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"volume\":\"loud\",\"vibrate\":\"no\"}"), null).vibrate, "words instead of the numbers: today's ring");
+        // Display only (the person's own device setting, the night: the PC says 'display') beats whatever the agent asked
+        CallRingPlan.Plan shown = CallRingPlan.plan(feelRing("display", ",\"volume\":100,\"vibrate\":true"), UNLOCKED);
+        check(!shown.sound && shown.volume == 0 && !shown.vibrate && CallRingPlan.CHANNEL_QUIET.equals(shown.channel), "display only: no sound and no vibration, whatever volume and vibrate say");
+        String devices = ",\"volume\":90,\"vibrate\":true,\"devices\":[{\"device\":\"dev_ph\",\"name\":\"P\",\"alert\":\"display\"}]";
+        CallRingPlan.Plan listed = CallRingPlan.plan(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"alert\":\"sound\"" + devices + "}"), "dev_ph"), UNLOCKED);
+        check(!listed.sound && listed.volume == 0 && !listed.vibrate, "this phone's own entry says display (its Display only setting): silent and still");
+        CallRingPlan.Plan cell = CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":true"), new CallRingPlan.Phone(34, true, false, true, true));
+        check(!cell.sound && cell.volume == 0 && !cell.vibrate, "a cellular call running: no ring tone and no buzz");
+        CallRingPlan.Plan silent = CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":true"), new CallRingPlan.Phone(34, false, false, true, true, true));
+        check(silent.sound && silent.volume == 0 && !silent.vibrate, "the phone's ringer on silent: nothing to hear or feel (the call still shows)");
+        check(CallRingPlan.gain(100) == 1f && CallRingPlan.gain(0) == 0f && CallRingPlan.gain(50) == 0.25f && CallRingPlan.gain(999) == 1f && CallRingPlan.gain(-3) == 0f, "gain: squared, never above 1");
+        check(CallRingPlan.VIBRATION.length >= 3 && CallRingPlan.VIBRATION[0] == 0, "the vibration pattern starts at once");
+    }
+
     /** What the device test proves on a phone, as far as the sources can say it. */
     private static void wiring() throws Exception {
         String base = "app/src/main/java/com/teydralab/autark/android/";
@@ -114,6 +143,12 @@ public final class CallRingPlanTest {
         check(notice.contains("CallRingPlan.CHANNEL_QUIET") || source(base + "CallRingPlan.java").contains("\"calls-quiet\""), "the quiet channel exists");
         check(notice.contains("setFullScreenIntent") && notice.contains("Notification.CallStyle.forIncomingCall"), "CallStyle and the full-screen intent");
         check(notice.indexOf("channel.setSound(null, null)") > 0 && notice.indexOf("channel.enableVibration(false)") > 0, "the quiet channel has neither sound nor vibration");
+        check(!notice.contains("RingtoneManager") && !notice.contains("FLAG_INSISTENT") && notice.contains("CallRinger.start(") && notice.contains("CallRinger.stop(") && notice.contains("CallRinger.stopAll()"), "the sound channel is silent: CallRinger starts with the notice and stops with it");
+        String ringer = source(base + "CallRinger.java");
+        check(ringer.contains("USAGE_NOTIFICATION_RINGTONE") && ringer.contains("R.raw.call_chime") && ringer.contains("CallRingPlan.gain(") && ringer.contains("CallRingPlan.VIBRATION"), "the ringer plays the chime on the ring stream with the plan's gain and vibration");
+        check(!ringer.contains("setStreamVolume") && !ringer.contains("adjustStreamVolume"), "the person's system volume is never changed");
+        java.io.File chime = new java.io.File(System.getProperty("autark.android"), "app/src/main/res/raw/call_chime.wav");
+        check(chime.isFile() && chime.length() > 20_000 && chime.length() < 100_000, "the ring tone file is small (under 100 KB): " + chime.length());
         String manifest = source("app/src/main/AndroidManifest.xml");
         for (String needed : new String[] {"android.permission.MANAGE_OWN_CALLS", "android.permission.USE_FULL_SCREEN_INTENT", "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
                 "android.permission.BIND_TELECOM_CONNECTION_SERVICE", "android.telecom.ConnectionService", "remoteMessaging|microphone|mediaProjection|phoneCall", ".CallConnectionService", ".CallScreen"}) {

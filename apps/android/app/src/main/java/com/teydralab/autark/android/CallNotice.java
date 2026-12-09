@@ -28,9 +28,7 @@ import android.app.Person;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.media.AudioAttributes;
 import android.media.AudioManager;
-import android.media.RingtoneManager;
 import android.os.Build;
 import android.os.PowerManager;
 import android.util.Log;
@@ -88,7 +86,8 @@ public final class CallNotice extends BroadcastReceiver {
         boolean locked = (keys != null && keys.isKeyguardLocked()) || (power != null && !power.isInteractive());
         NotificationManager manager = app.getSystemService(NotificationManager.class);
         boolean fullScreen = Build.VERSION.SDK_INT < 34 || (manager != null && manager.canUseFullScreenIntent());
-        return new CallRingPlan.Phone(Build.VERSION.SDK_INT, cellular, locked, CallConnectionService.permitted(app), fullScreen);
+        boolean silent = audio != null && audio.getRingerMode() == AudioManager.RINGER_MODE_SILENT;
+        return new CallRingPlan.Phone(Build.VERSION.SDK_INT, cellular, locked, CallConnectionService.permitted(app), fullScreen, silent);
     }
 
     /** Posts (or replaces) the ring's notice – the plan's channel, CallStyle where Android has it, full screen where the plan says. */
@@ -98,22 +97,23 @@ public final class CallNotice extends BroadcastReceiver {
         long left = CallRingPlan.left(in.ring, System.currentTimeMillis());
         if (left <= 0) return;
         boolean german = UiLang.german(app);
+        manager.deleteNotificationChannel(CallRingPlan.CHANNEL_LEGACY); // its system ring tone and vibration cannot change: CallRinger rings now
         manager.createNotificationChannel(channel(in.plan.sound, german));
         String callId = in.ring.callId;
         PendingIntent open = PendingIntent.getActivity(app, callId.hashCode(), new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, in.chatRoute).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent accept = PendingIntent.getActivity(app, callId.hashCode() + 1, acceptIntent(app, in), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent decline = PendingIntent.getBroadcast(app, callId.hashCode(), new Intent(app, CallNotice.class).putExtra(CALL_ID, callId), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         try {
-            notify(manager, callId, build(app, in, left, german, open, accept, decline, in.plan.callStyle), in.plan.sound);
+            notify(manager, callId, build(app, in, left, german, open, accept, decline, in.plan.callStyle));
+            CallRinger.start(app, callId, in.plan, left); // the tone and vibration of a sound ring, as the agent chose
         } catch (RuntimeException styleRefused) {
             Log.w(TAG, "CallStyle not taken (" + styleRefused.getMessage() + "): the plain call notice");
-            try { notify(manager, callId, build(app, in, left, german, open, accept, decline, false), in.plan.sound); }
+            try { notify(manager, callId, build(app, in, left, german, open, accept, decline, false)); CallRinger.start(app, callId, in.plan, left); }
             catch (RuntimeException error) { /* notifications not allowed: the page rings when opened */ }
         }
     }
 
-    private static void notify(NotificationManager manager, String callId, Notification notice, boolean insistent) {
-        if (insistent) notice.flags |= Notification.FLAG_INSISTENT; // the ring tone repeats until the notice is touched or its time is over
+    private static void notify(NotificationManager manager, String callId, Notification notice) {
         manager.notify(callId, ID, notice);
     }
 
@@ -155,9 +155,9 @@ public final class CallNotice extends BroadcastReceiver {
         NotificationChannel channel = new NotificationChannel(sound ? CallRingPlan.CHANNEL_SOUND : CallRingPlan.CHANNEL_QUIET,
                 sound ? (german ? "Anrufe" : "Calls") : (german ? "Anrufe – leise" : "Calls – quiet"), NotificationManager.IMPORTANCE_HIGH);
         if (sound) {
-            channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-            channel.enableVibration(true);
+            // the tone and the vibration come from CallRinger (the agent's volume and vibrate choice change per call; a channel's cannot)
+            channel.setSound(null, null);
+            channel.enableVibration(false);
         } else {
             channel.setSound(null, null);
             channel.enableVibration(false);
@@ -170,6 +170,7 @@ public final class CallNotice extends BroadcastReceiver {
     static void cancel(Context context, String callId) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(callId, ID);
+        CallRinger.stop(callId);
         CallScreen.close(callId);
     }
 
@@ -191,6 +192,7 @@ public final class CallNotice extends BroadcastReceiver {
             if (shown.getId() == ID) manager.cancel(shown.getTag(), ID);
         }
         CallConnectionService.dropRinging();
+        CallRinger.stopAll();
         CallScreen.close(null);
     }
 
