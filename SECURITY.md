@@ -82,5 +82,10 @@ redirect. "Allow once" opens a site for that one call. Some ways out remain, and
 
 ## Signing
 
-The Windows installer is not yet signed with a publisher certificate, and the Mac app is ad-hoc signed without Apple
-notarization. The checksums above are the way to verify a download until then.
+- **Windows** (since 0.3.15): the installer and Autark's own program files are signed and timestamped with the Certum
+  code-signing certificate of **Open Source Developer Meral Anna Hees**.
+- **Mac** (since 0.3.30): the app is signed with an Apple Developer ID and notarized by Apple.
+- **Android:** the APKs are signed with the project's release key.
+- **Linux:** the AppImage and the .deb carry no publisher signature.
+
+On every platform, the checksums above let you verify a download.
