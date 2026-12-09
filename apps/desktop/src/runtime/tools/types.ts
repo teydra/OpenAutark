@@ -11,6 +11,8 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Origin } from '../../shared/model/origin.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import type { ToolNeeds } from '../security/needs.ts';
+import type { WaitKind, WaitSurface, WaitsOn } from '../waits/condition.ts';
+import type { Probe } from '../waits/engine.ts';
 
 /** JSON Schema subset used for tool inputs. */
 export type JsonSchema = Record<string, unknown>;
@@ -153,6 +155,13 @@ export interface WorksWhen {
   named?: true;
 }
 
+/** How one surface is watched, said once by the tool that waits on it (phone.wait, computer.wait, browser.wait): the
+ *  probe for a `waitFor` after `step` on that surface. */
+export interface SurfaceWatch {
+  surface: WaitSurface;
+  probe(condition: { kind: WaitKind; value: string }, step: { args: Record<string, unknown>; output: ToolOutput }, ctx: ToolContext): Probe | Promise<Probe>;
+}
+
 export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   category: ActionCategory;
   /** What a call needs from the security gate (security/needs.ts); every Autark tool declares it, a connector's gets appNeeds. */
@@ -170,6 +179,11 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   remote?: boolean;
   /** It only waits and has no outside effect: a call's "now" may cut it (McpHub.cutWaits, DESIGN calls §5.3). */
   waits?: true;
+  /** It acts, so a call may wait in itself for what comes of it: the registry adds `waitFor` (waits/step.ts). The value
+   *  is where its step shows, for `text` and `gone` ('none': it has no screen). */
+  waitsOn?: WaitsOn;
+  /** This tool's surface probe (registry.ts finds it for every `waitFor` on that surface). */
+  watches?: SurfaceWatch;
   /** Withhold a prior result that may have been recorded before the current output policy. Never re-run it. */
   suppressResultReplay?(): boolean;
   /** Why no call can run as things stand (a priced app tool while paid use is off): refused before anyone is asked to approve it. */

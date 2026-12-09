@@ -1819,8 +1819,9 @@ via Bing; DuckDuckGo, Mojeek, Startpage and Brave answered every query with a bo
 
 * `<data>/connectors/mcp.json` – `{"mcpServers": {"<name>": {"url", "headers"} | {"command", "args", "env", "cwd"}}}`
   (the map Claude Code, Cursor and Codex use; `"disabled": true` turns one off). `mail.json` – mailboxes (address,
-  password, agent, optional imap/smtp). Optional `contactStopFile` names an absolute local JSON DNC array
-  (`status: "DNC"`, `addresses`, `organization_domains`); mail delivery reads it before login and SMTP,
+  password, agent, optional imap/smtp). Optional `contactStopFile` names a local JSON DNC array
+  (`status: "DNC"`, `addresses`, `organization_domains`) – workspace-relative (`communication/campaign-dnc.json`, read from
+  the company workspace of the PC that sends, so the synced mail.json works on every PC) or absolute; mail delivery reads it before login and SMTP,
   checks the whole envelope and fails closed on invalid configuration. Domain entries include subdomains.
   Any credential value may be a `secret://<id>` handle, resolved only at connect time.
 * **Paid tools** (`apps/tool-price.ts`): an entry's `"tools": {"<MCP tool name>": {"cost": {"usdPerCall": 0.05}}}` – from

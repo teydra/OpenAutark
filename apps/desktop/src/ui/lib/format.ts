@@ -5,6 +5,7 @@
 // Owns: display formatting only. Never: parses user input into dates (schedules do that).
 
 import { toolDoing } from '../../shared/text/step-label.ts';
+import { linkWords } from '../../shared/text/clean.ts';
 
 /** English with the region of the browser locale (falls back to plain English). */
 export function uiLocale(language: string | undefined): string {
@@ -104,11 +105,10 @@ const KEPT = 0xe000;
  * ("task_1m5z…"), only emphasis around words goes.
  */
 export function plainPreview(markdown: string, max = 140): string {
-  const text = markdown
+  const text = linkWords(markdown
     .replace(ESCAPED, (_, char: string) => String.fromCharCode(KEPT + char.charCodeAt(0)))
     .replace(/```[\s\S]*?(```|$)/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' '))
     .replace(/^[ \t]{0,3}(?:#{1,6}[ \t]+|>[ \t]?|[*+][ \t]+)/gm, '')
     .replace(/(\*\*|__|~~)(?=\S)([\s\S]*?\S)\1/g, '$2')
     .replace(/(^|[^\p{L}\p{N}])[*_](?=\S)(.*?\S)[*_](?![\p{L}\p{N}])/gu, '$1$2')

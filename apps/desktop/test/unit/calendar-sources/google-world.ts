@@ -20,10 +20,12 @@ export async function until(check: () => boolean, rounds = 200): Promise<void> {
   assert.ok(check(), 'the condition was reached');
 }
 
-export async function setup(options: { secret?: boolean } = {}) {
+/** `own: false`: no app of the person's own in the settings – Autark's built-in one signs in. */
+export async function setup(options: { secret?: boolean; own?: boolean; env?: Record<string, string> } = {}) {
   const google = new FakeGoogle();
-  const w = world({ fetch: google.fetch, googleClientId: CLIENT });
-  if (options.secret !== false) {
+  const own = options.own !== false;
+  const w = world({ fetch: google.fetch, env: options.env, ...(own ? { googleClientId: CLIENT } : {}) });
+  if (own && options.secret !== false) {
     const secret = await w.vault.save({ label: 'Google client secret', kind: 'api_key', value: 'GOCSPX-secret-1', source: 'oauth2.googleapis.com' });
     w.settings.calendar.googleSecretId = secret.id;
   }

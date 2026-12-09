@@ -15,8 +15,8 @@
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
 // switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused for a
 // payment problem says "Off: payment problem" with a line of what the provider said (providers.ts billingHint).
-// 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, off
-// until the person turns it on; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
+// 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, on
+// by default since 09.12.2026, the person can turn it off; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
 // first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
 // 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
 // person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
@@ -44,7 +44,7 @@ import { extraUsageView } from './extra-usage.ts';
 import { ApiCredits } from './ApiCredits.tsx';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, recheckOnFocus, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
-import { billingHint, needsSignIn, planLabel, runningLabel, SIGN_IN, SIGN_OUT, stateLabel } from './providers.ts';
+import { billingHint, needsSignIn, planLabel, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
 const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli', 'grok-cli']);
@@ -127,7 +127,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const { account, siblings } = props;
   const [busy, run] = useBusy();
   const [showModels, setShowModels] = useState(false);
-  const listed = modelsOf(account, models.value);
+  const notRunning = account.enabled && account.state === 'unreachable'; // 09.12.2026: its server does not answer – no model of it looks usable
+  const listed = notRunning ? [] : modelsOf(account, models.value);
   const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
   const index = siblings.indexOf(account);
   // swap priorities with the neighbour so the order is explicit and stable
@@ -209,7 +210,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const running = runningLabel(props.running);
   const billing = billingHint(account);
   const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
-  const failing = account.enabled && account.state === 'error' ? account.checkMessage : undefined; // why its check fails on this PC
+  const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label)
+    : account.enabled && account.state === 'error' ? account.checkMessage : undefined; // why its check fails on this PC
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}

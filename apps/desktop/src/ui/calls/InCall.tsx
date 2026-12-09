@@ -7,7 +7,8 @@
 // does now), who listens, who knocks; the red Stop banner with Continue while work is on hold (saying "Stop" stops), else
 // the caption's last three lines (the person's partial words greyed; a voice line the person cut short shows the unheard
 // rest greyed); while this device shows its screen or camera, a red strip with Stop and the preview (ShareStrip.tsx, started
-// from the Audio menu); and 1.4.7679 (owner 07.12.2026, calm like Dot) only three controls – Mute, Audio, End.
+// from the Audio menu); and 1.4.7679 (owner 07.12.2026, calm like Dot) only three controls – Mute, Audio, End; in the Android app
+// (09.12.2026, owner: "a quick tap for the speaker") a fourth, the sound button – the route now, one tap to the next.
 // Owns: the screen's markup and its clock. Never: starts or ends audio (the chat header's start and end), changes state
 // itself (call-live-store.ts actions).
 
@@ -28,7 +29,7 @@ import { AudioPicker } from './AudioPicker.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
 import { captionView, knockingAgents, titleLine } from './in-call-model.ts';
 import { KnockChip } from './KnockChip.tsx';
-import { askPhoneRoutes, audioControlLabel, phoneRoutes } from './phone-route.ts';
+import { askPhoneRoutes, audioControlLabel, nextRoute, phoneRoutes, routeToggleHint, setPhoneRoute } from './phone-route.ts';
 import { Roster } from './Roster.tsx';
 import { ShareStrip } from './ShareStrip.tsx';
 import { StopBanner } from './StopBanner.tsx';
@@ -57,7 +58,9 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const stopped = !!state.stop;
   // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
   const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
-  useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the Audio control's word
+  useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
+  const routes = phoneRoutes.value;
+  const next = nextRoute(routes); // the sound button: one tap to the phone's next route (phone ⇄ speaker, Bluetooth when connected)
   return (
     <section class={`in-call ${props.layout}${stopped ? ' stopped' : ''}${state.voice?.mode === 'quiet' ? ' quiet' : ''}`} aria-label={`Call in ${title}`} data-call={state.callId}>
       <header class="in-call-head">
@@ -89,7 +92,12 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
         <button type="button" class="call-control" aria-pressed={muted} aria-label={muted ? 'Unmute' : 'Mute'} title={muted ? 'Unmute' : 'Mute'} onClick={() => setCallMuted(!muted)}>
           <Icon name="microphone" size={20} /><span>{muted ? 'Unmute' : 'Mute'}</span>
         </button>
-        <span class="call-control audio"><AudioPicker compact share={state.conversationId} /><span>{audioControlLabel(phoneRoutes.value)}</span></span>
+        {next && (
+          <button type="button" class="call-control sound" aria-pressed={routes?.current === 'speaker'} aria-label={routeToggleHint(routes)} title={routeToggleHint(routes)} onClick={() => setPhoneRoute(next)}>
+            <Icon name={routes?.current === 'speaker' ? 'speaker-high' : 'phone'} size={20} /><span>{audioControlLabel(routes)}</span>
+          </button>
+        )}
+        <span class="call-control audio"><AudioPicker compact share={state.conversationId} /><span>{next ? 'Audio' : audioControlLabel(routes)}</span></span>
         <button type="button" class="call-control hang-up" aria-label="Hang up" title="Hang up" onClick={props.onHangUp}>
           <Icon name="phone-disconnect" size={20} /><span>End</span>
         </button>

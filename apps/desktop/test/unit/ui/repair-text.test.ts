@@ -75,17 +75,17 @@ test('data this version cannot open names the release to go through, for old dat
   }
 });
 
-test('the keyring screen says what happened in the check’s own line and never asks to quit by hand', () => {
-  const { body } = problemText(problem('keyring_unavailable', { detail: 'Secure storage is not available on this system.' }), []);
-  assert.equal(body[0], 'Secure storage is not available on this system. Your data was not opened.');
-  assert.equal(problemText(problem('keyring_unavailable'), []).body[0], 'Your data was not opened.');
-  assert.doesNotMatch(body.join(' '), /quit/i);
+test('an unavailable password store offers retry and help without assuming there is a password prompt', () => {
+  const { title, body } = problemText(problem('keyring_unavailable', { detail: 'D-Bus could not reach Secret Service.' }), []);
+  assert.equal(title, 'Autark can’t open your computer’s password store');
+  assert.match(body[0]!, /Try again.*Help/);
+  assert.doesNotMatch(body.join(' '), /D-Bus|Secret Service|password window|quit/i);
 });
 
-test('a keyring that waits for the person says what to do there and that Autark goes on by itself', () => {
+test('a waiting password store points to the system window and says Autark opens on its own', () => {
   const { title, body } = problemText(problem('keyring_locked'), [copy], true);
-  assert.equal(title, 'Autark is waiting for your system keyring');
-  assert.match(body.join(' '), /password window on this PC.*new keyring.*starts by itself.*Try again/);
+  assert.equal(title, 'Autark is waiting for your password');
+  assert.match(body.join(' '), /computer’s password window.*Try again.*opens on its own/);
 });
 
 test('a lost device key on Linux points back to KDE before support; other systems never read it', () => {

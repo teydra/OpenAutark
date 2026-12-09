@@ -48,6 +48,6 @@ test('a PDF chip opens in the chat area on the desktop too (one rule with the ph
   const source = read('src/ui/chat/Attachments.tsx');
   assert.match(source, /if \(desktop\) return [^\n]*viewKind\(attachment\.mime, attachment\.name\) === 'pdf'/);
   const css = read('src/ui/styles/workspace-tabs.css');
-  assert.match(css, /\.pane-media\.kind-pdf-frame \.pane-stage \{[^}]*padding: 0;/);
+  assert.match(css, /\.pane-media\.kind-pdf-frame \.pane-stage[^{]*\{[^}]*padding: 0;/);
   assert.match(css, /\.pane-media-pdf \{[^}]*width: 100%; height: 100%;/);
 });

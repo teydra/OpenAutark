@@ -61,7 +61,7 @@ export function cleanMeeting(input: MeetingInput): MeetingInput {
     if (attendees.length > MEETING_LIMITS.attendees) throw new WorkforceError('bad_request', `At most ${MEETING_LIMITS.attendees} people per entry.`);
     out.attendees = attendees;
   }
-  if (input.online) out.online = true;
+  if (input.online) out.online = input.online.slice(0, MEETING_LIMITS.joinUrl);
   return out;
 }
 
@@ -127,11 +127,11 @@ export class SourceWrites {
     return this.landed(record, written, row);
   }
 
-  async remove(rowId: string): Promise<void> {
+  async remove(rowId: string, reason?: string): Promise<void> {
     const row = this.requireRow(rowId);
     const record = this.sourceOf(row);
     const provider = this.provider(record, 'remove');
-    await this.writing(record, () => provider.remove!(record, row));
+    await this.writing(record, () => provider.remove!(record, row, reason?.trim().slice(0, 500) || undefined));
     if (row.externalId) this.d.rows.change(record, [], [row.externalId]);
   }
 

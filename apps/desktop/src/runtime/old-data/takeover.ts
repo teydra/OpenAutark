@@ -52,8 +52,12 @@ export interface Takeover {
   workspaceInside: boolean;
   /** consent.ts: the person's to-do, their answer, the Manager's task after a yes. */
   consentTaskId?: string;
-  answer?: 'yes' | 'no';
+  answer?: 'yes' | 'no' | 'restore';
   recoverTaskId?: string;
+  /** consent.ts (bridge, 08.12.2026): the to-do that only offers to bring the folder back, how often it was asked, and that its answer was read. */
+  restoreTaskId?: string;
+  restoreAsked?: number;
+  restoreSettled?: boolean;
 }
 
 export const oldDataDir = (dataDir: string) => path.join(dataDir, OLD_DATA_DIR);
@@ -61,6 +65,13 @@ export const oldDataDir = (dataDir: string) => path.join(dataDir, OLD_DATA_DIR);
 /** The note of the start that set data aside, or undefined. */
 export function oldProfileNote(dataDir: string): OldProfileNote | undefined {
   try { return parseOldProfileNote(readFileSync(path.join(dataDir, OLD_PROFILE_FILE), 'utf8')); } catch { return undefined; }
+}
+
+/** consent.ts: the note says the to-do offered to bring its folder back (and a problem from the last try was told). */
+export function markRestoreOffered(dataDir: string, note: OldProfileNote): void {
+  const file = path.join(dataDir, OLD_PROFILE_FILE);
+  writeFileSync(`${file}.part`, `${JSON.stringify({ ...note, restoreOffered: true, restoreProblem: undefined }, null, 2)}\n`, { mode: 0o600 });
+  renameSync(`${file}.part`, file);
 }
 
 export function readMarker(dataDir: string): Takeover | undefined {
@@ -142,7 +153,8 @@ export async function takeSecrets(s: Services, rows: OldSecret[], groups: Return
 export async function takeOverOldData(s: Services): Promise<Takeover | undefined> {
   const dataDir = s.paths.data;
   const note = oldProfileNote(dataDir);
-  if (!note || readMarker(dataDir)) return undefined;
+  // A marker of another folder (this folder was itself set aside and brought back) does not count: this note's folder is new.
+  if (!note || readMarker(dataDir)?.source === note.path) return undefined;
   const oldDir = note.path;
   const result: Takeover = {
     version: 1, source: oldDir, reason: note.reason, ...(note.schema !== undefined ? { schema: note.schema } : {}), at: s.clock.now(),
