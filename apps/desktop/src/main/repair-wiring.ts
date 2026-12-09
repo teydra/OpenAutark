@@ -1,4 +1,4 @@
-// Desktop half of the repair actions. Owns: Downloads and relaunching the same company (start fresh, and Try again without a
+// Desktop half of the repair actions. Owns: Downloads and relaunching the same company (start fresh, bring back old data, and Try again without a
 // keyring: Chromium keeps its keyring answer for the life of the app process, so only a new process checks again).
 import path from 'node:path';
 import { app } from 'electron';
@@ -6,10 +6,10 @@ import { WorkforceError } from '../shared/errors.ts';
 import { startAfterQuit } from './app-relaunch.ts';
 import { appCommand, companyArgs } from './companies.ts';
 import type { HostServicesDeps } from './host-services.ts';
-import { FRESH_FLAG, stageFreshStart } from './old-profile.ts';
+import { FRESH_FLAG, stageFreshStart, stageBringBack } from './old-profile.ts';
 import { keyringStillClosed } from './linux-keyring.ts';
 
-export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairDownloads' | 'repairRelaunch' | 'keyringStillClosed'> {
+export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairBringBack' | 'repairDownloads' | 'repairRelaunch' | 'keyringStillClosed'> {
   let planned = false;
   const assertFree = () => { if (planned || updating()) throw new WorkforceError('conflict', 'Autark is already restarting.'); };
   const relaunch = (extra: string[]) => {
@@ -37,6 +37,14 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
         relaunch([`${FRESH_FLAG}${stageFreshStart(dataDir, app.getVersion(), schema)}`]);
       } catch {
         throw new WorkforceError('conflict', 'Could not prepare to start fresh. Your data folder was not moved.');
+      }
+    },
+    repairBringBack: appSchema => {
+      assertFree();
+      try {
+        relaunch([`${FRESH_FLAG}${stageBringBack(dataDir, app.getVersion(), appSchema)}`]);
+      } catch {
+        throw new WorkforceError('conflict', 'Could not prepare to bring back your old data. Nothing was moved.');
       }
     },
     repairRelaunch: () => {
