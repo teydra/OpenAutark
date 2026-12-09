@@ -108,7 +108,7 @@ test('OpenAI\'s own speech models end on 06.01.2027: refused before sending, so 
 
 test('mediaTarget: off, a chosen model gone or nothing set up → a clear error naming the setting or the key; CLI accounts have no endpoint', () => {
   const none = { ...services([account('acc_local', 'local', 'http://127.0.0.1:9100/v1')]), catalog: { list: () => [], get: () => undefined } } as unknown as GenerateServices;
-  assert.throws(() => mediaTarget(none, 'image'), /Image generation is not set up: sign in to Codex with a ChatGPT plan, or add an OpenAI or Gemini API key \(Settings › Models\)/);
+  assert.throws(() => mediaTarget(none, 'image'), /Image generation is not set up: sign in to Codex with a ChatGPT plan or to Google Antigravity, or add an OpenAI or Gemini API key \(Settings › Models\)/);
   assert.throws(() => mediaTarget(none, 'tts'), /Speech generation is not set up: download the local voice/);
   assert.throws(() => mediaTarget(none, 'music'), /Music generation is not set up: add a Gemini API key, an ElevenLabs key or a fal\.ai key/);
   assert.throws(() => mediaTarget(none, 'sound'), /Sound effect generation is not set up: add an ElevenLabs key or a fal\.ai key/);

@@ -27,11 +27,13 @@ export async function runCli(supervisor: Supervisor, exe: Executable, args: stri
   /**
    * The process may be saving a sign-in: never killed at once. Answered (until, or its own end), its stdin is closed
    * and it ends by itself; timed out, it runs on with its input open (it may still answer, then its stdin is closed).
-   * Its tree is killed only if it still runs graceMs after the call resolved. Without it: killed when the call resolves.
+   * Its tree is killed only if it still runs graceMs after the call resolved. Without it: killed before the call resolves.
    */
   graceMs?: number;
   /** One process of this group at a time: the call starts only once the group's previous process is gone. */
   group?: string;
+  /** The caller's stop: the call ends at once (code null) and the process is released like after a timeout. */
+  signal?: AbortSignal;
 } = {}): Promise<CliResult> {
   const max = options.maxBytes ?? 32 * 1024;
   const spawn = {
@@ -51,15 +53,22 @@ export async function runCli(supervisor: Supervisor, exe: Executable, args: stri
       if (done) return;
       done = true;
       clearTimeout(timer);
-      if (options.graceMs === undefined) void lease.release();
+      options.signal?.removeEventListener('abort', stop);
+      const answer = () => resolve({ code: early ? 0 : code, stdout, stderr, timedOut });
+      // without a grace the process is gone before the caller goes on (it may remove files the process still writes)
+      if (options.graceMs === undefined) void lease.release().finally(answer);
       else {
         if (!timedOut) closeInput(); // answered: nothing waits on a refresh any more
         void lease.releaseAfter(options.graceMs);
+        answer();
       }
-      resolve({ code: early ? 0 : code, stdout, stderr, timedOut });
     };
     const timer = setTimeout(() => { timedOut = true; finish(null); }, options.timeoutMs ?? 10_000);
     timer.unref?.();
+    const stop = () => finish(null);
+    if (options.signal?.aborted) stop();
+    else options.signal?.addEventListener('abort', stop, { once: true });
+    child.stdout?.setEncoding?.('utf8'); // a character split between two chunks stays one (German text)
     child.stdout?.on('data', (chunk: Buffer | string) => {
       if (stdout.length < max) stdout += chunk.toString().slice(0, max - stdout.length);
       if (!options.until?.(stdout)) return;

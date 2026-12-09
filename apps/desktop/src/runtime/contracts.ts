@@ -441,6 +441,8 @@ export interface RuntimeServices {
   runs: RunJournal;
   /** Addition (MM1): speech to text for dictation and agents hearing recordings (voice/transcribe.ts). */
   stt: SpeechToText;
+  /** One headless run of the Antigravity CLI, for the media its login makes (models/agy/cli.ts); unset in narrow tests. */
+  agy?: import('./models/agy/cli.ts').AgyCli;
   /** Sicher-Runde 19.11.2026: the security gate – Trust AI or Secure mode, approval requests (security/service.ts). */
   security: SecurityService;
 }
