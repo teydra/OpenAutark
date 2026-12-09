@@ -134,6 +134,7 @@ test('marker-only test folder beside the old name\'s data: it stays where it is,
   mkdirSync(data);
   writeFileSync(path.join(data, KEYRING_MARKER), OLD_FOLDER);
   writeFileSync(path.join(data, 'Local State'), '{}'); // Electron's own entries stay with their keyring too
+  writeFileSync(path.join(data, '.DS_Store'), ''); // Finder writes it as soon as someone opens the folder
 
   const moved = moveAsideOldProfile({ dataDir: data, version: '0.3.44' });
   assert.equal(moved.kind, 'moved');
