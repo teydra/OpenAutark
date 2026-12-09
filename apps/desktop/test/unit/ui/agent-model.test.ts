@@ -34,7 +34,7 @@ test('"Now" asks first, in English: title, text and the two buttons', () => {
     body: 'The agent reads the whole conversation again with the new model. That costs more.',
     confirmLabel: 'Switch now',
   });
-  const page = read('team/AgentDetails.tsx');
+  const page = read('team/AgentModelPicker.tsx');
   assert.match(page, /if \(when === 'now' && model && !\(await confirm\(SWITCH_NOW_CONFIRM\)\)\) return;/, 'cancel: nothing is sent');
   assert.match(page, /rpc\.call\('models\.setPolicy', switchRequest\(agentId, agent\.modelPolicy, model, when\)\)/);
   const dialog = read('lib/dialog.tsx');
@@ -53,7 +53,8 @@ test('a start model that waits for the next context is named pending until the a
 test('the agent page shows the model it is on and opens the choice on a click', () => {
   const page = read('team/AgentDetails.tsx');
   assert.match(page, /<Row label="Model" hint=\{hint\}>/);
-  assert.match(page, /onClick=\{\(\) => setOpen\(!open\)\}>\s*<span class="chip-label">\{value\}<\/span>/, 'the button carries the current model');
+  assert.match(page, /<AgentModelPicker key=\{agentId\} agent=\{agent\} label=\{value\}/, 'the row hands the picker the current model');
+  assert.match(read('team/AgentModelPicker.tsx'), /onClick=\{\(\) => show\(!open\)\}>\s*<span class="chip-label">\{props\.label\}<\/span>/, 'the button carries the current model');
   assert.doesNotMatch(page, /Start model/, 'one row: the former Now and Start model rows are one');
 });
 

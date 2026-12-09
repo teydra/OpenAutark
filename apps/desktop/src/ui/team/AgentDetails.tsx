@@ -22,24 +22,22 @@
 // moves when a run starts or ends.
 // Owns: these sections. Never: invents data – the folder and skills come from the runtime; never polls.
 
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import '../../shared/api/methods-agent-core.ts'; // agents.core (module augmentation)
 import type { Agent } from '../../shared/model/org.ts';
 import { HUMAN_FILE, MAX_HUMAN_MD, SYSTEM_FILE, type AgentCoreInfo } from '../../shared/model/agent-core.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { Schedule } from '../../shared/model/tasks.ts';
-import { Icon, Popover } from '../lib/ui.tsx';
-import { confirm } from '../lib/dialog.tsx';
-import { pendingModel, SWITCH_HINT, SWITCH_LABEL, SWITCH_NOW_CONFIRM, switchRequest, type SwitchWhen } from './agent-model.ts';
+import { Icon } from '../lib/ui.tsx';
+import { pendingModel } from './agent-model.ts';
+import { AgentModelPicker } from './AgentModelPicker.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { models } from '../lib/store.ts';
 import { useLoad } from '../lib/use-load.ts';
 import { platform } from '../lib/platform.ts';
-import { isChatModel } from '../lib/model-fit.ts';
 import { modelShortName, nameWithSource } from '../lib/model-name.ts';
 import { modelLine, shownOf, temperatureTitle, withTemperature } from '../chat/live-text.ts';
-import { AUTO } from '../lib/route-preview.ts';
 import { ownRun, ownRuns } from '../lib/working.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -86,10 +84,6 @@ function NowRow(props: { agent: Agent; readOnly: boolean }) {
   const { agent } = props;
   const agentId = agent.id;
   const live = ownRun(agentId);
-  const anchor = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<string | undefined>(); // the model whose timing is being chosen ('' = Auto never gets here)
-  useEffect(() => { if (!open) setPicked(undefined); }, [open]);
   const [last, setLast] = useState<Route | undefined>();
   useEffect(() => setLast(undefined), [agentId]); // another agent: never the last one's turn
   useLoad(() => {
@@ -122,57 +116,10 @@ function NowRow(props: { agent: Agent; readOnly: boolean }) {
   const pendingName = pending ? models.value.find((model) => model.id === pending)?.name ?? modelShortName(pending) ?? pending : undefined;
   const hint = pendingName ? `${pendingName} from its next context` : live ? 'Working now' : last ? 'Its last turn' : 'Not working now';
   const locked = props.readOnly || !can('models.setPolicy');
-  const apply = async (model: string, when: SwitchWhen) => {
-    setOpen(false);
-    if (when === 'now' && model && !(await confirm(SWITCH_NOW_CONFIRM))) return;
-    try { await rpc.call('models.setPolicy', switchRequest(agentId, agent.modelPolicy, model, when)); } catch (error) { toastError(error, 'Could not save the model'); }
-  };
-  // the catalog's order (newest of each family first, older versions below)
-  const chat = models.value.filter((model) => (model.available && isChatModel(model)) || model.id === pin);
   const title = stance ? `${line} · ${stance}` : value;
-  const name = (id: string) => models.value.find((model) => model.id === id)?.name ?? id;
   return (
     <Row label="Model" hint={hint}>
-      {locked ? <span class="agent-row-label" title={title}>{value}</span> : (
-        <>
-          <button ref={anchor} type="button" class="chip model-chip agent-model" aria-haspopup="menu" aria-expanded={open} title={title} onClick={() => setOpen(!open)}>
-            <span class="chip-label">{value}</span>
-            <Icon name="caret-down" size={12} class="chip-caret" />
-          </button>
-          <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="bottom-end" width={300} class="menu model-menu" role="menu" label="Model">
-            {picked === undefined ? (
-              <div class="model-list">
-                <button type="button" class="menu-item" role="menuitemradio" aria-checked={!pin} onClick={() => void apply('', 'next')}>
-                  <span class="menu-label"><span>{`${AUTO} – chosen per task`}</span></span>
-                  {!pin && <Icon name="check" size={16} class="menu-check" />}
-                </button>
-                {chat.map((model) => (
-                  <button key={model.id} type="button" class={`menu-item model-option${model.available ? '' : ' unavailable'}`} role="menuitemradio" aria-checked={pin === model.id}
-                    title={model.id} onClick={() => setPicked(model.id)}>
-                    <span class="menu-label">
-                      <span>{model.available ? model.name : `${model.name} (unavailable)`}</span>
-                      {model.newer && <small class="model-option-details">Older version</small>}
-                    </span>
-                    {pin === model.id && <Icon name="check" size={16} class="menu-check" />}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div class="model-list">
-                <p class="menu-title" role="presentation">{name(picked)}</p>
-                {(['next', 'now'] as const).map((when) => (
-                  <button key={when} type="button" class="menu-item" role="menuitem" onClick={() => void apply(picked, when)}>
-                    <span class="menu-label"><span>{SWITCH_LABEL[when]}</span><small class="model-option-details">{SWITCH_HINT[when]}</small></span>
-                  </button>
-                ))}
-                <button type="button" class="menu-item" role="menuitem" onClick={() => setPicked(undefined)}>
-                  <span class="menu-label"><span>Back</span></span>
-                </button>
-              </div>
-            )}
-          </Popover>
-        </>
-      )}
+      {locked ? <span class="agent-row-label" title={title}>{value}</span> : <AgentModelPicker key={agentId} agent={agent} label={value} title={title} />}
     </Row>
   );
 }

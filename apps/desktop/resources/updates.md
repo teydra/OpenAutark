@@ -10,6 +10,7 @@ here before it ships (the release check looks for it).
 Phone: a big video, recording or picture from a chat now plays on the phone (it loads when the person taps "Load video", and shows how far it is), and Save to phone / Download saves a big file instead of showing a bare icon: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). A file that cannot be played, shown or saved says why in plain words and how to get it. Nothing is read or sent until the person taps.
 Nothing from an older version has to be repaired.
 Linux: when Autark can’t open your computer’s password store, it explains what to do next in plain English. Find technical details under “More…”.
+Tasks: when an Ollama model is too small for a task, the task says why and offers Choose model next to Retry.
 
 ## 0.3.42
 
