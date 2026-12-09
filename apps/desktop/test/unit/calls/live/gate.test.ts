@@ -62,8 +62,8 @@ test('readListenerAnswer: JSON text or object, ids or names, at most two, once e
   assert.doesNotMatch(long?.bids[0].about ?? '', /\n|^ /);
   assert.deepEqual(readListenerAnswer('```json\n{"live":true,"bids":[]}\n```', candidates), { live: true, bids: [] });
   for (const nonsense of ['no idea', '{"bids":"Carla","live":true}', '{"bids":[]}', '{"pick":["Carla"],"live":true,"why":""}', '[]', 42, null]) assert.equal(readListenerAnswer(nonsense, candidates), undefined, String(nonsense));
-  const schema = GATE_SCHEMA as { properties: { bids: { maxItems: number; items: { required: string[] } } }; required: string[] };
-  assert.equal(schema.properties.bids.maxItems, 2);
+  const schema = GATE_SCHEMA as { properties: { bids: { items: { required: string[] } } }; required: string[] };
+  assert.doesNotMatch(JSON.stringify(GATE_SCHEMA), /maxItems|minItems|maxLength|minLength/, 'a bound Anthropic\'s structured output refuses with 400 (0.3.42 group call: "The model did not accept this request"); readListenerAnswer holds the limits');
   assert.deepEqual([...schema.required].sort(), ['bids', 'live']);
   assert.deepEqual([...schema.properties.bids.items.required].sort(), ['about', 'agentId']);
 });
