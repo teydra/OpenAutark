@@ -51,7 +51,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
 
   const record = defineTool<{ name: string; description: string; serial?: string }>({
     name: 'phone.record_input',
-    description: `Records the person's own private taps or swipes on their phone (a lock pattern, a PIN keypad, a drawing) as a secret I never see. A small red bar shows; the person gets the screen in front of them (an unlock code: phone locked first), taps Start, enters it, taps Stop (↺ redoes – not on the lock screen –, ✕ discards; ${RECORD_SECONDS} s for Start, a fresh ${RECORD_SECONDS} s for Stop). Only Start to Stop is recorded. I get the secret:// handle and a description; phone.enter_input replays it, waking and swiping up itself. Text secrets: secrets.save.`,
+    description: `Records the person's own private taps or swipes on the phone (a lock pattern, a PIN keypad, a drawing) as a secret I never see. A small red bar shows; the person gets the screen in front of them (an unlock code: phone locked first), taps Start (${RECORD_SECONDS} s), enters it, taps Stop (fresh ${RECORD_SECONDS} s; ↺ redoes, not on the lock screen; ✕ discards). Only Start to Stop is recorded. I get the secret:// handle and a description; phone.enter_input replays it, waking and swiping up itself. Text secrets: secrets.save.`,
     inputSchema: {
       type: 'object',
       properties: {
