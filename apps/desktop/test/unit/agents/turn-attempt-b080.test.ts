@@ -193,7 +193,6 @@ test('a stalled attempt journals how long the engine was silent (quietMs), besid
   } finally { mock.timers.reset(); }
 });
 
-
 test('each selected attempt logs only its run and resolved engine and model', async () => {
   const h = setup();
   const logs: Array<{ message: string; data: unknown }> = [];
@@ -203,8 +202,8 @@ test('each selected attempt logs only its run and resolved engine and model', as
   await runAttempt(h.services, planOf(h), turn, h.request({ runId: 'run_launch' }), undefined);
   const fallback = { ...h.routed(), model: 'fallback-model' };
   await runAttempt(h.services, planOf(h), fallback, h.request({ runId: 'run_launch' }), undefined);
-  assert.deepEqual(logs.filter((entry) => entry.message === 'engine launch'), [
-    { message: 'engine launch', data: { runId: 'run_launch', engine: turn.engine.id, model: turn.model } },
-    { message: 'engine launch', data: { runId: 'run_launch', engine: fallback.engine.id, model: 'fallback-model' } },
+  assert.deepEqual(logs.filter((entry) => entry.message === 'engine dispatch attempt'), [
+    { message: 'engine dispatch attempt', data: { runId: 'run_launch', engine: turn.engine.id, model: turn.model } },
+    { message: 'engine dispatch attempt', data: { runId: 'run_launch', engine: fallback.engine.id, model: 'fallback-model' } },
   ]);
 });

@@ -28,8 +28,6 @@ export interface NativeTimeoutOptions {
   deliveryMs?: number;
   /** Right before every engine request, the continuations too; a throw ends the attempt with it (30.11.2026: the cost lock). */
   before?: () => void;
-  /** Once per routed attempt, immediately before its first engine invocation. */
-  onLaunch?: () => void;
 }
 
 interface Call {
@@ -69,7 +67,6 @@ export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInp
   let hadCost = false;
   let callsBefore = 0; // the model calls of the segments before this one (each engine process counts from one)
   let next = input;
-  let launched = false;
   let compacted = false;
   let traceAsText: string | undefined;
   const files: NonNullable<EngineTurnResult['files']> = [];
@@ -161,7 +158,7 @@ export async function runWithNativeTimeouts(engine: Engine, input: EngineTurnInp
       input.onEvent(value);
     };
     let result: EngineTurnResult;
-    try { options.before?.(); if (!launched) { launched = true; options.onLaunch?.(); } result = await engine.run({ ...next, onEvent: event, signal, beforeDispatch: options.before }); }
+    try { options.before?.(); result = await engine.run({ ...next, onEvent: event, signal, beforeDispatch: options.before }); }
     finally {
       ended = true;
       for (const call of calls.values()) clear(call);
