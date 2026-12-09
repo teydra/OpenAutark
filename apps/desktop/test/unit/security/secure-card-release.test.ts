@@ -1,0 +1,143 @@
+// 09.12.2026 (task 3.4.14, a tester's manual test on 0.3.40 with a real Codex engine: 0 of 4 held answers named Secure mode;
+// after the switch to Trust AI the work got done but the "Allow once" to-dos stayed under Needs you):
+// (1) a step Secure mode holds says so on the request's own to-do – the person does not depend on the model; every other
+//     hold keeps its old line; (2) the refusal the model reads names Secure mode first, with the app's English labels;
+// (3) a settings change that opens a held step ends its request and to-do and wakes the agent once (carefully: it may have
+//     done the step already), leaves a step that still asks, and never switches anything itself.
+// Owns: these assertions only.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { agent, harness } from '../chat/harness.ts';
+import { SettingsStore } from '../../../src/runtime/settings/service.ts';
+import { Security } from '../../../src/runtime/security/service.ts';
+import { SECURITY_LABELS, securityDefaults, type SecurityMode, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
+import { securityOf } from '../../../src/shared/model/system.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+
+const root = path.resolve('secure-card-release-root');
+
+function setup(mode: SecurityMode, security: Partial<SecuritySettings> = {}, waitMs = 10) {
+  const h = harness();
+  const settings = new SettingsStore({ db: h.db, bus: h.bus, clock: h.clock, env: { locale: 'en-US', timezone: 'UTC' } });
+  settings.update({ profile: { name: 'Mia' }, security: { ...securityDefaults(mode), ...security } } as never);
+  const services = h.services as RuntimeServices;
+  services.settings = settings;
+  services.paths = { data: path.join(root, 'data'), workspace: path.join(root, 'Workforce'), resources: path.join(root, 'res'), temp: path.join(root, 'data', 'tmp') } as RuntimeServices['paths'];
+  h.org.add(agent('ag_tom', 'Tom'));
+  h.org.add(agent('ag_eva', 'Eva'));
+  const sec = new Security({ services: () => services, waitMs });
+  services.security = sec;
+  const switchTo = (to: SecurityMode) => settings.update({ security: { ...securityOf(settings.get()), mode: to } } as never);
+  const later = () => new Promise((resolve) => setImmediate(resolve)); // the review runs one microtask after a settings change
+  return { ...h, settings, sec, switchTo, later };
+}
+
+type Req = Parameters<Security['gate']>[0];
+const step = (extra: Partial<Req> = {}): Req => ({ agentId: 'ag_tom', capability: 'commands', summary: 'Run: npm install', fingerprint: `fp_${Math.random()}`, ...extra });
+const textOf = async (sec: Security, req: Req) => { const result = await sec.gate(req); assert.equal(result.ok, false); return (result as { text: string }).text; };
+const notesOf = (h: ReturnType<typeof setup>): string[] => h.tasks.todos(50).map((todo) => todo.notes);
+
+test('a hold Secure mode causes: the to-do says Secure mode is the reason and where to change it, with a link to Settings › Security', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  await textOf(h.sec, step());
+  const [notes] = notesOf(h);
+  assert.match(notes, /Secure mode is on for this PC, so Autark asks you first\./);
+  assert.match(notes, /In Trust AI mode the team does this alone/);
+  assert.ok(notes.includes('[Settings › Security](#/settings/security)'), notes);
+  const push = h.notified.find((n) => n.kind === 'todo');
+  assert.ok(push?.body?.includes('Settings › Security') && !push.body.includes(']('), 'the push shows the link as its words: ' + push?.body);
+});
+
+test('a switch the person set to Ask in Trust AI mode too (and Trust AI mode itself) keeps the old line on its to-do', async () => {
+  const both = setup('secure', { message: 'ask' });
+  await textOf(both.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
+  assert.deepEqual(notesOf(both), [`${SECURITY_LABELS.message} is closed on this PC until you answer.`]);
+  const trust = setup('trust', { message: 'ask' });
+  await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
+  assert.deepEqual(notesOf(trust), [`${SECURITY_LABELS.message} is closed on this PC until you answer.`]);
+});
+
+test('the answer the model reads while the ask waits names Secure mode first and sends the person to the request, not to Settings', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  const text = await textOf(h.sec, step());
+  assert.ok(text.startsWith('BLOCKED – not executed. Why: Secure mode holds'), text);
+  assert.ok(text.indexOf('Secure mode') < text.indexOf('to-dos'), 'the reason comes before the sentence about the to-dos');
+  assert.match(text, /that Secure mode is why \(the words "Secure mode", also when I write in another language\)/);
+  assert.match(text, /open that request under Tasks and tap "Allow once"/);
+  assert.doesNotMatch(text, /Settings/, 'the card carries the way to switch');
+  assert.match(text, /I never report it as done/);
+});
+
+test('a step Secure mode closes with no ask names Secure mode and the English labels', async () => {
+  const h = setup('secure');
+  const text = await textOf(h.sec, step({ capability: 'money', summary: 'Pay 20 € at shop.example' }));
+  assert.match(text, /that Secure mode is why \(the words "Secure mode"\), with where to change it: Settings › Security \(Trust AI, or this one switch\)\. Those names stay in English, exactly as the app shows them, also when I write in another language/);
+  assert.match(text, /Trust AI mode does not close it/);
+});
+
+test('switching to Trust AI ends the held requests it opens (to-do done, quiet) and leaves the one that still asks', async () => {
+  const h = setup('secure', { commands: 'ask', message: 'ask' });
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  const stop = h.sec.follow();
+  await textOf(h.sec, step({ chatId: chat.id }));
+  await textOf(h.sec, step({ chatId: chat.id, capability: 'message', summary: 'Send a mail to Anna' }));
+  const [commands, message] = h.tasks.todos(50);
+  assert.equal(h.sec.requests().length, 2);
+  h.switchTo('trust');
+  await h.later();
+  assert.deepEqual(h.sec.requests().map((r) => r.capability), ['message'], 'Trust AI mode still asks before a message');
+  assert.equal(h.tasks.get(commands.id)?.status, 'done');
+  assert.equal(h.tasks.get(commands.id)?.result?.summary, 'Trust AI allows it');
+  assert.equal(h.tasks.get(message.id)?.status, 'open');
+  assert.equal(securityOf(h.settings.get()).mode, 'trust', 'closing a to-do never changes a setting');
+  stop();
+});
+
+test('a held request the settings open wakes its agent once, and the note says not to repeat what is already done', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
+  h.sec.follow();
+  await textOf(h.sec, step({ chatId: chat.id, summary: 'Run: npm install', fingerprint: 'fp_install' }));
+  await textOf(h.sec, step({ chatId: chat.id, summary: 'Run: npm test' }));
+  h.switchTo('trust');
+  await h.later();
+  const wakes = h.wakeRows();
+  assert.equal(wakes.length, 1, 'both steps of one chat: one wake');
+  assert.equal(wakes[0].agent_id, 'ag_tom');
+  assert.equal(wakes[0].conversation_id, chat.id);
+  assert.match(wakes[0].note ?? '', /"Run: npm install", "Run: npm test"/);
+  assert.match(wakes[0].note ?? '', /If I already did them since, or they are no longer needed, I do not run them again/);
+  // no "once" grant is left behind: back in Secure mode the same step asks again
+  h.switchTo('secure');
+  const again = await h.sec.gate(step({ chatId: chat.id, summary: 'Run: npm install', fingerprint: 'fp_install' }));
+  assert.equal(again.ok, false);
+});
+
+test('a call that is still waiting goes on by itself when the settings open its step: no wake', async () => {
+  const h = setup('secure', { commands: 'ask' }, 5_000);
+  h.sec.follow();
+  const pending = h.sec.gate(step({ chatId: h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id }));
+  const [todo] = h.tasks.todos(50);
+  h.switchTo('trust');
+  await h.later();
+  assert.deepEqual(await pending, { ok: true });
+  assert.equal(h.tasks.get(todo.id)?.status, 'done');
+  assert.equal(h.wakeRows().length, 0);
+});
+
+test('"Always" for a switch also ends the other requests of that switch, and keeps its own answer on the to-do it was given on', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  h.sec.follow();
+  await textOf(h.sec, step({ summary: 'Run: first', fingerprint: 'fp_first' }));
+  await textOf(h.sec, step({ agentId: 'ag_eva', summary: 'Run: second', fingerprint: 'fp_second' }));
+  const [first, second] = h.tasks.todos(50);
+  const firstRequest = h.sec.requests().find((r) => r.summary === 'Run: first')!;
+  h.sec.answer(firstRequest.id, 'setting');
+  await h.later();
+  assert.equal(h.sec.requests().length, 0);
+  assert.equal(h.tasks.get(first.id)?.result?.summary, `Always: ${SECURITY_LABELS.commands}`);
+  assert.equal(h.tasks.get(second.id)?.status, 'done');
+  assert.deepEqual(h.wakeRows().map((w) => w.agent_id).sort(), ['ag_eva', 'ag_tom'], 'each agent is woken once');
+});

@@ -131,7 +131,7 @@ export class FakeServers {
 }
 
 export class FakeOAuth implements AppOAuth {
-  readonly begins: Array<{ appId: string; resourceUrl: string; challenge: McpAuthRequired; appName: string }> = [];
+  readonly begins: Array<{ appId: string; resourceUrl: string; challenge: McpAuthRequired; appName: string; home?: string }> = [];
   readonly grants = new Set<string>();
   readonly forgotten: string[] = [];
   readonly cancelled: string[] = [];
@@ -139,7 +139,7 @@ export class FakeOAuth implements AppOAuth {
   closed = false;
   private readonly open = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
 
-  async begin(input: { appId: string; resourceUrl: string; challenge: McpAuthRequired; appName: string }): Promise<OAuthStart> {
+  async begin(input: { appId: string; resourceUrl: string; challenge: McpAuthRequired; appName: string; home?: string }): Promise<OAuthStart> {
     this.begins.push(input);
     if (this.unsupported) throw new OAuthUnsupported();
     let resolve!: () => void;

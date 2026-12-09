@@ -2,14 +2,20 @@
 // cap (metadata GETs follow at most 3 redirects, each hop checked by the URL rule; POSTs never follow one, so a code
 // or a token is never forwarded elsewhere), form and JSON bodies, the URL rule for every endpoint (HTTPS, no
 // credentials in it; plain HTTP only on this PC – and this PC, a private or link-local address only for an app that
-// is itself on this PC, so a remote app's metadata can never point the runtime or the browser at a local service),
+// is itself on this PC, so a remote app's metadata can never point the runtime or the browser at a local service;
+// 3.1.138: an app at a home-network http address the person typed keeps every address on exactly that origin),
 // and failures as user-safe sentences: the HTTP status and a short OAuth error code at most, never a URL, a body or a
 // token.
 // Owns: that surface and OAuthHttpError. Never: logs a request or a response, or keeps a token.
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { homeOrigin } from '../../../shared/home-address.ts';
 
 export type FetchLike = typeof fetch;
+
+/** Which hosts an app's sign-in addresses may name: true – the app is on this PC; false – it is not; a string – the home
+ *  origin (shared/home-address.ts) of an address the person typed: that origin and nothing else. */
+export type Reach = boolean | string;
 
 export const HTTP_TIMEOUT_MS = 20_000;
 /** Metadata, registration and token answers are small; anything larger is refused. */
@@ -51,13 +57,14 @@ export function isLocalUrl(url: URL): boolean {
 /**
  * `value` as an endpoint URL, or undefined: HTTPS, or HTTP only on this PC (tests, local servers); never with a user
  * or password in it, never a fragment. `local` false (the app is not on this PC): no loopback, private or link-local
- * host at all.
+ * host at all. `local` a home origin: that origin only, plain http included.
  */
-export function endpointUrl(value: unknown, local = true): URL | undefined {
+export function endpointUrl(value: unknown, local: Reach = true): URL | undefined {
   if (typeof value !== 'string' || value.length > 2048) return undefined;
   let url: URL;
   try { url = new URL(value); } catch { return undefined; }
   if (url.username || url.password || url.hash) return undefined;
+  if (typeof local === 'string') return homeOrigin(url.href) === local ? url : undefined;
   if (!local && PRIVATE_HOST.test(url.hostname)) return undefined;
   if (url.protocol === 'https:') return url;
   return url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname) ? url : undefined;
@@ -97,8 +104,8 @@ export interface CallInit {
   json?: unknown;
   headers?: Record<string, string>;
   timeoutMs?: number;
-  /** GET redirects may lead to this PC (endpointUrl's `local`; default: no). */
-  local?: boolean;
+  /** Where GET redirects may lead (endpointUrl's `local`; default: not to this PC). */
+  local?: Reach;
 }
 
 /**

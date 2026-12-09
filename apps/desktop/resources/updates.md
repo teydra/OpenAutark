@@ -5,6 +5,15 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.42
+
+GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a code is copied and github.com/login/device opens); no token to paste. An older pasted-token connection keeps working until the person signs in. OpenAutark is starred only after the person says yes.
+Connected apps: Settings › Apps lists Miro, Netlify and Microsoft Learn; an agent asked to connect something reads the same list first.
+Home Assistant and other apps on the home network (for example http://homeassistant.local:8123) connect over plain http when the person adds the address themselves in Settings › Apps.
+Permissions: after the person answers a permission ask with Allow once, Always or Decline in the ask's own view, the app goes back to the chat that asked; a waiting agent points to the open ask, not to Settings.
+Phone: the red recording bar says to tap ✓ Done when the code or pattern is entered, and its buttons fit small screens.
+Nothing from an older version has to be repaired.
+
 ## 0.3.41
 
 Calls: when the PC no longer holds the person's screen or camera share while they are still in the call, the share ends on their device too and a short note says so; they share again if they still want to.

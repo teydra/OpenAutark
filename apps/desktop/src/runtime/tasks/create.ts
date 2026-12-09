@@ -33,7 +33,7 @@ import { chatTitleFor } from '../chat/titles.ts';
 
 /** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
 /** `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team). */
-export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string }
+export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
 function runsOf(t: TaskServiceImpl, createdBy: string) {
@@ -93,6 +93,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
       movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
       ...(input.item ? { item: { ...input.item } } : {}), ...(input.again ? { again: input.again } : {}),
       ...(team && options.team?.trim() ? { team: options.team.trim() } : {}),
+      ...(options.askedIn ? { askedIn: options.askedIn } : {}),
     },
     sort: now, rev: 0, createdAt: now, updatedAt: now,
   };

@@ -9,6 +9,7 @@ import '../../../shared/api/methods-apps.ts';
 import { APP_ID_PATTERN } from '../../../shared/model/apps.ts';
 import '../../contracts/apps.ts';
 import type { AppsService } from '../../contracts/apps.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
 import { bad, input, onlyKeys } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 
@@ -119,6 +120,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('apps.add', { agent: 'accounts', secure: true, params: { type: 'object', properties: { entries: { type: ['array', 'null'] } } } }, (params, ctx) => {
     const entries = addEntries(params);
-    return appsOf(ctx).mutate({ kind: 'add', entries });
+    // 3.1.138: only the person's own add (their window or phone, never an agent's wf) lets a home address use plain http.
+    return appsOf(ctx).mutate({ kind: 'add', entries }, { byPerson: isPersonScope(ctx.scope) });
   });
 }
