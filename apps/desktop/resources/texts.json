@@ -137,8 +137,8 @@
    "minApp": "0.3.27"
   },
   "skills/agent-duplicate/SKILL.md": {
-   "v": 2,
-   "sha256": "e8d37e4bc06294f96112ee509927e920297c0b2f291c5748c8791a0cb64f4034",
+   "v": 3,
+   "sha256": "c6f17c2ac78c6ae953b0ba9547f44630c932716cbb07059f7fc10c920696246c",
    "minApp": "0.3.44"
   },
   "skills/agent-from-folder/SKILL.md": {
@@ -147,8 +147,8 @@
    "minApp": "0.3.36"
   },
   "skills/agent-portrait/SKILL.md": {
-   "v": 4,
-   "sha256": "c4741ee24c2c049ab92aade21690027bdc907d1d178de04c3f04f06ed4c43c76",
+   "v": 6,
+   "sha256": "c8d6f4f4059db1d3393728e5fbb22b93a23319b11efb90efe339a2ebef0f2e5d",
    "minApp": "0.3.44"
   },
   "skills/ai-providers/SKILL.md": {

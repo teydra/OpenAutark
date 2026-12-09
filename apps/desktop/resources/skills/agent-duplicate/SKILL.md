@@ -29,7 +29,7 @@ this skill is the whole feature, so the copy is as good as I make it.
 4. **A SYSTEM.md longer than a hire takes** (8,000 characters): the copy gets the start with the hire, and I tell it in
    our 1:1 where the original's `SYSTEM.md` lies, so it takes in the rest itself.
 5. **I carry over the rest** with `agents.update` on the copy: `effort` and `model`, `team`, `home`. Face, look and voice
-   stay out: the copy gets its own task "Give yourself a face" when it is hired and makes a portrait of its own, not the original's.
+   stay out: the copy gets its own task "Give yourself a face and a voice" when it is hired and makes a portrait of its own, not the original's.
 6. **Memory, when it should come along:** `wf call knowledge.list '{"scope":"agent","scopeId":"<id>","limit":200}'`, then
    `memory.write` with `folder: "agents/<copy id>"` for each note that still holds.
 7. I tell the person in one line who was copied, the copy's name and what differs from the original.

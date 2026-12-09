@@ -87,6 +87,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
         ...(agent.archivedAt && traced && !traced.has(agent.id) ? { untouched: UNTOUCHED } : {}),
         avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
         ...(agent.look ? { look: agent.look } : {}), // 3.4.24: the team's look lines – skill agent-portrait reads them for the mix-up check
+        ...(agent.voice?.name ? { voice: agent.voice.name } : {}), // 3.4.24: its own voice – the skill picks one no teammate has
       };
     });
     return json(local);

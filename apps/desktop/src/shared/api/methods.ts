@@ -88,6 +88,10 @@ export interface Methods {
   'agents.archive': { params: { id: string }; result: { ok: true } };
   /** O6: brings an archived agent back (under its old manager while active, else the person). */
   'agents.restore': { params: { id: string }; result: Agent };
+  /** 3.4.24: the voices this company's calls can speak (shared/model/voice-catalog.ts), each with the names of the agents that have it now. */
+  'agents.voices': { params: void; result: Array<{ id: string; label: string; tone: 'low' | 'high'; provider: 'openai' | 'google'; takenBy: string[] }> };
+  /** 3.4.24: one short English line in the voice (base64 audio) – the play button of the agent editor's Voice row. */
+  'agents.voiceSample': { params: { voice: string }; result: { audio: string; mime: string } };
   'agents.activity': { params: void; result: AgentActivity[] };
   'agents.runs': { params: { id: string; limit?: number }; result: Run[] };
   /** Added by R4 contracts: an agent (+ optionally its knowledge) as a portable file in the blob store. Owner scope. */

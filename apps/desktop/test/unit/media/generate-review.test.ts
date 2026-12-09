@@ -8,6 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { catalogVoice, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
 import { encodePng, pngSize } from '../../../src/runtime/computer/png.ts';
 import { localSpeakMs, speakLocally } from '../../../src/runtime/media/generate-local.ts';
 import { routesFor } from '../../../src/runtime/media/generate-route.ts';
@@ -136,7 +137,8 @@ test('from 06.01.2027 a retired OpenAI voice is no route: the local voice speaks
 test('speech voices: OpenAI itself gets one of its voices, compatible servers keep their own names', () => {
   assert.equal(speechVoice('openai', 'Nova'), 'nova');
   assert.equal(speechVoice('openai', '3'), 'alloy', 'a local speaker number');
-  assert.equal(speechVoice('openai', 'Kore'), 'alloy', 'a Gemini voice');
+  assert.equal(speechVoice('openai', 'Kore'), voiceOn('openai', 'Kore'), 'a Gemini voice: the OpenAI voice of its tone (3.4.24)');
+  assert.equal(catalogVoice(speechVoice('openai', 'Kore'))?.provider, 'openai');
   assert.equal(speechVoice('openai', undefined), 'alloy');
   assert.equal(speechVoice('vllm', 'af_bella'), 'af_bella');
   assert.equal(speechVoice('compatible', ' '), 'alloy');
