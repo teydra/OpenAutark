@@ -19,7 +19,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { Menu, Notification, app, dialog, protocol } from 'electron';
+import { BrowserWindow, Menu, Notification, app, dialog, protocol } from 'electron';
 import { launchFlags } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
@@ -125,7 +125,10 @@ if (!launch) {
   // 3.4.43: the box's buttons and any quit end the process; Try again starts anew and the copy runs again (mac-keyring-copy.ts).
   void keychainDenied({
     whenReady: () => app.whenReady(),
-    ask: async () => (await dialog.showMessageBox({ type: 'warning', ...DENIED_BOX, buttons: [...DENIED_BOX.buttons] })).response,
+    // The real-Mac check of 09.12.2026: a box without a window runs app-modal on macOS and refuses a quit from the Dock or
+    // another app until it closes; as a sheet on a window the app keeps hearing quits, so 'before-quit' ends it (onQuit).
+    ask: async () => (await dialog.showMessageBox(new BrowserWindow({ width: 520, height: 320, title: 'Autark', resizable: false,
+      minimizable: false, maximizable: false, fullscreenable: false }), { type: 'warning', ...DENIED_BOX, buttons: [...DENIED_BOX.buttons] })).response,
     markQuit: () => new RunStateMarks(app.getPath('userData')).quit('person'),
     relaunch: () => app.relaunch(),
     exit: (code) => app.exit(code),
