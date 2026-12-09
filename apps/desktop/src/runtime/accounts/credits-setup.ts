@@ -41,7 +41,7 @@ export function setupNotes(account: { id: string; label: string; plan?: string; 
     `Store the key straight from the page into the secrets catalog with browser.save_secret, so its value never appears in plain text. Sign in with the stored login of ${who} and the 2FA code from the authenticator app on my phone; if no such login is stored, ask me rather than using another account.`,
     `Then add it: accounts.add {provider: "anthropic", label: "${keyName}", apiKey: "secret://<its id>"}${monthly ? ', and switch on its plan credits (accounts.update {credits: true})' : ''}.`,
     // 09.12.2026 (task 3.4.47): a credits key whose organisation cannot pay more serves once every plan is out of quota, with paid use off
-    ...(monthly ? ['If that organization\'s Billing page shows no payment method and no auto-reload, also mark the key accounts.update {prepaidOnly: true}: it then serves once every plan is out of quota, while paid use stays off.'] : []),
+    ...(monthly ? ['The owner alone can verify this exact key and authorise credit-only use in Settings › Models (#504). Leave this switched off until then.'] : []),
     'Only a step only I can do becomes a short to-do for me, with what you already tried.',
   ].join('\n');
 }

@@ -4,11 +4,7 @@
 // adoption (adoption.ts; removed detected logins stay dismissed until "Add again", dismissed.ts),
 // official-CLI login/logout (sign-in.ts – Copilot CLI and Kimi Code in a terminal window), limits, candidates per
 // engine and model, usage and turn-reported states.
-// PR8: Gemini CLI and Copilot CLI are ACP plans, one per PC in the CLI's default home (acp-plans.ts);
-// Kimi Code (B-044) is an ACP plan with its own homes like Codex (cli-homes.ts, KIMI_CODE_HOME);
-// acpLaunch is the ACP engine's resolver, sharing the launches (`--help` read once) with detection.
-// B-044: Codex banked resets (resets.ts, accounts.useReset) and the API key form's Test before
-// saving (endpoint-test.ts, accounts.test – the typed key only in memory for that call).
+// CLI launch/detection share ACP probes (acp-plans.ts); banked resets and endpoint tests are separate services.
 // Every CLI the service starts (scan, sign-ins) runs in the empty engine folder, never the process cwd;
 // Copilot CLI's sign-in window, an agent itself, in a new folder below temp each time (sign-in.ts).
 // Plan readings stay current through its AccountMonitor (monitor.ts), whose serial queue runs every check.
@@ -22,19 +18,11 @@
 // Its input and dependency shapes and the provider labels: service-shape.ts.
 // A plan's login files travel between the CEO's own PCs in devices/sync/kinds/logins.ts (not here); a sign-out here marks the
 // plan (cli-homes.ts signedOut), so no login from a linked PC – nor the default home's (retake) – signs it in again.
-// Every Codex account runs in a home of its own: one found in the default home runs on a copy of that login (cli-homes.ts
-// found – also, once, for an account from before), and when that copy is signed out while the default home holds a newer
-// login of the same person, it takes that one again before it counts as signed out.
 // 07.12.2026: what a check leaves on the account, its reason too, is check-result.ts; a Codex/Claude Code plan whose program
 // is not here (it came by device sync) gets it installed in the background (cli-installs.ts).
 // B-091: a check that finds a working Codex/Claude Code plan signed out reports it like a turn would (failure.ts
 // reportSignedOut → the sign-in work, relogin.ts); login/add `away` and loginCode let the person finish it on the phone.
-// 16.11.2026: a plan's home lives once per PC in its logins folder, shared by every company there (cli-homes.ts): a login
-// made in another company is adopted at the next detect (adoption.ts), remove drops only this company's row, a sign-out
-// signs the login out for all of them (the mark is the home's, so another company's check does not report it as
-// unexpected).
-// 21.11.2026: one login, one plan – two rows of the same login merge into one on this PC (twins.ts), at the start and on every
-// account change.
+// CLI homes are PC-local and shared across companies; sign-out is shared and twin rows merge (twins.ts).
 // Owns: the accounts table (via AccountRepo) and account.upserted / account.removed / usage.updated.
 // Never: reads provider tokens itself (cli-homes.ts and logins.ts copy login files), stores key values (SecretService does),
 // deletes a plan's home, or rotates mid-turn.
@@ -42,6 +30,7 @@
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
 import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
+import { CreditOwner } from './credit-owner.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -91,6 +80,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   private readonly readings: CheckReadings;
   /** settings.json's connections (absent without a settings service: tests). */
   private readonly file?: ProviderFile;
+  readonly creditOwner: CreditOwner;
   /** Set when the constructor is through: its own sync checks nothing (the engines come later; the monitor reads every account). */
   private checking = false;
   /** Throwaway account id → the typed key while an endpoint test runs (endpoint-test.ts). */
@@ -107,6 +97,15 @@ export class AccountServiceImpl implements AccountServiceContract {
   constructor(deps: AccountServiceDeps) {
     this.deps = deps;
     this.repo = new AccountRepo(deps.db, deps.log);
+    this.creditOwner = new CreditOwner({
+      db: deps.db, get: (id) => this.get(id), readKey: (id) => deps.secrets.read(id),
+      now: () => this.now(), env: () => this.env(),
+      notify: (id) => {
+        const account = this.get(id);
+        if (account) this.deps.bus.emit('account.upserted', account);
+        this.monitor.publish();
+      },
+    });
     this.dismissed = new DismissedLogins(deps.db, () => this.now(), deps.settings);
     this.monitor = new AccountMonitor({ accounts: this, bus: deps.bus, clock: deps.clock, log: deps.log });
     const { data, temp } = deps.paths;
@@ -249,9 +248,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     return account;
   }
 
-  /** `credits` (B-083): the account holds a plan's monthly API credits – charged and routed like a plan (shared/model/charge.ts);
-   *  `prepaidOnly` (3.4.47): their organisation has no payment method (paid-lock.ts). */
-  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'prepaidOnly' | 'extraUsage' | 'thisPcOnly'>> & { planVoice?: boolean }): Account {
+  /** `credits` (B-083) marks a plan's monthly API credits; it grants no exemption from the paid lock. */
+  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>> & { planVoice?: boolean }): Account {
+    if (Object.hasOwn(patch, 'prepaidOnly')) throw new WorkforceError('bad_request', 'Credit-only approval is the owner’s confirmation in Settings › Models.');
     const account = this.require(id);
     const next: Account = { ...account };
     if (typeof patch.label === 'string' && patch.label.trim()) {
@@ -259,7 +258,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (this.file?.has(id)) this.file.rename(id, next.label);
     }
     if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) next.priority = Math.round(patch.priority);
-    applySwitches(account, next, patch); // credits, no payment method, extra usage, this PC only, plan voice (switches.ts)
+    applySwitches(account, next, patch); // credits, extra usage, this PC only, plan voice (switches.ts)
     if (typeof patch.enabled === 'boolean') { next.enabled = patch.enabled; if (!patch.enabled) next.state = 'disabled'; else if (next.state === 'disabled') next.state = 'unknown'; }
     const saved = this.save(next);
     // switched back on: checked again at once ('unknown' until the check answers – Settings says "Checking…")

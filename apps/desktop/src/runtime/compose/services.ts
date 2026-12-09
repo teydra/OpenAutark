@@ -303,6 +303,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   const engines = createEngineRegistry({
     supervisor, finder, paths, version: options.version, fake: options.fakeEngine,
     apiKey: (account) => accounts.apiKey(account.id),
+    creditRequest: (account, key, url) => accounts.creditOwner.request(account, key, url),
     security: () => s.security, // Sicher-Runde 19.11.2026: Secure mode routes native tools through the gate
     acp: accounts.acpLaunch, // PR8: an ACP plan runs the launch its detection confirmed (unavailable until then)
     warn: (message, data) => log.warn(message, data),

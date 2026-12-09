@@ -40,6 +40,7 @@ import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
+import { registerCreditApproval } from './credit-approval.ts';
 import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
@@ -166,6 +167,7 @@ function mayRefresh(params: unknown): boolean {
 }
 
 export function register(table: HandlerTable): void {
+  registerCreditApproval(table);
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});
@@ -209,7 +211,6 @@ export function register(table: HandlerTable): void {
       priority: { type: ['integer', 'null'], minimum: -10000, maximum: 10000 },
       enabled: { type: ['boolean', 'null'] },
       credits: { type: ['boolean', 'null'] },
-      prepaidOnly: { type: ['boolean', 'null'] },
       extraUsage: { type: ['boolean', 'null'] },
       thisPcOnly: { type: ['boolean', 'null'] },
       planVoice: { type: ['boolean', 'null'] },
@@ -217,7 +218,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; prepaidOnly?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean } = {};
+    const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
     const priority = optNum(o, 'priority', { min: -10_000, max: 10_000 });
@@ -226,8 +227,6 @@ export function register(table: HandlerTable): void {
     if (enabled !== undefined) patch.enabled = enabled;
     const credits = optBool(o, 'credits'); // B-083: the key holds a plan's monthly API credits (shared/model/charge.ts)
     if (credits !== undefined) patch.credits = credits;
-    const prepaidOnly = optBool(o, 'prepaidOnly'); // 09.12.2026 (3.4.47): the credits' organisation has no payment method – serves once every plan is out of quota (accounts/paid-lock.ts)
-    if (prepaidOnly !== undefined) patch.prepaidOnly = prepaidOnly;
     const extraUsage = optBool(o, 'extraUsage'); // 17.11.2026: the plan goes on past its limit on the provider's extra usage (billed by the provider)
     if (extraUsage === true) personOnly(ctx, 'Allowing a plan\'s extra usage');
     if (extraUsage !== undefined) patch.extraUsage = extraUsage;

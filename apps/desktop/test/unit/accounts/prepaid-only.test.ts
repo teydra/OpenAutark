@@ -3,7 +3,7 @@
 // (routing.allowPaidFallback false) only once every plan is out of included quota – never ahead of a plan, never for a job
 // marked no-paid, and a used-up balance stops it; a plain pay-per-use key and a credits key without the mark stay locked;
 // with paid use on nothing changes. One rule (accounts/paid-lock.ts paidCause + plansLeft), asked by the pool, the dispatcher's
-// gate, the check before every call and the helper lane; the mark is stored and set through accounts.update's service path.
+// gate, the check before every call and the helper lane; the owner-only store boundary is tested in credit-owner.test.ts.
 // Owns: these assertions only. Never: real engines, keys or network.
 
 import { test } from 'node:test';
@@ -20,7 +20,6 @@ import { runOnce } from '../../../src/runtime/decision/engine-runner.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { Account, EngineId, ModelInfo, ProviderId } from '../../../src/shared/model/providers.ts';
-import { harness, row } from './harness.ts';
 
 const NOW = Date.UTC(2026, 11, 9, 16, 0, 0);
 const HOUR = 3_600_000;
@@ -138,17 +137,4 @@ test('(d) the balance is used up: "credit balance is too low" cools the key for 
   assert.equal(all.find((item) => item.id === 'acc_prepaid')?.coolingUntil, NOW + DAY);
   assert.match(creditError().message, /credit of this key is used up/, 'its words say what happened – no payment problem');
   assert.deepEqual(pool(all), { entries: [], locked: ['acc_plain:pay_per_use'] }, 'the work waits for a plan; the paying key stays out');
-});
-
-test('store: the mark goes only with plan credits, is stored in its column and goes when the credits are switched off', () => {
-  const h = harness();
-  h.repo.save(row('acc_key', { provider: 'anthropic', auth: 'api_key' }));
-  assert.throws(() => h.service.update('acc_key', { prepaidOnly: true }), (error: { code?: string }) => error.code === 'bad_request');
-  assert.equal(h.service.update('acc_key', { credits: true, prepaidOnly: true }).prepaidOnly, true, 'both at once');
-  assert.equal(h.repo.get('acc_key')?.prepaidOnly, true, 'stored in the table (migration 136)');
-  assert.equal(h.service.update('acc_key', { label: 'Console' }).prepaidOnly, true, 'another change keeps it');
-  assert.equal('prepaidOnly' in h.service.update('acc_key', { prepaidOnly: false }), false);
-  h.service.update('acc_key', { prepaidOnly: true });
-  assert.equal('prepaidOnly' in h.service.update('acc_key', { credits: false }), false, 'no credits, no mark');
-  assert.equal('prepaidOnly' in h.repo.get('acc_key')!, false);
 });
