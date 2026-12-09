@@ -1,10 +1,10 @@
 // Host for the headless runtime (worker PCs, the CLI, end-to-end tests): no Electron.
 // Owns: file-key secret encryption (AES-256-GCM, key file 0600 in the data dir), opening
-// URLs/paths with the OS opener, and inert notification/power/idle answers.
+// URLs/paths with the OS opener (never via a shell), and inert notification/power/idle answers.
 // Never: pretends to have a screen – `capture` is absent, so computer use reports
 // "unavailable" honestly on a headless host; B-080: nor `install` – app.install and system.install say so there.
 
-import { spawn } from '../host/child-process.ts';
+import { spawnDesktopApp } from '../host/child-process.ts';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -28,18 +28,42 @@ function loadKey(dataDir: string): Buffer {
   return key;
 }
 
-function openWithOs(target: string): Promise<void> {
-  const [command, args] = process.platform === 'win32'
-    ? ['cmd', ['/c', 'start', '""', target]]
-    : process.platform === 'darwin' ? ['open', [target]] : ['xdg-open', [target]];
-  return new Promise((resolve) => {
-    try {
-      const child = spawn(command, args, { stdio: 'ignore', detached: true, windowsHide: true });
-      child.on('error', () => resolve());
-      child.unref();
-    } catch { /* no opener on this machine */ }
-    resolve();
-  });
+/** One fixed program that gets the target as one argument of data – never through a command interpreter. */
+export interface OsOpen { file: string; args: string[]; verbatim?: boolean }
+
+const windowsDir = (env: NodeJS.ProcessEnv): string => env.SystemRoot ?? 'C:\\Windows';
+
+/** How to open a web or mail link, as the URL parser writes it; null for anything else. */
+export function linkOpener(url: string, platform = process.platform, env = process.env): OsOpen | null {
+  let link: URL;
+  try { link = new URL(url); } catch { return null; }
+  if (link.protocol !== 'http:' && link.protocol !== 'https:' && !(platform !== 'win32' && link.protocol === 'mailto:')) return null;
+  const href = link.href.replaceAll(' ', '%20').replaceAll('"', '%22'); // the parser leaves both in a mail address (non-Windows)
+  // Windows: not explorer.exe, which cuts a long sign-in address short.
+  if (platform === 'win32') {
+    const system = path.win32.join(windowsDir(env), 'System32');
+    return { file: path.win32.join(system, 'rundll32.exe'), args: [`${path.win32.join(system, 'url.dll')},FileProtocolHandler`, href] };
+  }
+  return { file: platform === 'darwin' ? 'open' : 'xdg-open', args: [href] };
+}
+
+/** How to open a file or folder by its absolute path; null for anything else. */
+export function pathOpener(target: string, platform = process.platform, env = process.env): OsOpen | null {
+  if (platform !== 'win32') return path.posix.isAbsolute(target) ? { file: platform === 'darwin' ? 'open' : 'xdg-open', args: [target] } : null;
+  // Not rundll32, which loses names outside the ANSI code page. Explorer needs backslashes, and its own quotes
+  // (it splits at commas); a Windows file name cannot contain a quote.
+  if (!path.win32.isAbsolute(target) || target.includes('"')) return null;
+  return { file: path.win32.join(windowsDir(env), 'explorer.exe'), args: [`"${path.win32.normalize(target)}"`], verbatim: true };
+}
+
+function launch(open: OsOpen | null): void {
+  if (!open) return;
+  try {
+    // spawnDesktopApp: both Windows openers are window programs; hiding them could hide what they open.
+    const child = spawnDesktopApp(open.file, open.args, { stdio: 'ignore', detached: true, windowsVerbatimArguments: open.verbatim });
+    child.on('error', () => { /* no opener on this machine */ });
+    child.unref();
+  } catch { /* no opener on this machine */ }
 }
 
 export interface NodeHostOptions {
@@ -70,8 +94,11 @@ export function createNodeHost(options: NodeHostOptions): Host {
       options.onNotify?.(input);
       return false;
     },
-    openExternal: async (url) => { if (/^(https?:|mailto:)/i.test(url)) await openWithOs(url); },
-    openPath: async (target, reveal) => { await openWithOs(reveal ? path.dirname(target) : target); },
+    openExternal: async (url) => { launch(linkOpener(url)); },
+    openPath: async (target, reveal) => {
+      const shown = reveal ? path.dirname(target) : target;
+      if (existsSync(shown)) launch(pathOpener(shown)); // Explorer would open Documents for a path that is not there
+    },
     onPower: () => () => {},
     idleSeconds: async () => 3600, // nobody sits at a headless runtime
     keepAwake: () => () => {},
