@@ -81,7 +81,7 @@ function Failure(props: { message: Message }) {
         <div>{canChoose ? 'Pick a bigger model, then press Retry.' : 'Ask for a bigger model, then press Retry.'}</div>
       </div>
       <div class="model-limit-actions">
-        {canChoose && <AgentModelPicker agent={agent} required={required} label="Choose model" className="button secondary small model-limit-pick" />}
+        {canChoose && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label="Choose model" className="button secondary small model-limit-pick" />}
         <button type="button" class="text-button" disabled={busy} onClick={() => void retry()}>Retry</button>
       </div>
       {message.meta.error && <details><summary>Details</summary>{message.meta.error}</details>}

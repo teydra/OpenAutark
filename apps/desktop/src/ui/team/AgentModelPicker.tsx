@@ -8,11 +8,12 @@ import { models } from '../lib/store.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 import { AUTO } from '../lib/route-preview.ts';
 import { rpc } from '../lib/rpc.ts';
+import { go } from '../lib/router.ts';
 import { toastError } from '../lib/toasts.ts';
 import { SWITCH_HINT, SWITCH_LABEL, SWITCH_NOW_CONFIRM, switchRequest, type SwitchWhen } from './agent-model.ts';
 
-export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; required?: number }) {
-  const { agent, required } = props;
+export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; required?: number; rejected?: string }) {
+  const { agent, required, rejected } = props;
   const agentId = agent.id;
   const pin = agent.modelPolicy?.pin;
   const anchor = useRef<HTMLButtonElement>(null);
@@ -24,13 +25,13 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
     if (when === 'now' && model && !(await confirm(SWITCH_NOW_CONFIRM))) return;
     try { await rpc.call('models.setPolicy', switchRequest(agentId, agent.modelPolicy, model, when)); } catch (error) { toastError(error, 'Could not save the model'); }
   };
-  // the catalog's order (newest of each family first, older versions below)
-  const chat = models.value.filter((model) => (model.available && isChatModel(model)) || (!required && model.id === pin));
-  // Local models don't always report a limit in the catalog. Keep unknown choices and put known fits first.
-  if (required) {
-    const rank = (limit?: number) => !limit ? 1 : limit >= required ? 0 : 2;
-    chat.sort((a, b) => rank(a.caps.contextTokens) - rank(b.caps.contextTokens));
-  }
+  // Some local models don't report a limit. Keep them selectable, after models known to fit.
+  const chat = models.value.filter((model) => {
+    if (!required && model.id === pin) return true;
+    const limit = model.caps.contextTokens;
+    return model.available && isChatModel(model) && (!required || (model.id !== rejected && (limit === undefined || limit >= required)));
+  });
+  if (required) chat.sort((a, b) => Number(a.caps.contextTokens === undefined) - Number(b.caps.contextTokens === undefined));
   const name = (id: string) => models.value.find((model) => model.id === id)?.name ?? id;
   return (
     <>
@@ -45,7 +46,14 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
               <span class="menu-label"><span>{`${AUTO} – chosen per task`}</span></span>
               {!pin && <Icon name="check" size={16} class="menu-check" />}
             </button>}
-            {!chat.length && <p class="menu-title">No models available</p>}
+            {required && !chat.length && (
+              <>
+                <p class="menu-title">No connected model is big enough</p>
+                <button type="button" class="menu-item" role="menuitem" onClick={() => { show(false); go.settings('models'); }}>
+                  <span class="menu-label"><span>Add a model</span></span>
+                </button>
+              </>
+            )}
             {chat.map((model) => (
               <button key={model.id} type="button" class={`menu-item model-option${model.available ? '' : ' unavailable'}`} role="menuitemradio" aria-checked={pin === model.id}
                 title={model.id} onClick={() => required ? void apply(model.id, 'now') : setPicked(model.id)}>

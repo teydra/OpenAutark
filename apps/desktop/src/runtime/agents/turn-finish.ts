@@ -248,12 +248,13 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
     // in the run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
-    const required = error?.details?.modelContextRequired;
+    const limit = error?.details?.modelContextRequired;
+    const required = typeof limit === 'number' ? limit : undefined;
     const failure = result.error?.message ?? 'The turn failed.';
     const owed = () => {
       // The request of this room alone: a newer line folded in from another chat does not take its failure away.
       const asked = stop === 'error' ? personLine(services, plan, { control: { ...request.control, others: undefined } }, had) : undefined;
-      return asked !== undefined && !alreadySaid(services, asked, agentId, failure);
+      return asked !== undefined && !alreadySaid(services, asked, agentId, failure, required);
     };
     const shown = member && !plan.split && (!plan.task || owed());
     const goes = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : paused);
@@ -264,7 +265,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
         ...(files.length ? { files } : {}),
         body: partial, state: stop === 'interrupted' ? 'stopped' : 'failed',
         meta: { ...meta, error: stop === 'interrupted' ? undefined : failure,
-          ...(stop === 'error' && typeof required === 'number' ? { modelContextRequired: required } : {}) },
+          ...(stop === 'error' && required !== undefined ? { modelContextRequired: required, modelContextRejected: turn.route.modelId } : {}) },
       });
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
@@ -425,9 +426,10 @@ function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string):
 }
 
 /** This agent's failed line with this error already stands after `asked`: a retry that fails the same way adds nothing, whatever was posted in between. */
-function alreadySaid(services: RuntimeServices, asked: Message, agentId: string, error: string): boolean {
+function alreadySaid(services: RuntimeServices, asked: Message, agentId: string, error: string, required?: number): boolean {
   return services.chats.messages(asked.conversationId, { afterSeq: asked.seq, limit: 200 })
-    .some((message) => message.authorId === agentId && message.state === 'failed' && message.meta.error === error);
+    .some((message) => message.authorId === agentId && message.state === 'failed' && message.meta.error === error
+      && message.meta.modelContextRequired === required);
 }
 
 function summaryOf(text: string | undefined): string | undefined {
