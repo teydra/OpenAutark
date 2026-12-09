@@ -24,7 +24,7 @@ const SAY_MAX = 600;
 const WITH_MAX = 5;
 
 /** My note in the result: what happens now (an option, in my words). */
-export const CALL_NOTE = `It rings for ${RING_MS / 1000} s on the devices in ringing. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. A decline or no answer comes back to me as a turn.`;
+export const CALL_NOTE = `It rings for ${RING_MS / 1000} s on the devices in ringing. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. After that it stops by itself. A decline ("Declined") or no answer ("Not answered") comes back to me as a turn, and when they are in a call my result says "Busy" – then I write in the chat or call again later.`;
 /** Calls rebuilt: the ringing note names the devices and how loud ("Pixel (sound), Office PC (display only)"). */
 export const ringingNote = (devices: readonly RingDevice[], feel: Pick<RingFeel, 'volume' | 'vibrate'> = {}) => {
   const how = (one: RingDevice) => one.alert === 'sound' ? ['sound', ...(feel.volume !== undefined ? [`volume ${feel.volume}`] : []), ...(feel.vibrate === false ? ['no vibration'] : [])].join(', ') : 'display only';

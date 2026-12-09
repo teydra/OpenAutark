@@ -133,9 +133,9 @@ export async function ringPerson(services: RuntimeServices, rings: Rings, reques
       const call = hub?.state(plan.callId!);
       if (call?.agents.some((one) => one.agentId === request.agentId && one.role === 'in')) return { callId: '', state: 'refused', ...base, note: 'I am in their call already; I say it there.' };
       // a knock nobody can let in (a 1:1 stays two) would be a dead button: say so instead
-      if (call && mayJoin(services, call, request.agentId, `agent:${request.agentId}`, 'knocking')) return { callId: '', state: 'refused', ...base, note: 'They are in a private call right now. I write in the chat instead.' };
+      if (call && mayJoin(services, call, request.agentId, `agent:${request.agentId}`, 'knocking')) return { callId: '', state: 'refused', ...base, note: 'Busy: they are in a private call right now. I write in the chat instead, or call again later.' };
       hub?.setRole(plan.callId!, request.agentId, 'knocking', `agent:${request.agentId}`, request.why);
-      return { callId: plan.callId!, state: 'knocked', ...base, note: plan.why ?? '' };
+      return { callId: plan.callId!, state: 'knocked', ...base, note: 'Busy: they are in a call right now. I knocked there; they let me in or not, and I write in the chat meanwhile.' };
     }
     case 'join-ring': {
       // joining a ring brings me into that call: only where I may come in, else my own ring follows that one

@@ -17,9 +17,19 @@ import android.util.Log;
 
 final class AutarkConnection extends Connection {
     private static final String TAG = "AutarkCall";
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
     private final Context app;
     private final CallNotice.Incoming incoming;
     private boolean accepted;
+    /** The ring's own end: a ring nobody answers ends here at its time even when the PC's end signal never arrives (like a phone: about 45 s, the PC's RING_MS). */
+    private final Runnable expire = this::expireNow;
+
+    private void expireNow() {
+        if (accepted) return;
+        Log.i(TAG, "ring over, not answered " + incoming.ring.callId);
+        CallNotice.cancel(app, incoming.ring.callId);
+        CallConnectionService.cancel(incoming.ring.callId);
+    }
 
     AutarkConnection(Context app, CallNotice.Incoming incoming) {
         this.app = app;
@@ -29,6 +39,7 @@ final class AutarkConnection extends Connection {
         setAddress(Uri.fromParts("autark", incoming.ring.callId, null), TelecomManager.PRESENTATION_ALLOWED);
         setCallerDisplayName(incoming.title, TelecomManager.PRESENTATION_ALLOWED);
         setRinging();
+        MAIN.postDelayed(expire, Math.max(0, CallRingPlan.left(incoming.ring, System.currentTimeMillis())));
     }
 
     boolean accepted() { return accepted; }
@@ -40,6 +51,7 @@ final class AutarkConnection extends Connection {
     }
 
     void finish(int cause) {
+        MAIN.removeCallbacks(expire);
         setDisconnected(new DisconnectCause(cause));
         destroy();
     }

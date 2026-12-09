@@ -19,7 +19,7 @@ const ATTACK_S = 0.008;
 export const CHIME_PEAK = 0.85;
 
 /** One period of the chime as samples in -1…1 (mono). */
-export function renderChime(rate = CHIME_RATE): Float32Array {
+export function renderChime(rate = CHIME_RATE): Float32Array<ArrayBuffer> {
   const out = new Float32Array(Math.round(CHIME_PERIOD_S * rate));
   for (const { at, hz } of CHIME_NOTES) {
     for (let i = Math.floor(at * rate); i < out.length; i++) {
