@@ -307,9 +307,6 @@ export interface CallLiveHub {
 
 export type RingAlert = 'sound' | 'display';
 
-/** The agent's choice of how a sound ring feels (chat.call volume / vibrate): volume 0–100 of the phone's ring volume, vibrate on/off. Absent = today's ring (full ring volume, vibrating). */
-export interface RingFeel { volume?: number; vibrate?: boolean }
-
 export interface RingDevice { device: string; name: string; alert: RingAlert }
 
 /** RingPolicy's answer (runtime/calls/live/ring-policy.ts). */
