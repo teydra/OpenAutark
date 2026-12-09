@@ -13,6 +13,8 @@ import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { engineCandidates } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { harness, row } from './harness.ts';
+import { canPlanVoice } from '../../../src/shared/model/plan-voice.ts';
+import type { AccountAuth, ProviderId } from '../../../src/shared/model/providers.ts';
 
 test('migration 130: accounts get plan_voice, off for every row before it', () => {
   const db = new Db(':memory:');
@@ -88,4 +90,23 @@ test('an off stays off: later saves and the next start keep it', () => {
   assert.equal(new AccountRepo(h.db).get('acc_plan')!.planVoice, undefined, 'a later save (an upsert) does not turn it on again');
   migrate(h.db);
   assert.equal(new AccountRepo(h.db).get('acc_plan')!.planVoice, undefined, 'the next start does not either');
+});
+
+test('migration 134 and its trigger say the same as canPlanVoice for every provider × auth pair (Vera 09.12.)', () => {
+  const providers: ProviderId[] = ['codex', 'claude', 'openai', 'anthropic', 'antigravity', 'gemini-cli', 'ollama'];
+  const auths: AccountAuth[] = ['cli', 'api_key', 'env', 'local', 'none'];
+  const pairs = providers.flatMap((provider) => auths.map((auth) => ({ provider, auth })));
+  const insert = (db: Db, id: string, pair: { provider: ProviderId; auth: AccountAuth }) =>
+    db.run('INSERT INTO accounts (id, provider, label, auth, state, priority, enabled, detected, created_at) VALUES (?, ?, ?, ?, \'ok\', 0, 1, 0, 1)', [id, pair.provider, pair.provider, pair.auth]);
+  const db = new Db(':memory:');
+  migrate(db, { until: 133 });
+  pairs.forEach((pair, i) => insert(db, `before_${i}`, pair)); // there before 134: its one-time turn-on
+  migrate(db);
+  pairs.forEach((pair, i) => insert(db, `after_${i}`, pair)); // new or synced later: the trigger
+  for (const [when, prefix] of [['existing', 'before'], ['new', 'after']] as const) {
+    pairs.forEach((pair, i) => {
+      const got = db.get<{ plan_voice: number }>('SELECT plan_voice FROM accounts WHERE id = ?', [`${prefix}_${i}`])!.plan_voice;
+      assert.equal(got, Number(canPlanVoice(pair)), `${when} ${pair.provider}/${pair.auth}`);
+    });
+  }
 });
