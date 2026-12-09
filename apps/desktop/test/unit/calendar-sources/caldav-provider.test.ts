@@ -203,6 +203,17 @@ for (const style of ['icloud', 'nextcloud'] as const) {
     assert.equal(answer.meeting?.attendees, undefined);
   });
 
+  test(`${style}: a join link made elsewhere goes into LOCATION and DESCRIPTION and is read back`, async () => {
+    const fake = new FakeCaldav(style, { user: me, address: me });
+    const { caldav, source } = await connect(fake, { address: me, server: `https://${fake.entry}` });
+    const zoom = 'https://us02web.zoom.us/j/12345?pwd=abc';
+    const answer = await caldav.put(source, { title: 'Zoom call', startAt: vienna('2026-10-26', '10:00'), endAt: vienna('2026-10-26', '10:30'), notes: 'Agenda', link: zoom });
+    const text = fake.calls.find((item) => item.method === 'PUT')!.body!.replace(/\r\n /g, '');
+    assert.match(text, /LOCATION:https:\/\/us02web\.zoom\.us\/j\/12345\?pwd=abc\r\n/);
+    assert.ok(text.includes('DESCRIPTION:https://us02web.zoom.us/j/12345?pwd=abc\\n\\nAgenda'), text);
+    assert.equal(answer.meeting?.joinUrl, zoom);
+  });
+
   test(`${style}: changing – GET, rewrite with SEQUENCE + 1, PUT If-Match; a change in between is a conflict; a series is refused`, async () => {
     let touch: (path: string) => void = () => undefined;
     const fake = new FakeCaldav(style, { user: me, address: me });

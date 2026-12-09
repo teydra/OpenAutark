@@ -12,7 +12,7 @@ import { SYSTEM_ID, newId } from '../../../../shared/ids.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import type { CalendarEvent, CaldavInput, MeetingInput, MeetingReply } from '../../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from '../apply.ts';
-import { readIcs } from '../ics.ts';
+import { readIcs, withJoinLink } from '../ics.ts';
 import type { Provider, ProviderDeps, ReadResult, SyncWindow } from '../provider.ts';
 import type { SourceRecord, SourceState } from '../repo.ts';
 import { BODIES, Dav, multistatus, refusal, textAt } from './dav.ts';
@@ -91,7 +91,8 @@ export class CaldavCalendar implements Provider {
     return { full: [...out.values()] };
   }
 
-  async put(source: SourceRecord, input: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
+  async put(source: SourceRecord, given: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
+    const input = withJoinLink(given); // a link made elsewhere goes into LOCATION and DESCRIPTION
     const { dav, state } = await this.session(source);
     const now = this.d.s.clock.now();
     const zone = this.d.zone();

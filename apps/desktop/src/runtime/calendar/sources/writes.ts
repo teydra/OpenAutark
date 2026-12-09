@@ -62,6 +62,7 @@ export function cleanMeeting(input: MeetingInput): MeetingInput {
     out.attendees = attendees;
   }
   if (input.online) out.online = true;
+  if (input.link) out.link = input.link;
   return out;
 }
 
@@ -127,11 +128,11 @@ export class SourceWrites {
     return this.landed(record, written, row);
   }
 
-  async remove(rowId: string): Promise<void> {
+  async remove(rowId: string, reason?: string): Promise<void> {
     const row = this.requireRow(rowId);
     const record = this.sourceOf(row);
     const provider = this.provider(record, 'remove');
-    await this.writing(record, () => provider.remove!(record, row));
+    await this.writing(record, () => provider.remove!(record, row, reason?.trim().slice(0, 500) || undefined));
     if (row.externalId) this.d.rows.change(record, [], [row.externalId]);
   }
 

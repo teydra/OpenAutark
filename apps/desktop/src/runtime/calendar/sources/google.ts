@@ -6,8 +6,8 @@
 // stays in memory. Reading is incremental with the sync token; a full read (window −7 … +67 days, recurring events as
 // single instances) replaces the rows when there is no token, Google answers 410 (expired) or the window moved past
 // the stored horizon – read() answers either as a ReadResult, the sources service applies it. The client:
-// settings.calendar.googleClientId or WORKFORCE_GOOGLE_CLIENT_ID, its secret from the vault
-// (settings.calendar.googleSecretId) or WORKFORCE_GOOGLE_CLIENT_SECRET. Without a client a connect is refused with the
+// settings.calendar.googleClientId (the person's own app, wins), WORKFORCE_GOOGLE_CLIENT_ID, or the built-in one; its
+// secret from the vault (settings.calendar.googleSecretId), WORKFORCE_GOOGLE_CLIENT_SECRET or the built-in one. Without a client a connect is refused with the
 // way that works then (GOOGLE_ICS_WAY: the calendar's secret iCal address, added by link). Writes (put, remove, reply)
 // go to calendars/primary with sendUpdates=all, so Google sends the invitations, updates and answers itself.
 // Owns: the Google client of the sources. Never: a token in a log, an error text or a prompt; writes from a second PC.
@@ -22,6 +22,7 @@ import { GoogleApi } from './google-api.ts';
 import { GOOGLE_AUTH_URL, GOOGLE_REVOKE_URL, GOOGLE_TOKEN_HOST, GOOGLE_TOKEN_URL } from './google-auth.ts';
 import { occurrenceOf, type GoogleTime } from './google-events.ts';
 import { HttpFailure } from './http.ts';
+import { withJoinLink } from './ics.ts';
 import { AccountConsent, AccountTokens, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
 import type { SourceRecord } from './repo.ts';
@@ -32,6 +33,12 @@ export const SCOPE_READ = 'https://www.googleapis.com/auth/calendar.events.reado
 export const SCOPE_APP_CALENDAR = 'https://www.googleapis.com/auth/calendar.app.created';
 /** Writing events into the person's main calendar (meetings, invitations, answers). */
 export const SCOPE_EVENTS_OWNED = 'https://www.googleapis.com/auth/calendar.events.owned';
+/**
+ * Autark's own Google client goes here once it is registered (Google Cloud › OAuth client of type "Desktop app", the
+ * Calendar scopes above on its consent screen). Desktop-app client; Google treats its secret as not confidential.
+ */
+export const BUILT_IN_GOOGLE_CLIENT_ID = '';
+export const BUILT_IN_GOOGLE_CLIENT_SECRET = '';
 /** Asked for at connect. */
 export const GOOGLE_CALENDAR_SCOPES: readonly string[] = [SCOPE_APP_CALENDAR, SCOPE_READ, SCOPE_EVENTS_OWNED];
 /** The way a Google calendar comes in without a Google client of the person's own (chat sweep 16.11.2026). */
@@ -70,11 +77,14 @@ export class GoogleCalendar implements SignInProvider {
   /** A consent is open in the browser. */
   get waiting(): boolean { return this.consent.waiting; }
 
-  /** The configured client id (settings first, then the environment). */
+  /** Autark's own client (id and secret), '' until registered; a method so a test can stand one in. */
+  protected builtIn(): { id: string; secret: string } { return { id: BUILT_IN_GOOGLE_CLIENT_ID, secret: BUILT_IN_GOOGLE_CLIENT_SECRET }; }
+
+  /** The configured client id (the person's own app in settings first, then the environment, then the built-in one). */
   clientId(): string | undefined {
     let fromSettings: string | undefined;
     try { fromSettings = this.d.s.settings.get().calendar?.googleClientId?.trim() || undefined; } catch { /* no settings: the environment only */ }
-    return fromSettings ?? (this.d.env.WORKFORCE_GOOGLE_CLIENT_ID?.trim() || undefined);
+    return fromSettings ?? (this.d.env.WORKFORCE_GOOGLE_CLIENT_ID?.trim() || undefined) ?? (this.builtIn().id || undefined);
   }
 
   /** The OAuth client: `clientId` (default: the configured one) and its secret, when one is known. */
@@ -83,11 +93,13 @@ export class GoogleCalendar implements SignInProvider {
     let secretId: string | undefined;
     let configuredId: string | undefined;
     try { const calendar = this.d.s.settings.get().calendar; secretId = calendar?.googleSecretId; configuredId = calendar?.googleClientId; } catch { /* none */ }
-    if (secretId && (!configuredId || configuredId === clientId)) {
+    const built = this.builtIn();
+    if (secretId && (configuredId === clientId || (!configuredId && clientId !== built.id))) { // a leftover secret of the person's own app never goes with the built-in id
       try { return { clientId, clientSecret: await this.d.s.secrets.use(secretId, SYSTEM_ID, GOOGLE_TOKEN_HOST) }; } catch { /* removed from the vault: try the environment */ }
     }
     const envSecret = this.d.env.WORKFORCE_GOOGLE_CLIENT_SECRET?.trim();
-    return envSecret && (!this.d.env.WORKFORCE_GOOGLE_CLIENT_ID || this.d.env.WORKFORCE_GOOGLE_CLIENT_ID.trim() === clientId) ? { clientId, clientSecret: envSecret } : { clientId };
+    if (envSecret && (!this.d.env.WORKFORCE_GOOGLE_CLIENT_ID || this.d.env.WORKFORCE_GOOGLE_CLIENT_ID.trim() === clientId)) return { clientId, clientSecret: envSecret };
+    return built.secret && built.id === clientId ? { clientId, clientSecret: built.secret } : { clientId };
   }
 
   /** The API of a connected source (its access token from memory, renewed from the vault). */
@@ -148,9 +160,10 @@ export class GoogleCalendar implements SignInProvider {
   }
 
   /** Creates an event in the person's main calendar, or changes the one `row` is the copy of; Google sends the invitations. */
-  async put(source: SourceRecord, input: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
+  async put(source: SourceRecord, given: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
     this.ready(source);
     const zone = this.d.zone();
+    const input = withJoinLink(given); // a link made elsewhere (Zoom …): in the place and the notes, no conference of Google's
     const body: Record<string, unknown> = { summary: input.title, ...this.times(input, zone) };
     if (input.notes !== undefined) body.description = input.notes;
     if (input.location !== undefined) body.location = input.location;

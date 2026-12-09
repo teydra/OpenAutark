@@ -76,18 +76,30 @@ export function isMeetingUrl(value: string): boolean {
     || (on('zoom.us') && url.pathname.startsWith('/j/')) || on('webex.com') || host === 'whereby.com' || host === 'meet.jit.si';
 }
 
+/** The first meeting link in free text (a place, a description): https links that isMeetingUrl accepts, trailing punctuation cut. */
+export function firstMeetingUrl(text: string | undefined): string | undefined {
+  for (const match of text?.match(/https:\/\/[^\s<>"'\])]+/gi) ?? []) {
+    const link = match.replace(/[.,;:!?]+$/, '');
+    if (isMeetingUrl(link)) return link;
+  }
+  return undefined;
+}
+
+/**
+ * `input` with its join `link` written where every calendar keeps text: the place when it names none, and the first line
+ * of the notes (not twice). The calendar then shows the link, and a read finds it again (firstMeetingUrl).
+ */
+export function withJoinLink<T extends { location?: string; notes?: string; link?: string }>(input: T): T {
+  const { link } = input;
+  if (!link) return input;
+  return { ...input, location: input.location || link, notes: input.notes?.includes(link) ? input.notes : [link, input.notes].filter(Boolean).join('\n\n') };
+}
+
 /** The first meeting link of the event: its conference properties, URL, then https links in LOCATION and DESCRIPTION. */
 function joinUrlOf(event: IcsEvent): string | undefined {
   const https = (value: string) => /^https:\/\//i.test(value);
   const found = event.conference.find(https) ?? (event.url && isMeetingUrl(event.url) ? event.url : undefined);
-  if (found) return found;
-  for (const text of [event.location, event.description]) {
-    for (const match of text?.match(/https:\/\/[^\s<>"'\])]+/gi) ?? []) {
-      const link = match.replace(/[.,;:!?]+$/, '');
-      if (isMeetingUrl(link)) return link;
-    }
-  }
-  return undefined;
+  return found ?? firstMeetingUrl(event.location) ?? firstMeetingUrl(event.description);
 }
 
 /** What the event says about the meeting (only present fields) and, when `me` is known, whether the person declined it. */

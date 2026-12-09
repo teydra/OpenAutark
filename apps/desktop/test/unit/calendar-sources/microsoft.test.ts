@@ -8,6 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
+import { occurrenceOf } from '../../../src/runtime/calendar/sources/microsoft/graph-events.ts';
 import { MICROSOFT_ICS_WAY, MICROSOFT_PRESET } from '../../../src/runtime/calendar/sources/microsoft/index.ts';
 import { ReconnectNeeded } from '../../../src/runtime/calendar/sources/oauth-account.ts';
 import { CLIENT, FULL_SCOPE, microsoftWorld, timed } from './microsoft-fake.ts';
@@ -119,7 +120,7 @@ test('put creates an entry with attendees and a Teams link; the answer is the en
   assert.deepEqual([second.attendees, second.isOnlineMeeting, plain.meeting?.joinUrl], [undefined, undefined, undefined], 'no attendees, no link unless asked');
 });
 
-test('put all-day writes the local dates; no meeting kind means no link request; a change patches the entry and keeps its link', async () => {
+test('put all-day writes the local dates; a change patches the entry and keeps its link', async () => {
   const { w, source } = await connected();
   const day = await w.provider.put(source, { title: 'Offsite', startAt: w.vienna('2026-11-02'), endAt: w.vienna('2026-11-03'), allDay: true });
   const [sent] = w.fake.bodies('POST', '/me/events');
@@ -130,11 +131,54 @@ test('put all-day writes the local dates; no meeting kind means no link request;
   const [patch] = w.fake.bodies('PATCH', `/me/events/${made.externalId}`);
   assert.deepEqual([patch.subject, patch.start.dateTime, patch.isOnlineMeeting], ['Call (moved)', '2026-11-04T09:00:00', undefined], 'its link is not asked for again');
   assert.deepEqual([changed.externalId, changed.title, changed.startAt, changed.meeting?.joinUrl], [made.externalId, 'Call (moved)', w.vienna('2026-11-04', '10:00'), made.meeting?.joinUrl]);
-  const noKind = microsoftWorld();
-  noKind.fake.allowedProviders = []; noKind.fake.defaultProvider = 'unknown';
-  const other = (await noKind.connect()).source;
-  await noKind.provider.put(other, { title: 'Call', startAt: noKind.vienna('2026-11-04', '09:00'), endAt: noKind.vienna('2026-11-04', '09:30'), online: true });
-  assert.equal(noKind.fake.bodies('POST', '/me/events')[0].isOnlineMeeting, undefined);
+});
+
+test('a personal account (no Teams for work): isOnlineMeeting goes without a provider; a link that comes back is read, none comes back as no link', async () => {
+  const personal = microsoftWorld();
+  personal.fake.allowedProviders = ['skypeForConsumer']; personal.fake.defaultProvider = 'unknown';
+  const source = (await personal.connect()).source;
+  const times = { startAt: personal.vienna('2026-11-04', '09:00'), endAt: personal.vienna('2026-11-04', '09:30') };
+  const none = await personal.provider.put(source, { title: 'Call', ...times, online: true });
+  const [sent] = personal.fake.bodies('POST', '/me/events');
+  assert.deepEqual([sent.isOnlineMeeting, 'onlineMeetingProvider' in sent, none.meeting?.joinUrl], [true, false, undefined], 'asked for without a provider; this fake gave no link');
+  personal.fake.linkWithoutProvider = true;
+  const some = await personal.provider.put(source, { title: 'Call 2', ...times, online: 'teams' });
+  assert.match(some.meeting!.joinUrl!, /^https:\/\/teams\.microsoft\.com\//);
+  assert.equal('onlineMeetingProvider' in personal.fake.bodies('POST', '/me/events')[1], false);
+  const work = await connected();
+  await work.w.provider.put(work.source, { title: 'Call', ...times, online: true });
+  assert.equal(work.w.fake.bodies('POST', '/me/events')[0].onlineMeetingProvider, 'teamsForBusiness', 'a work account still names Teams');
+});
+
+test('a join link made elsewhere goes into the place and the first line of the notes; no online meeting is asked for; the read finds it again', async () => {
+  const { w, source } = await connected();
+  const zoom = 'https://us02web.zoom.us/j/12345?pwd=abc';
+  const times = { startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30') };
+  const entry = await w.provider.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', link: zoom });
+  const [sent] = w.fake.bodies('POST', '/me/events');
+  assert.deepEqual([sent.location, sent.body.content, sent.isOnlineMeeting], [{ displayName: zoom }, `${zoom}\n\nAgenda`, undefined]);
+  assert.equal(entry.meeting?.joinUrl, zoom, 'read back from the place');
+  await w.provider.put(source, { title: 'With place', ...times, location: 'Room 4', link: zoom });
+  const [, second] = w.fake.bodies('POST', '/me/events');
+  assert.deepEqual([second.location, second.body.content], [{ displayName: 'Room 4' }, zoom], 'a given place stays; the link is in the notes');
+  assert.deepEqual(occurrenceOf({ id: 'x', start: { dateTime: '2026-11-04T08:00:00.0000000' }, bodyPreview: `Join: ${zoom}.` }, 'Europe/Vienna')!.meeting, { joinUrl: zoom }, 'or from the start of the notes');
+  assert.equal(occurrenceOf({ id: 'y', start: { dateTime: '2026-11-04T08:00:00.0000000' }, onlineMeeting: { joinUrl: 'https://teams.microsoft.com/l/meetup-join/n' }, location: { displayName: zoom } }, 'Europe/Vienna')!.meeting?.joinUrl,
+    'https://teams.microsoft.com/l/meetup-join/n', 'a native link comes first');
+});
+
+test('cancel with a reason uses /cancel with the comment when people are invited; else the plain delete', async () => {
+  const { w, source } = await connected();
+  const { fake, provider } = w;
+  fake.add(timed('a', '2026-11-05', '10:00', '11:00'));
+  fake.add(timed('b', '2026-11-05', '12:00', '13:00'));
+  fake.add(timed('c', '2026-11-05', '14:00', '15:00'));
+  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), 'Sick, sorry');
+  assert.deepEqual(fake.bodies('POST', '/me/events/a/cancel'), [{ comment: 'Sick, sorry' }]);
+  assert.equal(fake.events.has('a'), false);
+  await provider.remove(source, row('b', { meeting: { attendees: ['kim@example.com'] } }));
+  await provider.remove(source, row('c'), 'Nobody to tell');
+  assert.deepEqual(fake.apiCalls().filter((call) => /\/me\/events\/[bc]\b/.test(call)), ['DELETE /me/events/b', 'DELETE /me/events/c'], 'no reason or no invited: DELETE as before');
+  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), 'again'); // already gone: fine
 });
 
 test('remove deletes the entry and a missing one counts as done; reply accepts or declines and tells the organizer', async () => {
