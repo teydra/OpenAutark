@@ -18,6 +18,7 @@ import type { AskTarget } from './ask.ts';
 import { ASK_WIDGETS } from './registry.tsx';
 import { clearDrafts } from './host.ts';
 import { canSnooze } from './snooze.ts';
+import { openAskedIn } from '../tasks/jump.ts';
 
 export interface AskBlockProps {
   block: UiBlock;
@@ -56,6 +57,7 @@ export function AskBlock(props: AskBlockProps) {
       // A repeating timer comes back at its next ring: no lasting receipt in its place.
       if (!(block.type === 'timer' && block.repeat)) noteAnswered(target, summary);
       props.onAnswered?.(summary);
+      if (target.kind === 'task') openAskedIn(target.taskId); // a permission ask: back to the chat that asked
       return true;
     } catch (error) {
       toastError(error, "Couldn't send the answer");

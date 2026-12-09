@@ -44,10 +44,11 @@ export function questionOf(request: Pick<ApprovalRequest, 'agentName' | 'summary
 }
 
 /** Makes the to-do; its id, or undefined where there is no task service (tests, a headless start before it). */
-export function openApprovalTodo(s: TodoServices, request: ApprovalRequest): string | undefined {
+export function openApprovalTodo(s: TodoServices, request: ApprovalRequest & { taskId?: string }): string | undefined {
   if (!s.tasks) return undefined;
-  // the client id, and the widget is the runtime's (tasks/create.ts CreateOptions)
-  const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true };
+  // the client id, the widget is the runtime's, and the room that asked (tasks/create.ts CreateOptions)
+  const room = request.chatId ?? request.taskId;
+  const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true, ...(room ? { askedIn: room } : {}) };
   const view = s.tasks.create({
     title: (request.place?.kind === 'site' && request.capability === 'web' ? questionOf(request) : `${request.agentName} asks: ${request.summary}`).slice(0, 200), assigneeKind: 'human', widget: approvalWidget(request),
     notes: `${SECURITY_LABELS[request.capability]} is closed on ${pcName(s)} until you answer.`, createdBy: SYSTEM_ID, priority: 1,

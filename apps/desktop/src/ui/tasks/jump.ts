@@ -5,7 +5,7 @@
 // only a cold start straight into a task falls back to the Tasks page. An open ask whose line stands in another chat opens that
 // chat at its line instead; an ask or a part opens with its line in view (focusMessage). `jumpToMessage` only names the
 // line and the chat: MessageList pages older lines in until it is there (bounded) – one copy of that, for every jump.
-// Owns: openTask, closeTask, jumpToMessage, "Open in chat" and which chats may open. Never: loads lines, copies tasks, or
+// Owns: openTask, closeTask, jumpToMessage, "Open in chat", the way back after a permission answer and which chats may open. Never: loads lines, copies tasks, or
 // opens an anchor chat (the old To-do chat, the old Inbox) as a chat.
 
 import type { SystemChat } from '../../shared/model/chat.ts';
@@ -44,6 +44,18 @@ export function openTaskInChat(task: Pick<TaskView, 'conversationId' | 'messageI
   if (!chatId || !canOpenChat(chatId)) return;
   if (task.messageId) jumpToMessage(chatId, task.messageId);
   else navigate({ view: 'chat', id: chatId });
+}
+
+/**
+ * After the person answered a permission ask (its row notes the room that asked, tasks/approval-todo.ts): that room
+ * opens, because the agent's answer arrives there (09.12.2026: a first-day user stayed on "Done · Allow once"). Nothing
+ * for every other to-do, or when that room is on screen already.
+ */
+export function openAskedIn(taskId: string): void {
+  const room = taskViews.peek().get(taskId)?.ledger?.askedIn;
+  if (!room || shownConversationId.peek() === room) return;
+  if (taskViews.peek().has(room)) openTask(room);
+  else if (canOpenChat(room)) navigate({ view: 'chat', id: room });
 }
 
 /** #/tasks/<id>: from anywhere else (a chat, the page, a link) a new entry, from one task to another a replace. */
