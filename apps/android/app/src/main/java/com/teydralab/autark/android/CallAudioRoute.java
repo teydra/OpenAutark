@@ -4,7 +4,10 @@
 // getAvailableCommunicationDevices; before it: the speakerphone and Bluetooth SCO switches. A change of the plugged or paired
 // devices (AudioDeviceCallback) is pushed to the page again, so its audio picker never shows a route that went. Which device type is
 // which route is CallAudioRouteRule (host-tested). The route a call ends on goes back to Android's own choice (reset).
-// Never: records, opens a microphone, or changes the volume.
+// 09.12.2026 (owner: the agent's voice was far too quiet, and the speaker was a menu away): while a call's voice is live (begin, from
+// KeepAlive's call hold) the phone is in MODE_IN_COMMUNICATION and the call stream (the one the volume keys then change) is never below
+// its route's floor (CallAudioRouteRule.volumeFor) – on the first call and on every switch to another route.
+// Never: records or opens a microphone, or lowers the volume.
 package com.teydralab.autark.android;
 
 import android.content.Context;
@@ -24,6 +27,8 @@ final class CallAudioRoute {
 
     /** Set once a route was chosen: the end of the call then lets Android choose again. */
     private static volatile boolean changed;
+    /** Set while a call's voice is live (begin): the phone is in call mode until reset. */
+    private static volatile boolean started;
 
     /** The outputs a call may use now: Android 12+ names them itself, before it every output device. */
     private static List<AudioDeviceInfo> devices(AudioManager audio) {
@@ -84,20 +89,47 @@ final class CallAudioRoute {
             else { audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
             done = true;
         }
-        if (done) changed = true;
+        if (done) {
+            changed = true;
+            try { lift(audio, route); } catch (RuntimeException ignored) { /* volume not allowed now: the route still switched */ }
+        }
         return message(context, done ? null : "Android did not switch to " + route + ".");
     }
 
-    /** The call ended: Android chooses the route again. */
+    /**
+     * A call's voice went live: the phone is in call mode (the sound is the call stream – the volume keys change it, the earpiece and
+     * the speaker switch apply) and the call is never quieter than its route's floor. Without the mode the speaker switch of API < 31
+     * did nothing and the voice stayed at Android's low default call volume.
+     */
+    static void begin(Context context) {
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        if (audio == null) return;
+        try {
+            audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            started = true;
+            lift(audio, current(audio, available(audio)));
+        } catch (RuntimeException ignored) { /* the audio service went */ }
+    }
+
+    /** Raises the call stream to the floor of `route` (never lowers it). */
+    private static void lift(AudioManager audio, String route) {
+        int now = audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
+        int next = CallAudioRouteRule.volumeFor(route, now, audio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL));
+        if (next != now) audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, next, 0);
+    }
+
+    /** The call ended: Android chooses the route and the mode again. */
     @SuppressWarnings("deprecation")
     static void reset(Context context) {
-        if (!changed) return;
+        if (!changed && !started) return;
         changed = false;
+        started = false;
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null) return;
         try {
             if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
             else { audio.setSpeakerphoneOn(false); audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
+            audio.setMode(AudioManager.MODE_NORMAL);
         } catch (RuntimeException ignored) { /* the audio service went */ }
     }
 

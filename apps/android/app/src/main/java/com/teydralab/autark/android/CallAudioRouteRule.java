@@ -46,6 +46,20 @@ public final class CallAudioRouteRule {
         return out;
     }
 
+    /** The share of the voice-call volume range a call never starts below: close to the ear, a speaker across the table (percent). */
+    static final int FLOOR_EARPIECE = 70, FLOOR_SPEAKER = 90, FLOOR_BLUETOOTH = 70;
+
+    /**
+     * The voice-call volume (steps 0..max) a call on `route` gets: the present one, or the route's floor when that is louder – a
+     * phone that never made a call here sits at Android's low default, which made the agent's voice almost inaudible. Never lowers.
+     */
+    public static int volumeFor(String route, int current, int max) {
+        if (max <= 0) return current;
+        int percent = SPEAKER.equals(route) ? FLOOR_SPEAKER : BLUETOOTH.equals(route) ? FLOOR_BLUETOOTH : FLOOR_EARPIECE;
+        int floor = (max * percent + 99) / 100;
+        return Math.min(max, Math.max(current, floor));
+    }
+
     /**
      * The route the call is on now. `communication` is the type of the device Android uses for calls (API 31+; -1 when unknown);
      * below that `speakerphoneOn` and `scoOn` say it. A phone that knows nothing more is on its earpiece, or its speaker when it has no earpiece.

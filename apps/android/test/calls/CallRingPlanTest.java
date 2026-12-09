@@ -124,6 +124,10 @@ public final class CallRingPlanTest {
         check(port.contains("case \"call.audioRoute\"") && port.contains("case \"call.audioRoutes\""), "the page's two audio route messages");
         check(source(base + "MainActivity.java").contains("CallSession.accepted(this, accepted)"), "the Accept tap reaches CallSession");
         check(source(base + "CallAudioRoute.java").contains("setCommunicationDevice"), "audio route: Android 12's communication device");
+        String route = source(base + "CallAudioRoute.java");
+        check(route.contains("MODE_IN_COMMUNICATION") && route.contains("STREAM_VOICE_CALL") && route.contains("volumeFor"), "a call runs in call mode with a call volume that has a floor");
+        String keep = source(base + "KeepAlive.java");
+        check(keep.contains("CallAudioRoute.begin(this)") && keep.contains("CallAudioRoute.reset(this)"), "a call's voice begins and ends the call audio (KeepAlive's call hold)");
         check(!new java.io.File(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/DebugRing.java").exists()
                 && new java.io.File(System.getProperty("autark.android"), "app/src/debug/java/com/teydralab/autark/android/DebugRing.java").exists(), "the test hook lives in the debug source set only");
     }
