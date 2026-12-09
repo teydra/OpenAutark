@@ -55,7 +55,12 @@ final class AutarkConnection extends Connection {
 
     @Override public void onReject() {
         Log.i(TAG, "Telecom reject " + incoming.ring.callId);
-        if (!CallNotice.decline(app, incoming.ring.callId)) finish(DisconnectCause.REJECTED); // no link: the ring is over here, the PC's ring times out
+        String id = incoming.ring.callId;
+        if (!accepted && CallNotice.active(id) == incoming && !CallNotice.decline(app, id)) {
+            // Telecom rejected it even if the PC cannot be reached. Stop locally and let the PC time out.
+            CallNotice.cancel(app, id);
+            CallConnectionService.declined(id);
+        }
     }
 
     @Override public void onReject(String replyMessage) { onReject(); }
@@ -67,10 +72,7 @@ final class AutarkConnection extends Connection {
             MainActivity page = MainActivity.shown();
             if (page != null) page.voiceStop();
             CallSession.end(app); // ends this connection too
-        } else {
-            CallNotice.cancel(app, incoming.ring.callId);
-            CallConnectionService.cancel(incoming.ring.callId);
-        }
+        } else onReject();
     }
 
     @Override public void onAbort() { onDisconnect(); }

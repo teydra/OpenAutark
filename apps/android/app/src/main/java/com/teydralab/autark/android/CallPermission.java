@@ -11,7 +11,6 @@ import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-import com.teydralab.autark.android.phoneuse.UiLang;
 
 final class CallPermission {
     private static final String ASKED = "askedFullScreenCalls";
@@ -30,13 +29,11 @@ final class CallPermission {
                 Uri.parse("package:" + activity.getPackageName()));
         if (settings.resolveActivity(activity.getPackageManager()) == null) return;
         prefs.edit().putBoolean(ASKED, true).apply();
-        boolean de = UiLang.german(activity);
         new AlertDialog.Builder(activity)
-                .setTitle(de ? "KI-Anrufe auf dem Sperrbildschirm" : "AI calls on the lock screen")
-                .setMessage(de ? "Erlaube Vollbildbenachrichtigungen, damit ein KI-Anruf den gesperrten Bildschirm einschalten kann."
-                        : "Allow full-screen notifications so an incoming AI call can wake your locked screen.")
-                .setNegativeButton(de ? "Nicht jetzt" : "Not now", null)
-                .setPositiveButton(de ? "Einstellungen öffnen" : "Open settings", (dialog, button) -> activity.startActivity(settings))
+                .setTitle("AI calls on the lock screen")
+                .setMessage("Allow full-screen notifications so an incoming AI call can wake your locked screen.")
+                .setNegativeButton("Not now", null)
+                .setPositiveButton("Open settings", (dialog, button) -> activity.startActivity(settings))
                 .show();
     }
 }

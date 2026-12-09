@@ -1,7 +1,6 @@
 // Native rings: one deadline across the in-app card, expanded call screen, Telecom and Android shade.
 package com.teydralab.autark.android;
 
-import com.teydralab.autark.android.phoneuse.UiLang;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -134,18 +133,18 @@ public final class CallNotice extends BroadcastReceiver {
         NotificationManager manager = app.getSystemService(NotificationManager.class);
         long left = in.left();
         if (manager == null || left <= 0) return;
-        boolean german = UiLang.german(app);
         String channel = in.foreground ? CHANNEL_FOREGROUND : in.plan.channel;
-        manager.createNotificationChannel(channel(channel, german));
+        manager.createNotificationChannel(channel(channel));
         String id = in.ring.callId;
         PendingIntent open = CallScreen.pending(app, id);
         PendingIntent accept = PendingIntent.getActivity(app, id.hashCode() + 1, acceptIntent(app, in), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent decline = PendingIntent.getBroadcast(app, id.hashCode(), new Intent(app, CallNotice.class).putExtra(CALL_ID, id), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        boolean fullScreen = !in.foreground && in.plan.fullScreen;
         try {
-            manager.notify(id, ID, build(app, in, channel, left, german, open, accept, decline, in.plan.callStyle));
+            manager.notify(id, ID, build(app, in, channel, left, open, accept, decline, fullScreen, fullScreen && in.plan.callStyle));
         } catch (RuntimeException styleRefused) {
             Log.w(TAG, "CallStyle not taken: trying plain ongoing notice");
-            try { manager.notify(id, ID, build(app, in, channel, left, german, open, accept, decline, false)); }
+            try { manager.notify(id, ID, build(app, in, channel, left, open, accept, decline, fullScreen, false)); }
             catch (RuntimeException error) { /* notifications not allowed: the in-app card still works */ }
         }
     }
@@ -162,37 +161,37 @@ public final class CallNotice extends BroadcastReceiver {
 
     /** The Accept the way a tap does it, for Telecom's own answer (a headset button, a watch): the app opens on the call. */
     static boolean acceptNow(Context app, Incoming in) {
+        if (active(in.ring.callId) != in) return false;
         try { app.startActivity(acceptIntent(app, in)); return true; }
         catch (RuntimeException refused) { Log.w(TAG, "Accept could not open the app from here: the notice stays"); return false; }
     }
 
-    private static Notification build(Context app, Incoming in, String channel, long left, boolean german,
-                                      PendingIntent open, PendingIntent accept, PendingIntent decline, boolean callStyle) {
+    private static Notification build(Context app, Incoming in, String channel, long left,
+                                      PendingIntent open, PendingIntent accept, PendingIntent decline, boolean fullScreen, boolean callStyle) {
         Notification.Builder builder = AppNotices.branded(new Notification.Builder(app, channel));
-        String with = CallRingPlan.withLine(in.ring.with, german);
+        String with = CallRingPlan.withLine(in.ring.with);
         String voice = with == null ? CallVoiceNote.TEXT : CallVoiceNote.TEXT + " · " + with;
-        String label = CallCard.label(german);
+        String label = CallCard.LABEL;
         String detail = in.caller.role.isEmpty() ? in.why : in.caller.role + (in.why.isEmpty() ? "" : " · " + in.why);
         builder.setContentTitle(label + " · " + in.caller.name).setContentText(detail).setSubText(label + " · " + voice)
                 .setCategory(Notification.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(left)
                 .setContentIntent(open);
-        if (!in.foreground && in.plan.fullScreen) builder.setFullScreenIntent(open, true);
+        if (fullScreen) builder.setFullScreenIntent(open, true);
         if (in.avatar != null) builder.setLargeIcon(in.avatar);
         if (callStyle && Build.VERSION.SDK_INT >= 31) {
             Person.Builder caller = new Person.Builder().setName(in.caller.name).setImportant(true).setBot(true);
             if (in.avatar != null) caller.setIcon(Icon.createWithBitmap(in.avatar));
             builder.setStyle(Notification.CallStyle.forIncomingCall(caller.build(), decline, accept));
         } else {
-            builder.addAction(new Notification.Action.Builder(null, german ? "Annehmen" : "Accept", accept).build())
-                    .addAction(new Notification.Action.Builder(null, german ? "Ablehnen" : "Decline", decline).build());
+            builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build())
+                    .addAction(new Notification.Action.Builder(null, "Decline", decline).build());
         }
         return builder.build();
     }
 
-    private static NotificationChannel channel(String id, boolean german) {
+    private static NotificationChannel channel(String id) {
         boolean foreground = CHANNEL_FOREGROUND.equals(id), sound = CallRingPlan.CHANNEL_SOUND.equals(id);
-        String name = foreground ? (german ? "Anrufe in Autark" : "In-app calls")
-                : sound ? (german ? "Anrufe" : "Calls") : (german ? "Anrufe – leise" : "Calls – quiet");
+        String name = foreground ? "In-app calls" : sound ? "Calls" : "Calls – quiet";
         NotificationChannel channel = new NotificationChannel(id, name, foreground ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_HIGH);
         channel.setSound(null, null);
         channel.enableVibration(false);
@@ -217,7 +216,6 @@ public final class CallNotice extends BroadcastReceiver {
     /** Only when switching or forgetting the paired company, not when bringing the app to the front. */
     static void clear(Context context) {
         for (String id : CALLS.ids()) end(context, id);
-        CallConnectionService.dropRinging();
         CallRinger.stopAll();
     }
 

@@ -195,8 +195,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (incomingCard == null) return;
         incomingCard.removeAllViews();
         CallNotice.Incoming incoming = CallNotice.latest();
-        if (incoming != null) incomingCard.addView(CallCard.compact(this, incoming,
-                com.teydralab.autark.android.phoneuse.UiLang.german(this)), new FrameLayout.LayoutParams(-1, -2));
+        if (incoming != null) incomingCard.addView(CallCard.compact(this, incoming), new FrameLayout.LayoutParams(-1, -2));
     }
 
     /** A call was accepted: the microphone's Android permission is asked now, at the tap, so the page's audio starts without a question of its own (the first call only). */

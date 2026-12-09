@@ -18,7 +18,6 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
-import com.teydralab.autark.android.phoneuse.UiLang;
 
 public final class CallScreen extends Activity {
     private static final String CALL_ID = "callId";
@@ -62,13 +61,12 @@ public final class CallScreen extends Activity {
     private void render() {
         CallNotice.Incoming in = CallNotice.active(callId);
         if (in == null) { finish(); return; }
-        boolean de = UiLang.german(this);
         int pad = CallCard.dp(this, 24);
         LinearLayout root = CallCard.column(this);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(0xff17110e);
         root.setPadding(pad, pad + CallCard.dp(this, 24), pad, pad);
-        Button smaller = CallCard.button(this, de ? "↓  Minimieren" : "↓  Minimise", CallCard.PANEL, CallCard.ACCENT_TEXT);
+        Button smaller = CallCard.button(this, "↓  Minimise", CallCard.PANEL, CallCard.ACCENT_TEXT);
         smaller.setOnClickListener(v -> minimise());
         LinearLayout.LayoutParams corner = new LinearLayout.LayoutParams(-2, -2);
         corner.gravity = Gravity.END;
@@ -78,16 +76,16 @@ public final class CallScreen extends Activity {
         tile.topMargin = CallCard.dp(this, 24);
         tile.bottomMargin = CallCard.dp(this, 16);
         root.addView(avatar);
-        line(root, CallCard.label(de), 16, CallCard.ACCENT_TEXT, true);
+        line(root, CallCard.LABEL, 16, CallCard.ACCENT_TEXT, true);
         line(root, in.caller.name, 32, Color.WHITE, true);
         line(root, in.caller.role, 16, CallCard.MUTED, false);
         line(root, in.why, 18, Color.WHITE, false);
         line(root, CallVoiceNote.TEXT, 13, CallCard.MUTED, false);
-        line(root, CallRingPlan.withLine(in.ring.with, de), 14, CallCard.MUTED, false);
+        line(root, CallRingPlan.withLine(in.ring.with), 14, CallCard.MUTED, false);
         root.addView(new View(this), new LinearLayout.LayoutParams(0, CallCard.dp(this, 24), 1));
-        Button decline = CallCard.button(this, de ? "Ablehnen" : "Decline", 0xff432b21, Color.WHITE);
-        decline.setOnClickListener(v -> decline(this, in.ring.callId, de));
-        Button accept = CallCard.button(this, de ? "Annehmen" : "Accept", AppNotices.ORANGE, 0xff1a100c);
+        Button decline = CallCard.button(this, "Decline", 0xff432b21, Color.WHITE);
+        decline.setOnClickListener(v -> decline(this, in.ring.callId));
+        Button accept = CallCard.button(this, "Accept", AppNotices.ORANGE, 0xff1a100c);
         accept.setOnClickListener(v -> accepted());
         root.addView(CallCard.actions(this, decline, accept), new LinearLayout.LayoutParams(-1, -2));
         ScrollView scroll = new ScrollView(this);
@@ -113,9 +111,9 @@ public final class CallScreen extends Activity {
         finish();
     }
 
-    static void decline(Context context, String id, boolean de) {
+    static void decline(Context context, String id) {
         if (CallNotice.active(id) == null || CallNotice.decline(context.getApplicationContext(), id)) return;
-        Toast.makeText(context, de ? "Keine Verbindung – versuche es erneut." : "No connection – try again.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(context, "No connection – try again.", Toast.LENGTH_SHORT).show();
     }
 
     private void accepted() {

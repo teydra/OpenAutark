@@ -5,7 +5,7 @@
 // what Telecom and the full-screen permission allow). Output: the Ring (what to show) and the Plan (which channel, whether the
 // tone repeats, whether Android's own call machinery – the self-managed Telecom connection – and its full-screen call screen
 // are used, whether the CallStyle notification is). The route the Accept tap opens (#/chat/<id>?answer=<call>&autoAudio=1:
-// the page answers that ring and starts its audio inside the tap's own start) and the "With: Paula" line are made here too.
+// the page answers that ring and starts its audio inside the tap's own start) and the "With: Avery" line are made here too.
 // `volume` (0–100) and `vibrate` (bool) are the agent's own choice of how a sound ring feels; absent (an older PC) = full volume, vibrating.
 // Rules: `alert` absent (an older PC) = sound; a word that is neither 'sound' nor 'display' = display (never louder than
 // asked); `devices` present = this phone rings only when its own device id is listed, with that entry's alert (an id the phone
@@ -202,9 +202,9 @@ public final class CallRingPlan {
         return "#/chat/" + conversationId + "?answer=" + callId + "&autoAudio=1";
     }
 
-    /** "With: Paula, Clara" (German "Mit: …"), or null for a ring alone. */
-    public static String withLine(List<String> with, boolean german) {
+    /** "With: Avery, Rowan", or null for a ring alone. */
+    public static String withLine(List<String> with) {
         if (with == null || with.isEmpty()) return null;
-        return (german ? "Mit: " : "With: ") + String.join(", ", with);
+        return "With: " + String.join(", ", with);
     }
 }

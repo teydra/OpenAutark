@@ -25,8 +25,8 @@ public final class IncomingCallsTest {
         String notice = source("CallNotice");
         check(notice.contains(".setOngoing(true)") && !notice.contains(".setAutoCancel(true)"), "shade notice stays when opened");
         check(notice.contains("Notification.CallStyle.forIncomingCall(caller.build(), decline, accept)"), "system call style supplies both actions");
-        check(notice.contains("german ? \"Annehmen\" : \"Accept\", accept") &&
-              notice.contains("german ? \"Ablehnen\" : \"Decline\", decline"), "fallback supplies both actions");
+        check(notice.contains("\"Accept\", accept") &&
+              notice.contains("\"Decline\", decline"), "fallback supplies both actions");
         check(notice.contains("foreground ? NotificationManager.IMPORTANCE_LOW") &&
               notice.contains("!in.foreground && in.plan.fullScreen"), "the foreground shade notice does not interrupt the card");
         check(!source("AppNotices").contains("CallNotice.clear"), "opening the app clears messages, not the live ring");
@@ -35,6 +35,11 @@ public final class IncomingCallsTest {
         check(source("CallPermission").contains("Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT") &&
               source("CallScreen").contains("setTurnScreenOn(true)") && source("CallScreen").contains("setShowWhenLocked(true)"),
               "special permission and locked-screen wake");
+        String telecom = source("CallConnectionService");
+        check(telecom.contains("CallNotice.active(id) != incoming") && telecom.contains("CallNotice.post(app, incoming); // also covers"),
+                "Telecom cannot create an expired ring and a missing UI callback cannot hide it");
+        check(!source("AutarkConnection").contains("postDelayed") && notice.contains("CallRinger.stop(callId)"),
+                "the native ring lifetime owns terminal cleanup, including Telecom and sound");
         System.out.println("IncomingCallsTest — " + passed + " checks");
     }
 

@@ -5,12 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
-## 0.3.45
-
-Phone: incoming AI calls stay at the top of Autark until you answer, decline or the ring ends. You can minimise the full call screen without ending the ring. Tap the card to bring it back; it shows the AI's face and role.
-
 ## 0.3.44
 
+Phone: when Android allows it, AI calls wake the locked screen. Minimise without ending the ring, or return to it from the in-app card or notification.
 Phone: while an AI uses the phone, you can tap its bubble and type to it. Your line goes to that AI at once and shows in the bubble. This needs the Android app 0.3.44; an older app shows no field. If a line cannot go out, your words come back into the field.
 Phone: the call button in the phone bubble no longer waits for the chat's name. With a chat chosen it starts the call right away; before, a slow or missing name could leave "the chat for the call is still loading" under the input, and the call never started (Android app 0.3.44).
 Permissions: while an AI's step waits for your Allow once, Always or Decline, its task says "Waits for you: allow a step" in the Tasks list and at the top of the task. One tap opens the question. After you allow a step, the result starts with a line that says it waited and which button you pressed. This line also wins over an older "This model is too small for this task" line.

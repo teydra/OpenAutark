@@ -20,9 +20,9 @@ final class CallCard {
     static final int PANEL = 0xff241a15, MUTED = 0xffdfc5b7, ACCENT_TEXT = 0xffffa174;
     private CallCard() {}
 
-    static String label(boolean de) { return de ? "KI-Anruf" : "AI call"; }
+    static final String LABEL = "AI call";
 
-    static View compact(MainActivity activity, CallNotice.Incoming in, boolean de) {
+    static View compact(MainActivity activity, CallNotice.Incoming in) {
         LinearLayout card = column(activity);
         card.setBackgroundColor(PANEL);
         card.setPadding(dp(activity, 16), dp(activity, 8), dp(activity, 16), dp(activity, 8));
@@ -33,20 +33,20 @@ final class CallCard {
         LinearLayout.LayoutParams text = new LinearLayout.LayoutParams(0, -2, 1);
         text.setMarginStart(dp(activity, 12));
         heading.addView(who, text);
-        who.addView(line(activity, label(de), 13, ACCENT_TEXT, true));
+        who.addView(line(activity, LABEL, 13, ACCENT_TEXT, true));
         who.addView(shortLine(activity, in.caller.name, 17, Color.WHITE, true));
         if (!in.caller.role.isEmpty()) who.addView(shortLine(activity, in.caller.role, 13, MUTED, false));
         Button expand = button(activity, "↗", PANEL, ACCENT_TEXT);
         expand.setMinWidth(dp(activity, 48));
-        expand.setContentDescription(de ? "Anrufbildschirm öffnen" : "Open call screen");
+        expand.setContentDescription("Open call screen");
         View.OnClickListener open = v -> activity.startActivity(CallScreen.intent(activity, in.ring.callId));
         expand.setOnClickListener(open);
         who.setOnClickListener(open);
         heading.addView(expand, new LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)));
         card.addView(heading);
-        Button decline = button(activity, de ? "Ablehnen" : "Decline", 0xff432b21, Color.WHITE);
-        decline.setOnClickListener(v -> CallScreen.decline(activity, in.ring.callId, de));
-        Button accept = button(activity, de ? "Annehmen" : "Accept", AppNotices.ORANGE, 0xff1a100c);
+        Button decline = button(activity, "Decline", 0xff432b21, Color.WHITE);
+        decline.setOnClickListener(v -> CallScreen.decline(activity, in.ring.callId));
+        Button accept = button(activity, "Accept", AppNotices.ORANGE, 0xff1a100c);
         accept.setOnClickListener(v -> activity.startActivity(CallNotice.acceptIntent(activity, in)));
         card.addView(actions(activity, decline, accept));
         return card;
