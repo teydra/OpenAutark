@@ -13,13 +13,56 @@ import { PC, world } from './fixture.ts';
 import { CLIENT, setup, timed, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
-test('without a client ID Google is not configured and connecting is refused; the environment can provide one', async () => {
-  const w = world();
+const BUILT_IN_GOOGLE_CLIENT_ID = 'fake-autark-desktop.apps.googleusercontent.com';
+const BUILT_IN_GOOGLE_CLIENT_SECRET = 'fake-autark-desktop-value';
+function fakeBundledGoogle(t: import('node:test').TestContext) {
+  const globals = globalThis as typeof globalThis & { __AUTARK_GOOGLE_OAUTH__?: { clientId: string; clientSecret: string } };
+  globals.__AUTARK_GOOGLE_OAUTH__ = { clientId: BUILT_IN_GOOGLE_CLIENT_ID, clientSecret: BUILT_IN_GOOGLE_CLIENT_SECRET };
+  t.after(() => { delete globals.__AUTARK_GOOGLE_OAUTH__; });
+}
+
+test('without bundled Google values or a custom client, Connect is not configured', () => {
+  assert.deepEqual(world().sources.google(), { configured: false, connected: false });
+});
+
+test('without a client ID (built-in apps off) Google is not configured and connecting is refused; the environment can provide one', async (t) => {
+  fakeBundledGoogle(t);
+  const w = world({ env: { WORKFORCE_OAUTH_BUILT_IN: 'off' } });
   assert.deepEqual(w.sources.google(), { configured: false, connected: false });
   await assert.rejects(w.sources.connectGoogle(), /secret address in iCal format/, '16.11.: the refusal names the way that works');
   assert.equal(w.loopback.isOpen(), false);
-  const fromEnv = world({ env: { WORKFORCE_GOOGLE_CLIENT_ID: CLIENT } });
+  const fromEnv = world({ env: { WORKFORCE_OAUTH_BUILT_IN: 'off', WORKFORCE_GOOGLE_CLIENT_ID: CLIENT } });
   assert.equal(fromEnv.sources.google().configured, true);
+});
+
+test('built in: with no app of the own Google is configured and signs in with the Autark app; an own app wins and keeps its own secret', async (t) => {
+  fakeBundledGoogle(t);
+  assert.deepEqual(world().sources.google(), { configured: true, connected: false }, 'Connect is enabled for everyone');
+  const built = await setup({ own: false, env: { WORKFORCE_GOOGLE_CLIENT_SECRET: 'GOCSPX-unpaired-env-secret' } });
+  const secret = await built.w.vault.save({ label: 'Left over', kind: 'api_key', value: 'GOCSPX-left-over', source: 'oauth2.googleapis.com' });
+  built.w.settings.calendar.googleSecretId = secret.id; // a secret without an own client ID is not Autark's
+  const { authUrl } = await built.connect();
+  assert.equal(new URL(authUrl).searchParams.get('client_id'), BUILT_IN_GOOGLE_CLIENT_ID);
+  assert.equal(built.google.tokenForms[0].get('client_id'), BUILT_IN_GOOGLE_CLIENT_ID);
+  assert.equal(built.google.tokenForms[0].get('client_secret'), BUILT_IN_GOOGLE_CLIENT_SECRET);
+  const mine = await setup();
+  const { authUrl: ownUrl } = await mine.connect();
+  assert.equal(new URL(ownUrl).searchParams.get('client_id'), CLIENT, 'the stored override wins');
+  assert.equal(mine.google.tokenForms[0].get('client_secret'), 'GOCSPX-secret-1');
+  assert.notEqual(CLIENT, BUILT_IN_GOOGLE_CLIENT_ID);
+});
+
+test('a refused sign-in with the built-in Autark app points at the own-app field; with an own app it does not', async (t) => {
+  fakeBundledGoogle(t);
+  const refuse = async (own: boolean) => {
+    const { w } = await setup({ own });
+    const { authUrl } = await w.sources.connectGoogle();
+    w.loopback.hit(`/?state=${encodeURIComponent(new URL(authUrl).searchParams.get('state')!)}&error=access_denied`);
+    await until(() => !w.sources.google().waiting);
+    return w.sources.google().error ?? '';
+  };
+  assert.match(await refuse(false), /^The sign-in was cancelled\. .*not verified or has too many test users.*Settings › Calendar › Advanced\.$/);
+  assert.equal(await refuse(true), 'The sign-in was cancelled.');
 });
 
 test('connect: PKCE S256 consent on the loopback, opened in the browser; the tokens never reach the database', async () => {

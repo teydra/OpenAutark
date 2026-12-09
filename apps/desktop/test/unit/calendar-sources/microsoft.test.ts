@@ -9,8 +9,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
 import { MICROSOFT_ICS_WAY, MICROSOFT_PRESET } from '../../../src/runtime/calendar/sources/microsoft/index.ts';
+import { BUILT_IN_MICROSOFT_CLIENT_ID } from '../../../src/runtime/calendar/sources/built-in-clients.ts';
 import { ReconnectNeeded } from '../../../src/runtime/calendar/sources/oauth-account.ts';
-import { CLIENT, FULL_SCOPE, microsoftWorld, timed } from './microsoft-fake.ts';
+import { CLIENT, FULL_SCOPE, microsoftWorld, timed, until } from './microsoft-fake.ts';
 
 const WINDOW = (w: ReturnType<typeof microsoftWorld>) => ({ from: w.vienna('2026-10-17'), to: w.vienna('2026-12-23') });
 const row = (externalId: string, extra: Partial<CalendarEvent> = {}) => ({ externalId, ...extra }) as CalendarEvent;
@@ -32,13 +33,29 @@ test('the preset asks for read/write on Graph; enough accepts either calendar sc
   assert.equal(MICROSOFT_PRESET.enough([]), false);
 });
 
-test('without a client id connecting is refused with the ICS way; settings, a given id and the environment provide one', async () => {
-  const none = microsoftWorld({ clientId: null });
+test('built in: with no app of the own Microsoft signs in with the Autark app; an own app wins; a refusal points at the own-app field', async () => {
+  const built = microsoftWorld({ clientId: null });
+  assert.equal(built.provider.clientId(), BUILT_IN_MICROSOFT_CLIENT_ID);
+  assert.notEqual(BUILT_IN_MICROSOFT_CLIENT_ID, '');
+  const { authUrl } = await built.connect();
+  assert.equal(new URL(authUrl).searchParams.get('client_id'), BUILT_IN_MICROSOFT_CLIENT_ID);
+  assert.equal(built.fake.tokenForms[0].get('client_secret'), null, 'a public client: no secret');
+  assert.equal(microsoftWorld().provider.clientId(), CLIENT, 'the stored override wins');
+  const refused = microsoftWorld({ clientId: null });
+  const { authUrl: url } = await refused.provider.connect('human');
+  refused.loopback.hit(`/?state=${encodeURIComponent(new URL(url).searchParams.get('state')!)}&error=access_denied`);
+  await until(() => !refused.provider.waiting);
+  assert.match(refused.provider.lastError ?? '', /^The sign-in was cancelled\. .*use your own Microsoft app: Settings › Calendar › Advanced\.$/);
+});
+
+test('without a client id (built-in apps off) connecting is refused with the ICS way; settings, a given id and the environment provide one', async () => {
+  const off = { WORKFORCE_OAUTH_BUILT_IN: 'off' };
+  const none = microsoftWorld({ clientId: null, env: off });
   assert.equal(none.provider.clientId(), undefined);
   await assert.rejects(none.provider.connect('human'), (error: Error) => error.message === MICROSOFT_ICS_WAY);
   assert.equal(none.loopback.isOpen(), false);
-  assert.equal(microsoftWorld({ clientId: null, env: { WORKFORCE_MICROSOFT_CLIENT_ID: ' env-id ' } }).provider.clientId(), 'env-id');
-  assert.equal(microsoftWorld({ env: { WORKFORCE_MICROSOFT_CLIENT_ID: 'env-id' } }).provider.clientId(), CLIENT, 'settings come first');
+  assert.equal(microsoftWorld({ clientId: null, env: { ...off, WORKFORCE_MICROSOFT_CLIENT_ID: ' env-id ' } }).provider.clientId(), 'env-id');
+  assert.equal(microsoftWorld({ env: { ...off, WORKFORCE_MICROSOFT_CLIENT_ID: 'env-id' } }).provider.clientId(), CLIENT, 'settings come first');
   const given = await none.provider.connect('human', 'given-id');
   assert.equal(new URL(given.authUrl).searchParams.get('client_id'), 'given-id');
   none.provider.stop();

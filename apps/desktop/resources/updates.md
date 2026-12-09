@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.43
+
+Calendars: you can now connect Google Calendar and Outlook / Microsoft 365 with one click in Settings › Calendar – Autark brings its own Google and Microsoft apps, so nobody has to create one first. While Autark's Google app is in testing, only approved test accounts can connect and Google may show a verification warning. Other users can open Settings › Calendar › Advanced › "Use your own Google app" (or the Microsoft option) to connect new calendars with their own app instead. A calendar connected with an own app earlier keeps working and keeps using it.
+Nothing from an older version has to be repaired.
+
 ## 0.3.42
 
 GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a code is copied and github.com/login/device opens); no token to paste. An older pasted-token connection keeps working until the person signs in. OpenAutark is starred only after the person says yes.
