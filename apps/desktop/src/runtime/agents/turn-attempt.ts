@@ -384,7 +384,9 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
       mcp: lease ? { url: lease.url, token: lease.token } : undefined,
       cwd: splitCwd(services, plan.split) ?? turnCwd(services, plan.task, plan.agent.id), // I02: the task's own worktree once it has one, else (B-044) the agent's home project, else the workspace; B-057: a split's worktree or its group's folder
       onEvent, signal: watch.signal,
-    }, { ...toolCtx, services }, { thread: plan.thread, before: guard.check });
+    }, { ...toolCtx, services }, { thread: plan.thread, before: guard.check, onLaunch: () => {
+      try { services.log.info('engine launch', { runId: request.runId, engine: turn.engine.id, model: turn.model }); } catch { /* logging must not stop a turn */ }
+    } });
   } catch (error) {
     if (request.signal.aborted) result = { text: streamed, stop: 'interrupted' };
     else if (watch.cutError) result = { text: streamed, stop: 'error', error: watch.cutError }; // the stall cut, or B-059's overrun

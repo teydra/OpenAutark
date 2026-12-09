@@ -42,6 +42,8 @@ const end: EngineEvent = { type: 'tool_end', callId: 'c1', ok: true, summary: 'i
 test('absolute native deadline: wait once, then interrupt and resume the same session with decisions, never the original request', async () => {
   const h = setup();
   const inputs: EngineTurnInput[] = [];
+  let launches = 0;
+  h.options.onLaunch = () => { launches++; };
   const reviews: ToolTimeoutInput[] = [];
   let active!: EngineTurnInput;
   h.options.review = async (_ctx, timeout) => {
@@ -66,6 +68,7 @@ test('absolute native deadline: wait once, then interrupt and resume the same se
   const result = await running;
   assert.equal(result.stop, 'done');
   assert.equal(inputs.length, 2);
+  assert.equal(launches, 1, 'continuation is not a second routed attempt');
   assert.equal(inputs[1].session?.ref, 'session1');
   assert.equal(inputs[1].session?.generation, 2);
   const notice = inputs[1].trace!.calls[0].output;
@@ -338,4 +341,13 @@ test('package C: a continuation keeps the latest reported cost (a running total)
   assert.equal(result.usage?.costUsd, 10.8, 'the session total after the continuation, not 10.50 + 10.80');
   const calls = h.events.filter((event) => event.type === 'usage').map((event) => (event as { modelCalls?: number }).modelCalls);
   assert.deepEqual(calls, [2, 3], 'the second process counts on from the first');
+});
+
+
+test('a rejected pre-dispatch guard does not report a launch', async () => {
+  const h = setup();
+  let launches = 0;
+  const engine = { run: () => { throw new Error('must not run'); } } as unknown as Engine;
+  await assert.rejects(runWithNativeTimeouts(engine, h.input, h.ctx, { before: () => { throw new Error('blocked'); }, onLaunch: () => { launches++; } }), /blocked/);
+  assert.equal(launches, 0);
 });
