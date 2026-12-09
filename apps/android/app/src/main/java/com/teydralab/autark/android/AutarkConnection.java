@@ -46,6 +46,7 @@ final class AutarkConnection extends Connection {
 
     /** CallSession: the Accept reached the app. */
     void active() {
+        MAIN.removeCallbacks(expire);
         accepted = true;
         setActive();
     }
