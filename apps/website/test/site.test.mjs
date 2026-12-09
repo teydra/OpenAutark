@@ -392,6 +392,9 @@ test('Linux: click steps under the download button, the terminal line closed und
   const at = order.map((s) => linux.indexOf(s, from));
   assert.ok(at.every((n, i) => n > (i ? at[i - 1] : -1)), `in this order: ${at}`);
   assert.equal(linux.split('data-copy="wget').length, 2, 'one Copy button for the terminal line');
+  // Task 25.1.56: what Ubuntu 24.04 needs for the browser sandbox, and no promise of a password-free install.
+  assert.match(linux.slice(linux.indexOf('id="needs"')), /Browser sandbox on Ubuntu 24\.04 and newer.{0,400}run one command once\. Autark shows that command under Settings › General\./);
+  assert.ok(!linux.includes('only if a system package is missing'));
   assert.equal(linux.split('id="steps"').length, 2, 'one place with the install steps');
   assert.ok(linux.includes(`href="${maker.contactUrl}">Get help with`));
   for (const html of [linux, download(rel), installSteps.linux()]) assert.ok(!html.includes('chmod'));
