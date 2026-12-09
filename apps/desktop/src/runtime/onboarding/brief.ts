@@ -37,11 +37,24 @@ export function setupLines(s: RuntimeServices): { start: string; answer: string 
     secure: securityOf(settings).mode === 'secure' ? 'yes' : '', // 19.11.2026: Secure mode asks for the team's own area
     ...Object.fromEntries(WELCOME_LANGUAGES.map((code) => [`lang_${code}`, code === lang ? 'yes' : ''])),
   };
-  const line = (start: boolean) => {
-    const text = renderTemplate(template.trim() || FALLBACK, { ...values, start: start ? 'yes' : '' });
+  const line = (start: boolean, cards = false) => {
+    const text = renderTemplate(template.trim() || FALLBACK, { ...values, start: start ? 'yes' : '', cards: cards ? 'yes' : '' });
     return text.length > BRIEF_MAX ? `${text.slice(0, BRIEF_MAX - 1).trimEnd()}…` : text;
   };
   const answer = line(false);
   const start = line(true);
   return { start: start === answer ? '' : start, answer };
+}
+
+/**
+ * 09.12.2026: the two questions that wait for the first useful answer (password import, GitHub star) – the `{{#cards}}`
+ * part of the prompt, '' when an own prompt has none. The greeting renders without them (`cards` empty).
+ */
+export function cardsText(s: RuntimeServices): string {
+  const template = (() => { try { return s.prompts?.text('onboarding') ?? ''; } catch { return ''; } })();
+  if (!template.includes('{{#cards}}')) return '';
+  const settings = s.settings.get();
+  const lang = welcomeLanguage(settings.profile.language);
+  const values = { ...Object.fromEntries(WELCOME_LANGUAGES.map((code) => [`lang_${code}`, code === lang ? 'yes' : ''])), start: '', cards: 'yes' };
+  return renderTemplate(template.trim(), values).trim().slice(0, BRIEF_MAX);
 }

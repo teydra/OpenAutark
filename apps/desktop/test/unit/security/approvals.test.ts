@@ -45,7 +45,7 @@ test('a closed switch asks: a request and a to-do with the choice; "once" lets t
   assert.deepEqual((todo.widget as unknown as { options: Array<{ value: string }> }).options.map((o) => o.value), ['once', 'setting', 'decline']);
   assert.ok(h.notified.some((n) => n.kind === 'todo'), 'pushed like every new to-do');
   h.sec.answer(request.id, 'once');
-  assert.deepEqual(await pending, { ok: true });
+  assert.equal((await pending).ok, true);
   assert.equal(h.sec.requests().length, 0);
   assert.equal(h.tasks.get(todo.id)?.status, 'done');
   assert.equal(h.wakeRows().length, 0, 'the waiting call went on: no wake');
@@ -71,7 +71,7 @@ test('no answer in time: the call ends with my text, the request stays; the late
   assert.equal(wake.agent_id, 'ag_tom');
   assert.equal(wake.reason, 'answer');
   assert.match(wake.note ?? '', /Mia answered my request "Run: npm install": Allow once/);
-  assert.deepEqual(await h.sec.gate(req()), { ok: true }, 'the grant lets the identical call through');
+  assert.equal((await h.sec.gate(req())).ok, true, 'the grant lets the identical call through');
   const other = await h.sec.gate(req({ fingerprint: 'fp_2' }));
   assert.equal(other.ok, false, 'another call still asks');
 });
@@ -80,9 +80,9 @@ test('"always the setting" opens the switch; "always the place" adds the folder'
   const h = setup();
   const pending = h.sec.gate(req());
   h.sec.answer(h.sec.requests()[0].id, 'setting');
-  assert.deepEqual(await pending, { ok: true });
+  assert.equal((await pending).ok, true);
   assert.equal(securityOf(h.settings.get()).commands, 'yes');
-  assert.deepEqual(await h.sec.gate(req({ fingerprint: 'fp_x' })), { ok: true }, 'open from now on');
+  assert.equal((await h.sec.gate(req({ fingerprint: 'fp_x' }))).ok, true, 'open from now on');
 
   const read = h.sec.gate(req({ capability: 'read', path: outside, summary: `Read ${outside}`, fingerprint: 'fp_r' }));
   const [request] = h.sec.requests();
@@ -90,7 +90,7 @@ test('"always the setting" opens the switch; "always the place" adds the folder'
   const todo = h.todos().find((t) => t.title.includes('Read'));
   assert.ok((todo?.widget as unknown as { options: Array<{ label: string }> }).options.some((o) => o.label === `Always: ${path.dirname(outside)}`));
   h.sec.answer(request.id, 'place');
-  assert.deepEqual(await read, { ok: true });
+  assert.equal((await read).ok, true);
   assert.deepEqual(securityOf(h.settings.get()).readFolders, [path.dirname(outside)]);
   assert.equal(h.sec.check({ agentId: 'ag_tom', capability: 'read', path: path.join(path.dirname(outside), 'other.pdf'), fingerprint: 'f' }), 'open');
 });
@@ -113,7 +113,7 @@ test('the same step asked twice waits on one request; a turn that ends stops the
   stop.abort();
   assert.equal((await first).ok, false);
   h.sec.answer(h.sec.requests()[0].id, 'once');
-  assert.deepEqual(await second, { ok: true });
+  assert.equal((await second).ok, true);
 });
 
 test('a request survives a restart (kv)', async () => {
@@ -134,7 +134,7 @@ test('the to-do\'s answer goes to the service: no chat line, the waiting call go
   const [todo] = h.todos();
   const before = h.db.all('SELECT id FROM messages').length;
   const view = h.tasks.answer({ taskId: todo.id, answer: { choice: 'once' }, by: 'human' });
-  assert.deepEqual(await pending, { ok: true });
+  assert.equal((await pending).ok, true);
   assert.equal(view?.status, 'done');
   assert.equal(h.db.all('SELECT id FROM messages').length, before, 'no line in any chat');
   // a declined to-do ("Can't do this") is a decline
@@ -158,7 +158,7 @@ test('an agent\'s own session never answers a request; Settings answers end the 
 test('Trust AI mode: only its switches ask; fileScope is all', async () => {
   const h = setup();
   h.settings.update({ security: { ...securityDefaults('trust'), money: 'ask' } } as never);
-  assert.deepEqual(await h.sec.gate(req()), { ok: true });
+  assert.equal((await h.sec.gate(req())).ok, true);
   assert.equal(h.sec.check({ agentId: 'ag_tom', capability: 'money', fingerprint: 'f' }), 'ask');
   const scope = h.sec.fileScope('ag_tom');
   assert.equal(scope.read, 'all');

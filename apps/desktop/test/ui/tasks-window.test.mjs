@@ -269,14 +269,14 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   await shot('fix-01-quest-renamed-dark');
   await page.emulateMedia({ colorScheme: 'light' });
 
-  // 8. A line without a time or a name, "AI helps" on again: Autark places it – it stands under "Working" with an agent, and
-  // its view's log starts with the person's words.
+  // 8. A line without a time or a name, "AI helps" on again: Autark places it – it stands under "Asked by you" with an agent
+  // (the person asked for it, so it stays in their sight there, 3.4.45), and its view's log starts with the person's words.
   await rpc.call('settings.update', { day: { aiHelps: true } });
   if (!(await rpc.call('agents.list')).some((agent) => !agent.archivedAt)) await rpc.call('agents.create', { template: 'manager' });
   await field.fill('Book the venue for the offsite');
   await field.press('Enter');
   await until(async () => (await field.inputValue()) === '', 'the line is empty again');
-  const venue = view.locator('ul[aria-label="Working"] .work-row', { hasText: 'Book the venue for the offsite' });
+  const venue = view.locator('ul[aria-label="Asked by you"] .work-row', { hasText: 'Book the venue for the offsite' });
   await venue.waitFor({ timeout: 15_000 });
   const staff = (await rpc.call('agents.list')).filter((agent) => !agent.archivedAt).map((agent) => agent.name);
   await until(async () => staff.includes((await venue.locator('.ai-who').textContent())?.trim() ?? ''), 'the router gave it an owner');

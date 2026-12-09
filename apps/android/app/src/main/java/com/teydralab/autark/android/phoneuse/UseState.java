@@ -63,6 +63,8 @@ final class UseState {
     private final Set<Run> updateJobs = new HashSet<>();
     // Each admitted step has its own Run instance, even within the same job. Old workers may not redraw.
     private Run presented;
+    // The job whose agent has an untold line from the person: its next passive state read hears it once (phone.wait ends).
+    private Run wrote;
 
     synchronized Mode mode() { return mode; }
 
@@ -82,6 +84,7 @@ final class UseState {
     synchronized Refusal step(Run run) {
         if (endedJobs.contains(run)) return new Refusal("ended", ENDED);
         if (mode == Mode.ENDED) mode = Mode.ACTIVE; // a new job: the ✕ was for the one before
+        if (run.equals(wrote)) wrote = null; // this step is past any wait: the line reached its turn with the step before
         job = run;
         if (mode == Mode.PAUSED) return new Refusal("paused", PAUSED_PERSON);
         updateJobs.add(run);
@@ -96,6 +99,16 @@ final class UseState {
     }
 
     synchronized boolean presenting(Run step) { return presented == step; }
+
+    /** The person's line from the bubble is in Autark's chat now (only then: a wait that ends must find it there). */
+    synchronized void wrote() { wrote = presented != null ? presented : job; }
+
+    /** Whether `run` has not yet heard that the person wrote; asking tells it. */
+    synchronized boolean takeWrote(Run run) {
+        if (!run.equals(wrote)) return false;
+        wrote = null;
+        return true;
+    }
 
     synchronized void link(Object link, Runnable change) {
         if (presented != null && presented.link == link) change.run();

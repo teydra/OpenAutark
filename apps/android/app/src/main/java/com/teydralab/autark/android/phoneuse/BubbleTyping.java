@@ -1,4 +1,5 @@
-// Owns: typing into the to-do bubble's field without the navigation bar going (owner 20.11.2026, FCMWNRMX: "die
+// Owns: typing into the to-do bubble's field – and the use bubble's line (UseBubble: there Enter sends) – without the
+// navigation bar going (owner 20.11.2026, FCMWNRMX: "die
 // Navigationstasten Home und Zurück verschwinden", back once the bubble closed). Cause: Android layers the keyboard
 // directly above the window it types into (DisplayContent.assignRelativeLayerForIme: the IME container goes one layer above
 // its target's surface), and the bubble is an accessibility overlay, which sits above the navigation bar – so the
@@ -27,13 +28,16 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 
@@ -46,6 +50,10 @@ public final class BubbleTyping extends Activity {
         boolean inside(float x, float y);
         /** Typing is over (once). */
         void ended();
+        /** The use bubble's line: the keyboard's Enter is Send, not a new line. */
+        default boolean enterSends() { return false; }
+        /** Enter was pressed (only with enterSends). */
+        default void enter() { }
     }
 
     /** The window's width and height in pixels (UseService knows it by this). */
@@ -137,6 +145,15 @@ public final class BubbleTyping extends Activity {
         };
         input.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO); // the person's draft is not the AI's screen
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        if (field.enterSends()) {
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+            input.setImeOptions(EditorInfo.IME_ACTION_SEND | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            input.setOnEditorActionListener((view, action, event) -> {
+                if (field != null && (event == null || event.getAction() == KeyEvent.ACTION_DOWN)) field.enter();
+                return true;
+            });
+        }
+        input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(BubbleChat.TEXT_MAX) }); // the line's cap, not a silent cut
         input.setAlpha(0f);
         input.setText(text);
         input.setSelection(caret);

@@ -179,7 +179,8 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await expectStable(page, frame, async () => {
     await page.waitForFunction(() => [...document.querySelectorAll('.first-run-card .cli-row .set-row-hint')].every((hint) => hint.textContent !== 'Looking…'), undefined, { timeout: 60_000 });
   });
-  for (const label of ['Claude Code', 'Codex']) assert.equal(await ai.locator('.cli-row .set-row-label', { hasText: label }).count(), 1, label);
+  // 09.12.2026 (Sara): a plan row is titled as its button; the program's name is the grey hint
+  for (const label of ['Claude plan', 'ChatGPT plan']) assert.equal(await ai.locator('.cli-row .set-row-label', { hasText: label }).count(), 1, label);
   const buttons = ai.locator('.model-setup-buttons');
   for (const label of ['Claude plan', 'ChatGPT plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label, exact: true }).count(), 1, label);
   assert.equal(await buttons.locator('.first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');
@@ -231,7 +232,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const plansFrame = [...frame, '.first-run-card .model-setup-plan', '.first-run-card .model-setup-plan + .model-setup-plan', '.first-run-card .model-setup-buttons .first-run-link', '.first-run-actions button.primary'];
   const codex = buttons.locator('button.model-setup-plan', { hasText: 'ChatGPT plan' });
   const claude = buttons.locator('button.model-setup-plan', { hasText: 'Claude plan' });
-  await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Connecting your ChatGPT plan – this takes about a minute…$/); });
+  await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Installing the ChatGPT connection… \(1–2 min\)$/); });
   assert.equal(await codex.getAttribute('aria-busy'), 'true', 'busy on the pressed button');
   assert.equal(await claude.getAttribute('aria-busy'), null, 'and on that one only');
   await shot('first-run-04a-plan-installing');
@@ -299,7 +300,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await ai.locator('.account-row.plan.provider-codex').count(), 2, 'both accounts remain connected');
   assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'neither sign-in sent a model turn or replaced an account');
   // Claude plan: a failed install says why in the same line, red; nothing moves.
-  await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Connecting your Claude plan – this takes about a minute…$/); });
+  await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Installing the Claude connection… \(1–2 min\)$/); });
   await waitHeld('accounts.install');
   const scansFailed = await detects();
   await expectStable(page, plansFrame, async () => {
@@ -439,25 +440,25 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.deepEqual(await page.locator('article.message').evaluateAll((list) => list.map((item) => item.dataset.messageId)), [startLine.id, welcome[0].id], 'the window shows the start line, then the greeting');
   assert.equal(await page.locator(`article.message.human[data-message-id="${startLine.id}"]`).count(), 1, 'the start line as the person\'s own');
   assert.deepEqual((await rpc.call('agents.activity')).filter((run) => run.chats?.includes(chatId)), [], 'nobody works until the person answers');
-  const consent = page.locator('article.message.agent').first();
-  const yes = consent.getByRole('radio', { name: /^Ja, Passwörter übernehmen$/ });
-  const no = consent.getByRole('radio', { name: /^Nein, keine Passwörter$/ });
-  await no.scrollIntoViewIfNeeded();
-  assert.ok(await yes.isVisible() && await no.isVisible(), 'both choices are shown in the first message');
+  // 09.12.2026 (Sara's student run): the greeting asks nothing yet – the password and star cards come after the first useful answer.
+  assert.equal(await page.locator('article.message.agent').first().getByRole('radio').count(), 0, 'no card in the greeting');
   await shot('first-run-08-manager-welcome-light');
-  await no.click();
-  await page.waitForFunction(() => document.querySelectorAll('article.message.agent').length >= 2, undefined, { timeout: 90_000 }); // the Manager's turn
+  await page.locator('.composer-input').last().fill('Sag nur ok.');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('article.message.agent').length >= 3, undefined, { timeout: 90_000 }); // the Manager's turn, then its cards
   messages = await rpc.call('messages.list', { conversationId: chatId, limit: 20 });
   const own = messages.filter((message) => message.authorKind === 'human');
   assert.deepEqual(own.map((message) => message.id).slice(0, 1), [startLine.id], 'the start line stays first');
   assert.equal(own.length, 2, "the start line and the person's answer");
-  const answer = messages.filter((message) => message.authorId === manager.id).at(-1);
+  const answer = messages.filter((message) => message.authorId === manager.id && message.runId).at(-1);
   assert.ok(answer && answer.id !== welcome[0].id, 'the Manager answered');
-  assert.match(own[1].body, /Nein, keine Passwörter/, 'the click sends an unambiguous refusal in the person’s voice');
-  assert.ok(own[1].createdAt <= answer.createdAt, 'the answer came after the reply');
-  // The demo engine echoes the turn's new input (its own greeting is not new to it): the start line, then the reply.
-  const read = answer.body.indexOf(startLine.body);
-  assert.ok(read >= 0 && answer.body.indexOf('Nein, keine Passwörter') > read, `the Manager's first turn read the start line and the reply (${answer.body.slice(0, 300)})`);
+  const cards = messages.filter((message) => message.authorId === manager.id && !message.runId).at(-1);
+  assert.ok(cards && cards.seq > answer.seq && /Passwörter/.test(cards.body), 'the cards come after the first useful answer');
+  const consent = page.locator('article.message.agent').last();
+  const yes = consent.getByRole('radio', { name: /^Ja, Passwörter übernehmen$/ });
+  const no = consent.getByRole('radio', { name: /^Nein, keine Passwörter$/ });
+  await no.scrollIntoViewIfNeeded();
+  assert.ok(await yes.isVisible() && await no.isVisible(), 'both choices are shown after the answer');
   await shot('first-run-08-manager-chat-light');
 
   // The Tasks page after the first run while no model can answer – the status line says so with Connect (the signals

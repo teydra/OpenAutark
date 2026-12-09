@@ -30,6 +30,7 @@ import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
+import { phoneStep } from './step.ts';
 
 type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & { fileStep?: PhoneFileStep };
 
@@ -48,7 +49,7 @@ const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: where(ctx), reversible, external: false });
 
 export function phoneTools(adb: Phone): ToolDef[] {
-  const step = (ctx: ToolContext): PhoneStepOptions => ({ signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name });
+  const step = phoneStep;
   const withBubble = (ctx: ToolContext, bubble?: boolean): PhoneStepOptions => (bubble ? { ...step(ctx), bubble } : step(ctx));
 
   const wait = defineTool<PhoneWait & { serial?: string }>({
@@ -70,6 +71,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     async run(args, ctx) {
       ctx.status('waiting for the phone');
       const { state, ...waited } = await waitForPhone(adb, args.serial, args, step(ctx));
+      if (waited.wrote) return { ...text('Stopped waiting: the person wrote from the phone bubble.'), structured: waited };
       // A wait result is not a screen read, and is not proof of authentication.
       return { ...text([waitLine(waited), !waited.met && state && lockLine(state)].filter(Boolean).join('\n')), structured: waited };
     },
@@ -305,8 +307,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const said = await adb.say(args.serial, args.text, buttons, step(ctx));
       if (!question) return text("The bubble shows my line until my next one or the end of this task's phone use.");
       if (said.answer === 'yes') return text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
-      const unanswered = (line: string, more?: { answer: string }) => ({ ...text(line), structured: { held: true, ...more } }); // no ✓: a waitFor is skipped
+      const unanswered = (line: string, more?: { answer: string } | { wrote: true }) => ({ ...text(line), structured: { held: true, ...more } }); // no ✓: a waitFor is skipped
       if (said.answer === 'no') return unanswered('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
+      if (said.wrote) return unanswered('The person wrote in the bubble instead of tapping; their line follows as a chat line.', { wrote: true });
       if (said.answer && said.answer !== 'none') return unanswered(`The person tapped "${said.answer}".`, { answer: said.answer });
       return unanswered('No answer within 60 s – the person did not tap. My phone steps run as usual.');
     },

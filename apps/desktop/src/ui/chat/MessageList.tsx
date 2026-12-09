@@ -25,6 +25,7 @@ import { useLineReceipts } from './line-receipts.ts';
 import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Spinner } from '../lib/ui.tsx';
+import { answersFor } from './model-tag-view.ts';
 import { MessageItem, StatusGroup } from './MessageItem.tsx';
 import { catchUp, isNew, type CatchUpStart } from './catch-up.ts';
 import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
@@ -226,6 +227,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const nodes: VNode[] = [];
   const divider = () => <UnreadDivider key="unread-divider" count={info!.count} />;
   const members = conversationMap.value.get(conversationId)?.members ?? [];
+  const answers = answersFor(rows); // a reply → the pick on the person's line it answers (answeredTag)
   for (const row of rows) {
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
     const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
@@ -233,7 +235,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'
-      ? <MessageItem key={row.message.id} message={row.message} receipt={receipt} receiptOn={held?.on} />
+      ? <MessageItem key={row.message.id} message={row.message} suggested={answers.get(row.message.id)} receipt={receipt} receiptOn={held?.on} />
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
 
