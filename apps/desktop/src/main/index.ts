@@ -127,7 +127,7 @@ if (!launch) {
     whenReady: () => app.whenReady(),
     // The real-Mac checks of 09.12.2026: a native box (app-modal or a sheet) makes AppKit refuse a quit from the Dock or
     // another app without asking; an ordinary window with the box as a page keeps 'before-quit' coming (onQuit).
-    ask: () => askInWindow(new BrowserWindow({ width: 520, height: 300, useContentSize: true, center: true, show: false,
+    ask: () => askInWindow(new BrowserWindow({ width: 520, height: 210, useContentSize: true, center: true, show: false,
       title: 'Autark', resizable: false, minimizable: false, maximizable: false, fullscreenable: false })),
     markQuit: () => new RunStateMarks(app.getPath('userData')).quit('person'),
     relaunch: () => app.relaunch(),
