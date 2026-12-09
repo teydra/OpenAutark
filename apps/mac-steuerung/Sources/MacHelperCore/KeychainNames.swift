@@ -6,6 +6,8 @@
 //     components/os_crypt/common/keychain_password_mac.mm looks up account GetAccountName() + " Key"; only when that is
 //     missing it falls back to the older account GetAccountName() (no suffix), copies it to "<app> Key" and deletes the old one.
 // So a current item is service "<app> Safe Storage" + account "<app> Key"; an older one has the account "<app>" alone.
+// The names are fixed here, in the signed helper, and not passed as --from/--to: a helper that copies Keychain secrets must not
+// take which item to copy from its command line.
 // Owns: these names. Never: touch the Keychain.
 
 import Foundation

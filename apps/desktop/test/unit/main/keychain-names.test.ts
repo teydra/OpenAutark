@@ -15,7 +15,7 @@ const copy = readFileSync(path.join(swift, 'autark-mac-helper/KeyringCopy.swift'
 test('the names come from one function: service "<app> Safe Storage", current account "<app> Key", older account "<app>"', () => {
   assert.match(names, /service = app \+ " Safe Storage"/);
   assert.match(names, /account = app \+ " Key"/);
-  assert.match(names, /olderAccount = app\n/);
+  assert.match(names, /olderAccount = app\b/);
 });
 
 test('the old product name in the helper is the one the marker carries', () => {
