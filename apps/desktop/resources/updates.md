@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.43
+
+Linux: when Autark can’t open your computer’s password store, it explains what to do next in plain English. Find technical details under “More…”.
+
 ## 0.3.42
 
 GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a code is copied and github.com/login/device opens); no token to paste. An older pasted-token connection keeps working until the person signs in. OpenAutark is starred only after the person says yes.

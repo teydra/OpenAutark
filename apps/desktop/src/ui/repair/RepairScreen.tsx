@@ -156,6 +156,12 @@ export function RepairScreen(props: { state: RepairState }) {
             </div>
           </section>
         )}
+        {keyringNeeded && more && (
+          <div class="repair-technical">
+            {problem.detail && <p class="repair-detail">{problem.detail}</p>}
+            <p>If you’ve used Autark before, unlock the same keyring you used with it. For a new setup, enable GNOME Keyring or KWallet in your desktop session.</p>
+          </div>
+        )}
         {!twoChoices && (!keyringNeeded || more) && (
           <div class="repair-actions">
             {keyringNeeded && <Button disabled={busy !== null} onClick={toggleVersions} aria-expanded={versionsOpen}>Other version…</Button>}
