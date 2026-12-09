@@ -44,7 +44,7 @@ test('Duplicate… copies a scheduled message into a draft', { timeout: 180_000,
   await page.goto(ownPageUrl(runtime));
   await page.locator('.shell').first().waitFor();
   await page.evaluate(() => { location.hash = '#/settings/scheduled'; });
-  const shot = (name) => shots && page.screenshot({ path: path.join(shots, `${name}.png`) });
+  const shot = (name) => shots && page.screenshot({ path: path.join(shots, `${name}.png`), animations: 'disabled' });
   const dialog = page.getByRole('dialog', { name: 'Duplicate scheduled message' });
   const schedule = dialog.getByRole('button', { name: 'Schedule', exact: true });
   const cancel = dialog.getByRole('button', { name: 'Cancel' });
