@@ -325,8 +325,8 @@ const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, a
  * way (waitingText; 09.12.2026 a first-day user was sent to Settings while the ask stood open).
  */
 export function secureReasonText(capability: SecuritySwitch, name: string, asked = false): string {
-  const where = asked ? ' that Secure mode is why' : ', with where to change it: Settings › Security (Trust AI, or this one switch)';
-  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it; in Trust AI mode the team does this kind of step alone, so it is not something I can't do. Unless this chat already says so, my answer tells ${name} once, in plain words${where}.`;
+  const rest = asked ? 'that Secure mode is why' : 'with where to change it: Settings › Security (Trust AI, or this one switch)';
+  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it; in Trust AI mode the team does this kind of step alone, so it is not something I can't do. Unless this chat already says so, my answer tells ${name} once, in plain words, ${rest}.`;
 }
 
 /** What every refusal ends with: a step that did not run is never reported as done. */
