@@ -64,7 +64,8 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
 
 /** 09.12.2026 (Sara's student run): the button's words while a plan sign-in is open and nothing else can answer. */
 export const CONTINUE_WITHOUT_AI = 'Continue without AI';
-/** Ollama's cloud models need an ollama.com sign-in of their own: the server is "Connected", the model cannot answer. */
+/** Ollama's cloud models need an ollama.com sign-in of their own: the server is "Connected", the model cannot answer.
+ *  By name, because the list here carries no /api/show reading; the runtime's own test is `remote` in engines/http/ollama-context.ts. */
 const cloudModel = (model: ModelInfo) => /[:-]cloud$/i.test(model.model);
 
 /**

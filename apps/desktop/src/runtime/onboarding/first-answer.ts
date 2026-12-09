@@ -13,23 +13,29 @@ import { KvRepo } from '../store/kv.ts';
 import { cardsText } from './brief.ts';
 
 const NS = 'onboarding';
-const KEY = 'first-answer';
-const ASKED = 'cards-posted';
+const KEY = 'first-answer'; // { at, cards?: true } – one record: answered, and whether the cards asked
 
 type Services = RuntimeServices;
 type Light = Pick<RuntimeServices, 'db' | 'clock'>;
 
 /** Whether the cards (and so the star question) were already asked in the chat: the star task then has nothing left to ask. */
-export const cardsAsked = (s: Pick<RuntimeServices, 'db'>): boolean => Boolean(new KvRepo(s.db).get(NS, ASKED));
+export const cardsAsked = (s: Pick<RuntimeServices, 'db'>): boolean => Boolean(record(s)?.cards);
 
 /** Whether this company has had its first finished agent reply (or had one before this version). */
-export const firstAnswered = (s: Pick<RuntimeServices, 'db'>): boolean => Boolean(new KvRepo(s.db).get(NS, KEY));
+export const firstAnswered = (s: Pick<RuntimeServices, 'db'>): boolean => Boolean(record(s));
 
-function mark(s: Light): void { new KvRepo(s.db).set(NS, KEY, { at: s.clock.now() }, s.clock.now()); }
+function record(s: Pick<RuntimeServices, 'db'>): { at: number; cards?: boolean } | undefined {
+  return new KvRepo(s.db).get(NS, KEY) as { at: number; cards?: boolean } | undefined;
+}
+function mark(s: Light, cards = false): void {
+  new KvRepo(s.db).set(NS, KEY, { ...(record(s) ?? { at: s.clock.now() }), ...(cards ? { cards: true } : {}) }, s.clock.now());
+}
 
-/** A reply an agent finished: made by a run, final, with words (the greeting the app writes has no run). */
-const isAnswer = (m: { authorKind: string; runId?: string; state: string; body: string; kind: string }): boolean =>
-  m.authorKind === 'agent' && Boolean(m.runId) && m.state === 'final' && m.kind === 'text' && m.body.trim().length > 0;
+/** The one rule for a first answer: a reply an agent finished – made by a run, final, a text with words, and one the person
+ *  sees (not silent: a quiet background run's line is no answer). The greeting the app writes has no run. FIRST_ANSWER_SQL is the same rule. */
+const isAnswer = (m: { authorKind: string; runId?: string; state: string; body: string; kind: string; silent?: boolean }): boolean =>
+  m.authorKind === 'agent' && Boolean(m.runId) && m.state === 'final' && m.kind === 'text' && !m.silent && m.body.trim().length > 0;
+const FIRST_ANSWER_SQL = `SELECT COUNT(*) AS n FROM messages WHERE author_kind = 'agent' AND run_id IS NOT NULL AND state = 'final' AND kind = 'text' AND silent = 0 AND TRIM(body) != ''`;
 
 /** Posts the cards once, in the Manager's first chat (nothing when there is none: a company with no first chat asks later). */
 export function postCards(s: Services): void {
@@ -38,21 +44,22 @@ export function postCards(s: Services): void {
   const body = cardsText(s);
   if (!manager || !chat || !body) return;
   s.chats.send({ conversationId: chat.id, body, authorId: manager.id, authorKind: 'agent', clientId: 'onboarding:cards' });
-  new KvRepo(s.db).set(NS, ASKED, { at: s.clock.now() }, s.clock.now());
+  mark(s, true);
 }
 
 /** main.ts: at start, a company that had replies before counts as answered; then the first reply posts the cards and gives the waiting tasks. Returns the stop. */
 export function startFirstAnswer(s: Services, then: () => void): () => void {
   if (!firstAnswered(s)) {
     try {
-      const row = s.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM messages WHERE author_kind = 'agent' AND run_id IS NOT NULL AND state = 'final' AND silent = 0`);
+      const row = s.db.get<{ n: number }>(FIRST_ANSWER_SQL);
       if ((row?.n ?? 0) > 0 && Boolean(s.settings.get().onboarding.completed)) { mark(s); then(); return () => undefined; }
     } catch (error) { s.log.warn('first answer: past replies not read', { error: String(error) }); }
   }
-  return s.bus.on('message.created', (message) => {
+  const off = s.bus.on('message.created', (message) => {
     if (firstAnswered(s) || !isAnswer(message)) return;
     try { if (!s.settings.get().onboarding.completed) return; } catch { return; } // before the layer is through nobody has met the greeting
     mark(s);
+    off();
     try { postCards(s); } catch (error) { s.log.warn('first answer: cards not posted', { error: String(error) }); }
     then();
   });
