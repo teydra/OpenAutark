@@ -31,7 +31,7 @@ import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
-import { applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
+import { afterFreshStartArgs, applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
@@ -134,6 +134,8 @@ if (!launch) {
   } else {
     let waiting = true;
     let guide: BrowserWindow | undefined;
+    let guideReady = false;
+    const relaunch = () => app.relaunch({ args: afterFreshStartArgs(process.argv) });
     const markQuit = () => new RunStateMarks(dataDir).quit('person');
     const window = (height: number) => new BrowserWindow({ width: 520, height, useContentSize: true, center: true,
       title: 'Autark', show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false });
@@ -142,10 +144,17 @@ if (!launch) {
       acceptCopy: () => finishKeyringCopy(dataDir),
       explain: () => {
         void app.whenReady().then(() => {
-          if (!waiting || guide) return;
+          if (!waiting) return;
+          if (guide) {
+            if (guideReady && !guide.isVisible()) guide.showInactive();
+            return;
+          }
           const box = guide = window(180);
           box.on('close', event => { event.preventDefault(); app.quit(); });
-          box.once('ready-to-show', () => box.showInactive()); // never take focus from macOS's password field
+          box.once('ready-to-show', () => {
+            guideReady = true;
+            box.showInactive(); // never take focus from macOS's password field
+          });
           void box.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(waitingPage())).catch(() => {});
         });
       },
@@ -153,17 +162,19 @@ if (!launch) {
         const onQuit = (event: Electron.Event) => { event.preventDefault(); quit(); };
         app.on('before-quit', onQuit); // ending the process now can orphan the password window
         app.on('second-instance', open);
+        app.on('activate', open);
         return () => {
           waiting = false;
           app.off('before-quit', onQuit);
           app.off('second-instance', open);
+          app.off('activate', open);
         };
       },
     }).then(result => {
       guide?.destroy();
       if (result === 'migrated' || result === 'quit') {
         if (result === 'quit') markQuit();
-        else app.relaunch();
+        else relaunch();
         app.exit(0);
       } else if (result === 'conflict') {
         startNormalDesktop(launch);
@@ -173,7 +184,7 @@ if (!launch) {
           // A native modal box or sheet blocks Dock quits before Electron sees them (#490).
           ask: () => askInWindow(window(result === 'busy' ? 250 : 210), result),
           markQuit,
-          relaunch: () => app.relaunch(),
+          relaunch,
           exit: code => app.exit(code),
           onQuit: listener => { app.on('before-quit', listener); },
         });
