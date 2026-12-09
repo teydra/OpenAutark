@@ -2,6 +2,7 @@
 //   node scripts/build.mjs            all targets
 //   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, ui, hosted)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
+//   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs
 // Output layout (loaded by Electron and electron-builder):
 //   app/main.cjs  app/preload.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
 
@@ -54,6 +55,9 @@ const esmBanner = { js: "import { createRequire as __cr } from 'node:module'; co
 // or the tracked source snapshot. Missing either value leaves the built-in Google client unavailable.
 const googleClientId = process.env.AUTARK_GOOGLE_CLIENT_ID?.trim();
 const googleClientSecret = process.env.AUTARK_GOOGLE_CLIENT_SECRET?.trim();
+if (args.includes('--release') && (!googleClientId || !googleClientSecret)) {
+  throw new Error('Release build requires AUTARK_GOOGLE_CLIENT_ID and AUTARK_GOOGLE_CLIENT_SECRET.');
+}
 const calendarRuntime = {
   ...common, define: {
     ...common.define,
@@ -118,14 +122,14 @@ const targets = {
   hosted: async () => { await writeHosted(root, { minify: !dev }); },
 };
 
+const names = only ? only.split(',') : Object.keys(targets);
+for (const name of names) {
+  if (!Object.hasOwn(targets, name)) throw new Error(`Unknown build target: ${name}`);
+}
 process.chdir(root);
 if (!only) await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
-const names = only ? only.split(',') : Object.keys(targets);
 const started = Date.now();
-for (const name of names) {
-  if (!targets[name]) throw new Error(`Unknown build target: ${name}`);
-  await targets[name]();
-}
+for (const name of names) await targets[name]();
 await writeFile(path.join(out, 'build.json'), JSON.stringify({ version: pkg.version, builtAt: new Date().toISOString(), dev }, null, 2));
 console.log(`built ${names.join(', ')} in ${Date.now() - started} ms`);

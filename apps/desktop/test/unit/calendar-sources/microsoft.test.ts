@@ -48,6 +48,31 @@ test('built in: with no app of the own Microsoft signs in with the Autark app; a
   assert.match(refused.provider.lastError ?? '', /^The sign-in was cancelled\. .*use your own Microsoft app: Settings › Calendar › Advanced\.$/);
 });
 
+for (const startWithOwn of [false, true]) {
+  const change = startWithOwn ? 'own app → built-in' : 'built-in → own app';
+  test(`Microsoft refresh uses the client of the consent after switching ${change}`, async () => {
+    const w = microsoftWorld({ clientId: startWithOwn ? CLIENT : null });
+    const first = await w.connect();
+    const calendar = w.deps.s.settings.get().calendar!;
+    if (startWithOwn) delete calendar.microsoftClientId;
+    else calendar.microsoftClientId = CLIENT;
+    const refresh = async (source: typeof first.source) => {
+      const firstCall = w.fake.tokenForms.length;
+      w.h.clock.advance(2 * 3_600_000);
+      await w.provider.read(source, WINDOW(w), 'Europe/Vienna');
+      const calls = w.fake.tokenForms.slice(firstCall).filter((form) => form.get('grant_type') === 'refresh_token');
+      assert.equal(calls.length, 1);
+      return [calls[0].get('client_id'), calls[0].get('client_secret')];
+    };
+    const own = [CLIENT, null];
+    const builtIn = [BUILT_IN_MICROSOFT_CLIENT_ID, null];
+    assert.deepEqual(await refresh(first.source), startWithOwn ? own : builtIn, 'settings must not change the existing grant');
+    const next = await w.connect();
+    assert.equal(next.source.id, first.source.id);
+    assert.deepEqual(await refresh(next.source), startWithOwn ? builtIn : own, 'fresh consent replaces the client and vault grant');
+  });
+}
+
 test('without a client id (built-in apps off) connecting is refused with the ICS way; settings, a given id and the environment provide one', async () => {
   const off = { WORKFORCE_OAUTH_BUILT_IN: 'off' };
   const none = microsoftWorld({ clientId: null, env: off });

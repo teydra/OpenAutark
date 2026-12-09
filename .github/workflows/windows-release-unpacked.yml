@@ -43,11 +43,10 @@ jobs:
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
           if ($LASTEXITCODE -ne 0) { throw "Desktop broker compilation failed" }
       - name: Build the release runtime and UI
-        working-directory: apps/desktop
-        env:
-          AUTARK_GOOGLE_CLIENT_ID: ${{ vars.AUTARK_GOOGLE_CLIENT_ID }}
-          AUTARK_GOOGLE_CLIENT_SECRET: ${{ secrets.AUTARK_GOOGLE_CLIENT_SECRET }}
-        run: npm run build
+        uses: ./.github/actions/build-desktop-release
+        with:
+          google-client-id: ${{ vars.AUTARK_GOOGLE_CLIENT_ID }}
+          google-client-secret: ${{ secrets.AUTARK_GOOGLE_CLIENT_SECRET }}
       - name: Package the unsigned app folder
         working-directory: apps/desktop
         shell: pwsh

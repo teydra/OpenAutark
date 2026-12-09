@@ -65,6 +65,40 @@ test('a refused sign-in with the built-in Autark app points at the own-app field
   assert.equal(await refuse(true), 'The sign-in was cancelled.');
 });
 
+for (const startWithOwn of [false, true]) {
+  const change = startWithOwn ? 'own app → built-in' : 'built-in → own app';
+  test(`Google refresh uses the client of the consent after switching ${change}`, async (t) => {
+    fakeBundledGoogle(t);
+    const { w, google, connect } = await setup({ own: startWithOwn });
+    const first = await connect();
+    const settings = w.settings.calendar;
+    if (startWithOwn) {
+      // Clearing the override keeps the vault entry, as the Settings dialog does.
+      delete settings.googleClientId;
+    } else {
+      settings.googleClientId = CLIENT;
+      settings.googleSecretId = (await w.vault.save({
+        label: 'My Google Calendar app', kind: 'api_key', value: 'GOCSPX-secret-1', source: 'oauth2.googleapis.com',
+      })).id;
+    }
+    const refresh = async (id: string) => {
+      const firstCall = google.tokenForms.length;
+      w.clock.advance(2 * 3_600_000);
+      const [source] = await w.sources.sync(id);
+      assert.equal(source.status, 'ok');
+      const calls = google.tokenForms.slice(firstCall).filter((form) => form.get('grant_type') === 'refresh_token');
+      assert.equal(calls.length, 1);
+      return [calls[0].get('client_id'), calls[0].get('client_secret')];
+    };
+    const own = [CLIENT, 'GOCSPX-secret-1'];
+    const builtIn = [BUILT_IN_GOOGLE_CLIENT_ID, BUILT_IN_GOOGLE_CLIENT_SECRET];
+    assert.deepEqual(await refresh(first.source.id), startWithOwn ? own : builtIn, 'settings must not change the existing grant');
+    const next = await connect();
+    assert.equal(next.source.id, first.source.id);
+    assert.deepEqual(await refresh(next.source.id), startWithOwn ? builtIn : own, 'fresh consent replaces the client and vault grant');
+  });
+}
+
 test('connect: PKCE S256 consent on the loopback, opened in the browser; the tokens never reach the database', async () => {
   const { google, w, connect } = await setup();
   google.put(timed('meet-1', '2026-10-26', '10:00', '11:00'));
