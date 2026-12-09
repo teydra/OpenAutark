@@ -16,6 +16,9 @@ Calls: the ChatGPT plan's live voice is on by default for every ChatGPT login (a
 Secure mode: a held request without a stored step is skipped, not guessed.
 Linux: screen tools get real window positions also when Autark was started outside the graphical login.
 Privacy page: the Google user data section carries the Limited Use sentence.
+Calls on the phone: the call volume is lifted while a call runs and comes back after it; one tap on the sound button switches the speaker.
+Old data: a profile set aside by 0.3.29–0.3.38 can be brought back with 'Bring back all my old data' (Settings).
+Models: a model that writes its tool call as text gives one plain line, not the raw text; a stopped local server says 'Not running' with one Start Ollama line on every OS.
 Nothing from an older version has to be repaired.
 
 ## 0.3.42
