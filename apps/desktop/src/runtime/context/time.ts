@@ -56,6 +56,11 @@ export function clockText(ms: number, zone: string | undefined): string {
   return `${p.hour}:${p.minute}`;
 }
 
+/** "14:02:11" – a call's lines and pictures, seconds apart. */
+export function clockSeconds(ms: number, zone: string | undefined): string {
+  return `${clockText(ms, zone)}:${String(new Date(ms).getUTCSeconds()).padStart(2, '0')}`;
+}
+
 /** "2026-10-18": the calendar day in the zone (the app's one zone math, shared/text/when.ts), to compare days. */
 export function dayKey(ms: number, zone: string | undefined): string {
   return wallOf(ms, zone).date;

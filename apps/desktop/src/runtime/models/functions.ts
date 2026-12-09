@@ -10,15 +10,70 @@
 // only paid use could serve is `locked`. 0.3.22: the
 // automatic order passes over a connection whose settings.json entry names other uses for its models (servesAuto), and
 // media.speak reads its own use, Speech, which follows Text to speech while it is "auto".
+// A signed-in plan login that makes media itself (no catalog model, no key) is one more candidate of its function
+// (IMAGE_LOGINS, STT_LOGINS; the use's value names it by its provider id, shared/model/models-uses.ts LOGIN_CHOICES): it counts
+// only while that login is connected, it is included in the plan, and so it comes before a pay-per-use key nobody chose.
 // Never: routes chat turns (the router does), reads keys, or picks a general chat model.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { functionCandidates, type Account, type ModelFunction, type ModelInfo, type ProviderId } from '../../shared/model/providers.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import { PLAN_DICTATION, routeUse, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse } from '../../shared/model/models-uses.ts';
+import { LOGIN_CHOICES, PLAN_DICTATION, routeUse, routeValue, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseLogin } from '../../shared/model/models-uses.ts';
 import { servesAuto } from '../../shared/model/provider-entries.ts';
 import { runnableAccounts } from '../routing/pool.ts';
 import { withinPlan } from '../accounts/paid-lock.ts';
+import { codexImage, codexImageAccount, type CodexImageServices } from '../media/codex-image.ts';
+import type { Generated, GenerationRequest } from '../media/providers/types.ts';
+import { agyAccount } from './agy/cli.ts';
+import { agyImage } from './agy/agy-image.ts';
+import { AGY_AUDIO_BYTES, agyTranscribe, type AgyTake } from './agy/agy-stt.ts';
+
+type ReadyServices = Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock' | 'agy'>>;
+
+/** A login as a candidate of one function (see the header): its words (LOGIN_CHOICES) and how it runs. */
+export type Login = UseLogin & {
+  /** The account that makes it now; undefined: not connected here, so no candidate. */
+  ready(s: ReadyServices): Account | undefined;
+};
+
+export type ImageLogin = Login & {
+  run(s: CodexImageServices & Partial<Pick<RuntimeServices, 'agy'>>, account: Account, request: Pick<GenerationRequest, 'prompt' | 'size'>, options: { signal?: AbortSignal; timeoutMs?: number; agentId?: string }): Promise<Generated & { model: string }>;
+};
+
+export type SttLogin = Login & {
+  /** The largest recording it takes. */
+  maxBytes: number;
+  /** The model's answer for a take (voice/listen-transcribe.ts spokenText reads it). */
+  run(s: Partial<Pick<RuntimeServices, 'agy'>>, account: Account, take: AgyTake, options?: { signal?: AbortSignal }): Promise<string>;
+};
+
+/** The use's logins that run here, in LOGIN_CHOICES' order. */
+const withRuns = <L extends Login>(use: ModelUse, runs: Partial<Record<UseLogin['value'], Omit<L, keyof UseLogin>>>): readonly L[] =>
+  (LOGIN_CHOICES[use] ?? []).flatMap((choice) => (runs[choice.value] ? [{ ...choice, ...runs[choice.value] } as L] : []));
+
+export const IMAGE_LOGINS = withRuns<ImageLogin>('image', {
+  codex: { ready: codexImageAccount, run: codexImage },
+  antigravity: { ready: agyAccount, run: agyImage },
+});
+
+/** (The ChatGPT plan's dictation is its own way, voice/plan-transcribe.ts, and comes first.) */
+export const STT_LOGINS = withRuns<SttLogin>('stt', {
+  antigravity: { maxBytes: AGY_AUDIO_BYTES, ready: agyAccount, run: agyTranscribe },
+});
+
+const LOGINS: Partial<Record<ModelFunction, readonly Login[]>> = { image: IMAGE_LOGINS, stt: STT_LOGINS };
+
+/** The connected logins among `logins`, the one the use's value names first (`named`: Settings chose it). */
+export function loginsFor<L extends Login>(s: ReadyServices & Pick<RuntimeServices, 'settings'>, logins: readonly L[], use: ModelUse): { picks: Array<{ login: L; account: Account }>; named: boolean } {
+  const value = routeValue(s.settings.get().routing, use);
+  const picks = value === USE_OFF ? [] : logins.flatMap((login) => {
+    const account = login.ready(s);
+    return account ? [{ login, account }] : [];
+  });
+  const at = picks.findIndex((pick) => pick.login.value === value);
+  if (at > 0) picks.unshift(...picks.splice(at, 1));
+  return { picks, named: at >= 0 };
+}
 
 export interface FunctionModel {
   modelId: string;
@@ -74,8 +129,10 @@ export function functionStatus(s: Services, fn: ModelFunction, use: ModelUse = f
   const effectiveUse = routeUse(routing, use);
   const value = useValue(routing, effectiveUse);
   const off = value === USE_OFF;
-  // stt "codex" (the plan's dictation) and "local" (this PC's model) name no function model: after them the automatic order
-  const setting = value === USE_AUTO || (fn === 'stt' && (value === PLAN_DICTATION || value === USE_LOCAL)) ? undefined : value;
+  // stt "codex" (the plan's dictation) and "local" (this PC's model) name no function model, and neither does a connected
+  // login that is chosen: after them the automatic order. A chosen login that is not connected stays an unavailable choice.
+  const login = !off && loginsFor(s, LOGINS[fn] ?? [], effectiveUse).named;
+  const setting = value === USE_AUTO || login || (fn === 'stt' && (value === PLAN_DICTATION || value === USE_LOCAL)) ? undefined : value;
   let models: ModelInfo[];
   try { models = s.catalog.list(); } catch { models = []; }
   const now = s.clock?.now() ?? Date.now();

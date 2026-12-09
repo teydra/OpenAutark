@@ -20,7 +20,6 @@
    columns – it lies at the foot of the messages, right above the ask strip / composer, away from them */
 @container chat-column (max-width: 640px) {
   .call-card { top: auto; bottom: calc(anchor(--status-top bottom, 120px) + 12px); }
-  .call-share { top: auto; bottom: calc(100% + 8px); }
 }
 /* when the chat's area takes the column (full view; on the phone whenever it is open) the messages are hidden: the
    card lies over the foot of the area's page, never over its tabs */
@@ -59,7 +58,6 @@
   box-shadow: 0 0 0 1.5px var(--call-fg); opacity: 0;
 }
 .call-control[aria-pressed=true]::after { opacity: 1; }
-.call-control.share::after { content: none; } /* Camera / Share screen: pressed is white, never slashed */
 .call-control.hang-up { background: var(--call-danger); color: var(--call-fg); }
 .call-control.hang-up:hover { background: var(--call-danger-hover); }
 .call-caption { /* the newest line of the call; two lines reserved, the card never grows */
@@ -108,10 +106,10 @@
 .call-sheet-summary { margin: 0; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; }
 .call-sheet-transcript > .call-summary { padding: 0 0 8px; border-bottom: 1px solid var(--line); }
 
-/* Owner 19.11.2026: the live preview of what this device shows on the call (CallShare.tsx) – it floats under the card (over
-   it where the card lies at the foot), the card's width; a drag marks the cut-out that goes with the next line. */
+/* Owner 19.11.2026: the live preview of what this device shows on the call (CallShare.tsx) – in the in-call screen, in the
+   picture's own shape; a drag marks the cut-out the AI sees. */
 .call-share {
-  position: absolute; left: 0; top: calc(100% + 8px); width: 100%; aspect-ratio: 16 / 9; overflow: hidden;
+  position: relative; align-self: center; aspect-ratio: 16 / 9; overflow: hidden;
   border-radius: 12px; background: var(--call-bg); box-shadow: inset 0 0 0 1px var(--call-edge), var(--call-shadow); cursor: crosshair; touch-action: none;
 }
 .call-share video { display: block; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }

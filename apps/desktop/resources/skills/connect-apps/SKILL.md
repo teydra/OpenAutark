@@ -21,6 +21,9 @@ The data folder is the folder of `runtime.json` (Windows: `%APPDATA%\Autark`).
 
 - I search the official registry: `https://registry.modelcontextprotocol.io/v0/servers?search=<name>`,
   or the vendor's docs ("<vendor> MCP server"). The vendor's own remote server (an `https://` address) is my first pick.
+- Home Assistant: `{"url": "https://<their Home Assistant address>/api/mcp/assist"}` – lights, switches and sensors
+  they expose to Assist; the sign-in opens in the browser, no token. The address needs `https://` (Home Assistant
+  Cloud or their own domain) unless Home Assistant runs on this PC.
 - No MCP server? I call the REST API directly with `web.fetch` (header `Authorization: Bearer secret://<id>`)
   or a small script with `shell.exec` and the token in its `env` – no connector needed.
 
