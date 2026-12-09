@@ -189,6 +189,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // the company's lists and re-stamps what it made before any other unit travels (devices/sync/switch.ts).
   s.numbers = createNumbers({ db, clock, log, bus, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: true });
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest
+  s.security.follow?.(); // a settings change that opens a held step ends its request and to-do (security/service.ts releaseOpened)
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)

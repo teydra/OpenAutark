@@ -40,7 +40,8 @@ test('a request that waits: the reason once, and the way is the request itself w
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   for (const req of [step({ chatId: chat.id }), step({ chatId: chat.id, summary: 'Run: npm test' }), step({ chatId: chat.id, capability: 'web', summary: 'Open example.org' })]) {
     const text = await textOf(h.sec, req);
-    assert.ok(text.endsWith(secureReasonText(req.capability as 'commands' | 'web', 'Mia', true)), text);
+    assert.ok(text.includes(secureReasonText(req.capability as 'commands' | 'web', 'Mia', true)), text);
+    assert.ok(text.indexOf('Secure mode') < text.indexOf('to-dos'), 'the reason comes before the sentence about the to-dos');
     assert.match(text, /Unless this chat already says so, my answer tells Mia once, in plain words, that Secure mode is why/);
     assert.match(text, /I ask Mia to open that request under Tasks and tap "Allow once"/);
     assert.doesNotMatch(text, /Settings/);

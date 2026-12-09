@@ -396,7 +396,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await start.click();
   const secureNote = about.locator('.first-run-secure-note');
   await secureNote.waitFor({ timeout: 5_000 });
-  assert.match((await secureNote.innerText()).trim(), /^Secure: your team asks you before many steps and can't do everything on its own\. You can switch any time in Settings › Security\.\s+Switch to Trust AI$/);
+  assert.match((await secureNote.innerText()).trim(), /^Secure: your team asks you before many steps and can't do everything on its own\. You can switch any time in Settings › Security\.\s+Start with Trust AI$/);
   assert.equal((await settings()).onboarding.step, 'about', 'the first Start with Secure untouched starts nothing');
   assert.equal(await about.getByRole('button', { name: 'Start with Secure', exact: true }).count(), 1);
   await shot('first-run-07b-about-secure-note-light');
