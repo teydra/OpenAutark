@@ -56,6 +56,8 @@ import { Texts } from '../texts/service.ts';
 import { giveFeedTasks } from '../texts/tasks.ts';
 import { reviewTexts } from '../context/prompt-updates.ts';
 import '../contracts/texts.ts';
+import '../contracts/github.ts';
+import { GitHubSignInService } from '../github/signin.ts';
 import { RootMaps } from '../root/readme.ts';
 import { StatusMap } from '../root/status.ts';
 import { systemMdValues } from '../org/hire.ts';
@@ -216,6 +218,8 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the feed on GitHub (texts/service.ts).
   const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log });
   s.texts = texts;
+  // Task 3.1.152: one GitHub sign-in for the whole app – its token is the catalog entry sec_github-signin (github/signin.ts).
+  s.github = new GitHubSignInService(s);
   // One prompt set for the runtime – the standards and the person's own versions in <data>/prompts (any prompt).
   const prompts = new PromptTemplates(() => path.join(paths.resources, 'prompts'), () => log, { data: () => paths.data, standard: (rel) => texts.standard(rel)?.text });
   if (s.rootWatcher) prompts.watch(s.rootWatcher);

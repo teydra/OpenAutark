@@ -13,6 +13,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
+import { followTodos, saidYes as consentYes } from '../tasks/consent-answer.ts';
 import { leftOver } from './report.ts';
 import { oldDataDir, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices, type Takeover } from './takeover.ts';
 
@@ -80,13 +81,8 @@ export function askConsent(s: Services): TaskView | undefined {
   return todo;
 }
 
-/** True only for the person's "yes" (a choice's value); anything else – no, a decline, other text – is no. */
-export function saidYes(answer: unknown): boolean {
-  if (!answer || typeof answer !== 'object') return false;
-  const a = answer as Record<string, unknown>;
-  const said = Array.isArray(a.choices) ? a.choices : [a.choice ?? a.value];
-  return said.length === 1 && said[0] === YES;
-}
+/** True only for the person's "yes" (a choice's value); anything else – no, a decline, other text – is no (tasks/consent-answer.ts). */
+export const saidYes = (answer: unknown): boolean => consentYes(answer, YES);
 
 /** Reads the answer once it is there (see the header); the Manager's task after a yes. */
 export function settleConsent(s: Services): void {
@@ -113,18 +109,14 @@ export function settleConsent(s: Services): void {
 
 /** main.ts: after the start steps – take over (once), ask (once), and follow the answer. Returns the stop. */
 export function startOldData(s: Services & TakeoverServices): () => void {
-  // After the event, never inside the change that emitted it (an answer finishes its to-do in a transaction).
-  const later = (id: string) => setImmediate(() => {
-    try { if (readMarker(s.paths.data)?.consentTaskId === id) settleConsent(s); } catch (error) { s.log.warn('old data answer not read', { error: String(error) }); }
+  // A finished or removed to-do: is it the question's? (after the event – tasks/consent-answer.ts)
+  const off = followTodos(s, (id, view) => {
+    if ((!view || isFinished(view.status)) && readMarker(s.paths.data)?.consentTaskId === id) settleConsent(s);
   });
-  const offs = [
-    s.bus?.on('task.upserted', (view) => { if (isFinished(view.status)) later(view.id); }),
-    s.bus?.on('task.removed', ({ id }) => later(id)),
-  ];
   const timer = setTimeout(() => {
     void takeOverOldData(s).then(() => { askConsent(s); settleConsent(s); })
       .catch((error: unknown) => s.log.warn('old data takeover failed', { error: error instanceof Error ? error.message : String(error) }));
   }, START_DELAY_MS);
   timer.unref?.();
-  return () => { clearTimeout(timer); for (const off of offs) off?.(); };
+  return () => { clearTimeout(timer); off(); };
 }

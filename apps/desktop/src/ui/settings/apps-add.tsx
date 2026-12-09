@@ -17,6 +17,9 @@ import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, isOwner } from '../lib/session.ts';
+import { pushToast } from '../lib/toasts.ts';
+import { GITHUB_HANDLE } from '../../shared/model/github.ts';
+import { startGitHubSignIn } from './apps-github.tsx';
 
 /** This session runs what runs on the PC (a command server, the mailbox): it manages the PC's files. */
 const onPc = (): boolean => can('files.writePath');
@@ -35,6 +38,16 @@ const valueOf = (event: Event) => (event.currentTarget as HTMLInputElement).valu
 const addMcp = (name: string, entry: Record<string, unknown>) => addServers([{ name, entry }]);
 const freshRow = (): KvRow => ({ id: newId('req'), name: '', value: '' });
 const storeToken = (name: string, token: string) => storeKey(`${name} token`, 'token', token, `Connects the app ${name} (Settings › Apps).`);
+
+/** GitHub (task 3.1.152): with the one sign-in, its handle is the token; without it, Connect starts the sign-in (Settings › Apps › GitHub shows the code). */
+async function connectGitHub(entry: CatalogEntry): Promise<void> {
+  const status = await rpc.call('github.status');
+  if (status.state === 'signed-in') { await addMcp(entry.name, { url: entry.url, headers: { Authorization: `Bearer ${GITHUB_HANDLE}` } }); return; }
+  try {
+    await startGitHubSignIn(() => undefined);
+    pushToast({ title: 'Sign in to GitHub first', body: 'The code is copied and GitHub is open. Then press Connect again.' });
+  } catch (failure) { pushToast({ title: 'GitHub sign-in did not start', body: errorText(failure) }); }
+}
 
 /** What the token dialog is for: a catalog entry to connect or a connected app. */
 export type TokenTarget = { kind: 'catalog'; entry: CatalogEntry } | { kind: 'app'; app: ConnectedApp };
@@ -84,7 +97,11 @@ export function TokenDialog(props: { target: TokenTarget | null; onClose: () => 
 function CatalogRow(props: { entry: CatalogEntry; connected: boolean; onToken: () => void }) {
   const { entry } = props;
   const [busy, run] = useBusy();
-  const connect = () => { if (entry.auth === 'token') props.onToken(); else void run(() => addMcp(entry.name, { url: entry.url })); };
+  const connect = () => {
+    if (entry.auth === 'token') props.onToken();
+    else if (entry.auth === 'github') void run(() => connectGitHub(entry));
+    else void run(() => addMcp(entry.name, { url: entry.url }));
+  };
   const menu = entry.tokenHint && !props.connected ? () => [{ items: [{ label: 'Connect with a token', onSelect: props.onToken }] }] : undefined;
   return (
     <Row label={entry.name} hint={entry.blurb} reserve {...(menu ? { menu } : {})}>
