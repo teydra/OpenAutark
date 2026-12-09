@@ -7,7 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.44
 
-Settings › Calendar: a calendar added by link shows a "Read only" tag and says how to let the team add appointments (connect Google or Microsoft). When no connected calendar can take an appointment, the agent says so in one line and names the fix; it no longer hands out a Save link.
+Settings › Calendar: a calendar added by link shows a "Read only" tag and says how to let the team add appointments (connect Google, Microsoft or iCloud). When no connected calendar can take an appointment, the agent says so in one line and names the fix; it no longer hands out a Save link.
 Nothing from an older version has to be repaired.
 
 ## 0.3.43

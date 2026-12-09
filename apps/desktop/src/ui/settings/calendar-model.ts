@@ -5,7 +5,7 @@
 // checks of the forms (a calendar link, a CalDAV account, working hours, a client ID) – the runtime checks again.
 // Owns: these pure texts and checks. Never: RPC, signals or the DOM.
 
-import type { CalendarSource } from '../../shared/model/calendar.ts';
+import { WRITABLE_CALENDARS, type CalendarSource } from '../../shared/model/calendar.ts';
 import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { listTime } from '../lib/format.ts';
 
@@ -22,7 +22,7 @@ export function googleView(value: unknown): GoogleView {
 }
 
 /** The hint under a calendar added by link (it cannot take the team's appointments). */
-export const READ_ONLY_HINT = 'Connect Google or Microsoft so the team can add appointments';
+export const READ_ONLY_HINT = `Connect ${WRITABLE_CALENDARS} so the team can add appointments`;
 
 /** A calendar added by link is read only: its row carries the "Read only" tag. */
 export const showReadOnlyTag = (source: Pick<CalendarSource, 'kind'>): boolean => source.kind === 'ics';

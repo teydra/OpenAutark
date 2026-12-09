@@ -35,7 +35,7 @@ test('a Microsoft client ID is a GUID; a CalDAV account needs an address, a pass
 test('a calendar added by link carries the Read only tag and a hint that names the way out (no final period: one sentence); Google, Microsoft and CalDAV do not', () => {
   assert.equal(showReadOnlyTag({ kind: 'ics' }), true);
   for (const kind of ['google', 'microsoft', 'caldav'] as const) assert.equal(showReadOnlyTag({ kind }), false, kind);
-  assert.equal(readOnlyHint, 'Connect Google or Microsoft so the team can add appointments');
+  assert.equal(readOnlyHint, 'Connect Google, Microsoft or iCloud so the team can add appointments');
 });
 
 test('SourceRow shows the tag with the existing state-chip class, only for a link source', () => {

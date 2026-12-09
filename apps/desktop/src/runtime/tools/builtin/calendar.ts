@@ -265,7 +265,6 @@ function timesOf(args: MeetingArgs, now: number, tz: string, row?: CalendarEvent
 }
 
 /** A calendar added by link cannot take an entry: the one line names the fix – never a Save link or an .ics file. */
-const readOnlyRefusal = (why: string): string => `${why} Connect Google or Microsoft first: calendar.connect with google or microsoft.`;
 
 const SOMEONE_ELSES = "This is someone else's meeting: answer it (action answer).";
 
@@ -334,11 +333,7 @@ const meeting = defineTool<MeetingArgs>({
           sourceId = found.id;
         }
         const writer = sources.writer(HUMAN_ID, sourceId);
-        if ('reason' in writer) {
-          const all = sources.list(HUMAN_ID);
-          if (all.every((source) => source.kind === 'ics')) return failure(readOnlyRefusal(all.length ? 'Your calendars are read only (added by link).' : 'No calendar can take appointments yet.'));
-          return failure(`${writer.reason} calendar.connect connects Outlook, Google or iCloud; for the person's own work block use tasks.add.`);
-        }
+        if ('reason' in writer) return failure(writer.reason); // the reason carries its way out (sources/writes.ts)
         const input: MeetingInput = { title: args.title.trim(), ...times, ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}), ...(args.where?.trim() ? { location: args.where.trim() } : {}), ...(invited?.length ? { attendees: invited } : {}), ...(online ? { online } : {}) };
         const row = await sources.putMeeting(HUMAN_ID, input, { sourceId: writer.source.id });
         return json({ ok: true, entry: agentEntry(row, undefined, tz), ...asked, ...(ask && !row.meeting?.joinUrl ? { note: NO_LINK } : {}) });
@@ -348,10 +343,8 @@ const meeting = defineTool<MeetingArgs>({
       const row = sources.row(id);
       if (!row) return failure('No calendar entry with this id (calendar.list shows them).');
       if (row.sourceId === LOCAL_SOURCE_ID) return failure("This entry is in Autark's own calendar: a to-do with a time moves with tasks.update, an appointment on the Tasks page.");
-      if (row.readOnly) {
-        const own = sources.list(HUMAN_ID).find((source) => source.id === row.sourceId);
-        if (!own || own.kind === 'ics') return failure(readOnlyRefusal('This calendar is read only (added by link).'));
-      }
+      const cannot = row.readOnly ? sources.whyNot(row.sourceId) : undefined;
+      if (cannot) return failure(cannot);
       const response = row.meeting?.response;
       if (args.action === 'answer') {
         if (!args.answer) return failure('Give answer: accepted, tentative or declined.');

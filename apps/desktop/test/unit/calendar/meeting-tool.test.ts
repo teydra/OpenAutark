@@ -15,11 +15,12 @@ import type { CalendarSources } from '../../../src/runtime/contracts/calendar.ts
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
 import { UNTRUSTED } from '../../../src/runtime/calendar/agent-view.ts';
+import { CONNECT_TO_WRITE } from '../../../src/runtime/calendar/sources/writes.ts';
 import { at, DAY, MIN, world } from './fixture.ts';
 
 const MS: CalendarSource = { id: 'cal_ms', ownerId: HUMAN_ID, kind: 'microsoft', label: 'Outlook', visible: true, writable: true, status: 'ok', meetingKinds: ['teams'] };
 const GOOGLE: CalendarSource = { id: 'cal_g', ownerId: HUMAN_ID, kind: 'google', label: 'Google Calendar', visible: true, writable: true, status: 'ok', meetingKinds: ['meet'] };
-const READ_ONLY_REFUSAL = 'This calendar is read only (added by link). Connect Google or Microsoft first: calendar.connect with google or microsoft.';
+const READ_ONLY_REFUSAL = `Feiertage is read only (added by link). ${CONNECT_TO_WRITE}`;
 const LINK: CalendarSource = { id: 'cal_ics', ownerId: HUMAN_ID, kind: 'ics', label: 'Feiertage', visible: true, writable: false, status: 'ok' };
 
 /** A connected-calendar row (a copy of an entry of `cal_ms`). */
@@ -43,6 +44,7 @@ function setup(options: Options = {}) {
     addCaldav: async (input: unknown) => { log.caldav.push(input); return { ...MS, id: 'cal_dav', kind: 'caldav', label: 'iCloud' }; },
     addIcs: async (input: unknown) => { log.ics.push(input); return LINK; },
     row: (id: string) => rows.find((row) => row.id === id),
+    whyNot: (id: string) => { const source = calendars.find((one) => one.id === id); return source?.kind === 'ics' ? `${source.label} is read only (added by link). ${CONNECT_TO_WRITE}` : undefined; },
     writer: (_owner: string, sourceId?: string) => (options.writer ? options.writer : { source: calendars.find((source) => (sourceId ? source.id === sourceId : true) && source.kind !== 'ics') ?? MS }),
     putMeeting: async (_owner: string, input: MeetingInput, put?: { rowId?: string; sourceId?: string }) => {
       log.put.push({ input, options: put });
@@ -65,11 +67,11 @@ function setup(options: Options = {}) {
   return { ...w, call, log, used, chat };
 }
 
-test('calendar.meeting create: the writer\'s reason is a failure with the way out; ok writes with invitations and returns the entry with its join link', async () => {
+test('calendar.meeting create: the writer\'s reason (which carries its way out) is the failure word for word; ok writes with invitations and returns the entry with its join link', async () => {
   const none = setup({ writer: { reason: 'No connected calendar can write.' } });
   const refused = await none.call('calendar.meeting', { action: 'create', title: 'Sync', start: '2026-10-27T14:00' });
   assert.equal(refused.error, true);
-  assert.match(refused.text, /^No connected calendar can write\. calendar\.connect connects Outlook, Google or iCloud; for the person's own work block use tasks\.add\.$/);
+  assert.equal(refused.text, 'No connected calendar can write.');
 
   const w = setup();
   const out = await w.call('calendar.meeting', { action: 'create', title: ' Kickoff ', start: '2026-10-27T14:00', minutes: 45, where: 'Room 2', notes: 'Agenda', with: ['Bob@Example.com', 'bob@example.com', 'carol@example.org'], online: 'any' });
@@ -389,13 +391,12 @@ test('calendar.connect add_ics: a secret:// handle is resolved for the service o
   assert.deepEqual(w.log.ics.at(-1), { url: 'https://example.com/holidays.ics' });
   assert.equal(w.used.length, 1, 'no vault read for a plain address');
 });
-test('calendar.meeting create with only link calendars (or none): one line that names calendar.connect google or microsoft – no link, no .ics', async () => {
+test('calendar.meeting create with only link calendars (or none): one line that names calendar.connect google, microsoft or caldav – no link, no .ics', async () => {
   for (const sources of [[LINK], []]) {
-    const w = setup({ calendars: sources, writer: { reason: sources.length ? 'Feiertage is read only (added by link).' : 'No calendar is connected yet.' } });
+    const w = setup({ calendars: sources, writer: { reason: sources.length ? READ_ONLY_REFUSAL : `No calendar can take appointments yet. ${CONNECT_TO_WRITE}` } });
     const out = await w.call('calendar.meeting', { action: 'create', title: 'Sync', start: '2026-10-27T14:00', with: ['bob@example.com'] });
     assert.equal(out.error, true);
-    assert.equal(out.text, READ_ONLY_REFUSAL.replace('This calendar is read only (added by link).', sources.length ? 'Your calendars are read only (added by link).' : 'No calendar can take appointments yet.'));
-    assert.match(out.text, /calendar\.connect with google or microsoft/);
+    assert.match(out.text, /calendar\.connect with google, microsoft or caldav\.$/);
     assert.doesNotMatch(out.text, /https?:|\.ics|webcal|Save to calendar/i);
     assert.equal(w.log.put.length, 0);
   }
