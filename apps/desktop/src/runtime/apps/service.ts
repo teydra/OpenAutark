@@ -25,7 +25,7 @@ import { connectorFiles, CONNECTORS_DIR, ensureFiles, mutateConnectors, readConn
 import { AppConnections } from './connections.ts';
 import type { AppsDeps } from './deps.ts';
 import { MailUpkeep } from './mail-upkeep.ts';
-import { type AttemptMode, type Item, realTimers, resolveHandles } from './service-parts.ts';
+import { type AttemptMode, type Item, markTyped, realTimers, resolveHandles, typedHome } from './service-parts.ts';
 import { addressOf, clip, failureText, hasAuthorization, mailRefusedText, notRunning, signInText } from './texts.ts';
 import { cleanServerText } from './tools-schema.ts';
 import { appToolDefs, unlistedPrices } from './tools.ts';
@@ -64,6 +64,7 @@ export class Apps implements AppsService {
       mailServers: (connector) => this.mail.serversOf(connector),
       identity: (connector, servers) => mailGeneration(deps.kv, connector, servers),
       connector: (id) => this.items.get(id)?.connector,
+      home: (connector) => typedHome(deps.kv, connector),
       onToolsChanged: (id) => this.relist(id),
       onNewMail: (id, info) => this.mail.notice(id, info),
       mark: { get: (id) => deps.kv.get<MailMark>(`mailmark:${id}`), set: (id, mark) => deps.kv.set(`mailmark:${id}`, { validity: mark.validity, next: mark.next }) },
@@ -155,13 +156,14 @@ export class Apps implements AppsService {
     return app;
   }
 
-  mutate(mutation: ConnectorMutation): void {
+  mutate(mutation: ConnectorMutation, how: { byPerson?: boolean } = {}): void {
     try { mutateConnectors(this.files, mutation); }
     catch (error) {
       const message = error instanceof Error ? error.message : 'Connector change was rejected.';
       const code = /change|no longer exists|refresh/i.test(message) ? 'conflict' : 'bad_request';
       throw new WorkforceError(code, message, { cause: error });
     }
+    if (how.byPerson && mutation.kind === 'add') markTyped(this.d.kv, readConnectors(this.files).connectors, mutation.entries);
     this.apply(false);
   }
 
@@ -236,9 +238,7 @@ export class Apps implements AppsService {
     this.unregister(item);
     void this.connections.close(id);
     if (!removed) return;
-    this.d.kv.delete(`mailidentity:${id}`);
-    this.d.kv.delete(`tools:${id}`);
-    this.d.kv.delete(`mailmark:${id}`);
+    for (const key of ['mailidentity', 'tools', 'mailmark', 'typed']) this.d.kv.delete(`${key}:${id}`);
     void this.d.oauth.forget(id).catch(() => this.d.services.log?.warn('connector sign-in was not revoked', { appId: id }));
   }
 
@@ -287,7 +287,7 @@ export class Apps implements AppsService {
     this.endSignIn(id); if (item.connector.transport === 'mail') this.connections.loginSeries(item.connector).grant(); // R64: one more login after the budget
     let start: OAuthStart;
     try {
-      start = await this.d.oauth.begin({ appId: id, resourceUrl: url, challenge, appName: name });
+      start = await this.d.oauth.begin({ appId: id, resourceUrl: url, challenge, appName: name, home: typedHome(this.d.kv, item.connector) });
     } catch (error) {
       if (!this.current(item, gen)) return;
       if (error instanceof OAuthUnsupported) return this.set(item, { status: 'signin', error: 'This server allows no sign-in from here – put a key into its "headers" (Authorization).' });

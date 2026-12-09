@@ -40,6 +40,8 @@ export interface ConnectionDeps {
   oauth: Pick<AppOAuth, 'authHeaders'>;
   /** The current entry (a changed entry gets a fresh connection from the service). */
   connector(appId: string): Connector | undefined;
+  /** The entry's home origin when the person typed its address (3.1.138): the client may use plain http there. */
+  home?(connector: Connector): string | undefined;
   /** The server said its tool list changed. */
   onToolsChanged(appId: string): void;
   /** A mailbox's IDLE connection saw new mail in INBOX. */
@@ -233,7 +235,7 @@ export class AppConnections {
     if (connector.transport === 'http') {
       if (!connector.url) throw new McpTransportError('The connector has no "url".', false);
       const id = connector.id;
-      return this.d.connect({ kind: 'http', url: connector.url, headers: () => this.headers(id, slot) }, options);
+      return this.d.connect({ kind: 'http', url: connector.url, home: this.d.home?.(connector), headers: () => this.headers(id, slot) }, options);
     }
     if (connector.transport === 'mail') return this.d.connect(await this.mailTarget(connector), options);
     if (!connector.command) throw new McpTransportError('The connector has no "command".', false);
