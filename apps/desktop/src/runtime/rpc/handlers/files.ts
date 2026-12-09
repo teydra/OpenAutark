@@ -7,6 +7,7 @@
 // failure – no second open in the folder (live 07.11.: an editor that started after 29 s came with an Explorer window).
 // files.uploadChunk, files.get, files.read and files.piece (P8: a phone's file in 1 MiB pieces) serve people of the organisation too (point 22, one handler, rpc/actor.ts): a
 // person uploads into one of their chats or for their own to-do (people/uploads.ts) and reads only the files they may read.
+// 09.12.2026 (22.4.6): files.uploadPath with `pdf` stores the text page at a path as the PDF files.write prints of it (the file tab's Print).
 // Never: opens paths outside those roots unasked, opens executables directly (only "show in folder"),
 // or reads big files into memory for a client.
 
@@ -22,7 +23,8 @@ import { mayReadFile, personFileView } from '../../people/access.ts';
 import { personUpload } from '../../people/uploads.ts';
 import { ChunkUploads, base64Length, decodeBase64, safeFileName } from '../uploads.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { onDevice } from './files-path.ts';
+import { onDevice, PATH_OPS } from './files-path.ts';
+import { printPage } from '../../files/print-page.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { needBlob } from '../../devices/sync/blobs.ts';
 import { filePath } from '../../security/rpc-needs.ts';
@@ -177,6 +179,15 @@ async function sweepOpenCopies(services: RuntimeServices, root: string, keep: st
   }
 }
 
+/** 09.12.2026 (22.4.6): the page at `file` as the A4 PDF files.write makes of it (host.printPdf, the one print path), stored under its name – the Media tab shows it in the viewer that prints. */
+async function storePrinted(services: RuntimeServices, file: string): Promise<FileRef> {
+  const read = await PATH_OPS.read({ path: file });
+  if (read.state !== 'text' || read.text === undefined) throw new WorkforceError('conflict', 'This file is not a page that can be printed.');
+  if (!services.host.printPdf) throw new WorkforceError('unavailable', 'This PC cannot print pages: it runs without its window.');
+  const name = path.basename(file).replace(/\.[^.]*$/, '');
+  return services.files.put(await services.host.printPdf(printPage(read.text, name)), `${name}.pdf`, 'application/pdf');
+}
+
 export function register(table: HandlerTable): void {
   table.add('files.upload', { agent: 'open', params: {
     type: 'object',
@@ -224,10 +235,11 @@ export function register(table: HandlerTable): void {
   table.add('files.uploadPath', { agent: filePath('read'), secure: true, params: {
     type: 'object',
     description: 'the owner and the phone (\'manage\'); B-076 `device`: a linked PC\'s file',
-    properties: { path: { type: ['string', 'null'] }, device: { type: ['string', 'null'] } },
+    properties: { path: { type: ['string', 'null'] }, device: { type: ['string', 'null'] }, pdf: { type: ['boolean', 'null'] } },
   } }, (params, ctx) => onDevice(ctx, params, 'store', async (o) => {
     const requested = text(o, 'path', { max: 4096 });
     if (!path.isAbsolute(requested)) throw new WorkforceError('bad_request', 'Invalid parameter "path": expected an absolute path.', { details: { param: 'path' } });
+    if (optBool(o, 'pdf')) return storePrinted(ctx.services, requested); // 09.12.2026 (22.4.6): the Print of a page in the file tab
     return ctx.services.files.putPath(requested);
   }) as Promise<FileRef>);
 

@@ -139,6 +139,16 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   assert.equal(await page.frameLocator('.pane-file iframe.pane-html').locator('h1').textContent(), 'Sehr geehrte Frau Grün');
   await shot('04c-html-read-light');
   await scheme('dark'); await shot('04d-html-read-dark'); await scheme('light');
+  // ---- 09.12.2026 (22.4.6): Print on the page's line makes its PDF and shows it in a Media tab, where the viewer prints
+  const printButton = page.locator('.pane-file .pane-foot').getByRole('button', { name: 'Print', exact: true });
+  await printButton.waitFor();
+  await shot('04c2-html-print-button-light');
+  await printButton.click();
+  await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'letter.pdf', null, { timeout: 30_000 });
+  await page.locator('iframe.pane-media-pdf').waitFor();
+  await shot('04c3-html-printed-pdf');
+  await page.locator('.browser-strip-tab', { hasText: 'letter.html' }).click();
+  await readPage.locator('iframe.pane-html').waitFor();
   await mode.getByRole('button', { name: 'Edit' }).click();
   await field.waitFor();
   assert.match(await field.inputValue(), /^<!doctype html>/, 'Edit shows the code to whoever wants it');

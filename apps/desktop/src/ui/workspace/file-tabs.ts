@@ -10,6 +10,8 @@
 // FileView's foot line): the PC that holds it stores it (files.uploadPath), then the desktop shows a copy in its folder
 // (files.open with reveal, as the Media tab's Save – a copy in the runtime's temp, swept after a day, so the button says
 // "copy", not "save"; a lasting save needs a runtime op: patches/W3-files.md F) and the phone saves it (media-save.ts).
+// 09.12.2026 (22.4.6): a page file's Print (printPage): this PC prints it to PDF as files.write does (files.uploadPath `pdf`) and the Media tab shows it in
+// Chromium's viewer, which prints – the file tab itself has no print of its own (its page sits in a sandboxed frame).
 // Owns: those. Never: draws a tab (FileView.tsx, FolderView.tsx, PathMissing.tsx) or tab logic (pages.ts).
 
 import '../../shared/api/methods-files.ts'; // the files.*Path method shapes (module augmentation)
@@ -115,6 +117,12 @@ export async function saveHere(path: string, device?: string, desktop = platform
   const file = await rpc.call('files.uploadPath', { path, ...onPc(device) });
   if (desktop) await rpc.call('files.open', { id: file.id, reveal: true });
   else await saveFile(file);
+}
+
+/** A page file's Print: its PDF (made by the one print path) opens in a Media tab, where the viewer's own button prints it. Failures throw. */
+export async function printPage(path: string, space?: string): Promise<void> {
+  const pdf = await rpc.call('files.uploadPath', { path, pdf: true });
+  openPanel({ kind: 'media', fileId: pdf.id, name: pdf.name }, undefined, space);
 }
 
 export function openWithSystem(path: string, reveal = false): void {

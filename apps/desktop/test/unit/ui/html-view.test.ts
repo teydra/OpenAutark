@@ -1,6 +1,7 @@
 // 08.12.2026: a letter written as .html showed its code when clicked in the chat. An HTML file is its own text kind
 // (media-facts.ts textKind) and shows as the page it is – in the Media tab (an attachment) and in the file tab (a path),
 // in one sandboxed frame (HtmlPage.tsx). The one rule for which format a document comes in stands in writing-style.
+// 09.12.2026 (22.4.6): the file tab's page has a Print (it printed nothing before) and a finished letter is a PDF by the skill's rule.
 // Owns: these assertions only. Never: renders (test/ui/file-tab-window.test.mjs does).
 
 import { test } from 'node:test';
@@ -9,6 +10,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 import { HTML_PAGE_CSP, PAGE_STRIP } from '../../../src/shared/files/html-page.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { printPage } from '../../../src/ui/workspace/file-tabs.ts';
+import { tabsOf } from '../../../src/ui/workspace/pages.ts';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
@@ -58,4 +62,26 @@ test('one rule, one home: writing-style says which format a document comes in', 
   assert.ok(shipped.length > 20, `${shipped.length} shipped texts`);
   const homes = shipped.filter((file) => read(file).includes('## Files the person uses'));
   assert.deepEqual(homes, [path.join('resources', 'skills', 'writing-style', 'SKILL.md')]);
+});
+
+test('the file tab\'s page has Print: it asks for the PDF of the file and opens it in a Media tab, where the viewer prints', async (t) => {
+  const view = read('src/ui/workspace/FileView.tsx');
+  assert.match(view, /\{html && !device && <PrintPage path=\{path\}/, 'a page of this PC shows Print');
+  assert.match(view, />Print<\/button>/);
+  const calls: Array<[string, unknown]> = [];
+  const real = rpc.call;
+  t.after(() => { Object.assign(rpc, { call: real }); });
+  Object.assign(rpc, { call: async (method: string, params: unknown) => { calls.push([method, params]); return { id: 'f'.repeat(64), name: 'Brief.pdf', mime: 'application/pdf', size: 3 }; } });
+  await printPage('/home/a/Brief.html', 'print-space');
+  assert.deepEqual(calls, [['files.uploadPath', { path: '/home/a/Brief.html', pdf: true }]], 'the print path with the file');
+  const tab = tabsOf('print-space').at(-1) as { kind: string; fileId?: string };
+  assert.deepEqual([tab.kind, tab.fileId], ['media', 'f'.repeat(64)]);
+  assert.doesNotMatch(read('src/ui/workspace/HtmlPage.tsx').replace(/^\/\/.*$/gm, ''), /allow-/, 'the sandbox stays shut');
+});
+
+test('writing-style: a finished letter brings its PDF unasked, says only what was asked, and searches files only for a named document', () => {
+  const section = read('resources/skills/writing-style/SKILL.md').split('## Files the person uses')[1]?.split('\n## ')[0] ?? '';
+  assert.match(section, /brings its PDF chip, also when they never said "print" or "file"/);
+  assert.match(section, /A claim they did not ask for – a law paragraph, a rent\s+reduction, damages, a threat – stays out/);
+  assert.match(section, /Their\s+files I search only for a document they named\./);
 });

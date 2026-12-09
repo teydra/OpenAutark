@@ -194,7 +194,7 @@ export interface Methods {
    * stores the joined bytes and returns the FileRef. Intermediate calls return `{ received }`.
    */
   'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
-  'files.uploadPath': { params: { path: string; device?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
+  'files.uploadPath': { params: { path: string; device?: string; pdf?: boolean }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file; 09.12.2026 `pdf` (this PC only): the page at the path, printed to PDF
   'files.get': { params: { id: string }; result: FileRef };
   'files.read': { params: { id: string; maxBytes?: number }; result: { dataBase64: string; mime: string } };
   /** identity-sync P8: a stored file's bytes at `offset` (at most 1 MiB, base64) with the whole size – a phone reads big files in pieces. */
