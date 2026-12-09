@@ -57,6 +57,8 @@ export const ENTRIES = [
   'src/runtime/devices/sleeper-main.ts', // 19.11.2026: the wake helper (app/sleeper.mjs, main/sleeper.ts)
   'src/ui/tour/phone-page.tsx', // the Android app's feedback video page (assets/tour.html, scripts/tour-page.mjs)
   'src/ui/tour/phone-page.css', // its stylesheet, bundled into the same page
+  'src/shared/model/browser-export.ts', // the guided browser export driven for real on a throwaway profile (scripts/browser-export-guided.mjs)
+  'src/runtime/secrets/browser-export-guided.ts', // … the same wait the app runs
 ];
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
