@@ -55,7 +55,7 @@ export const USE_OF: Record<GenerationKind, ModelUse> = { image: 'image', speech
 
 const MODELS = 'Settings › Models';
 export const ABILITY: Record<GenerationKind, { what: string; noun: string; where: string; keys: string }> = {
-  image: { what: 'Image generation', noun: 'images', where: `${MODELS} › Images`, keys: 'sign in to Codex with a ChatGPT plan or to Google Antigravity, or add an OpenAI or Gemini API key' },
+  image: { what: 'Image generation', noun: 'images', where: `${MODELS} › Images`, keys: 'sign in to Codex with a ChatGPT plan, or add an OpenAI or Gemini API key' },
   speech: { what: 'Speech generation', noun: 'speech', where: `${MODELS} › Speech`, keys: 'download the local voice, or add a Gemini API key or an ElevenLabs key' },
   music: { what: 'Music generation', noun: 'music', where: `${MODELS} › Music`, keys: 'add a Gemini API key, an ElevenLabs key or a fal.ai key' },
   sound: { what: 'Sound effect generation', noun: 'sound effects', where: `${MODELS} › Sound effects`, keys: 'add an ElevenLabs key or a fal.ai key' },
