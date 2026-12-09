@@ -8,8 +8,10 @@
 // Owns: these rules. Never: reads stores or the clock (callers pass `now`), renders.
 
 import { callLength } from '../../shared/model/call.ts';
+import type { CallShareKind } from '../../shared/model/call-share.ts';
 import { VOICE_NAME } from '../../shared/model/voice-line.ts';
 import type { CallAgentState, CallCaptionLine, CallLiveState, CallVoiceState } from '../../shared/model/call-live.ts';
+import { time } from '../lib/format.ts';
 
 /** The agents the voice speaks for: the lead first, then in the order they came in. */
 export function inAgents(state: Pick<CallLiveState, 'agents' | 'lead'>): CallAgentState[] {
@@ -135,4 +137,9 @@ export function pillLine(state: Pick<CallLiveState, 'agents' | 'lead' | 'started
   const speaking = state.agents.find((agent) => agent.speaking && agent.role === 'in');
   const name = speaking?.name ?? inAgents(state)[0]?.name ?? '';
   return `${callLength(now - state.startedAt)} ${name}`.trim();
+}
+
+/** The red strip's words while this device shows its screen or camera, and the newest look at it. */
+export function shareStrip(kind: CallShareKind, look: { by: string; at: number } | null): { what: string; looked?: string } {
+  return { what: `Sharing your ${kind}`, ...(look ? { looked: `${look.by} looked · ${time(look.at)}` } : {}) };
 }

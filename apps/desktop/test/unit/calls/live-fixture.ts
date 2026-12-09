@@ -11,6 +11,7 @@ import { createLive, setLive, type Live } from '../../../src/runtime/calls/live/
 import type { TurnOutcome, TurnRequest } from '../../../src/runtime/agents/turn-types.ts';
 import type { LiveVoiceSession, CallVoiceState } from '../../../src/shared/model/call-live.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
+import type { CallShare } from '../../../src/shared/model/call-share.ts';
 import type { McpHub } from '../../../src/runtime/contracts.ts';
 import type { ChatOpener } from '../../../src/runtime/decision/engine-runner.ts';
 import type { Run, RunItem } from '../../../src/shared/model/runs.ts';
@@ -48,6 +49,7 @@ export class FakeCallLog implements CallSource {
   onEnd(listener: (conversationId: string, callId: string, handOver: boolean) => void): () => void { this.ends.push(listener); return () => {}; }
   record(_conversationId: string, callId: string): CallRecord | undefined { return this.records.get(callId); }
   running(): Array<{ callId: string; conversationId: string }> { return []; }
+  shares(): CallShare[] { return []; }
   start(conversationId: string, callId: string): void { for (const listener of this.starts) listener(conversationId, callId); }
   end(conversationId: string, callId: string, handOver = true): void { for (const listener of this.ends) listener(conversationId, callId, handOver); }
 }
