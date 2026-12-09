@@ -94,7 +94,7 @@ test('a person finishes work an agent gave them: the agent hears how it ended', 
   assert.ok(r.wakeRows().some((row) => row.agent_id === 'ag_research' && /"Pick the colours" \(task_\w+\), which I gave Anna Berg, is done/.test(row.note ?? '')), 'the giver hears it');
 });
 
-test('the to-do button on a colleague\'s phone: a screenshot, the line to the router among the agents they work with, a quick task to an agent they work with', async (t) => {
+test('the to-do button on a colleague\'s phone: a screenshot, the line to the router among the agents they work with; a task for a named agent only to one of those (tasks.create)', async (t) => {
   const r = peopleRig({ modules: [registerPersonVoice] });
   t.after(() => r.cleanup());
   const anna = await r.join('Anna Berg', { scopes: { spaces: ['sp_company'], startChats: true, assignAgents: true } });
@@ -108,35 +108,35 @@ test('the to-do button on a colleague\'s phone: a screenshot, the line to the ro
   const placed = (await r.tasks.placed(task.id))!;
   assert.equal(placed.assigneeKind, 'agent');
   assert.notEqual(placed.assigneeId, 'ag_secret', 'never an agent she may not give work to');
-  const [given] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Fix the header', clientId: 'c2', target: { kind: 'agent', id: 'ag_research' } })).tasks;
-  assert.equal(given.assigneeId, 'ag_research', 'an agent they work with takes a line given to it');
+  const given = await anna.client.call<TaskView>('tasks.create', { title: 'Fix the header', to: 'ag_research' }); // the line names no owner
+  assert.equal(given.assigneeId, 'ag_research', 'an agent they work with takes a task given to it');
   assert.deepEqual(r.tasks.get(task.id)!.files?.map((file) => file.name), ['screen-1.jpg']);
   const [again] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'The header looks broken', attachments: [{ fileId: shot.id }], clientId: 'c1' })).tasks;
   assert.equal(again.id, task.id, 'a retry is the same task');
-  const [mine] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Call the printer', clientId: 'c3', target: { kind: 'me' } })).tasks;
+  const [mine] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Call the printer', clientId: 'c3', slotAt: r.services.clock.now() + 3_600_000 })).tasks; // a time: her own
   assert.equal(r.tasks.get(mine.id)!.assigneeId, anna.person.id);
-  await assert.rejects(anna.client.call('tasks.addLine', { text: 'x', clientId: 'c4', target: { kind: 'agent', id: 'ag_secret' } }), /do not give tasks to this agent/);
+  await assert.rejects(anna.client.call('tasks.create', { title: 'x', to: 'ag_secret' }), /do not give tasks to this agent/);
   await assert.rejects(ben.client.call('tasks.addLine', { text: 'x', clientId: 'c5', attachments: [{ fileId: shot.id }] }), /files you uploaded/);
   const [kept] = (await ben.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Order paper', clientId: 'c6' })).tasks;
   assert.equal(r.tasks.get(kept.id)!.assigneeId, ben.person.id, 'without agents of theirs a colleague keeps it');
   await assert.rejects(anna.client.call('files.upload', { name: 'x.exe', mime: 'application/octet-stream', dataBase64: 'AA==' }), /speech and screenshots/);
 });
 
-test('a colleague\'s Tasks page: "+ quest", a line into it at a slot\'s time and length, "Only me", moving and timing a to-do', async (t) => {
+test('a colleague\'s Tasks page: "+ quest", a line into it at a slot\'s time and length, moving and timing a to-do', async (t) => {
   const r = peopleRig();
   t.after(() => r.cleanup());
   const anna = await r.join('Anna Berg', { scopes: { spaces: ['sp_company'], startChats: true, assignAgents: true } });
   const quest = await anna.client.call<TaskView>('tasks.create', { kind: 'quest', title: 'Trade fair' });
   assert.equal(r.tasks.get(quest.id)!.kind, 'quest');
   const at = r.services.clock.now() + 3_600_000;
-  const [task] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Book the booth', clientId: 'q1', quest: quest.id, slotAt: at, private: true })).tasks;
+  const [task] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Book the booth', clientId: 'q1', quest: quest.id, slotAt: at })).tasks;
   const stored = r.tasks.get(task.id)!;
-  assert.deepEqual([stored.parentId, stored.at, stored.minutes, stored.private], [quest.id, at, 30, true], "a slot's time and the default length");
+  assert.deepEqual([stored.assigneeId, stored.parentId, stored.at, stored.minutes], [anna.person.id, quest.id, at, 30], "her own, at a slot's time and the default length");
   const [loose] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Print the flyers', clientId: 'q2' })).tasks;
   await anna.client.call('tasks.update', { id: loose.id, patch: { parentId: quest.id, at, minutes: 45 } });
   assert.deepEqual([r.tasks.get(loose.id)!.parentId, r.tasks.get(loose.id)!.minutes], [quest.id, 45]);
   const done = await anna.client.call<{ file?: { id: string } }>('files.uploadChunk', { uploadId: 'up_plan0001', index: 0, dataBase64: Buffer.from('Booth plan').toString('base64'), final: true, name: 'plan.txt' });
-  const [filed] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Check the plan', clientId: 'q3', attachments: [{ fileId: done.file!.id }], private: false })).tasks;
+  const [filed] = (await anna.client.call<{ tasks: TaskView[] }>('tasks.addLine', { text: 'Check the plan', clientId: 'q3', attachments: [{ fileId: done.file!.id }] })).tasks;
   assert.deepEqual(r.tasks.get(filed.id)!.files?.map((file) => file.name), ['plan.txt'], 'Files… without a chat: their own upload goes with the to-do');
   const other = r.tasks.create({ kind: 'quest', title: 'Not hers', assigneeKind: 'agent', assigneeId: 'ag_secret', createdBy: 'ag_secret' });
   await assert.rejects(anna.client.call('tasks.addLine', { text: 'x', clientId: 'q4', quest: other.id }), /not found/i, 'only a quest they read');

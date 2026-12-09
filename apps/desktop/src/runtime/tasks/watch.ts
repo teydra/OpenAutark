@@ -260,7 +260,7 @@ export class TaskWatcher implements OwnershipService {
     let pushed = 0;
     let settling = false;
     try {
-      if (this.peopleHere()) {
+      if (companyHere(this.s)) { // the people's rings and ownerless rows: done once
         const zone = dayZone(this.s);
         const { workStart } = daySettings(this.s);
         const dueItems: DueItem[] = [];
@@ -303,12 +303,7 @@ export class TaskWatcher implements OwnershipService {
   /** Where the task's owner lives: an agent where it runs, a person's work on the CEO PC with the smallest id. */
   private watchesHere(task: Task): boolean {
     if (task.assigneeKind === 'agent' && task.assigneeId) return !homeElsewhere(this.s, task.assigneeId);
-    return this.peopleHere();
-  }
-
-  /** The people's rings and ownerless rows are this PC's when it does the company's work done once (home.ts companyHere). */
-  private peopleHere(): boolean {
-    try { return companyHere(this.s); } catch { return true; }
+    return companyHere(this.s);
   }
 
   private active(agentId: string): boolean {

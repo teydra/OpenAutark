@@ -63,7 +63,7 @@ test('B-054: the person\'s own chat-free to-do is answered on its row – no lin
 
 test('a typed line (quickCreate) has no chat; a to-do from an ask in a chat still gets its receipt there; one only started there has none', async () => {
   const h = setup();
-  const { task: typed } = await quickCreate(h.services, { text: 'Call the dentist', private: true }, HUMAN_ID);
+  const { task: typed } = await quickCreate(h.services, { text: 'Call the dentist', at: Date.parse('2026-12-09T09:00:00Z') }, HUMAN_ID); // a time: the person's own
   assert.equal(typed.conversationId, undefined);
   assert.deepEqual(typed.origin, { source: 'todo-list', label: 'To-do area' });
   const { task: given } = await quickCreate(h.services, { text: 'Book the dentist' }, HUMAN_ID); // rebuild tasks P5: the default receiver's task

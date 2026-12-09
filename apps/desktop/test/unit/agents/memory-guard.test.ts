@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { agent } from '../chat/harness.ts';
 import { flush, setup } from '../dispatcher/fakes.ts';
 import { DispatcherImpl } from '../../../src/runtime/agents/dispatcher.ts';
-import { LONG_WAIT_MS, RELIEF_MS, TurnMemoryGate, commitHeadroom, longWaitLine, startHeadroom, type MemoryDeps, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
+import { LONG_WAIT_MS, RELIEF_MS, TurnMemoryGate, commitHeadroom, longWaitLine, startHeadroom, systemTurnMemory, type MemoryDeps, type WaitNote } from '../../../src/runtime/agents/dispatch-memory.ts';
 import { relieveMemory } from '../../../src/runtime/agents/memory-relief.ts';
 import { HeavyApps, MemoryReadings, biggest, commitOf, parsePs, parsePsiFull, parseTasklist, type HeavyApp } from '../../../src/runtime/system/memory-reading.ts';
 import { statusLines } from '../../../src/runtime/root/status.ts';
@@ -24,7 +24,8 @@ const CHROME: HeavyApp = { name: 'chrome', bytes: 2.4 * GIB };
 const CHATGPT: HeavyApp = { name: 'ChatGPT', bytes: 1.0 * GIB };
 const TOTAL = 12 * 1024 * MIB; // teydra-server
 const headroom = startHeadroom(TOTAL);
-const commitRoom = commitHeadroom(TOTAL);
+const COMMIT_LIMIT = 22 * GIB; // teydra-server, 07.12.2026
+const commitRoom = commitHeadroom(COMMIT_LIMIT);
 
 function gateWith(patch: Partial<MemoryDeps> & { free?: number } = {}) {
   let now = 0;
@@ -33,8 +34,8 @@ function gateWith(patch: Partial<MemoryDeps> & { free?: number } = {}) {
   const started: string[] = [];
   const state = { free: patch.free ?? 8 * 1024 * MIB, commit: undefined as number | undefined, pressured: false };
   const gate = new TurnMemoryGate({
-    free: () => state.free, now: () => now, headroom, commitHeadroom: commitRoom, enabled: () => true, waitingForSplit: () => false,
-    commit: () => state.commit, pressured: () => state.pressured,
+    free: () => state.free, now: () => now, headroom, enabled: () => true, waitingForSplit: () => false,
+    commit: () => state.commit, commitLimit: () => COMMIT_LIMIT, pressured: () => state.pressured,
     schedule: (next) => { check = next; return () => { if (check === next) check = undefined; }; },
     ...patch,
   });
@@ -63,6 +64,48 @@ test('Windows: commit below its headroom holds a turn although RAM is free, and 
   assert.deepEqual(f.started, ['first', 'held']);
   first!();
   assert.ok(commitRoom >= 1024 * MIB, 'at least 1 GiB of commit stays free');
+});
+
+test('Windows: turns are held at about 90 % of the commit limit, and each recent start is debited 420 MiB', async () => {
+  // teydra-server, 08.12.2026 14:54: commit limit 28 396 MB; 1 GiB of headroom let turns start up to 96 % (peak 96.7 %)
+  const limit = 28_396 * MIB;
+  let available = 2_600 * MIB; // 90.8 % used
+  let now = 0;
+  let check: (() => void) | undefined;
+  const readings = new MemoryReadings({
+    platform: 'win32', now: () => now, freemem: () => 64 * GIB, // RAM is not what holds here
+    info: async () => ({ totalKb: TOTAL / 1024, freeKb: 8 * MIB, swapTotalKb: limit / 1024, swapFreeKb: available / 1024 }),
+  });
+  const gate = new TurnMemoryGate({
+    ...systemTurnMemory(() => true, () => false, { readings }), // the app's own wiring: the limit comes from the reading
+    now: () => now,
+    schedule: (next) => { check = next; return () => { if (check === next) check = undefined; }; },
+  });
+  const started: string[] = [];
+  const run = (runId: string) => gate.acquire({ runId, signal: new AbortController().signal }, () => {}).then((release) => {
+    if (release) started.push(runId);
+    return release;
+  });
+  const later = async () => { now += 6000; readings.commit(); await flush(); check?.(); await flush(); };
+  readings.commit();
+  await flush();
+
+  const first = await run('first'); // one turn always runs
+  const second = run('second');
+  await flush();
+  assert.deepEqual(started, ['first'], 'less than 10 % of the commit limit is left');
+  assert.equal(gate.state()?.short, 'commit');
+
+  available = Math.ceil(limit * 0.1) + 400 * MIB;
+  await later(); // 'first' is in the reading by now: 'second' fits
+  const third = run('third'); // 'second' just started: 420 MiB of the 400 MiB to spare are its own
+  await flush();
+  assert.deepEqual(started, ['first', 'second']);
+  await later();
+  assert.deepEqual(started, ['first', 'second', 'third']);
+  (await second)!(); (await third)!(); first!();
+
+  assert.equal(commitHeadroom(8 * GIB), GIB, 'a small commit limit still keeps 1 GiB');
 });
 
 test('Linux/macOS: the system\'s own pressure signal holds a turn too', async () => {
@@ -237,8 +280,8 @@ test('the dispatcher end to end: high commit holds a turn, Autark frees its own,
   let commit = 5 * 1024 * MIB;
   const reliefs: number[] = [];
   const gate = new TurnMemoryGate({
-    free: () => 6 * 1024 * MIB, now: () => now, headroom, commitHeadroom: commitRoom, enabled: () => true, waitingForSplit: () => false,
-    commit: () => commit,
+    free: () => 6 * 1024 * MIB, now: () => now, headroom, enabled: () => true, waitingForSplit: () => false,
+    commit: () => commit, commitLimit: () => COMMIT_LIMIT,
     relieve: async () => { reliefs.push(now); commit = 5 * 1024 * MIB; }, // idle Claude Code conversations and hidden pages went
     schedule: (next) => { check = next; return () => { if (check === next) check = undefined; }; },
   });

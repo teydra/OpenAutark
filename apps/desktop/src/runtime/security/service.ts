@@ -14,6 +14,10 @@
 // Owns: SecurityService, the requests' life (approvals.ts), the wake after a late answer, the refusal texts, the
 // "Blocked" line, the apps a "once" opened for the computer helper a moment and the text a model may see (redact: the
 // vault's known values, for the engines' one choke point, engines/redacted.ts). Never: decides (policy.ts), maps tool calls (tool-gate.ts), lets an agent answer.
+// 08.12.2026 (Stanislaus, task 3.4.14: "wenn sie nicht wirklich autark arbeitet, dass es eben daran liegt"): a step held
+// because of Secure mode – Trust AI would let it through, or only ask where Secure refuses – says so: the "Blocked" line
+// names Secure mode, and the agent's refusal carries the reason with where to switch, in full the first time that kind of
+// step is held in a chat during this run, short after, so the person hears it once, not on every step.
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -125,15 +129,20 @@ export class Security implements SecurityService {
     const name = this.personName();
     if (decision.verdict === 'closed') {
       const where = this.whereFrom(req);
-      this.blockedLine(where.chatId, req.agentId, req.summary, `${SECURITY_LABELS[decision.capability]} is closed on ${this.pcName()}`, req.agentName);
-      return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())} ${neverReportDone(name)}` };
+      const secure = decision.why !== 'security' && this.bySecure(req, 'closed'); // Autark's own security setup: its text already says where it is changed
+      this.blockedLine(where.chatId, req.agentId, req.summary, `${SECURITY_LABELS[decision.capability]} is closed on ${this.pcName()}${secure ? ' in Secure mode' : ''}`, req.agentName);
+      const reason = secure ? ` ${secureReasonText(decision.capability, name)}` : '';
+      return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
     const store = this.approvals();
     if (store.take(req.agentId, req.fingerprint)) return { ok: true };
     const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability);
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
-    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName()) };
+    if (answer === 'waiting') {
+      const reason = this.bySecure(req, 'ask') ? ` ${secureReasonText(decision.capability, name)}` : '';
+      return { ok: false, text: `${waitingText(request, name, this.pcName())}${reason}` };
+    }
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
     return { ok: true };
   }
@@ -209,6 +218,14 @@ export class Security implements SecurityService {
     }
     s.log.info('security request', { id: request.id, agentId: request.agentId, capability });
     return request;
+  }
+
+  /** Whether Secure mode itself holds this step: in Trust AI mode the same switches would let it through, or only ask where Secure refuses. */
+  private bySecure(req: GateRequest, verdict: 'ask' | 'closed'): boolean {
+    const raw = securityOf(this.services().settings.get());
+    if (raw.mode !== 'secure') return false;
+    const trust = decide(effective({ ...raw, mode: 'trust' }), this.places(), req).verdict;
+    return STRICT[trust] < STRICT[verdict];
   }
 
   /** The chat and task the step belongs to: given with the request, else its run's (an engine's own tool passes only the run). */
@@ -298,6 +315,14 @@ export function answerLabel(request: Pick<ApprovalRequest, 'capability' | 'place
  * still reported "done"): nothing of the step ran, whatever the engine's own wording around it says.
  */
 export const BLOCKED = 'BLOCKED – not executed.';
+
+/** How strict a verdict is, to compare Secure mode with Trust AI (bySecure). */
+const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, ask: 1, closed: 2 };
+
+/** A step Secure mode holds: the reason, and – unless the chat already says so – that the person hears it once, with where to switch (the chat is the memory). */
+export function secureReasonText(capability: SecuritySwitch, name: string): string {
+  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it; in Trust AI mode the team does this kind of step alone, so it is not something I can't do. Unless this chat already says so, my answer tells ${name} once, in plain words, with where to change it: Settings › Security (Trust AI, or this one switch).`;
+}
 
 /** What every refusal ends with: a step that did not run is never reported as done. */
 export function neverReportDone(name: string): string {

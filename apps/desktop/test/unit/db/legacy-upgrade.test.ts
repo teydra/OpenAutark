@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { BASELINE, MIN_UPGRADE_SCHEMA, SCHEMA_VERSION, migrate } from '../../../src/runtime/db/migrate.ts';
 import { listUpgradeBackups, openDatabase, storedSchema, upgradeBackupFile, upgradePending } from '../../../src/runtime/db/upgrade.ts';
-import { seat } from '../../../src/runtime/company/index.ts';
+import { isSeat } from '../../../src/runtime/devices/sync/home.ts';
 
 const schemaSql = (release: string) => readFileSync(new URL(`../../fixtures/schema-${release}.sql`, import.meta.url), 'utf8');
 const first = schemaSql('0.3.3'); // schema 91, the oldest released data
@@ -118,7 +118,7 @@ for (const at of [91, 102, 103, 109, 110]) {
       assert.equal(db.get<{ task_id: string }>("SELECT task_id FROM tasks_fts WHERE tasks_fts MATCH 'sage'")?.task_id, 'task_sage');
       assert.equal(db.get<{ value: string }>("SELECT value FROM kv WHERE ns = 'device' AND key = 'identity'")?.value, identity);
       assert.equal(db.get<{ fingerprint: string }>("SELECT fingerprint FROM devices WHERE id = 'dev_laptop' AND self = 1")?.fingerprint, 'synthetic-fingerprint');
-      assert.equal(seat(db), true, 'the existing employer link is still recognized by company sync');
+      assert.equal(isSeat(db, 'ever'), true, 'the existing employer link is still recognized by company sync');
       for (const [asset, bytes] of assets) assert.deepEqual(readFileSync(asset), bytes);
     } finally { db.close(); }
     assert.equal(upgradePending(file), false);

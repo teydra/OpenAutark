@@ -2,8 +2,9 @@
 // Owns: endpoint validation (HTTPS or loopback HTTP, no userinfo/query/fragment), `redirect:'error'`,
 // 1 MiB cap per JSON body / SSE event, fixed user-safe error messages per status, key redaction,
 // and an SSE reader. B-083: a used-up prepaid credit (a plan's monthly API credits or any key's balance) is recognised
-// from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day. #388: a local
-// server's refused 400/413/422/500 body is read the same way for a context that is too small (context-error.ts: its numbers only).
+// from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day. A 400 body that
+// calls the key wrong (Google, xAI) reads like a 401. #388: a local server's refused 400/413/422/500 body is read the same
+// way for a context that is too small (context-error.ts: its numbers only).
 // Never: puts provider response bodies or keys into errors, logs or events.
 
 import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
@@ -58,6 +59,11 @@ export const CREDIT_EXHAUSTED_COOLDOWN_MS = 24 * 60 * 60_000;
  *  HTTP 429 `"code": "insufficient_quota" | "credit_balance_exhausted"`. Fields, not free text: a body that echoes a request
  *  or an upstream text (escaped quotes) never matches. */
 const CREDIT_USED_UP = /"code"\s*:\s*"(?:insufficient_quota|credit_balance_exhausted)"|"message"\s*:\s*"Your credit balance is too low/;
+/** Google and xAI refuse a wrong key with HTTP 400, not 401 (live 08.12.2026) – their words for it: Google `"message":
+ *  "Please pass a valid API key"` ("Invalid Auth key." for an AQ. key; its native API says "API key not valid" / "expired"
+ *  with reason API_KEY_INVALID), xAI `"error": "Incorrect API key provided. …"`. Fields, as above: every other 400 stays
+ *  a problem of the request. */
+const KEY_WRONG = /"reason"\s*:\s*"API_KEY_INVALID"|"message"\s*:\s*"(?:Please pass a valid API key|Invalid Auth key|API key (?:not valid|expired))|"error"\s*:\s*"Incorrect API key provided/;
 /** How much of a refused request's body is read to recognise them. */
 const ERROR_PEEK = 16 * 1024;
 
@@ -67,7 +73,7 @@ export function creditError(): WorkforceErrorData {
 }
 
 export function statusError(status: number): WorkforceErrorData {
-  if (status === 401) return { code: 'unavailable', message: 'The provider rejected this connection. Reconnect in Settings.' };
+  if (status === 401) return { code: 'unavailable', message: 'The provider did not accept this API key. Add a working key in Settings › AI.' };
   // B-079 (live 07.11.: a gateway's free credit ran out and every decision call failed with 402 for hours, never moving
   // on): a used-up credit is a limit of the account – it cools, and routing takes another model until it is topped up.
   if (status === 402) return { code: 'rate_limited', message: 'The credit of this key is used up (HTTP 402). Another model takes over until it is topped up.', retryAfterMs: CREDIT_COOLDOWN_MS };
@@ -118,13 +124,14 @@ export async function postJson(fetchFn: FetchFn, url: string, headers: Record<st
   return response;
 }
 
-/** The safe error of a refused request: by its status, a used-up credit its 400/429 body names (B-083), or a local server's too small context (#388). */
-async function refusal(response: Response, local?: LocalServer): Promise<WorkforceErrorData> {
+/** The safe error of a refused request: by its status, or what its body names – a used-up credit (B-083), a wrong key, or a local server's too small context (#388). */
+export async function refusal(response: Response, local?: LocalServer): Promise<WorkforceErrorData> {
   const overflowing = local !== undefined && OVERFLOW_STATUS.has(response.status);
   const peekable = response.status === 400 || response.status === 429 || overflowing;
   const text = peekable ? await peek(response) : '';
   if (!peekable) await response.body?.cancel().catch(() => {});
   if (CREDIT_USED_UP.test(text)) return creditError();
+  if (response.status === 400 && KEY_WRONG.test(text)) return statusError(401);
   const overflow = overflowing ? contextError(tryJson(text), local) : undefined;
   if (overflow) return overflow;
   const data = statusError(response.status);

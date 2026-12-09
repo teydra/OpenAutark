@@ -2,7 +2,8 @@
 // restart rules) – event/timer driven: one re-armed check timer and one restart timer while a
 // downloaded update waits for a safe point (timers.ts). No 1 s ticks. Where the app cannot
 // install by itself (macOS without mac-self-update.ts, a Linux .deb) apply() opens the download in the browser
-// instead (manual-download.ts); apply() also retries an 'error' state. A failure's text names the
+// instead (manual-download.ts); apply() also retries an 'error' state. A .deb that can install itself
+// (deb-self-update.ts) asks for the password before the drain and installs only on a click. A failure's text names the
 // operation that failed (check, download, restart; a failed open says so itself), and a failed
 // background check while a found update is offered keeps the offer (the next check retries).
 // The failed step is explicit: a background check alone never requests a global retry action.
@@ -47,6 +48,31 @@ export interface Updater {
   resetInstallAttempt?(): void;
   /** Installs on macOS too, where the plain updater cannot (mac-self-update.ts); its 'manual-only' event ends that. */
   installsItself?: boolean;
+  /**
+   * A Linux .deb install (deb-self-update.ts): asks for the person's password while the app still works and resolves once
+   * the installer waits; rejects with InstallRefused. An updater that has it never installs without a click on this PC.
+   */
+  authorizeInstall?(version?: string): Promise<AuthorizedInstall>;
+}
+
+/** An installer that has the person's yes: `run` after the drain (quitAndInstall then restarts), `abort` when it does not come to that. */
+export interface AuthorizedInstall {
+  run(): Promise<void>;
+  abort(): void;
+}
+
+/** Why such an install did not happen, in words for the person, and what a click does next. */
+export class InstallRefused extends Error {
+  /** retry: install again · redownload: the file is gone, download it again · manual: this PC cannot, offer the download. */
+  readonly next: 'retry' | 'redownload' | 'manual';
+  /** The person's own no: said beside the button, not as an error. */
+  readonly quiet: boolean;
+
+  constructor(message: string, next: InstallRefused['next'], quiet = false) {
+    super(message);
+    this.next = next;
+    this.quiet = quiet;
+  }
 }
 
 type GateFacts = Omit<GateInput, 'packaged' | 'automaticInstall' | 'autoDownload' | 'deferred'>;
@@ -57,7 +83,7 @@ export interface UpdateServiceOptions extends TimerHooks {
   platform: string;
   arch: string;
   version: string;
-  /** A Linux .deb install (host/package-format.ts): the package manager owns the app, so it never downloads or installs by itself. */
+  /** A Linux .deb install (host/package-format.ts): installs only through an updater with authorizeInstall, else it is a download for the person. */
   deb?: boolean;
   autoDownload(): boolean;
   /** Collects the live facts for the restart gate (renderer, idle, runtime). */
@@ -116,8 +142,9 @@ export class UpdateService {
       status: options.packaged && options.enabled ? 'idle' : 'development',
       version: options.version,
       percent: 0,
-      automaticInstall: !options.deb && (options.platform !== 'darwin' || updater.installsItself === true), // macOS builds are ad hoc signed: self-update or manual download; a .deb: always manual
+      automaticInstall: options.deb ? !!updater.authorizeInstall : options.platform !== 'darwin' || updater.installsItself === true, // macOS builds are ad hoc signed: self-update or manual download
       downloadURL: downloadURL(options.platform, options.arch, options.deb) ?? undefined,
+      ...(options.deb && updater.authorizeInstall ? { needsPassword: true } : {}),
     };
     updater.autoDownload = false;
     updater.autoInstallOnAppQuit = false;
@@ -236,23 +263,48 @@ export class UpdateService {
     if (this.disposed) return;
     if (this.value.status !== 'downloaded') throw new Error('Download the update before restarting.');
     if (this.busy) return;
+    const version = this.value.availableVersion;
+    const password = !!this.value.needsPassword;
+    if (automatic && password) return; // a password prompt never opens by itself
     this.busy = true;
     this.timers.clear('restart');
-    this.emit({ status: 'installing', percent: 100, message: undefined, failure: undefined, restartAt: undefined });
+    const message = password ? `Type your password in the system window to install ${version ?? 'the update'}.` : undefined;
+    this.emit({ status: 'installing', percent: 100, message, failure: undefined, restartAt: undefined });
+    let authorized: AuthorizedInstall | undefined;
     try {
-      await this.options.prepareInstall(this.value.availableVersion);
+      if (password) {
+        authorized = await this.updater.authorizeInstall!(version);
+        this.emit({ message: undefined });
+      }
+      await this.options.prepareInstall(version);
       if (automatic && !(await this.gateOpen())) {
         this.options.cancelInstall?.();
         this.emit({ status: 'downloaded' });
         return;
       }
+      await authorized?.run();
       this.startInstaller();
     } catch (error) {
+      authorized?.abort();
+      if (error instanceof InstallRefused) {
+        this.refused(error);
+        if (error.quiet) return;
+        throw new Error(error.message);
+      }
       this.failed(undefined, error);
       throw new Error('Could not restart to update. Please try again.');
     } finally {
       this.busy = false;
     }
+  }
+
+  /** The password install did not happen: the app takes its work back (nothing happened before the drain) and says why. */
+  private refused(refusal: InstallRefused): void {
+    this.options.cancelInstall?.();
+    this.options.log?.(`update not installed (${refusal.next})`);
+    if (refusal.next === 'redownload') this.emit({ status: 'error', failure: 'download', message: refusal.message });
+    else if (refusal.next === 'manual') this.emit({ status: 'available', automaticInstall: false, needsPassword: undefined, failure: undefined, message: refusal.message });
+    else this.emit({ status: 'downloaded', failure: 'restart', message: refusal.message });
   }
 
   /**
@@ -351,7 +403,7 @@ export class UpdateService {
       packaged: this.options.packaged,
       automaticInstall: this.value.automaticInstall,
       autoDownload: this.options.autoDownload(),
-      deferred: this.deferred || !this.automaticFor(this.value.availableVersion), // F25: a version that failed here restarts only on a click
+      deferred: this.deferred || !!this.value.needsPassword || !this.automaticFor(this.value.availableVersion), // F25: a version that failed here restarts only on a click
     };
     try {
       return { ...base, ...(await this.options.facts()) };

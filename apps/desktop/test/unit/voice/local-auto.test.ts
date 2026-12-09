@@ -18,7 +18,7 @@ import { fakeAddon, installFake, quietLog, tempData } from './local-fixture.ts';
 
 const TURN = [SILERO_VAD.id, SMART_TURN.id];
 
-interface Options { onboarded?: boolean; voice?: Record<string, unknown>; stt?: string; record?: AutoRecord; disk?: number; blocked?: boolean; fail?: boolean; profile?: string; enabled?: boolean; voiceSeen?: boolean }
+interface Options { onboarded?: boolean; voice?: Record<string, unknown>; stt?: string; record?: AutoRecord; disk?: number; blocked?: boolean; fail?: boolean; profile?: string; enabled?: boolean; voiceSeen?: boolean; slowStt?: boolean }
 
 function setup(options: Options = {}) {
   const data = tempData();
@@ -38,6 +38,7 @@ function setup(options: Options = {}) {
   const installed: string[] = [];
   const install = async (model: LocalSpeechModel, deps: { progress?: (state: 'downloading' | 'unpacking', done: number, total: number) => void }) => {
     installed.push(model.id);
+    if (options.slowStt && model.purpose === 'stt') await new Promise<never>(() => {});
     if (options.fail) throw new WorkforceError('unavailable', 'Could not download it.');
     deps.progress?.('downloading', model.download.bytes, model.download.bytes);
     installFake(data.dir, model);
@@ -197,4 +198,15 @@ test('3.1.96: the reading voice comes at setup, so the first call is heard – o
     await failing.local.fetchVoice();
     assert.equal(voices(failing.installed).length, 2, 'not with every line');
   } finally { done(failing); }
+});
+
+test('the voice does not wait for the recognizer: a new PC can speak while the larger model still downloads (08.12.2026)', async () => {
+  const t = setup({ slowStt: true });
+  try {
+    t.auto.start();
+    await settle();
+    await settle();
+    assert.equal(t.installed.filter((id) => !notVoice(id)).length, 1, 'the voice is fetched');
+    assert.equal(t.settings.voice.localStt, '', 'the recognizer is still on its way');
+  } finally { t.auto.stop(); t.data.done(); }
 });

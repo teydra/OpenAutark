@@ -2,8 +2,8 @@
 // through the line, a time the line gave, a quest, a calendar slot, check-off, "Later" and "Send to team" – over the
 // real headless runtime (built app/runtime-cli.mjs) with the deterministic demo engine and real WebSocket RPC.
 //   * The line (tasks.addLine, the one task door) makes one task per non-empty line at once – the person's assistant's by
-//     default (tasks rebuild P5), the person's own with "Only me" (private); with a slot's time it stands on the calendar
-//     as their row.
+//     default (tasks rebuild P5), the person's own with "AI helps" off (Settings › day.aiHelps: "Only me"); with a slot's
+//     time it stands on the calendar as their row.
 //   * A quest the person starts (tasks.create kind 'quest'); a line typed while it is open goes into it.
 //   * A click into a free slot with text in the line (addLine slotAt, the default length) and an event from a connected calendar's
 //     kind (calendar.add 'event') stand side by side; moving the to-do's row (calendar.move) moves its `at`.
@@ -56,15 +56,17 @@ test('Tasks page flow: the line, a time, a quest, a slot, check-off, Later and U
   const day = { from: wallTime(tomorrow, 0, 0, tz), to: wallTime(tomorrow, 23, 59, tz) };
   let taxes;
 
-  await t.test('the line: one task per non-empty line – the assistant\'s by default, the person\'s own with "Only me"', async () => {
-    // tasks rebuild P5 (owner's answer Q1): a typed job goes to the person's assistant; "Only me" keeps it their own to-do
+  await t.test('the line: one task per non-empty line – the assistant\'s by default, the person\'s own with "AI helps" off', async () => {
+    // tasks rebuild P5 (owner's answer Q1): a typed job goes to the person's assistant; "AI helps" off keeps it their own to-do
     const job = await add(client, { text: 'Hotel für die Messe buchen', clientId: 'e2e-tasks-job' });
-    assert.deepEqual([job.assigneeKind, job.kind], ['agent', 'todo'], 'no time, no "Only me": the assistant gets it');
-    const made = await addAll(client, { text: 'Steuern erledigen\nBelege vom Oktober zuerst', private: true, clientId: 'e2e-tasks-line' });
+    assert.deepEqual([job.assigneeKind, job.kind], ['agent', 'todo'], 'no time: the assistant gets it');
+    await client.call('settings.update', { day: { aiHelps: false } });
+    const made = await addAll(client, { text: 'Steuern erledigen\nBelege vom Oktober zuerst', clientId: 'e2e-tasks-line' });
     taxes = made[0];
     assert.deepEqual([taxes.assigneeKind, taxes.kind, taxes.title], ['human', 'todo', 'Steuern erledigen']);
     assert.equal(made[1]?.title, 'Belege vom Oktober zuerst');
-    const again = await addAll(client, { text: 'Steuern erledigen\nBelege vom Oktober zuerst', private: true, clientId: 'e2e-tasks-line' });
+    await client.call('settings.update', { day: { aiHelps: true } });
+    const again = await addAll(client, { text: 'Steuern erledigen\nBelege vom Oktober zuerst', clientId: 'e2e-tasks-line' });
     assert.deepEqual(again.map((task) => task.id), made.map((task) => task.id), 'a retried line returns the first to-dos');
     assert.ok((await client.call('todos.list', { limit: 200 })).some((todo) => todo.id === taxes.id), 'on the person\'s list');
   });

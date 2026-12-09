@@ -36,6 +36,10 @@ export interface SpeechOutput {
   speak(text: string, done: () => void): void;
   /** Stops this channel's line and drops its queued lines (other channels' lines go on). */
   cancel(): void;
+  /** `text` is read next: a voice that has to make its sound starts now, while the line before plays. */
+  ahead?(text: string): void;
+  /** A call starts: the voice gets ready (its model loads; a missing one is fetched) before the first answer. */
+  warm?(): void;
 }
 
 /** How a channel's lines are read. */
@@ -46,6 +50,9 @@ export interface SpeechEngine {
   /** `sound`: an engine whose line has silent stretches (the PC's voice making a sentence) says when it starts and stops to sound; one that never says is heard from play to end. */
   play(text: string, reading: SpeechReading, ended: () => void, sound?: (on: boolean) => void): void;
   stop(): void;
+  /** SpeechOutput.ahead and warm, for an engine that makes its sound before it plays it. */
+  ahead?(text: string, reading: SpeechReading): void;
+  warm?(reading: SpeechReading): void;
   /** It has a voice here now (missing: yes). The Linux app has none: Electron lists speech-dispatcher's voices only with --enable-speech-dispatcher (checked 07.12.2026, Electron 45). */
   canSpeak?(): boolean;
   /** Calls `listener` when canSpeak may have changed (the system's voices load late: 'voiceschanged'); returns the removal. */
@@ -74,6 +81,8 @@ export class DeviceSpeech {
     return {
       speak: (text, done) => { this.queue.push({ channel: id, text, reading, done }); this.next(); },
       cancel: () => this.cancel(id),
+      ahead: (text) => this.engine.ahead?.(text, reading()),
+      warm: () => this.engine.warm?.(reading()),
     };
   }
 
@@ -192,7 +201,25 @@ export const MAX_SENTENCE = 400;
 /** Pieces shorter than this join the next sentence (one word alone sounds clipped). */
 const MIN_SENTENCE = 24;
 
-/** A line as the local voice reads it: sentences (after . ! ? … and line breaks), short pieces joined, ≤ MAX_SENTENCE each. */
+/**
+ * A sentence longer than this is asked clause by clause: the PC's voice needs about as long to make a piece as to say it
+ * (~65 ms a character on the reference PC), so a long sentence was silence until all of it was made.
+ */
+const CLAUSE_CHARS = 90;
+
+/** A long sentence in pieces of whole clauses, each about CLAUSE_CHARS at most and none a scrap. */
+function clauses(sentence: string): string[] {
+  if (sentence.length <= CLAUSE_CHARS) return [sentence];
+  const out: string[] = [];
+  let piece = '';
+  for (const clause of sentence.split(/(?<=[,;:])\s+/)) {
+    if (piece.length >= MIN_SENTENCE && piece.length + 1 + clause.length > CLAUSE_CHARS) { out.push(piece); piece = clause; } else piece = piece ? `${piece} ${clause}` : clause;
+  }
+  if (out.length && piece.length < MIN_SENTENCE) out.push(`${out.pop()!} ${piece}`); else out.push(piece);
+  return out;
+}
+
+/** A line as the local voice reads it: sentences (after . ! ? … and line breaks), short pieces joined, long ones by clause, ≤ MAX_SENTENCE each. */
 export function sentences(text: string): string[] {
   const out: string[] = [];
   let carry = '';
@@ -209,7 +236,7 @@ export function sentences(text: string): string[] {
     const joined = carry ? `${carry} ${part}` : part;
     if (joined.length < MIN_SENTENCE) { carry = joined; continue; }
     carry = '';
-    push(joined);
+    for (const piece of clauses(joined)) push(piece);
   }
   if (carry) push(carry);
   return out;
@@ -240,7 +267,8 @@ const unbase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.ch
  * cold voice's sentence (WARM_MS) is waited for too. A line no voice here can read ends at once with `heard(false)`.
  */
 export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, timing: { lateMs?: number; restMs?: number } = {}): SpeechEngine {
-  let line: { cut: boolean; stop: () => void } | null = null;
+  /** `more`: it still has sentences to ask; `after` runs once it asked the last. */
+  let line: { cut: boolean; stop: () => void; more?: boolean; after?: () => void } | null = null;
   let restUntil = 0;
   let warmUntil = 0; // the PC's voice answered lately: its model is loaded
   const now = () => deps.now?.() ?? Date.now();
@@ -255,20 +283,51 @@ export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, t
     }
     fallback.play(text, reading, done);
   };
+  const params = (text: string, reading: SpeechReading) => {
+    const speaker = reading.voice?.ttsVoice;
+    return { text, ...(speaker && SPEAKER_NUMBER.test(speaker) ? { voice: speaker } : {}), ...(reading.language ? { language: reading.language } : {}) };
+  };
+  /** First sentences of lines still waiting to play (ahead), by what was asked. */
+  const made = new Map<string, Promise<SpokenAudio>>();
+  const request = (asked: ReturnType<typeof params>) => {
+    const key = JSON.stringify(asked);
+    const ready = made.get(key);
+    made.delete(key);
+    return ready ?? deps.speak(asked);
+  };
+  const usable = () => now() >= restUntil && deps.active();
   return {
+    ahead(text, reading) {
+      const first = usable() ? sentences(text)[0] : undefined;
+      if (!first) return;
+      const asked = params(first, reading);
+      const key = JSON.stringify(asked);
+      const make = () => {
+        if (made.has(key)) return;
+        const job = deps.speak(asked);
+        made.set(key, job);
+        job.catch(() => made.delete(key)); // the line asks again when its turn comes
+        if (made.size > 2) made.delete(made.keys().next().value!);
+      };
+      // The PC makes one sentence at a time: the line being read asks all of its own first, or it would wait behind this one.
+      if (line?.more && !line.cut) line.after = make; else make();
+    },
+    // A loaded model is nothing to wait for; what comes back is dropped, and a failure says nothing – the first line does.
+    warm(reading) {
+      if (usable() && now() >= warmUntil) deps.speak(params('Ok.', reading)).catch(() => undefined);
+    },
     play(text, reading, ended, sound) {
       if (!text.trim() || now() < restUntil || !deps.active()) { line = { cut: false, stop: () => fallback.stop() }; handOver(text, reading, ended); return; }
       // The output is first opened in the call's tap (conversation-audio.ts primeSpeech); this is the second chance
       // for a reader without one – a reply arrives long after any tap, so on a phone this alone may stay suspended.
       try { deps.prepare?.(); } catch { /* play() says whether audio can play */ }
-      const mine = { cut: false, stop: () => {} };
+      const mine: NonNullable<typeof line> = { cut: false, stop: () => {} };
       line = mine;
       sound?.(false); // nothing sounds until a sentence is here
       let finished = false;
       const finish = () => { if (!finished && !mine.cut) { finished = true; ended(); } };
       const parts = sentences(text);
-      const speaker = reading.voice?.ttsVoice;
-      const ask = (index: number) => deps.speak({ text: parts[index], ...(speaker && SPEAKER_NUMBER.test(speaker) ? { voice: speaker } : {}), ...(reading.language ? { language: reading.language } : {}) });
+      const ask = (index: number) => request(params(parts[index], reading));
       const rest = (index: number) => { // the fallback reads what the local voice did not
         if (mine.cut) return;
         mine.stop = () => fallback.stop();
@@ -278,6 +337,7 @@ export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, t
       if (!parts.length) { finish(); return; }
       let pending = ask(0);
       pending.catch(() => undefined); // a late sentence's failure is nobody's
+      mine.more = parts.length > 1;
       const step = async (index: number): Promise<void> => {
         let audio: SpokenAudio | 'late';
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -300,6 +360,7 @@ export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, t
         if (mine.cut) return;
         if (audio === 'late') { rest(index); return; }
         if (index + 1 < parts.length) { pending = ask(index + 1); pending.catch(() => undefined); }
+        if (mine.more && index + 2 >= parts.length) { mine.more = false; mine.after?.(); }
         const next = () => { if (mine.cut) return; sound?.(false); if (index + 1 < parts.length) void step(index + 1); else finish(); };
         if (!audio.audio || !audio.sampleRate) { next(); return; }
         sound?.(true); // before play(): the guard is up when the first sample leaves
@@ -310,6 +371,7 @@ export function localVoiceEngine(deps: LocalVoiceDeps, fallback: SpeechEngine, t
       void step(0);
     },
     stop() {
+      made.clear();
       const current = line;
       line = null;
       if (!current) return;

@@ -115,3 +115,12 @@ test('B-080 wave 3: the end of the session writes its main.log line at once – 
   assert.equal(SESSION_END_LINE, 'the system ends the session (restart, shutdown or sign-out)');
   log.close();
 });
+
+test('the end of the session sends the goodbye after the mark – Windows sends no before-quit then – and one that fails stops nothing', () => {
+  const order: string[] = [];
+  const marks = { quit: () => { order.push('mark'); } };
+  const log = { lineNow: () => { order.push('line'); } };
+  sessionEnded(marks, log, () => { order.push('goodbye'); return Promise.reject(new Error('the runtime is gone')); })();
+  assert.deepEqual(order, ['mark', 'line', 'goodbye']);
+  assert.doesNotThrow(() => sessionEnded(marks, log, () => { throw new Error('no link'); })());
+});

@@ -30,6 +30,7 @@ import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
+import { clearStoredHomes } from './bridge/homes-follow.ts';
 import { endCallsLeftOpen } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
@@ -115,6 +116,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // of its own (a later start without the flag still seeds an empty company).
   if (options.host.app.start !== 'join') s.org.ensureSeed();
   const offDirects = keepOwnerDirects(s);
+  const offHomes = clearStoredHomes(s, sync.engine); // bridge 0.3.40: once every PC of mine runs it – no stored list means all of my PCs now
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
@@ -184,6 +186,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offCliUpdate();
       s.texts?.stop();
       offDirects();
+      offHomes();
       offPeerOpened();
       sync.stop();
       offBackWake();

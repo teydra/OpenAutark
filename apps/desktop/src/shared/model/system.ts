@@ -228,6 +228,8 @@ export interface UpdateState {
   /** Failed update step; background check failures need no global retry control. */
   failure?: 'check' | 'download' | 'open' | 'restart';
   automaticInstall: boolean;
+  /** A Linux .deb install: installing asks for the system password, so it happens on a click at that PC, never by itself. */
+  needsPassword?: boolean;
   downloadURL?: string;
 }
 
@@ -248,6 +250,13 @@ export interface SystemInfo {
   notice?: { id: string; text: string; at: number; failed?: true; to?: string };
   /** task_ss5jx8n6: what runs bash on this Windows PC (runtime/engines/posix-shell.ts); absent elsewhere and until probed. */
   posixShell?: PosixShellState;
+  /** Linux: the app runs without Chromium's sandbox, with the command that fixes it where there is one (host/linux-sandbox.ts). */
+  sandboxOff?: SandboxOff;
+}
+
+/** Present only when the app runs without the sandbox; `fix`: the command for one terminal, where we know one. */
+export interface SandboxOff {
+  fix?: string;
 }
 
 /**

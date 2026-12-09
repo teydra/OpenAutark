@@ -21,9 +21,13 @@ const PENDING_TELLS = 5;
 const INFORMS_KEPT = 20;
 
 /** The session the hub, the listeners and the guards hold: it forwards to held.raw and keeps what a renewed one must stand on. */
-export function renewable(held: Held, told: (text: string) => void): GuardedSession {
+export function renewable(held: Held, told: (text: string) => void, sent: (what: string, chars: number, error?: unknown) => void): GuardedSession {
   const raw = held.raw!;
   const now = () => held.raw as GuardedSession;
+  const send = (what: string, text: string, run: () => void) => {
+    try { run(); } catch (error) { sent(what, text.length, error); throw error; }
+    sent(what, text.length);
+  };
   return {
     get transport() { return now().transport; },
     ...(raw.sendAudio ? { sendAudio: (pcm: Uint8Array) => now().sendAudio?.(pcm) } : {}),
@@ -35,10 +39,10 @@ export function renewable(held: Held, told: (text: string) => void): GuardedSess
         held.informs.set(key, text);
         if (held.informs.size > INFORMS_KEPT) held.informs.delete(held.informs.keys().next().value!);
       }
-      now().inform(text, key);
+      send(key ? key.split(':')[0] : 'note', text, () => now().inform(text, key));
     },
-    tell: (text) => { now().tell(text); told(text); },
-    redirect: (text) => { held.rules = text; now().redirect(text); },
+    tell: (text) => { send('tell', text, () => now().tell(text)); told(text); },
+    redirect: (text) => { held.rules = text; send('instructions', text, () => now().redirect(text)); },
     setQuiet: (quiet) => { held.quiet = quiet; now().setQuiet(quiet); },
     ...(raw.drain ? { drain: (maxMs: number) => now().drain?.(maxMs) ?? Promise.resolve() } : {}),
     close: () => now().close(),

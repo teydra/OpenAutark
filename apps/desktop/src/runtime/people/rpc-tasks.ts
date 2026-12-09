@@ -104,16 +104,11 @@ export function registerPersonTasks(table: HandlerTable): void {
     const person = caller(ctx);
     const o = input(params);
     onlyKeys(o, LINE_KEYS);
-    const raw = optObj(o, 'target');
-    if (raw) onlyKeys(raw, ['kind', 'id'], 'target');
-    const kind = raw ? oneOf(raw, 'kind', ['me', 'agent', 'branch', 'team'] as const) : undefined; // a colleague: through tasks.create
-    const target = kind ? { kind, id: kind === 'me' ? person.id : text(raw!, 'id', { max: 120 }) } : undefined;
     const attachments = attachmentsOf(ctx.services, o.attachments);
     if (attachments.some((file) => !uploadedBy(ctx.services.db, person.id, file.fileId))) bad('attachments', 'files you uploaded');
-    const onlyMe = optBool(o, 'private');
     const quest = optId(o, 'quest');
     if (quest) readable(ctx, person, quest);
-    return addLine(ctx.services, { ...lineOf(o), attachments, ...(target ? { target } : {}), ...(quest ? { quest } : {}), ...(onlyMe !== undefined ? { private: onlyMe } : {}) }, person.id,
+    return addLine(ctx.services, { ...lineOf(o), attachments, ...(quest ? { quest } : {}) }, person.id,
       (task) => viewTaskFor(ctx.services, person.id, task));
   });
   table.addPerson('tasks.update', (params, ctx) => {
