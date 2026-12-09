@@ -16,6 +16,7 @@ GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a 
 Connected apps: Settings › Apps lists Miro, Netlify and Microsoft Learn; an agent asked to connect something reads the same list first.
 Home Assistant and other apps on the home network (for example http://homeassistant.local:8123) connect over plain http when the person adds the address themselves in Settings › Apps.
 Permissions: after the person answers a permission ask with Allow once, Always or Decline in the ask's own view, the app goes back to the chat that asked; a waiting agent points to the open ask, not to Settings.
+Secure mode: a permission ask held only because of Secure mode says so on its card, with a one-tap Switch to Trust AI; after the switch, the asks whose step then ran close by themselves. The first-setup button reads "Start with Trust AI".
 Phone: the red recording bar says to tap ✓ Done when the code or pattern is entered, and its buttons fit small screens.
 Nothing from an older version has to be repaired.
 
