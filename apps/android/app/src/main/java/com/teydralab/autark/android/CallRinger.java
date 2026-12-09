@@ -56,6 +56,7 @@ public final class CallRinger {
 
     /** Whatever rings here stops – the tone and the vibration. Safe at any time. */
     static void stopAll() {
+        if (callId != null) Log.i(TAG, "ringer " + callId + " stopped");
         callId = null;
         if (limit != null) { MAIN.removeCallbacks(limit); limit = null; }
         MediaPlayer old = player;

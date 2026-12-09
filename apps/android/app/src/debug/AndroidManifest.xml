@@ -8,5 +8,17 @@
                 <action android:name="com.teydralab.autark.android.DEBUG_RING" />
             </intent-filter>
         </receiver>
+        <activity android:name=".DebugRingLink" android:exported="true" android:label="RingTest" android:taskAffinity="com.teydralab.autark.android.ringtest" android:excludeFromRecents="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" android:host="ring-test.invalid" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>
