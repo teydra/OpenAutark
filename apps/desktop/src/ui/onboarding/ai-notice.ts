@@ -8,6 +8,8 @@
 // first run, while the company is in Secure mode (settings.json `security`) and this connection may write settings, a
 // quiet info line "Secure mode: the app asks you before the team goes beyond what you opened." with [Security settings]
 // (Settings › Security, where a mode change needs the double confirm – never a one-click switch from here). Lowest priority.
+// 09.12.2026 (Sara's student run): never over an open chat – there it covered the Manager's first lines; the work-held line
+// there waits for work (a star task no longer holds one before the first job, runtime/onboarding/first-answer.ts).
 // Owns: these notices (aiNotice and secureNotice are pure) and their registration (shell/StatusLine.tsx
 // registerShellNotices calls registerAiNotice once per app start). No account notice before the snapshots or
 // during setup, or where the connection cannot read the accounts.
@@ -105,12 +107,14 @@ export interface SecureNoticeInput {
   loaded: boolean;
   /** This connection may write the settings. */
   writable: boolean;
+  /** The route is an open chat: the line lies over the chat's top, where the Manager's greeting starts (09.12.2026, Sara's s3-17/s3-19). */
+  chat?: boolean;
 }
 
 /** The quiet line while the company is in Secure mode after the first run, or null. */
 export function secureNotice(input: SecureNoticeInput, open: () => unknown): Notice | null {
   const s = input.settings;
-  if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || securityOf(s).mode !== 'secure') return null;
+  if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || securityOf(s).mode !== 'secure' || input.chat) return null;
   return {
     id: SECURE_NOTICE_ID, tone: 'info', priority: SECURE_NOTICE_PRIORITY,
     text: SECURE_NOTICE_TEXT,
@@ -146,7 +150,7 @@ export function registerAiNotice(): () => void {
       }, () => navigate({ view: 'settings', section: 'models' }), Date.now(),
       () => updateSettings({ routing: { allowPaidFallback: true } }));
     }),
-    registerNotice(() => secureNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update') },
+    registerNotice(() => secureNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update'), chat: route.value.view === 'chat' },
       () => navigate({ view: 'settings', section: 'security' }))),
   ];
   return () => { for (const off of offs) off(); };

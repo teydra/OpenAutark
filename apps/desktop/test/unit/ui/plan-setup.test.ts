@@ -55,7 +55,7 @@ function harness(options: { accounts?: Account[]; report?: DetectionReport | nul
 test('ChatGPT plan installs a missing CLI, adds a sign-in and finishes on the signed-in event without an answer test', async () => {
   const h = harness({ report: missing('codex') });
   const flow = startPlanSetup('codex', h.env);
-  assert.equal(h.views[0].text, 'Connecting your ChatGPT plan – this takes about a minute…');
+  assert.equal(h.views[0].text, 'Installing the ChatGPT connection… (1–2 min)');
   assert.equal(h.views[0].step, 'install');
   await until(() => h.views.some((view) => view.url), 'the sign-in page came back');
   assert.deepEqual(h.calls, [['install', 'codex'], ['add', 'codex']]);
@@ -232,7 +232,7 @@ test('install failure shows its error and adds nothing; Claude uses its own inst
   assert.equal(h.views.at(-1)!.tone, 'error');
   const claude = harness({ report: missing('claude'), rpc: { add: async () => account('acc_new', 'claude') } });
   await startPlanSetup('claude', claude.env).done;
-  assert.equal(claude.views[0].text, 'Connecting your Claude plan – this takes about a minute…');
+  assert.equal(claude.views[0].text, 'Installing the Claude connection… (1–2 min)');
 });
 
 test('cancel while waiting stops the flow and shows nothing more', async () => {

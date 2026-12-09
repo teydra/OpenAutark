@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.43
+
+First setup (Sara's student and older-person runs): the AI card names a plan row as its button – "ChatGPT plan", "Claude plan", "Google plan" – with the program's name (Codex …) as the small grey line; installing says "Installing the ChatGPT connection… (1–2 min)"; while a plan sign-in is open and nothing else can answer, Continue reads "Continue without AI". The Manager's greeting no longer carries the password and GitHub-star questions: the app posts them once after an agent's first finished reply, and the GitHub-star task from Autark (3.1.152) waits for that reply too (a company that already had replies is counted as answered, so nothing is asked again). The Secure-mode line no longer lies over an open chat.
+
 ## 0.3.42
 
 GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a code is copied and github.com/login/device opens); no token to paste. An older pasted-token connection keeps working until the person signs in. OpenAutark is starred only after the person says yes.
