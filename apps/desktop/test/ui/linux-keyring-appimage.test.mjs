@@ -44,7 +44,7 @@ test('AppImage guides setup without a keyring; a real keyring preserves and read
   const value = 'disposable keyring smoke ' + randomUUID();
   let id;
   const repairWindow = async (app, page, timeout) => {
-    await page.getByRole('heading', { name: 'Autark needs an unlocked system keyring' }).waitFor({ timeout });
+    await page.getByRole('heading', { name: 'Autark can’t open your computer’s password store' }).waitFor({ timeout });
     assert.equal(await page.locator('.shell').count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Restore', exact: true }).count(), 0);
     assert.equal(await page.getByRole('button', { name: 'Try again', exact: true }).count(), 1);
