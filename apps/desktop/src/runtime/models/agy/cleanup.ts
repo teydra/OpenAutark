@@ -1,3 +1,4 @@
+// Owns: bounded cleanup of Antigravity run files. Never: scans or removes paths other than the supplied target.
 import { rm } from 'node:fs/promises';
 
 // Windows can keep a run's cwd busy after its CLI exits. Do not hold up the caller:

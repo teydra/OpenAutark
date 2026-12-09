@@ -1,5 +1,5 @@
-// One headless run of Google's Antigravity CLI (`agy -p`) for what its ACP chat session does not do: make a picture
-// (agy-image.ts) and hear a recording (agy-stt.ts, ACP answers audio: false). The official CLI is called with the
+// One headless run of Google's Antigravity CLI (`agy -p`) to hear a recording (agy-stt.ts; ACP answers audio: false).
+// The official CLI is called with the
 // person's own sign-in; its token is never read or lifted (antigravity.google/terms allows calling the CLI, not that).
 // What the model can touch is limited inside the CLI, because its words may come from anyone (an agent's prompt, a voice
 // message). Seen with agy 1.5.26 on Windows, 08.12.2026:
@@ -14,7 +14,7 @@
 // A hook that did not run (a CLI that stopped running them) makes the run fail. On top, a step the caller does not allow
 // stops the process and fails the run. The run's folder and the CLI's record of the conversation are removed.
 // For pictures the hook alone guards ImagePaths, and the canary (a file outside the run's folder) passed on agy 1.5.26:
-// whoever moves to a newer agy runs that canary again before shipping.
+// Pictures are disabled for 0.3.42; re-enable only after confinement is verified on a pinned version.
 // Owns: the run and its limits, the watch over its steps, the user-safe errors and the clean-up. Never: reads the CLI's
 // token or settings, passes an API key (childEnv strips them), or returns the CLI's raw error text.
 
