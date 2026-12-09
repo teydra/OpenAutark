@@ -11,17 +11,20 @@ import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { Select, type SelectOption } from '../lib/select.tsx';
 
+/** How a tone reads in the list – "low" alone reads like quiet or poor. */
+const TONE_WORDS = { low: 'deep voice', high: 'high voice' } as const;
+
 /** The options of the list: the offered voices, and the voice the agent has now when it is none of them. */
 export function voiceOptions(current: string | undefined, offered = offeredVoices(accounts.value)): Array<SelectOption<string>> {
   const several = new Set(offered.map((entry) => entry.provider)).size > 1;
   const options: Array<SelectOption<string>> = offered.map((entry) => ({
     value: entry.id,
-    label: `${entry.label} · ${entry.tone}`,
+    label: `${entry.label} · ${TONE_WORDS[entry.tone]}`,
     ...(several ? { hint: entry.provider === 'openai' ? 'OpenAI' : 'Google' } : {}),
   }));
   if (current && !offered.some((entry) => entry.id.toLowerCase() === current.toLowerCase())) {
     const known = catalogVoice(current);
-    options.unshift({ value: current, label: known ? `${known.label} · ${known.tone}` : current });
+    options.unshift({ value: current, label: known ? `${known.label} · ${TONE_WORDS[known.tone]}` : current });
   }
   return options;
 }
