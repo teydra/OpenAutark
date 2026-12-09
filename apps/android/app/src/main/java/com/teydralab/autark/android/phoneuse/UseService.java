@@ -874,7 +874,7 @@ public final class UseService extends AccessibilityService {
 
     // ------------------------------------------------------------------ input secrets (owner 06.12.2026)
 
-    /** How long the person has for a recording at most, before Start and after it (desktop RECORD_SECONDS). */
+    /** How long the person has for each step of a recording – to tap Start, then, from Start, to tap Stop (desktop RECORD_SECONDS). */
     static final long RECORD_SECONDS = 90;
     /** The app name a recording on the lock screen carries (the PC compares the lock instead of an app there). */
     static final String KEYGUARD = "keyguard";
@@ -938,6 +938,7 @@ public final class UseService extends AccessibilityService {
                 }
                 screen.clickables = RecordRule.clickables(startRows);
                 seen.set(screen);
+                session.arm(System.nanoTime(), seconds); // Stop gets its own 90 s from here
                 watchClicks(true); // from Start on only: the person's own swipes before it are not counted
                 return true;
             }
@@ -971,6 +972,10 @@ public final class UseService extends AccessibilityService {
                     else { now.cancelledPasses.incrementAndGet(); incomplete.run(); }
                 });
             }
+            @Override public boolean redoAllowed() { // on the lock screen the first try already reached it: a PIN field keeps the digits, a wrong pattern counts as a failed try
+                RecordScreen screen = seen.get();
+                return screen != null && !screen.locked;
+            }
             @Override public void lost() { take.get().lost.incrementAndGet(); incomplete.run(); }
             @Override public void stop() { if (session.stop()) finish.countDown(); }
             @Override public void redo() {
@@ -997,7 +1002,10 @@ public final class UseService extends AccessibilityService {
                 if (shown != null) shown.hideForShot();
                 if (button != null) button.hideForShot();
                 if (!overlay.show()) throw new UseError("unavailable", "Android did not show the recording bar. Nothing was recorded.");
-                if (!finish.await(seconds, TimeUnit.SECONDS)) session.timeout();
+                session.arm(System.nanoTime(), seconds); // Start's time; Start arms it again for Stop
+                while (!finish.await(Math.max(0, session.leftNanos(System.nanoTime())), TimeUnit.NANOSECONDS)) {
+                    if (session.leftNanos(System.nanoTime()) <= 0) { session.timeout(); break; }
+                }
                 passOn.shutdown();
                 passOn.awaitTermination(5, TimeUnit.SECONDS); // the last stroke reaches the app before the layer goes
                 SystemClock.sleep(150); // its click reaches this service
@@ -1009,10 +1017,10 @@ public final class UseService extends AccessibilityService {
                 clicks = watchClicks(false);
             }
             UseError failed = refused.get();
-            if (failed != null) throw failed;
+            if (failed != null) { overlay.say(false); throw failed; }
             switch (session.phase()) {
                 case CANCELLED: throw new UseError("cancelled", "The person tapped ✕. Nothing was recorded.");
-                case TIMEOUT: throw new UseError("timeout", (seen.get() == null ? "No Start within " : "No Stop within ") + seconds + " s. Nothing was recorded.");
+                case TIMEOUT: overlay.say(true); throw new UseError("timeout", (seen.get() == null ? "No Start within " : "No Stop within ") + seconds + " s. Nothing was recorded.");
                 default: break;
             }
             RecordTake last = take.get();

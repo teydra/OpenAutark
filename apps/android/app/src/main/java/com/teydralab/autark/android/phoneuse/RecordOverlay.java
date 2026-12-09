@@ -56,10 +56,14 @@ final class RecordOverlay {
         void stop();
         /** "Nochmal": what was recorded since Start goes, the recording goes on. */
         void redo();
+        /** Whether "Nochmal" is offered: not on the lock screen, where the first try already reached the real lock (a PIN field keeps the digits, a wrong pattern counts). */
+        boolean redoAllowed();
         void cancel();
     }
 
     private static final int RED = 0xFFD32F2F, GREEN = 0xFF1B5E20;
+    /** How long the line after a timeout or a refusal stays. */
+    private static final long SAY_MS = 2500;
     private final Context context;
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -67,6 +71,7 @@ final class RecordOverlay {
     private final Listener listener;
     private final boolean german;
     private FrameLayout root;
+    private boolean saying; // main thread
     private WindowManager.LayoutParams params;
     private DragBar bar;
     private Trail trail;
@@ -118,13 +123,30 @@ final class RecordOverlay {
         Thread.sleep(48); // the window manager applies the new flags with the next frame
     }
 
-    /** Takes the layer down. Any thread. */
+    /** Takes the layer down – at once, unless it is still saying why nothing was saved (say). Any thread. */
     void close() {
+        main.post(() -> { if (!saying) remove(); });
+    }
+
+    /**
+     * A timeout or a refusal ends the recording: one short line in the bar, then it goes after SAY_MS, so the person is not left
+     * wondering where it went. The one home of these words. Any thread.
+     */
+    void say(boolean timeUp) {
         main.post(() -> {
-            if (root == null) return;
-            try { windows.removeView(root); } catch (RuntimeException ignored) { /* already gone */ }
-            root = null;
+            if (root == null || bar == null) return;
+            saying = true;
+            bar.removeAllViews();
+            addWords(timeUp ? t("Zeit ist um. Nichts wurde gespeichert.", "Time is up. Nothing was saved.") : t("Nichts wurde gespeichert.", "Nothing was saved."));
+            main.postDelayed(this::remove, SAY_MS);
         });
+    }
+
+    private void remove() {
+        saying = false;
+        if (root == null) return;
+        try { windows.removeView(root); } catch (RuntimeException ignored) { /* already gone */ }
+        root = null;
     }
 
     private void build() {
@@ -164,23 +186,27 @@ final class RecordOverlay {
     /** The words and buttons of the look the recording is in. */
     private void fillBar(boolean recording) {
         bar.removeAllViews();
-        TextView words = new TextView(context);
-        words.setText(recording ? t("Tippe deinen Code, dann Stopp.", "Enter your code, then tap Stop.")
+        addWords(recording ? t("Gib deinen Code ein oder zeichne dein Muster, dann tippe Stopp.", "Enter your code or pattern, then tap Stop.")
                 : t("Tippe Start, wenn dein Code vor dir ist.", "Tap Start when your code is in front of you."));
-        words.setTextColor(Color.WHITE);
-        words.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        words.setTypeface(Typeface.DEFAULT_BOLD);
-        bar.addView(words, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         List<TextView> buttons = new ArrayList<>();
         String cancelWord = t("Abbrechen", "Cancel");
         if (recording) {
             buttons.add(button(t("Stopp", "Stop"), t("Stopp", "Stop"), true, listener::stop));
-            buttons.add(button(t("↺ Nochmal", "↺ Redo"), t("Nochmal", "Redo"), false, listener::redo));
+            if (listener.redoAllowed()) buttons.add(button(t("↺ Nochmal", "↺ Redo"), t("Nochmal", "Redo"), false, listener::redo));
         } else {
             buttons.add(button("Start", "Start", true, this::start));
         }
         buttons.add(button("✕", cancelWord, false, listener::cancel));
         addButtons(buttons);
+    }
+
+    private void addWords(String line) {
+        TextView words = new TextView(context);
+        words.setText(line);
+        words.setTextColor(Color.WHITE);
+        words.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        words.setTypeface(Typeface.DEFAULT_BOLD);
+        bar.addView(words, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
     }
 
     /** Side by side when the words, measured at the phone's own font size, fit the bar; else stacked at full width. */

@@ -408,6 +408,23 @@ test('replay: a lock-screen recording on a dark phone wakes it, swipes up, waits
   assert.equal(out.isError ?? false, false, text(out));
 });
 
+// Review 09.12.2026 (Felix): some phones wake straight onto the PIN pad or the pattern grid – a swipe there would press keys.
+test('replay: a phone that wakes straight onto the keypad is not swiped – wake, then enter', async () => {
+  const f = setup({
+    record: () => ({ ...recording(), app: 'keyguard', locked: true }),
+    onWake: (screen) => { screen.interactive = true; screen.nodes = keypad(); },
+  });
+  const { secret } = await recorded(f);
+  f.screen.interactive = false;
+  f.screen.locked = true;
+  f.screen.app = '';
+  f.screen.nodes = [];
+  f.calls.length = 0;
+  const out = await f.run('phone.enter_input', { secret });
+  assert.deepEqual(f.calls, ['key:wakeup', 'gesture']);
+  assert.equal(out.isError ?? false, false, text(out));
+});
+
 test('replay: a lock-screen recording on a lit lock screen without the keypad swipes up only', async () => {
   const f = locking();
   const { secret } = await recorded(f);
@@ -429,7 +446,7 @@ test('replay: a lock-screen recording whose keypad never comes is refused after 
   f.calls.length = 0;
   const out = await f.run('phone.enter_input', { secret });
   assert.equal(out.isError, true);
-  assert.match(text(out), /Not entered: .*(gives no readable layout|does not look like).*Nothing was touched/);
+  assert.match(text(out), /^Not entered: the lock screen did not show the keypad within 5 s\. Nothing was touched\.$/);
   assert.deepEqual(f.calls, ['key:wakeup', 'swipe']);
   assert.equal(f.gestures.length, 0);
 });

@@ -53,6 +53,8 @@ export interface PhoneUseRequest {
   id: string;
   op: PhoneUseOp;
   args: Record<string, unknown>;
+  /** How long the PC waits for this step; the link waits at least that long (its own cap, 120 s, is for an ordinary step). Not sent to the phone. */
+  deadlineMs?: number;
   /** The PC's run this step belongs to; the phone ends exactly this job on the person's ✕ (an older phone ignores it). */
   job?: string;
   /** The agent's name: the bubble reads "<by> is using this phone" (an older phone ignores it). */

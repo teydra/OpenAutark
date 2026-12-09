@@ -51,7 +51,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
 
   const record = defineTool<{ name: string; description: string; serial?: string }>({
     name: 'phone.record_input',
-    description: `Records the person's own private taps or swipes on their phone (a lock pattern, a PIN keypad, a drawing) as a secret I never see. A small red bar shows; the person gets the screen in front of them (an unlock code: phone locked first), taps Start, enters it, taps Stop (↺ redoes, ✕ discards, ${RECORD_SECONDS} s in all). Only Start to Stop is recorded. I get the secret:// handle and a description; phone.enter_input replays it, waking and swiping up itself. Text secrets: secrets.save.`,
+    description: `Records the person's own private taps or swipes on their phone (a lock pattern, a PIN keypad, a drawing) as a secret I never see. A small red bar shows; the person gets the screen in front of them (an unlock code: phone locked first), taps Start, enters it, taps Stop (↺ redoes – not on the lock screen –, ✕ discards; ${RECORD_SECONDS} s for Start, a fresh ${RECORD_SECONDS} s for Stop). Only Start to Stop is recorded. I get the secret:// handle and a description; phone.enter_input replays it, waking and swiping up itself. Text secrets: secrets.save.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -115,17 +115,25 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
           // Another recording on a dark screen: the person turns it on, as before. Nothing is touched.
           if (!value.locked) return now.interactive ? undefined : 'the phone screen is off. The person turns it on, or phone.key wakeup lights it (the lock stays), then I call again.';
           if (now.interactive && !now.locked) return undefined; // unlocked: the check below says so plainly
-          const shows = async () => planReplay(value, await this.screen(value)).ok;
+          const look = async () => planReplay(value, await this.screen(value));
+          const shows = async () => (await look()).ok;
           if (now.interactive && await shows().catch(() => false)) return undefined;
           // A recording made on the lock screen: wake it if dark, swipe up to the keypad or the pattern, wait for it (≤ 5 s).
-          if (!now.interactive) { await adb.key(serial, 'wakeup', step(ctx)); await this.pause(WAKE_MS); }
+          // Some phones wake straight onto the keypad: a swipe there would press keys or draw a wrong pattern (counts toward lockout).
+          if (!now.interactive) {
+            await adb.key(serial, 'wakeup', step(ctx));
+            await this.pause(WAKE_MS);
+            if (await shows().catch(() => false)) return undefined;
+          }
           const { w, h } = value.screen;
           await adb.swipe(serial, { x: Math.round(w / 2), y: Math.round(h * 0.8) }, { x: Math.round(w / 2), y: Math.round(h * 0.3) }, 300, step(ctx));
           for (let waited = 0; waited < LOCK_WAIT_MS; waited += LOOK_MS) {
             await this.pause(LOOK_MS);
             if (await shows().catch(() => false)) return undefined;
           }
-          return undefined; // not there after 5 s: the check below refuses with its own plain reason (layout, unreadable) and nothing is touched
+          // Not there after 5 s: no keypad is a plain reason; a screen that is there but wrong (size, app, shuffled keys) the check below names itself.
+          const last = await look().catch(() => undefined);
+          return !last || (!last.ok && (last.code === 'unreadable' || last.code === 'layout')) ? 'the lock screen did not show the keypad within 5 s.' : undefined;
         },
         async screen(value) {
           const now = await adb.state(serial, step(ctx));

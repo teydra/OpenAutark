@@ -1,7 +1,7 @@
 // Owns: the states of one input recording on the phone (owner 09.12.2026: "man klickt selbstständig auf Aufnehmen, also auf
 // Start und dann auf Stopp, weil sonst nimmt es alles auf"): WAITING (the small bar is up, the person uses the phone as
 // always – wakes it, swipes up to the keypad – and nothing is seen), RECORDING (between Start and Stop), then exactly one
-// end: DONE (Stop), CANCELLED (✕), LOST (a touch the recorder missed), TIMEOUT. It keeps the strokes of the take and says
+// end: DONE (Stop), CANCELLED (✕), LOST (a touch the recorder missed), TIMEOUT (the clock: arm() for Start, again for Stop). It keeps the strokes of the take and says
 // what may be kept: only a stroke made between Start and Stop, never one from the bar, nothing after the end; "Nochmal"
 // clears the take and records on. Nothing ends it but those taps and the clock – a screen that turns off or a keyguard that
 // comes is not a state here, so the recording stays open (the bar keeps the screen on, RecordOverlay).
@@ -60,6 +60,16 @@ final class RecordSession {
     boolean takes(boolean onBar) { return !onBar && phase.get() == Phase.RECORDING; }
 
     private int pending;
+    private volatile long dueNanos;
+
+    /**
+     * Gives the person `seconds` from `nowNanos`: at the bar's first showing for Start, and again at Start for Stop – each step
+     * has its own time (review 09.12.2026: one clock for both left a late Start almost no time to enter the code).
+     */
+    void arm(long nowNanos, long seconds) { dueNanos = nowNanos + seconds * 1_000_000_000L; }
+
+    /** The time left for the step the person is on; zero or less once it ran out. */
+    long leftNanos(long nowNanos) { return dueNanos - nowNanos; }
 
     /**
      * A finger just came up on the layer: true when that stroke belongs to the take – while recording. The stroke is read

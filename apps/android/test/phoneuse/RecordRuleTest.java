@@ -78,7 +78,7 @@ public final class RecordRuleTest {
         check(!RecordRule.realFinger(true, true), "adb's input tap (a virtual device) is not");
         check(!RecordRule.realFinger(false, false), "a touch without a known device is not");
 
-        check(StepDeadline.limitMs("record", false, 90_000, 0) > 90_000 && StepDeadline.limitMs("record", false, 90_000, 0) < 110_000, "a recording waits for the person (90 s: Start and Stop), under the PC's 110 s");
+        check(StepDeadline.limitMs("record", false, 90_000, 0) > 2 * 90_000 && StepDeadline.limitMs("record", false, 90_000, 0) < 200_000, "a recording waits for the person (90 s to tap Start, a fresh 90 s for Stop), under the PC's 200 s (RECORD_WAIT_MS)");
         check(StepDeadline.limitMs("gesture", false, 60_000, 15_000) == 20_000, "a replay its length and 5 s");
         check(StepDeadline.limitMs("gesture", false, 60_000, 500) == StepDeadline.STEP_MS, "a short replay the ordinary limit");
         System.out.println("RecordRuleTest: " + assertions + " assertions passed");

@@ -66,6 +66,14 @@ public final class RecordSessionTest {
         missed.start();
         check(missed.lost() && missed.phase() == RecordSession.Phase.LOST && missed.kept().isEmpty(), "a lost touch ends it and keeps nothing");
 
+        // the clock: 90 s to tap Start, then a fresh 90 s from Start for Stop (review 09.12.2026) – not one 90 s for both
+        RecordSession clock = new RecordSession();
+        long sec = 1_000_000_000L;
+        clock.arm(0, 90);
+        check(clock.leftNanos(89 * sec) > 0 && clock.leftNanos(91 * sec) < 0, "Start has its 90 s from the bar's showing");
+        clock.arm(80 * sec, 90); // Start at 80 s
+        check(clock.leftNanos(169 * sec) > 0 && clock.leftNanos(171 * sec) < 0, "Stop has a fresh 90 s from Start, not what was left of the first");
+
         // a screen that turns off, or a keyguard that comes, does not end a recording: the session has no such input at all
         RecordSession locked = new RecordSession();
         locked.start();
@@ -81,6 +89,10 @@ public final class RecordSessionTest {
         check(overlay.contains("TYPE_ACCESSIBILITY_OVERLAY"), "the bar sits in the accessibility layer, which shows over the lock screen");
         check(overlay.contains("FLAG_KEEP_SCREEN_ON"), "the bar keeps the screen on while it is up");
         check(overlay.contains("FLAG_SECURE"), "the recording layer stays out of every screenshot");
+        check(record.split("session\\.arm\\(", -1).length - 1 == 2, "the clock is armed when the bar shows and again at Start");
+        check(!record.contains("finish.await(seconds"), "no single wait of `seconds` for both steps");
+        check(overlay.contains("if (listener.redoAllowed())") && service.contains("return screen != null && !screen.locked;"), "no Nochmal on the lock screen: a second try there counts against the lock");
+        check(overlay.contains("Zeit ist um. Nichts wurde gespeichert.") && overlay.contains("Nichts wurde gespeichert.") && record.contains("overlay.say(true)") && record.contains("overlay.say(false)"), "a timeout or a refusal says so on the phone before the bar goes");
         check(!record.contains("interactive()") && !record.contains("ACTION_SCREEN_OFF"), "the recorder does not end or refuse for a dark screen");
 
         // one recording per phone: the second is refused and the first is left alone

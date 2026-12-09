@@ -230,9 +230,9 @@ export class PhoneLinks {
   /** The phone-use driver's request (bus) as a call to that phone; its answer or refusal goes back as phoneUse.reply. */
   private phoneUse(request: PhoneUseRequest): void {
     if (!request?.deviceId || !this.online(request.deviceId)) return; // not linked here: another PC of the company holds it
-    const { deviceId, ...params } = request;
+    const { deviceId, deadlineMs, ...params } = request;
     const reply = (answer: Omit<PhoneUseReply, 'id'>) => this.deps.bus.emit('phoneUse.reply', { deviceId, id: request.id, ...answer });
-    this.call(deviceId, 'phoneUse.request', params, undefined, CALL_MS).then(
+    this.call(deviceId, 'phoneUse.request', params, undefined, Math.max(CALL_MS, deadlineMs ?? 0)).then(
       (result) => reply({ result }),
       (error: unknown) => {
         const data = toErrorData(error);
