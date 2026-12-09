@@ -12,6 +12,8 @@ import { EFFORT_LABEL } from './live-text.ts';
 export interface ModelTagView {
   /** The model's short name (the catalog's, else the id's last segment). */
   name: string;
+  /** What the row shows: "Suggested: <name>" – a pick is a tip for the agent, not the model that answers. */
+  label: string;
   /** Always false since B-083 (every stamp is a suggestion); kept while ModelTagMark.tsx still reads it. */
   pinned: boolean;
   /** The tooltip: "Suggested: …", with the effort when one was suggested. */
@@ -25,7 +27,9 @@ function view(hint: ModelTag | undefined, nameOf: NameOf): ModelTagView | undefi
   const name = nameOf(hint.modelId);
   if (!name) return undefined;
   const effort = !hint.effort ? '' : ` · ${Object.prototype.hasOwnProperty.call(EFFORT_LABEL, hint.effort) ? EFFORT_LABEL[hint.effort as keyof typeof EFFORT_LABEL] : hint.effort}`;
-  return { name, pinned: false, title: `Suggested: ${name}${effort}` };
+  // 0.3.42 finding (task 24.4.34): the pick is a tip, not a switch – the agent may answer on its own model. The visible
+  // text says so ("Suggested: Haiku 5.5"); a bare model name read as the model that answered.
+  return { name, label: `Suggested: ${name}`, pinned: false, title: `Suggested: ${name}${effort} – a tip for the agent; the reply's time shows the model that wrote it` };
 }
 
 /** The tag of a person's or an agent's message; none for Auto, external authors and status lines. */
