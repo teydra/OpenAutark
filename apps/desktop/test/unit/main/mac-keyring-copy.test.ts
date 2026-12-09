@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { DENIED_BOX, keychainDenied, type DeniedStart } from '../../../src/main/mac-keyring-copy.ts';
+import { askInWindow, DENIED_BOX, deniedPage, keychainDenied, type DeniedStart, type DeniedWindow } from '../../../src/main/mac-keyring-copy.ts';
 import { KEYRING_MARKER, applyKeyringName, readMarker } from '../../../src/main/keyring-name.ts';
 import { moveAsideOldProfile } from '../../../src/main/old-profile.ts';
 import { OLD_FOLDER, OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
@@ -85,6 +85,58 @@ test('the box tells what to do: Try again, the Mac password twice, Allow, the ti
   assert.match(DENIED_BOX.detail, /Nothing was changed/);
   assert.match(DENIED_BOX.detail, /Click Try again\. macOS then asks twice for your Mac password\. Type it and click Allow both times, within 2 minutes\./);
   assert.doesNotMatch(DENIED_BOX.detail, /Always Allow|Immer/, 'Allow, never Always Allow: the helper is not added to the item\'s trusted apps');
+});
+
+/** A fake BrowserWindow: `navigate` is the page leaving for an address, `close` the person closing the window. */
+function fakeWindow() {
+  const listeners: Record<string, (...args: never[]) => void> = {};
+  let url = '';
+  let shown = false;
+  const window: DeniedWindow = {
+    loadURL: async (address) => { url = address; },
+    once: (event, listener) => { listeners[event] = listener; },
+    on: (event, listener) => { listeners[event] = listener; },
+    show: () => { shown = true; },
+    webContents: { on: (event, listener) => { listeners[event] = listener as never; } },
+  };
+  return {
+    window,
+    page: () => decodeURIComponent(url.slice(url.indexOf(',') + 1)),
+    shown: () => shown,
+    ready: () => (listeners['ready-to-show'] as () => void)(),
+    navigate: (to: string) => {
+      let stopped = false;
+      (listeners['will-navigate'] as (event: { preventDefault(): void }, url: string) => void)({ preventDefault: () => { stopped = true; } }, to);
+      return stopped;
+    },
+    close: () => (listeners.closed as () => void)(),
+  };
+}
+
+test('the box is a page in an ordinary window (a native box made macOS refuse Dock quits): its buttons answer, closing quits', async () => {
+  const pick = (page: string, label: string) => page.match(new RegExp(`location\\.href='([^']+)'">${label}<`))![1]!;
+  const tryAgain = fakeWindow();
+  const asked = askInWindow(tryAgain.window);
+  assert.equal(tryAgain.shown(), false, 'no empty window before the page is drawn');
+  tryAgain.ready();
+  assert.ok(tryAgain.shown());
+  const page = tryAgain.page();
+  assert.match(page, /Autark could not get its storage key from Keychain\./);
+  assert.match(page, /within 2 minutes/);
+  assert.equal(tryAgain.navigate('https://example.com/'), true, 'the page never leaves');
+  assert.equal(tryAgain.navigate(pick(page, 'Try again')), true);
+  assert.equal(await asked, DENIED_BOX.defaultId);
+
+  const quit = fakeWindow();
+  const askedQuit = askInWindow(quit.window);
+  quit.navigate(pick(quit.page(), 'Quit Autark'));
+  assert.equal(await askedQuit, DENIED_BOX.cancelId);
+
+  const closed = fakeWindow();
+  const askedClosed = askInWindow(closed.window);
+  closed.close();
+  assert.equal(await askedClosed, DENIED_BOX.cancelId);
+  assert.match(deniedPage(), /e\.key==='Escape'\)location\.href='[^']+1'/, 'Escape is Quit');
 });
 
 test('real profile: a timed-out copy changes nothing, and the next start copies the original key – no replacement', () => {

@@ -24,7 +24,7 @@ import { launchFlags } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
-import { copyMacKeyring, DENIED_BOX, keychainDenied } from './mac-keyring-copy.ts';
+import { askInWindow, copyMacKeyring, keychainDenied } from './mac-keyring-copy.ts';
 import { applyKeyringName } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
@@ -125,10 +125,10 @@ if (!launch) {
   // 3.4.43: the box's buttons and any quit end the process; Try again starts anew and the copy runs again (mac-keyring-copy.ts).
   void keychainDenied({
     whenReady: () => app.whenReady(),
-    // The real-Mac check of 09.12.2026: a box without a window runs app-modal on macOS and refuses a quit from the Dock or
-    // another app until it closes; as a sheet on a window the app keeps hearing quits, so 'before-quit' ends it (onQuit).
-    ask: async () => (await dialog.showMessageBox(new BrowserWindow({ width: 520, height: 320, title: 'Autark', resizable: false,
-      minimizable: false, maximizable: false, fullscreenable: false }), { type: 'warning', ...DENIED_BOX, buttons: [...DENIED_BOX.buttons] })).response,
+    // The real-Mac checks of 09.12.2026: a native box (app-modal or a sheet) makes AppKit refuse a quit from the Dock or
+    // another app without asking; an ordinary window with the box as a page keeps 'before-quit' coming (onQuit).
+    ask: () => askInWindow(new BrowserWindow({ width: 520, height: 300, useContentSize: true, center: true, show: false,
+      title: 'Autark', resizable: false, minimizable: false, maximizable: false, fullscreenable: false })),
     markQuit: () => new RunStateMarks(app.getPath('userData')).quit('person'),
     relaunch: () => app.relaunch(),
     exit: (code) => app.exit(code),
