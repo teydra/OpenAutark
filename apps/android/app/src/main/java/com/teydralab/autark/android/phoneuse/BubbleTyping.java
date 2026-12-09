@@ -28,6 +28,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.Editable;
+import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
@@ -152,6 +153,7 @@ public final class BubbleTyping extends Activity {
                 return true;
             });
         }
+        input.setFilters(new InputFilter[] { new InputFilter.LengthFilter(BubbleChat.TEXT_MAX) }); // the line's cap, not a silent cut
         input.setAlpha(0f);
         input.setText(text);
         input.setSelection(caret);

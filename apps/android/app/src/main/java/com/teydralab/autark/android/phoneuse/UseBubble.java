@@ -475,6 +475,18 @@ final class UseBubble {
         person.wrote(to, words);
     }
 
+    /** The line did not go out (no room on the phone, or Autark refused it; a toast says which, main thread): its bubble
+     *  goes and its words wait in the field for the next tap, ahead of anything typed since. */
+    void notSent(String words) {
+        if (view == null) return;
+        stack.unsent(words);
+        String back = draft.isEmpty() ? words : words + " " + draft;
+        int at = draft.isEmpty() ? back.length() : caret + back.length() - draft.length();
+        if (typing != null) BubbleTyping.set(back, at); // the open field shows them at once; its mirror sets draft and caret
+        else { draft = back; caret = at; }
+        render();
+    }
+
     /** The keyboard went with nothing sent: the field goes (its words wait for the next tap), a held done happens. */
     private void typingOver() {
         typing = null;

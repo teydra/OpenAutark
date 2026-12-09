@@ -90,6 +90,17 @@ public final class UseLineTest {
         stack.type("Opening", false);
         stack.closed();
         check(stack.empty(), "without anything of theirs the pill is as before");
+        stack.type("Opening the first link", false);
+        stack.sent("take the second");
+        stack.ai("Taking the second", false);
+        stack.unsent("take the second");
+        check(stack.empty(), "a line that did not go out leaves the stack (its words go back into the field)");
+        stack.type("Opening the first link", false);
+        stack.sent("one");
+        stack.type(null, false);
+        stack.sent("two");
+        stack.unsent("two");
+        check("[ai: Opening the first link][me: one]".equals(shown(stack)), "only the line that did not go out goes");
     }
 
     private static void asked() {

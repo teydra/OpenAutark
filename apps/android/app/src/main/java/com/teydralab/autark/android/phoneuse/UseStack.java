@@ -68,6 +68,15 @@ final class UseStack {
         if (at >= 0) bubbles.set(at, new Bubble(true, words, false));
     }
 
+    /** The person's line `words` did not go out: its bubble goes (the words return to the field, UseBubble.notSent). */
+    void unsent(String words) {
+        for (int i = bubbles.size() - 1; i >= 0; i--) {
+            Bubble bubble = bubbles.get(i);
+            if (bubble.mine && words.equals(bubble.text)) { bubbles.remove(i); break; }
+        }
+        withoutPerson();
+    }
+
     /** Typing ended with nothing sent: the field goes. */
     void closed() {
         int at = field();

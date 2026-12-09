@@ -1,6 +1,6 @@
 // chat.read and chat.search (tools/builtin/chat.ts, C9 follow-up of INT-2): a line the person
 // wrote from a linked Telegram account carries the same note as in the agent's context
-// (context/render.ts BRIDGE_OWNER_NOTE) – it answers no open ask, approval or waiting task. The
+// (context/via-note.ts BRIDGE_OWNER_NOTE) – it answers no open ask, approval or waiting task. The
 // same words from the app, and a Telegram contact's line, get no note. B-050 K5: the read tools show the context's
 // lines (context/render.ts), so the note follows the line on its own line, as in the context.
 // Owns: these assertions only. Never: real bridges, engines or network.
@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { BRIDGE_OWNER_NOTE } from '../../../src/runtime/context/render.ts';
+import { BRIDGE_OWNER_NOTE } from '../../../src/runtime/context/via-note.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';

@@ -228,17 +228,23 @@ public final class UseService extends AccessibilityService {
         if (pkg != null && !getPackageName().contentEquals(pkg)) cameUp = pkg.toString();
     }
 
+    @Override public void onConfigurationChanged(android.content.res.Configuration changed) {
+        super.onConfigurationChanged(changed);
+        TodoButton button = todo;
+        if (button != null) button.screenTurned(); // the bubble's own layout listener does not fire on a turn
+    }
+
     @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
 
     /** The person's line from the use bubble: it goes into their chat with that agent. Once Autark has it, it ends the AI's
      *  open question (SayChoices.reply, no words of its own), else the agent's phone.wait (UseState.wrote). */
     private void personWrote(String chat, String words) {
         TodoButton button = todo;
+        Consumer<String> open = asking; // the question open when they wrote: a line that waited out a dead link ends no newer one
         if (button != null) button.line(chat, words, () -> {
-            Consumer<String> reply = asking;
-            if (reply != null) reply.accept(null);
+            if (open != null && asking == open) open.accept(null);
             else synchronized (state) { state.wrote(); }
-        });
+        }, () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); });
     }
 
     interface Step { Object run() throws UseError; }
