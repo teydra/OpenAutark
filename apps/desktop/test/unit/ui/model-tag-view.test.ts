@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { messageModelTag } from '../../../src/ui/chat/model-tag-view.ts';
+import { answeredTag, messageModelTag } from '../../../src/ui/chat/model-tag-view.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 
 const names: Record<string, string> = { 'claude:claude-opus-5-5': 'Opus 5.5', 'codex:gpt-6.1-sol': 'GPT-6.1 Sol' };
@@ -26,4 +26,17 @@ test('a person\'s and an agent\'s message show the model they named; Auto, exter
   assert.equal(messageModelTag(message('external', { modelHint: { modelId: 'codex:gpt-6.1-sol' } }), nameOf), undefined, 'untrusted meta');
   assert.equal(messageModelTag(message('agent', { modelHint: { modelId: 'codex:gpt-6.1-sol' } }, 'status'), nameOf), undefined);
   assert.equal(messageModelTag(message('agent', { modelHint: { modelId: 'codex:gpt-6.1-sol' } }), () => undefined), undefined, 'no name, no tag');
+});
+
+test('a reply on another model than the picked one says which model answered; a match, no pick, no model or a status line say nothing', () => {
+  const pick = { modelId: 'claude:claude-haiku-5-5' };
+  const names2 = (id: string) => ({ 'claude:claude-haiku-5-5': 'Haiku 5.5', 'anthropic:claude-opus-5-5': 'Opus 5.5', 'anthropic:claude-haiku-5-5': 'Haiku 5.5' } as Record<string, string>)[id];
+  assert.deepEqual(answeredTag(message('agent', { model: 'anthropic:claude-opus-5-5' }), pick, names2),
+    { name: 'Opus 5.5', label: 'Answered by Opus 5.5', pinned: false, title: 'Answered by Opus 5.5, not Haiku 5.5 – a pick is a tip for the agent, which chooses its own model' }, '0.3.42 finding 24.4.34');
+  assert.equal(answeredTag(message('agent', { model: 'anthropic:claude-haiku-5-5' }), pick, names2), undefined, 'same model by name: nothing to say');
+  assert.equal(answeredTag(message('agent', { model: 'anthropic:claude-opus-5-5' }), undefined, names2), undefined, 'no pick');
+  assert.equal(answeredTag(message('agent', { model: 'anthropic:claude-opus-5-5' }), { modelId: 'auto' }, names2), undefined, 'Auto');
+  assert.equal(answeredTag(message('agent', {}), pick, names2), undefined, 'no model recorded');
+  assert.equal(answeredTag(message('agent', { model: 'anthropic:claude-opus-5-5' }, 'status'), pick, names2), undefined);
+  assert.equal(answeredTag(message('human', { model: 'anthropic:claude-opus-5-5' }), pick, names2), undefined, 'only an agent answers');
 });

@@ -38,3 +38,18 @@ export function messageModelTag(message: Pick<Message, 'authorKind' | 'kind' | '
   return view(message.meta.modelHint as ModelTag | undefined, nameOf);
 }
 
+
+/**
+ * 0.3.42 finding (task 24.4.34): the first agent reply after a person's line that carried a pick. When the model that wrote it
+ * (meta.model) is not the one suggested, the reply says which model answered – "Answered by Opus 5.5", the tooltip why: the pick
+ * is a tip, the agent chooses its own model. Nothing when they match, the reply has no model, or the line carried no pick.
+ */
+export function answeredTag(reply: Pick<Message, 'authorKind' | 'kind' | 'meta'>, suggested: ModelTag | undefined, nameOf: NameOf): ModelTagView | undefined {
+  if (reply.authorKind !== 'agent' || reply.kind === 'status' || !suggested || typeof suggested.modelId !== 'string' || suggested.modelId === 'auto') return undefined;
+  const model = reply.meta.model;
+  if (typeof model !== 'string' || !model) return undefined;
+  const answered = nameOf(model);
+  const wanted = nameOf(suggested.modelId);
+  if (!answered || !wanted || answered === wanted) return undefined;
+  return { name: answered, label: `Answered by ${answered}`, pinned: false, title: `Answered by ${answered}, not ${wanted} – a pick is a tip for the agent, which chooses its own model` };
+}

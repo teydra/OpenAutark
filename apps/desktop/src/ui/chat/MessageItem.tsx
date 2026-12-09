@@ -26,7 +26,7 @@
 
 import { memo } from 'preact/compat';
 import { useMemo, useState } from 'preact/hooks';
-import { messageLevel, type Message } from '../../shared/model/chat.ts';
+import { messageLevel, type Message, type ModelTag as PickTag } from '../../shared/model/chat.ts';
 import { fromBridgeOwner } from '../../shared/model/bridges.ts';
 import { isAutomaticSender, isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
@@ -53,7 +53,7 @@ import { ScheduledLine } from './ScheduledLine.tsx';
 import { statusText } from './status-text.ts';
 import { burstView, quoteOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
-import { messageModelTag } from './model-tag-view.ts';
+import { answeredTag, messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
 import { ModelTagMark } from './ModelTagMark.tsx';
 import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './message-keys.ts';
@@ -80,11 +80,11 @@ function Failure(props: { message: Message }) {
 const bridgeKind = (message: Message): unknown => (message.meta.bridge as { kind?: unknown } | undefined)?.kind;
 
 /** K6: the model a person's message asked for or an agent's message recommended – its short name, a pin when pinned; nothing for Auto. */
-function ModelTag(props: { message: Message }) {
-  return <ModelTagMark tag={messageModelTag(props.message, modelShortName)} />;
+function ModelTag(props: { message: Message; suggested?: PickTag }) {
+  return <ModelTagMark tag={messageModelTag(props.message, modelShortName) ?? answeredTag(props.message, props.suggested, modelShortName)} />;
 }
 
-function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt; receiptOn?: string[] }) {
+function Actions(props: { message: Message; suggested?: PickTag; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt; receiptOn?: string[] }) {
   const { message } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
@@ -98,7 +98,7 @@ function Actions(props: { message: Message; own: boolean; menu: (open: MenuOpen)
       {message.meta.via === 'schedule' && <Icon name="clock" size={12} title="Scheduled" />}
       {message.meta.via === 'voice' && <Icon name={message.meta.call ? 'phone' : 'microphone'} size={12} title={message.meta.call ? `Said in the call · ${message.meta.call.name}` : 'Voice'} />}
       {fromBridgeOwner(message) && <Icon name="chat-text" size={12} title={bridgeKind(message) === 'telegram' ? 'Sent from Telegram' : 'Sent from a linked messenger'} />}
-      <ModelTag message={message} />
+      <ModelTag message={message} suggested={props.suggested} />
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
@@ -147,7 +147,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptOn?: string[] }) {
+function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt; receiptOn?: string[] }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -190,7 +190,7 @@ function MessageItemInner(props: { message: Message; receipt?: Receipt; receiptO
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
-      <Actions message={message} own={human} menu={build} receipt={props.receipt} receiptOn={props.receiptOn} />
+      <Actions message={message} suggested={props.suggested} own={human} menu={build} receipt={props.receipt} receiptOn={props.receiptOn} />
     </article>
   );
 }
