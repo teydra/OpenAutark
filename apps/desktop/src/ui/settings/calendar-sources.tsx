@@ -19,7 +19,7 @@ import { can, canEditOwnerSettings } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
 import { Button } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
-import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, microsoftHint, microsoftIdValid, removeNote, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
+import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, microsoftHint, microsoftIdValid, READ_ONLY_HINT, removeNote, showReadOnlyTag, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
 import { act, CLEAR, Group, Note, Row, Toggle, useAsync, useBusy, useLive } from './controls.tsx';
 import { calendarSourceList } from '../tasks/calendar-sources.ts';
 
@@ -54,7 +54,8 @@ function SourceRow(props: { source: CalendarSource; onChanged: () => void; onCon
     await act(async () => { await rpc.call('calendar.removeSource', { id: source.id }); props.onChanged(); }, 'Could not remove');
   };
   return (
-    <Row label={source.label} hint={<>{room ? 'Room calendar' : sourceKind(source)} · <span class={line.problem ? 'calendar-settings-problem' : undefined}>{line.text}</span></>} reserve>
+    <Row label={showReadOnlyTag(source) ? <><span>{source.label}</span> <span class="state-chip unknown">Read only</span></> : source.label}
+      hint={<>{room ? 'Room calendar' : sourceKind(source)} · <span class={line.problem ? 'calendar-settings-problem' : undefined}>{line.text}</span>{showReadOnlyTag(source) && <><br />{READ_ONLY_HINT}</>}</>} reserve>
       <div class="set-inline">
         {source.status === 'reconnect' && account && can(ACCOUNTS[account].connect) && <button type="button" class="button small" onClick={() => props.onConnect(account)}>Connect again</button>}
         {can('calendar.updateSource') && !room && (

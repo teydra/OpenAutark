@@ -18,6 +18,7 @@ import { UNTRUSTED } from '../../../src/runtime/calendar/agent-view.ts';
 import { at, DAY, MIN, world } from './fixture.ts';
 
 const MS: CalendarSource = { id: 'cal_ms', ownerId: HUMAN_ID, kind: 'microsoft', label: 'Outlook', visible: true, writable: true, status: 'ok' };
+const READ_ONLY_REFUSAL = 'This calendar is read only (added by link). Connect Google or Microsoft first: calendar.connect with google or microsoft.';
 const LINK: CalendarSource = { id: 'cal_ics', ownerId: HUMAN_ID, kind: 'ics', label: 'Feiertage', visible: true, writable: false, status: 'ok' };
 
 /** A connected-calendar row (a copy of an entry of `cal_ms`). */
@@ -25,7 +26,7 @@ function copy(id: string, startAt: number, endAt: number, meeting?: MeetingInfo,
   return { id, ownerId: HUMAN_ID, kind: 'event', title: 'Planning', startAt, endAt, sourceId: 'cal_ms', externalId: `x_${id}`, setBy: 'sync', state: 'planned', createdBy: HUMAN_ID, rev: 1, createdAt: 1, updatedAt: 1, ...(meeting ? { meeting } : {}), ...extra };
 }
 
-interface Options { rows?: CalendarEvent[]; writer?: { reason: string }; freeBusy?: (addresses: readonly string[]) => FreeBusy[]; put?: Partial<CalendarEvent>; reply?: 'gone' }
+interface Options { sources?: CalendarSource[]; rows?: CalendarEvent[]; writer?: { reason: string }; freeBusy?: (addresses: readonly string[]) => FreeBusy[]; put?: Partial<CalendarEvent>; reply?: 'gone' }
 
 function setup(options: Options = {}) {
   const w = world({ now: '08:00' });
@@ -33,7 +34,7 @@ function setup(options: Options = {}) {
   const rows = options.rows ?? [];
   const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
   const sources = {
-    list: () => [MS, LINK],
+    list: () => options.sources ?? [MS, LINK],
     google: () => ({ configured: false, connected: false }),
     microsoft: () => ({ configured: true, connected: true, sourceId: 'cal_ms' }),
     connectMicrosoft: async () => { log.signIns++; return { authUrl: 'https://login.microsoftonline.com/x' }; },
@@ -141,7 +142,7 @@ test('calendar.meeting refuses: no id, an unknown id, the app\'s own calendar, a
   assert.equal((await w.call('calendar.meeting', { action: 'cancel', id: 'nope' })).text, 'No calendar entry with this id (calendar.list shows them).');
   for (const action of ['change', 'cancel']) {
     assert.match((await w.call('calendar.meeting', { action, id: 'cev_local' })).text, /^This entry is in Autark's own calendar: a to-do with a time moves with tasks\.update/, action);
-    assert.equal((await w.call('calendar.meeting', { action, id: 'cev_link' })).text, 'This calendar is read only (added by link).', action);
+    assert.equal((await w.call('calendar.meeting', { action, id: 'cev_link' })).text, READ_ONLY_REFUSAL, action);
     assert.equal((await w.call('calendar.meeting', { action, id: 'cev_other' })).text, "This is someone else's meeting: answer it (action answer).", action);
   }
   assert.equal((await w.call('calendar.meeting', { action: 'answer', id: 'cev_mine', answer: 'accepted' })).text, 'The person organizes this one: change or cancel it.');
@@ -262,4 +263,15 @@ test('calendar.connect add_ics: a secret:// handle is resolved for the service o
   assert.equal(plain.error, false, 'a plain address still works');
   assert.deepEqual(w.log.ics.at(-1), { url: 'https://example.com/holidays.ics' });
   assert.equal(w.used.length, 1, 'no vault read for a plain address');
+});
+test('calendar.meeting create with only link calendars (or none): one line that names calendar.connect google or microsoft – no link, no .ics', async () => {
+  for (const sources of [[LINK], []]) {
+    const w = setup({ sources, writer: { reason: sources.length ? 'Feiertage is read only (added by link).' : 'No calendar is connected yet.' } });
+    const out = await w.call('calendar.meeting', { action: 'create', title: 'Sync', start: '2026-10-27T14:00', with: ['bob@example.com'] });
+    assert.equal(out.error, true);
+    assert.equal(out.text, READ_ONLY_REFUSAL.replace('This calendar is read only (added by link).', sources.length ? 'Your calendars are read only (added by link).' : 'No calendar can take appointments yet.'));
+    assert.match(out.text, /calendar\.connect with google or microsoft/);
+    assert.doesNotMatch(out.text, /https?:|\.ics|webcal|Save to calendar/i);
+    assert.equal(w.log.put.length, 0);
+  }
 });

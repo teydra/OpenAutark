@@ -21,9 +21,15 @@ export function googleView(value: unknown): GoogleView {
   };
 }
 
-/** What the source is: "Link · read only", "Google · two-way", "Google · read only on this PC". */
+/** The hint under a calendar added by link (it cannot take the team's appointments). */
+export const READ_ONLY_HINT = 'Read only – connect Google or Microsoft so the team can add appointments.';
+
+/** A calendar added by link is read only: its row carries the "Read only" tag. */
+export const showReadOnlyTag = (source: Pick<CalendarSource, 'kind'>): boolean => source.kind === 'ics';
+
+/** What the source is: "Link (ICS)", "Google · two-way", "Google · read only on this PC". */
 export function sourceKind(source: Pick<CalendarSource, 'kind' | 'writable'>): string {
-  if (source.kind === 'ics') return 'Link · read only';
+  if (source.kind === 'ics') return 'Link (ICS)';
   if (source.kind === 'microsoft') return 'Outlook / Microsoft 365';
   if (source.kind === 'caldav') return 'CalDAV';
   return source.writable ? 'Google · two-way' : 'Google · read only on this PC';
