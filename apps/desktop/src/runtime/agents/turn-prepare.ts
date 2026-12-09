@@ -58,7 +58,6 @@ import { writeLastPrompt } from '../context/last-prompt.ts';
 import { contextText } from '../engines/shared.ts';
 import { isRestartNote } from './restart-note.ts';
 import { fromPerson } from './publishing.ts';
-import { lineChoice } from '../routing/policies.ts';
 import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
 import { pendingRoute, returnChoice } from './next-route.ts';
@@ -186,12 +185,6 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   try {
     boundary = boundaryOf(services, agent.id, thread);
     requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
-    // 0.3.43 (Sara's 0.3.42 finding, task 24.4.34): a model the person picked in the composer for the line this turn answers
-    // is a request for this turn – the same one model.set makes with now (routing/router.ts), so it beats the agent's start
-    // model and moves a live session. Nothing is stored: the next line without a pick goes back to the usual rules. My own
-    // model.set stays what it is. A pick nothing can run falls back with the router's stand-in reason (and the reply says which model answered).
-    const picked = lineChoice(services, unseen.filter((message) => fromPerson(message, agent.id)).at(-1), agent.id).pin;
-    if (picked && !requested?.modelId && !requested?.need) requested = { ...requested, modelId: picked, now: true, at: services.clock.now() };
     previous = returnChoice(services.runs.list(agent.id, RETURN_WINDOW), requested, { on: boundary.on?.modelId });
   } catch (error) {
     if (trace) services.subconscious.putBack?.(agent.id, thread, trace);
