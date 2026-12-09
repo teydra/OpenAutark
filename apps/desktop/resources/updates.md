@@ -19,6 +19,8 @@ Privacy page: the Google user data section carries the Limited Use sentence.
 Calls on the phone: the call volume is lifted while a call runs and comes back after it; one tap on the sound button switches the speaker.
 Old data: a profile set aside by 0.3.29–0.3.38 can be brought back with 'Bring back all my old data' (Settings).
 Models: a model that writes its tool call as text gives one plain line, not the raw text; a stopped local server says 'Not running' with one Start Ollama line on every OS.
+Pictures with the Google Antigravity login are paused until its file limit is verified; transcription with it keeps working, and a used-up quota now says so for both.
+Calls: the Luna gate asks once more when its answer is still missing after 2 seconds.
 Nothing from an older version has to be repaired.
 
 ## 0.3.42

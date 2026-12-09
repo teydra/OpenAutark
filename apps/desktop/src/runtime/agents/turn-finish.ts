@@ -254,8 +254,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
     // in the run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
-    const limit = error?.details?.modelContextRequired;
-    const required = typeof limit === 'number' ? limit : undefined;
+    const limit = error?.details?.modelContextRequired; const required = typeof limit === 'number' ? limit : undefined;
     const failure = result.error?.message ?? 'The turn failed.';
     const owed = () => {
       // The request of this room alone: a newer line folded in from another chat does not take its failure away.
