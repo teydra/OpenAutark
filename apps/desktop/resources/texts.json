@@ -217,8 +217,8 @@
    "minApp": "0.3.34"
   },
   "skills/connect-apps/SKILL.md": {
-   "v": 7,
-   "sha256": "8917e83a42ece9ee57ba71bd7eb94727751228249bd0894c5904566846bf7f76",
+   "v": 8,
+   "sha256": "2859ea4ff02344768d94bb0eb212d0af51abdd163c2ee3b94b123f6270f5a870",
    "minApp": "0.3.42"
   },
   "skills/counter-role/SKILL.md": {
