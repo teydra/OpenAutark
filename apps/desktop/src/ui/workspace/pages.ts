@@ -218,12 +218,12 @@ export function openScreen(space?: string): void {
   openPanel({ kind: 'screen' }, undefined, space);
 }
 
-/** A media tab learned its file's name (shown in the header and the tab list). */
-export function nameTab(id: string, name: string, space = GLOBAL_SPACE): void {
+/** A media tab learned its file's name and whether it is a video (shown in the header, the tab list and its icon). */
+export function nameTab(id: string, name: string, space = GLOBAL_SPACE, video = false): void {
   const current = tabsNow(space);
   const entry = current.find((page) => page.id === id);
-  if (entry?.kind !== 'media' || entry.name === name) return;
-  setTabs(space, current.map((page) => page.id === id ? { ...entry, name } : page));
+  if (entry?.kind !== 'media' || (entry.name === name && Boolean(entry.video) === video)) return;
+  setTabs(space, current.map((page) => page.id === id ? { ...entry, name, ...(video ? { video: true as const } : { video: undefined }) } : page));
 }
 
 /** Ctrl+F: the find field of the space's shown website tab (false when no website tab is shown). */

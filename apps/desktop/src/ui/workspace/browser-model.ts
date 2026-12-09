@@ -13,7 +13,7 @@ export type AppTab =
   | { kind: 'tasks' }
   | { kind: 'agent'; agentId: string }
   | { kind: 'notes'; conversationId: string }
-  | { kind: 'media'; fileId?: string; path?: string; name?: string; device?: string }
+  | { kind: 'media'; fileId?: string; path?: string; name?: string; device?: string; video?: true } // video: its file is a video (named on load), so the tab says Video
   | { kind: 'video'; conversationId: string; fileId?: string }
   | { kind: 'screen' }
   | { kind: 'file'; path: string; device?: string }
@@ -27,9 +27,11 @@ export type TabEntry = { id: string; kind: 'new' | 'website' } | AppEntry;
 export type TabKind = TabEntry['kind'];
 
 /** A tab as the strip and the tab list show it (an app tab: `host` is its kind's word, `title` what it shows; `transient`: an agent's preview tab; `device`: the PC it belongs to, when that is named). */
-export interface TabInfo { id: string; kind: TabKind; blank: boolean; url: string; host: string; title: string; loading?: boolean; favicon?: string; download?: TabDownload; opener?: PageOpener; agentId?: string; audible?: boolean; muted?: boolean; transient?: true; device?: string }
+export interface TabInfo { id: string; kind: TabKind; blank: boolean; url: string; host: string; title: string; loading?: boolean; favicon?: string; download?: TabDownload; opener?: PageOpener; agentId?: string; audible?: boolean; muted?: boolean; transient?: true; device?: string; video?: true }
 
 export const APP_KIND_LABEL: Record<AppTab['kind'], string> = { tasks: 'Tasks', agent: 'Browser', notes: 'Notes', media: 'Media', video: 'Video', screen: 'Screen', file: 'File', folder: 'Folder', page: 'Page', remote: 'Website' };
+/** The word of an app tab: a media tab whose file is a video says Video, the others their kind's word. */
+export const tabWord = (entry: AppEntry): string => (entry.kind === 'media' && entry.video ? 'Video' : APP_KIND_LABEL[entry.kind]);
 
 export function isAppTab(entry: TabEntry | undefined): entry is AppEntry {
   return entry !== undefined && entry.kind !== 'new' && entry.kind !== 'website';
@@ -91,7 +93,7 @@ export function displayAddress(url: string): string {
 export function tabInfos(entries: readonly TabEntry[], pages: readonly WorkspaceBrowserPage[], appTitle: (entry: AppEntry) => string = () => ''): TabInfo[] {
   return entries.map((entry) => {
     if (entry.kind === 'remote') return { id: entry.id, kind: entry.kind, blank: false, url: entry.url, host: hostOf(entry.url), title: entry.title ?? '', device: entry.device };
-    if (isAppTab(entry)) return { id: entry.id, kind: entry.kind, blank: false, url: '', host: APP_KIND_LABEL[entry.kind], title: appTitle(entry), ...(entry.kind === 'agent' ? { agentId: entry.agentId } : {}), ...('device' in entry && entry.device ? { device: entry.device } : {}) };
+    if (isAppTab(entry)) return { id: entry.id, kind: entry.kind, blank: false, url: '', host: tabWord(entry), title: appTitle(entry), ...(entry.kind === 'media' && entry.video ? { video: true as const } : {}), ...(entry.kind === 'agent' ? { agentId: entry.agentId } : {}), ...('device' in entry && entry.device ? { device: entry.device } : {}) };
     const page = pages.find((item) => item.id === entry.id);
     const url = entry.kind === 'new' ? '' : page?.url ?? '';
     return { id: entry.id, kind: entry.kind, blank: entry.kind === 'new', url, host: hostOf(url), title: page?.title ?? '', ...(page?.loading ? { loading: true } : {}), ...(page?.favicon ? { favicon: page.favicon } : {}), ...(page?.download ? { download: page.download } : {}), ...(page?.opener ? { opener: page.opener } : {}), ...(page?.audible ? { audible: true } : {}), ...(page?.muted ? { muted: true } : {}), ...(page?.transient ? { transient: true as const } : {}) };

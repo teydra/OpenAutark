@@ -180,6 +180,11 @@ const loads = new Map<string, Promise<string>>();
 /** Loaded previews in the order they were last drawn (oldest first): their object URL and size. */
 const kept = new Map<string, { url: string; bytes: number }>();
 let keptBytes = 0;
+/** The maps this module keeps per file, for the unit tests: each stays bounded by the loads running or refused. */
+export function loadBookkeeping(): { loads: number; arrived: number; refused: number } {
+  return { loads: loads.size, arrived: arrived.size, refused: refused.size };
+}
+
 /** How many mounted components hold each file's URL (useFileUrl): those are never freed. */
 const holders = new Map<string, number>();
 /** Files refused for their size, with the limit then: asked again only with a higher one. */
@@ -224,7 +229,10 @@ function load(fileId: string, max = PREVIEW_MAX): Promise<string> {
       return url;
     });
     loads.set(fileId, pending);
-    pending.catch((error: unknown) => {
+    // A load that ends (done, failed or refused) drops its progress entry; a done load drops its refusal too. A refusal
+    // keeps only its limit (refused), which is what the next draw needs to know it is not asked again at that size.
+    pending.then(() => { arrived.delete(fileId); refused.delete(fileId); }, (error: unknown) => {
+      arrived.delete(fileId);
       if (error instanceof FileTooLarge) { refused.set(fileId, max); return; }
       loads.delete(fileId); urls.delete(fileId);
     });

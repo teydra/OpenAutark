@@ -81,7 +81,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
     const load = fileId ? rpc.call('files.get', { id: fileId }) : rpc.call('files.uploadPath', { path: path ?? '', ...onPc(device) });
     // A file of a linked PC that could not be had is asked for again on the one waiting rule (1 s doubling to 30 s): that PC may be back by then
     const again = () => { if (alive && device) retry = setTimeout(() => setAttempt((n) => n + 1), againIn(attempt + 1, PACE.link)); };
-    load.then((ref) => { if (!alive) return; setFailed(''); setFile(ref); nameTab(id, ref.name, space); }, (error: unknown) => {
+    load.then((ref) => { if (!alive) return; setFailed(''); setFile(ref); nameTab(id, ref.name, space, viewKind(ref.mime, ref.name) === 'video'); }, (error: unknown) => {
       if (!alive) return;
       setFailed(errorText(error));
       if (!path) { again(); return; }

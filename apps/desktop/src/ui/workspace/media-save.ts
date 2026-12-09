@@ -15,7 +15,7 @@ import { streamUrl } from '../lib/media-stream.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { hasNativePort } from '../pwa/native-port.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
-import { appSaveMax, PHONE_DOWNLOAD_MAX, saveToPhone, streamToPhone } from '../pwa/phone-download.ts';
+import { appSaveMax, BROWSER_DOWNLOAD_MAX, saveToPhone, streamToPhone } from '../pwa/phone-download.ts';
 
 export interface SaveDeps {
   url(fileId: string): string | null;
@@ -93,7 +93,7 @@ export async function saveFile(file: FileRef, deps: SaveDeps = PAGE, progress?: 
   }
   const url = deps.url(file.id);
   if (!url) throw new Error("This file can't be saved here.");
-  if (file.size <= PHONE_DOWNLOAD_MAX && (deps.port() || deps.blobs())) {
+  if (file.size <= BROWSER_DOWNLOAD_MAX && (deps.port() || deps.blobs())) {
     const blob = await deps.fetchBlob(url);
     if (deps.port() && await deps.toPhone(blob, file.name)) return 'phone';
     if (deps.blobs()) { deps.saveBlob(blob, file.name); return 'link'; }

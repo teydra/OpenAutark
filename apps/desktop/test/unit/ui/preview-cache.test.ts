@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fileUrl, fileUrlReady, holdFileUrl, previewLimit, PREVIEW_KEEP } from '../../../src/ui/lib/files.ts';
+import { fileUrl, fileUrlReady, holdFileUrl, loadBookkeeping, previewLimit, PREVIEW_KEEP } from '../../../src/ui/lib/files.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 
 let next = 0; // object URLs stay unique across tests (a preview of an earlier test may be freed in a later one)
@@ -58,4 +58,19 @@ test('a held preview is never freed; its release frees it once the cap needs it'
   const e = await fileUrlReady(id('8'));
   assert.ok(revoked.includes(a), 'released and the cap needs room: the oldest drawn goes');
   assert.ok(!revoked.includes(d) && !revoked.includes(e));
+});
+
+test('a load that ends drops its progress entry; a failed one drops its loading entry too', async (t) => {
+  fakeFiles(t);
+  const base = loadBookkeeping();
+  await fileUrlReady(id('a'));
+  assert.equal(loadBookkeeping().arrived, base.arrived, 'done: the progress entry goes');
+  assert.equal(loadBookkeeping().refused, base.refused, 'done: no refusal kept');
+  // a load that fails (not a size refusal): nothing stays behind for it
+  const real = rpc.call;
+  t.after(() => { (rpc as unknown as { call: unknown }).call = real; });
+  (rpc as unknown as { call: unknown }).call = async () => { throw new Error('link down'); };
+  await assert.rejects(fileUrlReady(id('b')), /link down/);
+  assert.equal(loadBookkeeping().arrived, base.arrived, 'failed: the progress entry goes');
+  assert.equal(loadBookkeeping().loads, base.loads, 'failed: the load goes, so the next draw asks again');
 });
