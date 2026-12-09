@@ -21,6 +21,7 @@ import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
 import { act, ActionButton, Group, Note, Row, Toggle, useBusy, useLive } from './controls.tsx';
 import { appList } from './settings-lists.ts';
 import { AddApps, TokenDialog } from './apps-add.tsx';
+import { GitHubGroup } from './apps-github.tsx';
 import { appAction, appLine, toolCount } from './apps-files.ts';
 import { openInTab } from './open-file.ts';
 
@@ -94,6 +95,7 @@ export function AppsPage() {
         {list.data && !apps.length && <Row label="No apps connected yet" reserve />}
         {apps.map((app) => <AppRow key={app.id} app={app} onChanged={() => void list.reload()} onTools={() => setToolsOf(app.id)} onToken={() => setTokenFor(app)} />)}
       </Group>
+      <GitHubGroup />
       <ToolsDialog app={apps.find((app) => app.id === toolsOf)} onClose={() => setToolsOf(undefined)} />
       <TokenDialog target={tokenFor ? { kind: 'app', app: tokenFor } : null} onClose={() => setTokenFor(null)} />
       {can('apps.add') && list.data && <AddApps apps={apps} />}
