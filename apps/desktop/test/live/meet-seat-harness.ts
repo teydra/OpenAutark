@@ -1,71 +1,44 @@
-// F4 (meetings, PR 1): what the live seat checks share – the few Meet page steps they need before PR 2's meet-dom.ts exists
-// (text/role lookups in German and English, trusted Input.* clicks), WAV files, silencedetect, and the RAM/CPU of a browser's process tree.
-// Test-only. Owns: those helpers. Never: product code paths; the page steps here are NOT the product's (meet-dom.ts will be).
+// F4 (meetings, PR 1/2): what the live seat checks share – the Meet page steps (the product's own, meet-dom.ts: the join, the name, the
+// knock, the state of the visit), WAV files, silencedetect, and the RAM/CPU of a browser's process tree.
+// Test-only. Owns: those helpers. Never: product code paths.
 
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { SeatBrowser } from '../../src/runtime/calls/meet/seat-browser.ts';
-import { pageEval } from '../../src/runtime/calls/meet/seat-audio.ts';
+import { askToJoin, continueAsGuest, leaveCall, meetState, readMeet, typeName, type MeetPage } from '../../src/runtime/calls/meet/meet-dom.ts';
+import { pageEval, type PageEval } from '../../src/runtime/calls/meet/seat-audio.ts';
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-// ---------------------------------------------------------------- the Meet page (test-only lookups)
+// ---------------------------------------------------------------- the Meet page (the product's own steps: meet-dom.ts)
 
-const FIND = (source: string) => `(() => {
-  const re = new RegExp(${JSON.stringify(source)}, 'i');
-  const visible = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  for (const e of document.querySelectorAll('button, [role=button], [role=menuitem]')) {
-    const text = (e.getAttribute('aria-label') || e.innerText || '').trim();
-    if (re.test(text) && visible(e) && !e.disabled) { const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, text }; }
-  }
-  return null;
-})()`;
-
-export const ASK_TO_JOIN = 'ask to join|teilnahme erbitten|join now|jetzt teilnehmen';
-export const LEAVE_CALL = 'leave call|anruf verlassen';
-
-export interface Seat { browser: SeatBrowser; ev: (expression: string) => Promise<unknown>; send: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>> }
+export interface Seat extends MeetPage { browser: SeatBrowser; ev: PageEval; send: (method: string, params?: Record<string, unknown>) => Promise<Record<string, unknown>> }
 
 export function seatOf(browser: SeatBrowser): Seat {
-  return { browser, ev: pageEval(browser.cdp, browser.sessionId), send: (method, params = {}) => browser.cdp.send(method, params, browser.sessionId) };
+  const ev = pageEval(browser.cdp, browser.sessionId);
+  return { browser, ev, eval: ev, send: (method, params = {}) => browser.cdp.send(method, params, browser.sessionId) };
 }
 
-/** A trusted click (Input.dispatchMouseEvent) on the first visible button whose label or text matches; false when there is none. */
-export async function clickText(seat: Seat, source: string): Promise<boolean> {
-  const hit = await seat.ev(FIND(source)) as { x: number; y: number } | null;
-  if (!hit) return false;
-  await seat.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: hit.x, y: hit.y });
-  await seat.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: hit.x, y: hit.y, button: 'left', clickCount: 1 });
-  await seat.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: hit.x, y: hit.y, button: 'left', clickCount: 1 });
-  return true;
-}
+export const bodyText = async (seat: Seat) => (await readMeet(seat)).text.slice(0, 300);
 
-export async function typeName(seat: Seat, name: string): Promise<boolean> {
-  const hit = await seat.ev(`(() => { const e = [...document.querySelectorAll('input[type=text]')].find((i) => i.getBoundingClientRect().width > 0); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as { x: number; y: number } | null;
-  if (!hit) return false;
-  for (const type of ['mousePressed', 'mouseReleased']) await seat.send('Input.dispatchMouseEvent', { type, x: hit.x, y: hit.y, button: 'left', clickCount: 3 });
-  await seat.send('Input.insertText', { text: name });
-  return true;
-}
+/** Clicks "Leave call" (the meeting's own step, meet-dom.ts); false when the page has no such button. */
+export const leaveMeeting = async (seat: Seat) => leaveCall(seat, await readMeet(seat));
 
-export const inCall = (seat: Seat) => seat.ev(`!!(${FIND(LEAVE_CALL)})`) as Promise<boolean>;
-export const bodyText = async (seat: Seat) => String(await seat.ev('document.body.innerText.replace(/\\s+/g, " ").slice(0, 300)'));
-
-/** Open the meeting link, name the seat, knock once. Waits up to `waitMs` for the host to let it in; returns when it is in. */
+/** Open the meeting link, name the seat, knock once. Waits up to `waitMs` for the host to let it in – 'in-call' by meet-dom's reading, never a lobby's hang-up button; returns when it is in. */
 export async function knockAndWait(seat: Seat, url: string, name: string, log: (event: string, extra?: Record<string, unknown>) => void, waitMs = 10 * 60_000): Promise<void> {
   await seat.send('Page.enable');
   await seat.send('Browser.grantPermissions', { origin: 'https://meet.google.com', permissions: ['audioCapture'] });
   await seat.send('Page.navigate', { url });
   let named = false;
-  for (let i = 0; i < 60 && !named; i += 1) { await sleep(500); named = await typeName(seat, name); }
+  for (let i = 0; i < 60 && !named; i += 1) { await sleep(500); const now = await readMeet(seat); if (await continueAsGuest(seat, now)) { await sleep(1000); continue; } named = await typeName(seat, now, name); }
   if (!named) throw new Error(`no name field: ${await bodyText(seat)}`);
   await sleep(1000);
   let knocked = false;
-  for (let i = 0; i < 30 && !knocked; i += 1) { knocked = await clickText(seat, ASK_TO_JOIN); if (!knocked) await sleep(500); }
+  for (let i = 0; i < 30 && !knocked; i += 1) { knocked = await askToJoin(seat, await readMeet(seat)); if (!knocked) await sleep(500); }
   if (!knocked) throw new Error(`no join button: ${await bodyText(seat)}`);
   log('knock', { name });
   const until = Date.now() + waitMs;
-  while (Date.now() < until) { if (await inCall(seat)) { log('admitted'); return; } await sleep(1000); }
+  while (Date.now() < until) { if (meetState(await readMeet(seat)) === 'in-call') { log('admitted'); return; } await sleep(1000); }
   throw new Error(`not admitted in ${waitMs / 1000} s: ${await bodyText(seat)}`);
 }
 

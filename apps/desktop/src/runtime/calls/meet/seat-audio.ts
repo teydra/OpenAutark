@@ -3,7 +3,7 @@
 // pushed back in batches of at most 100 ms. Counts what a live run needs: bytes, pulls, the slowest pull, the page's underruns and stalls.
 // Owns: the two timers, the batching and the counters. Never: opens a browser (seat-browser.ts) or knows a call.
 
-import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE } from '../../../shared/model/call-live.ts';
+import { AUDIO_PORT_RATE } from '../../../shared/model/call-live.ts';
 import { Framer } from '../audio-port/frames.ts';
 import type { SeatCdp } from './seat-cdp.ts';
 
@@ -28,7 +28,7 @@ export interface PumpStats {
   under: number; maxGap: number; stalls: number; maxStall: number; dropped: number; tracks: number;
 }
 
-interface PullResult { b64: string; t0: number; under: number; maxGap: number; dropped: number; stalls: number; maxStall: number; tracks: number }
+interface PullResult { b64: string; under: number; maxGap: number; dropped: number; stalls: number; maxStall: number; tracks: number }
 
 export class SeatPump {
   readonly stats: PumpStats = { pulls: 0, pulledBytes: 0, pushedBytes: 0, slowestPullMs: 0, failures: 0, under: 0, maxGap: 0, stalls: 0, maxStall: 0, dropped: 0, tracks: 0 };
@@ -37,15 +37,17 @@ export class SeatPump {
   private pendingBytes = 0;
   private timer: ReturnType<typeof setInterval> | undefined;
   private busy = false;
-  /** Bytes the framer holds back from earlier pulls (less than one frame). */
-  private carry = 0;
   private onFrame: (frame: Uint8Array, takenAt: number) => void = () => undefined;
 
   private readonly page: PageEval;
 
   constructor(page: PageEval) { this.page = page; }
 
-  /** Starts pulling. `onFrame` gets each 960-byte frame with the time (ms) its first sample was taken in the page. */
+  /**
+   * Starts pulling. `onFrame` gets each 960-byte frame with the time (ms, wall clock) the pull that delivered it came back – stamped in ONE
+   * place, `tick`, and never derived by counting frames or samples: a capture clock does not run at the wall clock's rate (Windows: 119.7 s of
+   * audio in 120 s), so a time counted from frames drifts. The stamp is at most one pump interval after the sample was heard.
+   */
   start(onFrame: (frame: Uint8Array, takenAt: number) => void): void {
     this.onFrame = onFrame;
     this.timer = setInterval(() => { void this.tick(); }, PUMP_INTERVAL_MS);
@@ -81,11 +83,8 @@ export class SeatPump {
       Object.assign(this.stats, { under: got.under, maxGap: got.maxGap, stalls: got.stalls, maxStall: got.maxStall, dropped: got.dropped, tracks: got.tracks });
       const pcm = Buffer.from(got.b64, 'base64');
       this.stats.pulledBytes += pcm.byteLength;
-      // a frame's time: the pull's first sample, minus the bytes the framer still held from before it, plus 20 ms per frame (48 bytes per ms)
-      const started = got.t0 - this.carry / 48;
-      let k = 0;
-      for (const frame of this.framer.push(pcm)) this.onFrame(frame, started + 20 * k++);
-      this.carry = (this.carry + pcm.byteLength) % AUDIO_PORT_FRAME_BYTES;
+      const pulledAt = Date.now();
+      for (const frame of this.framer.push(pcm)) this.onFrame(frame, pulledAt);
     } catch { this.stats.failures += 1; }
     finally { this.busy = false; }
   }

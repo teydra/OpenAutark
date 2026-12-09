@@ -16,7 +16,7 @@ import { openSeatBrowser, type SeatChild } from '../../src/runtime/calls/meet/se
 import { SeatPump } from '../../src/runtime/calls/meet/seat-audio.ts';
 import { seatPageScript } from '../../src/runtime/calls/meet/seat-page.ts';
 import { analyse, runLoopback } from './meet-seat-loopback.ts';
-import { clickText, knockAndWait, LEAVE_CALL, readWav24, seatOf, sleep, treeSample, writeWav24 } from './meet-seat-harness.ts';
+import { knockAndWait, leaveMeeting, readWav24, seatOf, sleep, treeSample, writeWav24 } from './meet-seat-harness.ts';
 
 const live = process.env.WORKFORCE_LIVE === '1';
 const guestWav = process.env.GUEST_WAV;
@@ -80,7 +80,7 @@ test('seat in our own test Meet: admitted over the pipe, hears the guest in the 
     log('result', { hear, push: { startedAt: pushStart }, stats: pump.stats, ramMb: ram.map((r) => r.pssMb) });
     writeFileSync(path.join(out, 'meet-run.json'), JSON.stringify({ events, hear, stats: pump.stats, ram }, null, 1));
     assert.ok(hear.segments.every((s) => s.speechSegments === 3), `the capture shows the guest's 3 speech segments each time: ${JSON.stringify(hear.segments)}`);
-    await clickText(seatPage, LEAVE_CALL);
+    await leaveMeeting(seatPage);
   } finally {
     await seat.close();
     await guest.close();

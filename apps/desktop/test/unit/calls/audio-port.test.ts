@@ -13,12 +13,13 @@ import { test } from 'node:test';
 import WebSocket from 'ws';
 import { AGENT_PROOF_ENV } from '../../../src/shared/api/protocol.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
-import { LAST_WORDS_MS, type AudioSource, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
+import { LAST_WORDS_MS, type AudioPortServerFrame, type AudioSource, type LiveVoiceEngine, type LiveVoiceEvents, type LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
 import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { clientFrame, Framer } from '../../../src/runtime/calls/audio-port/frames.ts';
+import { memoryWire } from '../../../src/runtime/calls/audio-port/wire.ts';
 import { muLawByte, muLawSample, MuLaw8ToPcm24, Pcm24ToMuLaw8 } from '../../../src/runtime/calls/audio-port/g711.ts';
 import { RuntimeLeg } from '../../../src/runtime/calls/audio-port/rtc-leg.ts';
 import { AUDIO_PORT_DEVICE, AudioPortServer, requestToken, type PortLeg } from '../../../src/runtime/calls/audio-port/server.ts';
@@ -361,4 +362,65 @@ test('wf call pipe in an agent\'s shell: --source person is refused, and without
     if (before === undefined) delete process.env[AGENT_PROOF_ENV]; else process.env[AGENT_PROOF_ENV] = before;
     server.close(); voice.stop();
   }
+});
+
+test('a place inside the runtime links over a wire like a socket client – with the socket off – and only it may name its leg and ask for a quiet voice', async () => {
+  const { h, chat, log, voice, server, legs } = port();
+  const frames: AudioPortServerFrame[] = [];
+  const audio: number[] = [];
+  let closed = false;
+  const link = memoryWire({ frame: (frame) => frames.push(frame), audio: (data) => audio.push(data.byteLength), closed: () => { closed = true; } });
+  try {
+    assert.equal(server.listening, false, 'no socket listens: places do not open the port to other apps');
+    server.link(link.wire, { place: 'Test place', quiet: true });
+    link.end.control({ t: 'attach', chatId: chat.id, source: 'caller:Test place' });
+    for (let i = 0; i < 200 && !frames.some((frame) => frame.t === 'attached'); i++) await new Promise((r) => setTimeout(r, 10));
+    const attached = frames.find((frame) => frame.t === 'attached');
+    assert.ok(attached && attached.t === 'attached', 'attached');
+    assert.ok(log.running().some((call) => call.callId === attached.callId), 'the call runs');
+    assert.ok(h.chats.messages(chat.id, { limit: 50 }).some((message) => JSON.stringify(message).includes('Call from Test place')), 'the leg has the place\'s name');
+    assert.equal(legs[0].answered, 'v=0 answer');
+    link.end.audio(new Uint8Array(pcm(480)));
+    assert.deepEqual(legs[0].sent, [960]);
+    legs[0].audio(pcm(480));
+    assert.deepEqual(audio, [960], 'the voice comes out in 960-byte frames');
+    link.end.control({ t: 'end' });
+    assert.equal(closed, true, 'end closes the link');
+    assert.ok(frames.some((frame) => frame.t === 'ended'));
+    for (let i = 0; i < 200 && log.running().length; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.equal(log.running().length, 0, 'the call ends with its last device');
+  } finally { server.close(); voice.stop(); }
+});
+
+test('a socket client cannot name its leg or ask for a quiet voice: the frame has no such fields, extra keys are dropped', async () => {
+  const { h, chat, voice, server } = port();
+  await server.listen(0);
+  const c = client(server.url);
+  try {
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    assert.deepEqual(clientFrame(JSON.stringify({ t: 'attach', chatId: 'c1', source: 'app:OBS', place: 'Google Meet', quiet: true })), { t: 'attach', chatId: 'c1', source: 'app:OBS' });
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id, source: 'app:OBS', place: 'Google Meet', quiet: true }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached'), 'attached');
+    assert.ok(!h.chats.messages(chat.id, { limit: 50 }).some((message) => JSON.stringify(message).includes('Call from Google Meet')), 'the leg keeps the port\'s own name');
+  } finally { server.close(); voice.stop(); }
+});
+
+test('the socket closing (the port switched off) ends the clients that came through it, never a place\'s link', async () => {
+  const { chat, voice, server } = port();
+  const link = memoryWire({ frame: () => undefined, audio: () => undefined, closed: () => undefined });
+  server.link(link.wire);
+  await server.listen(0);
+  const c = client(server.url);
+  try {
+    await new Promise((resolve) => c.ws.once('open', resolve));
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id, source: 'app:OBS' }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached'), 'attached');
+    server.stopListening();
+    await c.until(() => c.frames.some((frame) => frame.t === 'ended'), 'the socket client is ended');
+    assert.equal(server.listening, false);
+    assert.equal(link.end.open, true, 'the place\'s link stays');
+    await server.listen(0); // switched on again
+    assert.equal(server.listening, true);
+  } finally { server.close(); voice.stop(); }
+  assert.equal(link.end.open, false, 'close() ends every link');
 });

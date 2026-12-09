@@ -10,12 +10,16 @@
 // it reaches the hub as that AudioSource, and needs a WebRTC engine: the socket engines take every leg for the person.
 // Who attached beats what it writes: a client that is an agent (?agent=&proof=, the proof its `wf` shows on /ws too,
 // security/agent-proof.ts) is never the person – its 'person' or unnamed audio is app:<its name>; a false proof: 403.
+// A place inside Autark (the Meet seat, F4) links in without a socket: `link(wire)` takes the same frames over an in-memory wire
+// (wire.ts), and only such a link names its leg (`place`) and asks for a quiet voice – as arguments of link(), never in a frame, so
+// no socket client can. Its source is its own word, 'caller:…' –
+// outside audio is never the person. The port's socket follows settings.calls.audioPort; links of places do not.
 // Owns: the port's socket, its checks and one link per client. Never: a token in a log or a frame, a non-loopback client.
 
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import type { Duplex } from 'node:stream';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { WebSocketServer } from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, LAST_WORDS_MS, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG, type CallDevice, type RealtimeOut } from '../../../shared/model/call.ts';
@@ -23,14 +27,19 @@ import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { validProof } from '../../security/agent-proof.ts';
 import type { CallLog } from '../call-log.ts';
+import { callHub } from '../live/hub-of.ts';
 import { personSource } from '../live/stop-detector.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
 import { TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';
 import { clientFrame, Framer } from './frames.ts';
 import { RuntimeLeg } from './rtc-leg.ts';
+import type { PortWire } from './wire.ts';
 
 export const AUDIO_PORT_PATH = '/calls/audio';
+
+/** What only a place inside Autark gives its link (AudioPortServer.link). */
+export interface PlaceLink { agentId?: string; place?: string; quiet?: boolean }
 export const AUDIO_PORT_DEVICE: CallDevice = { key: AUDIO_PORT_LEG, name: 'Audio Port' };
 const MAX_BINARY = 64 * 1024;
 const SOCKET_CHUNK = 4_800; // 100 ms for the realtime session's send
@@ -62,7 +71,7 @@ const same = (a: string, b: string) => { const x = Buffer.from(a); const y = Buf
 export class AudioPortServer {
   private readonly deps: AudioPortDeps;
   private server: Server | null = null;
-  private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BINARY });
+  private wss: WebSocketServer | null = null;
   private readonly links = new Set<PortLink>();
   port = 0;
 
@@ -70,6 +79,7 @@ export class AudioPortServer {
 
   /** Listens on 127.0.0.1 only; `port` 0: a free one. Resolves with the port. */
   listen(port = 0): Promise<number> {
+    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_BINARY });
     const server = createServer((_request, response) => { response.writeHead(426, { 'Content-Type': 'text/plain' }).end('The Audio Port speaks WebSocket at /calls/audio.'); });
     server.on('upgrade', (request, socket, head) => { void this.upgrade(request, socket, head); });
     this.server = server;
@@ -80,6 +90,21 @@ export class AudioPortServer {
   }
 
   get url(): string { return `ws://127.0.0.1:${this.port}${AUDIO_PORT_PATH}`; }
+
+  /** Whether the socket is open (links of places do not need it). */
+  get listening(): boolean { return this.server !== null && this.port !== 0; }
+
+  /** Why this port cannot carry a caller's audio now (no live WebRTC voice is free), or undefined. A place asks BEFORE it does anything a host would see. */
+  callerVoiceProblem(): string | undefined {
+    const candidates = this.deps.voice()?.candidates() ?? [];
+    return noCallerVoice(candidates);
+  }
+
+  /** A place inside the runtime links in over `wire` (the same frames as a socket client). `agentId`: the agent it works for, as a proven socket client would; `place`: the leg's name in the call row; `quiet`: the voice listens and speaks when addressed. */
+  link(wire: PortWire, options: PlaceLink = {}): void {
+    const link = new PortLink(wire, this.deps, () => this.links.delete(link), options.agentId, options);
+    this.links.add(link);
+  }
 
   private async upgrade(request: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const refuse = (status: number, text: string) => { try { socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); } catch { /* gone */ } };
@@ -92,18 +117,28 @@ export class AudioPortServer {
     if (!same(requestToken(request), token)) { refuse(401, 'Unauthorized'); return; }
     const agentId = url.searchParams.get('agent') ?? undefined;
     if (agentId !== undefined && !validProof(agentId, url.searchParams.get('proof'))) { refuse(403, 'Forbidden'); return; }
-    this.wss.handleUpgrade(request, socket, head, (ws) => {
-      const link = new PortLink(ws, this.deps, () => this.links.delete(link), agentId);
+    const wss = this.wss;
+    if (!wss) { refuse(503, 'Service Unavailable'); return; }
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      const link = new PortLink(ws as unknown as PortWire, this.deps, () => this.links.delete(link), agentId, null);
       this.links.add(link);
     });
+  }
+
+  /** The socket closes with the clients that came through it; links of places go on. */
+  stopListening(): void {
+    for (const link of [...this.links]) if (!link.inside) { link.close('The Audio Port closed.'); this.links.delete(link); }
+    this.wss?.close();
+    this.wss = null;
+    this.server?.close();
+    this.server = null;
+    this.port = 0;
   }
 
   close(): void {
     for (const link of [...this.links]) link.close('The Audio Port closed.');
     this.links.clear();
-    this.wss.close();
-    this.server?.close();
-    this.server = null;
+    this.stopListening();
   }
 }
 
@@ -117,14 +152,28 @@ export function noPortVoice(candidates: EngineCandidate[]): string {
   if (busy) return `No live voice is free for the Audio Port: ${busy.offer.label} – ${busy.offer.why}. End one of those calls and try again.`;
   return `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account, or allow realtime voice with an API key. The free voice has no port leg yet.`;
 }
+/** The sentence when a socket voice would take every leg for the person (shared with the Meet place's check before it knocks). */
+const CALLER_REFUSED = 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".';
+
+/** Why audio of a caller or an app (never the person) cannot be carried now: it needs a live WebRTC voice. Undefined when one is free. */
+export function noCallerVoice(candidates: EngineCandidate[]): string | undefined {
+  const auto = autoEngine(candidates);
+  if (TRANSPORT[auto] === 'webrtc') return undefined;
+  return auto === 'talker' ? noPortVoice(candidates) : CALLER_REFUSED;
+}
+
 class PortLink {
-  private readonly ws: WebSocket;
+  private readonly ws: PortWire;
   private readonly deps: AudioPortDeps;
   private readonly gone: () => void;
   /** The agent that attached (proven at the upgrade); undefined: a client holding only the port's token. */
   private readonly agentId: string | undefined;
   private readonly abort = new AbortController();
   private readonly framer = new Framer();
+  /** A place inside Autark (linked over a wire), not a socket client. */
+  readonly inside: boolean;
+  private readonly device: CallDevice = AUDIO_PORT_DEVICE;
+  private readonly quiet: boolean;
   private callId: string | null = null;
   private leg: PortLeg | null = null;
   private realtimeId: string | null = null;
@@ -137,14 +186,17 @@ class PortLink {
   private closed = false;
   private off: Array<() => void> = [];
 
-  constructor(ws: WebSocket, deps: AudioPortDeps, gone: () => void, agentId?: string) {
+  constructor(ws: PortWire, deps: AudioPortDeps, gone: () => void, agentId: string | undefined, place: PlaceLink | null) {
     this.ws = ws;
+    this.inside = place !== null;
+    if (place?.place) this.device = { key: AUDIO_PORT_LEG, name: place.place };
+    this.quiet = place?.quiet === true;
     this.agentId = agentId;
     this.deps = deps;
     this.gone = gone;
     ws.on('message', (data, binary) => {
-      if (binary) this.audio(data as Buffer);
-      else void this.control(String(data));
+      if (binary) this.audio(Buffer.from(data as Uint8Array));
+      else void this.control(typeof data === 'string' ? data : Buffer.from(data).toString('utf8'));
     });
     ws.on('close', () => this.close());
     ws.on('error', () => this.close());
@@ -196,13 +248,13 @@ class PortLink {
     const auto = autoEngine(candidates);
     if (voice && TRANSPORT[auto] === 'webrtc') { await this.attachWebrtc(voice, conversationId, take); return; }
     if (auto === 'talker') throw new WorkforceError('unavailable', noPortVoice(candidates));
-    if (!personSource(this.source)) throw new WorkforceError('unavailable', 'This voice cannot carry a caller yet: it takes everything it hears for your own voice. Audio of a caller or an app needs ChatGPT Live or GPT-Live; your own voice attaches with source "person".');
+    if (!personSource(this.source)) throw new WorkforceError('unavailable', CALLER_REFUSED);
     await this.attachSocket(conversationId, take);
   }
 
   private async attachWebrtc(voice: VoiceCalls, conversationId: string, take: string | undefined): Promise<void> {
     // a running call: the Audio Port joins it (call-log.ts attach – it is no person, so it never answers a ring or moves a call)
-    const callId = take ? this.deps.log.attach(conversationId, take, AUDIO_PORT_DEVICE, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, AUDIO_PORT_DEVICE, this.abort.signal);
+    const callId = take ? this.deps.log.attach(conversationId, take, this.device, { signal: this.abort.signal }).callId : this.deps.log.start(conversationId, this.device, this.abort.signal);
     this.callId = callId;
     const leg = this.newLeg();
     this.leg = leg;
@@ -211,6 +263,7 @@ class PortLink {
     const connected = await voice.connect(callId, AUDIO_PORT_DEVICE.key, offer, { source: this.source });
     if (this.closed) return;
     await leg.answer(connected.sdp);
+    if (this.quiet) { try { callHub(this.deps.services())?.setVoiceMode(callId, 'quiet'); } catch (error) { try { this.deps.services().log.warn('audio port: quiet voice not set', { callId, error: String(error) }); } catch { /* no log */ } } } // the voice listens; it speaks when addressed
     this.off.push(voice.onCut(callId, (on) => { this.cutOn = on; this.leg?.setOutputCut(on); })); // a stop cuts the voice here, in the same tick
     this.off.push(voice.onRenew(callId, () => { void this.renew(voice, callId); })); // a mute voice: offer again
     this.off.push(voice.watch(callId, {

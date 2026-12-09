@@ -51,7 +51,7 @@ export function seatPageScript(): string {
   const origEnum = md.enumerateDevices.bind(md);
   let ctx, dest, mix, started = 0;
   const stat = { under: 0, maxGap: 0, dropped: 0, stalls: 0, maxStall: 0, tracks: 0, frames: 0 };
-  const ring = []; let ringLen = 0, t0 = 0, lastProcess = 0, nextAt = 0, played = false;
+  const ring = []; let ringLen = 0, lastProcess = 0, nextAt = 0, played = false;
   function audio() {
     if (ctx) return ctx;
     ctx = new AudioContext({ sampleRate: 48000 });
@@ -62,7 +62,6 @@ export function seatPageScript(): string {
     mix.connect(proc); proc.connect(quiet); quiet.connect(ctx.destination);
     proc.onaudioprocess = (e) => {
       const now = Date.now();
-      if (!t0) t0 = now - Math.round(1000 * e.inputBuffer.length / ctx.sampleRate);
       if (lastProcess) { const gap = now - lastProcess - Math.round(1000 * e.inputBuffer.length / ctx.sampleRate); if (gap > 400) { stat.stalls += 1; stat.maxStall = Math.max(stat.maxStall, gap); } }
       lastProcess = now;
       const pcm = floatToPcm16(downsample2(e.inputBuffer.getChannelData(0)));
@@ -116,13 +115,12 @@ export function seatPageScript(): string {
       if (nextAt < now) { const gap = now - nextAt; if (played && gap < 0.5) { stat.under += 1; stat.maxGap = Math.max(stat.maxGap, Math.round(gap * 1000)); } nextAt = now + LEAD; }
       src.start(nextAt); nextAt += buffer.duration; played = true;
     },
-    /** What the meeting said since the last pull: base64 PCM16 24 kHz, when its first sample was taken (ms) and the counters. */
+    /** What the meeting said since the last pull: base64 PCM16 24 kHz and the counters. The pump stamps the time (seat-audio.ts), not the page. */
     pull() {
       const all = new Int16Array(ringLen); let at = 0;
       for (const part of ring) { all.set(part, at); at += part.length; }
       ring.length = 0; ringLen = 0;
-      const first = t0; t0 = 0;
-      return { b64: bytesToB64(new Uint8Array(all.buffer)), t0: first, ...stat };
+      return { b64: bytesToB64(new Uint8Array(all.buffer)), ...stat };
     },
   };
   Object.defineProperty(window, '__autarkSeat', { value: api, enumerable: false });

@@ -22,6 +22,7 @@ import { RealtimeCalls } from './realtime/session.ts';
 import { Rings } from './ring.ts';
 import { CallTalker } from './talker.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
+import { stopMeetSeats } from './meet/meet-place.ts';
 import { clearStaleSeats } from './meet/seat-browser.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
@@ -90,6 +91,7 @@ export function realtimeOf(services: object): RealtimeCalls {
 
 /** Shutdown: realtime sessions close, the talker's unanswered lines go to the agent, open calls end at the next start. */
 export function stopCalls(services: object): void {
+  void stopMeetSeats(services); // F4: a seat leaves its meeting and closes its browser with the runtime
   stopAudioPort(services);
   stopVoice(services);
   stopGate(services);
