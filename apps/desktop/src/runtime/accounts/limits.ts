@@ -66,23 +66,31 @@ export function normalizeCodexLimits(value: unknown, now: number): AccountLimits
   const singleId = typeof single?.limitId === 'string' && ID.test(single.limitId) ? single.limitId : undefined;
   const buckets: Record<string, unknown> = byId ?? (single ? { [singleId ?? 'codex']: single } : {});
   const windows: LimitWindow[] = [];
+  const wide: LimitWindow[] = [];
   for (const [id, bucket] of Object.entries(buckets).slice(0, 20)) {
     if (!ID.test(id) || !isRecord(bucket)) continue;
-    if (id === 'codex' && typeof bucket.limitId === 'string' && bucket.limitId !== 'codex') continue;
-    // The main "codex" bucket gets unsuffixed names; others are suffixed with their name/id.
-    const suffix = id === 'codex' ? undefined : cleanLabel(bucket.limitName) ?? cleanLabel(id);
+    const main = id === 'codex';
+    if (main && bucket.limitId != null && bucket.limitId !== 'codex') continue;
+    const suffix = main ? undefined : cleanLabel(bucket.limitName) ?? cleanLabel(id);
+    // A non-primary bucket without a usable suffix must never occupy a primary window's name.
+    if (!main && !suffix) continue;
+    // A legacy singular payload may be displayed as the primary usage, but only an identified bucket proves scope.
+    const provesScope = main && (byId !== undefined || singleId === 'codex');
     for (const raw of [bucket.primary, bucket.secondary]) {
       if (!isRecord(raw)) continue;
       const used = raw.usedPercent, mins = raw.windowDurationMins, reset = raw.resetsAt;
       if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 || used > 100) continue;
       if (typeof mins !== 'number' || !Number.isSafeInteger(mins) || mins <= 0) continue;
       if (reset != null && !(typeof reset === 'number' && Number.isSafeInteger(reset) && reset > 0)) continue;
-      windows.push({ name: windowName(mins, suffix), windowMinutes: mins, usedPercent: used, resetsAt: typeof reset === 'number' ? reset * 1000 : undefined });
+      const window = { name: windowName(mins, suffix), windowMinutes: mins, usedPercent: used, resetsAt: typeof reset === 'number' ? reset * 1000 : undefined };
+      windows.push(window);
+      if (provesScope) wide.push(window);
     }
   }
   if (!windows.length) return undefined;
-  // A sparse/legacy bucket with no ID may keep normal usage display and retry behavior, but cannot prove account scope.
-  const reading = { windows, readAt: now, ...(byId || singleId ? scopeEvidence(windows, now) : {}) };
+  // Do not tag an ambiguous name if the provider reports two different entries for the same duration.
+  const unambiguous = wide.filter((window) => wide.filter((other) => other.name === window.name).length === 1);
+  const reading = { windows, readAt: now, ...scopeEvidence(unambiguous, now) };
   return Object.hasOwn(value, 'rateLimitResetCredits') ? { ...reading, resets: normalizeCodexResets(value.rateLimitResetCredits) } : reading;
 }
 

@@ -190,6 +190,20 @@ test('request eligibility uses the full catalog, across providers, not model-nam
   await assert.rejects(h.route(), 'a failing plan remains in the proof even if its model is unavailable');
 });
 
+test('an unnameable Codex bucket cannot exhaust a healthy primary plan or send a prepaid POST', async () => {
+  const h = await world(true, true, true);
+  h.m.engine('codex').lists.set('codex', [{ model: 'gpt-6-luna', name: 'GPT-6 Luna', efforts: ['medium'] }]);
+  const bucket = (usedPercent: number) => ({ primary: {
+    usedPercent, windowDurationMins: 300, resetsAt: Math.floor(h.reset / 1000),
+  } });
+  const limits = normalizeCodexLimits({ rateLimitsByLimitId: { codex: bucket(4), _: bucket(100) } }, h.clock.now());
+  h.m.accounts.upsert(account('acc_codex', 'codex', { limits }));
+  await h.m.catalog.refresh({ force: true });
+  assert.equal((await h.run('run_codex_unknown_bucket')).status, 'done');
+  assert.equal(h.http().sent, 0, 'real Anthropic adapter never POSTs while the Codex plan has quota');
+  assert.equal((await h.route()).accountId, 'acc_codex');
+});
+
 test("an employee's company scope cannot use the employee's personal prepaid key at routing or HTTP dispatch", async () => {
   const scoped = await world(true, true, true);
   const markEmployer = (db: typeof scoped.s.db) => {

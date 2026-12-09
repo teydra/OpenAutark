@@ -35,6 +35,13 @@ test('normalizeCodexLimits: the main bucket unsuffixed, other buckets by name; s
   assert.equal(scoped?.windows[0]?.name, '5h-spark');
   assert.equal(scoped?.accountWideReadAt, undefined, 'a singular model bucket is not the main account bucket');
   assert.deepEqual(byId?.windows.map((window) => [window.name, window.usedPercent]), [['1d', 5], ['weekly-gpt-5-3-codex-spark', 70], ['90m-gpt-5-3-codex-spark', 1]]);
+  const primary = { usedPercent: 4, windowDurationMins: 300, resetsAt: SEC + 3600 };
+  const duplicate = { ...primary, usedPercent: 100 };
+  const unsafe = normalizeCodexLimits({ rateLimitsByLimitId: { codex: { primary }, _: { primary: duplicate } } }, NOW);
+  assert.deepEqual(unsafe?.windows.map(({ name, usedPercent }) => [name, usedPercent]), [['5h', 4]]);
+  assert.deepEqual(unsafe?.accountWideReadAt, { '5h': NOW });
+  assert.equal(normalizeCodexLimits({ rateLimitsByLimitId: { codex: { primary, secondary: duplicate } } }, NOW)?.accountWideReadAt, undefined,
+    'conflicting primary durations do not prove exhaustion');
   assert.equal(normalizeCodexLimits({ rateLimits: { primary: { usedPercent: '40', windowDurationMins: 300 } } }, NOW), undefined, 'nothing valid: no reading');
   assert.equal(normalizeCodexLimits(null, NOW), undefined);
   assert.equal(normalizeCodexLimits([], NOW), undefined);
