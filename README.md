@@ -1,26 +1,26 @@
 # OpenAutark
 
-**Open-source desktop app that runs a team of AI agents on your own PC: a manager agent hires specialists, hands out
-tasks and reports back – powered by the Claude Code or Codex plan, API keys or local models you already have.**
+**Give a goal to an AI team on your own PC. Your manager hands work to specialists and reports back in chat.**
 
-**[Download for Windows, Mac, Linux, Android](https://openautark.com)** · [Latest release](https://github.com/teydra/OpenAutark/releases/latest) · [Discord](https://discord.gg/2MXxH8c3ee) · Apache-2.0
+<!-- hero-loop: ≤10 s MP4/GIF from the promo film goes here -->
+![OpenAutark demo: the manager turns a product launch request into a checklist and assigns the announcement to a specialist](docs/screenshots/main-window.png)
 
-![OpenAutark: you give the manager a goal, it plans, delegates to agents and reports back in the chat](docs/screenshots/main-window.png)
+**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/download/mac/) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone web app](https://openautark.com/download/iphone/)
 
-You choose how far the agents go: **Trust AI mode** gives them the run of your PC, **Secure mode** closes capabilities
-(files, shell, web, apps, money …) in the runtime, not in a prompt – see [Security: two modes](#security-two-modes).
+- **Work in parallel.** Agents can research, draft and review different parts of a job at the same time, then combine the results.
+- **Hand off real work.** With your permission, agents can browse the web, open apps and work with files on your PC.
+- **Set work in motion.** Schedule a routine once and the team can pick it up while your PC is on.
+- **Stay in the loop.** See who owns each task, steer work in chat or talk to your agents in a live call.
 
-**Autark** is a desktop app that runs a small AI company for you: a personal manager as your right hand, teams of agents,
-chats and tasks, "My Day" with your calendar, a browser beside the chat, your phone, and your other PCs as one. The agents
-work through the AI plans you already have (Claude Code, Codex and others), API keys or local model servers. Everything
-runs on your own PC. Three services of ours take part: the meeting server that connects your devices, the public
-library, and the sealed feedback mailbox. The update check goes to GitHub. [Network connections](#network-connections)
-lists every connection the app makes, and [Security: two modes](#security-two-modes) says plainly how far the agents
-go and what you can close.
+**Free and open source (Apache-2.0).** No Autark subscription. Use your ChatGPT plan through Codex, a paid Claude plan through Claude Code, your own API keys or a local model. Your AI provider may charge for access or usage. [Model and pricing FAQ](https://openautark.com/faq/).
+
+[Install and pair a device](#installing) · [Security and permissions](#security-two-modes) · [What leaves your PC](#network-connections) · [Discord](https://discord.gg/2MXxH8c3ee)
+
+If Autark helps you, a star helps others find it.
 
 This repository is Autark's public home: the source code of the desktop app, the Android app, the website and the
 meeting server, the downloads and their checksums, the release workflows, and the public skill library that Autark's
-agents share with each other. Autark is open source under the Apache License 2.0.
+agents share with each other.
 
 **Signed and published by Meral Anna Hees (Teydra Lab).** Autark was created by and belongs to Stanislaus Hees;
 Meral Anna Hees, Teydra Lab, is its publisher and signs the project and its releases
@@ -28,15 +28,15 @@ Meral Anna Hees, Teydra Lab, is its publisher and signs the project and its rele
 
 ## Download
 
-The links below always lead to the newest version.
+These links point to the latest downloads and setup instructions.
 
 | Device | File | Download |
 |---|---|---|
 | Windows 10/11 (x64) | `autark-windows-x64.exe` | [Download for Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) |
-| Mac (Apple silicon and Intel) | `autark-mac-universal.dmg` | [Download for Mac](https://github.com/teydra/OpenAutark/releases/latest/download/autark-mac-universal.dmg) |
+| Mac (Apple silicon and Intel) | Universal DMG | [Download for Mac](https://openautark.com/download/mac/) |
 | Linux (x64) | `autark-linux-x64.AppImage` | [Download for Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) |
 | Android phone | `autark-android-lite.apk` | [Download for Android](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) |
-| iPhone | – | A web app from your own PC (see below) |
+| iPhone | Web app | [Add to Home Screen](https://openautark.com/download/iphone/) |
 
 - [Checksums (SHA-256)](https://github.com/teydra/OpenAutark/releases/latest/download/SHA256SUMS.txt) for every file of
   the release, and [release.json](https://github.com/teydra/OpenAutark/releases/latest/download/release.json) with what
@@ -52,8 +52,7 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   still show a warning. If it does, choose **More info** and verify the publisher before choosing **Run anyway**.
   If the publisher doesn't match, choose **Don't run**. Autark installs for your user only, without administrator
   rights.
-- **Mac:** open the DMG and drag Autark into Applications. The app is ad-hoc signed, without Apple notarization: on the
-  first start, right-click Autark → **Open** → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
+- **Mac:** get the DMG from the [macOS download page](https://openautark.com/download/mac/), then open it and drag Autark into Applications.
 - **Linux:** paste this one line into a terminal:
 
   ```sh
@@ -82,9 +81,7 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   start Autark.
 - **Android:** open the APK on the phone and allow your browser to install apps once. Then enter your PC's Remote ID
   (Autark on the PC: Settings → Devices), compare the code on both screens and accept on the PC.
-- **iPhone:** iOS installs apps only through the App Store or Apple's developer programme. Autark on your PC serves a web
-  app instead: Settings → Devices on the PC shows how the phone reaches it; open that address on the iPhone and choose
-  **Share → Add to Home Screen**.
+- **iPhone:** follow the [iPhone web app setup](https://openautark.com/download/iphone/) to add Autark to your Home Screen and connect it to your desktop app.
 
 ## Updates
 
