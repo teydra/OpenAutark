@@ -23,14 +23,15 @@ enum KeyringCopy {
             guard SecItemCopyMatching(probe as CFDictionary, &found) == errSecItemNotFound else { return 1 }
         }
 
-        // Derive the app path from the packaged layout, never from an argument.
-        var contents = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
-        for _ in 0..<6 { contents.deleteLastPathComponent() }
-        var trusted: SecTrustedApplication?
-        guard SecTrustedApplicationCreateFromPath(contents.appendingPathComponent("MacOS/Autark").path, &trusted) == errSecSuccess,
-              let trusted else { return 1 }
+        // The app that must read the new item without a question: found from where THIS helper really lives
+        // (…/Autark.app/Contents/Resources/app.asar.unpacked/resources/computer/darwin/autark-mac-helper), never from an argument.
+        guard let appBinary = installedAppBinary() else { return 1 }
+        var trustedApp: SecTrustedApplication?
+        var trustedSelf: SecTrustedApplication?
+        guard SecTrustedApplicationCreateFromPath(appBinary, &trustedApp) == errSecSuccess, let trustedApp,
+              SecTrustedApplicationCreateFromPath(nil, &trustedSelf) == errSecSuccess, let trustedSelf else { return 1 }
         var access: SecAccess?
-        guard SecAccessCreate(target.service as CFString, [trusted] as CFArray, &access) == errSecSuccess,
+        guard SecAccessCreate(target.service as CFString, [trustedApp, trustedSelf] as CFArray, &access) == errSecSuccess,
               let access else { return 1 }
 
         // The original item as Electron wrote it: newest account first, then the one from before Electron 22.
@@ -57,6 +58,21 @@ enum KeyringCopy {
         addition[kSecValueData as String] = password
         let added = SecItemAdd(addition as CFDictionary, nil) // create only; a competing add fails cleanly
         return added == errSecSuccess ? 0 : denied(added) ? 2 : 1
+    }
+
+    /// The real path (no symlink) of Contents/MacOS/Autark of the app this helper sits in, or nil when the layout is not the packaged one.
+    private static func installedAppBinary() -> String? {
+        var size: UInt32 = 0
+        _NSGetExecutablePath(nil, &size)
+        var buffer = [CChar](repeating: 0, count: Int(size))
+        guard _NSGetExecutablePath(&buffer, &size) == 0, let me = realpath(buffer, nil) else { return nil }
+        defer { free(me) }
+        var contents = URL(fileURLWithPath: String(cString: me))
+        for _ in 0..<6 { contents.deleteLastPathComponent() }
+        guard contents.lastPathComponent == "Contents",
+              let binary = realpath(contents.appendingPathComponent("MacOS/Autark").path, nil) else { return nil }
+        defer { free(binary) }
+        return String(cString: binary)
     }
 
     private static func denied(_ status: OSStatus) -> Bool {
