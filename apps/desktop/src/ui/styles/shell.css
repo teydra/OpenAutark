@@ -314,3 +314,9 @@ dialog.dialog.palette { margin-top: 12vh; margin-bottom: auto; }
 .palette-row[aria-selected=true] { background: var(--hover); }
 .palette-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .palette-empty { padding: 18px 10px; text-align: center; }
+.shortcuts { display: grid; gap: 10px; font-size: calc(13px * var(--ui-text, 1)); }
+.shortcuts .menu-title { margin: 0; padding-inline: 0; }
+.shortcuts dl, .shortcuts dd { margin: 0; }
+.shortcut-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 5px 0; }
+.shortcut-row kbd { font: inherit; color: var(--muted); white-space: nowrap; }
+.shortcuts-note { margin: 0; color: var(--muted); }

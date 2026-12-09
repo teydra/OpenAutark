@@ -1,7 +1,7 @@
 // Command palette (Ctrl/Cmd+K; search icon on mobile): chats (main chats and Team activity rooms, never
 // the app-owned system chats), agents, Settings (F20: also the pages a query finds by their keywords or what they hold –
-// settings/settings-words.ts –, opened with the settings search set to it) and actions (new chat, new task in this chat, Tasks, feedback, the
-// feedback tour's replay "Watch how it works", "Set up team again" for the owner while a Manager exists, "Stop all
+// settings/settings-words.ts –, opened with the settings search set to it) and actions (new chat, new task in this chat, Tasks, feedback, "Keyboard
+// shortcuts" (not in the phone layout), the feedback tour's replay "Watch how it works", "Set up team again" for the owner while a Manager exists, "Stop all
 // agent work" / "Resume agent work"), and calls (Calls rebuilt 07.12.2026: "Call everyone", "Call <agent>"). Actions this connection may not call are left out (shell/gates.ts
 // paletteActions). Matching: a label that starts with or contains the query, then a hint; a loose subsequence only
 // for 3+ characters starting at a word ("nwc" → New chat); the matched words are marked. The list keeps one
@@ -23,7 +23,7 @@ import { can } from '../lib/session.ts';
 import { searchSections, visibleSections } from '../settings/sections.ts';
 import { settingsWords, useSettingsWords } from '../settings/settings-words.ts';
 import { settingsSearch } from '../settings/SettingsNav.tsx';
-import { composerFill, newChatOpen, paletteOpen } from '../lib/shell-state.ts';
+import { composerFill, newChatOpen, paletteOpen, shortcutsOpen } from '../lib/shell-state.ts';
 import { shownConversationId } from '../lib/store.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { setupAgainAllowed, startSetupAgain } from '../onboarding/setup-again.ts';
@@ -66,9 +66,12 @@ function buildEntries(): Entry[] {
     : [];
   // B-055: the feedback tour's replay (ui/tour/TourDialog.tsx), also on Settings › Feedback
   const tour: Entry = { id: 'a:tour', group: 'Actions', label: 'Watch how it works', icon: 'play', run: () => openTour() };
+  const shortcuts: Entry[] = isMobile.value ? [] // the phone layout has no keyboard to list
+    : [{ id: 'a:shortcuts', group: 'Actions', label: 'Keyboard shortcuts', icon: 'command', run: () => { shortcutsOpen.value = true; } }];
   const actions: Entry[] = [
     ...own.filter((entry) => allowed.has(entry.id)),
     ...setup,
+    ...shortcuts,
     tour,
   ];
   const chats: Entry[] = conversations.value

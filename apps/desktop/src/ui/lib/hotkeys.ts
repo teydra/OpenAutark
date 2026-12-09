@@ -1,12 +1,16 @@
 // Global keyboard shortcuts. Combos are written like "mod+k", "mod+shift+o", "mod+,".
 // `mod` is Cmd on macOS and Ctrl elsewhere.
+// A shortcut names itself where it is registered, so the Keyboard shortcuts list (shell/ShortcutsDialog.tsx) reads this
+// registry instead of keeping its own copy.
 // Owns: one keydown listener and the shortcut registry. Never: handles keys inside inputs
 // unless the combo uses mod (plain letters always belong to the focused field).
 
 import { os } from './platform.ts';
 
 type Handler = (event: KeyboardEvent) => void;
-const registry = new Map<string, Handler>();
+/** What the shortcuts list says; `shown` false leaves it out where the key does nothing. */
+export interface HotkeyInfo { label: string; shown?: () => boolean }
+const registry = new Map<string, { handler: Handler; info?: HotkeyInfo }>();
 let installed = false;
 
 function comboOf(event: KeyboardEvent): string {
@@ -22,7 +26,7 @@ function comboOf(event: KeyboardEvent): string {
 function onKeyDown(event: KeyboardEvent): void {
   if (event.defaultPrevented || event.isComposing) return;
   const combo = comboOf(event);
-  const handler = registry.get(combo);
+  const handler = registry.get(combo)?.handler;
   if (!handler) return;
   const target = event.target as HTMLElement | null;
   const typing = !!target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
@@ -32,21 +36,26 @@ function onKeyDown(event: KeyboardEvent): void {
 }
 
 /** Registers a shortcut; returns an unregister function. */
-export function hotkey(combo: string, handler: Handler): () => void {
+export function hotkey(combo: string, handler: Handler, info?: HotkeyInfo): () => void {
   if (!installed) {
     installed = true;
     window.addEventListener('keydown', onKeyDown);
   }
-  registry.set(combo, handler);
-  return () => { if (registry.get(combo) === handler) registry.delete(combo); };
+  registry.set(combo, { handler, info });
+  return () => { if (registry.get(combo)?.handler === handler) registry.delete(combo); };
+}
+
+/** The registered shortcuts that work here, in the order they were registered. */
+export function listHotkeys(): Array<{ combo: string; label: string }> {
+  return [...registry].flatMap(([combo, { info }]) => (info && (info.shown?.() ?? true) ? [{ combo, label: info.label }] : []));
 }
 
 /** Human-readable label, e.g. "Ctrl+K" / "⌘K". */
-export function comboLabel(combo: string): string {
+export function comboLabel(combo: string, mac = os === 'mac'): string {
   return combo.split('+').map((part) => {
-    if (part === 'mod') return os === 'mac' ? '⌘' : 'Ctrl';
-    if (part === 'shift') return os === 'mac' ? '⇧' : 'Shift';
-    if (part === 'alt') return os === 'mac' ? '⌥' : 'Alt';
+    if (part === 'mod') return mac ? '⌘' : 'Ctrl';
+    if (part === 'shift') return mac ? '⇧' : 'Shift';
+    if (part === 'alt') return mac ? '⌥' : 'Alt';
     return part.length === 1 ? part.toUpperCase() : part;
-  }).join(os === 'mac' ? '' : '+');
+  }).join(mac ? '' : '+');
 }

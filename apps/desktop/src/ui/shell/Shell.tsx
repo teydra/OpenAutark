@@ -39,6 +39,7 @@ import { Sidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from './Sidebar.ts
 import { desktopViews, ZoneHeader } from './views.ts';
 import { StatusLine, registerShellNotices } from './StatusLine.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
+import { ShortcutsDialog } from './ShortcutsDialog.tsx';
 import { MobileShell } from './MobileShell.tsx';
 import { NewChatDialog } from '../chat/NewChatDialog.tsx';
 import { WorkspacePane } from '../workspace/WorkspacePane.tsx';
@@ -57,10 +58,11 @@ import { iosStoreTextOnly } from '../lib/store-text-only.ts';
 function useGlobalHotkeys(): void {
   useEffect(() => {
     const off = [
-      hotkey('mod+k', () => { paletteOpen.value = !paletteOpen.value; }),
-      hotkey('mod+,', toggleSettings),
-      hotkey('mod+b', toggleSidebar),
-      hotkey('mod+n', () => { if (canStartChat()) newChatOpen.value = {}; }), // never a dialog whose Create is refused
+      hotkey('mod+k', () => { paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
+      hotkey('mod+,', toggleSettings, { label: 'Open or close Settings' }),
+      hotkey('mod+b', toggleSidebar, { label: 'Show or hide sidebar' }),
+      // never a dialog whose Create is refused; a web browser keeps this key for its own new window, so it is not listed there
+      hotkey('mod+n', () => { if (canStartChat()) newChatOpen.value = {}; }, { label: 'New chat', shown: () => platform === 'desktop' && canStartChat() }),
     ];
     return () => off.forEach((fn) => fn());
   }, []);
@@ -94,6 +96,7 @@ function Overlays() {
   return (
     <>
       <CommandPalette />
+      <ShortcutsDialog />
       <NewChatDialog />
       <FeedbackMenu />
       <ConfirmHost />
