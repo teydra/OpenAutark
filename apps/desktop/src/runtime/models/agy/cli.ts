@@ -13,6 +13,8 @@
 //     handed whatever the read rules say, without naming them in its event stream.
 // A hook that did not run (a CLI that stopped running them) makes the run fail. On top, a step the caller does not allow
 // stops the process and fails the run. The run's folder and the CLI's record of the conversation are removed.
+// For pictures the hook alone guards ImagePaths, and the canary (a file outside the run's folder) passed on agy 1.5.26:
+// whoever moves to a newer agy runs that canary again before shipping.
 // Owns: the run and its limits, the watch over its steps, the user-safe errors and the clean-up. Never: reads the CLI's
 // token or settings, passes an API key (childEnv strips them), or returns the CLI's raw error text.
 
