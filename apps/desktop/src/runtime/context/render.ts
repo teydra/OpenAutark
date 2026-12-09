@@ -342,7 +342,7 @@ function modelLabel(ctx: RenderContext, id: string): string {
  * for you yourself if a switch pays off"), worded by Noah. It rides on the person's line behind what they picked, so the
  * model, effort or temperature reads as a hint for this one message that switched nothing, never as an order.
  */
-export const PICK_HINT = 'a suggestion for this one message only, nothing was switched by the pick; weigh it for a part you split off, or for yourself if the change is worth the full re-read of your context';
+export const PICK_HINT = 'for this one message only: this turn runs on the model picked when it can run, and the next line goes back to the usual rules; weigh it too for a part you split off';
 
 /**
  * 13.11.2026: the person's pick for me on this line (the composer chip) as a label part of their line; '' on other lines, in

@@ -31,8 +31,9 @@
 //     subconscious, an agent's turn runs at medium on every model, a person's line included, and the reason says it was not
 //     weighed (Runde „Halb“ 21.11.2026); account: the healthy accounts of that model – plans keep rotating as before.
 // 13.11.2026 (owner: the chat's model choice is "einfach nur da, wird der KI so erklärt"): the person's suggestion in a
-// chat (the composer chip, policies.ts chatChoice) never routes – it stands on their line (context/render.ts); a
-// temperature comes only from my own request (TurnPlan.temperature).
+// chat (the composer chip, policies.ts chatChoice) is not read here. Since 0.3.43 (task 24.4.34) the model picked for the
+// line a turn answers reaches this router as that turn's own request (agents/turn-prepare.ts, lineChoice: like model.set with
+// now); effort and temperature stay on the line (context/render.ts); a temperature comes only from my own request (TurnPlan.temperature).
 // The reason names its source: "continues on my model", "requested by the agent", "my start model", the kind's default,
 // and for an effort someone asked for whose it is – mine, my task's with who gave it, my subconscious's with its why
 // (previous.ts effortSource).
