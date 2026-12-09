@@ -47,6 +47,9 @@
 // 08.12.2026 (Sara's S3 run: asked in a new chat, the agent wrote its answer as closing words and a correction block to the
 // old chat – any block silenced the closing words, so the new chat stayed empty): addressing is per chat (addressedChat).
 // A block addresses the chats its to= names, a task's id also as its room – posted, held, refused or failed alike.
+// 09.12.2026 (task 24.4.47, follow-up of #392): a `</chat>` inside inline code or a ``` fence is quoted text – the block closes
+// at the first real one (as an opener right after a backtick is prose); `</chat >` in any case closes a block too; chat.send
+// strips the idle mark from its text (stripIdle) – it never shows in a chat and does not make the turn idle.
 
 // 06.12.2026 (feedback: a chat.send tool): where one line lands and how it posts is agents/chat-line.ts, shared with the
 // chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes. Which lines count as new
@@ -65,7 +68,8 @@ export type { NewLine } from './pre-send.ts';
 export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
 
 const OPEN = /<chat\b([^>]*)>/g;
-const CLOSE = '</chat>';
+/** A closing tag: `</chat>`, also `</chat >` and any case (09.12.2026). */
+const CLOSE = /<\/chat\s*>/gi;
 
 function attributes(raw: string): Pick<ChatBlock, 'to' | 'level' | 'files'> {
   const value = (name: string) => new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`).exec(raw)?.[1] ?? new RegExp(`\\b${name}\\s*=\\s*'([^']*)'`).exec(raw)?.[1];
@@ -77,6 +81,7 @@ function attributes(raw: string): Pick<ChatBlock, 'to' | 'level' | 'files'> {
 }
 
 /** 08.12.2026: an inline code span (group 1: its backticks – what it quotes is not meant), else the idle mark. */
+const CODE_SPAN = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g;
 const CODE_OR_IDLE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)|<idle\s*\/?>(?:\s*<\/idle>)?/gi;
 /** A ``` fence line (a mark inside a fence is quoted too); a line that closes its backticks again is a code span. */
 const FENCE_LINE = /^\s*```+[^`]*$/;
@@ -98,6 +103,32 @@ export function stripIdle(text: string): { text: string; idle: boolean } {
   return idle ? { text: kept.join('\n').trimEnd(), idle } : { text, idle: false }; // the blank line before the mark goes with it
 }
 
+/**
+ * 09.12.2026: `text` with everything quoted blanked to spaces (same length, so offsets hold) – an inline code span on one
+ * line and a ``` fence that closes again – so a `</chat>` written in code is read as the words it is. While streaming, a
+ * fence still open (and, on the last line, a backtick not yet closed) quotes to the end, since its end may be on its way.
+ */
+function unquoted(text: string, streaming = false): string {
+  const blank = (found: string) => found.replace(/[^\n]/g, ' ');
+  const lines = text.split('\n');
+  const fences = lines.flatMap((line, index) => FENCE_LINE.test(line) ? [index] : []);
+  const inFence = new Set<number>(); // an opening fence line and what follows it – a closing one is only its backticks: `</chat>` after it is real
+  for (let i = 0; i < fences.length; i += 2) {
+    const end = fences[i + 1] ?? (streaming ? lines.length : fences[i]!);
+    for (let line = fences[i]!; line < end; line++) inFence.add(line);
+    if (fences[i + 1] !== undefined) lines[end] = blank(/^\s*`+/.exec(lines[end]!)![0]) + lines[end]!.replace(/^\s*`+/, '');
+  }
+  return lines.map((line, index) => {
+    if (inFence.has(index)) return blank(line);
+    const bare = line.replace(CODE_SPAN, blank);
+    return streaming && index === lines.length - 1 ? bare.replace(/`.*$/, blank) : bare;
+  }).join('\n');
+}
+
+/** Where the closing tags are in `text` (outside code): index and length of each, in order. */
+const closings = (text: string, streaming = false): Array<{ at: number; length: number }> =>
+  [...unquoted(text, streaming).matchAll(CLOSE)].map((match) => ({ at: match.index ?? 0, length: match[0].length }));
+
 /** An opener that addresses chats: it names to= and is no quote in prose (`<chat …>` right after a backtick). */
 const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=/.test(match[1] ?? '') && text[(match.index ?? 0) - 1] !== '`';
 
@@ -111,7 +142,9 @@ const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=
 export function chatBlocks(text: string, options: { final?: boolean } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean } {
   const blocks: ChatBlock[] = [];
   const outside: string[] = [];
-  const openers = [...text.matchAll(OPEN)].filter((match) => addressing(text, match));
+  const bare = unquoted(text, !options.final);
+  const openers = [...text.matchAll(OPEN)].filter((match) => addressing(text, match) && bare[match.index ?? 0] === '<'); // quoted: prose
+  const closes = [...bare.matchAll(CLOSE)].map((match) => ({ at: match.index ?? 0, length: match[0].length }));
   let at = 0;
   let open = false;
   let marked = false;
@@ -120,7 +153,8 @@ export function chatBlocks(text: string, options: { final?: boolean } = {}): { b
     const from = match.index ?? 0;
     if (from < at) continue; // inside an earlier block
     const start = from + match[0].length;
-    const close = text.indexOf(CLOSE, start);
+    const found = closes.find((tag) => tag.at >= start);
+    const close = found?.at ?? -1;
     const next = openers.slice(index + 1).find((later) => (later.index ?? 0) >= start)?.index ?? -1;
     const closed = close >= 0 && (next < 0 || close < next);
     if (!closed && !options.final) {
@@ -130,7 +164,7 @@ export function chatBlocks(text: string, options: { final?: boolean } = {}): { b
     const end = closed ? close : next >= 0 ? next : text.length;
     outside.push(text.slice(at, from));
     blocks.push({ ...attributes(match[1] ?? ''), body: unmarked(text.slice(start, end)).trim() });
-    at = closed ? close + CLOSE.length : end;
+    at = closed ? close + found!.length : end;
   }
   outside.push(text.slice(at));
   const rest = unmarked(outside.join(''));
@@ -224,10 +258,11 @@ export class ChatOutbox {
   /** A streamed text delta: complete blocks post now, an open one waits for its closing tag (or its whole text). */
   text(delta: string): void {
     this.buffer += delta;
-    const end = this.buffer.lastIndexOf(CLOSE);
-    if (end < 0) return;
-    this.take(this.buffer.slice(0, end + CLOSE.length), false, true);
-    this.buffer = this.buffer.slice(end + CLOSE.length);
+    const last = closings(this.buffer, true).at(-1);
+    if (!last) return;
+    const end = last.at + last.length;
+    this.take(this.buffer.slice(0, end), false, true);
+    this.buffer = this.buffer.slice(end);
   }
 
   /**

@@ -27,6 +27,27 @@ test('chatBlocks: several blocks, several addresses, push and quiet, files – t
   assert.equal(chatBlocks('<chat to="ch_a">Hi</chat>').blocks[0].level, 'normal');
 });
 
+// 09.12.2026 (task 24.4.47): a closing tag in code is quoted text – the block closes at the first real one.
+test('chatBlocks: a </chat> inside inline code or a ``` fence does not close the block', () => {
+  const inline = chatBlocks('<chat to="ch_a">Close a block with `</chat>` and go on.</chat> after', { final: true });
+  assert.deepEqual(inline.blocks.map((block) => block.body), ['Close a block with `</chat>` and go on.']);
+  assert.equal(inline.rest, 'after');
+  const fence = chatBlocks('<chat to="ch_a">Example:\n```\n<chat to="x">hi</chat>\n```\nDone.</chat>', { final: true });
+  assert.deepEqual(fence.blocks.map((block) => block.body), ['Example:\n```\n<chat to="x">hi</chat>\n```\nDone.']);
+  const closing = chatBlocks('<chat to="ch_a">Look:\n```ui\n{}\n```</chat> after', { final: true });
+  assert.deepEqual([closing.blocks[0]?.body, closing.rest], ['Look:\n```ui\n{}\n```', 'after'], 'a closing fence right before the real tag');
+  assert.equal(chatBlocks('<chat to="ch_a">Never closed:\n```</chat>', { final: true }).blocks[0]?.body, 'Never closed:\n```', 'a fence that never closes quotes nothing');
+  const stream = chatBlocks('<chat to="ch_a">Use `</chat>` to end it', {});
+  assert.deepEqual([stream.blocks.length, stream.open], [0, true], 'a stream: the quoted tag leaves the block open');
+  assert.equal(chatBlocks('<chat to="ch_a">An unclosed ``` fence </chat>', { final: true }).blocks[0]?.body, 'An unclosed ``` fence', 'a lone ``` is no fence');
+});
+
+test('chatBlocks: </chat > – whitespace before >, any case – closes a block', () => {
+  const out = chatBlocks('<chat to="ch_a">One</chat >two<chat to="ch_b" quiet>Three</CHAT\n>', { final: true });
+  assert.deepEqual(out.blocks.map((block) => [block.to, block.body]), [[['ch_a'], 'One'], [['ch_b'], 'Three']]);
+  assert.equal(out.rest, 'two');
+});
+
 test('chatBlocks: an unterminated block waits mid-stream and closes at the end of the final text', () => {
   const mid = chatBlocks('Done.\n<chat to="ch_a">Half of it');
   assert.deepEqual([mid.blocks.length, mid.open], [0, true]);
@@ -65,6 +86,17 @@ test('the outbox posts a block once, as soon as its closing tag arrives, with it
   assert.deepEqual(out.notes, [notMemberNote(h.foreign.id)]);
   assert.deepEqual(out.posted, [h.mine.id]);
   assert.ok(h.runs.some((item) => (item.data as { chatOut?: string }).chatOut === notMemberNote(h.foreign.id)), 'the run log names it');
+});
+
+test('the outbox: a quoted </chat> in the stream posts nothing early; the real closing tag posts the whole block (24.4.47)', async () => {
+  const h = room();
+  const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
+  out.text(`<chat to="${h.mine.id}">Write \`</chat>\``);
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id), [], 'a quoted closing tag posts nothing');
+  out.text(' to close it.</chat >');
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id).map((message) => message.body), ['Write `</chat>` to close it.']);
 });
 
 test('a quiet line: no unread, no notification – but an @mention of the person reaches them (a reply: only push rings)', async () => {
