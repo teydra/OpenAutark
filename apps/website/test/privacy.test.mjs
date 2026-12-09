@@ -84,3 +84,25 @@ test('quick dictation distinguishes Local from external routing and covers failu
   assert.match(section, /receives no transcript \(for example, because the request fails\), the recording may be attached/);
   assert.match(section, /Your agents may later process the task, including any attached audio/);
 });
+
+test('Google user data section: anchor, the Limited Use sentence with its link, what is accessed, used, stored and shared, and how to revoke (09.12.2026)', () => {
+  const html = privacy(release.fallback);
+  assert.match(html, /<h2 id="google-user-data">/);
+  assert.match(html, /<a href="#google-user-data">/, 'listed in the table of contents');
+  const section = html.slice(html.indexOf('<h2 id="google-user-data">'), html.indexOf('<h2 id="quick-dictation">'));
+  assert.ok(section.length > 500, 'the section exists and ends before quick dictation');
+  const text = section.replace(/<[^>]+>/g, '');
+  assert.ok(text.includes("Autark's use and transfer of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements."), 'the exact Limited Use sentence');
+  assert.match(section, /<a href="https:\/\/developers\.google\.com\/terms\/api-services-user-data-policy"[^>]*>Google API Services User Data Policy<\/a>/);
+  for (const term of ['What Autark accesses', 'How Autark uses it', 'Where it is stored', 'Sharing', 'Revoking and deleting', 'calendar.events.readonly', 'calendar.events.owned', 'calendar.app.created', 'never to train or improve AI models', 'AI provider you connected', 'keychain', 'myaccount.google.com/permissions', 'Settings &rsaquo; Calendar']) assert.ok(section.includes(term), term);
+  for (const term of ['no advertising', 'not sold', 'no one at Teydra Lab reads it']) assert.ok(text.includes(term), term);
+});
+
+test('the calendars paragraph names Autark\'s own Google and Microsoft apps and no longer calls Outlook or CalDAV upcoming (09.12.2026)', () => {
+  const html = privacy(release.fallback);
+  const calendars = html.slice(html.indexOf('<h2 id="calendars">'), html.indexOf('<h2 id="google-user-data">'));
+  assert.match(calendars, /through Autark's own Google and Microsoft apps/);
+  assert.doesNotMatch(calendars, /through a Google app you set up yourself/);
+  assert.doesNotMatch(calendars, /from an upcoming release, Outlook/);
+  assert.match(html, /Teydra Lab, operated by Meral Anna Hees/, 'same operator as the imprint');
+});
