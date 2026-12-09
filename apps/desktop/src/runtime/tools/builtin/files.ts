@@ -11,7 +11,8 @@
 // argument, UTF-8 out of and into programs, no progress records); macOS and Linux keep sh. A miss of files.read /
 // files.list shows what is there (file-miss.ts missText); files.list counts the entries past its first 500.
 // task_7ja3mcr6 (28.11.2026): files.delete (files-delete.ts) is the structured way to delete; shell.exec refuses a command
-// whose recognizable recursive delete reaches a kept folder before it starts (files/shell-deletes.ts) – a layer, no sandbox.
+// whose recognizable recursive delete reaches a kept folder, or recursive search a browser profile, before it starts
+// (files/shell-deletes.ts, shell-searches.ts) – a layer, no sandbox.
 // Recognizable phone commands use phone.* instead (files/shell-phone.ts); Autark’s internal driver is not an agent shell.
 // Owns: files.read, files.write, files.list, shell.exec, the path rule (resolvePath) and the resource of a workspace
 // path (workspaceResource: one spelling per file); isInside / realInside for the worktrees (git/).
@@ -33,7 +34,8 @@ import { LINE_READ_BYTES, lineWindow } from './file-window.ts';
 import { drainJobOutput, shellJobArgs, shellJobBroker } from '../../system/shell-job.ts';
 import { pwshDir } from '../../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
 import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: files.delete and the kept folders
-import { shellDeleteRefusal } from '../../files/shell-deletes.ts';
+import { recursiveSearches, shellDeleteRefusal } from '../../files/shell-deletes.ts';
+import { searchRefusal } from '../../files/shell-searches.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
 
@@ -313,8 +315,10 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       if (phone) return failure(phone);
       const cwd = commandCwd(ctx, args.cwd);
       // task_7ja3mcr6: a recognizable recursive delete that reaches a kept folder does not start (files/shell-deletes.ts)
+      // task 3.4.8: a recognizable recursive search that would walk into a browser profile does not start either (files/shell-searches.ts)
       let refused: string | undefined;
-      try { refused = shellDeleteRefusal(args.command, { platform: process.platform, cwd, env: { ...process.env, ...args.env }, home: os.homedir() }, zonesFor(ctx)); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
+      const scope = { platform: process.platform, cwd, env: { ...process.env, ...args.env }, home: os.homedir() };
+      try { refused = shellDeleteRefusal(args.command, scope, zonesFor(ctx)) ?? searchRefusal(recursiveSearches(args.command, scope), scope); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
       if (refused) return failure(refused);
       return runCommand(shell, ctx, { command: args.command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env });
     },

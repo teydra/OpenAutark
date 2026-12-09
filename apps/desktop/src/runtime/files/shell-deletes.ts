@@ -8,12 +8,15 @@
 // The recognition is a layer, not a fence: a delete through a variable the command computes, a script file, another
 // program (python, node, robocopy, git clean) or an alias defined on the way is not seen – the protection of the data
 // itself is the path check against the kept folders, and files.delete is the way meant for deleting.
+// The same walk also collects the start folders of recursive searches (grep -r, rg, find, Get-ChildItem -Recurse, findstr /s …;
+// shell-searches.ts recognizes them and judges them against the browser profiles): `recursiveSearches`.
 // Owns: the recognition and the refusal text. Never: runs, changes or quotes a command, throws (a reading that fails lets
 // the command run as before).
 
 import { Buffer } from 'node:buffer';
 import { cmdStatements, commandName, FILTER_STAGES, powershellStatements, shStatements, type Part, type Statement, type Word } from './shell-words.ts';
 import { hasWildcard, pathOf, refusalOf, stripDevicePrefix, zoneRefusal, type DeleteZones } from './delete-zones.ts';
+import { searchRoots } from './shell-searches.ts';
 import { cmdArgs, cmdLoop, cmdPeel, CMD_SWITCH, isLoopVariable, splitOperands, type CmdLoop } from './shell-cmd.ts';
 
 export interface ShellDelete {
@@ -26,7 +29,7 @@ export interface ShellDelete {
 /** `exists` is for tests with foreign paths; by default the file system of this PC. */
 export interface ShellScope { platform: NodeJS.Platform; cwd: string; env: NodeJS.ProcessEnv; home: string; exists?: (path: string) => boolean }
 
-interface State { cwd: string | undefined; vars: Map<string, string>; depth: number }
+interface State { cwd: string | undefined; vars: Map<string, string>; depth: number; /** Start folders of the recursive searches seen so far (shared by nested shells). */ searches: string[] }
 
 /** Targets whose links are resolved (realpath) in one check; later ones are compared as written only – a command with thousands of them costs seconds otherwise. */
 const MAX_RESOLVED = 64;
@@ -106,11 +109,25 @@ function target(scope: ShellScope, state: State, text: string, glob: boolean, co
   return at === undefined ? undefined : { target: at, contents: contents || glob, command, several: false };
 }
 
-/** Every recognizable recursive delete in `command`, as the shell on `scope.platform` reads it. */
-export function recursiveDeletes(command: string, scope: ShellScope): ShellDelete[] {
-  const state: State = { cwd: scope.cwd, vars: new Map(), depth: 0 };
-  return scope.platform === 'win32' ? powershellDeletes(command, scope, state) : shDeletes(command, scope, state);
+/** One start folder of a recursive search, resolved from the command's folder; a wildcard (`C:\\Users\\x\\*`) stands for its folder where the shell does not skip hidden ones (Windows). */
+function searchRoot(scope: ShellScope, state: State, text: string | undefined): void {
+  if (text === undefined || (hasWildcard(text) && scope.platform !== 'win32')) return;
+  const at = absolute(scope, state.cwd, hasWildcard(text) ? globBase(text, scope.platform) : text);
+  if (at) state.searches.push(at);
 }
+/** `name args` read as a search (shell-searches.ts) when it is one. */
+const searched = (scope: ShellScope, state: State, name: string, args: Array<string | undefined>) => { for (const text of searchRoots(name, args) ?? []) searchRoot(scope, state, text); };
+
+function walk(command: string, scope: ShellScope): State & { deletes: ShellDelete[] } {
+  const state: State = { cwd: scope.cwd, vars: new Map(), depth: 0, searches: [] };
+  const deletes = scope.platform === 'win32' ? powershellDeletes(command, scope, state) : shDeletes(command, scope, state);
+  return { ...state, deletes };
+}
+
+/** Every recognizable recursive delete in `command`, as the shell on `scope.platform` reads it. */
+export const recursiveDeletes = (command: string, scope: ShellScope): ShellDelete[] => walk(command, scope).deletes;
+/** The folders (absolute) every recognizable recursive search in `command` starts in, read the same way. */
+export const recursiveSearches = (command: string, scope: ShellScope): string[] => walk(command, scope).searches;
 
 function powershellDeletes(src: string, scope: ShellScope, state: State): ShellDelete[] {
   const hits: ShellDelete[] = [];
@@ -192,6 +209,10 @@ function powershellStatement(statement: Statement, scope: ShellScope, state: Sta
   }
   if (name === 'cmd') return cmdDeletes(cmdLine(words.slice(1), scope, state), scope, state);
   if (POWERSHELL.has(name)) return nestedPowershell(values(), scope, state);
+  if (LIST_CHILDREN.has(name)) {
+    const listed = psArgs(words, scope, state);
+    if (listed.recurse || listed.slashS) for (const one of listed.paths.length ? listed.paths : [{ text: '.' }]) searchRoot(scope, state, one.text);
+  } else searched(scope, state, name, values());
   if (REMOVE_ITEM.has(name)) {
     const args = psArgs(words, scope, state);
     const recursive = args.recurse || ((name === 'rd' || name === 'rmdir') && args.slashS);
@@ -259,6 +280,7 @@ function cmdDeletes(line: string | undefined, scope: ShellScope, state: State): 
       continue;
     }
     if (POWERSHELL.has(name)) { hits.push(...nestedPowershell(rest.map((a) => a.text), scope, inner)); continue; }
+    searched(scope, inner, name, rest.map((a) => a.text));
     const rd = (name === 'rd' || name === 'rmdir') && switches.includes('/s');
     const del = (name === 'del' || name === 'erase') && switches.includes('/s');
     if (!rd && !del) continue;
@@ -315,13 +337,14 @@ function shDeletes(src: string, scope: ShellScope, state: State): ShellDelete[] 
     if (!words.length) continue;
     const name = commandName(textOf(words[0], scope, state, 'sh') ?? '');
     const texts = words.slice(1).map((w) => textOf(w, scope, state, 'sh'));
-    if (name === 'cd') { const to = texts.find((text) => text !== '--'); state.cwd = to === undefined ? scope.home : absolute(scope, state.cwd, to); continue; }
+    if (name === 'cd') { const at = texts.findIndex((text) => text !== '--'); state.cwd = at < 0 ? scope.home : texts[at] === undefined ? undefined : absolute(scope, state.cwd, texts[at]!); continue; } // no folder named: home; one the reading cannot know: unknown
     if (SH.has(name) && state.depth < MAX_DEPTH) {
       const at = texts.indexOf('-c');
       const inner = at >= 0 ? texts[at + 1] : undefined;
       if (inner) hits.push(...shDeletes(inner, scope, { ...state, vars: new Map(), depth: state.depth + 1 }));
       continue;
     }
+    searched(scope, state, name, texts);
     if (name === 'rm') {
       let recursive = false;
       let options = true;
