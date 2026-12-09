@@ -265,6 +265,14 @@ test('after a version switch the built site names the previous release only in i
   assert.ok(!('computerControl' in facts.platforms.macos), 'no macOS computer use claim until it has run on a real Mac');
   assert.deepEqual(Object.keys(facts.statusLabels), ['available', 'planned']);
   assert.ok(facts.capabilities.every((c) => facts.statusLabels[c.status]), 'every status in use is explained');
+  // privacy facts: never an unqualified "no analytics" – the apps and the download buttons send anonymous counts
+  assert.ok(!('analytics' in facts.privacy), 'no ambiguous analytics key');
+  assert.equal(facts.privacy.individualTracking, false);
+  assert.deepEqual(Object.keys(facts.privacy.anonymousUsageCounts).slice(0, 5), ['what', 'desktop', 'android', 'iphone', 'website']);
+  assert.match(facts.privacy.anonymousUsageCounts.desktop, /always on, no switch/);
+  assert.match(facts.privacy.anonymousUsageCounts.android, /switch under Settings/);
+  assert.match(facts.privacy.anonymousUsageCounts.iphone, /sends no usage signal/);
+  for (const f of ['llms.txt', 'llms-full.txt', 'facts.json']) assert.ok(!/no analytics/i.test(readFileSync(join(siteDir, f), 'utf8')), `${f}: no unqualified "no analytics"`);
 });
 
 test('download overview lists every platform page', () => {
