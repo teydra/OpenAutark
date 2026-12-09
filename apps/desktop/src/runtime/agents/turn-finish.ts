@@ -202,9 +202,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const person = waiting && !out?.addressedChat(waiting) ? waiting : undefined;
       awaited = person;
       // 17.11.2026 (agents/net-repeat.ts): not into a chat this run already answered (wf send), never a rest of replayed-call records
-      const net = person && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: mimicked ? WRITTEN_CALL_LINE : rest }) ? person : undefined;
+      const net = person && !answeredAlready(services, { runId: request.runId, agentId, chatId: person }) ? person : undefined;
       if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked: !!mimicked });
-      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, body: rest, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
+      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
       const toRead = call ? toCallChat(blocks, call, out, 'quiet') : '';
       const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : net ? rest : ''; // a quiet block is for reading: it stands in the chat, unsaid
       const where = call ?? net ?? (files.length && member ? conversationId : undefined);
@@ -369,6 +369,9 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
   try { return services.chats.members(conversationId).some((item) => item.memberId === agentId && !item.leftAt); } catch { return false; }
 }
 
+/** What personChat needs of the turn's plan (a fold into a running turn has no plan: dispatch-steer.ts). */
+export type ClosingPlan = { agent: Pick<TurnPlan['agent'], 'id'> } & Pick<TurnPlan, 'conversationId' | 'memberCursor'>;
+
 /**
  * The safety net's chat: where the newest person's line this turn received stands – a new line of its wake's chat
  * (memberCursor, cursor] – every unseen one when the input moved no cursor – or one folded in from another chat – when the
@@ -380,14 +383,14 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
  * colleague's answer to a to-do without a chat (tasks/answer-receipt.ts) – awaits its reply like a typed line, in the chat
  * (or task room) the wake names; it carries no line of its own.
  */
-export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control' | 'notes'>, cursor: number): string | undefined {
+export function personChat(services: RuntimeServices, plan: ClosingPlan, request: Pick<TurnRequest, 'control' | 'notes'>, cursor: number): string | undefined {
   const line = personLine(services, plan, request, cursor)?.conversationId;
   if (line || !plan.conversationId || !request.notes.some((note) => note.reason === 'answer')) return line;
   return isMember(services, plan.conversationId, plan.agent.id) ? plan.conversationId : undefined;
 }
 
 /** That line itself (personChat). */
-function personLine(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): Message | undefined {
+export function personLine(services: RuntimeServices, plan: ClosingPlan, request: Pick<TurnRequest, 'control'>, cursor: number): Message | undefined {
   const agentId = plan.agent.id;
   const ranges: Array<[string, number, number]> = plan.conversationId ? [[plan.conversationId, plan.memberCursor, cursor > plan.memberCursor ? cursor : Infinity]] : [];
   for (const [chatId, folded] of request.control.others ?? []) {

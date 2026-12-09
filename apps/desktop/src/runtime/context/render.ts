@@ -382,7 +382,7 @@ function content(ctx: RenderContext, message: Message, byId: ReadonlyMap<string,
 }
 
 /** A chat's title as this agent sees it, for a label: quotes and brackets left out, cut at 60 characters. */
-function labelTitle(ctx: RenderContext, conversationId: string): string {
+export function labelTitle(ctx: RenderContext, conversationId: string): string {
   let titles = TITLES.get(ctx);
   if (!titles) TITLES.set(ctx, titles = new Map());
   let title = titles.get(conversationId);
