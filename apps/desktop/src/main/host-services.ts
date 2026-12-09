@@ -11,7 +11,7 @@
 // http(s)/mailto links, keeps a blocker after the runtime is gone.
 
 import type { NavigateRequest } from '../shared/api/desktop.ts';
-import type { HostOp, HostOps, HostRequest, Keyframes } from '../shared/api/host-bridge.ts';
+import { PDF_LIMITS, type HostOp, type HostOps, type HostRequest, type Keyframes } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { timersOf, type TimerHooks } from './timers.ts';
 import { isId } from '../shared/ids.ts';
@@ -65,6 +65,8 @@ export interface HostServicesDeps extends TimerHooks {
     /** 17.11.2026: the light preview copy of a stored video (main/media-preview.ts). */
     preview?(request: PreviewRequest): Promise<HostOps['media.preview']['result']>;
   };
+  /** 08.12.2026: HTML → PDF in a hidden window (main/print-pdf.ts); missing = 'unavailable'. */
+  pdf?(html: string): Promise<Uint8Array>;
   /** B-055: agents in the person's side browser (main/side-driver); missing = 'unavailable'. */
   sideBrowser?: (call: SideBrowserCall) => Promise<SideBrowserResult>;
   /** B-076: a side tab watched from another PC or a phone (main/side-driver/caster.ts checks every field); missing = 'unavailable'. */
@@ -169,6 +171,12 @@ export class HostServices {
       case 'media.audio': return this.decodeAudio(args as Args<'media.audio'>);
       case 'media.image': return this.prepareImage(args as Args<'media.image'>);
       case 'media.preview': return this.makePreview(args as Args<'media.preview'>);
+      case 'pdf.print': { // 08.12.2026
+        if (!this.deps.pdf) throw new WorkforceError('unavailable', 'PDFs are not available in this build of the app.');
+        const { html } = args;
+        if (typeof html !== 'string' || html.length > PDF_LIMITS.htmlChars) bad('Invalid html.');
+        return { data: ownBytes(await this.deps.pdf(html)) } satisfies Result<'pdf.print'>;
+      }
       case 'sideBrowser': // B-055: main/side-driver answers when wired
         if (!this.deps.sideBrowser) throw new WorkforceError('unavailable', 'The side browser is not available in this window.');
         return this.deps.sideBrowser(args as unknown as Args<'sideBrowser'>); // main/side-driver checks every field

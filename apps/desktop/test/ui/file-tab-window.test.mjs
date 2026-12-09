@@ -3,7 +3,7 @@
 // notice with Reload under typed text; a 1 MB file stays usable; a binary and a very large file say so; a path that holds
 // nothing shows the not-found page with Create; the path slot takes a typed path; a draft survives leaving the tab; Settings' file cell opens the tab (a right click keeps Open with system); Skills &
 // memory opens a skill and a memory; an agent's SYSTEM.md opens; a Markdown file opens as a read page (front matter as a
-// box) and Edit / Read switches in a fixed cell; light and dark, 640×480. A temp profile, the demo engine.
+// box) and Edit / Read switches in a fixed cell; an HTML file opens as its page, from a path and from a chat attachment; light and dark, 640×480. A temp profile, the demo engine.
 // Owns: these user paths. Never: touches the person's profile.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -126,6 +126,23 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   assert.match(await field.inputValue(), /^---\ntitle: Check/);
   await mode.getByRole('button', { name: 'Read' }).click();
   await readPage.waitFor();
+
+  // ---- 08.12.2026: an HTML file opens as the page it is (no script runs in it), from a path and from a chat's attachment
+  const html = '<!doctype html><html><head><meta charset="utf-8"><style>body{font:16px sans-serif;margin:32px}</style></head>'
+    + '<body><h1 id="t">Sehr geehrte Frau Grün</h1><p>Ein Brief zum Drucken.</p><script>document.getElementById("t").textContent="SCRIPT RAN"</script></body></html>';
+  const letter = path.join(elsewhere, 'letter.html');
+  await writeFile(letter, html);
+  await openPath(letter);
+  await readPage.locator('iframe.pane-html').waitFor();
+  assert.equal(await readPage.locator('iframe.pane-html').getAttribute('sandbox'), '');
+  assert.match(await readPage.locator('iframe.pane-html').getAttribute('srcdoc'), /^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'/);
+  assert.equal(await page.frameLocator('.pane-file iframe.pane-html').locator('h1').textContent(), 'Sehr geehrte Frau Grün');
+  await shot('04c-html-read-light');
+  await scheme('dark'); await shot('04d-html-read-dark'); await scheme('light');
+  await mode.getByRole('button', { name: 'Edit' }).click();
+  await field.waitFor();
+  assert.match(await field.inputValue(), /^<!doctype html>/, 'Edit shows the code to whoever wants it');
+  await mode.getByRole('button', { name: 'Read' }).click();
 
   // ---- typing, the dot in its cell, Ctrl+S; nothing shifts
   const note = path.join(elsewhere, 'note.md');
@@ -321,4 +338,14 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   // page, Create, Show, Save to this PC, Open on) is covered above at desktop width.
   assert.deepEqual(errors, [], 'no renderer errors');
   t.diagnostic(`screenshots: ${out}`);
+
+  // ---- 08.12.2026: the same HTML file as a chat attachment opens in the pane as its page (last: it leaves the workspace route)
+  const stored = await rpc.call('files.upload', { name: 'letter.html', mime: 'text/html', dataBase64: Buffer.from(html).toString('base64') });
+  const [chat] = await rpc.call('chats.list');
+  await rpc.call('messages.send', { conversationId: chat.id, body: 'Your letter', attachments: [{ fileId: stored.id, name: 'letter.html', mime: 'text/html', size: html.length }] });
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
+  await page.locator('.attachments .file-chip-open[title="letter.html"]').first().click();
+  await page.locator('.pane-media.kind-html iframe.pane-html').waitFor();
+  assert.equal(await page.frameLocator('.pane-media.kind-html iframe.pane-html').locator('h1').textContent(), 'Sehr geehrte Frau Grün');
+  await shot('04e-html-from-chat');
 });

@@ -397,9 +397,9 @@
    "minApp": "0.3.27"
   },
   "skills/writing-style/SKILL.md": {
-   "v": 4,
-   "sha256": "4de0260d1337aa1cb74cea7b34b8c8d8d6e08d8db90950ed2f53805d42ade9d8",
-   "minApp": "0.3.37"
+   "v": 5,
+   "sha256": "da2b51f449a2dc29b4b84b1f43d526c183d8d85e2d31bfca5787470ed90615b2",
+   "minApp": "0.3.38"
   },
   "skills/youtube-publishing/SKILL.md": {
    "v": 1,

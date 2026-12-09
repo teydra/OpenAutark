@@ -4,6 +4,7 @@
 // and cancels every request that is not for the analyzer's origin; the window has no preload, no
 // node, no devtools, no popups, never navigates by itself and plays no sound.
 // 17.11.2026: the video preview window (media-preview.ts) is the same window with a session and origin of its own (`config`).
+// 08.12.2026: the print window (print-pdf.ts) is that window again, with script off.
 // Owns: the window and session options. Never: imports electron values (hidden-windows.ts injects
 // BrowserWindow and session.fromPartition), touches the default session or the app window.
 
@@ -20,7 +21,7 @@ export interface ElectronAnalyzerDeps {
 }
 
 /** The session's name and the one origin it reaches. */
-export interface PrivateSessionConfig { partition: string; origin: string }
+export interface PrivateSessionConfig { partition: string; origin: string; javascript?: boolean }
 
 /** `MediaAnalyzerDeps.open` for Electron; the private session is set up on the first window. */
 export function electronAnalyzerWindows(deps: ElectronAnalyzerDeps, config: PrivateSessionConfig = { partition: ANALYZER_PARTITION, origin: ANALYZER_ORIGIN }): (serve: Serve) => HiddenWindow {
@@ -46,7 +47,7 @@ export function electronAnalyzerWindows(deps: ElectronAnalyzerDeps, config: Priv
       webPreferences: {
         session: privateSession(), sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false,
         webSecurity: true, webviewTag: false, offscreen: true, backgroundThrottling: false, spellcheck: false, devTools: false,
-        safeDialogs: true, navigateOnDragDrop: false, webgl: false, autoplayPolicy: 'user-gesture-required',
+        safeDialogs: true, navigateOnDragDrop: false, webgl: false, autoplayPolicy: 'user-gesture-required', javascript: config.javascript !== false,
       },
     });
     const contents = window.webContents;
@@ -60,6 +61,7 @@ export function electronAnalyzerWindows(deps: ElectronAnalyzerDeps, config: Priv
     window.on('closed', fire);
     return {
       load: (url) => window.loadURL(url),
+      pdf: () => contents.printToPDF({ pageSize: 'A4', preferCSSPageSize: true, printBackground: true }),
       onGone: (listener) => { gone.add(listener); },
       destroy: () => {
         gone.clear();
