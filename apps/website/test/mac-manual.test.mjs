@@ -29,7 +29,7 @@ test('dummy DMG: only /get/mac, the checksums file and the Mac facts change; eve
     assert.equal(readFileSync(join(dir, 'site/worker/release-map.mjs'), 'utf8'), readFileSync(join(site, 'worker/release-map.mjs'), 'utf8'));
     const out = execFileSync(process.execPath, ['scripts/set_mac_dmg.mjs', '--dmg', dmg, '--version', '0.3.42', '--date', '2026-12-10', '--expect-sha256', sha, '--out', join(dir, 'out')], { cwd: join(dir, 'site'), encoding: 'utf8' });
     const r = JSON.parse(out);
-    assert.match(r.key, /^v0\.3\.41\/notarized-[a-f0-9]{16}\.dmg$/);
+    assert.match(r.key, /^v0\.3\.42\/notarized-[a-f0-9]{16}\.dmg$/);
     // the checksum file's key follows the hash of its own text, not the DMG's: a later change to any line gives a new key
     const sumsText = Object.entries(JSON.parse(readFileSync(join(dir, 'site/src/data/release-sums.json'), 'utf8'))).map(([n, s]) => s + '  ' + n + '\n').join('');
     assert.equal(r.sumsKey, `v0.3.42/SHA256SUMS-${createHash('sha256').update(sumsText).digest('hex').slice(0, 16)}-filename-v3.txt`);
