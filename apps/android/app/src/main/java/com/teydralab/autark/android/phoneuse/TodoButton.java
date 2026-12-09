@@ -2555,7 +2555,7 @@ final class TodoButton {
             if (link != null) callFailure(link.origin(), headId, "device unreachable");
             return;
         }
-        if (headId == null && BubbleTarget.seekFirst(headId, headGone)) { callWhenChat(link); return; } // no chat yet: the PC's last chat is asked for and the call goes on with it
+        if (BubbleTarget.seekFirst(headId, headGone)) { callWhenChat(link); return; } // no chat yet: the PC's last chat is asked for and the call goes on with it
         String problem = headProblem();
         if (problem != null) { say(problem); if (pick.getVisibility() != View.VISIBLE) togglePick(); return; }
         String route = PhoneRoutes.call(headId);
