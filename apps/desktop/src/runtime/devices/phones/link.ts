@@ -27,6 +27,7 @@ import type { RpcAttach, RpcConnection } from '../../http/types.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
 import { LINK_DROPPED } from '../rpc-peer.ts';
 import type { PhoneUseReply, PhoneUseRequest } from '../../../shared/api/methods-phone.ts';
+import { RECORD_WAIT_MS } from '../../secrets/input-sequence.ts';
 
 /** The page hears a frame at least this often (its silence rule, shared/api/protocol.ts SILENT_MS, is four of them). */
 export const BEAT_MS = 15_000;
@@ -232,7 +233,7 @@ export class PhoneLinks {
     if (!request?.deviceId || !this.online(request.deviceId)) return; // not linked here: another PC of the company holds it
     const { deviceId, deadlineMs, ...params } = request;
     const reply = (answer: Omit<PhoneUseReply, 'id'>) => this.deps.bus.emit('phoneUse.reply', { deviceId, id: request.id, ...answer });
-    this.call(deviceId, 'phoneUse.request', params, undefined, Math.max(CALL_MS, deadlineMs ?? 0)).then(
+    this.call(deviceId, 'phoneUse.request', params, undefined, phoneUseWait(deadlineMs)).then(
       (result) => reply({ result }),
       (error: unknown) => {
         const data = toErrorData(error);
@@ -270,4 +271,12 @@ export class PhoneLinks {
     };
     this.beat = this.timers.set(tick, every);
   }
+}
+
+/** How long a phone-use call may wait: the link's own 120 s, longer only when the request names a real deadline, and never
+ *  past the longest phone step (a recording: RECORD_WAIT_MS). A NaN or a huge number falls back to 120 s or the cap, so a
+ *  bad value can neither wait forever nor end the call at once (setTimeout turns > 2^31 ms into ~1 ms). */
+export function phoneUseWait(deadlineMs: number | undefined): number {
+  if (typeof deadlineMs !== 'number' || !Number.isFinite(deadlineMs) || deadlineMs <= 0) return CALL_MS;
+  return Math.min(Math.max(CALL_MS, deadlineMs), RECORD_WAIT_MS);
 }

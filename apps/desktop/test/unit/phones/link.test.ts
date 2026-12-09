@@ -12,6 +12,7 @@ import { PIECE } from '../../../src/runtime/devices/files/index.ts';
 import { PhoneUnits, unitHandlers, type UnitBackend } from '../../../src/ui/pwa/units.ts';
 import { WINDOW_MS } from '../../../src/shared/window.ts';
 import { RECORD_WAIT_MS } from '../../../src/runtime/secrets/input-sequence.ts';
+import { phoneUseWait } from '../../../src/runtime/devices/phones/link.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { connectSecure } from '../../../src/runtime/devices/channel.ts';
@@ -195,4 +196,13 @@ test('file requests prefer the direct link and name quota when the fallback clos
   await until(() => started, 'the relayed file request');
   relay.channel.close();
   await checked;
+});
+
+test('Felix 09.12.2026: a bad deadline neither waits forever nor ends the call at once – it stays between 120 s and RECORD_WAIT_MS', () => {
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1e12, -5, 0, undefined]) {
+    const ms = phoneUseWait(bad);
+    assert.ok(ms >= 120_000 && ms <= RECORD_WAIT_MS, `${bad} → ${ms}`);
+  }
+  assert.equal(phoneUseWait(1e12), RECORD_WAIT_MS);
+  assert.equal(phoneUseWait(20_000), 120_000);
 });
