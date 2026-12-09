@@ -23,6 +23,8 @@ export type { AppsService } from './types.ts';
 export const APPS_NS = 'apps';
 /** client_name of the sign-in registration at a server's authorization server. */
 export const OAUTH_CLIENT_NAME = 'Autark';
+/** Autark's Client ID Metadata Document (served from apps/website/public/oauth/client.json): its client_id at servers without registration. */
+export const OAUTH_CLIENT_METADATA_URL = 'https://openautark.com/oauth/client.json';
 /** clientInfo.name of the MCP handshake. */
 export const MCP_CLIENT_NAME = 'workforce';
 
@@ -59,7 +61,7 @@ export function createApps(services: RuntimeServices, deps: CreateAppsDeps = {})
     services,
     dataDir: services.paths.data,
     kv,
-    oauth: createAppOAuth({ secrets: services.secrets, kv, clientName: OAUTH_CLIENT_NAME }),
+    oauth: createAppOAuth({ secrets: services.secrets, kv, clientName: OAUTH_CLIENT_NAME, clientMetadataUrl: OAUTH_CLIENT_METADATA_URL }),
     connect: (target, opts) => connectMcp(target, spawn ? { ...opts, spawn } : opts),
     openExternal: (url) => services.host.openExternal(url),
     clientInfo: { name: MCP_CLIENT_NAME, version: deps.version || 'dev' },
