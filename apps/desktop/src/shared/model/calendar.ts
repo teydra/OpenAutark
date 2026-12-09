@@ -77,10 +77,16 @@ export interface MeetingInfo {
 }
 export const MEETING_LIMITS = Object.freeze({ location: 200, joinUrl: 1000, organizer: 200, attendees: 50, address: 254, title: 200, notes: 2000 });
 
+/** The meeting links a calendar account makes itself: Meet on Google, Teams on Microsoft. */
+export type MeetingKind = 'meet' | 'teams';
+/** `online` of a meeting: 'any' (the account's own kind), a kind, or a join URL made elsewhere (Zoom, Webex, Jitsi …). */
+export const isOnlineUrl = (online: string | undefined): online is string => /^https:\/\//i.test(online ?? '');
+
 /**
  * calendar.meeting: an entry the AI writes into the person's connected calendar (Google, Microsoft, CalDAV). With
- * `attendees` that calendar sends the invitations; `online` asks it for a meeting link (Teams on Microsoft, Meet on
- * Google; a CalDAV server makes none).
+ * `attendees` that calendar sends the invitations; `online` is one string: 'any' / 'meet' / 'teams' asks the calendar for
+ * its own meeting link (a CalDAV server makes none), a join URL made elsewhere (Zoom, Webex, Jitsi …) goes into the place,
+ * where a read finds it again as the join link.
  */
 export interface MeetingInput {
   title: string;
@@ -90,7 +96,7 @@ export interface MeetingInput {
   notes?: string;
   location?: string;
   attendees?: string[];
-  online?: boolean;
+  online?: string;
 }
 
 /** One person's busy times by address, as their calendar told (`unknown`: it could not tell – a user-safe sentence). */
@@ -134,6 +140,8 @@ export interface CalendarSource {
   error?: string;
   lastSyncAt?: number;
   pcDeviceId?: string; // google: the one PC that writes
+  /** The meeting links this account makes (google: meet; microsoft: teams once its meeting kind is known). */
+  meetingKinds?: MeetingKind[];
 }
 
 /** A planned run of an agent's schedule inside the listed window (computed, never stored). */

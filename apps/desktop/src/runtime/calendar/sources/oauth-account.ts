@@ -34,6 +34,8 @@ export interface OAuthPreset {
   params: Readonly<Record<string, string>>;
   /** The token calls name the scopes too (Microsoft's v2 endpoint). */
   scopeInTokenCalls?: boolean;
+  /** Said after a failed sign-in with Autark's built-in app: the way out is an app of the person's own. */
+  ownAppHint?: string;
   /** Whether the granted scopes keep a connection (at least reading or writing). */
   enough(granted: readonly string[]): boolean;
 }
@@ -163,6 +165,8 @@ export interface AccountConsentDeps {
   tokens: AccountTokens;
   /** The OAuth client `clientId` belongs to (its secret when one is known). */
   client(clientId: string): Promise<OAuthClient>;
+  /** Whether `clientId` is Autark's built-in app (a failed sign-in then points at the person's own app). */
+  builtIn?(clientId: string): boolean;
   /**
    * After the exchange, before the source is written: what the account says of itself with the new access token – its
    * label (the address) and kv state of the provider's own (Microsoft: the address, the meeting link kind). Failing here
@@ -194,7 +198,8 @@ export class AccountConsent {
     void consent.answer.then((answer) => this.complete(ownerId, clientId, answer))
       .catch((error: unknown) => {
         if (this.consent !== consent) return; // replaced by a newer consent
-        this.lastError = error instanceof WorkforceError ? error.message : `${preset.label} was not connected.`; // user-safe sentences only
+        const said = error instanceof WorkforceError ? error.message : `${preset.label} was not connected.`; // user-safe sentences only
+        this.lastError = preset.ownAppHint && this.c.builtIn?.(clientId) ? `${said} ${preset.ownAppHint}` : said;
         d.s.log?.info('calendar consent ended without a connection', { kind: preset.kind, reason: error instanceof WorkforceError ? error.code : 'error' });
       })
       .finally(() => {

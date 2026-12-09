@@ -165,8 +165,8 @@ if (!launch) {
       const { startDesktop } = await composition;
       settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
-      if (fresh?.kind === 'failed') {
-        void dialog.showMessageBox({ type: 'warning', title: 'Autark', message: 'Could not start fresh', detail: fresh.message });
+      if (fresh?.kind === 'failed' && !fresh.told) { // a refused restore is told by the old-data to-do instead
+        void dialog.showMessageBox({ type: 'warning', title: 'Autark', message: fresh.restore ? 'Could not bring back your old data' : 'Could not start fresh', detail: fresh.message });
       }
       if (updated && companies) wakeCompanies(companies, company);
       if (showWhenStarted) desktop.show();

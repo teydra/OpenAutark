@@ -193,7 +193,9 @@ await wf.ready; line.textContent = 'tock ' + (await wf.rpc('system.info')).versi
   // ---- a right click on its row opens the file in a file tab
   await newTab();
   await row('board').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Edit file' }).click();
+  await page.getByRole('menuitem', { name: 'Open file' }).click();
+  await page.locator('.pane-file iframe.pane-html').waitFor(); // 08.12.2026: an .html file opens as its page; Edit shows the code
+  await page.locator('.pane-file .file-mode').getByRole('button', { name: 'Edit' }).click();
   await page.locator('textarea.file-field').waitFor();
   assert.equal(await shownTitle(), 'board.html');
   await shot('05-edit-file');

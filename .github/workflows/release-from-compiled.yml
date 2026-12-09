@@ -85,8 +85,13 @@ jobs:
       - name: Prepare both macOS native architectures
         if: runner.os == 'macOS'
         run: node scripts/prepare-macos-addons.mjs
+      - name: Build the release runtime and UI
+        uses: ./.github/actions/build-desktop-release
+        with:
+          google-client-id: ${{ vars.AUTARK_GOOGLE_CLIENT_ID }}
+          google-client-secret: ${{ secrets.AUTARK_GOOGLE_CLIENT_SECRET }}
       - name: Package the compiled application
-        run: npm run package -- ${{ runner.os == 'macOS' && '--mac --universal' || '--linux --x64' }}
+        run: node scripts/package-desktop.mjs --publish never ${{ runner.os == 'macOS' && '--mac --universal' || '--linux --x64' }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
           # 24.11.2026 (Felix): the Mac package is signed ad hoc with hardened runtime and entitlements

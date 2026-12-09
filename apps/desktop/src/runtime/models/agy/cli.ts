@@ -1,5 +1,5 @@
-// One headless run of Google's Antigravity CLI (`agy -p`) for what its ACP chat session does not do: make a picture
-// (agy-image.ts) and hear a recording (agy-stt.ts, ACP answers audio: false). The official CLI is called with the
+// One headless run of Google's Antigravity CLI (`agy -p`) to hear a recording (agy-stt.ts; ACP answers audio: false).
+// The official CLI is called with the
 // person's own sign-in; its token is never read or lifted (antigravity.google/terms allows calling the CLI, not that).
 // What the model can touch is limited inside the CLI, because its words may come from anyone (an agent's prompt, a voice
 // message). Seen with agy 1.5.26 on Windows, 08.12.2026:
@@ -13,14 +13,14 @@
 //     handed whatever the read rules say, without naming them in its event stream.
 // A hook that did not run (a CLI that stopped running them) makes the run fail. On top, a step the caller does not allow
 // stops the process and fails the run. The run's folder and the CLI's record of the conversation are removed.
-// For pictures the hook alone guards ImagePaths, and the canary (a file outside the run's folder) passed on agy 1.5.26:
-// whoever moves to a newer agy runs that canary again before shipping.
+// Pictures stay off: the hook alone would guard ImagePaths, and a single canary run on agy 1.5.26 is not proof of
+// confinement. Turn them back on only after that is verified on a pinned agy version.
 // Owns: the run and its limits, the watch over its steps, the user-safe errors and the clean-up. Never: reads the CLI's
 // token or settings, passes an API key (childEnv strips them), or returns the CLI's raw error text.
 
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -33,6 +33,7 @@ import type { ExecutableFinder } from '../../accounts/executables.ts';
 import type { Supervisor } from '../../system/supervisor.ts';
 import { childEnv } from '../../engines/codex/server.ts';
 import { ACP_PROVIDERS } from '../../engines/acp/providers.ts';
+import { removeAgyFile } from './cleanup.ts';
 
 export interface AgyCall {
   /** The run's own agent: `tools` is every tool its model has. */
@@ -101,13 +102,13 @@ export function agyAccount(s: Pick<RuntimeServices, 'accounts'> & Partial<Pick<R
 interface Event {
   event?: string;
   conversation_id?: string;
-  step_update?: { step_type?: string; tool_name?: string; state?: string; tool_info?: { parameters?: Record<string, unknown> }; subagent_info?: unknown };
+  step_update?: { step_type?: string; tool_name?: string; state?: string; tool_info?: { parameters?: Record<string, unknown>; error?: unknown }; subagent_info?: unknown };
   result?: { conversation_id?: string; status?: string; response?: string; error?: string };
 }
 
 /** Reads the NDJSON stream as it grows; `read` answers true once a step is not allowed. */
 function watch(call: AgyCall, dir: string) {
-  const state = { at: 0, conversation: undefined as string | undefined, strayed: false, used: [] as string[], result: undefined as Event['result'] };
+  const state = { at: 0, conversation: undefined as string | undefined, strayed: false, toolQuota: false, toolError: false, used: [] as string[], result: undefined as Event['result'] };
   const read = (stdout: string): boolean => {
     for (let end = stdout.indexOf('\n', state.at); end >= 0; end = stdout.indexOf('\n', state.at)) {
       const line = stdout.slice(state.at, end);
@@ -122,7 +123,13 @@ function watch(call: AgyCall, dir: string) {
       if (TEXT_STEPS.has(step.step_type ?? '') && !step.tool_name && !step.tool_info && !step.subagent_info) continue;
       const tool = step.tool_name ?? step.step_type ?? '';
       if (!call.allows(tool, step.tool_info?.parameters ?? {}, dir)) state.strayed = true;
-      else if (step.state === 'DONE') state.used.push(tool);
+      else {
+        if (step.tool_info?.error != null) {
+          state.toolError = true;
+          if (/(?:\b429\b|quota|rate.?limit|resource.?exhausted)/i.test(JSON.stringify(step.tool_info.error))) state.toolQuota = true;
+        }
+        if (step.state === 'DONE') state.used.push(tool);
+      }
     }
     return state.strayed;
   };
@@ -159,8 +166,7 @@ export function agyCli(deps: AgyDeps): AgyCli {
   };
   const look = () => { void find().catch(() => undefined); };
   look();
-  const remove = (target: string) => rm(target, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
-    .catch((error: unknown) => deps.log?.warn('a file of an Antigravity run could not be removed', { target, error: String(error) }));
+  const remove = (target: string) => removeAgyFile(target, (error) => deps.log?.warn('a file of an Antigravity run could not be removed', { target, error: String(error) }));
   const run = async <T>(call: AgyCall, read: (done: AgyDone) => T | Promise<T>): Promise<T> => {
     const exe = await find();
     if (!exe) throw new WorkforceError('unavailable', `${NAME} is not installed on this PC.`);
@@ -177,15 +183,17 @@ export function agyCli(deps: AgyDeps): AgyCli {
       const env = childEnv(deps.env ?? process.env, { ...ACP_PROVIDERS.antigravity.env, TEMP: dir, TMP: dir, TMPDIR: dir });
       const ran = await runCli(deps.supervisor, exe, args, { env, cwd: dir, timeoutMs: call.timeoutMs, maxBytes: MAX_OUTPUT, owner: 'agy-media', signal: call.signal, until: stream.read });
       stream.read(`${ran.stdout}\n`);
-      const { strayed, result, used, conversation } = stream.state;
+      const { strayed, result, used, conversation, toolQuota, toolError } = stream.state;
       if (call.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped.');
       if (strayed) throw new WorkforceError('unavailable', `${NAME} started something else than asked, so it was stopped.`);
       if (ran.timedOut) throw new WorkforceError('timeout', `${NAME} did not answer within ${Math.round(call.timeoutMs / 1000)} s.`);
-      if (result?.status !== 'SUCCESS' || !conversation) throw failure(`${result?.error ?? ''}\n${ran.stderr}`);
       if (used.length && !existsSync(path.join(dir, '.agents', 'ran'))) {
         deps.log?.warn('the Antigravity CLI used a tool without running the guard hook of the run');
         throw new WorkforceError('unavailable', `${NAME} did not keep to Autark's limits, so its result is not used.`);
       }
+      if (toolQuota) throw new WorkforceError('rate_limited', `${NAME}'s usage limit is reached. Try again after it resets.`);
+      if (toolError) throw new WorkforceError('unavailable', `${NAME} could not do it.`);
+      if (result?.status !== 'SUCCESS' || !conversation) throw failure(`${result?.error ?? ''}\n${ran.stderr}`);
       return await read({ response: result.response ?? '', used, brain: path.join(home, 'brain', conversation) });
     } finally {
       await remove(dir);

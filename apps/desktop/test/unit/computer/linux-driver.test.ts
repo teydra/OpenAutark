@@ -197,6 +197,13 @@ test('Linux AT-SPI scale: web content stays raw, native and titlebar windows are
   assert.equal(result.status, 0, result.stderr);
 });
 
+test('Linux AT-SPI: an app started with XDG_SESSION_TYPE=tty on an X11 DISPLAY is on X11, so the scale fix runs', { skip: python ? false : 'no Python interpreter' }, () => {
+  const result = spawnSync(python!, [path.join(here, 'linux-session-check.py')], {
+    env: { ...process.env, PYTHONPATH: path.join(here, 'fake-gi') }, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 test('Linux AT-SPI scale: guard uses mapped bounds and ambiguous windows fall back', { skip: python ? false : 'no Python interpreter' }, () => {
   const result = spawnSync(python!, [path.join(here, 'linux-scale-guard-check.py')], {
     env: { ...process.env, PYTHONPATH: path.join(here, 'fake-gi') }, encoding: 'utf8',

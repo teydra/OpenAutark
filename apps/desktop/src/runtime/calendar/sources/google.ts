@@ -6,22 +6,25 @@
 // stays in memory. Reading is incremental with the sync token; a full read (window −7 … +67 days, recurring events as
 // single instances) replaces the rows when there is no token, Google answers 410 (expired) or the window moved past
 // the stored horizon – read() answers either as a ReadResult, the sources service applies it. The client:
-// settings.calendar.googleClientId or WORKFORCE_GOOGLE_CLIENT_ID, its secret from the vault
-// (settings.calendar.googleSecretId) or WORKFORCE_GOOGLE_CLIENT_SECRET. Without a client a connect is refused with the
-// way that works then (GOOGLE_ICS_WAY: the calendar's secret iCal address, added by link). Writes (put, remove, reply)
+// the person's own app (settings.calendar.googleClientId, its secret in the vault under settings.calendar.googleSecretId)
+// or WORKFORCE_GOOGLE_CLIENT_ID / WORKFORCE_GOOGLE_CLIENT_SECRET win; else Autark's own built-in app
+// (built-in-clients.ts). Without any client a connect is refused with the way that works then (GOOGLE_ICS_WAY: the
+// calendar's secret iCal address, added by link). Writes (put, remove, reply)
 // go to calendars/primary with sendUpdates=all, so Google sends the invitations, updates and answers itself.
 // Owns: the Google client of the sources. Never: a token in a log, an error text or a prompt; writes from a second PC.
 
 import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
-import type { CalendarEvent, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
+import { isOnlineUrl, type CalendarEvent, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf } from '../../../shared/text/when.ts';
 import type { SourceOccurrence } from './apply.ts';
+import { builtInClients } from './built-in-clients.ts';
 import { GoogleApi } from './google-api.ts';
 import { GOOGLE_AUTH_URL, GOOGLE_REVOKE_URL, GOOGLE_TOKEN_HOST, GOOGLE_TOKEN_URL } from './google-auth.ts';
 import { occurrenceOf, type GoogleTime } from './google-events.ts';
 import { HttpFailure } from './http.ts';
+import { withJoinLink } from './ics.ts';
 import { AccountConsent, AccountTokens, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
 import type { SourceRecord } from './repo.ts';
@@ -35,7 +38,7 @@ export const SCOPE_EVENTS_OWNED = 'https://www.googleapis.com/auth/calendar.even
 /** Asked for at connect. */
 export const GOOGLE_CALENDAR_SCOPES: readonly string[] = [SCOPE_APP_CALENDAR, SCOPE_READ, SCOPE_EVENTS_OWNED];
 /** The way a Google calendar comes in without a Google client of the person's own (chat sweep 16.11.2026). */
-export const GOOGLE_ICS_WAY = "Google sign-in needs a Google client of the person's own here, so a Google calendar connects through its secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), added as a calendar by link (ICS).";
+export const GOOGLE_ICS_WAY = "Google sign-in has no app here (this build has none built in and none of the person's own is set), so a Google calendar connects through its secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), added as a calendar by link (ICS).";
 /** Scopes that are not asked for in this build. */
 export const GOOGLE_OPTIONAL_SCOPES: readonly string[] = [];
 /** Days past the read window a full read keeps (so a daily sync does not need a full read every day). */
@@ -43,7 +46,9 @@ const HORIZON_EXTRA_MS = 7 * 86_400_000;
 
 export const GOOGLE_PRESET: OAuthPreset = {
   kind: 'google', name: 'Google', label: 'Google Calendar', authUrl: GOOGLE_AUTH_URL, tokenUrl: GOOGLE_TOKEN_URL, tokenHost: GOOGLE_TOKEN_HOST,
-  revokeUrl: GOOGLE_REVOKE_URL, scopes: GOOGLE_CALENDAR_SCOPES, params: { access_type: 'offline', prompt: 'consent' },
+  revokeUrl: GOOGLE_REVOKE_URL, scopes: GOOGLE_CALENDAR_SCOPES,
+  ownAppHint: 'If Google says the Autark app is not verified or has too many test users, use your own Google app: Settings › Calendar › Advanced.',
+  params: { access_type: 'offline', prompt: 'consent' },
   enough: (granted) => granted.includes(SCOPE_READ) || granted.includes(SCOPE_APP_CALENDAR) || granted.includes(SCOPE_EVENTS_OWNED),
 };
 
@@ -61,7 +66,7 @@ export class GoogleCalendar implements SignInProvider {
       fetch: d.fetch, clock: d.s.clock, secrets: d.s.secrets, preset: GOOGLE_PRESET,
       client: (sourceId) => this.client(this.d.repo.state(sourceId).clientId),
     });
-    this.consent = new AccountConsent({ d, preset: GOOGLE_PRESET, tokens: this.tokens, client: (clientId) => this.client(clientId) });
+    this.consent = new AccountConsent({ d, preset: GOOGLE_PRESET, tokens: this.tokens, client: (clientId) => this.client(clientId), builtIn: (clientId) => clientId === builtInClients(d.env).googleClientId });
   }
 
   /** The last consent's failure (user-safe), until the next one starts or succeeds. */
@@ -70,11 +75,11 @@ export class GoogleCalendar implements SignInProvider {
   /** A consent is open in the browser. */
   get waiting(): boolean { return this.consent.waiting; }
 
-  /** The configured client id (settings first, then the environment). */
+  /** The client id to sign in with: the person's own app (settings, then the environment), else Autark's built-in one. */
   clientId(): string | undefined {
     let fromSettings: string | undefined;
     try { fromSettings = this.d.s.settings.get().calendar?.googleClientId?.trim() || undefined; } catch { /* no settings: the environment only */ }
-    return fromSettings ?? (this.d.env.WORKFORCE_GOOGLE_CLIENT_ID?.trim() || undefined);
+    return fromSettings ?? (this.d.env.WORKFORCE_GOOGLE_CLIENT_ID?.trim() || undefined) ?? builtInClients(this.d.env).googleClientId;
   }
 
   /** The OAuth client: `clientId` (default: the configured one) and its secret, when one is known. */
@@ -82,12 +87,16 @@ export class GoogleCalendar implements SignInProvider {
     if (!clientId) throw new WorkforceError('unavailable', 'Google Calendar needs a client ID first.');
     let secretId: string | undefined;
     let configuredId: string | undefined;
-    try { const calendar = this.d.s.settings.get().calendar; secretId = calendar?.googleSecretId; configuredId = calendar?.googleClientId; } catch { /* none */ }
-    if (secretId && (!configuredId || configuredId === clientId)) {
+    try { const calendar = this.d.s.settings.get().calendar; secretId = calendar?.googleSecretId; configuredId = calendar?.googleClientId?.trim(); } catch { /* none */ }
+    const builtIn = builtInClients(this.d.env);
+    const isBuiltIn = clientId === builtIn.googleClientId;
+    if (secretId && (configuredId ? configuredId === clientId : !isBuiltIn)) {
       try { return { clientId, clientSecret: await this.d.s.secrets.use(secretId, SYSTEM_ID, GOOGLE_TOKEN_HOST) }; } catch { /* removed from the vault: try the environment */ }
     }
+    if (isBuiltIn) return { clientId, clientSecret: builtIn.googleClientSecret };
     const envSecret = this.d.env.WORKFORCE_GOOGLE_CLIENT_SECRET?.trim();
-    return envSecret && (!this.d.env.WORKFORCE_GOOGLE_CLIENT_ID || this.d.env.WORKFORCE_GOOGLE_CLIENT_ID.trim() === clientId) ? { clientId, clientSecret: envSecret } : { clientId };
+    if (envSecret && (!this.d.env.WORKFORCE_GOOGLE_CLIENT_ID || this.d.env.WORKFORCE_GOOGLE_CLIENT_ID.trim() === clientId)) return { clientId, clientSecret: envSecret };
+    return { clientId };
   }
 
   /** The API of a connected source (its access token from memory, renewed from the vault). */
@@ -148,14 +157,15 @@ export class GoogleCalendar implements SignInProvider {
   }
 
   /** Creates an event in the person's main calendar, or changes the one `row` is the copy of; Google sends the invitations. */
-  async put(source: SourceRecord, input: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
+  async put(source: SourceRecord, given: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
     this.ready(source);
     const zone = this.d.zone();
+    const input = withJoinLink(given); // a join URL in `online` (Zoom …) goes into the place; Google makes no conference then
     const body: Record<string, unknown> = { summary: input.title, ...this.times(input, zone) };
     if (input.notes !== undefined) body.description = input.notes;
     if (input.location !== undefined) body.location = input.location;
     if (input.attendees) body.attendees = input.attendees.map((email) => ({ email }));
-    if (input.online && !(row && row.meeting?.joinUrl)) body.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
+    if (input.online && !isOnlineUrl(input.online) && !(row && row.meeting?.joinUrl)) body.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
     const api = this.api(source);
     const event = row?.externalId ? await api.patchEvent('primary', row.externalId, body, SEND) : await api.insertEvent('primary', body, SEND);
     return this.occurrence(event, zone);

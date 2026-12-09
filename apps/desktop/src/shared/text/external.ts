@@ -8,6 +8,8 @@
 // 04.12.2026 (DESIGN-2 §4): stripInvisible is the one hidden-characters rule – the library server's copy (services/library
 // worker.js) went with the server; its wider range U+2060–206F (invisible operators, deprecated format controls) is in here.
 
+import { linkWords } from './clean.ts';
+
 /**
  * Characters people cannot see but models read: zero-width and bidi controls, soft hyphen, the
  * combining grapheme joiner, Arabic letter mark, Mongolian vowel separator, Hangul fillers, invisible
@@ -61,8 +63,8 @@ const SENTENCE =/^(.{12,}?[.!?])(\s|$)/s;
 export function fallbackDescription(body: string, max = 300): string {
   const lines = body.replace(/\r\n?/g, '\n').replace(/^---\n[\s\S]*?\n---\n?/, '').split('\n').map((line) => line.trim());
   const heading = lines.find((line) => /^#{1,6}\s+\S/.test(line))?.replace(/^#{1,6}\s+/, '') ?? '';
-  const prose = lines.filter((line) => line && !/^#{1,6}\s/.test(line) && !/^(```|<!--|\||-{3,}$)/.test(line)).join(' ')
-    .replace(/[*_`>]+/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[-+*\d.)\s]+/, '').replace(/\s+/g, ' ').trim();
+  const prose = linkWords(lines.filter((line) => line && !/^#{1,6}\s/.test(line) && !/^(```|<!--|\||-{3,}$)/.test(line)).join(' '))
+    .replace(/[*_`>]+/g, '').replace(/^[-+*\d.)\s]+/, '').replace(/\s+/g, ' ').trim();
   const sentence = SENTENCE.exec(prose)?.[1] ?? prose;
   const parts = [heading, sentence].filter(Boolean);
   const text = (parts.length === 2 && sentence.toLowerCase().startsWith(heading.toLowerCase()) ? sentence : parts.join(': ')).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim();

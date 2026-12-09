@@ -66,6 +66,40 @@ export function imitatedCall(text: string): boolean {
   return /^\s*\[(ran [\w.-]+[:\]]|record of an earlier call\b|output of\b|its output\b)/.test(text); // \"[ran out of …\" is prose
 }
 
+/**
+ * The one check that a final text is a written call, not an answer – nothing ran. 09.12.2026 (task 3.4.32, Sara's run on 0.3.42,
+ * llama3.2:3b): besides a call record or "[ran …]" (imitatedCall), our tool's name as a tag at its start (`<files.delete>…`) or the
+ * JSON shape `{"name": "<tool>", "arguments"|"parameters": …}` (alone, or in a code fence). Returns the tool's name ('record' when a
+ * record names none), else undefined. `isTool`: the registry's own names, no list here. A sentence that merely names a tool is no call.
+ */
+export function writtenCall(text: string, isTool: (name: string) => boolean): string | undefined {
+  const head = text.trimStart();
+  if (imitatedCall(head)) return /^\[ran ([\w.-]+)/.exec(head)?.[1] ?? 'record';
+  const tag = /^<([a-z][a-z0-9_.-]{0,63})[\s>/]/.exec(head)?.[1];
+  if (tag && !CALL_WRAPPERS.has(tag)) return isTool(tag) ? tag : undefined;
+  if (tag) { // Qwen/Hermes `<tool_call>{json}</tool_call>`, and our own trace shape `<tool_call name="…" args='…'>` (trace-text.ts)
+    const named = /^<[^>]*?\bname\s*=\s*["']([^"']+)["']/.exec(head)?.[1];
+    if (named) return isTool(named) ? named : undefined;
+    const inner = /^<[^>]*>\s*([\s\S]*?)\s*(?:<\/[a-z_]+>)?\s*$/.exec(head)?.[1];
+    return inner ? jsonCall(inner, isTool) : undefined;
+  }
+  const json = /^(?:```(?:json)?\s*)?([{[][\s\S]*[}\]])\s*(?:```)?\s*$/.exec(head)?.[1];
+  return json ? jsonCall(json, isTool) : undefined;
+}
+
+/** Tags that wrap a call rather than name one; the tool's name is inside. */
+const CALL_WRAPPERS = new Set(['tool_call', 'function_call', 'tool_use']);
+
+/** `{"name": "<tool>", "arguments"|"parameters"|"input": …}`, or Llama 3.x's array of them (its first). */
+function jsonCall(json: string, isTool: (name: string) => boolean): string | undefined {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    const call = (Array.isArray(parsed) ? parsed[0] : parsed) as { name?: unknown } | null | undefined;
+    if (!call || typeof call !== 'object' || typeof call.name !== 'string') return undefined;
+    return ('arguments' in call || 'parameters' in call || 'input' in call) && isTool(call.name) ? call.name : undefined;
+  } catch { return undefined; }
+}
+
 // Historical engine-owned shell rows were not protected at the model boundary. Never replay their
 // arguments or results as model context, regardless of the target tool inventory.
 export const legacyShellOmission = (count: number): string =>

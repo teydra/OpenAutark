@@ -70,11 +70,24 @@ jobs:
       - name: Check causal return and adjacent regressions
         working-directory: apps/desktop
         run: node --test --test-concurrency=1 test/unit/agents/*.test.ts test/unit/tasks/*.test.ts
-      - name: Build and package the scoped Windows candidate
+      # The root is now the exact tag. Load the composite from the already-verified workflow
+      # commit instead, so old tags don't also have to contain the composite action.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: .autark-release-actions
+          sparse-checkout: .github/actions/build-desktop-release
+          persist-credentials: false
+      - name: Build the release runtime and UI
+        uses: ./.autark-release-actions/.github/actions/build-desktop-release
+        with:
+          google-client-id: ${{ vars.AUTARK_GOOGLE_CLIENT_ID }}
+          google-client-secret: ${{ secrets.AUTARK_GOOGLE_CLIENT_SECRET }}
+      - name: Package the scoped Windows candidate
         working-directory: apps/desktop
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run package -- --win --x64
+        run: node scripts/package-desktop.mjs --publish never --win --x64
       - name: Verify the packaged runtime and desktop
         working-directory: apps/desktop
         run: node scripts/native-release-check.cjs

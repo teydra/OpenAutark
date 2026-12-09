@@ -1,0 +1,137 @@
+// Phone check 09.12.2026 (owner, first call with an agent: "I could not just tap speaker – I had to open a menu"): in the Android app
+// the in-call screen has a sound button that shows where the call sounds and one tap sends it to the next route
+// (phone ⇄ speaker, Bluetooth when connected) – no menu. Without the app's routes (a PC, an older app) there is no such button.
+// The real InCall.tsx and phone-route.ts run here (bundled with esbuild, in node:vm over a small DOM stand-in); the screen's
+// children, stores and the native port are stubbed – the port records what the page sends the app.
+// Owns: these assertions. Never: lays anything out or routes real audio (the app's CallAudioRoute does, host-tested in Java).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+
+const UI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
+
+const part = (name: string) => `export const ${name} = () => null;`;
+/** The modules replaced, by their path under src/ui. */
+const STUBS: Record<string, string> = {
+  'lib/chat-naming.ts': 'export const chatTitle = (chat) => chat.title;',
+  'lib/shell-state.ts': `import { signal } from '@preact/signals'; export const voiceSessions = signal([]);`,
+  'lib/store.ts': `import { signal } from '@preact/signals'; export const conversationMap = signal(new Map());`,
+  'lib/ui.tsx': `export const Icon = (props) => 'icon-' + props.name + ' ';`,
+  'chat/call/mute.ts': `import { signal } from '@preact/signals'; export const callMuted = signal(false); export const setCallMuted = () => {};`,
+  'chat/composer/device-speech.ts': `import { signal } from '@preact/signals'; export const CANNOT_SPEAK = 'cannot speak'; export const cannotSpeak = signal(false);`,
+  'settings/speech-models.ts': `import { signal } from '@preact/signals'; export const speechPulls = signal({});`,
+  'settings/speech-models-text.ts': 'export const voiceLoadingLine = () => undefined;',
+  'chat/call/realtime-call.ts': `import { signal } from '@preact/signals'; export const liveMiss = signal(null);`,
+  'calls/AddSheet.tsx': part('AddSheet'),
+  'calls/AudioPicker.tsx': part('AudioPicker'),
+  'calls/EngineLine.tsx': part('VoiceSwitch'),
+  'calls/KnockChip.tsx': part('KnockChip'),
+  'calls/Roster.tsx': part('Roster'),
+  'calls/ShareStrip.tsx': part('ShareStrip'),
+  'calls/StopBanner.tsx': part('StopBanner'),
+  'calls/FloorQueue.tsx': part('FloorQueue'),
+  'pwa/native-port.ts': `export const nativeCan = () => true; export const onNative = () => {}; export const sendNative = (msg) => { (globalThis.sent ??= []).push(msg); return true; };`,
+};
+
+const bundle = await build({
+  stdin: { resolveDir: UI, loader: 'ts', contents: `export { h, render } from 'preact'; export { InCall } from './calls/InCall.tsx'; export { phoneRoutes } from './calls/phone-route.ts';` },
+  bundle: true, write: false, format: 'iife', globalName: 'page', jsx: 'automatic', jsxImportSource: 'preact', logLevel: 'silent',
+  plugins: [{
+    name: 'stubs',
+    setup(esbuild) {
+      esbuild.onResolve({ filter: /^\.\.?\/.*\.tsx?$/ }, (args) => {
+        const file = path.resolve(args.resolveDir, args.path);
+        const name = path.relative(UI, file).split(path.sep).join('/');
+        return name in STUBS ? { path: name, namespace: 'stub' } : { path: file };
+      });
+      esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, (args) => ({ contents: STUBS[args.path]!, loader: 'js', resolveDir: path.join(UI, path.dirname(args.path)) }));
+    },
+  }],
+});
+
+/** As much of the DOM as Preact's first render touches; click handlers are kept so a tap can be sent. */
+class Node {
+  parentNode: Node | null = null;
+  childNodes: Node[] = [];
+  attributes: Record<string, string> = {};
+  listeners: Record<string, (this: Node, event: unknown) => void> = {};
+  namespaceURI = 'http://www.w3.org/1999/xhtml';
+  onclick = null; // Preact only names a handler "click" when the element has an onclick property
+  localName: string;
+  data: string;
+  nodeType: number;
+  constructor(localName: string, data = '') { this.localName = localName; this.data = data; this.nodeType = localName === '#text' ? 3 : 1; }
+  get firstChild() { return this.childNodes[0] ?? null; }
+  get nextSibling() { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
+  get textContent(): string { return this.nodeType === 3 ? String(this.data) : this.childNodes.map((child) => child.textContent).join(''); }
+  insertBefore(child: Node, before: Node | null) {
+    child.parentNode?.removeChild(child);
+    const at = before ? this.childNodes.indexOf(before) : -1;
+    this.childNodes.splice(at < 0 ? this.childNodes.length : at, 0, child);
+    child.parentNode = this;
+    return child;
+  }
+  appendChild(child: Node) { return this.insertBefore(child, null); }
+  removeChild(child: Node) { this.childNodes.splice(this.childNodes.indexOf(child), 1); child.parentNode = null; return child; }
+  setAttribute(name: string, value: unknown) { this.attributes[name] = String(value); }
+  removeAttribute(name: string) { delete this.attributes[name]; }
+  addEventListener(type: string, listener: (event: unknown) => void) { this.listeners[type] = listener; }
+  removeEventListener() {}
+  all(): Node[] { return this.childNodes.flatMap((child) => [child, ...child.all()]); }
+}
+
+const state = { conversationId: 'c1', callId: 'k1', startedAt: 0, agents: [], lead: '', caption: [], voice: undefined };
+
+/** The in-call screen drawn while the app says `routes`; `tap` presses the sound button and returns what the page sent the app. */
+function screen(routes: { routes: string[]; current?: string } | null) {
+  const body = new Node('body');
+  const document = Object.assign(new Node('#document'), { body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data), addEventListener() {}, removeEventListener() {} });
+  // the screen's clock ticks every second; its timers must not keep this test process alive
+  const later = (run: () => void, ms?: number) => setTimeout(run, ms).unref();
+  const context: Record<string, any> = { document, console, setTimeout: later, clearTimeout, queueMicrotask, setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(), clearInterval, requestAnimationFrame: (run: () => void) => later(run, 0), cancelAnimationFrame: clearTimeout };
+  context.window = context.self = context;
+  vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
+  context.page.phoneRoutes.value = routes;
+  const root = body.appendChild(new Node('div'));
+  context.page.render(context.page.h(context.page.InCall, { state, layout: 'phone', onHangUp() {} }), root);
+  const button = root.all().find((node) => (node.attributes.class ?? '').split(' ').includes('sound'));
+  return {
+    button,
+    label: button?.textContent.trim(),
+    text: root.textContent,
+    tap(): Array<Record<string, unknown>> {
+      context.sent = [];
+      button!.listeners.click!.call(button!, { type: 'click' }); // Preact's handler reads its own element as this
+      return JSON.parse(JSON.stringify(context.sent)); // made in the page's own realm: plain objects for deepEqual
+    },
+  };
+}
+
+test('on the phone: one tap on the sound button sends the call to the speaker – no menu', () => {
+  const one = screen({ routes: ['earpiece', 'speaker'], current: 'earpiece' });
+  assert.ok(one.button, 'the sound button is on the call screen');
+  assert.equal(one.label, 'icon-phone Phone');
+  assert.equal(one.button!.attributes['aria-pressed'], 'false');
+  assert.deepEqual(one.tap(), [{ t: 'call.audioRoute', route: 'speaker' }]);
+});
+
+test('on the speaker the same button shows it, and a tap goes back to the phone', () => {
+  const one = screen({ routes: ['earpiece', 'speaker'], current: 'speaker' });
+  assert.equal(one.label, 'icon-speaker-high Speaker');
+  assert.equal(one.button!.attributes['aria-pressed'], 'true');
+  assert.deepEqual(one.tap(), [{ t: 'call.audioRoute', route: 'earpiece' }]);
+});
+
+test('with Bluetooth connected the taps go phone → speaker → Bluetooth → phone', () => {
+  assert.deepEqual(screen({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'speaker' }).tap(), [{ t: 'call.audioRoute', route: 'bluetooth' }]);
+  assert.deepEqual(screen({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'bluetooth' }).tap(), [{ t: 'call.audioRoute', route: 'earpiece' }]);
+});
+
+test('without the app\'s routes (a PC, an older app) or with one route there is no sound button', () => {
+  assert.equal(screen(null).button, undefined);
+  assert.equal(screen({ routes: ['speaker'], current: 'speaker' }).button, undefined);
+});

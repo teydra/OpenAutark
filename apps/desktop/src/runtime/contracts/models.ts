@@ -152,8 +152,8 @@ export interface AccountService {
   candidates(engine: EngineId, model?: string): Account[];
   markLimited(id: string, until: number, limits?: AccountLimits): void;
   updateLimits(id: string, limits: AccountLimits): void;
-  /** A turn found the account signed out ('needs_login') or its CLI missing ('error'); true when its state changed. */
-  markUnavailable(id: string, state: 'needs_login' | 'error'): boolean;
+  /** A turn found the account signed out ('needs_login'), its CLI missing ('error') or its server on this PC not answering ('unreachable'); true when its state changed. */
+  markUnavailable(id: string, state: 'needs_login' | 'error' | 'unreachable'): boolean;
   /** 06.12.2026: switches the account off with the reason (a payment problem), or – undefined – clears the reason only; true when it changed (optional so simple fakes stay valid). */
   setHold?(id: string, hold?: AccountHold): boolean;
   usage(refresh?: boolean): Promise<UsageSummary[]>;

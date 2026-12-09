@@ -17,7 +17,7 @@
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type {
-  CaldavInput, CalendarAccountState, CalendarEvent, CalendarSource, CalendarSourceKind, FreeBusy, MeetingInput, MeetingReply,
+  CaldavInput, CalendarAccountState, CalendarEvent, CalendarSource, CalendarSourceKind, FreeBusy, MeetingInput, MeetingKind, MeetingReply,
 } from '../../../shared/model/calendar.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -189,7 +189,7 @@ export class CalendarSourcesImpl implements CalendarSources {
   row(rowId: string): CalendarEvent | undefined { return this.writes.row(rowId); }
   writer(ownerId: string, sourceId?: string): { source: CalendarSource } | { reason: string } { return this.writes.writer(ownerId, sourceId); }
   putMeeting(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent> { return this.writes.put(ownerId, input, options); }
-  removeMeeting(rowId: string): Promise<void> { return this.writes.remove(rowId); }
+  removeMeeting(rowId: string, reason?: string): Promise<void> { return this.writes.remove(rowId, reason); }
   replyMeeting(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined> { return this.writes.reply(rowId, answer, comment); }
   freeBusy(ownerId: string, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]> { return this.writes.freeBusy(ownerId, addresses, from, to); }
 
@@ -206,7 +206,8 @@ export class CalendarSourcesImpl implements CalendarSources {
   /** writable: the AI's entries can go there now (Google also: this PC mirrors the to-do blocks). */
   private view(record: SourceRecord): CalendarSource {
     const writes = !this.writes.whyNot(record) || (record.kind === 'google' && this.mirror.writes(record));
-    return publicSource(record, this.syncing.has(record.id) ? 'syncing' : record.status, writes);
+    const kinds: MeetingKind[] = record.kind === 'google' ? ['meet'] : record.kind === 'microsoft' && this.repo.state(record.id).meetingProvider ? ['teams'] : [];
+    return { ...publicSource(record, this.syncing.has(record.id) ? 'syncing' : record.status, writes), ...(kinds.length ? { meetingKinds: kinds } : {}) };
   }
 
   private require(id: string): SourceRecord {

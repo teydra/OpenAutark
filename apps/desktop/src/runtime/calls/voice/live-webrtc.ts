@@ -4,15 +4,14 @@
 // delegation there becomes `delegated`, and inform / tell / redirect / setQuiet go out there as Live's context and
 // instruction events. Decision (NOTES-P4.md §1, tested 07.12.2026 with the login): the sideband works for the ChatGPT
 // login too, so the runtime holds it in both routes; the device relay (calls.voiceEvents) feeds the same parser.
-// Two dialects of one protocol: 'codex' (chatgpt.com codex/realtime/calls; events session.context.append, turn.*,
-// delegation.created) and 'public' (api.openai.com/v1/live/sessions; session.thinking/commentary/instructions.append,
-// session.*_transcript.delta, session.delegation.created) – the parser takes both names wherever they differ.
+// Two dialects of one protocol – 'codex' (chatgpt.com codex/realtime/calls: session.context.append, turn.*, delegation.created) and 'public' (api.openai.com/v1/live/sessions: session.thinking/commentary/instructions.append, session.*_transcript.delta, session.delegation.created) – the parser takes both names.
 // Owns: call creation, the sideband and the event mapping. Never: reads a token itself (the route gets it from
 // login-token.ts or the account's key), logs one, or sends one anywhere but OpenAI.
 
 import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { EngineSocket, SocketFactory } from '../realtime/engine.ts';
+import { Asked } from './asked.ts';
 import { LastWords, later, type Later } from './last-words.ts';
 import { redactSecrets } from './login-token.ts';
 
@@ -146,6 +145,7 @@ export class LiveSideband implements LiveVoiceSession {
   private heardText = '';
   private saidText = '';
   private answering = false;
+  private readonly asking = new Asked(); // a voice's answer nobody asked for is a filler of its own
   private delegation: string | null = null;
   private informed = new Map<string, string>();
   private instructions: string;
@@ -194,7 +194,7 @@ export class LiveSideband implements LiveVoiceSession {
           if (this.answering && !this.turns) this.finishAnswer(''); // no turn events (public dialect): the person talks, the answer is over
           this.uncut(); // the person talks: what the voice says next is an answer to them
         }
-        if (!this.heardText) { this.userFlushed = false; events.speechStarted(); }
+        this.asking.ask(); if (!this.heardText) { this.userFlushed = false; events.speechStarted(); }
         this.heardText += text;
         events.heardPartial(this.heardText.trim(), 'person-mic');
         return;
@@ -211,7 +211,7 @@ export class LiveSideband implements LiveVoiceSession {
       }
       case 'turn.created': {
         this.turns = true;
-        const role = turnOf(event)?.role;
+        const role = turnOf(event)?.role; if (role === 'user') this.asking.ask();
         if (role === 'assistant') { this.flushHeard(); if (this.last.on) this.last.end(); else if (!this.answering) this.startAnswer(); }
         return;
       }
@@ -219,7 +219,7 @@ export class LiveSideband implements LiveVoiceSession {
         this.turns = true;
         const turn = turnOf(event);
         const transcript = typeof turn?.transcript === 'string' ? turn.transcript.trim() : '';
-        if (turn?.role === 'user') {
+        if (turn?.role === 'user') { this.asking.ask();
           const partly = this.turnFlushed; // an answer began mid-turn: pieces of this turn already went out as lines
           this.turnFlushed = false;
           // its words went out already (the answer began first); else only the rest, never the whole turn again: a repeat
@@ -307,7 +307,7 @@ export class LiveSideband implements LiveVoiceSession {
     const was = this.answering;
     this.saidText = '';
     this.answering = false;
-    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length });
+    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...this.asking.mark() });
     if (was || text) this.options.events.answerDone();
   }
 
@@ -352,7 +352,7 @@ export class LiveSideband implements LiveVoiceSession {
 
   tell(text: string): void {
     const clean = text.trim();
-    if (clean) this.context(clean, 'speakable');
+    if (clean) { this.asking.ask(); this.context(clean, 'speakable'); }
   }
 
   redirect(instructions: string): void {

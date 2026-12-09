@@ -31,6 +31,25 @@ public final class CallAudioRouteRuleTest {
         check("earpiece".equals(CallAudioRouteRule.current(-1, false, false, all)), "nothing set: the earpiece");
         check("speaker".equals(CallAudioRouteRule.current(-1, false, false, List.of("speaker"))) && "earpiece".equals(CallAudioRouteRule.current(-1, false, false, List.of())), "a phone without earpiece is on its speaker");
         check("earpiece".equals(CallAudioRouteRule.current(-1, false, true, List.of("earpiece", "speaker"))), "SCO on but no Bluetooth device offered: not bluetooth");
+
+        // the call volume: Android's low default (voice call 0..5, a phone that never called sits at 2-3) is lifted to the route's floor, never lowered
+        check(CallAudioRouteRule.volumeFor("earpiece", 2, 5) == 4 && CallAudioRouteRule.volumeFor("speaker", 2, 5) == 5, "a quiet call stream: earpiece 70%, speaker 90% of the range");
+        check(CallAudioRouteRule.volumeFor("speaker", 3, 7) == 7 && CallAudioRouteRule.volumeFor("earpiece", 3, 7) == 5 && CallAudioRouteRule.volumeFor("bluetooth", 1, 7) == 5, "7 steps: 7 on the speaker, 5 on the ear and Bluetooth");
+        check(CallAudioRouteRule.volumeFor("earpiece", 5, 5) == 5 && CallAudioRouteRule.volumeFor("earpiece", 4, 5) == 4, "already loud enough: left alone");
+        check(CallAudioRouteRule.volumeFor("earpiece", 0, 5) == 4 && CallAudioRouteRule.volumeFor("speaker", 9, 5) == 5, "muted is lifted too; never above the maximum");
+        check(CallAudioRouteRule.volumeFor("speaker", 3, 0) == 3, "no range known: unchanged");
+
+        // one call's volume (Vera 09.12.): the level before the call comes back at its end; each route lifts once, so a turn-down stays
+        CallAudioRouteRule.CallVolume call = new CallAudioRouteRule.CallVolume(2);
+        check(call.before() == 2, "the level before the call is kept for its end");
+        check(call.arrive("earpiece", 2, 5) == 4, "first arrival on the earpiece: lifted to its floor");
+        check(call.arrive("earpiece", 1, 5) == -1, "back on the earpiece after a turn-down with the volume keys: left alone");
+        check(call.arrive("speaker", 1, 5) == 5, "first arrival on the speaker: lifted to its floor");
+        check(call.arrive("speaker", 2, 5) == -1 && call.arrive("earpiece", 2, 5) == -1, "switching back and forth: no more lifts");
+        check(call.before() == 2, "the level to give back does not follow the lifts");
+        CallAudioRouteRule.CallVolume loud = new CallAudioRouteRule.CallVolume(5);
+        check(loud.arrive("speaker", 5, 5) == -1 && loud.before() == 5, "already loud: nothing to set, the same level comes back");
+        check(new CallAudioRouteRule.CallVolume(3).arrive(null, 3, 5) == -1, "no route known: nothing to set");
         System.out.println(assertions + " call audio route assertions passed.");
     }
 }

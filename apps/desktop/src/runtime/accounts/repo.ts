@@ -41,7 +41,7 @@ export class AccountRepo {
   }
 
   save(a: Account): Account {
-    const added = this.log !== undefined && !this.db.get('SELECT 1 FROM accounts WHERE id = ?', [a.id]);
+    const added = !this.db.get('SELECT 1 FROM accounts WHERE id = ?', [a.id]);
     this.db.run(`INSERT INTO accounts (id, provider, label, auth, home, base_url, secret_id, env_var, state, plan, email, limits, cooling_until, priority, enabled, detected, device_id, created_at, checked_at, credits, extra_usage, this_pc_only, hold, plan_voice, check_message)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, label = excluded.label, auth = excluded.auth, home = excluded.home,
@@ -55,7 +55,7 @@ export class AccountRepo {
       a.hold ? toJson(a.hold) : null, int(a.planVoice === true), a.checkMessage ?? null,
     ]);
     if (added) this.log?.info('account added', { account: a.id, provider: a.provider });
-    return a;
+    return added ? this.get(a.id) ?? a : a; // a new row as stored: the database sets a default (migration 134: the plan voice)
   }
 
   remove(id: string): void {

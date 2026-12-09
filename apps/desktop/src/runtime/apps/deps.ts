@@ -31,6 +31,8 @@ export interface AppsDeps {
   services: AppsServices;
   /** <data>: the connectors live in <data>/connectors. */
   dataDir: string;
+  /** The company workspace on this PC (a mailbox's relative contactStopFile is read from it). */
+  workspace?: string;
   /** kv namespace 'apps': the tool caches ('tools:<id>'), the mail marks ('mailmark:<id>'), the sign-ins ('oauth:*'). */
   kv: AppKv;
   /** runtime/apps/client: opens one MCP connection. */
