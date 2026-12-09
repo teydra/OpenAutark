@@ -2,7 +2,8 @@
 // desktop an image, a video or a PDF (issue #1, 07.12.2026) of a message opens in the side pane (side-pane.ts); every other file opens with the
 // system app. B-084: on the phone everything the media layer shows (image, video, recording, PDF) opens in the chat's
 // area the same way; any other file is saved – inside the Android app to its Downloads (pwa/phone-download.ts), in a
-// browser as a download (a first tap waits for the bytes, lib/files.ts fileUrlReady). B-080: openAttachment and showAttachment (the file in its folder)
+// browser as a download (a first tap waits for the bytes, lib/files.ts fileUrlReady; one too big for that read goes the
+// file's own way, media-save.ts). While it saves the chip spins; a picture that cannot load is a chip, not a spinner. B-080: openAttachment and showAttachment (the file in its folder)
 // are also the message menu's "Open <name>" and "Show <name> in folder" (MessageActions.tsx) – one click opens once.
 // B-082 (nothing is lost): a draft's audio chip plays inline (one recording at a time), offers "Transcribe again"
 // (onRetry; the field keeps its focus, so the text goes to its caret) and deletes (x; a chip held in this page,
@@ -16,7 +17,7 @@ import { signal } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { Attachment, Message } from '../../shared/model/chat.ts';
 import { Icon, IconButton, Spinner } from '../lib/ui.tsx';
-import { fileUrlReady, useFileUrl } from '../lib/files.ts';
+import { fileUrlReady, PREVIEW_MAX, useFileUrl } from '../lib/files.ts';
 import { fileSize } from '../lib/format.ts';
 import { durationLabel } from '../workspace/media-facts.ts';
 import { platform } from '../lib/platform.ts';
@@ -31,19 +32,29 @@ import { textKind, viewKind } from '../workspace/media-facts.ts';
 import { saveFile } from '../workspace/media-save.ts';
 import { showMedia, showVideo } from './side-pane.ts';
 
+/** Files a tap is saving right now: their chips spin (a big one takes a while over the link). */
+const saving = signal<ReadonlySet<string>>(new Set());
+const setSaving = (fileId: string, on: boolean) => {
+  const next = new Set(saving.peek());
+  if (on) next.add(fileId); else next.delete(fileId);
+  saving.value = next;
+};
+
 async function openFile(attachment: Attachment): Promise<void> {
+  if (saving.peek().has(attachment.fileId)) return;
+  setSaving(attachment.fileId, true);
   try {
     if (platform === 'desktop') { await rpc.call('files.open', { id: attachment.fileId }); return; }
     // 17.11.2026 (the owner: "Could not open file · Failed to fetch" on an agent's .md): the Android app no longer
     // fetch()es the preview's blob: URL – the page's CSP allowed no connect to blob: – but saves as the Media tab's
-    // "Save to phone" does (media-save.ts: ≤ 25 MB to Downloads – identity-sync P8: over the link in a phone app, the iPhone web app too).
-    if (isAndroidApp() || onPhoneLink()) { await saveFile({ id: attachment.fileId, name: attachment.name, mime: attachment.mime, size: attachment.size, createdAt: 0 }); return; }
+    // "Save to phone" does (media-save.ts: to Downloads – identity-sync P8: over the link in a phone app, the iPhone web app too).
+    if (isAndroidApp() || onPhoneLink() || attachment.size > PREVIEW_MAX) { await saveFile({ id: attachment.fileId, name: attachment.name, mime: attachment.mime, size: attachment.size, createdAt: 0 }); return; }
     const url = await fileUrlReady(attachment.fileId); // a first tap waits for the bytes
     const link = document.createElement('a');
     link.href = url;
     link.download = attachment.name;
     link.click();
-  } catch (error) { toastError(error, 'Could not open file'); }
+  } catch (error) { toastError(error, 'Could not open file'); } finally { setSaving(attachment.fileId, false); }
 }
 
 /**
@@ -70,7 +81,15 @@ export function showAttachment(attachment: Attachment): void {
 }
 
 function ImageThumb(props: { attachment: Attachment; conversationId?: string }) {
-  const url = useFileUrl(props.attachment.fileId);
+  const { fileId } = props.attachment;
+  const url = useFileUrl(fileId);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    fileUrlReady(fileId).catch(() => { if (alive) setFailed(true); });
+    return () => { alive = false; };
+  }, [fileId]);
+  if (failed && !url) return <FileChip attachment={props.attachment} conversationId={props.conversationId} />; // too large or not here: a tap opens it
   return (
     <button type="button" class="attachment-image" title={props.attachment.name} onClick={() => openAttachment(props.attachment, props.conversationId)}>
       {url ? <img src={url} alt={props.attachment.name} loading="lazy" /> : <Spinner size={14} />}
@@ -90,7 +109,7 @@ function FileChip(props: { attachment: Attachment; conversationId?: string; onRe
   return (
     <span class="file-chip">
       <button type="button" class="file-chip-open" title={attachment.name} onClick={() => openAttachment(attachment, props.conversationId)}>
-        {props.busy ? <Spinner size={14} /> : <Icon name={attachment.mime.startsWith('image/') ? 'image' : video ? 'play' : 'paperclip'} size={16} />}
+        {props.busy || saving.value.has(attachment.fileId) ? <Spinner size={14} /> : <Icon name={attachment.mime.startsWith('image/') ? 'image' : video ? 'play' : 'paperclip'} size={16} />}
         <span class="file-chip-name">{attachment.name}</span>
         {length ? <span class="file-chip-size tabular">{durationLabel(length)}</span> : null}
         {attachment.size > 0 && <span class="file-chip-size tabular">{fileSize(attachment.size)}</span>}

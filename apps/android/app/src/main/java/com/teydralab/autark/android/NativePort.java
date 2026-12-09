@@ -286,7 +286,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             if (limitUntil > 0) status.put("limit", limitUntil);

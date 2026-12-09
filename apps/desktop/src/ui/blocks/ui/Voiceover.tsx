@@ -89,7 +89,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
   const conversationId = shownConversationId.value;
   useEffect(() => { if (stored) learnKinds(conversationId ?? undefined); }, [stored, conversationId]); // 17.11.2026: a heavy video plays its light copy, as in a media block
   const copy = stored ? videoFacts.value.get(stored)?.previewFileId : undefined;
-  const media = useMediaUrl(source, copy ?? stored, { stream: true });
+  const media = useMediaUrl(source, copy ?? stored, { stream: true, kind: 'video' });
   const maxSeconds = typeof block.maxSeconds === 'number' && block.maxSeconds > 0 ? block.maxSeconds : undefined;
 
   const [phase, setPhase] = useState<Phase>('idle');
@@ -264,7 +264,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
       {parsed.cues === undefined && <p class="w-record-error" role="alert">The lines of this voice-over could not be read: {parsed.problem}</p>}
       {media.url
         ? <video ref={video} class="w-voice-video" src={media.url} muted playsInline preload="auto" aria-label="Video to speak to" controls={idle || phase === 'ready'} />
-        : <div class="b-media-missing"><span>{media.failed ? 'The video could not be opened.' : 'Loading the video…'}</span></div>}
+        : media.note ?? <div class="b-media-missing"><span>{media.failed ? 'The video could not be opened.' : 'Loading the video…'}</span></div>}
       {showStage && <CueStage cues={cues} time={time} running={recording} wpm={words.wpm} count={phase === 'countdown' ? count : 0} />}
       {idle && cues.length > 0 && (
         <ol class="w-voice-lines" aria-label="Lines to speak">

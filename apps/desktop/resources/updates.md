@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.43
 
 Phone: recording a code or pattern (phone.record_input) is now the person's own Start and Stop – a small red bar waits at the top (drag it up or down), nothing is seen before Start, ↺ Redo clears a try, ✕ cancels. It shows over the lock screen and keeps the screen on, and a second recording on the same phone is refused instead of ending the first. Entering an unlock recording (phone.enter_input) wakes the phone and swipes up to the keypad or pattern itself. The person has 90 s to tap Start and a fresh 90 s to tap Stop; on the lock screen there is no ↺ Redo (a second try there would count against the lock), and a timeout says so on the phone before the bar goes. An unlock replay does not swipe when the phone wakes straight onto the keypad.
+Phone: a big video, recording or picture from a chat now plays on the phone (it loads when the person taps "Load video", and shows how far it is), and Save to phone / Download saves a big file instead of showing a bare icon: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). A file that cannot be played, shown or saved says why in plain words and how to get it. Nothing is read or sent until the person taps.
 Nothing from an older version has to be repaired; an unlock recording made before this still replays.
 
 ## 0.3.42

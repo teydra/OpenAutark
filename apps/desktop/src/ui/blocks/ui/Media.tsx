@@ -3,7 +3,9 @@
 // (desktop: imported into the blob store, then shown) and remote URLs (click-to-load).
 // X09: players stream a stored file (lib/media-stream.ts: wf-file:// on the desktop, /files on the
 // PWA, with Range requests) instead of reading it through files.read, so renders over 8 MB play
-// and seek; images keep the files.read object URL. A PWA player's URL carries the
+// and seek; images keep the files.read object URL (a too large one: wf-file:// on the desktop). A phone app has no
+// streaming route: its bytes come over the link (media-link.tsx: loads, the Load button, or the line saying why not).
+// A file that cannot be shown or played says so, never a bare icon. A PWA player's URL carries the
 // device token, so it gets playerGuard() (no download, casting or context menu).
 // A stored image opens as a tab on a click (desktop): inside a tab area in that area, in a message in its chat's area
 // (chat/side-pane.ts), else where the frame says (workspace/pages.ts openMedia); players keep their own
@@ -13,16 +15,18 @@
 import { useContext, useEffect, useState } from 'preact/hooks';
 import type { UiBlock } from '../../../shared/blocks/catalog.ts';
 import { showMedia } from '../../chat/side-pane.ts';
-import { useFileUrl } from '../../lib/files.ts';
+import { fileUrlReady, useFileUrl } from '../../lib/files.ts';
 import { playerGuard, streamUrl } from '../../lib/media-stream.ts';
 import { platform } from '../../lib/platform.ts';
-import { rpc } from '../../lib/rpc.ts';
+import { errorText, rpc } from '../../lib/rpc.ts';
 import { learnKinds, videoFacts } from '../../lib/media-kinds.ts';
 import { shownConversationId } from '../../lib/store.ts';
 import { Icon } from '../../lib/ui.tsx';
+import { onPhoneLink } from '../../pwa/phone-link.ts';
 import { openMedia } from '../../workspace/pages.ts';
 import { SpaceContext } from '../../workspace/space.ts';
 import { isFileId, isRemoteUrl } from '../host.ts';
+import { CantShow, useLinkFile, type LinkKind } from './media-link.tsx';
 import { items, s } from './util.ts';
 
 const pathIds = new Map<string, Promise<string>>();
@@ -30,14 +34,17 @@ const pathIds = new Map<string, Promise<string>>();
 /**
  * Resolves a media source to a displayable URL; a valid `preferred` file id wins over `src`.
  * Remote URLs wait for `load()`. `stream`: a stored file plays from its streaming URL where this
- * platform has one (then files.read is never called for it).
+ * platform has one (then files.read is never called for it). While there is no URL, `note` is what
+ * to show in its place (a phone app's Load button and progress, or the line saying why not).
  */
-export function useMediaUrl(src: string, preferred?: string, options: { stream?: boolean } = {}): { url: string | null; remote: boolean; load(): void; failed: boolean } {
+export function useMediaUrl(src: string, preferred?: string, options: { stream?: boolean; kind?: LinkKind } = {}) {
+  const kind = options.kind ?? 'image';
   const stored = preferred && isFileId(preferred) ? preferred : isFileId(src) ? src : null;
   const remote = !stored && isRemoteUrl(src);
   const [clicked, setClicked] = useState(false);
   const [imported, setImported] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<{ id: string; why: string } | null>(null);
   useEffect(() => {
     if (stored || remote || !src || src.startsWith('data:')) return;
     // A workspace path without a stored file: import once (content-addressed, deduplicated) and show by id.
@@ -53,9 +60,22 @@ export function useMediaUrl(src: string, preferred?: string, options: { stream?:
   }, [src, stored]);
   const id = stored ?? imported;
   const streamed = options.stream && id ? streamUrl(id) : null;
-  const blobUrl = useFileUrl(id && !streamed ? id : null);
-  const url = remote ? (clicked ? src : null) : !stored && src.startsWith('data:image/') ? src : streamed ?? blobUrl;
-  return { url, remote, load: () => setClicked(true), failed };
+  const link = onPhoneLink();
+  const linked = useLinkFile(link && !streamed ? id : null, kind);
+  const preview = !link && !streamed ? id : null;
+  const blobUrl = useFileUrl(preview);
+  useEffect(() => {
+    if (!preview) return undefined;
+    let alive = true;
+    fileUrlReady(preview).catch((error: unknown) => { if (alive) setProblem({ id: preview, why: errorText(error) }); });
+    return () => { alive = false; };
+  }, [preview]);
+  const why = preview && problem?.id === preview && !blobUrl ? problem.why : '';
+  // the desktop streams a stored picture the preview reads refused (its size)
+  const whole = why && platform === 'desktop' ? streamUrl(preview!) : null;
+  const url = remote ? (clicked ? src : null) : !stored && src.startsWith('data:image/') ? src : streamed ?? (link ? linked.url : blobUrl ?? whole);
+  const note = url || remote ? null : linked.note ?? (why ? <CantShow kind={kind} fileId={preview} why={why} /> : null);
+  return { url, remote, load: () => setClicked(true), failed, note, id };
 }
 
 function fileName(src: string): string {
@@ -82,7 +102,8 @@ export function MediaImage(props: { src: string; fileId?: string; alt?: string }
       </button>
     );
   }
-  return <div class="b-media-missing"><Icon name="image" size={18} /><span>{media.failed ? fileName(props.src) : ''}</span></div>;
+  if (media.note) return media.note;
+  return <div class="b-media-missing"><Icon name="image" size={18} /><span>{media.failed ? `${fileName(props.src)} could not be opened.` : 'Loading picture…'}</span></div>;
 }
 
 export function MediaPlayer(props: { src: string; fileId?: string; kind: 'audio' | 'video' }) {
@@ -91,12 +112,15 @@ export function MediaPlayer(props: { src: string; fileId?: string; kind: 'audio'
   const conversationId = shownConversationId.value;
   useEffect(() => { if (props.kind === 'video' && stored) learnKinds(conversationId ?? undefined); }, [props.kind, stored, conversationId]);
   const copy = props.kind === 'video' && stored ? videoFacts.value.get(stored)?.previewFileId : undefined;
-  const media = useMediaUrl(props.src, copy ?? props.fileId, { stream: true });
+  const media = useMediaUrl(props.src, copy ?? props.fileId, { stream: true, kind: props.kind });
+  const [broken, setBroken] = useState<string | null>(null); // the URL the player could not play
+  if (media.url && media.url === broken) return <CantShow kind={props.kind} fileId={stored ?? media.id} />;
   if (media.url) {
     const guard = playerGuard(media.url);
+    const failed = () => setBroken(media.url);
     return props.kind === 'audio'
-      ? <audio class="b-media-audio" src={media.url} controls preload="metadata" {...guard} />
-      : <video class="b-media-video" src={media.url} controls preload="metadata" playsInline {...guard} />;
+      ? <audio class="b-media-audio" src={media.url} controls preload="metadata" onError={failed} {...guard} />
+      : <video class="b-media-video" src={media.url} controls preload="metadata" playsInline onError={failed} {...guard} />;
   }
   if (media.remote) {
     return (
@@ -105,7 +129,8 @@ export function MediaPlayer(props: { src: string; fileId?: string; kind: 'audio'
       </button>
     );
   }
-  return <div class="b-media-missing"><Icon name="file" size={18} /><span>{isFileId(props.src) ? '' : fileName(props.src)}</span></div>;
+  if (media.note) return media.note;
+  return <div class="b-media-missing"><Icon name="file" size={18} /><span>{media.failed ? `${fileName(props.src)} could not be opened.` : `Loading ${props.kind}…`}</span></div>;
 }
 
 /** image | audio | video from the declared kind or the file extension. */
