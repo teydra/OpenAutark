@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { askToJoin, leaveCall, meetSnapshotScript, meetState, onMeet, readMeet, typeName, type MeetControl, type MeetPage, type MeetSnapshot } from '../../../src/runtime/calls/meet/meet-dom.ts';
+import { askToJoin, continueAsGuest, leaveCall, meetSnapshotScript, meetState, onMeet, readMeet, typeName, type MeetControl, type MeetPage, type MeetSnapshot } from '../../../src/runtime/calls/meet/meet-dom.ts';
 
 const ctl = (label: string, x = 100, y = 100, disabled = false): MeetControl => ({ label, x, y, disabled });
 const snap = (text: string, controls: MeetControl[], field: MeetSnapshot['field'] = null, url = 'https://meet.google.com/abc-defg-hij'): MeetSnapshot => ({ url, text, controls, field });
@@ -28,6 +28,8 @@ const STATES: Array<[string, string, MeetSnapshot]> = [
   ['ended', 'en', snap('You left the meeting Rejoin Submit feedback', [ctl('Rejoin'), ctl('Submit feedback')])],
   ['ended', 'de', snap('Du hast den Anruf verlassen Wieder teilnehmen', [ctl('Wieder teilnehmen')])],
   ['ended', 'en', snap('You\'ve been removed from the meeting Return to home screen', [ctl('Return to home screen')])],
+  ['prejoin', 'de', snap('Meet Kamera nicht gefunden Als Gast fortfahren Oder zum Teilnehmen anmelden Mit Google anmelden', [ctl('Als Gast fortfahren', 998, 226), ctl('Mit Google anmelden', 998, 380)])],
+  ['denied', 'de', snap('Sie können nicht an diesem Videoanruf teilnehmen. Zurück zum Startbildschirm Feedback geben Ihre Besprechung ist sicher', [ctl('Zurück zum Startbildschirm')])],
 ];
 
 test('the five states of a visit are read from the page, in German and English', () => {
@@ -88,4 +90,12 @@ test('the snapshot script only reads the page, and readMeet fills what the page 
   assert.ok(!/\.click\(|\.value\s*=|dispatchEvent|\.focus\(/.test(script), 'it changes nothing in the page');
   const page: MeetPage = { eval: async (expression) => { assert.equal(expression, script); return { url: 'https://meet.google.com/x' }; }, send: async () => ({}) };
   assert.deepEqual(await readMeet(page), { url: 'https://meet.google.com/x', text: '', controls: [], field: null });
+});
+
+test('the first step for a visitor who is not signed in is clicked once, when it is there', async () => {
+  const page = recorder();
+  assert.equal(await continueAsGuest(page, snap('', [ctl('Mit Google anmelden', 5, 5)])), false);
+  assert.equal(page.sent.length, 0);
+  assert.equal(await continueAsGuest(page, snap('', [ctl('Continue as guest', 998, 226)])), true);
+  assert.deepEqual(page.sent.map((one) => [one.method, one.params.x, one.params.y]), [['Input.dispatchMouseEvent', 998, 226], ['Input.dispatchMouseEvent', 998, 226], ['Input.dispatchMouseEvent', 998, 226]]);
 });

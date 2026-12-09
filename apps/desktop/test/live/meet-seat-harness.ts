@@ -5,7 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { SeatBrowser } from '../../src/runtime/calls/meet/seat-browser.ts';
-import { askToJoin, leaveCall, meetState, readMeet, typeName, type MeetPage } from '../../src/runtime/calls/meet/meet-dom.ts';
+import { askToJoin, continueAsGuest, leaveCall, meetState, readMeet, typeName, type MeetPage } from '../../src/runtime/calls/meet/meet-dom.ts';
 import { pageEval, type PageEval } from '../../src/runtime/calls/meet/seat-audio.ts';
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -30,7 +30,7 @@ export async function knockAndWait(seat: Seat, url: string, name: string, log: (
   await seat.send('Browser.grantPermissions', { origin: 'https://meet.google.com', permissions: ['audioCapture'] });
   await seat.send('Page.navigate', { url });
   let named = false;
-  for (let i = 0; i < 60 && !named; i += 1) { await sleep(500); named = await typeName(seat, await readMeet(seat), name); }
+  for (let i = 0; i < 60 && !named; i += 1) { await sleep(500); const now = await readMeet(seat); if (await continueAsGuest(seat, now)) { await sleep(1000); continue; } named = await typeName(seat, now, name); }
   if (!named) throw new Error(`no name field: ${await bodyText(seat)}`);
   await sleep(1000);
   let knocked = false;

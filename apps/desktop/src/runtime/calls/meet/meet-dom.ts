@@ -48,12 +48,14 @@ export function meetSnapshotScript(): string {
 // ---------------------------------------------------------------- reading the state (German and English)
 
 export const ASK_TO_JOIN = /\b(ask to join|join now|teilnahme erbitten|jetzt teilnehmen)\b/i;
+/** The first step for a visitor who is not signed in (seen live 09.12.2026, German): "Als Gast fortfahren" before the name field and the join button. */
+export const CONTINUE_AS_GUEST = /\b(continue as guest|als gast fortfahren)\b/i;
 export const LEAVE_CALL = /\b(leave call|anruf verlassen)\b/i;
 /** Controls only a meeting's bar has – the lobby's bar has a hang-up button too, but none of these. */
 const MEETING_CONTROLS = /\b(raise hand|lower hand|hand heben|hand senken|present now|share screen|send a reaction|jetzt präsentieren|bildschirm präsentieren|bildschirm freigeben|reaktion senden)\b/i;
 const REJOIN = /\b(rejoin|return to home screen|wieder teilnehmen|erneut teilnehmen|zurück zum startbildschirm)\b/i;
 const LOBBY_TEXT = /(asking to be let in|someone will let you in|wait until[^.]{0,60}(brings you into the call|lets? you in)|bitte wart[^.]{0,90}(eingelassen|zugelassen)|(eingelassen|zugelassen) (werden|wirst)|teilnahme wird angefragt)/i;
-const DENIED_TEXT = /(denied your request|request to join (was )?denied|you can.?t join this (video )?call|no one (responded|let you in)|abgelehnt|nicht an diesem anruf teilnehmen|niemand hat (auf|reagiert)|keine antwort)/i;
+const DENIED_TEXT = /(denied your request|request to join (was )?denied|you can.?t join this (video )?call|no one (responded|let you in)|abgelehnt|nicht an diesem (video)?anruf teilnehmen|niemand hat (auf|reagiert)|keine antwort)/i;
 const ENDED_TEXT = /(you left the meeting|you.ve left|removed from the (meeting|call)|the (meeting|call) has ended|call ended|du hast den anruf verlassen|sie haben den anruf verlassen|aus dem anruf entfernt|(anruf|besprechung) (wurde )?beendet)/i;
 
 const has = (snapshot: MeetSnapshot, pattern: RegExp) => snapshot.controls.some((control) => pattern.test(control.label));
@@ -65,7 +67,7 @@ export function meetState(snapshot: MeetSnapshot): MeetState {
   if (DENIED_TEXT.test(snapshot.text) && !leave) return 'denied';
   if (ENDED_TEXT.test(snapshot.text) && !leave) return 'ended';
   if (leave && LOBBY_TEXT.test(snapshot.text)) return 'lobby';
-  if (!leave && (has(snapshot, ASK_TO_JOIN) || snapshot.field)) return 'prejoin';
+  if (!leave && (has(snapshot, ASK_TO_JOIN) || has(snapshot, CONTINUE_AS_GUEST) || snapshot.field)) return 'prejoin';
   if (!leave && has(snapshot, REJOIN)) return 'ended';
   return 'unknown';
 }
@@ -102,6 +104,14 @@ export async function typeName(page: MeetPage, snapshot: MeetSnapshot, name: str
 /** Clicks "Ask to join" / "Join now" once, when it is there and not greyed out. */
 export async function askToJoin(page: MeetPage, snapshot: MeetSnapshot): Promise<boolean> {
   const control = snapshot.controls.find((one) => ASK_TO_JOIN.test(one.label) && !one.disabled);
+  if (!control) return false;
+  await click(page, control.x, control.y);
+  return true;
+}
+
+/** Clicks "Continue as guest" when the page asks for it first. False when it is not there. */
+export async function continueAsGuest(page: MeetPage, snapshot: MeetSnapshot): Promise<boolean> {
+  const control = snapshot.controls.find((one) => CONTINUE_AS_GUEST.test(one.label) && !one.disabled);
   if (!control) return false;
   await click(page, control.x, control.y);
   return true;

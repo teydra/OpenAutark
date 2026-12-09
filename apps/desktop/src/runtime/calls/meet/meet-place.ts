@@ -18,7 +18,7 @@ import type { AudioPortServer } from '../audio-port/server.ts';
 import { portOf } from '../audio-port/wiring.ts';
 import { memoryWire } from '../audio-port/wire.ts';
 import { callHub } from '../live/hub-of.ts';
-import { askToJoin, leaveCall, MEET_HOST, meetState, onMeet, readMeet, typeName, type MeetPage, type MeetSnapshot } from './meet-dom.ts';
+import { askToJoin, continueAsGuest, leaveCall, MEET_HOST, meetState, onMeet, readMeet, typeName, type MeetPage, type MeetSnapshot } from './meet-dom.ts';
 import { openSeatBrowser, type SeatBrowser } from './seat-browser.ts';
 import { pageEval, SeatPump, type PageEval } from './seat-audio.ts';
 import { seatPageScript } from './seat-page.ts';
@@ -168,7 +168,8 @@ export async function joinMeet(services: object, options: JoinMeetOptions, deps:
           if (state === 'denied') { await shutdown(words('denied')); return; }
           if (state === 'ended') { await shutdown(); return; }
           if (state === 'prejoin' && !knockedAt) {
-            if (!named) named = await typeName(handle, snapshot, name);
+            if (await continueAsGuest(handle, snapshot)) { /* the first step of a visitor who is not signed in; the name field comes next */ }
+            else if (!named) named = await typeName(handle, snapshot, name);
             else if (await askToJoin(handle, snapshot)) knockedAt = clock.now(); // once: this seat never knocks a second time
           }
           if (state === 'in-call') break;
