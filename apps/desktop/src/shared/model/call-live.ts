@@ -346,7 +346,8 @@ export const AUDIO_PORT_RATE = 24_000;
 export const AUDIO_PORT_FRAME_BYTES = 960;
 
 export type AudioPortClientFrame =
-  | { t: 'attach'; chatId?: string; callId?: string; source: 'person' | `app:${string}` | `caller:${string}` }
+  // `place` and `quiet` are for places inside Autark (runtime/calls/meet): the leg's name in the call row, and the voice listening without speaking until it is addressed. A socket client sending them is refused.
+  | { t: 'attach'; chatId?: string; callId?: string; source: 'person' | `app:${string}` | `caller:${string}`; place?: string; quiet?: true }
   | { t: 'mute'; on: boolean }
   | { t: 'end' };
 

@@ -151,7 +151,7 @@ test('the pump makes 960-byte frames from odd chunk sizes, loses no sample and t
   const page = async (expression: string) => {
     if (expression.startsWith('__autarkSeat.push')) return undefined;
     const part = pulls[call++];
-    return { b64: Buffer.from(part ?? new Uint8Array(0)).toString('base64'), t0: 1_000_000 + call * 100, under: 0, maxGap: 0, stalls: 0, maxStall: 0, dropped: 0, tracks: 1 };
+    return { b64: Buffer.from(part ?? new Uint8Array(0)).toString('base64'), under: 0, maxGap: 0, stalls: 0, maxStall: 0, dropped: 0, tracks: 1 };
   };
   const pump = new SeatPump(page);
   const frames: Uint8Array[] = [];
@@ -163,7 +163,32 @@ test('the pump makes 960-byte frames from odd chunk sizes, loses no sample and t
   assert.equal(frames.length, Math.floor(total / AUDIO_PORT_FRAME_BYTES));
   assert.deepEqual(Buffer.concat(frames), Buffer.from(source.slice(0, frames.length * AUDIO_PORT_FRAME_BYTES)));
   assert.equal(pump.stats.pulledBytes, total);
-  assert.ok(times.every((t, i) => i === 0 || t !== times[i - 1]), 'each frame has its own time');
+  assert.ok(times.every((t, i) => i === 0 || t >= times[i - 1]!), 'times never go back');
+});
+
+test('frame times are stamped where the pump pulls: one stamp per pull, the wall clock\'s, never counted from the frames', async () => {
+  // a capture clock that runs slow or fast (Windows: 119.7 s of audio in 120 s) must not move a time: each pull brings 3 frames = 60 ms of audio, 100 ms apart
+  let call = 0;
+  const page = async (expression: string) => {
+    if (expression.startsWith('__autarkSeat.push')) return undefined;
+    call += 1;
+    return { b64: Buffer.alloc(3 * AUDIO_PORT_FRAME_BYTES).toString('base64'), under: 0, maxGap: 0, stalls: 0, maxStall: 0, dropped: 0, tracks: 1 };
+  };
+  const pump = new SeatPump(page);
+  const stamps: number[] = [];
+  const before = Date.now();
+  pump.start((_frame, at) => { stamps.push(at); });
+  await new Promise((resolve) => setTimeout(resolve, 560));
+  pump.stop();
+  const after = Date.now();
+  assert.ok(call >= 4 && stamps.length === 3 * pump.stats.pulls, 'three frames per pull');
+  for (let pull = 0; pull < pump.stats.pulls; pull += 1) {
+    const three = stamps.slice(3 * pull, 3 * pull + 3);
+    assert.equal(new Set(three).size, 1, 'the frames of one pull share the pull\'s stamp');
+    assert.ok(three[0]! >= before && three[0]! <= after, 'the stamp is a wall-clock time');
+  }
+  const gap = stamps[3 * (pump.stats.pulls - 1)]! - stamps[0]!;
+  assert.ok(gap >= 80 * (pump.stats.pulls - 1), `stamps follow the pulls (${gap} ms over ${pump.stats.pulls - 1} pulls), not the 60 ms of audio each carried`);
 });
 
 test('the pump pushes the call\'s audio in batches of at most 100 ms and counts what it sent', async () => {
