@@ -26,7 +26,7 @@ test('a person\'s line in a 1:1 woke the turn: the input\'s last line names that
   h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Wie steht es?' });
   const { last } = await input(h);
   assert.match(last, new RegExp(`^→ My closing words go to Alex in ${h.chat.id}[ :"]`));
-  assert.ok(last.endsWith(`: a message to them, as "you" – only what they need. A line I post to ${h.chat.id} in this turn, not quiet, replaces them.`), last);
+  assert.ok(last.endsWith(`: a message to them, as "you" – the result, a question only they can answer or a step only they can take; no team news, no notes on my own work. A line I post to ${h.chat.id} in this turn, not quiet, replaces them.`), last);
 });
 
 test('only an agent\'s line woke the turn: no such line (the closing words reach nobody)', async () => {

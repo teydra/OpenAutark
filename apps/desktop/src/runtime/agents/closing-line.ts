@@ -16,7 +16,7 @@ import type { TurnControl, TurnPlan, TurnRequest } from './turn-types.ts';
 export function closingText(services: RuntimeServices, agentId: string, chatId: string, line?: Message): string {
   const ctx = renderContext(services, agentId);
   const title = labelTitle(ctx, chatId);
-  return `→ My closing words go to ${line ? authorName(ctx, line) : ctx.humanName} in ${chatId}${title ? ` "${title}"` : ''}: a message to them, as "you" – only what they need. A line I post to ${chatId} in this turn, not quiet, replaces them.`;
+  return `→ My closing words go to ${line ? authorName(ctx, line) : ctx.humanName} in ${chatId}${title ? ` "${title}"` : ''}: a message to them, as "you" – the result, a question only they can answer or a step only they can take; no team news, no notes on my own work. A line I post to ${chatId} in this turn, not quiet, replaces them.`;
 }
 
 /** The last line of a turn's input; `cursor` is what the turn has of its chat (finishTurn's `had`). */
