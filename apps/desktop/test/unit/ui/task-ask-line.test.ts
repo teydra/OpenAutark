@@ -51,3 +51,16 @@ test('the task detail and the chat header say it where they said "open" or "Tom 
   assert.equal(stateLine(work, names, NOW), 'Tom has it', 'without an ask it reads as before');
   assert.equal(stateLine(view('task_done001', { status: 'done', completedAt: NOW }), names, NOW, undefined, false, true).startsWith('Done'), true, 'a finished task never waits');
 });
+
+test('the run bar, Team and Work say it too: a run whose task has an open ask waits, it does not "run"', async () => {
+  const { doingText, lineText } = await import('../../../src/ui/chat/live-text.ts');
+  putTask(view('task_work0002'));
+  const run = { step: 'Running echo moved', note: 'shell.exec', taskId: 'task_work0002' };
+  assert.equal(lineText(run), 'Running echo moved', 'no ask: what it does');
+  putTask(card('task_card0009', 'task_work0002'));
+  assert.equal(lineText(run), WAITS_FOR_YOU, 'held for Allow once: the bar line says so');
+  assert.equal(doingText(run), WAITS_FOR_YOU, 'AgentProfile, WorkNow and team/model.ts read doingText');
+  assert.equal(lineText({ ...run, taskId: 'task_other002' }), 'Running echo moved', 'another task\'s ask is not this run\'s');
+  putTask(card('task_card0009', 'task_work0002', { status: 'done', rev: 2 }));
+  assert.equal(lineText(run), 'Running echo moved', 'answered: back to what it does');
+});

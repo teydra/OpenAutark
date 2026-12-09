@@ -18,7 +18,8 @@ import { agentName } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { heldTask } from '../lib/working.ts';
 import { doerOf, isMine, isOpen, questHue, questProgress, type WorkRow as Row } from './page-model.ts';
-import { askFor, openAsk } from './asks.ts';
+import { askFor } from './asks.ts';
+import { AskLine } from './AskLine.tsx';
 import { openTask } from './jump.ts';
 import { MoreButton } from './parts.tsx';
 import { taskMenu } from './task-menu.ts';
@@ -101,7 +102,7 @@ export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now
             {task.title}
           </span>
           {asking
-            ? <span class="ai-state ai-ask" role="link" onClick={(event) => { event.stopPropagation(); openAsk(focusOf(row).id); }}>{stateOf(row, props.index, now)}<Icon name="caret-right" size={11} /></span>
+            ? <AskLine taskId={focusOf(row).id} text={stateOf(row, props.index, now)} class="ai-state ai-ask" />
             : <span class="ai-state">{row.running && <span class="ai-live on" aria-hidden="true" />}{stateOf(row, props.index, now)}</span>}
           <RowFacts row={row} now={now} />
           {row.note && <span class="work-note"><Icon name="bell" size={12} />{noteLine(row.note, now)}</span>}

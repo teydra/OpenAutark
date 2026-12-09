@@ -26,7 +26,8 @@ import { isMobile, knownAgentMap, route } from '../lib/store.ts';
 import { back, go } from '../lib/router.ts';
 import { chatAreaOpen, chatPanel, setChatPanel, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
 import { taskViews } from '../lib/task-map.ts';
-import { askFor, openAsk } from '../tasks/asks.ts';
+import { askFor } from '../tasks/asks.ts';
+import { AskLine } from '../tasks/AskLine.tsx';
 import { closeTask } from '../tasks/jump.ts';
 import { letGoOfTake } from '../tasks/TodoWidget.tsx';
 import { LiveLine } from './LiveLine.tsx';
@@ -85,7 +86,7 @@ function ChatTitle(props: { chat: ConversationSummary }) {
         <div class="chat-sub" data-clock={clock12 ? '12' : undefined}>
           {away ? <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">Offline</span></span> : status
             ? <LiveLine text={status} short={liveShort(solo, runs, nameOf)} names={liveNames(solo, runs, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
-            : asking ? <button type="button" class="chat-resting chat-ask" onClick={() => openAsk(chat.id)}>{resting}<Icon name="caret-right" size={11} /></button>
+            : asking ? <AskLine taskId={chat.id} text={resting} class="chat-resting chat-ask" />
               : resting && <span class="chat-resting">{resting}</span>}
         </div>
       </div>
