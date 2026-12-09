@@ -38,7 +38,7 @@ function rig() {
     },
   });
   const acting = (name: string, waitsOn: ToolDef['waitsOn']) => tool(name, 'device', {
-    inputSchema: { type: 'object', properties: { n: { type: 'integer' } }, additionalProperties: false }, waitsOn,
+    inputSchema: { type: 'object', properties: { n: { type: 'integer' } }, additionalProperties: false }, waitsOn, needs: {},
     run: async (args) => { ran.push(args); setTimeout(effect, SOON); return answer; },
   });
   for (const surface of ['phone', 'screen', 'page'] as const) registry.register(tool(`${surface}.look`, 'read', { watches: watch(surface) }));
@@ -169,7 +169,7 @@ test('on a linked PC the wait goes with the call: nothing waits here', BOUNDED, 
     self: () => ({ id: 'dev_self' }), list: () => [{ id: 'dev_tower', n: 3, name: 'Tower', kind: 'pc', status: 'online' }],
     call: async (_id: string, _method: string, params: { args: unknown }) => { sent.push(params.args); return { content: [{ type: 'text', text: 'Done there.' }] }; },
   } as never;
-  r.registry.register(tool('far.press', 'device', { remote: true, waitsOn: 'screen', inputSchema: NO_ARGS }));
+  r.registry.register(tool('far.press', 'device', { remote: true, waitsOn: 'screen', needs: {}, inputSchema: NO_ARGS }));
   const out = await r.call('far.press', { device: 3, waitFor: { text: 'x', timeoutMs: 60_000 } });
   assert.equal(out.text, 'Done there.');
   assert.deepEqual(sent, [{ waitFor: { text: 'x', timeoutMs: 60_000 } }]);
@@ -183,4 +183,41 @@ test('what waiting reads passes the gate with the step: a file it names, the scr
   assert.deepEqual(more({ waitFor: { text: 'x' } }), []);
   assert.deepEqual(more({ waitFor: { window: 'x' } }), [{ capability: 'computer' }]);
   assert.deepEqual(more({ waitFor: { file: '/tmp/x' } }), [{ capability: 'read', path: '/tmp/x' }]);
+});
+
+test('waitFor.file takes a full path only: gate and probe read the same file', BOUNDED, async () => {
+  const r = rig();
+  for (const file of ['out.txt', '~/.ssh/id_ed25519']) {
+    assert.match((await r.call('line.send', { waitFor: { file } })).text, /^Nothing ran\. waitFor\.file needs a full path\./);
+  }
+  assert.equal(r.ran.length, 0);
+});
+
+test('registration refuses waitsOn without needs, and a second tool watching a surface', () => {
+  const r = rig();
+  assert.throws(() => r.registry.register(tool('free.press', 'device', { waitsOn: 'screen' })), /free\.press has waitsOn but no needs/);
+  const watches: SurfaceWatch = { surface: 'phone', probe: () => ({ everyMs: 10, check: async () => '' }) };
+  assert.throws(() => r.registry.register(tool('other.look', 'read', { watches })), /another tool already watches the phone/);
+  r.registry.register(tool('phone.look', 'read', { watches }));
+});
+
+test('a page wait after a step in the person\'s own Chrome is refused before the step', BOUNDED, async () => {
+  const r = rig();
+  r.registry.register(tool('own.open', 'device', { waitsOn: 'page', needs: {}, run: async () => { throw new Error('must not run'); } }));
+  const out = await r.call('own.open', { where: 'chrome', waitFor: { text: 'x' } });
+  assert.match(out.text, /^Nothing ran\. The person's own Chrome is read on the screen: waitFor\.window/);
+});
+
+test('a linked PC from before waitFor: said in plain words, and only for that refusal', BOUNDED, async () => {
+  const r = rig();
+  let message = 'Invalid arguments for far.press:\nwaitFor: unknown property – the tool takes device';
+  r.h.services.devices = {
+    self: () => ({ id: 'dev_self' }), list: () => [{ id: 'dev_tower', n: 3, name: 'Tower', kind: 'pc', status: 'online' }],
+    call: async () => { throw new WorkforceError('bad_request', message); },
+  } as never;
+  r.registry.register(tool('far.press', 'device', { remote: true, waitsOn: 'screen', needs: {}, inputSchema: NO_ARGS }));
+  const old = await r.call('far.press', { device: 3, waitFor: { text: 'x' } });
+  assert.equal(old.text, 'PC Tower runs an Autark without waitFor – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.wait.');
+  message = 'Invalid arguments for far.press:\nwaitFor.timeoutMs: must be <= 120000';
+  assert.equal((await r.call('far.press', { device: 3, waitFor: { text: 'x' } })).text, message);
 });

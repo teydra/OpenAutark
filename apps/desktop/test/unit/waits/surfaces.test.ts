@@ -30,7 +30,7 @@ function registryOf(tools: ToolDef[], extra: Partial<ToolContext> = {}) {
   const registry = new Registry({ services: () => h.services });
   for (const tool of tools) registry.register({ ...tool, worksWhen: undefined });
   let calls = 0;
-  return { h, call: async (name: string, args: Record<string, unknown>) => textOf(await registry.call(name, args, ctxFor(h, extra), `call_${++calls}`)) };
+  return { h, registry, call: async (name: string, args: Record<string, unknown>) => textOf(await registry.call(name, args, ctxFor(h, extra), `call_${++calls}`)) };
 }
 
 const SAVED = { d: 0, p: -1, rid: '1.4', role: 'text', name: 'Gespeichert' };
@@ -84,13 +84,13 @@ test('computer.key waitFor.window and computer.batch waitFor after all its steps
   assert.match(await r.call('computer.batch', { steps: [{ tool: 'key', args: { keys: 'enter' } }], waitFor: { text: 'Gespeichert' } }), /^Ran 1 of 1 steps\.[\s\S]*\nWaited \d+(\.\d)? s: it came\./);
 });
 
-function phone() {
+function phone(answer?: string) {
   let looks = 0;
   const adb = {
     tap: async () => {},
     state: async () => ({ serial: 'S9', interactive: true, locked: false, front: { pkg: 'app.notes' } }),
     uiTree: async () => ({ nodes: [{ pkg: 'app.notes', text: ++looks < 2 ? 'Speichern' : 'Gespeichert' }], truncated: false }),
-    say: async () => ({ serial: 'S9' }),
+    say: async () => ({ serial: 'S9', answer }),
   };
   return registryOf(phoneTools(adb as never));
 }
@@ -101,11 +101,23 @@ test('phone.tap waitFor.text: back the moment the phone shows it', BOUNDED, asyn
   assert.match(out, /^Tapped 1,2\.[\s\S]*\nWaited \d+(\.\d)? s: it came\.$/);
 });
 
-test('phone.say takes the same text and gone in its own waitFor, beside for and value', BOUNDED, async () => {
+test('phone.say waits like any step: text, and window as the app in front of the phone', BOUNDED, async () => {
   const r = phone();
-  assert.match(await r.call('phone.say', { text: 'Saving', waitFor: { text: 'Gespeichert' } }), /Showed the line on the phone\.\nPhone condition met after \d+ s\./);
-  assert.match(await r.call('phone.say', { text: 'Saving', waitFor: { for: 'app', value: 'app.notes' } }), /Phone condition met/);
-  assert.match(await r.call('phone.say', { text: 'Saving', waitFor: {} }), /Choose unlocked, app, text or gone/);
+  assert.match(await r.call('phone.say', { text: 'Saving', waitFor: { text: 'Gespeichert', timeoutMs: 5_000 } }), /The bubble shows my line.*\nWaited \d+(\.\d)? s: it came\.$/);
+  assert.match(await r.call('phone.say', { text: 'Saving', waitFor: { window: 'app.notes' } }), /\nWaited \d+(\.\d)? s: it came\.$/);
+  assert.match(await r.call('phone.say', { text: 'Saving', waitFor: { window: 'app.other', timeoutMs: 200 } }), /it did not come in time\.$/);
+  assert.match(await r.call('phone.say', { text: 'Unlock', waitFor: { for: 'unlocked' } }), /waitFor\.for: unknown property/);
+});
+
+test('phone.say asking: waitFor runs after ✓, not after ✕, another button or no answer', BOUNDED, async () => {
+  const wanted = { text: 'May I?', ask: true, waitFor: { window: 'app.notes' } };
+  assert.match(await phone('yes').call('phone.say', wanted), /answered ✓[\s\S]*\nWaited \d+(\.\d)? s: it came\.$/);
+  for (const answer of ['no', 'Later', 'none']) assert.doesNotMatch(await phone(answer).call('phone.say', wanted), /Waited/, answer);
+});
+
+test('waitFor.window on a phone is the phone\'s, so it asks no PC screen from the gate', () => {
+  const say = registryOf(phoneTools({} as never)).registry.get('phone.say')!;
+  assert.deepEqual(say.needs!.more!({ waitFor: { window: 'x' } }, {} as never), []);
 });
 
 test('browser.act waitFor on a page: the person\'s browser listens on the step\'s tab, in turns of its own longest wait', BOUNDED, async () => {

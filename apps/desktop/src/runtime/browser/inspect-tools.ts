@@ -7,14 +7,13 @@
 
 import type { ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { text } from '../tools/types.ts';
-import { WorkforceError } from '../../shared/errors.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { SIDE_TEXT_MAX, SIDE_WAIT_MAX_MS } from '../../shared/model/side-browser.ts';
 import type { BrowserService } from './service.ts';
 import { consoleOf, evaluate, find, networkOf, wait, WAIT_MAX_MS, type WaitFor } from './inspect.ts';
 import { sideCall, sidePage } from './side.ts';
 import { pageText, PLACE_NAMES, sideOn, TAB_PROP, UNTRUSTED, useOf, WHERE_PROP, type On, type Places } from './place.ts';
-import { seconds, waitLine, waitUntil, type Probe } from '../waits/engine.ts';
+import { waitLine, waitUntil, type Probe } from '../waits/engine.ts';
 
 const LIMIT = { type: 'integer', minimum: 1, maximum: 200 };
 const ON = { tab: TAB_PROP, where: WHERE_PROP };
@@ -140,15 +139,13 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
       const seen = look();
       if (!seen) return text(waitLine(waited));
       const { page, met, changed } = seen;
-      const came = `Waited ${seconds(waited.afterMs)} s: ${met ? 'it came' : 'it did not come in time'}`;
-      const rest = place === 'own' ? ` · page ${changed ? 'changed' : 'did not change'}.` : !met && seen.error ? ` (${seen.error.slice(0, 200)}).` : '.';
-      return { ...text(pageText(ctx, place, page, seen.body, came + rest)), structured: { url: page.url, tab: page.tab, met, ...(place === 'own' ? { changed } : {}) } };
+      const more = place === 'own' ? ` · page ${changed ? 'changed' : 'did not change'}` : !met && seen.error ? ` (${seen.error.slice(0, 200)})` : '';
+      return { ...text(pageText(ctx, place, page, seen.body, waitLine({ met, afterMs: waited.afterMs }, { more }))), structured: { url: page.url, tab: page.tab, met, ...(place === 'own' ? { changed } : {}) } };
     },
     // `waitFor` text, gone and url after a page step, on the tab the step answered for.
     watches: {
       surface: 'page',
       probe: ({ kind, value }, { args, output }, ctx) => {
-        if ((args as { where?: string }).where === 'chrome') throw new WorkforceError('unavailable', "The person's own Chrome is read on the screen: waitFor.window, or computer.wait.");
         const tab = (output.structured as { tab?: string } | undefined)?.tab ?? (args as On).tab;
         return pageProbe(ctx, { where: (args as On).where, tab }, { [kind]: value }).probe;
       },

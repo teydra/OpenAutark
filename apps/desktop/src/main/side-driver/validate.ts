@@ -180,7 +180,7 @@ export function checkCall(raw: unknown): { call: SideBrowserCall } | { error: st
     if (action === 'act' && !call.steps?.length) fail('act needs at least one step.');
     if (action === 'describe' && call.steps?.length !== 1) fail('describe needs exactly one step.');
     if (action === 'eval' && !call.expression) fail('eval needs an expression.');
-    if (action === 'wait' && !(call.wait && (call.wait.text || call.wait.gone || call.wait.url || call.wait.change || call.wait.idle))) fail('wait needs text, url, change or idle.');
+    if (action === 'wait' && !(call.wait && (call.wait.text || call.wait.gone || call.wait.url || call.wait.change || call.wait.idle))) fail('wait needs text, gone, url, change or idle.');
     return { call };
   } catch (error) {
     if (error instanceof Invalid) return { error: error.message };

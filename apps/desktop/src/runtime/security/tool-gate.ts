@@ -109,7 +109,7 @@ function handles(args: Record<string, unknown>): string[] {
 export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Need, args: Record<string, unknown>): string {
   let effect: unknown;
   const keys = tool.needs?.effect;
-  if (keys) effect = Object.fromEntries(keys.map((key) => [key, args[key] ?? null]));
+  if (keys) effect = { ...Object.fromEntries(keys.map((key) => [key, args[key] ?? null])), ...(need.path !== undefined ? { path: need.path } : {}) };
   else if (need.path !== undefined) effect = { path: need.path };
   else if (need.capability === 'computer') effect = { app: need.app ?? null };
   else if (str(args.url)) effect = { url: str(args.url) };

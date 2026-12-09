@@ -105,7 +105,7 @@ async function observe(page: PageLike, { text, gone }: WaitFor, deadline: number
 /** One condition, event-driven, for browser.wait and a page step's `waitFor` (the caller bounds the time); answers whether it came and the change list. */
 export async function wait(browser: BrowserService, key: string, input: { tab?: string; for: WaitFor; full?: boolean; use?: UseContext }): Promise<Reviewed & { met: boolean; waitedMs: number }> {
   const conditions = [input.for.text, input.for.gone, input.for.url, input.for.change, input.for.idle].filter((value) => value !== undefined && value !== false && value !== '');
-  if (conditions.length !== 1) throw new WorkforceError('bad_request', 'Wait for exactly one of text, url, change or idle.');
+  if (conditions.length !== 1) throw new WorkforceError('bad_request', 'Wait for exactly one of text, gone, url, change or idle.');
   const ms = Math.max(input.for.timeoutMs ?? 10_000, 100);
   const { session, page } = await browser.tabOf(key, input.tab, input.use);
   const before = browser.mark(session, page);

@@ -102,7 +102,7 @@ export function waitTool(computer: ComputerService, refLabels: RefLabels, apps: 
       ctx.status('waiting on the screen');
       const probe = args.text || args.title ? screenProbe(computer, refLabels, apps, ctx, args) : undefined;
       const waited = await waitUntil(probe, { timeoutMs: Math.min(WAIT_MAX_MS, Math.max(100, args.ms ?? WAIT_DEFAULT_MS)), signal: ctx.signal });
-      return text(probe ? waitLine(waited) : `Waited ${seconds(waited.afterMs)} s.`);
+      return text(waitLine(waited, { condition: Boolean(probe) }));
     },
     // `waitFor` text, gone and window after a step on this PC's screen.
     watches: {

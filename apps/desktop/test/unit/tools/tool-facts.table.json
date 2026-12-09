@@ -134,7 +134,7 @@
   "secrets.import": {"gate":["accounts fp=effbac0c5da08ff6d00e317d9d7474b8:accounts","read path=/data/path fp=effbac0c5da08ff6d00e317d9d7474b8:read"],"gateEmpty":["accounts fp=6564237d903aecbe41d90bc694be36ec:accounts"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "secrets.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["browser","browser/bare","finance","finance/bare"],"notOffered":[]},
   "secrets.save": {"gate":["accounts fp=455fc814b36338d82aaa325160df9f11:accounts"],"gateEmpty":["accounts fp=d91487c8f1fe78904a6bb499121af401:accounts"],"hidden":["value"],"vault":["value"],"core":["browser","browser/bare","finance","finance/bare"],"notOffered":[]},
-  "shell.exec": {"gate":["commands fp=15a5634a7001649352e0eeeff263545a:commands","write path=/data/cwd fp=15a5634a7001649352e0eeeff263545a:write"],"gateEmpty":["commands fp=9fcbc350344c007b40ff7c9d45634821:commands"],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
+  "shell.exec": {"gate":["commands fp=15a5634a7001649352e0eeeff263545a:commands","write path=/data/cwd fp=41caf27fec7d4ca34fca6cf98c2fb9d8:write"],"gateEmpty":["commands fp=9fcbc350344c007b40ff7c9d45634821:commands"],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "skills.install": {"gate":["web site=example.com fp=afc8dc4ac57e5fc358c8578df21bad44:web"],"gateEmpty":["web fp=c162adedd161c73b0f8e996daaba58ef:web"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "skills.save": {"gate":["setup fp=eeec17a39fd8181ea037d109c34752b2:setup"],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "spaces.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},

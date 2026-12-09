@@ -77,9 +77,9 @@ export async function waitUntil(probe: Probe | undefined, options: { timeoutMs: 
 
 export const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
-/** "Waited 2.3 s: it came – …" or "Waited 15 s: it did not come in time." */
-export function waitLine({ met, afterMs, seen }: Waited): string {
-  const head = `Waited ${seconds(afterMs)} s: ${met ? 'it came' : 'it did not come in time'}`;
-  if (!seen) return `${head}.`;
-  return seen.startsWith('\n') ? `${head}.${seen}` : `${head} – ${seen}.`;
+/** "Waited 2.3 s: it came – …", "Waited 15 s: it did not come in time.", without a condition "Waited 2 s.". `more` ends the first line. */
+export function waitLine({ met, afterMs, seen }: Waited, { condition = true, more = '' } = {}): string {
+  const head = `Waited ${seconds(afterMs)} s${condition ? `: ${met ? 'it came' : 'it did not come in time'}` : ''}`;
+  if (seen?.startsWith('\n')) return `${head}${more}.${seen}`;
+  return `${head}${seen ? ` – ${seen}` : ''}${more}.`;
 }

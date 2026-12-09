@@ -48,10 +48,10 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
         value: { type: 'string', maxLength: 10_000, description: 'set_value text; toggle on/off; scroll direction.' },
         expect: {
           type: 'object',
-          description: 'What holds afterwards when it worked; checked.',
+          description: 'What holds of the element afterwards when it worked; checked. A window that should open: waitFor.window.',
           properties: {
             value: { type: 'string' }, toggle: { type: 'string', enum: ['on', 'off'] }, expanded: { type: 'boolean' },
-            selected: { type: 'boolean' }, gone: { type: 'boolean' }, window: { type: 'string', description: 'A window title holding this.' },
+            selected: { type: 'boolean' }, gone: { type: 'boolean' },
           },
           additionalProperties: false,
         },

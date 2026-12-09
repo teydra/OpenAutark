@@ -28,24 +28,12 @@ import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
 import type { MaintenancePhone } from './drivers.ts';
 import { maintenanceTools } from './maintenance-tools.ts';
-import { lockLine, phoneProbe, validatePhoneWait, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
+import { lockLine, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
+import { waitLine } from '../waits/engine.ts';
 
 type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & { fileStep?: PhoneFileStep };
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
-const WAIT_FIELDS = {
-  for: { type: 'string', enum: [...WAIT_CONDITIONS] },
-  value: { type: 'string', minLength: 1, maxLength: 200, description: 'App package or name, or ordinary screen text.' },
-  timeoutS: { type: 'integer', minimum: 5, maximum: 120, description: 'Default 60.' },
-};
-/** phone.say waits only after ✓, so it has a `waitFor` of its own; the one every step takes (text, gone, timeoutMs) works in it too. */
-type SayWait = PhoneWait & { text?: string; gone?: string; timeoutMs?: number };
-function sayWait(wait: SayWait): PhoneWait {
-  const kind = wait.text !== undefined ? 'text' : wait.gone !== undefined ? 'gone' : undefined;
-  const asked = kind ? { for: kind, value: wait[kind], timeoutS: (wait.timeoutMs ?? 15_000) / 1000 } as const : wait;
-  validatePhoneWait(asked);
-  return asked;
-}
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
 const BUBBLE = { type: 'boolean', description: 'true: the screen as the person sees it, with Autark’s bubble and to-do button over the app. Default: without them.' };
 const VERIFY = 'Not verified – I read phone.ui_tree before the next step.';
@@ -63,26 +51,30 @@ export function phoneTools(adb: Phone): ToolDef[] {
   const step = (ctx: ToolContext): PhoneStepOptions => ({ signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name });
   const withBubble = (ctx: ToolContext, bubble?: boolean): PhoneStepOptions => (bubble ? { ...step(ctx), bubble } : step(ctx));
 
-  const waitOn = async (args: PhoneWait, serial: string | undefined, ctx: ToolContext, prefix = '') => {
-    ctx.status('waiting for the phone');
-    const result = await waitForPhone(adb, serial, args, step(ctx));
-    const elapsed = Math.round(result.afterMs / 1000);
-    const reason = !result.met && result.state ? lockLine(result.state) : undefined;
-    const message = result.met ? `Phone condition met after ${elapsed} s.` : `Phone condition not met after ${elapsed} s.`;
-    // A wait result is not a screen read, and is not proof of authentication.
-    return { ...text([prefix, message, reason].filter(Boolean).join('\n')), structured: { met: result.met, afterMs: result.afterMs } };
-  };
-
   const wait = defineTool<PhoneWait & { serial?: string }>({
     name: 'phone.wait',
     description: 'Waits for the person to unlock their phone, an app to come to the front, or ordinary screen text to appear or disappear. Reports the condition, not screen contents. Does not tap, open apps or wake the screen.',
-    inputSchema: { type: 'object', properties: { ...WAIT_FIELDS, serial: SERIAL }, required: ['for'], additionalProperties: false },
+    inputSchema: {
+      type: 'object',
+      properties: {
+        for: { type: 'string', enum: [...WAIT_CONDITIONS] },
+        value: { type: 'string', minLength: 1, maxLength: 200, description: 'App package or name, or ordinary screen text.' },
+        timeoutS: { type: 'integer', minimum: 5, maximum: 120, description: 'Default 60.' },
+        serial: SERIAL,
+      },
+      required: ['for'], additionalProperties: false,
+    },
     category: 'device', remote: true, requires: 'device',
     needs: { gate: 'phone' },
     describe: (args, ctx) => phone(`Wait on the phone for ${args.for}`, ctx, true),
-    run: (args, ctx) => waitOn(args, args.serial, ctx),
-    // `waitFor` text and gone after any phone step.
-    watches: { surface: 'phone', probe: ({ kind, value }, { args }, ctx) => phoneProbe(adb, args.serial as string | undefined, { for: kind as 'text' | 'gone', value }, step(ctx)) },
+    async run(args, ctx) {
+      ctx.status('waiting for the phone');
+      const { state, ...waited } = await waitForPhone(adb, args.serial, args, step(ctx));
+      // A wait result is not a screen read, and is not proof of authentication.
+      return { ...text([waitLine(waited), !waited.met && state && lockLine(state)].filter(Boolean).join('\n')), structured: waited };
+    },
+    // `waitFor` text, gone and window (the app in front) after any phone step.
+    watches: { surface: 'phone', probe: ({ kind, value }, { args }, ctx) => phoneProbe(adb, args.serial as string | undefined, { for: kind === 'window' ? 'app' : kind as 'text' | 'gone', value }, step(ctx)) },
   });
 
   const devices = defineTool<Record<string, never>>({
@@ -288,9 +280,9 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
   });
 
-  const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string; waitFor?: SayWait }>({
+  const say = defineTool<{ text: string; ask?: boolean; buttons?: string[]; serial?: string }>({
     name: 'phone.say',
-    description: "Asks the person on their phone, or shows my line there, in the Autark app's bubble. ask: true asks for ✓ or ✕; buttons adds custom answers (✕ stays). The reply gives their answer, or none after 60 s. ✓ gives me the phone for this task. waitFor waits for a screen condition in the same call, after ✓ when asking.",
+    description: "Asks the person on their phone, or shows my line there, in the Autark app's bubble. ask: true asks for ✓ or ✕; buttons adds custom answers (✕ stays). The reply gives their answer, or none after 60 s. ✓ gives me the phone for this task; when asking, waitFor runs only after ✓.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -298,28 +290,25 @@ export function phoneTools(adb: Phone): ToolDef[] {
         ask: { type: 'boolean' },
         buttons: { type: 'array', maxItems: PHONE_SAY_BUTTONS_MAX, items: { type: 'string', minLength: 1, maxLength: PHONE_BUTTON_MAX }, description: 'My answers to tap, a word or a few each ("✓", "Later", "Send the invoice first").' },
         serial: SERIAL,
-        waitFor: { type: 'object', properties: { ...WAIT_FIELDS, text: { type: 'string' }, gone: { type: 'string' }, timeoutMs: { type: 'integer', minimum: 100, maximum: 120_000 } }, additionalProperties: false },
       },
       required: ['text'],
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone' }, waitsOn: 'phone',
     // A line in the bubble changes nothing on the phone; my next line or the job's end replaces it.
     describe: (args, ctx) => phone(asks(args) ? `Ask on the phone: "${short(args.text)}"` : `Show "${short(args.text)}" on the phone`, ctx, true),
     async run(args, ctx) {
-      const wanted = args.waitFor && sayWait(args.waitFor);
       const question = asks(args);
       ctx.status(question ? 'asking on the phone' : 'writing on the phone');
       const buttons = Array.isArray(args.buttons) ? args.buttons : question ? ['✓'] : undefined;
       const said = await adb.say(args.serial, args.text, buttons, step(ctx));
-      if (!question) return wanted ? waitOn(wanted, said.serial, ctx, 'Showed the line on the phone.')
-        : text("The bubble shows my line until my next one or the end of this task's phone use.");
-      if (said.answer === 'yes') return wanted ? waitOn(wanted, said.serial, ctx, 'The person answered ✓.')
-        : text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
-      if (said.answer === 'no') return text('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
-      if (said.answer && said.answer !== 'none') return { ...text(`The person tapped "${said.answer}".`), structured: { answer: said.answer } };
-      return text('No answer within 60 s – the person did not tap. My phone steps run as usual.');
+      if (!question) return text("The bubble shows my line until my next one or the end of this task's phone use.");
+      if (said.answer === 'yes') return text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
+      const unanswered = (line: string, more?: { answer: string }) => ({ ...text(line), structured: { held: true, ...more } }); // no ✓: a waitFor is skipped
+      if (said.answer === 'no') return unanswered('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
+      if (said.answer && said.answer !== 'none') return unanswered(`The person tapped "${said.answer}".`, { answer: said.answer });
+      return unanswered('No answer within 60 s – the person did not tap. My phone steps run as usual.');
     },
   });
 

@@ -7,11 +7,8 @@
 import type { SurfaceWatch, ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { lineTarget } from '../agents/chat-line.ts';
-import { commandCwd } from '../tools/builtin/files.ts';
-import path from 'node:path';
-import os from 'node:os';
 import { conditionOf, WAIT_ARG, WAIT_FOR_PROPERTY, waitNeeds, type Condition, type WaitSurface } from './condition.ts';
-import { seconds, waitLine, waitUntil, type Probe } from './engine.ts';
+import { waitLine, waitUntil, type Probe } from './engine.ts';
 import { fileProbe, processProbe, replyProbe } from './probes.ts';
 
 /** A tool with `waitsOn` takes `waitFor`, and passes the gate for what waiting reads; returns a copy. */
@@ -21,10 +18,11 @@ export function withWaitArg(tool: ToolDef): ToolDef {
   const properties = (tool.inputSchema.properties ?? {}) as Record<string, unknown>;
   if (Object.hasOwn(properties, WAIT_ARG)) throw new Error(`Tool ${tool.name} must not define its own "${WAIT_ARG}" argument.`);
   const own = tool.needs;
+  if (!own) throw new Error(`Tool ${tool.name} has waitsOn but no needs, so what its wait reads would pass no gate.`);
   return {
     ...tool,
     inputSchema: { ...tool.inputSchema, properties: { ...properties, [WAIT_ARG]: WAIT_FOR_PROPERTY } },
-    ...(own ? { needs: { ...own, more: (args, ctx) => [...(own.more?.(args, ctx) ?? []), ...waitNeeds(args, own.gate, on)] } } : {}),
+    needs: { ...own, more: (args, ctx) => [...(own.more?.(args, ctx) ?? []), ...waitNeeds(args, own.gate, on)] },
   };
 }
 
@@ -52,11 +50,12 @@ function prepared(condition: Condition, on: WaitSurface | 'none', args: Record<s
   const { kind, value } = condition;
   if (!kind) return { make: () => undefined };
   if (kind === 'file' || kind === 'process' || kind === 'reply') {
-    const early = kind === 'file' ? fileProbe(path.resolve(commandCwd(ctx, typeof args.cwd === 'string' ? args.cwd : undefined), value.replace(/^~(?=$|[\\/])/, os.homedir())))
+    const early = kind === 'file' ? fileProbe(value)
       : kind === 'process' ? processProbe(value) : replyProbe(ctx.services, ctx.agent.id, chatsOf(value, args, ctx));
     return { make: () => early, early };
   }
-  const surface = kind === 'window' ? 'screen' : on as WaitSurface;
+  const surface = kind === 'window' && on !== 'phone' ? 'screen' : on as WaitSurface;
+  if (surface === 'page' && args.where === 'chrome') throw new WorkforceError('unavailable', `The person's own Chrome is read on the screen: ${WAIT_ARG}.window, or computer.wait.`);
   const watch = watcher(surface);
   if (!watch) throw new WorkforceError('unavailable', `Nothing here reads the ${surface}, so ${WAIT_ARG}.${kind} cannot work.`);
   return { make: (output) => watch.probe({ kind, value }, { args, output }, ctx) };
@@ -80,14 +79,14 @@ export function prepareWait(tool: ToolDef, input: Record<string, unknown>, ctx: 
     args,
     close: () => probe?.close?.(),
     async after(output) {
-      // A held line (chat.send) did not go out: there is nothing to wait for.
+      // held: the step did not take effect (a line held back, a question without a ✓), so there is nothing to wait for.
       if (output.isError || (output.structured as { held?: boolean } | undefined)?.held) return output;
       let line: string;
       try {
         ctx.status(condition.kind ? `waiting for ${condition.kind}` : 'waiting');
         probe = await ready.make(output);
         const waited = await waitUntil(probe, { timeoutMs: condition.timeoutMs, signal: ctx.signal });
-        line = condition.kind ? waitLine(waited) : `Waited ${seconds(waited.afterMs)} s.`;
+        line = waitLine(waited, { condition: Boolean(condition.kind) });
       } catch (error) {
         line = `The step is done; waiting after it ${ctx.signal.aborted ? 'was stopped' : `failed: ${toErrorData(error).message}`}`;
       }

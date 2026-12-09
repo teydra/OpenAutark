@@ -24,7 +24,7 @@ const STRING = { type: 'string' };
 /** The argument as every agent reads it – short, because it stands on every acting tool. */
 export const WAIT_FOR_PROPERTY: JsonSchema = Object.freeze({
   type: 'object',
-  description: 'Waits in this same call, after the step, instead of a wait call, a sleep or polling; the answer says whether it came and after how long. One of: text / gone (shows on / leaves this screen or page), window (a PC window title), url (part of the page address, * pattern), file (path appears or changes), process (name or pid ends), reply (true: someone answers in the chat written to; or a chat id). None: just timeoutMs (default 15000).',
+  description: 'Waits in this same call, after the step, instead of a wait call, a sleep or polling; the answer says whether it came and after how long. One of: text / gone (shows on / leaves this screen or page), window (a PC window title; on a phone the app in front), url (part of the page address, * pattern), file (full path appears or changes), process (name or pid ends), reply (true: someone answers in the chat written to; or a chat id). None: just timeoutMs (default 15000).',
   properties: {
     text: STRING, gone: STRING, window: STRING, url: STRING, file: STRING, process: STRING,
     reply: { anyOf: [{ type: 'boolean' }, STRING] },
@@ -44,6 +44,7 @@ export function conditionOf(wanted: Record<string, unknown>, on: WaitsOn, tool: 
   const raw = wanted[kind];
   const value = kind === 'reply' && (raw === true || raw === 'true') ? '' : String(raw).trim();
   if (!value && !(kind === 'reply' && raw !== '')) throw bad(`${WAIT_ARG}.${kind} is empty.`);
+  if (kind === 'file' && !path.isAbsolute(value)) throw bad(`${WAIT_ARG}.file needs a full path.`);
   if ((kind === 'text' || kind === 'gone') && on === 'none') throw bad(`${tool} has no screen, so ${WAIT_ARG}.${kind} has nothing to look at. window, file, process, reply or timeoutMs work here.`);
   if (kind === 'url' && on !== 'page') throw bad(`${WAIT_ARG}.url reads a browser page's address: it works on browser.* steps.`);
   return { kind, value, timeoutMs };
@@ -54,11 +55,8 @@ export function waitNeeds(args: Record<string, unknown>, gate: SecuritySwitch | 
   const wanted = args[WAIT_ARG] as Record<string, unknown> | undefined;
   if (!wanted || typeof wanted !== 'object') return [];
   const needs: Need[] = [];
-  if (typeof wanted.file === 'string') {
-    const cwd = typeof args.cwd === 'string' ? args.cwd.trim() : '';
-    needs.push({ capability: 'read', path: cwd && !path.isAbsolute(wanted.file) ? path.join(cwd, wanted.file) : wanted.file });
-  }
-  const screen = wanted.window !== undefined || (on === 'screen' && (wanted.text !== undefined || wanted.gone !== undefined));
+  if (typeof wanted.file === 'string') needs.push({ capability: 'read', path: wanted.file.trim() });
+  const screen = (wanted.window !== undefined && on !== 'phone') || (on === 'screen' && (wanted.text !== undefined || wanted.gone !== undefined));
   if (screen && gate !== 'computer') needs.push({ capability: 'computer' });
   return needs;
 }

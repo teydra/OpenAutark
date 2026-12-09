@@ -49,6 +49,7 @@ import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { prepareWait, withWaitArg } from '../waits/step.ts';
+import { WAIT_ARG } from '../waits/condition.ts';
 import '../contracts/vectors.ts';
 
 export { resolveDevice, withDeviceArg, type DeviceTarget } from './placement.ts';
@@ -106,6 +107,8 @@ export class Registry implements ToolRegistry {
 
   register(tool: ToolDef): void {
     if (!/^[a-z][a-z0-9_.-]{0,63}$/.test(tool.name)) throw new Error(`Invalid tool name: ${tool.name}`);
+    const surface = tool.watches?.surface;
+    if (surface && this.all().some((other) => other.name !== tool.name && other.watches?.surface === surface)) throw new Error(`Tool ${tool.name}: another tool already watches the ${surface}.`);
     this.tools.set(tool.name, withWaitArg(withDeviceArg(tool)));
   }
 
@@ -353,6 +356,11 @@ export class Registry implements ToolRegistry {
       }, ctx.signal);
     } catch (error) {
       if (!nothingRan(error)) throw error;
+      // An Autark from before `waitFor` refuses the argument itself, as a property it does not know.
+      if (input[WAIT_ARG] !== undefined && error.code === 'bad_request' && error.message.includes(`${WAIT_ARG}: unknown property`)) {
+        const pc = ctx.services.devices.list().find((device) => device.id === ctx.deviceId)?.name ?? ctx.deviceId;
+        return failure(`PC ${pc} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.wait.`);
+      }
       return failure(error.message + backLater(ctx, error, ctx.deviceId));
     }
     return normalizeOutput(result);
