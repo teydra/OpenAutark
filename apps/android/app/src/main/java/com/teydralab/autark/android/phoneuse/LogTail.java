@@ -1,4 +1,4 @@
-// Owns: what of Autark's own log leaves the phone for phone.logcat (10.12.2026, quest 3.1.31 step 2): the lines of one
+// Owns: what of Autark's own log leaves the phone for phone.logcat (09.12.2026, quest 3.1.31 step 2): the lines of one
 // `logcat -v threadtime,epoch,usec` read, the newest ones within a line cap and a byte cap, and the redaction every line
 // passes before it is counted – tokens, keys, passwords, bearer headers, secret:// handles, e-mail addresses and phone
 // numbers show as [redacted] (only the message is redacted; the time, pid and tag stay readable). Pure Java, so a host test pins it.

@@ -5,7 +5,7 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
-## 0.3.44
+## 0.3.45
 
 Phone: an agent can read the status of a phone linked through the Autark app (battery, charging, screen, network, free storage, versions) and Autark's own diagnostic log over the app's link, also on mobile data and without a cable or ADB. Both are read-only, need no new Android permission, and work only while Phone use is on in the app (an older Autark app answers that it needs an update). The log holds Autark's own lines only, with tokens, keys, passwords, e-mail addresses and phone numbers masked before it leaves the phone. Installing, app and setting changes still need ADB, and say so instead of failing.
 Nothing from an older version has to be repaired.

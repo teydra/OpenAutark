@@ -1,4 +1,4 @@
-// Owns: the two read-only answers the phone gives over the Autark link for phone.status and phone.logcat (10.12.2026,
+// Owns: the two read-only answers the phone gives over the Autark link for phone.status and phone.logcat (09.12.2026,
 // quest 3.1.31 step 2, no new permission): the status from Android's plain APIs (Build, BatteryManager, display, power, keyguard,
 // connectivity, free storage, the app's own version) and the tail of Autark's own log (`logcat -d --pid=<own pid>`: an
 // app reads its own process's log without any log permission; never other apps' lines), redacted and bounded by LogTail.

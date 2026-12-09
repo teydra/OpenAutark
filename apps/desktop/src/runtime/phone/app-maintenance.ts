@@ -1,4 +1,4 @@
-// The Autark link's route for the maintenance tools (quest 3.1.31 step 2, PR 1, 10.12.2026): phone.status and phone.logcat on a
+// The Autark link's route for the maintenance tools (quest 3.1.31 step 2, PR 1, 09.12.2026): phone.status and phone.logcat on a
 // phone linked through the Autark app answer over the app's own encrypted link – no ADB, no cable, works on mobile data. Read-only,
 // no new Android permission: the status is what Android's plain APIs give, the log is Autark's own (the phone reads its own
 // process's log and masks tokens, keys, passwords, e-mail addresses and phone numbers before a line leaves it). Every other

@@ -1,4 +1,4 @@
-// Owns: the words phone.status uses for what Android reports (10.12.2026, quest 3.1.31 step 2) – the same words the ADB
+// Owns: the words phone.status uses for what Android reports (09.12.2026, quest 3.1.31 step 2) – the same words the ADB
 // route says where the fields overlap (display on / off / doze, battery as a percent). Pure Java, so a host test pins it.
 // Never: asks Android for anything (PhoneReport does), or names a value it was not given.
 package com.teydralab.autark.android.phoneuse;
