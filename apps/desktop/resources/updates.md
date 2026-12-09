@@ -5,7 +5,7 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
-## 0.3.44
+## 0.3.45
 
 Secrets: Settings › Secrets has a new button, "Find browser passwords". It looks for the passwords your browsers saved on this PC and takes the ones you choose into the encrypted catalog, so your agents can sign in to sites for you without asking each time. Chrome, Chromium, Brave, Edge, Vivaldi and Opera are read straight from their own files on Linux and macOS (every profile is its own line, with how many logins it holds). Where a browser protects its passwords (all of them on Windows, and Firefox everywhere), tap Export… next to it: the browser opens its own export page, you click Export passwords there, and Autark takes the file from Downloads, imports it and deletes it. You never pick a file, and a CSV that was already in Downloads is left alone. Logins you already have are merged, not doubled. If a browser's passwords cannot be opened (for example the keyring on this PC is not the one the browser used), the panel says so. The first-run setup has a new last step after the safety choice, "Bring in your saved passwords?", that you can skip. Nothing is read until you tap, and agents cannot start it.
 Nothing from an older version has to be repaired.
