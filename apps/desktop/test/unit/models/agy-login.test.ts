@@ -10,9 +10,10 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { agyImage } from '../../../src/runtime/models/agy/agy-image.ts';
 import { agyAccount, agyCli } from '../../../src/runtime/models/agy/cli.ts';
 import { IMAGE_LOGINS, loginsFor, STT_LOGINS } from '../../../src/runtime/models/functions.ts';
-import { generateRouted, routesFor, type RouteServices } from '../../../src/runtime/media/generate-route.ts';
+import { routesFor, type RouteServices } from '../../../src/runtime/media/generate-route.ts';
 import { Transcriber, type FetchFn } from '../../../src/runtime/voice/transcribe.ts';
 import { hearingLogin, hearingOrder } from '../../../src/runtime/voice/hear-file.ts';
 import { runCli } from '../../../src/runtime/accounts/cli.ts';
@@ -73,6 +74,8 @@ if (mode === 'silent') { setTimeout(() => done('late'), 20000); }
 if (mode === 'stray-writing') { step('run_command', {}, 'ACTIVE'); let n = 0; setInterval(() => { mkdirSync(brain, { recursive: true }); writeFileSync(path.join(brain, 'copy_' + n++), 'x'); }, 2); }
 if (mode === 'not-opened') { done('I cannot listen to audio.'); }
 if (mode === 'stray') { step('read_file', { Path: path.join(out, 'secret.txt') }, 'ACTIVE'); setTimeout(() => done('the secret'), 5000); }
+if (mode === 'image-error') { tool('generate_image', { Prompt: 'x' }); line({ event: 'step_update', step_update: { step_type: 'tool', tool_name: 'generate_image', state: 'DONE', tool_info: { error: 'private upstream detail' } } }); done('Sorry.'); }
+if (mode === 'image-quota') { tool('generate_image', { Prompt: 'x' }); line({ event: 'step_update', step_update: { step_type: 'tool', tool_name: 'generate_image', state: 'DONE', tool_info: { error: { code: 429, message: 'private upstream detail' } } } }); done('Sorry.'); }
 if (mode === 'quota') { done('', 'ERROR', 'RESOURCE_EXHAUSTED: quota exceeded'); process.exitCode = 1; }
 `;
 
@@ -111,23 +114,19 @@ function imageServices(f: Fake, accounts: Account[], uses: Record<string, string
   } as unknown as RouteServices;
 }
 
-test('the Antigravity login is a candidate only while it is connected', async () => {
+test('Antigravity is not an image choice but remains a speech choice', async () => {
   const f = await fake();
   try {
     const ids = (accounts: Account[], uses: Record<string, string> = {}) => loginsFor(imageServices(f, accounts, uses), IMAGE_LOGINS, 'image').picks.map((pick) => pick.login.value);
-    assert.deepEqual(ids([GOOGLE]), ['antigravity']);
-    assert.deepEqual(ids([{ ...GOOGLE, state: 'needs_login' }]), []);
-    assert.deepEqual(ids([{ ...GOOGLE, enabled: false }]), []);
-    assert.deepEqual(ids([GOOGLE, PLAN]), ['codex', 'antigravity'], 'the ChatGPT plan first');
-    assert.deepEqual(ids([GOOGLE, PLAN], { image: 'antigravity' }), ['antigravity', 'codex'], 'the Settings choice first');
-    assert.deepEqual(ids([GOOGLE], { image: 'off' }), []);
-    assert.equal(agyAccount({ ...imageServices(f, [GOOGLE]), agy: undefined } as never), undefined, 'no CLI runner, no candidate');
+    assert.deepEqual(ids([GOOGLE]), []);
+    assert.deepEqual(ids([GOOGLE, PLAN]), ['codex']);
+    assert.deepEqual(ids([GOOGLE, PLAN], { image: 'antigravity' }), ['codex']);
+    assert.equal(agyAccount({ ...imageServices(f, [GOOGLE]), agy: undefined } as never), undefined);
     assert.deepEqual(loginsFor(imageServices(f, [GOOGLE]), STT_LOGINS, 'stt').picks.map((pick) => pick.login.value), ['antigravity']);
-    const chosen = routesFor(imageServices(f, [PLAN, { ...GOOGLE, state: 'needs_login' }], { image: 'antigravity' }), 'image');
-    assert.equal(chosen.first?.via === 'plan' && chosen.first.login.value, 'codex', 'a chosen login that is signed out: another one stands in');
-    assert.match(chosen.note ?? '', /chosen image generation model is not available/);
+    const chosen = routesFor(imageServices(f, [PLAN, GOOGLE], { image: 'antigravity' }), 'image');
+    assert.equal(chosen.first?.via === 'plan' && chosen.first.login.value, 'codex');
     const listed = useChoices({ ...imageServices(f, [GOOGLE]), accounts: { list: () => [GOOGLE], candidates: () => [GOOGLE] }, stt: { localModels: () => ({ models: [] }) } } as unknown as RuntimeServices, []);
-    assert.ok(listed.image.some((choice) => choice.value === 'antigravity'), 'Settings offers it for images');
+    assert.ok(!listed.image.some((choice) => choice.value === 'antigravity'));
     assert.ok(listed.stt.some((choice) => choice.value === 'antigravity'), 'and for speech to text');
   } finally { f.cleanup(); }
 });
@@ -137,7 +136,7 @@ test('a picture on the Antigravity login: an agent with the image tool alone, th
   try {
     f.mode('picture');
     const s = imageServices(f, [GOOGLE]);
-    const made = await generateRouted(s, routesFor(s, 'image'), { prompt: 'a red paper boat, password hunter2' });
+    const made = await agyImage(s, GOOGLE, { prompt: 'a red paper boat, password hunter2' });
     assert.equal(made.model, 'antigravity:generate_image');
     assert.equal(made.mime, 'image/png');
     assert.deepEqual(Buffer.from(made.bytes), PICTURE);
@@ -157,19 +156,18 @@ test('a picture on the Antigravity login: an agent with the image tool alone, th
   } finally { f.cleanup(); }
 });
 
-test('a failed candidate hands on to the Antigravity login; a reference file of this PC is never allowed', async () => {
+test('the mocked backend rejects references and normalizes image errors', async () => {
   const f = await fake();
   try {
-    f.mode('picture');
-    const s = imageServices(f, [GOOGLE, PLAN]); // the fake Codex turn fails
-    const made = await generateRouted(s, routesFor(s, 'image'), { prompt: 'a boat' });
-    assert.equal(made.model, 'antigravity:generate_image');
-    assert.match(made.note ?? '', /Made with Google Antigravity instead\./);
-    f.mode('reference');
     const alone = imageServices(f, [GOOGLE]);
-    await assert.rejects(generateRouted(alone, routesFor(alone, 'image'), { prompt: 'like my photo' }), /started something else than asked/);
+    f.mode('reference');
+    await assert.rejects(agyImage(alone, GOOGLE, { prompt: 'like my photo' }), /started something else than asked/);
     f.mode('quota');
-    await assert.rejects(generateRouted(alone, routesFor(alone, 'image'), { prompt: 'x' }), (error: { code?: string; message: string }) => error.code === 'rate_limited' && !error.message.includes('RESOURCE'));
+    await assert.rejects(agyImage(alone, GOOGLE, { prompt: 'x' }), (error: { code?: string; message: string }) => error.code === 'rate_limited' && !error.message.includes('RESOURCE'));
+    f.mode('image-error');
+    await assert.rejects(agyImage(alone, GOOGLE, { prompt: 'x' }), (error: { code?: string; message: string }) => error.code === 'unavailable' && !error.message.includes('private upstream detail'));
+    f.mode('image-quota');
+    await assert.rejects(agyImage(alone, GOOGLE, { prompt: 'x' }), (error: { code?: string; message: string }) => error.code === 'rate_limited' && !error.message.includes('private upstream detail'));
     assert.equal(f.left(), false);
   } finally { f.cleanup(); }
 });
@@ -318,15 +316,12 @@ test('without the CLI on this PC the login is no candidate, so a paid key there 
   } finally { f.cleanup(); }
 });
 
-test('a failed login beside a key nobody chose says how to take the key', async () => {
+test('a connected Antigravity login does not hide an image key', async () => {
   const f = await fake();
   try {
-    f.mode('quota');
-    const s = withKey(f);
-    const routes = routesFor(s, 'image');
-    assert.equal(routes.first?.via, 'plan', 'included before billed');
-    await assert.rejects(generateRouted(s, routes, { prompt: 'x' }), (error: { code?: string; message: string }) =>
-      error.code === 'rate_limited' && error.message.endsWith('To use your key instead, choose gpt-image-1 for Images in Settings › Models.'));
+    const routes = routesFor(withKey(f), 'image');
+    assert.equal(routes.first?.via, 'model');
+    assert.equal(f.calls().length, 0);
   } finally { f.cleanup(); }
 });
 
