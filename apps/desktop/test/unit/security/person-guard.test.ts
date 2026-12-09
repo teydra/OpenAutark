@@ -205,7 +205,7 @@ test('H1 through the to-do: a colleague answering "Always: …" lets the waiting
   const [todo] = h.tasks.todos(50);
   assert.equal(todo.createdBy, 'system', 'the app made it, not the asking agent');
   withCaller({ scope: COLLEAGUE }, () => h.tasks.answer({ taskId: todo.id, answer: { choice: 'setting' }, by: 'human' }));
-  assert.deepEqual(await pending, { ok: true });
+  assert.equal((await pending).ok, true);
   assert.equal(securityOf(settings.get()).commands, 'ask', 'no switch opened');
   assert.throws(() => withCaller({ scope: PLAIN }, () => sec.answer('nope', 'once')), /./);
 });

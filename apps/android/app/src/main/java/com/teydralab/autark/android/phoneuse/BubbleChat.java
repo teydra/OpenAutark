@@ -11,7 +11,8 @@
 // picture: SHOT. The plus menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
 // photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
 // Pure, so a host test pins it.
-// Never: Android classes, or a chat line for a send – a send is a task.
+// Never: Android classes, or a chat line for a send from the to-do bubble – that is a task. Only the line written into the
+// use bubble while an agent uses the phone is a chat line, to that agent.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
@@ -78,6 +79,24 @@ final class BubbleChat {
         long seconds = Math.max(0, ms / 1000);
         long rest = seconds % 60;
         return (seconds / 60) + ":" + (rest < 10 ? "0" : "") + rest;
+    }
+
+    // ------------------------------------------------------------------ the use bubble's line: a chat line to the agent
+
+    /** What the use bubble's empty field says it writes to (owner 08.12.2026). */
+    static String destination(boolean german, String name) {
+        return (german ? "An: " : "To: ") + (name == null || name.isEmpty() ? "Autark" : name);
+    }
+
+    /** messages.send's params: the person's words into their 1:1 with the agent on the phone (the step's `chat`), said to
+     *  come from the phone bubble (`via`), so the agent reads "(from the phone bubble)". */
+    static Map<String, Object> line(String chatId, String words, String clientId) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("conversationId", chatId);
+        params.put("body", words.length() > TEXT_MAX ? words.substring(0, TEXT_MAX) : words);
+        params.put("clientId", "bubble:" + clientId);
+        params.put("via", FROM);
+        return params;
     }
 
     // ------------------------------------------------------------------ a send: tasks.addLine

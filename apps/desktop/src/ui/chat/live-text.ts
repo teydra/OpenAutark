@@ -1,6 +1,7 @@
 // The texts of running work. `doingText` is the one text for what a running run does now – its step, else its note
 // (a bare tool name reads as what the agent does, format.ts workNote), a fold's "Folding its context", "Working" while it
-// says nothing yet – for the live bar, the header, the chat row, Team and the Work page alike. The chat header's live line
+// says nothing yet, "Waits for you: allow a step" while its task's permission ask is open (24.1.16) – for the live bar,
+// the header, the chat row, Team and the Work page alike. The chat header's live line
 // (ChatHeader.tsx, LiveLine.tsx, the chat list row): who works in this chat and what, from the chat's running runs
 // (lib/working.ts runsIn; a split part carries `split`, so a group folds into one entry), the same in every window and on
 // the phone, in three lengths for the sub line's widths (chat.css) – the full line, a narrow window's line and a
@@ -17,9 +18,11 @@
 import type { Effort } from '../../shared/model/providers.ts';
 import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
 import { workNote } from '../lib/format.ts';
+import { partLabel } from '../splits/split-text.ts';
+import { askFor, WAITS_FOR_YOU } from '../tasks/asks.ts';
 
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
-export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; split?: { groupId: string; of: number } };
+export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; taskId?: string; split?: { groupId: string; of: number } };
 type NameOf = (id: string) => string | undefined;
 
 /** What a context fold's line says instead of its step (22.11.2026: the fold belongs in the bar, with a status that says so). */
@@ -30,19 +33,29 @@ export function doingOf(run: { step?: string; note?: string; fold?: true }): str
   return run.fold ? FOLD_TEXT : run.step ?? run.note;
 }
 
+/** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open waits for the person, tasks/asks.ts). */
+type Doing = { step?: string; note?: string; fold?: true; taskId?: string };
+
 /** A sentence's first letter in upper case ("running a command" → "Running a command"). */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 /** After a name and a colon a step reads on in lower case ("Running npm test" → "running npm test"; "PDF…" stays). */
 const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 /** What a run does in words ('' while it says nothing yet). */
-const doingWords = (run: { step?: string; note?: string; fold?: true }): string => {
+const doingWords = (run: Doing): string => {
+  if (run.taskId && askFor(run.taskId)) return WAITS_FOR_YOU; // 24.1.16: its step waits for the person's click on a card – not "Running …"
   const doing = doingOf(run);
   return doing?.trim() ? workNote(doing) : '';
 };
 
 /** The one text for what a running run does now: "Reading invoices.pdf", "Running a command", "Folding its context"; "Working" while it says nothing yet. */
-export function doingText(run: { step?: string; note?: string; fold?: true }): string {
+export function doingText(run: Doing): string {
   return capital(doingWords(run) || 'Working');
+}
+
+/** What a live bar line (LiveBar.tsx) says after the name: a part's label first, then what it does now (doingText). */
+export function lineText(run: Doing & { split?: Parameters<typeof partLabel>[0] }): string {
+  const doing = doingText(run);
+  return run.split ? `${partLabel(run.split)} · ${doing}` : doing;
 }
 
 /** B-057: a split group's running parts as one note, "3 of 5 parts working" (splits/split-text.ts says the same). */

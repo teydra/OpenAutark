@@ -2738,8 +2738,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   variants) brings that agent in; else, while agents listen, one Luna ask on the helper lane (`gate-prompt.ts`, roster
   cards ≤ 240 characters, `roster-cards.ts`) picks ≤ 2 within 2.5 s or the lead keeps speaking alone. Listening agents
   cost nothing – no wake, no turn, no voice session. RingPolicy (`ring-policy.ts`, pure) decides a ring: knock in the
-  person's call, join a running ring (two agents at most, then queued), 3 rings an hour, one per agent per 30 min
-  unless urgent, devices `auto` (phones + a PC in use, `presence.ts`) or named, loudness per device (its setting, the
+  person's call, join a running ring (two agents at most, then queued), one ring at a time per agent (no other limit,
+  09.12.2026), devices `auto` (phones + a PC in use, `presence.ts`) or named, loudness per device (its setting, the
   night: display only unless urgent phone rings are allowed). `ring-person.ts` acts on it; `ring.ts` rings exactly the
   planned devices – the row's `ring.alert/devices/urgent`, the PC's notice silent for display, pushes per loudness, the
   `notify` event's `call.devices` for the Android app. Agent tools: `chat.call {devices?, alert?, urgent?}` returns

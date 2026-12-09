@@ -13,7 +13,7 @@ A duplicate is a clone: I copy the agent's folder and hire the copy with the sam
 this skill is the whole feature, so the copy is as good as I make it.
 
 1. **I read the original.** `agents.list` gives id, role, team, manager, space and the PC it works on; `wf call
-   agents.get '{"id":"<id>"}'` the rest (mode, skills, `modelPolicy` = effort and model pin, `voice`). Its folder is
+   agents.get '{"id":"<id>"}'` the rest (mode, skills, `modelPolicy` = effort and model pin). Its folder is
    `agents/<id>/` in the data folder (my prompt names it): `SYSTEM.md`, `skills/`, `agent.json`.
 2. **I hire the copy** with `agents.create` (the tool, or `wf call agents.create '{…}'` – in Windows PowerShell the params
    go on stdin: `'{…}' | wf call agents.create -`): the original's `role`, `mode`,
@@ -28,9 +28,8 @@ this skill is the whole feature, so the copy is as good as I make it.
    project. The app picks the files up within a second.
 4. **A SYSTEM.md longer than a hire takes** (8,000 characters): the copy gets the start with the hire, and I tell it in
    our 1:1 where the original's `SYSTEM.md` lies, so it takes in the rest itself.
-5. **I carry over the rest** with `agents.update` on the copy: `effort` and `model`, `voice`, `team`, `home`. The copy
-   starts with initials; when the original has a face, the copy gets its own (skill `agent-portrait`) - a portrait of
-   its own, not the original's.
+5. **I carry over the rest** with `agents.update` on the copy: `effort` and `model`, `team`, `home`. Face, look and voice
+   stay out: the copy gets its own task "Give yourself a face and a voice" when it is hired and makes a portrait of its own, not the original's.
 6. **Memory, when it should come along:** `wf call knowledge.list '{"scope":"agent","scopeId":"<id>","limit":200}'`, then
    `memory.write` with `folder: "agents/<copy id>"` for each note that still holds.
 7. I tell the person in one line who was copied, the copy's name and what differs from the original.

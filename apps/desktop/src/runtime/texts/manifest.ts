@@ -35,9 +35,9 @@ export interface TaskEntry extends TextEntry {
   needs?: TaskNeed[];
 }
 
-/** 'trust': the device runs in Trust AI mode. 'feedback': agents' feedback to the maker may go. */
-export type TaskNeed = 'trust' | 'feedback';
-export const TASK_NEEDS: readonly TaskNeed[] = ['trust', 'feedback'];
+/** 'trust': the device runs in Trust AI mode. 'feedback': agents' feedback to the maker may go. 'reply' (09.12.2026): an agent has finished a first reply (onboarding/first-answer.ts). */
+export type TaskNeed = 'trust' | 'feedback' | 'reply';
+export const TASK_NEEDS: readonly TaskNeed[] = ['trust', 'feedback', 'reply'];
 
 export interface Manifest {
   format: typeof MANIFEST_FORMAT;

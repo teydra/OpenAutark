@@ -88,6 +88,22 @@ public final class BubbleTarget {
         return (german ? "An: " : "To: ") + name;
     }
 
+    /**
+     * Why a call cannot start in the head's chat, or null. Only a missing or gone chat stops it: the chat's title is for the
+     * label and never a condition (9.12.2026: a title that did not come left "still loading" under the call button for good;
+     * the call itself needs the chat's id only).
+     */
+    static String callProblem(String chatId, boolean gone, boolean german) {
+        if (chatId == null) return german ? "Noch kein Chat für den Anruf – wähle ihn hier." : "No chat for the call yet – pick it here.";
+        if (gone) return german ? "Der Chat für den Anruf ist nicht mehr da – wähle einen anderen." : "The chat for the call is gone – pick another.";
+        return null;
+    }
+
+    /** Whether a tap on Call asks for the PC's last chat first and goes on with it: only while the head has no chat and none is gone (never a dead end on "no chat yet"). */
+    static boolean seekFirst(String chatId, boolean gone) {
+        return chatId == null && !gone;
+    }
+
     /** What a screen reader says for the head. */
     static String says(String chatId, String title, boolean german) {
         return label(chatId, title, german) + (german ? " – tippen zum Wechseln" : " – tap to change");

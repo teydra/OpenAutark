@@ -1,7 +1,7 @@
-// Agent editor, opened by "Edit" on the agent page: avatar (AvatarPicker.tsx), name, role and instructions.
+// Agent editor, opened by "Edit" on the agent page: avatar (AvatarPicker.tsx), name, role, voice (VoiceRow.tsx) and instructions.
 // The instructions are the agent's SYSTEM.md (the runtime writes the file). Save sends one agents.update with
 // only the changed fields (editor-model.ts); the runtime validates again. Everything else (whom it reports to,
-// space, team, mode, PC, voice) is set by the manager or by asking the AI.
+// space, team, mode, PC) is set by the manager or by asking the AI; the voice has its own row (VoiceRow.tsx).
 // Owns: the editor form. Never: changes the model or schedules (own sections).
 
 import type { ComponentChildren } from 'preact';
@@ -14,6 +14,7 @@ import { allAgents, upsertById } from '../lib/store.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
 import { AvatarPicker } from './AvatarPicker.tsx';
+import { VoiceRow } from './VoiceRow.tsx';
 import { draftOf, editorPatch, hasChanges } from './editor-model.ts';
 import type { EditorDraft } from './editor-model.ts';
 
@@ -69,6 +70,7 @@ export function AgentEditor(props: { agent: Agent; instructions: string; onDone:
           <input id={`${ids}-role`} class="input" type="text" value={draft.role} maxLength={80} onInput={(event) => set('role', text(event))} />
         </Field>
       </div>
+      <VoiceRow id={ids} value={draft.voice} onChange={(name) => set('voice', name)} />
       <Field id={`${ids}-instructions`} label="Instructions" hint="Saved in SYSTEM.md in its agent folder.">
         <textarea id={`${ids}-instructions`} class="input agent-instructions-input" rows={8} value={draft.instructions} maxLength={MAX_SYSTEM_MD}
           onInput={(event) => set('instructions', text(event))} />

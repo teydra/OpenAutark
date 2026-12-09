@@ -26,14 +26,12 @@ import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
 import type { PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
-import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
+import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
 export const APP_PHONE_ASK_TIMEOUT_MS = 75_000;
-/** An input recording: the person's RECORD_SECONDS on the phone, plus the way there and back (under the link's 120 s). */
-export const APP_PHONE_RECORD_TIMEOUT_MS = (RECORD_SECONDS + 20) * 1000;
 /** A replayed gesture may run this long on the phone (Android's own limit for one gesture is 60 s); buildValue refuses longer recordings. */
 const GESTURE_MAX_MS = REPLAY_MAX_MS;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
@@ -177,12 +175,12 @@ export class AppPhones implements PhoneDriver {
         throw new WorkforceError('unavailable', 'Waiting needs a newer Autark website build on this phone.');
       }
       throw error;
-    }) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown } | undefined;
+    }) as { interactive?: unknown; locked?: unknown; biometric?: unknown; pkg?: unknown; title?: unknown; wrote?: unknown } | undefined;
     if (typeof sample?.interactive !== 'boolean' || typeof sample.locked !== 'boolean' || typeof sample.biometric !== 'boolean') {
       throw new WorkforceError('unavailable', 'The phone did not report its screen state.');
     }
     const pkg = str(sample.pkg, 200);
-    return { serial: device, interactive: sample.interactive, locked: sample.locked, biometric: sample.biometric, ...(pkg ? { front: { pkg, title: str(sample.title, 200) } } : {}) };
+    return { serial: device, interactive: sample.interactive, locked: sample.locked, biometric: sample.biometric, ...(sample.wrote === true ? { wrote: true as const } : {}), ...(pkg ? { front: { pkg, title: str(sample.title, 200) } } : {}) };
   }
 
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {
@@ -230,7 +228,8 @@ export class AppPhones implements PhoneDriver {
   }
 
   /** My line in the bubble (until the next one or the job's end); with `buttons` a question – the tapped label ('yes'
-   *  for ✓, 'no' for ✕), 'none' after the phone's 60 s. `ask` goes along, so an app before buttons shows ✓ and ✕. */
+   *  for ✓, 'no' for ✕), 'none' after the phone's 60 s, or `wrote` when they typed instead. `ask` goes along, so an app
+   *  before buttons shows ✓ and ✕. */
   async say(serial: string | undefined, value: string, buttons: string[] | undefined, step?: PhoneStepOptions): Promise<PhoneSaid> {
     const line = sayLine(value);
     if (!line) throw new WorkforceError('bad_request', 'phone.say needs a text.');
@@ -238,8 +237,9 @@ export class AppPhones implements PhoneDriver {
     const labels = buttons === undefined ? undefined : sayButtons(buttons);
     const asks = labels !== undefined;
     const own = labels?.length && !(labels.length === 1 && labels[0] === '✓') ? { buttons: labels } : {};
-    const result = await this.ask(device, 'say', { text: line, ...(asks ? { ask: true, ...own } : {}) }, step, asks ? APP_PHONE_ASK_TIMEOUT_MS : undefined) as { answer?: unknown } | undefined;
+    const result = await this.ask(device, 'say', { text: line, ...(asks ? { ask: true, ...own } : {}) }, step, asks ? APP_PHONE_ASK_TIMEOUT_MS : undefined) as { answer?: unknown; wrote?: unknown } | undefined;
     if (!asks) return { serial: device };
+    if (result?.wrote === true) return { serial: device, wrote: true };
     const answer = typeof result?.answer === 'string' && result.answer ? result.answer.slice(0, PHONE_BUTTON_MAX) : 'none';
     return { serial: device, answer };
   }
@@ -249,7 +249,9 @@ export class AppPhones implements PhoneDriver {
    *  clickable boxes. The phone's 'cancelled' (✕) and 'timeout' come back as they are. Never logged. */
   async record(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }> {
     const device = this.pick(serial);
-    const raw = await this.ask(device, 'record', { seconds: RECORD_SECONDS }, step, APP_PHONE_RECORD_TIMEOUT_MS).catch((error: unknown) => {
+    // One recording per phone (09.12.2026: two calls ended each other): the phone holds the one open recording and refuses a
+    // second at once ('conflict', RecordSession.ALREADY_OPEN) – its answer is the rule, also for a second PC.
+    const raw = await this.ask(device, 'record', { seconds: RECORD_SECONDS }, step, RECORD_WAIT_MS).catch((error: unknown) => {
       if (error instanceof WorkforceError && /^Unknown step record\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was recorded.');
       throw error;
     }) as Record<string, unknown> | undefined;
@@ -294,12 +296,13 @@ export class AppPhones implements PhoneDriver {
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
     const by = step?.by?.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
       if (step?.job) { this.used(step.job, deviceId); this.unidle(step.job); }
-      this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}) });
+      this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) });
     }, {
       id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },
-      deadline: limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),
+      deadline, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),
     });
   }
 

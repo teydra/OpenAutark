@@ -7,7 +7,8 @@
 // entry.json, so a later try uploads nothing twice), then one tasks.addLine with the entry's client id – Autark answers a
 // repeat with the first to-dos (runtime/tasks/line.ts, tasks/quick.ts byClientId), so a resend after a lost answer makes
 // nothing twice – and `from: "phone"` (BubbleChat.addLine; rebuild tasks P7: the task's origin), which a PC from before
-// P7 refuses: the same send goes once more without it (BubbleChat.olderPc), the entry is not refused for that. round()
+// P7 refuses: the same send goes once more without it (BubbleChat.olderPc), the entry is not refused for that. A line
+// written into the use bubble (putLine) goes the same way but as one messages.send into its chat (BubbleChat.line). round()
 // is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // Pure Java (relay/Json), so a host test pins it (test/phoneuse/OutboxTest.java).
@@ -133,14 +134,24 @@ final class Outbox {
         }
     }
 
+    /** The use bubble's line for `chat`: kept and sent again like a task, but it goes as a message (never a task). */
+    synchronized Entry putLine(String place, String chat, String words, long now) throws IOException {
+        return putPlain(place, "line", words, now, null, Json.map("chat", chat));
+    }
+
     /** Queue a diagnostic durably, even when the PC is unreachable. */
     synchronized Entry putLog(String place, long at, String event, Map<String, Object> fields) throws IOException {
+        return putPlain(place, "log", "", at, event, fields);
+    }
+
+    /** An entry without files. */
+    private Entry putPlain(String place, String kind, String text, long at, String event, Map<String, Object> fields) throws IOException {
         String id = "e" + at + "-" + UUID.randomUUID().toString().substring(0, 8);
         File dir = new File(folder, id);
         if (!dir.mkdirs()) throw new IOException("no outbox folder");
         try {
-            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), "", at,
-                    new ArrayList<>(), "log", event, fields);
+            Entry entry = new Entry(id, place == null ? "" : place, UUID.randomUUID().toString(), text, at,
+                    new ArrayList<>(), kind, event, fields);
             save(entry);
             return entry;
         } catch (IOException | RuntimeException error) {
@@ -213,6 +224,9 @@ final class Outbox {
      *  phone (a PC from before rebuild tasks P7 refuses `from` for good – then the same send once more without it, never the
      *  entry refused for that); its answer. */
     Object deliver(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
+        if ("line".equals(entry.kind)) {
+            return wire.call("messages.send", BubbleChat.line(Json.str(entry.fields, "chat"), entry.text, entry.clientId));
+        }
         if ("log".equals(entry.kind)) {
             return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
         }
@@ -269,8 +283,9 @@ final class Outbox {
         File dir = new File(folder, entry.id);
         File temp = new File(dir, ENTRY + ".tmp");
         Map<String, Object> json = Json.map("place", entry.place, "clientId", entry.clientId, "text", entry.text, "at", entry.at, "files", files);
-        if ("log".equals(entry.kind)) {
-            json.put("kind", entry.kind); json.put("event", entry.event); json.put("fields", entry.fields);
+        if (!"task".equals(entry.kind)) {
+            json.put("kind", entry.kind); json.put("fields", entry.fields);
+            if (entry.event != null) json.put("event", entry.event);
         }
         write(temp, Json.write(json).getBytes(StandardCharsets.UTF_8));
         Files.move(temp.toPath(), new File(dir, ENTRY).toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
@@ -294,9 +309,10 @@ final class Outbox {
             String text = Json.str(json, "text");
             String place = Json.str(json, "place");
             String kind = Json.str(json, "kind");
-            if (kind != null && !"task".equals(kind) && !"log".equals(kind)) return null;
+            if (kind != null && !"task".equals(kind) && !"log".equals(kind) && !"line".equals(kind)) return null;
             @SuppressWarnings("unchecked") Map<String, Object> fields = json.get("fields") instanceof Map ? (Map<String, Object>) json.get("fields") : null;
             if ("log".equals(kind) && (Json.str(json, "event") == null || fields == null)) return null;
+            if ("line".equals(kind) && (fields == null || Json.str(fields, "chat") == null)) return null;
             return new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files,
                     kind == null ? "task" : kind, Json.str(json, "event"), fields);
         } catch (IOException | RuntimeException unreadable) {

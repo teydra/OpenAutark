@@ -127,11 +127,8 @@ public final class TodoTest {
     }
 
     private static void uiLanguage() throws Exception {
-        // Owner 18.11.2026 ("Generell nichts in der App … standardmäßig nirgendwo"): the app's own words are German only
-        // when the Autark profile says German – never because the phone is set to German
-        check(SpeechLang.german("de") && SpeechLang.german("de-AT") && SpeechLang.german("de_DE") && SpeechLang.german(" DE "));
-        check(!SpeechLang.german(null) && !SpeechLang.german("") && !SpeechLang.german("en") && !SpeechLang.german("en-DE")
-                && !SpeechLang.german("Deutsch") && !SpeechLang.german("dex") && !SpeechLang.german("fr-CH"));
+        // 9.12.2026: the app's own words (bubble, call screen, call notices) are in the app's language – English, like the rest of it –
+        // never the Autark profile's (that is what agents speak and how dictation hears) and never the phone's
         String base = "app/src/main/java/com/teydralab/autark/android/";
         for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java",
                 "phoneuse/BubblePick.java", "phoneuse/BubbleSettings.java", "phoneuse/Dictation.java", "phoneuse/TodoButton.java",
@@ -140,9 +137,8 @@ public final class TodoTest {
             check(text.contains("UiLang.german(") && !text.contains("Locale.getDefault().getLanguage()"));
         }
         String ui = source(base + "phoneuse/UiLang.java"), button = source(base + "phoneuse/TodoButton.java");
-        // the stored profile language TodoButton keeps is the one UiLang reads; a fresh answer switches the bubble's words
-        check(ui.contains("PLACE = \"todo_button\", KEY = \"speech_lang\"") && button.contains("getSharedPreferences(\"todo_button\"")
-                && button.contains("putString(\"speech_lang\", found)") && button.contains("german = UiLang.german(found);"));
+        check(ui.contains("public static boolean german() { return false; }") && !ui.contains("SharedPreferences") && !ui.contains("speech_lang"));
+        check(button.contains("this.german = UiLang.german();") && !button.contains("german = UiLang.german(found)") && button.contains("putString(\"speech_lang\", found)"));
     }
 
     /** Owner 29.11.2026: on the lock screen the display went off 3 s after a touch, in the middle of a hold. */
@@ -161,13 +157,32 @@ public final class TodoTest {
         check(ScreenAwake.LONGEST_MS >= 3 * 60_000 && ScreenAwake.CHECK_MS < grace); // room for a long dictation; asked again often
     }
 
-    private static void place() {
+    private static void place() throws Exception {
         check(!TodoPlace.dragged(3, 4, 8) && TodoPlace.dragged(6, 7, 8) && !TodoPlace.dragged(0, 8, 8)); // the slop is a tap
         check(TodoPlace.clamp(-20, 100, 1080) == 0 && TodoPlace.clamp(1000, 100, 1080) == 980 && TodoPlace.clamp(500, 100, 1080) == 500);
         check(TodoPlace.clamp(10, 2000, 1080) == 0); // wider than the screen: at its start
         // task_244tjyzf: the open panel starts below the AI's pill (its bottom at 180) so the pill covers none of its buttons
         check(TodoPlace.below(40, 600, 180, 2400) == 180 && TodoPlace.below(400, 600, 180, 2400) == 400 && TodoPlace.below(40, 600, 0, 2400) == 40);
         check(TodoPlace.below(40, 2300, 180, 2400) == 100); // too tall to fit below it: whole on the screen first
+        // The resting dot never sits under the AI's bubble stack (S9 check 09.12.2026): clear of it it stays, else it lies just below it,
+        // and when there is no room below it hides. 200 px dot, stack at 140 … 900, screen 2400 high.
+        check(TodoPlace.clearOf(986, 200, 140, 900, 2400) == 986); // below the stack already
+        check(TodoPlace.clearOf(300, 200, 140, 900, 2400) == 900); // under the stack: just below it
+        check(TodoPlace.clearOf(800, 200, 140, 900, 2400) == 900); // its top edge still inside it
+        check(TodoPlace.clearOf(20, 200, 140, 900, 2400) == 900); // its bottom edge reaches into it
+        check(TodoPlace.clearOf(20, 100, 140, 900, 2400) == 20); // above the stack, not touching it
+        check(TodoPlace.clearOf(300, 200, 140, 0, 2400) == 300); // no bubble: where it is
+        check(TodoPlace.clearOf(300, 200, 140, 2300, 2400) == TodoPlace.HIDDEN); // the stack reaches the bottom: no room, it hides
+        check(TodoPlace.clearOf(300, 200, 140, 2200, 2400) == 2200); // exactly fits
+        // wiring: the bubble tells the dot whenever it changes, the dot asks clearOf and leaves its stored place alone
+        String bubble = stripComments(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java"));
+        check(bubble.contains("addOnLayoutChangeListener") && bubble.contains("person.moved()"));
+        String todo = stripComments(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"));
+        int dodge = todo.indexOf("void dodgeAgent()");
+        check(dodge > 0 && todo.substring(dodge, todo.indexOf("void clearAgent()")).contains("TodoPlace.clearOf(") && !todo.substring(dodge, todo.indexOf("void clearAgent()")).contains("place.edit()"));
+        // the AI's answer choices wear an outline, the person's typed line stays the plain dark pill
+        check(bubble.contains("button.setBackground(buttonBackground())") && bubble.contains("background.setStroke("));
+        check(bubble.contains("mine.setBackground(pillBackground())"));
         check(TodoPlace.droppedAtEdge(10, 1080, 42) && TodoPlace.droppedAtEdge(1050, 1080, 42) && !TodoPlace.droppedAtEdge(540, 1080, 42) && !TodoPlace.droppedAtEdge(43, 1080, 42));
         check(TodoPlace.left(100, 120, 1080) && !TodoPlace.left(900, 120, 1080) && !TodoPlace.left(480, 120, 1080));
         check(TodoPlace.sideX(true, 30, 1080) == 0 && TodoPlace.sideX(false, 30, 1080) == 1050);
@@ -639,7 +654,7 @@ public final class TodoTest {
         check(put.contains("if (!BubbleLock.shows(choice, wasLocked)) throw new Failed(") && put.contains("BubbleLock.body(text, BubbleLock.noted(choice, wasLocked))")
                 && put.indexOf("BubbleLock.shows(") < put.indexOf("outbox.put(")
                 && put.contains("body = BubbleChat.withNote(body, NO_SHOT_NOTE);") && button.contains("NO_SHOT_NOTE = \"(Sent from the bubble on Android 10 or older")); // Android 8–10: on the words' line
-        check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 3 + 1); // submit, the hold and openRoute
+        check(button.split("boolean wasLocked = locked\\(\\);", -1).length == 4 + 1); // submit, the hold, openRoute and the use bubble's line
         String call = button.substring(button.indexOf("private void call()"), button.indexOf("private void openApp()"));
         check(call.indexOf("BubbleLock.calls(lockChoiceNow(), locked())") >= 0 && call.indexOf("BubbleLock.calls(") < call.indexOf("PhoneRoutes.call(headId)"));
         // the first opening asks once, never while locked; a choice in the panel only unlocked

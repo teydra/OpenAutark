@@ -9,7 +9,7 @@
 // agent sees the refusal and decides), or a write into the app's own calendar.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { MEETING_LIMITS, type CalendarEvent, type CalendarSource, type CalendarSourceKind, type FreeBusy, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
+import { MEETING_LIMITS, WRITABLE_CALENDARS, type CalendarEvent, type CalendarSource, type CalendarSourceKind, type FreeBusy, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import type { Logger } from '../../contracts.ts';
 import type { SourceOccurrence, SourceRows } from './apply.ts';
 import { HttpFailure } from './http.ts';
@@ -21,6 +21,8 @@ const DAY_MS = 86_400_000;
 /** The longest entry the AI writes (a vacation, a fair). */
 const LONGEST_DAYS = 31;
 const ADDRESS = /^[^\s@<>()",;]+@[^\s@<>()",;]+\.[^\s@<>()",;]+$/;
+/** The way out of every "cannot write here": said where that is decided (whyNot, writer), never worked out again by a caller. */
+export const CONNECT_TO_WRITE = `Connect ${WRITABLE_CALENDARS} first: calendar.connect with google, microsoft or caldav.`;
 const NO_FREE_BUSY = 'No connected calendar here tells other people\'s free/busy (Outlook / Microsoft 365 does).';
 
 /** How each kind is named in a user-safe sentence. */
@@ -91,7 +93,7 @@ export class SourceWrites {
   whyNot(record: SourceRecord): string | undefined {
     const provider = this.d.providers[record.kind];
     if (!provider) return `${record.label} is a kind of calendar this version does not know.`;
-    if (!provider.put) return `${record.label} is read only (added by link).`;
+    if (!provider.put) return `${record.label} is read only (added by link). ${CONNECT_TO_WRITE}`;
     if (record.status === 'reconnect') return signInExpired(record.kind);
     return provider.cannotWrite?.(record);
   }
@@ -106,7 +108,7 @@ export class SourceWrites {
       reasons.push({ kind: record.kind, why });
     }
     const why = (reasons.find((one) => one.kind !== 'ics') ?? reasons[0])?.why; // a calendar that could write says more than a link
-    return { reason: why ?? 'No calendar is connected yet.' };
+    return { reason: why ?? `No calendar can take appointments yet. ${CONNECT_TO_WRITE}` };
   }
 
   async put(ownerId: string, input: MeetingInput, options: { rowId?: string; sourceId?: string } = {}): Promise<CalendarEvent> {
