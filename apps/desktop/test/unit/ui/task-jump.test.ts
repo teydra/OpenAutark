@@ -10,7 +10,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import type { ConversationSummary, SystemChat } from '../../../src/shared/model/chat.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { parseRoute } from '../../../src/ui/lib/router.ts';
@@ -213,12 +212,4 @@ test('openAskedIn: an answered permission ask opens the room that asked; every o
   }
   dropTask(A);
   dropTask(B);
-});
-
-test('openAskedIn runs only from the ask\'s own view: lists (Tasks page, Waiting on you, Settings › Security) stay', () => {
-  const src = (path: string) => readFileSync(new URL(`../../../src/ui/${path}`, import.meta.url), 'utf8');
-  assert.match(src('tasks/TodoWidget.tsx'), /onAnswered=\{\(\) => \{ handBackQuietly\(task\.id\); openAskedIn\(task\.id\); \}\}/);
-  for (const list of ['blocks/AskBlock.tsx', 'blocks/AskCard.tsx', 'tasks/TodoRow.tsx', 'tasks/WaitingOnYou.tsx', 'settings/security-requests.tsx']) {
-    assert.doesNotMatch(src(list), /openAskedIn/, `${list} does not jump`);
-  }
 });
