@@ -6,6 +6,7 @@
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
 import type { FloorSettings, FloorState } from './call-floor.ts';
+import type { CallShare } from './call-share.ts';
 import type { CallRing, CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
 
@@ -154,6 +155,8 @@ export interface CallLiveState {
   media: CallMediaState;
   /** Who wants to speak and who is next; only while the call has an agent besides the lead (call-floor.ts). */
   floor?: FloorState;
+  /** Who shows a screen or camera now, as call.look reads it (live/shown.ts): a device ends a share named here no longer. */
+  shares?: CallShare[];
   /** Grows with every change (screens drop older states). */
   seq: number;
 }

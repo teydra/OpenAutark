@@ -15,6 +15,7 @@ import { realtimeChat } from '../../../src/ui/chat/call/realtime-call.ts';
 import { lastLook, SHARE_GONE_MS, watchShare } from '../../../src/ui/chat/call/share-link.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { voiceSessions } from '../../../src/ui/lib/shell-state.ts';
+import { toasts } from '../../../src/ui/lib/toasts.ts';
 
 const CHAT = 'ch_share000001';
 const CALL = 'call_share_1';
@@ -185,6 +186,41 @@ test('a PC that refuses the share: the live voice stops showing (nobody could se
   show();
   await flush();
   assert.equal(callShare.value, null);
+});
+
+/** The PC's live state of the call, naming who shows something (hub: CallLiveState.shares). */
+let seq = 1;
+const pcSays = (...devices: string[]) => putLive({ callId: CALL, conversationId: CHAT, state: 'running', startedAt: 0, scope: 'chat', agents: [], people: [], caption: [], seq: ++seq, shares: devices.map((device) => ({ device, name: device, kind: 'screen' })) } as unknown as CallLiveState);
+
+test('a share the PC no longer holds ends here: nothing claims "sharing" that call.look cannot see, and the person is told', async (t) => {
+  page(t);
+  const made = show();
+  await flush();
+  pcSays('pc', 'dev_phone');
+  assert.ok(callShare.value, 'the PC holds it: the strip says so');
+  pcSays('dev_phone'); // this device's leg ended and came in again without it
+  assert.equal(callShare.value, null, 'the one thing the strip, the pill and the share row read');
+  assert.equal(made.track.stopped, true, 'no picture goes on with the spoken lines either');
+  assert.equal(toasts.value.at(-1)?.title, 'Your screen is no longer shared');
+});
+
+test('the PC\'s state may arrive before its answer to calls.share: a later drop still ends the share', async (t) => {
+  page(t);
+  seq += 1;
+  show();
+  pcSays('pc'); // the event, ahead of the answer
+  await flush();
+  pcSays();
+  assert.equal(callShare.value, null);
+});
+
+test('a state that never named this share ends nothing: not yet told, refused with the free voice, or an older PC', async (t) => {
+  page(t);
+  show();
+  await flush();
+  pcSays();
+  pcSays('dev_phone');
+  assert.ok(callShare.value);
 });
 
 test('a phone shows its camera, not its screen', (t) => {
