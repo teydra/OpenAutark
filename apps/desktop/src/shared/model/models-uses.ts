@@ -34,8 +34,19 @@ export const USE_AUTO = 'auto';
 export const USE_OFF = 'off';
 /** This PC's own model, as a stored value (embeddings; tts: the local voice). */
 export const USE_LOCAL = 'local';
-/** The stored value that names a kind's free route (media/generate-route.ts). */
-export const FREE_ROUTE_CHOICE = { speech: USE_LOCAL, image: 'codex' } as const;
+/** A plan login that makes a use's media itself; `source` names it in a result's note ("Made with <source> instead."). */
+export interface UseLogin { value: 'codex' | 'antigravity'; label: string; hint: string; source: string }
+/** Those logins per use, in the order they are tried; the value of that use is the provider id (models/functions.ts runs them). */
+export const LOGIN_CHOICES: Readonly<Partial<Record<ModelUse, readonly UseLogin[]>>> = {
+  image: [
+    { value: 'codex', label: 'GPT Image', hint: 'On the ChatGPT plan', source: 'the ChatGPT plan' },
+    { value: 'antigravity', label: 'Gemini image', hint: 'On the Google Antigravity login', source: 'Google Antigravity' },
+  ],
+  stt: [{ value: 'antigravity', label: 'Gemini transcription', hint: 'On the Google Antigravity login', source: 'Google Antigravity' }],
+};
+export const loginChoice = (use: ModelUse, value: string) => LOGIN_CHOICES[use]?.find((choice) => choice.value === value);
+/** A login in one line: "Gemini image on the Google Antigravity login". */
+export const loginName = (login: Pick<UseLogin, 'label' | 'hint'>): string => `${login.label} ${login.hint.replace(/^On/, 'on')}`;
 /** routing.stt: the ChatGPT plan's dictation (voice/plan-transcribe.ts) – also what "auto" takes first while a plan login is here. */
 export const PLAN_DICTATION = 'codex';
 export const PLAN_DICTATION_NAME = 'ChatGPT dictation';

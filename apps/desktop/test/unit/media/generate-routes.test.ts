@@ -96,7 +96,7 @@ test('a paid image model that fails before anything was charged hands over to th
   const paid = account('acc_paid', 'api_key', fake.base);
   const codex = fakeCodex(async () => done([{ name: 'i.png', mime: 'image/png', dataBase64: pngB64 }]));
   const t = toolSetup([paid, PLAN], { engines: codex.engines });
-  Object.assign(t.h.services, services([paid, PLAN], {}, 'gpt-image-1', [{ ...LUNA, functions: [] }]));
+  Object.assign(t.h.services, services([paid, PLAN], { image: 'openai:gpt-image-1' }, 'gpt-image-1', [{ ...LUNA, functions: [] }]));
   try {
     const { action, out } = await call('media.image', { prompt: 'a cat' }, t.ctx());
     assert.equal(out.isError, undefined, textOf(out));
@@ -108,6 +108,21 @@ test('a paid image model that fails before anything was charged hands over to th
     assert.equal(failed.isError, true);
     assert.match(textOf(failed), /Image generation failed \(HTTP 500\)/);
     assert.equal(codex.turns.length, 1, 'no hand-over after a server error');
+  } finally { fake.server.close(); t.temp.cleanup(); }
+});
+
+test('a pay-per-use image model nobody chose waits behind the plan login, and is not its fallback', async () => {
+  const fake = await listen(() => ({ status: 500, type: 'text/plain', body: 'never asked' }));
+  const paid = account('acc_paid', 'api_key', fake.base);
+  const codex = fakeCodex(async (input) => (String((input.input[0] as { text: string }).text).includes('boom') ? { text: '', stop: 'error' } : done([{ name: 'i.png', mime: 'image/png', dataBase64: pngB64 }])));
+  const t = toolSetup([paid, PLAN], { engines: codex.engines });
+  Object.assign(t.h.services, services([paid, PLAN], {}, 'gpt-image-1', [{ ...LUNA, functions: [] }]));
+  try {
+    const made = (await call('media.image', { prompt: 'a cat' }, t.ctx())).out;
+    assert.equal((made.structured as { model: string }).model, 'codex:gpt-6-luna', textOf(made));
+    assert.equal((await call('media.image', { prompt: 'boom' }, t.ctx())).out.isError, true);
+    assert.equal(fake.seen.length, 0, 'the billed key is never asked unasked');
+    assert.equal(t.spends.length, 0);
   } finally { fake.server.close(); t.temp.cleanup(); }
 });
 

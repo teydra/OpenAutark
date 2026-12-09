@@ -59,7 +59,7 @@ test('read from the services: a Codex plan sees images and makes them, nothing e
   const list = abilityList(abilityFacts(s));
   const a = Object.fromEntries(list.map((entry) => [entry.id, entry]));
   assert.deepEqual([a['see-images'].state, a['see-images'].source], ['ready', 'GPT-6.1 Sol · Codex']);
-  assert.deepEqual([a['make-images'].state, a['make-images'].source], ['ready', 'ChatGPT plan via Codex']);
+  assert.deepEqual([a['make-images'].state, a['make-images'].source], ['ready', 'GPT Image on the ChatGPT plan']);
   assert.equal(a['hear-speech'].state, 'setup');
   assert.equal(a['hear-speech'].action?.target, 'fastconformer-de-int8', 'the model recommended for German');
   assert.deepEqual([a['use-web'].state, a['use-web'].note], ['ready', undefined]);

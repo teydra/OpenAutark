@@ -11,7 +11,7 @@
 // 'companies' and 'status' sent again to every new page, a crash report the person chose to send ('crash' {text},
 // CrashReport's Report) once, to the first page that has its port – then the report's file goes –, and 'feedback'
 // {down} (16.11.2026: volume up and down pressed together, MainActivity/VolumePair – the feedback cell's press). Owner
-// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind, connected} – any voice capture of
+// 19.11.2026 (a call or recording goes on outside the app): the page's 'voice.live' {on, kind} – any voice capture of
 // the page started or ended, kind 'call' or 'dictation' – goes to the activity (Listener.voiceLive; KeepAlive), a page
 // that goes away ends it, and 'voice.stop' asks the page to end its voice (the voice notice's End). Owner 19.11.2026
 // (the way back to the to-do bubble): the page's 'bubble.pull' {x, y}, 'bubble.move' {x, y}, 'bubble.drop' {x, y} and 'bubble.park' {x, y} (dropped on the icon's own place: the bubble goes, as with the ✕)
@@ -88,8 +88,8 @@ final class NativePort {
         void refused();
         /** W: wake the PC `id` whose wake helper key is `key`; the answer goes back with woken(). */
         void wake(String id, String key, String name);
-        /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null; connected: a call's voice is up. */
-        void voiceLive(boolean on, String kind, boolean connected);
+        /** The page's voice capture went live (on) or ended; kind 'call', 'dictation' or null. */
+        void voiceLive(boolean on, String kind);
         void updateIdle(long request, boolean ready);
         boolean inFront();
     }
@@ -360,7 +360,7 @@ final class NativePort {
         if (attached != null && sink != null) attached.detach(sink); // P8: its topics go at the device too
         attached = null;
         sink = null;
-        if (voice) voice(false, null, false);
+        if (voice) voice(false, null);
         CallAudioRoute.unwatch(activity, routeWatch);
         routeWatch = null;
         mixStop(null);
@@ -395,7 +395,7 @@ final class NativePort {
             case "clip": { String id = text(in, "id"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }
             case "usage": if (in.has("on")) UsageCount.set(activity, in.optBoolean("on")); sendUsage(); break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language")); break;
-            case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
+            case "voice.live": voice(in.optBoolean("on"), text(in, "kind")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.accepted": sendAccepted(); break;
@@ -455,9 +455,9 @@ final class NativePort {
     private void sendText(WebMessagePort target, String text) {
         main.post(() -> { if (port == target) target.postMessage(new WebMessage(text)); });
     }
-    private void voice(boolean on, String kind, boolean connected) {
+    private void voice(boolean on, String kind) {
         voice = on;
-        listener.voiceLive(on, kind, connected);
+        listener.voiceLive(on, kind);
     }
 
     /** A dictation piece heard by the person's plan from this phone (a thread of its own); answered 'heard' by id. */

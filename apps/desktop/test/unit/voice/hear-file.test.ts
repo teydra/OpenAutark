@@ -71,8 +71,8 @@ function rig(choice: string | undefined, answers: Partial<Record<HearingWay, str
 }
 
 test('the order of the ways follows the choice: the plan, a listening model, the service, the local model – "local" means local only', () => {
-  assert.deepEqual(hearingOrder('auto'), ['plan', 'listener', 'service', 'local']);
-  assert.deepEqual(hearingOrder('codex'), ['plan', 'listener', 'service', 'local'], 'the plan picked: the same chain');
+  assert.deepEqual(hearingOrder('auto'), ['plan', 'listener', 'service', 'login', 'local']);
+  assert.deepEqual(hearingOrder('codex'), ['plan', 'listener', 'service', 'login', 'local'], 'the plan picked: the same chain');
   assert.deepEqual(hearingOrder('local'), ['local'], 'chosen for privacy or cost: never beside a listening model');
   assert.deepEqual(hearingOrder('compatible:whisper-1'), ['service', 'listener', 'local'], 'a chosen service first, the plan is not asked');
   assert.deepEqual(hearingOrder('off'), []);
