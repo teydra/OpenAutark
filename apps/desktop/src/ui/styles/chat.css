@@ -230,7 +230,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .model-limit strong { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
 .model-limit strong .icon { color: var(--danger); flex-shrink: 0; }
 .model-limit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
-.model-limit-pick.button { min-height: 32px; border: 1px solid var(--border); }
+.model-limit-pick.button { min-height: 32px; border-color: var(--line); }
 @media (pointer: coarse) { .model-limit-pick.button { min-height: 44px; } }
 .model-limit details { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
 .model-limit summary { cursor: pointer; }

@@ -38,7 +38,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
         <span class="chip-label">{props.label}</span>
         <Icon name="caret-down" size={12} class="chip-caret" />
       </button>
-      <Popover anchor={anchor.current} open={open} onClose={() => show(false)} placement="bottom-end" width={300} class="menu model-menu" role="menu" label="Model">
+      <Popover anchor={anchor.current} open={open} onClose={() => show(false)} placement={required ? "bottom-start" : "bottom-end"} width={300} class="menu model-menu" role="menu" label="Model">
         {picked === undefined ? (
           <div class="model-list">
             {!required && <button type="button" class="menu-item" role="menuitemradio" aria-checked={!pin} onClick={() => void apply('', 'next')}>
