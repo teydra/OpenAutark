@@ -150,6 +150,8 @@
   min-width: 0; height: 16px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); white-space: nowrap;
 }
 .chat-live { grid-column: 1; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); text-align: left; }
+.chat-ask { display: inline-flex; align-items: center; gap: 3px; color: var(--warn); font-weight: 600; text-align: left; cursor: pointer; }
+.chat-ask:hover { text-decoration: underline; }
 .chat-resting { grid-column: 1; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* the connection away in the sub line (connection-line.ts connectionAway): the whole sentence where it fits; in a narrow
    header (a phone at high density shows ~10 characters: "teydra-ser…", Mika's rc4 run 29.11.) the short word, never cut */

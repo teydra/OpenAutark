@@ -37,8 +37,11 @@ export interface ApprovalKv {
   set(ns: string, key: string, value: unknown, at: number): void;
 }
 
-/** What a waiting call hears: the answer; 'waiting' (time up or its turn ended – the request stays); 'spent' (the "once" went to another call waiting on the same request). */
-export type WaitOutcome = ApprovalAnswer | 'waiting' | 'spent';
+/**
+ * What a waiting call hears: the answer; 'waiting' (time up or its turn ended – the request stays); 'spent' (the "once" went
+ * to another call waiting on the same request); 'opened' (no click: a settings change let the held step through).
+ */
+export type WaitOutcome = ApprovalAnswer | 'waiting' | 'spent' | 'opened';
 
 type Waiter = (answer: WaitOutcome) => void;
 
@@ -116,13 +119,13 @@ export class Approvals {
     });
   }
 
-  /** Ends a request with the person's answer; `waited`: a call was still waiting and goes on now. */
-  settle(id: string, answer: ApprovalAnswer): { request: StoredRequest; waited: boolean } | undefined {
+  /** Ends a request with the person's answer; `waited`: a call was still waiting and goes on now. `heard`: what that call is told when it was not a click (a settings change, 'opened'). */
+  settle(id: string, answer: ApprovalAnswer, heard: WaitOutcome = answer): { request: StoredRequest; waited: boolean } | undefined {
     const request = this.pending.get(id);
     if (!request) return undefined;
     this.pending.delete(id);
     const waited = (this.waiters.get(id)?.size ?? 0) > 0;
-    this.release(id, answer);
+    this.release(id, heard);
     this.save();
     return { request, waited };
   }

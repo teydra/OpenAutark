@@ -122,7 +122,7 @@ test('a call that is still waiting goes on by itself when the settings open its 
   const [todo] = h.tasks.todos(50);
   h.switchTo('trust');
   await h.later();
-  assert.deepEqual(await pending, { ok: true });
+  assert.equal((await pending).ok, true);
   assert.equal(h.tasks.get(todo.id)?.status, 'done');
   assert.equal(h.wakeRows().length, 0);
 });

@@ -26,7 +26,7 @@ function secured(waitMs: number) {
   registry.register(tool('shell.exec', 'write_system', { needs: { gate: 'commands' }, describe: () => ({ summary: 'Run: ls ~', external: false }), run: async () => { ran++; return { content: [{ type: 'text', text: 'Documents' }] }; } }));
   const { services: _s, ...base } = ctxFor(h);
   const call = (id: string): Promise<ToolOutput> => registry.call('shell.exec', { command: 'ls', cwd: os.homedir() }, base, id);
-  return { h, security: services.security, call, ran: () => ran };
+  return { h, security: services.security as Security, call, ran: () => ran };
 }
 
 const lines = (output: ToolOutput): string[] => output.content.flatMap((part) => (part.type === 'text' ? [part.text] : []));

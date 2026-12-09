@@ -117,27 +117,33 @@ export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Nee
   return `${fingerprintOf(tool.name, effect)}:${need.capability}`;
 }
 
+/** What the gate says of a call: `refused` (my text why not) or, when it may run, the `note` of a step that waited for the person (one line per held step). */
+export interface GateOutcome { refused?: string; note?: string }
+
 /**
- * Passes the call through the gate: undefined when it may run, else my text why not (each need in turn). `ctx.agent` is
- * the calling agent (a stand-in for a linked PC's or another company's agent); this runtime's settings decide.
+ * Passes the call through the gate: `refused` when it may not run (each need in turn), else maybe a `note` – the call was
+ * held for the person's permission and let through; the registry puts it first in the result. `ctx.agent` is the calling
+ * agent (a stand-in for a linked PC's or another company's agent); this runtime's settings decide.
  */
-export async function gateToolCall(security: SecurityService | undefined, tool: ToolDef, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): Promise<string | undefined> {
-  if (!security) return undefined;
+export async function gateToolCall(security: SecurityService | undefined, tool: ToolDef, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): Promise<GateOutcome> {
+  if (!security) return {};
   const personal = declared(tool, action).personal;
-  if (personal && modeOf(security) !== 'trust') return personal(personName(ctx));
+  if (personal && modeOf(security) !== 'trust') return { refused: personal(personName(ctx)) };
   const skill = (name: string) => ctx.services.skills?.get(name, ctx.agent.id)?.info;
   let data: string | undefined;
   try { data = ctx.services.paths.data; } catch { data = undefined; }
   const needs = needsOf(tool, args, action, { agentId: ctx.agent.id, deviceId: ctx.deviceId, skill, data }, () => { try { return ctx.services.secrets.list(); } catch { return []; } });
+  const notes: string[] = [];
   for (const need of needs) {
     const result = await security.gate({
       agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args),
       ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}),
       ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
     });
-    if (!result.ok) return result.text;
+    if (!result.ok) return { refused: result.text };
+    if (result.note) notes.push(result.note);
   }
-  return undefined;
+  return notes.length ? { note: notes.join(' ') } : {};
 }
 
 /** The company's mode; undefined when it cannot be read (then the stricter rule holds). */

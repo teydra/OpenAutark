@@ -35,6 +35,7 @@ import { KvRepo } from '../store/kv.ts';
 import { currentCaller } from '../rpc/caller.ts';
 import { Approvals, WAIT_MS, type StoredRequest } from './approvals.ts';
 import { closedText, decide, opened, ownFolders, placeOf, realPath, securityFolder, tempFolders, appName, type Places } from './policy.ts';
+import { heldEarlierText, waitedText } from './wait-notes.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
 
@@ -63,7 +64,8 @@ export interface GateRequest {
   /** The turn ends or is cancelled → stop waiting (the request stays). */
   signal?: AbortSignal;
 }
-export type GateResult = { ok: true } | { ok: false; text: string }; // text: first person, for the agent
+/** `note` (ok): a step that was held for the person's permission and let through says so – first person, for the agent (tools/registry.ts puts it first in the step's result). */
+export type GateResult = { ok: true; note?: string } | { ok: false; text: string }; // text: first person, for the agent
 export interface FileScope {
   mode: SecurityMode;
   /** 'all' or the absolute folders that are open (the company's own folders first, then the listed ones). */
@@ -140,14 +142,14 @@ export class Security implements SecurityService {
       return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
     const store = this.approvals();
-    if (store.take(req.agentId, req.fingerprint)) return { ok: true };
+    if (store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
     const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
-    return { ok: true };
+    return { ok: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerLabel(request, answer)}"`) };
   }
 
   fileScope(agentId: string): FileScope {
@@ -225,7 +227,7 @@ export class Security implements SecurityService {
     for (const request of held) {
       const step = stepToCheck(request);
       if (!step || decide(settings, places, { agentId: request.agentId, ...step }).verdict !== 'open') continue;
-      const settled = store.settle(request.id, 'setting');
+      const settled = store.settle(request.id, 'setting', 'opened'); // no click: a waiting call hears the settings did it
       if (!settled) continue;
       if (request.todoId) closeApprovalTodo(s, request.todoId, 'setting', label);
       if (settled.waited) continue; // a call is still waiting: it goes on by itself, nobody is woken

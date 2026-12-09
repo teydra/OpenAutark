@@ -63,7 +63,7 @@ export function openApprovalTodo(s: TodoServices, request: ApprovalRequest & { t
   if (!s.tasks) return undefined;
   // the client id, the widget is the runtime's, and the room that asked (tasks/create.ts CreateOptions)
   const room = request.chatId ?? request.taskId;
-  const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true, ...(room ? { askedIn: room } : {}) };
+  const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true, ...(room ? { askedIn: room } : {}), ...(request.taskId ? { askedFor: request.taskId } : {}) }; // askedFor: the work task that waits – its lists say so while this to-do is open
   const view = s.tasks.create({
     title: (request.place?.kind === 'site' && request.capability === 'web' ? questionOf(request) : `${request.agentName} asks: ${request.summary}`).slice(0, 200), assigneeKind: 'human', widget: approvalWidget(request),
     notes: approvalNotes(request, pcName(s), bySecure), createdBy: SYSTEM_ID, priority: 1,

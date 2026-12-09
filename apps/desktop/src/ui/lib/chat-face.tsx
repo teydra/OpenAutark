@@ -7,6 +7,7 @@
 // Owns: the chat's picture and the second line a header shows. Never: stores or derives stored titles (the runtime does).
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
+import { askFor } from '../tasks/asks.ts';
 import { roomLine } from '../tasks/waiting.ts';
 import { AgentAvatar, Avatar } from './avatar.tsx';
 import { chatPartner, chatTitle, chatSubtitle as membersLine } from './chat-naming.ts';
@@ -20,7 +21,7 @@ export { chatPartner, chatTitle, memberName, partnerPage } from './chat-naming.t
 /** The header's resting line: a task room's task state, else the chat's members (chat-naming.ts). */
 export function chatSubtitle(chat: ConversationSummary): string {
   const task = chat.task ? taskViews.value.get(chat.id) : undefined;
-  return task ? roomLine(task, agentName, Date.now(), dayZone.value, heldTask(task)) : membersLine(chat);
+  return task ? roomLine(task, agentName, Date.now(), dayZone.value, heldTask(task), askFor(task.id) !== undefined) : membersLine(chat);
 }
 
 /** The chat's picture: custom image or emoji, else its partner's avatar, else its title's initials; with `onClick` a button. */

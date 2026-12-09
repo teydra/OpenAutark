@@ -48,7 +48,7 @@ test('a "once" answered while nobody waits is that agent\'s: another agent\'s id
   h.sec.answer(h.sec.requests()[0].id, 'once');
   assert.equal((await h.sec.gate(step('ag_ida'))).ok, false, 'Ida never uses Tom\'s grant');
   assert.equal(h.sec.requests().length, 1, 'Ida has a request of her own');
-  assert.deepEqual(await h.sec.gate(step('ag_tom')), { ok: true }, 'Tom\'s next identical call goes through once');
+  assert.equal((await h.sec.gate(step('ag_tom'))).ok, true, 'Tom\'s next identical call goes through once');
   assert.equal((await h.sec.gate(step('ag_tom'))).ok, false, 'and only once');
 });
 
@@ -59,7 +59,7 @@ test('"once" goes to exactly one of the calls waiting on a request; the other he
   assert.equal(h.sec.requests().length, 1, 'the same step waits on one request');
   h.sec.answer(h.sec.requests()[0].id, 'once');
   const results = await Promise.all([first, second]);
-  assert.deepEqual(results[0], { ok: true });
+  assert.equal(results[0].ok, true);
   assert.equal(results[1].ok, false);
   assert.match(results[1].ok ? '' : results[1].text, /Mia allowed "Run: npm install" once, and that one time went to the same step/);
 });

@@ -18,10 +18,11 @@ import { agentName } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { heldTask } from '../lib/working.ts';
 import { doerOf, isMine, isOpen, questHue, questProgress, type WorkRow as Row } from './page-model.ts';
+import { askFor, openAsk } from './asks.ts';
 import { openTask } from './jump.ts';
 import { MoreButton } from './parts.tsx';
 import { taskMenu } from './task-menu.ts';
-import { ageOf, waitingLine } from './waiting.ts';
+import { ageOf, waitingLine, WAITS_FOR_YOU } from './waiting.ts';
 import { doneText, whenOf } from './when-text.ts';
 import { asView } from './work-model.ts';
 
@@ -41,13 +42,14 @@ function focusOf(row: Row): Task {
   return open.find((part) => part.status === 'open') ?? open[0] ?? row.task;
 }
 
-/** The row's state: running now (whose part), its wait (a part's for a task the person leads), "after <task>", a wait for an AI model, done, else open. */
+/** The row's state: waits for the person's click on a permission card (above all – the card is the way on), running now (whose part), its wait (a part's for a task the person leads), "after <task>", a wait for an AI model, done, else open. */
 function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): string {
   const { task } = row;
   const zone = dayZone.value;
   if (task.status === 'done') return doneText(task.completedAt ?? task.updatedAt, now, zone);
   const focus = focusOf(row);
   const whose = focus === task ? '' : ` · ${excerpt(focus.title, 60)}`;
+  if (askFor(focus.id)) return `${WAITS_FOR_YOU}${whose}`;
   if (row.runPart) return `${doerName(doerOf(row.runPart))} is on ${excerpt(row.runPart.title, 60)}`;
   if (row.running) return `${doerName(row.who)} is on it`;
   const waiting = waitingLine(focus, agentName, now, zone);
@@ -87,6 +89,7 @@ export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now
   const menu = useContextMenu(build);
   const news = hasThreadNews(task.id);
   const done = task.status === 'done';
+  const asking = !done && askFor(focusOf(row).id) !== undefined; // its agent's step waits for the person's click on a card (asks.ts)
   return (
     <li class={`work-row${done ? ' done' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
       <button type="button" class="ai-line work-open" aria-current={props.selected ? 'true' : undefined} onClick={() => openTask(task.id)}>
@@ -97,7 +100,9 @@ export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now
             {row.parts.length > 0 && <span class="task-dot" style={{ '--qc': `var(--wf-c${questHue(task.id)})` }} aria-hidden="true" />}
             {task.title}
           </span>
-          <span class="ai-state">{row.running && <span class="ai-live on" aria-hidden="true" />}{stateOf(row, props.index, now)}</span>
+          {asking
+            ? <span class="ai-state ai-ask" role="link" onClick={(event) => { event.stopPropagation(); openAsk(focusOf(row).id); }}>{stateOf(row, props.index, now)}<Icon name="caret-right" size={11} /></span>
+            : <span class="ai-state">{row.running && <span class="ai-live on" aria-hidden="true" />}{stateOf(row, props.index, now)}</span>}
           <RowFacts row={row} now={now} />
           {row.note && <span class="work-note"><Icon name="bell" size={12} />{noteLine(row.note, now)}</span>}
         </span>

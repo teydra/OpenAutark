@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.43
+
+Permissions: while an agent's step waits for the person's Allow once, Always or Decline, its task says "Waits for you: allow a step" in the Tasks list and in the task's header, and one tap opens the ask; the line goes when the ask is answered. After a held step is allowed, the tool result begins with a line that says it waited and which button the person pressed.
+Nothing from an older version has to be repaired.
+
 ## 0.3.42
 
 GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a code is copied and github.com/login/device opens); no token to paste. An older pasted-token connection keeps working until the person signs in. OpenAutark is starred only after the person says yes.

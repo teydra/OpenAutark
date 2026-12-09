@@ -240,12 +240,14 @@ export class Registry implements ToolRegistry {
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).
+    let waited: string | undefined; // 09.12.2026: the step was held for the person's permission and allowed – its result says so first
     if (!target) {
-      const refused = (placedIn.target ? undefined : tool.refusedNow?.(ctx)) // before the gate: nobody approves what cannot run
-        ?? await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);
-      if (refused) { report(false); return refuse(refused); }
+      const early = placedIn.target ? undefined : tool.refusedNow?.(ctx); // before the gate: nobody approves what cannot run
+      const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
+      if (gated.refused) { report(false); return refuse(gated.refused); }
+      waited = gated.note;
     }
-    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest }, callId, idemKey, target?.name);
+    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest, ...(waited ? { waited } : {}) }, callId, idemKey, target?.name);
     this.running.set(idemKey, call);
     try { return await call; } finally { this.running.delete(idemKey); report(false); }
   }
@@ -302,8 +304,8 @@ export class Registry implements ToolRegistry {
 
   /** run → journal, for a call id that has not started before. A guest's output is redacted, never cut (its caller cuts
    *  and keeps a long one on its own PC), and a throw goes back to it as it is once journaled here (its caller reads it). */
-  private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
-    const { tool, args: input, action, ctx, company, guest } = call;
+  private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest; waited?: string }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
+    const { tool, args: input, action, ctx, company, guest, waited } = call;
     const name = tool.name;
     // Summaries are redacted too: a tool may echo a filled value.
     const callData = { callId, args: preview(services.secrets, journalArgs(input, hiddenArgs(tool))), summary: preview(services.secrets, action.summary), category: tool.category, ...(device ? { device } : {}) };
@@ -318,7 +320,8 @@ export class Registry implements ToolRegistry {
       // A throw after an external call started may still have had an effect: never retry blindly.
       output = { ...failure(toErrorData(error).message + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
     }
-    const { output: finalOutput, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name);
+    const { output: shown, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name);
+    const finalOutput: ToolOutput = waited ? { ...shown, content: [{ type: 'text', text: waited }, ...shown.content] } : shown; // the fact at its source: first line of what the model reads and the journal keeps
     if (callItem && action.external) {
       const status = finalOutput.effect?.status ?? (finalOutput.isError ? 'failed' : 'confirmed');
       safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: finalOutput.effect?.externalId } });
