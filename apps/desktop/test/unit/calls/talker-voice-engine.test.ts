@@ -63,7 +63,7 @@ test('heard is the person\'s live line of this call, whole; said is the voice\'s
   await settled();
   assert.deepEqual(h.of('heard'), [['How far is the build?', 'person-mic']]);
   assert.deepEqual(h.of('heardPartial'), [], 'no partials');
-  assert.deepEqual(h.of('said'), [['Der Build läuft noch durch. Danach schicke ich die Zahlen.', { words: 10 }]], 'once, when the row is final');
+  assert.deepEqual(h.of('said'), [['Der Build läuft noch durch. Danach schicke ich die Zahlen.', { words: 10, by: h.rows()[0].authorId }]], 'once, when the row is final, with the author of its row (the hub labels the line with it)');
   assert.equal(h.rows().length, 1);
 });
 

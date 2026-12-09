@@ -1,7 +1,6 @@
 // #504: local owner attestations. Never sync them or trust the former ordinary-update bit.
 // A hold survives connection edits/removal and vault replacement. Only owner reconfirmation clears it.
 export const sql = `
-UPDATE accounts SET prepaid_only = 0;
 CREATE TABLE account_credit_owner (
   account_id TEXT PRIMARY KEY NOT NULL,
   secret_id TEXT NOT NULL,

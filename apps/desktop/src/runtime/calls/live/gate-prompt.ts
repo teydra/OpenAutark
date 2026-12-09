@@ -12,17 +12,20 @@ import { cardText } from './roster-cards.ts';
 import type { RosterCard } from '../../../shared/model/call-live.ts';
 import { FLOOR_ABOUT_CHARS, LISTENER_LINES, LISTENER_MAX_BIDS } from '../../../shared/model/call-floor.ts';
 
-/** The answer form Luna writes (engine-runner `schema`) – call-floor.ts ListenerAnswer. */
+/**
+ * The answer form Luna writes (engine-runner `schema`) – call-floor.ts ListenerAnswer. No `maxItems` or `maxLength`: Anthropic's
+ * structured output answers 400 "'maxItems' is not supported" ("The model did not accept this request", 0.3.42 group call, checked
+ * 09.12.2026). The prompt names both limits and gate.ts readListenerAnswer enforces them.
+ */
 export const GATE_SCHEMA: Record<string, unknown> = {
   type: 'object',
   properties: {
     live: { type: 'boolean' },
     bids: {
       type: 'array',
-      maxItems: LISTENER_MAX_BIDS,
       items: {
         type: 'object',
-        properties: { agentId: { type: 'string' }, about: { type: 'string', maxLength: FLOOR_ABOUT_CHARS } },
+        properties: { agentId: { type: 'string' }, about: { type: 'string' } },
         required: ['agentId', 'about'],
         additionalProperties: false,
       },

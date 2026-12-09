@@ -309,3 +309,11 @@ test('shell.exec on Windows, real shell: the quoted rd deletes the worktree; the
   assert.ok(!existsSync(tree), 'the quoted rd ran and deleted the worktree');
   assert.equal(readFileSync(path.join(w.first, 'sentinel.txt'), 'utf8'), 'stays');
 });
+
+// Felix 09.12.2026 (#469): a cd to a folder the reading cannot know keeps the conservative reading for deletes – the home
+// folder – so the delete after it is still judged (the search guard skips relative roots there instead).
+test('shell guard: after cd "$(…)" a relative recursive delete is still read from the home folder and refused', () => {
+  assert.ok(posix('cd "$(echo ~)" && rm -rf *'), 'cd "$(echo ~)" && rm -rf *');
+  assert.ok(posix('cd "$(pwd)"; rm -rf .'), 'cd "$(pwd)"; rm -rf .');
+  assert.ok(posix("bash -c 'cd \"$(echo ~)\" && rm -rf *'"), 'nested shell');
+});

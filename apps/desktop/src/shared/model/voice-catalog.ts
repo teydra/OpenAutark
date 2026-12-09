@@ -1,0 +1,89 @@
+// The one list of voices an agent can have (3.4.24 faces & voices, PR B): id, provider, label and a low/high tag. Every voice here
+// speaks on EVERY route of its provider that a company uses – OpenAI: Live (codex-live, gpt-live), the Realtime API socket and the
+// speech model of media.speak; Google: Gemini Live and Gemini speech. A voice that only some of these know (OpenAI's "cove" speaks only
+// in Live, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file.
+// The agent's voice is plain: Agent.voice.name = an id of this list (no provider prefix). When a call runs on the other provider than the
+// voice's own, voiceOn gives the voice of the same tone there – the same name always the same one – so the agent still sounds like itself.
+// Every route asks speakAs which voice to open with – the one rule "its own name, else the same tone, else its default" lives only here.
+// Owns: the list, the company's providers and what is offered. Never: opens a session, reads a key or plays a sound.
+
+/** The two providers whose voices a call speaks with (the free talker speaks with the device's own voice: no catalog voice). */
+export type VoiceProvider = 'openai' | 'google';
+
+export interface CatalogVoice {
+  /** The name on the wire and in Agent.voice.name. */
+  id: string;
+  provider: VoiceProvider;
+  label: string;
+  /** Pitch as the provider describes the voice – so two neighbours can be told apart by it. */
+  tone: 'low' | 'high';
+}
+
+const voice = (provider: VoiceProvider, id: string, tone: CatalogVoice['tone'], label = id[0].toUpperCase() + id.slice(1)): CatalogVoice => ({ id, provider, label, tone });
+
+export const VOICE_CATALOG: readonly CatalogVoice[] = [
+  voice('openai', 'cedar', 'low'), voice('openai', 'ash', 'low'), voice('openai', 'echo', 'low'), voice('openai', 'ballad', 'low'), voice('openai', 'verse', 'low'),
+  voice('openai', 'marin', 'high'), voice('openai', 'coral', 'high'), voice('openai', 'sage', 'high'), voice('openai', 'shimmer', 'high'), voice('openai', 'alloy', 'high'),
+  voice('google', 'Charon', 'low'), voice('google', 'Fenrir', 'low'), voice('google', 'Orus', 'low'), voice('google', 'Puck', 'low'),
+  voice('google', 'Kore', 'high'), voice('google', 'Aoede', 'high'), voice('google', 'Leda', 'high'), voice('google', 'Zephyr', 'high'),
+];
+
+/** The ids of one provider, in catalog order. */
+export function voiceIds(provider: VoiceProvider): string[] {
+  return VOICE_CATALOG.filter((entry) => entry.provider === provider).map((entry) => entry.id);
+}
+
+/** The catalog entry for a name (any provider, any case). */
+export function catalogVoice(name: string | undefined): CatalogVoice | undefined {
+  const known = name?.trim().toLowerCase();
+  return known ? VOICE_CATALOG.find((entry) => entry.id.toLowerCase() === known) : undefined;
+}
+
+/** The catalog provider an account's calls speak with, if any: a ChatGPT login whose owner allowed live voice, an OpenAI key or compatible server, a Gemini key. */
+export function voiceProviderOf(account: { provider: string; enabled?: boolean; planVoice?: true }): VoiceProvider | undefined {
+  if (account.enabled === false) return undefined;
+  if (account.provider === 'openai' || account.provider === 'compatible') return 'openai';
+  if (account.provider === 'codex') return account.planVoice ? 'openai' : undefined;
+  return account.provider === 'google' ? 'google' : undefined;
+}
+
+/** The providers of the company's call routes now, in the catalog's order; with none connected yet, OpenAI's (the plan voice and the key most companies start with). */
+export function companyVoiceProviders(accounts: ReadonlyArray<{ provider: string; enabled?: boolean; planVoice?: true }>): VoiceProvider[] {
+  const found = new Set(accounts.map(voiceProviderOf));
+  const providers = (['openai', 'google'] as const).filter((provider) => found.has(provider));
+  return providers.length ? providers : ['openai'];
+}
+
+/** The voices offered to the company: those of its providers' routes. */
+export function offeredVoices(accounts: ReadonlyArray<{ provider: string; enabled?: boolean; planVoice?: true }>): CatalogVoice[] {
+  const providers = companyVoiceProviders(accounts);
+  return VOICE_CATALOG.filter((entry) => providers.includes(entry.provider));
+}
+
+/**
+ * The voice `name` has on `provider`: itself when it is one of that provider's, else the voice of the same tone there – the
+ * n-th low voice of one list is the n-th low voice of the other (wrapping), so neighbours of one team stay apart while the
+ * provider has enough. A name the catalog does not know (an older setting, a speaker number): undefined – the caller's default.
+ */
+export function voiceOn(provider: VoiceProvider, name: string | undefined): string | undefined {
+  const own = catalogVoice(name);
+  if (!own) return undefined;
+  if (own.provider === provider) return own.id;
+  const there = VOICE_CATALOG.filter((entry) => entry.provider === provider && entry.tone === own.tone);
+  const here = VOICE_CATALOG.filter((entry) => entry.provider === own.provider && entry.tone === own.tone);
+  return there[here.findIndex((entry) => entry.id === own.id) % there.length]?.id;
+}
+
+/**
+ * The voice a route speaks an agent's voice `name` with – the one rule every route (Live, the Realtime socket, Gemini Live, speech files)
+ * shares: a name the route knows beyond the catalog (`extra`: "cove" in Live, "fable" in speech – compared without case, answered as
+ * written there), else `voiceOn(provider, name)` (the provider's own voice, or the one of its tone), else the route's `fallback`
+ * – for an empty name too. Without a fallback an unknown name answers undefined, so the caller picks its own.
+ */
+export function speakAs(provider: VoiceProvider, name: string | undefined, route: { extra?: readonly string[]; fallback: string }): string;
+export function speakAs(provider: VoiceProvider, name: string | undefined, route?: { extra?: readonly string[]; fallback?: undefined }): string | undefined;
+export function speakAs(provider: VoiceProvider, name: string | undefined, route: { extra?: readonly string[]; fallback?: string } = {}): string | undefined {
+  const known = name?.trim().toLowerCase();
+  if (!known) return route.fallback;
+  return route.extra?.find((entry) => entry.toLowerCase() === known) ?? voiceOn(provider, name) ?? route.fallback;
+}

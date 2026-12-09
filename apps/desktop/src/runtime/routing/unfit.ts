@@ -12,6 +12,7 @@
 // Owns: these texts and when a model's accounts are back (backAt). Never: routes, or changes state.
 
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
+import type { AccountService } from '../contracts/models.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -36,12 +37,15 @@ const NEED_TEXT: Record<Need, string> = {
   structured: 'No connected model supports structured answers.',
 };
 
+/** What these helpers read of the services: the account list (a caller with its own reading – agents/dispatch-gate.ts – passes just that). */
+type AccountList = { accounts: Pick<AccountService, 'list'> };
+
 /**
  * When the models' accounts are back: the earliest blockedUntil (cooling or a used-up window) of the enabled ones – every
  * signed-in plan takes turns since 09.11.2026 (accounts/candidates.ts selectCandidates); `limited` = the account back first
  * waits for a used-up window, not only a cooling.
  */
-export function backAt(s: Pick<RuntimeServices, 'accounts'>, models: readonly ModelInfo[], now: number): { until?: number; limited: boolean } {
+export function backAt(s: AccountList, models: readonly ModelInfo[], now: number): { until?: number; limited: boolean } {
   let accounts: Account[] = [];
   try { accounts = s.accounts.list().filter((account) => account.enabled); } catch { /* accounts that cannot be read: no time known */ }
   const byId = new Map(accounts.map((account) => [account.id, account]));
@@ -63,7 +67,7 @@ export function backAt(s: Pick<RuntimeServices, 'accounts'>, models: readonly Mo
  * 30.11.2026: with paid use off, when the first plan or free account of these models runs again – past its cooling and
  * its used-up window (a plan with extra usage on is not "held" by it, yet waits for it here). Undefined = no time known.
  */
-export function planBackAt(s: Pick<RuntimeServices, 'accounts'>, models: readonly ModelInfo[], now: number): number | undefined {
+export function planBackAt(s: AccountList, models: readonly ModelInfo[], now: number): number | undefined {
   let accounts: Account[] = [];
   try { accounts = s.accounts.list().filter((account) => account.enabled); } catch { return undefined; }
   const byId = new Map(accounts.map((account) => [account.id, account]));
@@ -126,7 +130,7 @@ const STATE_GROUPS = ['signed out', 'failing', 'not running', 'switched off'] as
  * available, so they never reach `models`). An account free for one of the models (left out in this turn) explains
  * nothing. Undefined when no account explains it.
  */
-export function accountsReason(s: Pick<RuntimeServices, 'accounts' | 'settings'>, models: readonly ModelInfo[], now: number): string | undefined {
+export function accountsReason(s: AccountList & Pick<RuntimeServices, 'settings'>, models: readonly ModelInfo[], now: number): string | undefined {
   let accounts: Account[] = [];
   try { accounts = s.accounts.list(); } catch { return undefined; }
   const zone = profileZone(s);

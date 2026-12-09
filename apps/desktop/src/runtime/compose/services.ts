@@ -61,6 +61,7 @@ import { GitHubSignInService } from '../github/signin.ts';
 import { RootMaps } from '../root/readme.ts';
 import { StatusMap } from '../root/status.ts';
 import { systemMdValues } from '../org/hire.ts';
+import { giveOwnFaceTask } from '../org/own-face.ts';
 import { STANDARD, standardValues, type StandardKind } from '../org/standard.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { ModeLibrary } from '../modes/service.ts';
@@ -237,7 +238,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // Every hire starts from the team's standard SYSTEM.md (prompts/standard.md – org/hire.ts, org/standard.ts), its parts
   // chosen by the hire's kind and this PC's mode, rendered with the person's name and its role.
   const systemMd = (values: Readonly<Record<string, string>>, kind: StandardKind) => prompts.renderText(STANDARD, { ...systemMdValues(settings.get()), ...values, ...standardValues(kind, securityOf(settings.get()).mode) });
-  const org = new Org({ db, bus, clock, templatesDir: path.join(paths.resources, 'agents'), systemMd, companyName: () => settings.get().profile.company });
+  const org = new Org({ db, bus, clock, templatesDir: path.join(paths.resources, 'agents'), systemMd, companyName: () => settings.get().profile.company, hired: (agent) => giveOwnFaceTask(s, agent) }); // 3.4.24: a hire gets its own face task (late-bound: tasks are built after)
   s.org = org;
   s.wakes = new WakeQueueImpl({ db, clock });
   s.runs = new Journal({

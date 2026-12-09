@@ -61,7 +61,7 @@ function recording(): RawRecording {
 
 interface Screen { app: string; locked: boolean; w: number; h: number; nodes: PhoneNode[]; interactive: boolean }
 
-function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean } = {}) {
+function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; answer?: 'yes' | 'no' | 'none'; record?: () => RawRecording; adbOnly?: boolean; onWake?: (screen: Screen) => void; onSwipe?: (screen: Screen) => void } = {}) {
   const db = new Db(':memory:');
   migrate(db);
   const vault = new SecretVault({ db, host, clock: new ManualClock() });
@@ -69,25 +69,30 @@ function setup(options: { works?: (strokes: PhoneStroke[]) => boolean; answer?: 
   const gestures: Array<{ strokes: PhoneStroke[]; expect: PhoneExpect }> = [];
   const asked: string[] = [];
   const typed: string[] = [];
+  const calls: string[] = []; // the order of what the phone was told: key, swipe, gesture
+  const aborted = new AbortController();
   const phone = {
     devices: async () => [{ serial: SERIAL, state: 'device', transport: 'autark-app', model: 'Galaxy S9' }],
     state: async () => ({ serial: SERIAL, interactive: screen.interactive, locked: screen.locked, biometric: false, front: { pkg: screen.app } }),
     uiTree: async () => ({ serial: SERIAL, text: '(tree text)', count: screen.nodes.length, truncated: false, nodes: screen.nodes, screen: { width: screen.w, height: screen.h } }),
     say: async (_serial: unknown, line: string) => { asked.push(line); return { serial: SERIAL, answer: options.answer ?? 'yes' }; },
     type: async (_serial: unknown, value: string) => { typed.push(value); },
+    key: async (_serial: unknown, name: string) => { calls.push(`key:${name}`); options.onWake?.(screen); return name; },
+    swipe: async () => { calls.push('swipe'); options.onSwipe?.(screen); },
     ...(options.adbOnly ? {} : {
       record: async () => ({ serial: SERIAL, ...(options.record ?? recording)() }),
       gesture: async (_serial: unknown, strokes: PhoneStroke[], expect: PhoneExpect) => {
         gestures.push({ strokes, expect });
+        calls.push('gesture');
         if ((options.works ?? (() => true))(strokes)) { screen.app = 'com.example.home'; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; }
       },
     }),
   };
   const services = { db, secrets: vault, devices: { self: () => ({ id: 'dev_pc', name: 'Desk' }), list: () => [] } } as unknown as RuntimeServices;
-  const ctx = { agent: { id: 'ag_konrad', name: 'Konrad' }, runId: 'run_1', mode: 'computer', services, signal: new AbortController().signal, status() {} } as unknown as ToolContext;
+  const ctx = { agent: { id: 'ag_konrad', name: 'Konrad' }, runId: 'run_1', mode: 'computer', services, signal: aborted.signal, status() {} } as unknown as ToolContext;
   const tools = new Map([...phoneInputTools(phone as never), ...phoneTools(phone as never)].map((tool) => [tool.name, tool]));
   const run = (name: string, args: Record<string, unknown>) => tools.get(name)!.run(args as never, ctx);
-  return { vault, screen, gestures, asked, typed, run, tools, ctx };
+  return { vault, screen, gestures, asked, typed, run, tools, ctx, calls, aborted };
 }
 const text = (out: ToolOutput) => out.content.map((part) => (part.type === 'text' ? part.text : '')).join('\n');
 const DESCRIPTION = 'Test page keypad 0–9 on the S9, keys in the lower half.';
@@ -197,13 +202,41 @@ test('unlabeled keys: record and replay say a shuffled keypad cannot be detected
   assert.doesNotMatch(text(await labelled.run('phone.enter_input', { secret: done.secret })), /no readable labels/);
 });
 
-test('record: a dark screen is refused before the phone shows anything', async () => {
+// 09.12.2026: the person locks the phone first and wakes it themselves; the bar waits for their Start, so a dark screen is no refusal.
+test('record: a dark screen does not stop it – the bar waits for the person', async () => {
   const f = setup();
   f.screen.interactive = false;
   const out = await f.run('phone.record_input', { name: 'PIN', description: DESCRIPTION });
-  assert.equal(out.isError, true);
-  assert.match(text(out), /screen is off/);
-  assert.equal(f.vault.list().length, 0);
+  assert.equal(out.isError ?? false, false, text(out));
+  assert.equal(f.vault.list().length, 1);
+});
+
+test('record: every end says what it was – ✕, a stopped task, the link, a missing Start or Stop, a second call', async () => {
+  const ends: Array<[() => never, RegExp]> = [
+    [() => { throw new WorkforceError('cancelled', 'The person tapped ✕. Nothing was recorded.'); }, /^The person tapped ✕\. Nothing was recorded\.$/],
+    [() => { throw new WorkforceError('cancelled', 'The recording was stopped by the task or the link, not by the person. Nothing was recorded.'); }, /stopped by the task or the link, not by the person/],
+    [() => { throw new WorkforceError('cancelled', 'Cancelled.'); }, /stopped by the task or the link, not by the person/],
+    [() => { throw new WorkforceError('timeout', 'No Start within 90 s. Nothing was recorded.'); }, /No Start within 90 s/],
+    [() => { throw new WorkforceError('timeout', 'No Stop within 90 s. Nothing was recorded.'); }, /No Stop within 90 s/],
+    [() => { throw new WorkforceError('conflict', 'A recording is already open on this phone. The person finishes or cancels it first; I did not touch it, and nothing new was recorded.'); }, /already open on this phone/],
+    [() => { throw new WorkforceError('unavailable', 'Android did not show the recording bar. Nothing was recorded.'); }, /did not show the recording bar/],
+  ];
+  const seen = new Set<string>();
+  for (const [end, expected] of ends) {
+    const f = setup({ record: end });
+    let out: ToolOutput;
+    try { out = await f.run('phone.record_input', { name: 'PIN', description: DESCRIPTION }); }
+    catch (error) { assert.match(String((error as Error).message), expected); continue; }
+    assert.equal(out.isError, true);
+    assert.match(text(out), expected);
+    assert.doesNotMatch(text(out), /✕ \(or the task stopped\)/);
+    seen.add(text(out));
+    assert.equal(f.vault.list().length, 0);
+  }
+  const stopped = setup({ record: () => { throw new WorkforceError('cancelled', 'Cancelled.'); } });
+  stopped.aborted.abort();
+  assert.match(text(await stopped.run('phone.record_input', { name: 'PIN', description: DESCRIPTION })), /My task stopped while the person was recording/);
+  assert.ok(seen.size >= 5, 'the reasons read differently');
 });
 
 test('replay: the same screen gets the recorded points once, with the expectation the phone checks itself', async () => {
@@ -348,4 +381,84 @@ test('recordingOf reads the phone\'s flat point lists and screen fields', () => 
   assert.deepEqual(raw.strokes[0].p, [[10, 20, 0, 0], [12, 22, 40, 0], [14, 24, 80, -1]]);
   assert.deepEqual(raw.clickables, [[1, 2, 3, 4]]);
   assert.equal(raw.changed, true);
+});
+
+// 09.12.2026: the pattern is drawn on the lock screen, so the replay brings that screen up itself: wake, swipe up, wait, enter.
+function locking(): ReturnType<typeof setup> {
+  const f = setup({
+    record: () => ({ ...recording(), app: 'keyguard', locked: true }),
+    onWake: (screen) => { screen.interactive = true; screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }]; },
+    onSwipe: (screen) => { screen.nodes = keypad(); },
+  });
+  return f;
+}
+
+test('replay: a lock-screen recording on a dark phone wakes it, swipes up, waits for the keypad, then enters – in that order', async () => {
+  const f = locking();
+  const { secret } = await recorded(f);
+  f.screen.interactive = false;
+  f.screen.locked = true;
+  f.screen.app = ''; // the phone names no app on its lock screen
+  f.screen.nodes = [];
+  f.calls.length = 0;
+  const out = await f.run('phone.enter_input', { secret });
+  assert.deepEqual(f.calls, ['key:wakeup', 'swipe', 'gesture']);
+  assert.equal(f.gestures.length, 1);
+  assert.equal(f.gestures[0].expect.locked, true);
+  assert.equal(out.isError ?? false, false, text(out));
+});
+
+// Review 09.12.2026 (Felix): some phones wake straight onto the PIN pad or the pattern grid – a swipe there would press keys.
+test('replay: a phone that wakes straight onto the keypad is not swiped – wake, then enter', async () => {
+  const f = setup({
+    record: () => ({ ...recording(), app: 'keyguard', locked: true }),
+    onWake: (screen) => { screen.interactive = true; screen.nodes = keypad(); },
+  });
+  const { secret } = await recorded(f);
+  f.screen.interactive = false;
+  f.screen.locked = true;
+  f.screen.app = '';
+  f.screen.nodes = [];
+  f.calls.length = 0;
+  const out = await f.run('phone.enter_input', { secret });
+  assert.deepEqual(f.calls, ['key:wakeup', 'gesture']);
+  assert.equal(out.isError ?? false, false, text(out));
+});
+
+test('replay: a lock-screen recording on a lit lock screen without the keypad swipes up only', async () => {
+  const f = locking();
+  const { secret } = await recorded(f);
+  f.screen.locked = true;
+  f.screen.app = '';
+  f.screen.nodes = [{ index: 0, depth: 0, parent: -1, cls: 'FrameLayout', bounds: [0, 0, W, H] }];
+  f.calls.length = 0;
+  await f.run('phone.enter_input', { secret });
+  assert.deepEqual(f.calls, ['swipe', 'gesture']);
+});
+
+test('replay: a lock-screen recording whose keypad never comes is refused after the wait with nothing entered', async () => {
+  const f = setup({ record: () => ({ ...recording(), app: 'keyguard', locked: true }), onWake: (screen) => { screen.interactive = true; } });
+  const { secret } = await recorded(f);
+  f.screen.interactive = false;
+  f.screen.locked = true;
+  f.screen.app = '';
+  f.screen.nodes = [];
+  f.calls.length = 0;
+  const out = await f.run('phone.enter_input', { secret });
+  assert.equal(out.isError, true);
+  assert.match(text(out), /^Not entered: the lock screen did not show the keypad within 5 s\. Nothing was touched\.$/);
+  assert.deepEqual(f.calls, ['key:wakeup', 'swipe']);
+  assert.equal(f.gestures.length, 0);
+});
+
+test('replay: an app recording on a dark phone still fails as before – no wake, no swipe, nothing touched', async () => {
+  const f = setup();
+  const { secret } = await recorded(f);
+  f.screen.interactive = false;
+  f.calls.length = 0;
+  const out = await f.run('phone.enter_input', { secret });
+  assert.equal(out.isError, true);
+  assert.match(text(out), /phone screen is off/);
+  assert.match(text(out), /Nothing was touched/);
+  assert.deepEqual(f.calls, []);
 });

@@ -27,7 +27,9 @@ Password import is a separate choice. The consent rule lives in browser-accounts
 answers so a “yes” to other setup questions is not taken as consent.
 3.1.152 (09.12.2026, owner wants the star; Konrad: only on the person's own yes, in every mode): the second block asks for a
 star on GitHub – id "autark-star", "todo": true and the option values "yes" / "no" are read by code (runtime/github/star.ts);
-keep them exactly (minApp below: older apps have no reader). Companies set up earlier get the same block once from resources/tasks/2026-12-09-github-star.md.
+keep them exactly (minApp below: older apps have no reader).
+09.12.2026 (Sara's student and older-person runs): the two blocks (passwords, star) are the {{#cards}} part – the greeting renders
+without them, and the app posts them once as the Manager's own line after an agent's first finished reply (runtime/onboarding/first-answer.ts). Companies set up earlier get the same block once from resources/tasks/2026-12-09-github-star.md.
 minApp: 0.3.42
 -->
 {{#lang_de}}
@@ -35,6 +37,7 @@ minApp: 0.3.42
 Von Autark gesendet, als ich auf Start geklickt habe: Ich habe hier gerade meine Firma eingerichtet – lass uns anfangen.
 {{/start}}
 {{^start}}
+{{^cards}}
 Hallo{{#name}} {{name}}{{/name}}, ich bin dein Manager – deine rechte Hand in Autark. Bevor ich loslege, ein paar Fragen – alle freiwillig; was offen bleibt, entscheide ich selbst.
 
 - **Oder gib mir einfach eine kleine erste Aufgabe** – den Rest lerne ich unterwegs.
@@ -45,6 +48,8 @@ Hallo{{#name}} {{name}}{{/name}}, ich bin dein Manager – deine rechte Hand in 
 
 Sobald du antwortest, lerne ich dich und deine Arbeit kennen und baue für jeden echten Bereich ein Team auf. Soll ich noch warten, sag es einfach.
 
+{{/cards}}
+{{#cards}}
 ```ui
 {"type":"choice","question":"Soll ich die in deinem Browser gespeicherten Passwörter übernehmen? Sie landen ungelesen im Geheimnis-Katalog, und ich kann mich damit für dich auf Websites anmelden.","options":["Ja, Passwörter übernehmen","Nein, keine Passwörter"]}
 ```
@@ -52,6 +57,7 @@ Sobald du antwortest, lerne ich dich und deine Arbeit kennen und baue für jeden
 ```ui
 {"type":"choice","id":"autark-star","todo":true,"question":"Gibst du OpenAutark einen Stern auf GitHub?","why":"Autark ist Open Source, und ein Stern hilft anderen, es zu finden. Ja: Autark gibt den Stern einmal mit deiner GitHub-Anmeldung (Einstellungen › Apps) – ohne Anmeldung öffnet sich die Seite, und du klickst selbst. Nein: Es passiert nichts, und ich frage nicht wieder.","options":[{"label":"Ja, Stern geben","value":"yes"},{"label":"Nein, danke","value":"no"}]}
 ```
+{{/cards}}
 {{/start}}
 {{/lang_de}}
 {{#lang_fr}}
@@ -59,6 +65,7 @@ Sobald du antwortest, lerne ich dich und deine Arbeit kennen und baue für jeden
 Envoyé par Autark quand j'ai cliqué sur Start : je viens de créer mon entreprise ici – commençons.
 {{/start}}
 {{^start}}
+{{^cards}}
 Bonjour{{#name}} {{name}}{{/name}}, je suis ton Manager – ton bras droit dans Autark. Avant de commencer, quelques questions – toutes facultatives ; ce qui reste ouvert, je le décide moi-même.
 
 - **Ou donne-moi simplement une petite première tâche** – j'apprendrai le reste en chemin.
@@ -69,6 +76,8 @@ Bonjour{{#name}} {{name}}{{/name}}, je suis ton Manager – ton bras droit dans 
 
 Dès que tu réponds, j’apprends à te connaître, toi et ton travail, et je mets en place une équipe pour chaque vrai domaine. Si je dois attendre, dis-le simplement.
 
+{{/cards}}
+{{#cards}}
 ```ui
 {"type":"choice","question":"Veux-tu que j’importe les mots de passe enregistrés dans ton navigateur ? Ils vont sans être lus dans le catalogue de secrets, et je peux les utiliser pour te connecter à des sites web.","options":["Oui, importer les mots de passe","Non, sans mots de passe"]}
 ```
@@ -76,6 +85,7 @@ Dès que tu réponds, j’apprends à te connaître, toi et ton travail, et je m
 ```ui
 {"type":"choice","id":"autark-star","todo":true,"question":"Tu donnes une étoile à OpenAutark sur GitHub ?","why":"Autark est open source, et une étoile aide d’autres personnes à le trouver. Oui : Autark donne l’étoile une fois avec ta connexion GitHub (Réglages › Apps) – sans connexion, la page s’ouvre et tu cliques toi-même. Non : rien ne se passe, et je ne redemande pas.","options":[{"label":"Oui, donner une étoile","value":"yes"},{"label":"Non, merci","value":"no"}]}
 ```
+{{/cards}}
 {{/start}}
 {{/lang_fr}}
 {{#lang_es}}
@@ -83,6 +93,7 @@ Dès que tu réponds, j’apprends à te connaître, toi et ton travail, et je m
 Enviado por Autark cuando hice clic en Start: acabo de crear mi empresa aquí – empecemos.
 {{/start}}
 {{^start}}
+{{^cards}}
 Hola{{#name}} {{name}}{{/name}}, soy tu Manager – tu mano derecha en Autark. Antes de empezar, unas preguntas – todas opcionales; lo que quede abierto lo decido yo.
 
 - **O simplemente dame una pequeña primera tarea** – lo demás lo aprendo por el camino.
@@ -93,6 +104,8 @@ Hola{{#name}} {{name}}{{/name}}, soy tu Manager – tu mano derecha en Autark. A
 
 En cuanto respondas, te conozco a ti y tu trabajo y creo un equipo para cada área real. Si debo esperar, dímelo.
 
+{{/cards}}
+{{#cards}}
 ```ui
 {"type":"choice","question":"¿Importo las contraseñas guardadas en tu navegador? Se guardan sin leerlas en el catálogo de secretos, y puedo usarlas para iniciar sesión en sitios web por ti.","options":["Sí, importar contraseñas","No, sin contraseñas"]}
 ```
@@ -100,6 +113,7 @@ En cuanto respondas, te conozco a ti y tu trabajo y creo un equipo para cada ár
 ```ui
 {"type":"choice","id":"autark-star","todo":true,"question":"¿Le das una estrella a OpenAutark en GitHub?","why":"Autark es de código abierto, y una estrella ayuda a que otros lo encuentren. Sí: Autark da la estrella una vez con tu inicio de sesión de GitHub (Ajustes › Apps) – sin sesión, se abre la página y haces clic tú. No: no pasa nada y no vuelvo a preguntar.","options":[{"label":"Sí, dar una estrella","value":"yes"},{"label":"No, gracias","value":"no"}]}
 ```
+{{/cards}}
 {{/start}}
 {{/lang_es}}
 {{#lang_en}}
@@ -107,6 +121,7 @@ En cuanto respondas, te conozco a ti y tu trabajo y creo un equipo para cada ár
 Sent by Autark when I clicked Start: I've just set up my company here – let's begin.
 {{/start}}
 {{^start}}
+{{^cards}}
 Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Before I start, a few questions – all optional; whatever stays open I decide myself.
 
 - **Or just give me one small job to start** – I learn the rest on the way.
@@ -117,6 +132,8 @@ Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. B
 
 As soon as you answer, I get to know you and your work and set up a team for each real area of it. If I should wait, just say so.
 
+{{/cards}}
+{{#cards}}
 ```ui
 {"type":"choice","question":"Shall I import the passwords saved in your browser? They go unread into the secrets catalog, and I can use them to sign in to websites for you.","options":["Yes, import passwords","No, skip passwords"]}
 ```
@@ -124,5 +141,6 @@ As soon as you answer, I get to know you and your work and set up a team for eac
 ```ui
 {"type":"choice","id":"autark-star","todo":true,"question":"Give OpenAutark a star on GitHub?","why":"Autark is open source, and a star helps others find it. Yes: Autark gives the star once with your GitHub sign-in (Settings › Apps) – without a sign-in, the page opens and you click it yourself. No: nothing happens, and I won't ask again.","options":[{"label":"Yes, give a star","value":"yes"},{"label":"No, thanks","value":"no"}]}
 ```
+{{/cards}}
 {{/start}}
 {{/lang_en}}

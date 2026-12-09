@@ -55,10 +55,10 @@ function starBlocks(text: string): Array<Record<string, unknown>> {
   return uiBlocksOf(text).map((item) => item.block as Record<string, unknown>).filter((block) => block.id === STAR_BLOCK_ID);
 }
 
-/** The English greeting (onboarding.md) as the app posts it. */
-function greeting(lang: 'de' | 'fr' | 'es' | 'en' = 'en'): string {
+/** The cards (onboarding.md {{#cards}}) as the app posts them after the first useful answer; `cards: false` is the greeting itself. */
+function greeting(lang: 'de' | 'fr' | 'es' | 'en' = 'en', cards = true): string {
   const template = readFileSync(path.join(RESOURCES, 'prompts/onboarding.md'), 'utf8').replace(/<!--[\s\S]*?-->/, '');
-  return renderTemplate(template, { name: 'Alex', company: 'Acme', secure: '', start: '', lang_de: lang === 'de' ? 'yes' : '', lang_fr: lang === 'fr' ? 'yes' : '', lang_es: lang === 'es' ? 'yes' : '', lang_en: lang === 'en' ? 'yes' : '' });
+  return renderTemplate(template, { name: 'Alex', company: 'Acme', secure: '', start: '', cards: cards ? 'yes' : '', lang_de: lang === 'de' ? 'yes' : '', lang_fr: lang === 'fr' ? 'yes' : '', lang_es: lang === 'es' ? 'yes' : '', lang_en: lang === 'en' ? 'yes' : '' });
 }
 
 test('no star call without a recorded yes – nothing recorded, or a recorded no', async () => {
@@ -96,6 +96,14 @@ test('the greeting asks in every language with the same block; the task from Aut
   const [block] = starBlocks(task);
   assert.equal(block.todo, true);
   assert.deepEqual((block.options as Array<{ value: string }>).map((option) => option.value), ['yes', 'no']);
+});
+
+test('09.12.2026: the greeting itself carries no card – both questions wait for the first useful answer', () => {
+  for (const lang of ['de', 'fr', 'es', 'en'] as const) {
+    const text = greeting(lang, false);
+    assert.equal(uiBlocksOf(text).length, 0, lang + ': no block before the person has had an answer');
+    assert.ok(text.trim().length > 100, lang + ': the greeting stays');
+  }
 });
 
 test('the person clicks yes on the greeting\'s block: one star, recorded; a later block changes nothing', async (t) => {

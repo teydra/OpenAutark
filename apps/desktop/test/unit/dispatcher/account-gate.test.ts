@@ -221,11 +221,27 @@ test('keeps what redelivery knew: a chat that moved on drops the wake that went 
   await h.dispatcher.stop();
 });
 
+test('09.12.2026 (task 3.4.32): a model server on this PC that does not answer is "not running" – no model is connected, yet the banner must not say none is set up', async () => {
+  const h = rig();
+  h.state.models = [];
+  h.state.accounts = [account('acc_local', 'ollama', { label: 'Ollama', state: 'unreachable' })];
+  h.dispatcher.start();
+  h.tasks.create({ title: 'Write three jobs', assigneeKind: 'agent', assigneeId: 'ag_tom', createdBy: 'human' });
+  await flush();
+  const held = openWorkOf(h.services).find((entry) => entry.agentId === 'ag_tom')?.held;
+  assert.equal(held?.notRunning, 'Ollama');
+  assert.equal(held?.why, 'Ollama not running');
+  assert.equal(held?.busy, undefined);
+  h.state.accounts = [];
+  assert.equal(h.dispatcher.heldWork('ag_tom')?.notRunning, undefined, 'no account at all: nothing is "not running" – set one up');
+  await h.dispatcher.stop();
+});
+
 test('"Working forever": held work says why in the open list, at once, and the moment a model is back it runs and the word goes', async () => {
   const h = rig();
   // The model server is gone after setup: its account cools down, a second one fails its check, the model is still listed.
   const down = h.clock.now() + 5 * MIN;
-  h.state.models = [model('ollama:q', 'ollama', 'qwen', { engine: 'compatible' } as Partial<ModelInfo>)];
+  h.state.models = [model('ollama:q', 'ollama', 'qwen', { engine: 'compatible', accounts: ['acc_local'] } as Partial<ModelInfo>)];
   h.state.accounts = [account('acc_local', 'ollama', { label: 'Ollama', state: 'cooling', coolingUntil: down })];
   let told = 0;
   h.bus.on('agent.activity', () => { told++; });
@@ -238,6 +254,7 @@ test('"Working forever": held work says why in the open list, at once, and the m
   const held = openWorkOf(h.services).find((entry) => entry.agentId === 'ag_tom')?.held;
   assert.match(held?.why ?? '', /^Ollama paused until /);
   assert.equal(held?.until, down);
+  assert.equal(held?.busy, true, '09.12.2026: a model IS set up and only pauses – the banner says slow or busy, not "no model"');
 
   h.state.accounts = [account('acc_local', 'ollama', { label: 'Ollama', state: 'error', checkMessage: 'The server is not reachable.' })];
   h.upsert(h.state.accounts);
@@ -247,7 +264,7 @@ test('"Working forever": held work says why in the open list, at once, and the m
 
   h.state.models = [];
   h.state.accounts = [];
-  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: NO_MODEL_MESSAGE, taskIds }, 'nothing connected at all');
+  assert.deepEqual(h.dispatcher.heldWork('ag_tom'), { why: NO_MODEL_MESSAGE, taskIds }, 'nothing connected at all (no `busy`)');
 
   const heard = told;
   h.state.models = [model('claude:sonnet', 'claude', 'claude-sonnet-5')];

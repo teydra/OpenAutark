@@ -25,6 +25,7 @@
 // provider error body (only its code/type), keeps audio, or retries a failed session by itself.
 
 import { VOICE_DEFAULTS } from '../../../shared/model/models-uses.ts';
+import { voiceIds } from '../../../shared/model/voice-catalog.ts';
 import type { EngineSocket, SocketFactory, VoiceEngine, VoiceEngineConfig, VoiceEngineEvents, VoiceEngineSession, VoiceFunction } from './engine.ts';
 
 export const DEFAULT_REALTIME_MODEL = VOICE_DEFAULTS.openai;
@@ -33,7 +34,7 @@ export const TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe';
 const OPEN_TIMEOUT_MS = 15_000;
 
 /** Voices the OpenAI Realtime API speaks with. */
-export const OPENAI_VOICES: ReadonlySet<string> = new Set(['alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse', 'marin', 'cedar']);
+export const OPENAI_VOICES: ReadonlySet<string> = new Set(voiceIds('openai')); // the one catalog (shared/model/voice-catalog.ts)
 
 export const HAND_OVER_TOOL = {
   type: 'function',
