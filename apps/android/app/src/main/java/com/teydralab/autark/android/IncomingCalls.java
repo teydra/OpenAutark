@@ -21,6 +21,11 @@ final class IncomingCalls<T> {
         return true;
     }
 
+    long left(String id, long now) {
+        Entry<T> entry = rings.get(id);
+        return entry == null ? 0 : Math.max(0, entry.ends - now);
+    }
+
     T get(String id, long now) {
         Entry<T> entry = rings.get(id);
         return entry != null && now < entry.ends ? entry.call : null;

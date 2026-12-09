@@ -41,13 +41,12 @@ public final class CallNotice extends BroadcastReceiver {
         Bitmap avatar;
         boolean posted, foreground;
         Runnable timeout;
-        long ends;
 
         Incoming(CallRingPlan.Ring ring, CallRingPlan.Plan plan, CallIdentity caller, String why, String acceptRoute) {
             this.ring = ring; this.plan = plan; this.caller = caller; this.why = why; this.acceptRoute = acceptRoute;
         }
 
-        long left() { return ends - SystemClock.elapsedRealtime(); }
+        long left() { return CALLS.left(ring.callId, SystemClock.elapsedRealtime()); }
 
         void quiet(Context app) {
             plan = CallRingPlan.plan(ring.display(), phone(app));
@@ -81,7 +80,6 @@ public final class CallNotice extends BroadcastReceiver {
         Incoming in = new Incoming(ring, plan, caller, why == null ? "" : why, acceptRoute);
         long now = SystemClock.elapsedRealtime();
         if (!CALLS.add(id, in, now, left)) return;
-        in.ends = now + left;
         in.timeout = () -> end(app, id);
         MAIN.postDelayed(in.timeout, left);
         MainActivity.incomingChanged();
