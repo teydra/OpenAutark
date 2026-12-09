@@ -21,6 +21,7 @@ Old data: a profile set aside by 0.3.29–0.3.38 can be brought back with 'Bring
 Models: a model that writes its tool call as text gives one plain line, not the raw text; a stopped local server says 'Not running' with one Start Ollama line on every OS.
 Pictures with the Google Antigravity login are paused until its file limit is verified; transcription with it keeps working, and a used-up quota now says so for both.
 Calls: the Luna gate asks once more when its answer is still missing after 2 seconds.
+Files: a letter can be made as a PDF by Autark itself, and an .html file shows as a page, not as code.
 Nothing from an older version has to be repaired.
 
 ## 0.3.42
