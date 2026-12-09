@@ -7,7 +7,7 @@ import { canSendFeedback } from '../feedback/direct.ts';
 import { bridge, os, platform } from '../lib/platform.ts';
 import { can } from '../lib/session.ts';
 import { shortcutsOpen } from '../lib/shell-state.ts';
-import { isMobile, preferences } from '../lib/store.ts';
+import { enterSendsHere } from '../lib/store.ts';
 import { desktopBubble } from './DesktopBubbleHandle.tsx';
 import { shortcutGroups } from './shortcuts-model.ts';
 
@@ -16,7 +16,7 @@ function ShortcutList() {
   const { groups, note } = shortcutGroups({
     mac: os === 'mac',
     desktopApp,
-    enterSends: preferences.value.enterSends && !isMobile.value, // as chat/Composer.tsx reads it
+    enterSends: enterSendsHere(),
     feedback: Boolean(bridge?.onFeedbackKey) && canSendFeedback(),
     bubble: desktopBubble.value.available,
     global: desktopApp && !desktopBubble.value.wayland,
