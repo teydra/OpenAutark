@@ -8,7 +8,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { ManualClock } from '../fakes.ts';
-import { STALL_IDLE_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, stallError } from '../../../src/runtime/agents/stall-watch.ts';
+import { STALL_IDLE_MS, STALL_LOCAL_WAIT_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, sameFailure, stallError, stallLine } from '../../../src/runtime/agents/stall-watch.ts';
 import { MAX_COMMAND_SECONDS } from '../../../src/runtime/tools/timeout.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
@@ -22,12 +22,12 @@ import { setup } from './fixture.ts';
 const MINUTE = 60_000;
 
 /** Fake timers: `run(ms)` advances the clock and fires what is due. */
-function rig(options: { parent?: AbortController } = {}) {
+function rig(options: { parent?: AbortController; local?: boolean } = {}) {
   const clock = new ManualClock(0);
   let pending: { fn: () => void; at: number } | undefined;
   const timers: Timers = { set: (fn, ms) => { pending = { fn, at: clock.now() + ms }; return pending; }, clear: () => { pending = undefined; } };
   const parent = options.parent ?? new AbortController();
-  const watch = new StallWatch({ now: () => clock.now(), parent: parent.signal, timers });
+  const watch = new StallWatch({ now: () => clock.now(), parent: parent.signal, timers, ...(options.local ? { local: true } : {}) });
   const run = (ms: number) => {
     const until = clock.now() + ms;
     while (pending && pending.at <= until) { const due = pending; pending = undefined; clock.set(due.at); due.fn(); }
@@ -158,6 +158,31 @@ test('runAttempt: the person\'s Stop stays an interrupt, never a stall', async (
   assert.equal(result.result.stop, 'interrupted');
 });
 
+test('task 3.4.32: "local" is the one definition localRuntime – an OpenAI key account whose server is on localhost waits 30 minutes too; the same account in the cloud 10', async () => {
+  const silent = async (baseUrl: string) => {
+    const h = setup();
+    const plan: TurnPlan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
+    h.state.script = (input) => new Promise((resolve) => { input.signal.addEventListener('abort', () => resolve({ text: '', stop: 'interrupted' }), { once: true }); });
+    const routed = { ...h.routed(), account: { ...h.account, provider: 'openai' as const, baseUrl } };
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let ended = false;
+      const attempt = runAttempt(h.services, plan, routed, h.request(), undefined).then((done) => { ended = true; return done; });
+      await new Promise((resolve) => setImmediate(resolve));
+      h.clock.advance(STALL_IDLE_MS);
+      mock.timers.tick(STALL_IDLE_MS);
+      await new Promise((resolve) => setImmediate(resolve));
+      const cutAtIdle = ended;
+      h.clock.advance(STALL_LOCAL_WAIT_MS - STALL_IDLE_MS);
+      mock.timers.tick(STALL_LOCAL_WAIT_MS - STALL_IDLE_MS);
+      await attempt;
+      return cutAtIdle;
+    } finally { mock.timers.reset(); }
+  };
+  assert.equal(await silent('http://localhost:1234/v1'), false, 'on this PC: still waiting at 10 minutes');
+  assert.equal(await silent('https://api.openai.com/v1'), true, 'in the cloud: cut at 10 minutes');
+});
+
 test('B-080: the cut names how long the engine was silent – 70 min of activity, then 10 min of silence is 10 min, not 80', () => {
   const { watch, run } = rig();
   watch.start();
@@ -175,4 +200,57 @@ test('B-080: a stall is our own engine process – the turn may fail over once, 
   assert.equal(recordAccountFailure({ accounts: accounts as never, clock: new ManualClock(0) }, account('acc_claude', 'claude'), 'claude-opus-5-5', result), 'overload');
   assert.equal(cooled, false, 'no cooling for any agent');
   assert.equal(canFailover({ result, streamed: '', reasoning: '', toolCalls: 0, usage: { inputTokens: 0, outputTokens: 0 }, ms: 1 }, new AbortController().signal), true);
+});
+
+test('09.12.2026 (task 3.4.32): a model on this PC reading a long prompt may be silent past the old 5 and 10 minutes; once it streams, the idle time applies', () => {
+  const { watch, run } = rig({ local: true });
+  watch.start();
+  run(STALL_IDLE_MS + 5 * MINUTE); // silent for 15 minutes before its first token (a 19k-token prompt on a weak PC)
+  assert.equal(watch.stalled, false, 'a local model gets STALL_LOCAL_WAIT_MS before its first token');
+  watch.activity(); // first token
+  run(STALL_IDLE_MS - 1);
+  assert.equal(watch.stalled, false);
+  run(1);
+  assert.equal(watch.stalled, true, 'streaming, then silent: the usual 10 minutes');
+  assert.equal(watch.quietMs, STALL_IDLE_MS);
+});
+
+test('09.12.2026: the local allowance has an end, and starts again for the next request (after a tool result)', () => {
+  const a = rig({ local: true });
+  a.watch.start();
+  a.run(STALL_LOCAL_WAIT_MS - 1);
+  assert.equal(a.watch.stalled, false);
+  a.run(1);
+  assert.equal(a.watch.stalled, true, 'a model silent for 30 minutes really stopped');
+  assert.equal(a.watch.quietMs, STALL_LOCAL_WAIT_MS);
+
+  const b = rig({ local: true });
+  b.watch.start();
+  b.watch.activity();
+  b.watch.call('c1', true);
+  b.run(MINUTE);
+  b.watch.call('c1', false); // the result goes to the model, which reads the prompt again
+  b.run(STALL_IDLE_MS + 5 * MINUTE);
+  assert.equal(b.watch.stalled, false);
+  b.run(STALL_LOCAL_WAIT_MS);
+  assert.equal(b.watch.stalled, true);
+
+  const cloud = rig();
+  cloud.watch.start();
+  cloud.run(STALL_IDLE_MS);
+  assert.equal(cloud.watch.stalled, true, 'every other engine: 10 minutes, as before');
+});
+
+test('09.12.2026: the person reads one plain line for a cut turn', () => {
+  assert.equal(stallLine(STALL_IDLE_MS), 'The model stopped answering (nothing for 10 minutes).');
+  assert.equal(stallLine(MINUTE), 'The model stopped answering (nothing for 1 minute).');
+  assert.equal(stallLine(), 'The model stopped answering.');
+});
+
+test('Felix 09.12.2026: two stall lines of one request are one failure, whatever their minutes; other errors only when equal', () => {
+  assert.equal(sameFailure(stallLine(30 * 60_000), stallLine(10 * 60_000)), true);
+  assert.equal(sameFailure(stallLine(), stallLine(10 * 60_000)), true);
+  assert.equal(sameFailure('The turn failed.', 'The turn failed.'), true);
+  assert.equal(sameFailure('The turn failed.', stallLine(10 * 60_000)), false);
+  assert.equal(sameFailure(undefined, stallLine()), false);
 });

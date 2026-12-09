@@ -32,7 +32,12 @@ export const STATE_LABELS: Record<Account['state'], string> = {
  * row turns "Connected" without a click.
  */
 export function unreachableHint(providerName: string): string {
-  return `${providerName} is not running on this PC. Start ${providerName}, then this row turns Connected by itself.`;
+  return `${notRunningText(providerName)}, then this row turns Connected by itself.`;
+}
+
+/** The one first sentence for a local server that is down (09.12.2026); Settings and the waiting banner each add their own ending. */
+export function notRunningText(providerName: string): string {
+  return `${providerName} is not running on this PC. Start ${providerName}`;
 }
 
 /** A cooling without a used-up limit window is the short pause after an overloaded or unanswered provider. */
