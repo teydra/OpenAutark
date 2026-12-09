@@ -136,8 +136,8 @@ public final class CallConnectionService extends ConnectionService {
         if (incoming == null) return;
         Log.w(TAG, "Telecom refused the incoming call: the notice shows on the display only");
         Context app = getApplicationContext();
-        CallRingPlan.Ring quiet = incoming.ring.display();
-        CallNotice.post(app, new CallNotice.Incoming(quiet, CallRingPlan.plan(quiet, CallNotice.phone(app)), incoming.title, incoming.why, incoming.chatRoute, incoming.acceptRoute));
+        incoming.quiet(app);
+        CallNotice.post(app, incoming);
     }
 
     private static String callId(ConnectionRequest request) {

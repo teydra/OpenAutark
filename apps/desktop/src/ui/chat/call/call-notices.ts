@@ -30,6 +30,11 @@ export const liveCalls = callList.items;
 /** Bumped when a ring's time is over (one armed timer), so the providers read the clock again. */
 const ringClock = signal(0);
 
+/** Only hosts that explicitly advertise the native incoming card own both the ring UI and sound. */
+function nativeIncoming(): boolean {
+  return typeof navigator !== 'undefined' && /\bAutarkNativeRing\/1\b/.test(navigator.userAgent);
+}
+
 export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean }
 export interface CallNoticeActions { move(conversationId: string, callId: string): unknown; answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
 
@@ -54,7 +59,7 @@ export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
  * when the runtime says this person may move it (LiveCall.move, calls v3: the holder's own person; anyone else joins).
  */
 export function callNotices(calls: readonly LiveCall[], context: CallNoticeContext, actions: CallNoticeActions): Notice[] {
-  const ringing = ringingHere(calls, context).map((call): Notice => ({
+  const ringing = (nativeIncoming() ? [] : ringingHere(calls, context)).map((call): Notice => ({
     id: `ring:${call.callId}`, tone: 'info', text: `${call.agentName ?? 'An agent'} calls · ${AI_VOICE_NOTICE}${call.why ? ` · ${clip(call.why, 120)}` : ''}`, priority: NOTICE_PRIORITY.ring,
     actions: [
       { label: 'Accept', primary: true, run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId); } },
@@ -131,7 +136,7 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
   let armed: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
     void ringClock.value;
-    const ringing = ringingHere(liveCalls.value, { now: Date.now(), talking });
+    const ringing = nativeIncoming() ? [] : ringingHere(liveCalls.value, { now: Date.now(), talking });
     if (armed !== undefined) clearTimeout(armed);
     armed = undefined;
     if (!ringing.length) { stopTone(); return; }

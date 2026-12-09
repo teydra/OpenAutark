@@ -88,7 +88,7 @@
         <!-- The full-screen incoming call on a locked phone (CallScreen): over the lock screen, plain views, none of the app's content. -->
         <activity android:name=".CallScreen" android:exported="false" android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:launchMode="singleInstance" android:taskAffinity="" android:excludeFromRecents="true"
-            android:showWhenLocked="true" android:turnScreenOn="true" />
+            android:showWhenLocked="true" android:turnScreenOn="true" android:enableOnBackInvokedCallback="true" />
         <provider android:name=".CaptureFiles" android:authorities="${applicationId}.capture"
             android:exported="false" android:grantUriPermissions="true" />
         <activity android:name=".phoneuse.UseDisclosure" android:exported="false" android:excludeFromRecents="true"

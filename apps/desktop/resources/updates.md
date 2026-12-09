@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.45
+
+Phone: incoming AI calls stay at the top of Autark until you answer, decline or the ring ends. You can minimise the full call screen without ending the ring. Tap the card to bring it back; it shows the AI's face and role.
+
 ## 0.3.44
 
 Phone: while an AI uses the phone, you can tap its bubble and type to it. Your line goes to that AI at once and shows in the bubble. This needs the Android app 0.3.44; an older app shows no field. If a line cannot go out, your words come back into the field.

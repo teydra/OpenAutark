@@ -392,11 +392,16 @@ export class Rings {
       return alert ? [{ device, name: device, alert }] : [];
     });
     const also = (ring.also ?? []).map((agentId) => this.nameOf(agentId));
+    const agent = quiet(() => this.s.org.get(ring.by), undefined);
+    const name = agent?.name ?? 'Agent';
+    const avatar = agent?.avatar;
     return {
-      kind: 'call' as const, title: `${this.nameOf(ring.by)} calls`, body: ring.why, conversationId, toast: false,
+      kind: 'call' as const, title: `${name} calls`, body: ring.why, conversationId, toast: false,
       // `alert` is always said, capped: the app reads an absent one, and its own unknown device id, from it (CallRingPlan)
       call: {
         id: callId, until: ring.until, alert: this.phoneAlert(ring) ?? 'display', ...(devices ? { devices } : {}), ...(also.length ? { with: also } : {}),
+        caller: { name, ...(agent?.role ? { role: agent.role } : {}),
+          ...(avatar?.kind === 'image' ? { avatar: avatar.value } : avatar?.value ? { mark: avatar.value } : {}) },
         // the agent's choice of how a sound ring feels (chat.call): an older phone ignores these two, a missing one is today's ring
         ...(ring.volume !== undefined ? { volume: ring.volume } : {}),
         ...(ring.vibrate !== undefined ? { vibrate: ring.vibrate } : {}),

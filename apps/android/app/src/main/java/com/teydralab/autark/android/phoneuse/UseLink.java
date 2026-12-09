@@ -160,6 +160,11 @@ public final class UseLink {
         });
     }
 
+    /** A request from a UI surface: queue the write on this link's step thread. */
+    public void callAsync(String method, Map<String, Object> params, Answer answer) {
+        if (!steps.post(() -> call(method, params, answer))) answer.error(UNLINKED);
+    }
+
     /** call(), waited for on this (non-main) thread at most `ms`: the result, or Refused. */
     Object request(String method, Map<String, Object> params, long ms) throws Refused, InterruptedException {
         java.util.concurrent.atomic.AtomicReference<Object> result = new java.util.concurrent.atomic.AtomicReference<>();

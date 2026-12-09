@@ -74,6 +74,8 @@ test('a joining agent updates the running call roster on calls.live', () => {
 
 test('ring: the row is born ringing as the caller\'s, rings this window once and lists it; an echo of the row rings no second time', async () => {
   const h = setup();
+  const avatar = 'a'.repeat(64);
+  h.org.add(agent('ag_ava', 'Ava', { role: 'Project assistant', avatar: { kind: 'image', value: avatar } }));
   const rung = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo decision', say: 'Gerd, kurz zum Logo.', agents: ['ag_ben'] });
   const row = h.row(rung.callId);
   assert.deepEqual([row.kind, row.silent, row.authorId, row.body], ['status', true, SYSTEM_ID, 'Ava calls: Logo decision']);
@@ -84,7 +86,7 @@ test('ring: the row is born ringing as the caller\'s, rings this window once and
   assert.equal(rung.until, h.clock.now() + RING_MS);
   assert.deepEqual(rung.online, { pcs: 1, phones: 0 }, 'this PC; the other PC is not reachable, no phone subscribed');
   assert.deepEqual(h.alerts, [{ title: 'Ava calls', body: 'AI voice (machine-generated)\nLogo decision', tag: `call:${rung.callId}` }], 'Konrad 27.11.2026: the OS notice says the voice is machine-generated, above why');
-  assert.deepEqual(h.of('notify'), [{ kind: 'call', title: 'Ava calls', body: 'Logo decision', conversationId: h.chat.id, toast: false, call: { id: rung.callId, until: rung.until, alert: 'sound' } }], 'the ring as a notify of its own kind (the call notice of the Android app)');
+  assert.deepEqual(h.of('notify'), [{ kind: 'call', title: 'Ava calls', body: 'Logo decision', conversationId: h.chat.id, toast: false, call: { id: rung.callId, until: rung.until, alert: 'sound', caller: { name: 'Ava', role: 'Project assistant', avatar } } }], 'the ring as a notify of its own kind (the call notice of the Android app)');
   assert.deepEqual(h.timers.pending.map((timer) => timer.ms), [RING_MS]);
   const [live] = h.rings.live();
   assert.deepEqual(live, { callId: rung.callId, rowId: row.id, conversationId: h.chat.id, state: 'ringing', agentName: 'Ava', why: 'Logo decision', until: rung.until, say: 'Gerd, kurz zum Logo.' }, 'Calls rebuilt: a ring lists its opening line');
@@ -250,7 +252,7 @@ test('chat.call volume and vibrate: the ring keeps them, the notify event and th
   const rung = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Quick one', alert: 'sound', volume: 40, vibrate: false });
   assert.deepEqual([h.record(rung.callId).ring?.volume, h.record(rung.callId).ring?.vibrate], [40, false]);
   const event = h.of('notify').at(-1)!;
-  assert.deepEqual(event.call, { id: rung.callId, until: rung.until, alert: 'sound', volume: 40, vibrate: false });
+  assert.deepEqual(event.call, { id: rung.callId, until: rung.until, alert: 'sound', caller: { name: 'Ava', mark: 'Av' }, volume: 40, vibrate: false });
   assert.equal(h.rings.live().find((one) => one.callId === rung.callId)?.volume, 40);
   const display = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Only shown', alert: 'display', volume: 90, vibrate: true });
   assert.equal(h.of('notify').at(-1)?.call?.alert, 'display', 'the alert still says display: the phone shows the call and ignores volume and vibrate');

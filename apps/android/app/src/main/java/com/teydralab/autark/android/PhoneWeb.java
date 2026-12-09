@@ -41,7 +41,7 @@ final class PhoneWeb {
         settings.setAllowContentAccess(true); // Android document picker supplies content:// URIs.
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(false); // a call's voice plays without a second tap
-        settings.setUserAgentString(settings.getUserAgentString() + " AutarkAndroid/" + UpdateCheck.installedName(activity) + device()
+        settings.setUserAgentString(settings.getUserAgentString() + " AutarkAndroid/" + UpdateCheck.installedName(activity) + device() + " AutarkNativeRing/1"
             + (com.teydralab.autark.android.phoneuse.SharedFiles.available(activity) ? " AutarkSharedFiles/1" : ""));
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);

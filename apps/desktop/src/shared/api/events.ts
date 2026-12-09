@@ -108,6 +108,8 @@ export interface EventMap {
     kind: 'todo' | 'blocker' | 'important' | 'done' | 'reply' | 'info' | 'call'; title: string; body: string; conversationId?: string; taskId?: string; toast?: boolean;
     /** A ring (B-081); Calls rebuilt (DESIGN 07.12.2026 §5.7): alert – how loud a phone `devices` cannot place may ring (the agent's wish capped by the night, ring.ts); devices – the devices it rings, each with its loudness (absent: every device); with – the other agents in the ring. */
     call?: { id: string; until: number; alert?: 'sound' | 'display'; devices?: Array<{ device: string; name: string; alert: 'sound' | 'display' }>; with?: string[];
+      /** The same agent identity as the chat avatar; an avatar is a stored file id, not a URL. */
+      caller?: { name: string; role?: string; avatar?: string; mark?: string };
       /** The agent's choice (chat.call): volume 0–100 of the phone's ring volume, vibrate on/off; absent = full volume, vibrating. */
       volume?: number; vibrate?: boolean }; route?: string; tag?: string; closeAfterMs?: number;
   };

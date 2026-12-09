@@ -27,7 +27,7 @@ final class AutarkConnection extends Connection {
         setConnectionProperties(PROPERTY_SELF_MANAGED);
         setAudioModeIsVoip(true);
         setAddress(Uri.fromParts("autark", incoming.ring.callId, null), TelecomManager.PRESENTATION_ALLOWED);
-        setCallerDisplayName(incoming.title, TelecomManager.PRESENTATION_ALLOWED);
+        setCallerDisplayName(incoming.caller.name, TelecomManager.PRESENTATION_ALLOWED);
         setRinging();
     }
 
