@@ -24,7 +24,7 @@ const SAY_MAX = 600;
 const WITH_MAX = 5;
 
 /** My note in the result: what happens now (an option, in my words). */
-export const CALL_NOTE = `It rings for ${RING_MS / 1000} s on the devices in ringing. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. A decline or no answer comes back to me as a turn.`;
+export const CALL_NOTE = `It rings for ${RING_MS / 1000} s on the devices in ringing. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. After that it stops by itself. A decline ("Declined") or no answer ("Not answered") comes back to me as a turn, and when they are in a call my result says "Busy" – then I write in the chat or call again later.`;
 /** Calls rebuilt: the ringing note names the devices and how loud ("Pixel (sound), Office PC (display only)"). */
 export const ringingNote = (devices: readonly RingDevice[], feel: Pick<RingFeel, 'volume' | 'vibrate'> = {}) => {
   const how = (one: RingDevice) => one.alert === 'sound' ? ['sound', ...(feel.volume !== undefined ? [`volume ${feel.volume}`] : []), ...(feel.vibrate === false ? ['no vibration'] : [])].join(', ') : 'display only';
@@ -82,7 +82,7 @@ const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; cha
       alert: { type: 'string', enum: ['sound', 'display'], description: "My choice for this call: sound rings (default); display only shows the call, with no sound and no vibration. The person's own 'Display only' setting for a device and the night quiet hours win over a sound ring (unless urgent and they allowed urgent phone rings)." },
       volume: { type: 'integer', minimum: 0, maximum: 100, description: "How loud a sound ring is, 0–100 of the phone's own ring volume (default 100; the phone's volume setting and silent mode still apply, and its system volume stays as it was). Gentle for a friendly call, high for something that matters." },
       vibrate: { type: 'boolean', description: "Whether a sound ring also vibrates the phone (default true). false: sound only." },
-      urgent: { type: 'boolean', description: 'It cannot wait: passes the one-ring-per-30-min limit; at night a phone may sound if they allowed it.' },
+      urgent: { type: 'boolean', description: 'It cannot wait: at night a phone may sound if they allowed it.' },
     },
     additionalProperties: false,
   },

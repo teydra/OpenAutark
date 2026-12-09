@@ -150,7 +150,7 @@ test('nobody picks up: its PC writes the end at the deadline, the agent is woken
   const wakes = h.wakeRows();
   assert.equal(wakes.length, 1);
   assert.equal(wakes[0].agent_id, 'ag_ava');
-  assert.equal(wakes[0].note, 'Nobody picked up my call about "The \'server\' bill". I write what I wanted in this chat, or call again later when it still matters.');
+  assert.equal(wakes[0].note, 'Not answered: nobody picked up my call about "The \'server\' bill" within 45 s, and it stopped ringing. I write what I wanted in this chat, or call again later when it still matters.');
   assert.deepEqual(h.rings.live(), []);
   assert.deepEqual(h.lives().at(-1), []);
   h.bus.emit('message.updated', h.row(callId));
@@ -165,7 +165,7 @@ test('decline: written here or arriving by sync, it wakes the agent only on the 
   // Another PC wrote the decline; the synced row arrives on the bus.
   writeCallRow(h.services, h.row(own.callId).id, (record) => ({ ...record, endedAt: h.clock.now(), ring: { ...record.ring!, declined: { at: h.clock.now(), name: 'Pixel' } } }));
   assert.equal(callState(h.record(own.callId), h.clock.now()), 'declined');
-  assert.equal(h.wakeRows()[0]?.note, 'The person declined my call about "Contract" on Pixel. I write what I wanted in this chat, or call again later when it still matters.');
+  assert.equal(h.wakeRows()[0]?.note, 'Declined: the person declined my call about "Contract" on Pixel. I write what I wanted in this chat, or call again later when it still matters.');
   assert.equal(h.timers.pending.length, 0, 'the deadline timer went with the ring');
 
   // A ring written by the other PC: it rings here too; declining here writes the row, the wake is that PC's.

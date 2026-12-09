@@ -12,6 +12,8 @@ import { callLogOf, createCalls, stopCalls } from '../../../src/runtime/calls/wi
 import { ALREADY_NOTE, CALL_NOTE, MOVED_NOTE, RINGING_NOTE, callTools, ringingNote } from '../../../src/runtime/tools/builtin/call-tool.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice } from '../calls/voice-fake.ts';
+import { FakeHub } from '../calls/live/fake-hub.ts';
+import { useCallHub } from '../../../src/runtime/calls/live/hub-of.ts';
 
 const timers = { set: () => 0, clear: () => undefined };
 const tool = callTools.find((one) => one.name === 'chat.call')!;
@@ -141,4 +143,20 @@ test('chat.call: a volume outside 0–100 is cut to it, a display call keeps its
   const ring = plain.ringRow(c.result?.chatId)?.ring;
   assert.ok(ring && !('volume' in ring) && !('vibrate' in ring), 'absent = today\'s ring');
   assert.equal(c.result?.note, ringingNote([{ device: 'pc', name: 'This PC', alert: 'sound' }]));
+});
+
+test('chat.call: while the person is in a call the result says Busy (the agent writes or calls later), and the CALL_NOTE names the two other endings', async (t) => {
+  const h = setup();
+  t.after(h.stop);
+  const hub = new FakeHub(() => h.clock.now());
+  hub.open({ callId: 'call_busy', conversationId: h.withPerson.id, lead: 'ag_ben', agents: [{ id: 'ag_ben', name: 'Ben' }] });
+  hub.personCallId = 'call_busy';
+  useCallHub(h.services, hub);
+  const { result } = await h.call({ to: 'human', why: 'Quick question' });
+  assert.equal(result?.state, 'knocked');
+  assert.match(String(result?.note), /^Busy: they are in a call/);
+  assert.match(CALL_NOTE, /"Not answered"/);
+  assert.match(CALL_NOTE, /"Declined"/);
+  assert.match(CALL_NOTE, /"Busy"/);
+  assert.match(CALL_NOTE, /45 s/, 'one ring time, RING_MS');
 });

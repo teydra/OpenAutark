@@ -89,6 +89,9 @@ export interface RingsDeps {
 interface Entry { rowId: string; conversationId: string; record: CallRecord; timer?: unknown }
 
 const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } catch { return fallback; } };
+/** How a ring ends for the agent that rang – the turn it wakes with says it in one clear word, so it writes instead or tries later (never a ring that goes on). */
+export const missedNote = (about: string) => `Not answered: nobody picked up my call about "${about}" within ${RING_MS / 1000} s, and it stopped ringing. I write what I wanted in this chat, or call again later when it still matters.`;
+export const declinedNote = (about: string, device?: string) => `Declined: the person declined my call about "${about}" on ${device ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`;
 const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 
 export class Rings {
@@ -162,15 +165,6 @@ export class Rings {
       if (ring && callState(entry.record, now) === 'ringing') return { callId, conversationId: entry.conversationId, agents: [ring.by, ...(ring.also ?? [])] };
     }
     return undefined;
-  }
-
-  /** Calls rebuilt: the rings of the last hour (who rang when) – RingPolicy's limits. */
-  recent(): Array<{ by: string; at: number }> {
-    const s = this.s;
-    const rows = quiet(() => s.db.all<{ by: string | null; at: number }>(
-      `SELECT json_extract(meta, '$.call.ring.by') AS by, json_extract(meta, '$.call.startedAt') AS at FROM messages WHERE kind = 'status' AND created_at > ? AND json_extract(meta, '$.call.ring.by') IS NOT NULL`,
-      [s.clock.now() - 60 * 60_000]), []);
-    return rows.filter((row): row is { by: string; at: number } => typeof row.by === 'string' && typeof row.at === 'number');
   }
 
   /** Calls rebuilt: a second agent rings with the running ring – both are in when the person picks up. False: it rings no more. */
@@ -345,9 +339,7 @@ export class Rings {
     for (const retry of this.waiting.splice(0)) queueMicrotask(() => { void Promise.resolve().then(retry).catch((error: unknown) => s.log.warn('queued ring failed', { error: String(error) })); }); // RingPolicy decides again: ring, or knock when they picked up
     if (state === 'running' || state === 'ended') return; // answered
     const about = ring.why.replace(/"/g, "'");
-    const note = state === 'declined'
-      ? `The person declined my call about "${about}" on ${ring.declined?.name ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`
-      : `Nobody picked up my call about "${about}". I write what I wanted in this chat, or call again later when it still matters.`;
+    const note = state === 'declined' ? declinedNote(about, ring.declined?.name) : missedNote(about);
     quiet(() => s.wakes.wake({ agentId: ring.by, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId), note }), undefined);
   }
 
