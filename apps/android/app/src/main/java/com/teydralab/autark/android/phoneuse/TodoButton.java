@@ -847,7 +847,7 @@ final class TodoButton {
                             int screenWidth = screen()[0];
                             place.edit().putInt("x", params.x).putInt("y", params.y).apply();
                             if (TodoPlace.droppedAtEdge(event.getRawX(), screenWidth, dp(EDGE_DP))) toTab(event.getRawX() < screenWidth / 2f);
-                            else main.post(this::dodgeAgent); // dropped under the AI's bubble: it lies below it while that stands
+                            else main.post(TodoButton.this::dodgeAgent); // dropped under the AI's bubble: it lies below it while that stands
                         } else {
                             v.performClick();
                         }
