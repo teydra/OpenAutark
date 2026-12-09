@@ -78,6 +78,36 @@ async function select(driver: Driver, serial: string | undefined, waitS: number,
   return device;
 }
 
+type LogOp = Extract<Maintenance, { kind: 'logcat' }>;
+
+/** One logcat request checked: lines wanted, priority, plain tag, `since` as epoch ms. The ADB route and the Autark app's own-log route read the same asks. */
+export function logAsk(op: LogOp): { count: number; priority: typeof PRIORITIES[number]; since?: number } {
+  const count = whole(op.count ?? 100, 1, LOG_LINES_MAX, 'count');
+  const priority = op.priority ?? 'V';
+  if (!PRIORITIES.includes(priority) || (op.tag !== undefined && !/^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,79}$/.test(op.tag))) return bad('Use priority V, D, I, W, E or F and an optional plain log tag.');
+  const since = op.since === undefined ? undefined : Date.parse(op.since);
+  if (since !== undefined && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(op.since!) || !Number.isFinite(since))) return bad('since must be an ISO timestamp with a time zone, like 2026-01-01T12:00:00Z.');
+  return { count, priority, ...(since === undefined ? {} : { since }) };
+}
+
+/** The newest `count` lines within LOG_CHARS_MAX, oldest first – what either route hands to the agent. */
+export function tailLines(lines: string[], count: number): { lines: string[]; truncated: boolean } {
+  const tail: string[] = [];
+  let chars = 0;
+  for (let index = lines.length - 1; index >= 0 && tail.length < count; index--) {
+    const left = LOG_CHARS_MAX - chars;
+    const line = lines[index];
+    // JSON escaping can inflate control-heavy lines. Bound encoded size too.
+    if (JSON.stringify(line).length + 1 > left) {
+      if (!tail.length) tail.push(line.slice(0, Math.floor((left - 3) / 6)));
+      break;
+    }
+    chars += JSON.stringify(line).length + 1;
+    tail.push(line);
+  }
+  return { lines: tail.reverse(), truncated: tail.length < lines.length || (tail.length === 1 && tail[0] !== lines.at(-1)) };
+}
+
 export async function maintain(driver: Driver, check: CheckPhone, serial: string | undefined, op: Maintenance, signal: AbortSignal): Promise<unknown> {
   const waitS = op.kind === 'status' ? whole(op.waitS ?? 0, 0, 60, 'waitS') : 0;
   const device = await select(driver, serial, waitS, signal, check);
@@ -150,11 +180,7 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
       return { ...result, package: pkg, action: op.action, ...(answer ? { result: answer.slice(0, 512) } : {}) };
     }
     case 'logcat': {
-      const count = whole(op.count ?? 100, 1, LOG_LINES_MAX, 'count');
-      const priority = op.priority ?? 'V';
-      if (!PRIORITIES.includes(priority) || (op.tag !== undefined && !/^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,79}$/.test(op.tag))) return bad('Use priority V, D, I, W, E or F and an optional plain log tag.');
-      const since = op.since === undefined ? undefined : Date.parse(op.since);
-      if (since !== undefined && (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(op.since!) || !Number.isFinite(since))) return bad('since must be an ISO timestamp with a time zone, like 2026-01-01T12:00:00Z.');
+      const { count, priority, since } = logAsk(op);
       const args = ['logcat', '-d', '-t', String(count), '-v', 'threadtime,epoch,usec'];
       if (op.package !== undefined) {
         const pkg = packageName(op.package);
@@ -172,20 +198,7 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
         const timestamp = /^\s*(\d+\.\d+)\s/.exec(line)?.[1];
         return timestamp !== undefined && Number(timestamp) * 1000 >= since;
       });
-      const tail: string[] = [];
-      let chars = 0;
-      for (let index = lines.length - 1; index >= 0 && tail.length < count; index--) {
-        const left = LOG_CHARS_MAX - chars;
-        const line = lines[index];
-        // JSON escaping can inflate control-heavy lines. Bound encoded size too.
-        if (JSON.stringify(line).length + 1 > left) {
-          if (!tail.length) tail.push(line.slice(0, Math.floor((left - 3) / 6)));
-          break;
-        }
-        chars += JSON.stringify(line).length + 1;
-        tail.push(line);
-      }
-      return { ...result, lines: tail.reverse(), truncated: tail.length < lines.length || (tail.length === 1 && tail[0] !== lines.at(-1)) };
+      return { ...result, ...tailLines(lines, count) };
     }
   }
 }

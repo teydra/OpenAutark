@@ -13,6 +13,7 @@
 // "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat").
 // The phone's refusals reach the AI in its own words.
 // A type step brings back what the field reads afterwards (`text`, chat sweep 16.11.: extra words in a field show at once).
+// status and logcat (quest 3.1.31 step 2, app-maintenance.ts) ride the same request, read-only: maintainStep.
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
 // Owns: the attached phones, the request/answer pairing (its waiting steps: the one request/answer block,
 // shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
@@ -63,7 +64,7 @@ interface Attached { model?: string; screen?: { width: number; height: number };
 interface Step { deviceId: string; job?: string; drops: number; acts: boolean; files?: boolean }
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
-const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state']);
+const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat']);
 
 /** After a step was sent and no answer came (task_cjh2j9p3, 0.3.28): the PC cannot tell whether the phone ran it, so an
  *  acting step says it may have run and to look before repeating it – a second tap or a second typed text is real. */
@@ -276,6 +277,11 @@ export class AppPhones implements PhoneDriver {
     const cleanup = args.action === 'abort' || args.action === 'pause';
     const begin = args.action === 'pull' || args.action === 'push';
     return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, cleanup ? 3_000 : begin ? 90_000 : undefined);
+  }
+
+  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone. */
+  maintainStep(serial: string | undefined, op: 'status' | 'logcat', args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return this.ask(this.pick(serial), op, args, { signal });
   }
 
   // ---------------------------------------------------------------- internals

@@ -33,8 +33,13 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * `expect` still holds, else 'conflict' with nothing touched. An older app answers "Unknown step record."
  * Autark's own overlays: 'screenshot' and 'ui_tree' with `{bubble: true}` include them and answer `bubble: true` (an older
  * app ignores the argument); 'bubble_tap' `{x, y}` is a tap the to-do button takes (an older app: "Unknown step bubble_tap.").
+ * Maintenance over the link (quest 3.1.31 step 2, 10.12.2026, read-only, no new Android permission, nothing on the screen): 'status'
+ * (args `{}`) answers what Android's plain APIs give – `{model, androidVersion, appVersion?, batteryPercent?, charging?, display?:
+ * 'on'|'off'|'doze', interactive?, locked?, network?: 'wifi'|'mobile'|'ethernet'|'other'|'none', freeStorageMb?}`, a field it cannot read
+ * left out; 'logcat' (args `{count?, tag?, priority?, sinceMs?}`) answers `{lines, truncated}` – Autark's own log only (its own pid), at
+ * most 500 lines and 64 KB, redacted on the phone. An older app answers "Unknown step status." / "Unknown step logcat.".
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture' | 'status' | 'logcat';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;
