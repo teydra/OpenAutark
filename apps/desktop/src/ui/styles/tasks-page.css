@@ -186,6 +186,9 @@ li.tasks-sec.later { margin-top: 6px; list-style: none; }
 .ai-state { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .ai-state .ai-live { width: 6px; height: 6px; }
 .ai-state { min-width: 0; overflow-wrap: anywhere; }
+/* a work task whose agent waits for the person's click on a permission card: the warning tone, one tap goes to the card (asks.ts) */
+.ai-state.ai-ask { color: var(--warn); font-weight: 600; cursor: pointer; }
+.ai-state.ai-ask:hover { text-decoration: underline; }
 /* checklist, created, stuck: one quiet line under the state; its parts wrap whole, "Stuck since" in the warning tone */
 .ai-age { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--muted); font-size: calc(11.5px * var(--ui-text, 1)); }
 .ai-age > .late { color: var(--warn); }

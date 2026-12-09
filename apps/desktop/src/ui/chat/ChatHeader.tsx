@@ -26,6 +26,8 @@ import { isMobile, knownAgentMap, route } from '../lib/store.ts';
 import { back, go } from '../lib/router.ts';
 import { chatAreaOpen, chatPanel, setChatPanel, toggleChatArea, toggleChatPanel } from '../lib/shell-state.ts';
 import { taskViews } from '../lib/task-map.ts';
+import { askFor } from '../tasks/asks.ts';
+import { AskLine } from '../tasks/AskLine.tsx';
 import { closeTask } from '../tasks/jump.ts';
 import { letGoOfTake } from '../tasks/TodoWidget.tsx';
 import { LiveLine } from './LiveLine.tsx';
@@ -62,7 +64,8 @@ function ChatTitle(props: { chat: ConversationSummary }) {
   const solo = partner?.kind === 'agent' ? partner.memberId : undefined; // a 1:1 names only what its agent does
   const runs = runsIn(chat.id);
   const nameOf = (id: string) => knownAgentMap.value.get(id)?.name;
-  const status = liveStatus(solo, runs, nameOf);
+  const asking = chat.task && askFor(chat.id) !== undefined; // its agent's step waits for the person's click: said above the live line, one tap to the card
+  const status = asking ? '' : liveStatus(solo, runs, nameOf);
   const resting = status ? '' : chatSubtitle(chat);
   const away = connectionAway.value; // the connection away: said here, in the line the header reserves (shell/connection-line.ts)
   const open = chatPanel.value === 'details';
@@ -83,7 +86,8 @@ function ChatTitle(props: { chat: ConversationSummary }) {
         <div class="chat-sub" data-clock={clock12 ? '12' : undefined}>
           {away ? <span class="chat-resting chat-away" title={away}><span class="away-long">{away}</span><span class="away-short" aria-hidden="true">Offline</span></span> : status
             ? <LiveLine text={status} short={liveShort(solo, runs, nameOf)} names={liveNames(solo, runs, nameOf)} open={linesOpen(runIds)} onToggle={() => toggleLines(runIds)} />
-            : resting && <span class="chat-resting">{resting}</span>}
+            : asking ? <AskLine taskId={chat.id} text={resting} class="chat-resting chat-ask" />
+              : resting && <span class="chat-resting">{resting}</span>}
         </div>
       </div>
     </div>

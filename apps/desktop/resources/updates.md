@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.44
 
 Phone: while an AI uses the phone, the person can tap its bubble and type to it; the line goes to that AI at once and shows in the bubble as a plain line (it needs the Android app 0.3.44 – an older app shows no field). If the line could not go out, its words come back into the field.
+Permissions: while an agent's step waits for the person's Allow once, Always or Decline, its task says "Waits for you: allow a step" in the Tasks list and in the task's header, and one tap opens the ask; the line goes when the ask is answered. After a held step is allowed, the tool result begins with a line that says it waited and which button the person pressed.
 Nothing from an older version has to be repaired.
 
 ## 0.3.43

@@ -107,7 +107,7 @@ test('the room\'s resting line is the task\'s state: the person\'s own "Yours" (
   assert.equal(roomLine(view('b', { assigneeKind: 'human', assigneeId: undefined, createdBy: 'ag_tom' }), nameOf), 'Yours · from Tom');
   assert.notEqual(roomLine(view('c', { assigneeKind: 'human', assigneeId: undefined, status: 'done', completedAt: 1 }), nameOf), 'Yours', 'finished: its state');
   assert.match(roomLine(view('d'), nameOf), /Tom/, 'an agent\'s: who has it');
-  assert.match(read('lib/chat-face.tsx'), /return task \? roomLine\(task, agentName, Date\.now\(\), dayZone\.value, heldTask\(task\)\) : membersLine\(chat\);/);
+  assert.match(read('lib/chat-face.tsx'), /return task \? roomLine\(task, agentName, Date\.now\(\), dayZone\.value, heldTask\(task\), askFor\(task\.id\) !== undefined\) : membersLine\(chat\);/);
 });
 
 test('#/tasks/<id> is the room as a chat beside the quest column; the room\'s menu is the task\'s', () => {

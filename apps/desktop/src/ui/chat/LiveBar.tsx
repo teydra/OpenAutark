@@ -21,16 +21,14 @@
 import { useEffect, useState } from 'preact/hooks';
 import { signal } from '@preact/signals';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
-import type { AgentActivity } from '../../shared/model/runs.ts';
 import { agentName } from '../lib/store.ts';
 import { runsIn } from '../lib/working.ts';
 import { go } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
-import { partLabel } from '../splits/split-text.ts';
 import { Icon } from '../lib/ui.tsx';
 import { StopRun } from './StopRun.tsx';
 import { LiveBarMore } from './LiveBarMore.tsx';
-import { barStopRun, doingText, keptHeight, modelLine, openLines, shownOf, withTemperature } from './live-text.ts';
+import { barStopRun, keptHeight, lineText, modelLine, openLines, shownOf, withTemperature } from './live-text.ts';
 import type { KeptBar } from './live-text.ts';
 
 const TICK_MS = 30_000;
@@ -64,12 +62,6 @@ export function sinceText(startedAt: number, now: number): string {
   if (minutes < 60) return `${minutes} min`;
   const rest = minutes % 60;
   return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
-}
-
-/** What a line says after the name: a part's label first, then what it does now (live-text.ts doingText). */
-export function lineText(run: Pick<AgentActivity, 'step' | 'note' | 'split' | 'fold'>): string {
-  const doing = doingText(run);
-  return run.split ? `${partLabel(run.split)} · ${doing}` : doing;
 }
 
 export function LiveBar(props: { chat: Pick<ConversationSummary, 'id'> }) {
