@@ -103,7 +103,9 @@ export async function joinCall(conversationId: string, callId: string, deps: Tal
   try { started = await deps.call('calls.start', { conversationId, callId, join: true }); } catch (error) { deps.discard(output); throw error; }
   // One rule for every chat (a 1:1, a group, a room): the runtime's answer says what this device carries. It holds the call's
   // audio (not `joined` beside another device) and the runtime names a WebRTC voice → the live leg, like any start; else
-  // (beside a holder's voice, or a free voice) the voice conversation, as before.
+  // (beside a holder's voice, or a free voice) the voice conversation, as before. Two facts on purpose: `started.voice` is the
+  // voice this call already runs (a free-voice call never gets a live leg beside it); talk()'s deps.engine() then asks whether this
+  // device can open that engine now, and why not (the miss line) – which calls.start does not say.
   if (!started.joined && started.voice?.transport === 'webrtc') { await talk(conversationId, callId, deps, output); return; }
   deps.discard(output);
   // a device that holds the call already (a move whose microphone failed) is not "joined": it never ends the call from here
