@@ -2,8 +2,8 @@
 // a key with plan credits whose organisation has no payment method (Account.prepaidOnly) serves under the hard cost lock
 // (routing.allowPaidFallback false) only once every plan is out of included quota – never ahead of a plan, never for a job
 // marked no-paid, and a used-up balance stops it; a plain pay-per-use key and a credits key without the mark stay locked;
-// with paid use on nothing changes. One rule (accounts/paid-lock.ts paidCause + plansLeft), asked by the pool, the dispatcher's
-// gate, the check before every call and the helper lane; the owner-only store boundary is tested in credit-owner.test.ts.
+// The cost lock uses fresh, positive plan-exhaustion proof at route and dispatch. The separate owner binding,
+// rotation and exhausted-credit hold are tested in credit-owner.test.ts.
 // Owns: these assertions only. Never: real engines, keys or network.
 
 import { test } from 'node:test';
@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { assertChargeAllowed, isPaidLock, paidCause, plansLeft, plansLeftOf, withinPlan } from '../../../src/runtime/accounts/paid-lock.ts';
+import { assertChargeAllowed, isPaidLock, paidCause, allApplicablePlansExhausted, withinPlan } from '../../../src/runtime/accounts/paid-lock.ts';
 import { buildPool } from '../../../src/runtime/routing/pool.ts';
 import { selectCandidates } from '../../../src/runtime/accounts/candidates.ts';
 import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
@@ -31,7 +31,7 @@ function account(id: string, provider: ProviderId, patch: Partial<Account> = {})
     state: 'ok', priority: 0, enabled: true, detected: false, createdAt: NOW, ...patch,
   };
 }
-const reading = (used: number) => ({ readAt: NOW, windows: [{ name: '5h', windowMinutes: 300, usedPercent: used, resetsAt: NOW + 3 * HOUR }, { name: 'weekly', windowMinutes: 10_080, usedPercent: used, resetsAt: NOW + 3 * DAY }] });
+const reading = (used: number) => ({ readAt: NOW, accountWideReadAt: { '5h': NOW, weekly: NOW }, windows: [{ name: '5h', windowMinutes: 300, usedPercent: used, resetsAt: NOW + 3 * HOUR }, { name: 'weekly', windowMinutes: 10_080, usedPercent: used, resetsAt: NOW + 3 * DAY }] });
 const withQuota = (id: string, provider: ProviderId) => account(id, provider, { plan: 'max', limits: reading(20) });
 const usedUp = (id: string, provider: ProviderId) => account(id, provider, { plan: 'max', limits: reading(100) });
 const cooling = (id: string, provider: ProviderId) => account(id, provider, { plan: 'max', state: 'cooling', coolingUntil: NOW + HOUR, limits: reading(40) });
@@ -54,12 +54,16 @@ function pool(accounts: Account[], settings = off) {
     accounts: { candidates: (engine: EngineId, name?: string) => selectCandidates(accounts, engine, NOW, name), list: () => accounts },
     engines: { get: () => ({ caps: { structured: true } }) },
   } as unknown as RuntimeServices;
-  const built = buildPool({ s, models: MODELS, category: 'coding', policy: { avoid: [] } });
+  const built = buildPool({ s, models: MODELS, plansExhausted: () => !plansLeft(accounts), category: 'coding', policy: { avoid: [] } });
   return {
     entries: built.entries.map((entry) => `${entry.model.id}@${entry.accounts.map((item) => item.id).join('+')}`),
     locked: built.lockedFor(MODELS[0]).map(({ account: item, cause }) => `${item.id}:${cause}`),
   };
 }
+
+const plansLeft = (accounts: Account[]) => !allApplicablePlansExhausted(accounts, MODELS.map((entry) => ({
+  ...entry, accounts: accounts.filter((item) => item.provider === entry.provider).map((item) => item.id),
+})), NOW, () => true);
 
 test('the rule: a prepaid-only credits key waits while any plan has quota left, serves once none has, and the mark means nothing without credits', () => {
   assert.equal(paidCause(prepaid, NOW), 'plan_first', 'unknown whether a plan has quota: locked');
@@ -69,15 +73,14 @@ test('the rule: a prepaid-only credits key waits while any plan has quota left, 
   assert.equal(paidCause(plain, NOW, undefined, false), 'pay_per_use');
   assert.equal(paidCause({ ...plain, prepaidOnly: true }, NOW, undefined, false), 'pay_per_use', 'the mark without credits: still a paying key');
 
-  assert.equal(plansLeft([withQuota('acc_cc', 'claude'), prepaid], NOW), true);
-  assert.equal(plansLeft([usedUp('acc_cc', 'claude'), cooling('acc_codex', 'codex'), prepaid, credits, plain], NOW), false);
-  assert.equal(plansLeft([withQuota('acc_codex', 'codex'), usedUp('acc_cc', 'claude')], NOW), true, 'every plan, any provider: a Codex plan with quota holds a Claude key back');
-  assert.equal(plansLeft([{ ...withQuota('acc_cc', 'claude'), enabled: false }], NOW), false, 'a switched-off plan (also one on hold) is no plan left');
-  assert.equal(plansLeft([{ ...withQuota('acc_cc', 'claude'), state: 'needs_login' }], NOW), false, 'a signed-out plan neither');
-  assert.equal(plansLeft([account('acc_cc', 'claude', { plan: 'max' })], NOW), false, 'a plan without a reading cannot run under the lock either');
-  assert.equal(plansLeft([credits, prepaid], NOW), false, 'credits keys are no plan of their own');
-  assert.equal(plansLeftOf(undefined, NOW), true, 'no list: locked');
-  assert.equal(plansLeftOf({ list: () => { throw new Error('db closed'); } }, NOW), true, 'a list that fails: locked');
+  assert.equal(plansLeft([withQuota('acc_cc', 'claude'), prepaid]), true);
+  assert.equal(plansLeft([usedUp('acc_cc', 'claude'), cooling('acc_codex', 'codex'), prepaid, credits, plain]), true);
+  assert.equal(plansLeft([usedUp('acc_cc', 'claude'), usedUp('acc_codex', 'codex'), prepaid]), false);
+  assert.equal(plansLeft([withQuota('acc_codex', 'codex'), usedUp('acc_cc', 'claude')]), true, 'any provider can hold the key back');
+  assert.equal(plansLeft([{ ...withQuota('acc_cc', 'claude'), enabled: false }]), true, 'no enabled plan is not exhaustion');
+  assert.equal(plansLeft([{ ...usedUp('acc_cc', 'claude'), state: 'needs_login' }]), true, 'signed out is not exhaustion');
+  assert.equal(plansLeft([account('acc_cc', 'claude', { plan: 'max' })]), true, 'a plan without a reading is unknown');
+  assert.equal(plansLeft([credits, prepaid]), true, 'credits keys are no plan of their own');
 });
 
 test('(a) paid use off and a plan with quota: the plan serves, the prepaid key is held back – in the pool and in the check before the call', () => {
@@ -86,17 +89,17 @@ test('(a) paid use off and a plan with quota: the plan serves, the prepaid key i
   const seen = pool(all);
   assert.deepEqual(seen.entries, ['claude:claude-opus-5-5@acc_cc']);
   assert.deepEqual(seen.locked.sort(), ['acc_credits:extra_usage_unverified', 'acc_plain:pay_per_use', 'acc_prepaid:plan_first']);
-  assert.throws(() => assertChargeAllowed(off, prepaid, 'turn', { now: NOW, plansLeft: plansLeft(all, NOW) }),
+  assert.throws(() => assertChargeAllowed(off, prepaid, 'turn', { now: NOW, plansLeft: plansLeft(all) }),
     (error: Error & { details?: Record<string, unknown> }) => isPaidLock(error) && error.details?.cause === 'plan_first' && /only once every plan is out of quota/.test(error.message));
-  assert.deepEqual(withinPlan(off, all, NOW, undefined, plansLeft(all, NOW)).map((item) => item.id), ['acc_cc']);
+  assert.deepEqual(withinPlan(off, all, NOW, undefined, plansLeft(all)).map((item) => item.id), ['acc_cc']);
 });
 
-test('(b) every plan used up or cooling: the prepaid key serves; a pay-per-use key and a credits key without the mark stay locked', () => {
-  const all = [usedUp('acc_cc', 'claude'), cooling('acc_codex', 'codex'), prepaid, credits, plain];
+test('(b) all applicable plans explicitly used up: the prepaid key serves; a pay-per-use key and a credits key without the mark stay locked', () => {
+  const all = [usedUp('acc_cc', 'claude'), usedUp('acc_codex', 'codex'), prepaid, credits, plain];
   const seen = pool(all);
   assert.deepEqual(seen.entries, ['anthropic:claude-opus-5-5@acc_prepaid']);
   assert.deepEqual(seen.locked.sort(), ['acc_credits:extra_usage_unverified', 'acc_plain:pay_per_use']);
-  assert.doesNotThrow(() => assertChargeAllowed(off, prepaid, 'turn', { now: NOW, plansLeft: plansLeft(all, NOW) }));
+  assert.doesNotThrow(() => assertChargeAllowed(off, prepaid, 'turn', { now: NOW, plansLeft: plansLeft(all) }));
   assert.throws(() => assertChargeAllowed(off, prepaid, 'turn', { now: NOW }), isPaidLock, 'a caller that cannot see the plans keeps it locked');
   for (const other of [credits, plain]) assert.throws(() => assertChargeAllowed(off, other, 'turn', { now: NOW, plansLeft: false }), isPaidLock, other.id);
   assert.deepEqual(withinPlan(off, [prepaid, credits, plain], NOW, undefined, false).map((item) => item.id), ['acc_prepaid'], 'the pickers (media, speech …) by the same rule');
@@ -119,9 +122,9 @@ test('(c) a job marked no-paid never uses it: the helper lane without settings r
   await assert.rejects(runOnce(deps(undefined), 'anthropic', target, turn), isPaidLock);
   assert.deepEqual(ran, []);
   assert.equal(paidCause(prepaid, NOW) !== undefined, true, 'and the route is told to leave it out (its list of paid accounts asks without plansLeft)');
-  // the same call under the person's setting (paid use off), every plan out: it runs
-  assert.equal((await runOnce(deps(off), 'anthropic', target, turn)).stop, 'done');
-  assert.deepEqual(ran, ['acc_prepaid']);
+  // A helper not marked no-paid also has no agent RouteRequest to prove applicability.
+  await assert.rejects(runOnce(deps(off), 'anthropic', target, turn), isPaidLock);
+  assert.deepEqual(ran, []);
 });
 
 test('(d) the balance is used up: "credit balance is too low" cools the key for a day, and nothing paid takes over', () => {

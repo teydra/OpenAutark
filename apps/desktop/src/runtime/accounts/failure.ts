@@ -118,7 +118,11 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
     deps.accounts.updateLimits(account.id, daily);
     return failure;
   }
-  deps.accounts.markLimited(account.id, now + Math.max(MIN_COOLDOWN_MS, wait), daily);
+  // An outage is not quota evidence, even if an earlier read had shown an exhausted window. Keep those windows for
+  // normal retry/display but invalidate their eligibility to open the prepaid exception until a fresh provider read.
+  const prior = failure === 'overload' || failure === 'signed_out' ? deps.accounts.get(account.id)?.limits : undefined;
+  const unverified = prior?.accountWideReadAt ? { ...prior, accountWideReadAt: undefined } : undefined;
+  deps.accounts.markLimited(account.id, now + Math.max(MIN_COOLDOWN_MS, wait), daily ?? unverified);
   return failure;
 }
 

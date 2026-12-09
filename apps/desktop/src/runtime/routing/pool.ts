@@ -7,7 +7,7 @@
 // left. A key holding a plan's monthly API credits (B-083 Account.credits) is no pay-per-use key: it competes like a plan,
 // and accounts.candidates (accounts/candidates.ts) lists it before the same model's paying keys, whatever their priority.
 // 09.12.2026 (task 3.4.47): a credits key marked prepaid-only serves under the lock once no plan has included quota left
-// (paid-lock.ts plansLeft, read once per pool from all accounts); `whole` keeps it out like every credits key.
+// (request-specific exhaustion proof, read once per pool from all accounts); `whole` keeps it out like every credits key.
 // Last, the newest version of each model family (models/family.ts) stands for the older ones that can run now (owner
 // 14.11.2026: "Warum Fabel Fünf. Eins … 5.2"): an older version leaves the entries while a newer one of its family is in
 // them, and entryFor maps an older version to it. This is for automatic picks: a pin of the older version still runs it
@@ -25,7 +25,7 @@ import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import type { EffectivePolicy } from './policies.ts';
 import { NEVER, strengthOf, tierRank, unmetNeed, withinTiers, type Tier } from './score.ts';
 import { compareVersions, familyOf } from '../models/family.ts';
-import { paidAllowed, paidCause, plansLeftOf, type PaidCause } from '../accounts/paid-lock.ts';
+import { paidAllowed, paidCause, type PaidCause } from '../accounts/paid-lock.ts';
 
 export interface PoolInput {
   s: RuntimeServices;
@@ -36,6 +36,8 @@ export interface PoolInput {
   minTier?: Tier | 'any';
   /** Model and account ids that just failed. */
   exclude?: ReadonlySet<string>;
+  /** Positive proof from the complete, scoped catalog for this route. */
+  plansExhausted?: () => boolean;
 }
 
 export interface PoolEntry { model: ModelInfo; accounts: Account[] }
@@ -73,11 +75,11 @@ export function runnableAccounts(s: Pick<RuntimeServices, 'accounts'>, model: Mo
 
 /** Read availability and the paid-use lock once per model. The same account rules apply to picking a
  * route (including splits), the prompt shortlist, and the comparison tool's diagnostics. */
-export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = new Set()) {
+export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = new Set(), plansExhausted?: () => boolean) {
   const allowPaid = paidAllowed(s.settings);
   const now = s.clock.now();
   let plans: boolean | undefined; // 3.4.47: read once, only when a prepaid-only credits key asks
-  const plansNow = () => (plans ??= plansLeftOf(s.accounts, now));
+  const plansNow = () => (plans ??= !(plansExhausted?.() ?? false));
   const cost = (model: ModelInfo, account: Account) => (allowPaid ? undefined : paidCause(account, now, model.model, account.prepaidOnly ? plansNow() : true));
   const memo = new Map<string, Account[]>();
   const healthy = (model: ModelInfo): Account[] => {
@@ -108,7 +110,7 @@ export function availableEntries(models: readonly ModelInfo[], accountsFor: (mod
 export function buildPool(input: PoolInput): Pool {
   const { s, category, policy, needs, minTier } = input;
   const exclude = input.exclude ?? new Set<string>();
-  const { accountsFor, lockedFor, allowPaid, now } = modelAccess(s, exclude);
+  const { accountsFor, lockedFor, allowPaid, now } = modelAccess(s, exclude, input.plansExhausted);
   const structured = (model: ModelInfo) => { try { return s.engines.get(model.engine).caps.structured; } catch { return false; } };
   const inBand = (model: ModelInfo) => withinTiers(model.tier, policy.floorTier, policy.ceilingTier) && !policy.avoid.includes(model.id);
   const unusable = (model: ModelInfo): string | undefined => {

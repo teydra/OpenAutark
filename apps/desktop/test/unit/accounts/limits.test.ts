@@ -30,6 +30,10 @@ test('normalizeCodexLimits: the main bucket unsuffixed, other buckets by name; s
       odd: { primary: { usedPercent: 10, windowDurationMins: 1.5 }, secondary: { usedPercent: 10, windowDurationMins: 300, resetsAt: -5 } },
     },
   }, NOW);
+  assert.deepEqual(byId?.accountWideReadAt, { '1d': NOW }, 'only the explicit main bucket proves exhaustion');
+  const scoped = normalizeCodexLimits({ rateLimits: { limitId: 'spark', primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: SEC + 3600 } } }, NOW);
+  assert.equal(scoped?.windows[0]?.name, '5h-spark');
+  assert.equal(scoped?.accountWideReadAt, undefined, 'a singular model bucket is not the main account bucket');
   assert.deepEqual(byId?.windows.map((window) => [window.name, window.usedPercent]), [['1d', 5], ['weekly-gpt-5-3-codex-spark', 70], ['90m-gpt-5-3-codex-spark', 1]]);
   assert.equal(normalizeCodexLimits({ rateLimits: { primary: { usedPercent: '40', windowDurationMins: 300 } } }, NOW), undefined, 'nothing valid: no reading');
   assert.equal(normalizeCodexLimits(null, NOW), undefined);
@@ -55,6 +59,7 @@ test('normalizeClaudeUsage: 5h, weekly and model windows with their reset; a pla
         { name: 'weekly-opus', windowMinutes: 10080, usedPercent: 90, resetsAt: Date.parse('2026-10-25T00:00:00Z') },
       ],
       readAt: NOW,
+      accountWideReadAt: { '5h': NOW, weekly: NOW },
     },
     plan: 'max',
   });
@@ -80,7 +85,7 @@ test('parseClaudeRateLimitEvent: fractions and percents, an ambiguous 100 % stay
   });
   assert.equal(event({ status: 'rejected', resetsAt: NOW + 5000 }).resetsAt, NOW + 5000, 'a reset already in ms stays');
   assert.equal(event({ status: 'rejected', resetsAt: NOW }).limits, undefined, 'no window type: no reading');
-  assert.equal(event({ status: 'allowed', rateLimitType: 'seven_day_new_model', utilization: 0.3 }).limits?.windows[0]?.name, 'weekly', 'an unknown seven-day type is weekly');
+  assert.equal(event({ status: 'rejected', rateLimitType: 'seven_day_new_model', resetsAt: SEC + 7200 }).limits, undefined, 'an unknown seven-day type is never the account-wide weekly window');
   assert.deepEqual(parseClaudeRateLimitEvent({ type: 'rate_limit_event' }, NOW), { rejected: false });
   assert.deepEqual(parseClaudeRateLimitEvent('nope', NOW), { rejected: false });
 });

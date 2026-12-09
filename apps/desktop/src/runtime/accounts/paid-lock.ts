@@ -11,17 +11,16 @@
 // 09.12.2026 (task 3.4.47, Konrad; Stanislaus wants the API credits of his Claude plans to carry the work once the plans
 // run out): a key with plan credits whose organisation has no payment method (Account.prepaidOnly – the person's or an
 // agent's mark after checking the Console) cannot spend beyond what it holds, so with paid use off it is no paid key – but
-// only while no plan has included quota left (plansLeft: every enabled, healthy plan login, any provider, that the lock lets
-// run now); before that it waits ('plan_first'), never ahead of a plan. Callers that see all accounts pass `plansLeft`;
-// one that does not – a job marked no-paid (decision/engine-runner.ts allowPaid false), a test turn – keeps it locked.
+// only when the catalog and a current quota reading prove all enabled plans eligible for the request are exhausted.
+// Otherwise it waits ('plan_first'), including when there are no applicable plans, or applicability/quota is unknown.
+// Callers without this evidence (including no-paid helpers) always keep the exception closed.
 // A used-up balance cools it like every credits key (engines/http/common.ts creditError, a day). Paid use on: unchanged.
 // Owns: this rule, its error (code 'unavailable', details.reason paid_fallback_off) and its words. Never: I/O, picks an
 // account, reads a key, or changes the setting.
 
-import type { Account, AccountLimits } from '../../shared/model/providers.ts';
+import type { Account, AccountLimits, ModelInfo } from '../../shared/model/providers.ts';
 import { accountCharge, extraUsageOf, PROVIDER_EXTRA_USAGE_GUIDE } from '../../shared/model/charge.ts';
-import { windowApplies } from '../../shared/model/plan-quota.ts';
-import { isHealthy } from '../../shared/model/account-order.ts';
+import { windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { cleanLabel } from './plan-hold.ts';
 import { mergeLimits } from './limits.ts';
@@ -60,8 +59,7 @@ function includedGone(account: Pick<Account, 'limits'>, now: number, model?: str
 
 /**
  * What a call on `account` running `model` (the provider's model id) would cost beyond a plan now; undefined = a plan's
- * included quota, or free. `plansLeft` (3.4.47): whether a plan still has included quota (plansLeft below) – only a
- * prepaid-only credits key asks; unknown counts as yes, so it stays locked.
+ * included quota, or free. For the prepaid exception `plansLeft` must stay true unless allApplicablePlansExhausted proved otherwise.
  */
 export function paidCause(account: Account | undefined, now: number, model?: string, plansLeft = true): PaidCause | undefined {
   if (!account || !KNOWN_AUTH.has(account.auth)) return 'unclassified';
@@ -83,22 +81,44 @@ export function paidCause(account: Account | undefined, now: number, model?: str
   return undefined;
 }
 
+// Match the monitor's 5-minute reserve cadence plus its 2-minute stale allowance; old quiet-period snapshots are not proof.
+export const PREPAID_QUOTA_MAX_AGE_MS = 7 * 60_000;
+
+function explicitExhaustion(account: Account, now: number): boolean {
+  const limits = account.limits;
+  if ((account.state !== 'ok' && account.state !== 'cooling') || account.hold || !limits || limits.stale) return false;
+  return limits.windows.some((window) => {
+    const at = limits.accountWideReadAt?.[window.name];
+    return window.usedPercent === 100 && !windowScope(window.name)
+      && at !== undefined && Number.isFinite(at) && at <= now && now - at <= PREPAID_QUOTA_MAX_AGE_MS
+      && window.resetsAt !== undefined && Number.isFinite(window.resetsAt) && window.resetsAt > now;
+  });
+}
+
 /**
- * 3.4.47: whether any plan still has included quota now – an enabled, healthy plan login (not cooling, used up, signed out
- * or on hold) of any provider, no credits key, that the lock lets run (paidCause undefined: a reading with quota left, or a
- * plan that stops at its limit). The one condition a prepaid-only credits key waits for. `accounts`: all of them.
+ * Positive proof only: at least one enabled plan is applicable, and every applicable plan is explicitly out of
+ * account-wide quota. Use the complete catalog (including unavailable models) and the account's own model associations.
+ * A missing catalog entry for an enabled plan is unknown; health, transient excludes and ranking never prove ineligibility.
  */
-export function plansLeft(accounts: readonly Account[], now: number): boolean {
-  return accounts.some((account) => account.enabled && !account.credits && accountCharge(account) === 'plan'
-    && isHealthy(account, now) && paidCause(account, now) === undefined);
+export function allApplicablePlansExhausted(
+  accounts: readonly Account[], models: readonly ModelInfo[], now: number,
+  eligible: (model: ModelInfo) => boolean | undefined,
+): boolean {
+  let applicable = false;
+  for (const account of accounts) {
+    if (!account.enabled || account.credits || accountCharge(account) !== 'plan') continue;
+    const listed = models.filter((model) => model.provider === account.provider && model.accounts.includes(account.id));
+    if (!listed.length || models.some((model) => model.provider === account.provider && !model.accounts.length && eligible(model) !== false)) return false;
+    const matches = listed.map(eligible);
+    if (matches.includes(undefined)) return false;
+    if (!matches.includes(true)) continue;
+    applicable = true;
+    if (!explicitExhaustion(account, now)) return false;
+  }
+  return applicable;
 }
 
-/** plansLeft of what an account service lists now; no list, or one that fails, counts as yes – the prepaid-only key stays locked. */
-export function plansLeftOf(accounts: { list?: () => readonly Account[] } | undefined, now: number): boolean {
-  try { return accounts?.list ? plansLeft(accounts.list(), now) : true; } catch { return true; }
-}
-
-/** The accounts a call on `model` may use under the setting as it stands now; `plans`: plansLeft of all accounts (unknown: yes). */
+/** The accounts a call on `model` may use under the setting as it stands now; `plans`: lack of positive exhaustion proof (unknown: true). */
 export function withinPlan<T extends Account>(settings: PaidSettings | undefined, accounts: readonly T[], now: number, model?: string, plans = true): T[] {
   return paidAllowed(settings) ? [...accounts] : accounts.filter((account) => paidCause(account, now, model, plans) === undefined);
 }
@@ -141,7 +161,7 @@ export function paidOffError(what: string, details: PaidDetails = {}, retryAfter
   });
 }
 
-/** The moment of a check, the provider's model id, what the refusal's details carry besides, and (3.4.47) plansLeft of all accounts – absent: yes. */
+/** The moment of a check, the provider's model id, what the refusal's details carry besides, and (3.4.47) lack of positive exhaustion proof – absent: true. */
 export interface PaidCheck { now: number; model?: string; details?: Pick<PaidDetails, 'fallback'>; plansLeft?: boolean }
 
 /** The refusal for one account (its label without e-mail addresses; never a key). */

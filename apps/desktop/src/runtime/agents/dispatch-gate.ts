@@ -27,7 +27,8 @@ import type { AccountService, RuntimeServices } from '../contracts.ts';
 import type { HeldWork } from '../../shared/api/events.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../accounts/failure.ts';
-import { paidAllowed, paidCause, plansLeft } from '../accounts/paid-lock.ts';
+import { allApplicablePlansExhausted, paidAllowed, paidCause } from '../accounts/paid-lock.ts';
+import { isChatModel } from '../../shared/model/models-uses.ts';
 import { companyPlansOnly } from '../routing/company-plans.ts';
 import { accountsReason, LIMITED_MESSAGE, NO_MODEL_MESSAGE } from '../routing/unfit.ts';
 import { DueTimer } from '../people/due-timer.ts';
@@ -99,8 +100,17 @@ export class AccountGate {
     if (!read) return true;
     const now = s.clock.now();
     const free = paidAllowed(s.settings);
-    const plans = free || plansLeft(read.accounts, now); // 3.4.47: a prepaid-only credits key runs once no plan has quota left
-    return turnAccountUsable(read.accounts, now, read.models, (account, model) => free || paidCause(account, now, model, plans) === undefined);
+    let exhausted: boolean | undefined;
+    const plansExhausted = () => {
+      try {
+        const scope = companyPlansOnly(s, s.org.get(agentId) ?? { id: agentId, name: agentId }, true);
+        // Before claiming a wake there is no RouteRequest. Consider the broad chat set here; routing and send
+        // still have to prove exhaustion for the actual turn, even when this coarse readiness gate opens.
+        return allApplicablePlansExhausted(scope.accounts.list(), read.models, now, isChatModel);
+      } catch { return false; }
+    };
+    return turnAccountUsable(read.accounts, now, read.models, (account, model) =>
+      free || paidCause(account, now, model, !account.prepaidOnly || !(exhausted ??= plansExhausted())) === undefined);
   }
 
   /** May `agentId` start a turn now? False holds it: its wakes stay due, and it is handed back once an account can run it. */

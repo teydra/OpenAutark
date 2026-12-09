@@ -87,6 +87,8 @@ export interface LimitResets {
 export interface AccountLimits {
   windows: LimitWindow[];
   readAt: number;
+  /** When each explicitly account-wide quota window was observed by a provider limit reader. Untagged/legacy windows are not proof for prepaid fallback. */
+  accountWideReadAt?: Record<string, number>;
   stale?: boolean;
   /** B-044: banked resets (Codex only; absent = never reported). */
   resets?: LimitResets;

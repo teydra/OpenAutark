@@ -34,7 +34,7 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import type { Pool } from './pool.ts';
 import { PIN_TEXT, settingsPin } from './pins.ts';
 import { isPaid, tierRank } from './score.ts';
-import { plansLeftOf, withinPlan } from '../accounts/paid-lock.ts';
+import { withinPlan } from '../accounts/paid-lock.ts';
 
 /** A plan with less quota left than this (percent) is kept for agent work. */
 export const HELPER_MIN_HEADROOM = 20;
@@ -96,7 +96,7 @@ export function helperModel(s: RuntimeServices): { model: ModelInfo; accountId?:
   const runners = (model: ModelInfo): Account[] => { // accounts.candidates, read from the list (any services stub has one)
     try {
       return withinPlan(s.settings, selectCandidates(s.accounts.list(), model.engine, s.clock.now(), model.model).filter((account) => account.provider === model.provider
-        && (!model.accounts.length || model.accounts.includes(account.id))), s.clock.now(), model.model, plansLeftOf(s.accounts, s.clock.now())); // 30.11.2026: the cost lock (3.4.47: prepaid-only credits once no plan has quota)
+        && (!model.accounts.length || model.accounts.includes(account.id))), s.clock.now(), model.model); // This non-request-specific helper view cannot prove the prepaid exception.
     } catch { return []; }
   };
   const runnable = models.map((model) => ({ model, accounts: runners(model) })).filter((entry) => entry.accounts.length);
