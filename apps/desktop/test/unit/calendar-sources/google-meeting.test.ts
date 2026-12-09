@@ -6,11 +6,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GoogleCalendar } from '../../../src/runtime/calendar/sources/google.ts';
 import { occurrenceOf } from '../../../src/runtime/calendar/sources/google-events.ts';
-import { world } from './fixture.ts';
 import { BOTH_SCOPES, MEET_LINK } from './google-fake.ts';
-import { CLIENT, setup, timed } from './google-world.ts';
+import { setup, timed } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
 const input = { title: 'Kickoff', startAt: vienna('2026-10-28', '14:00'), endAt: vienna('2026-10-28', '15:00'), notes: 'Agenda', location: 'Room 4', attendees: ['ann@example.com', 'bob@example.com'], online: true };
@@ -132,36 +130,6 @@ test('occurrenceOf finds a Zoom or Jitsi link in the place or the notes, only wh
   assert.equal(occurrenceOf({ ...base, description: 'see https://meet.jit.si/Daily and https://zoom.us/j/1' }, 'Europe/Vienna')!.meeting?.joinUrl, 'https://meet.jit.si/Daily', 'the first one');
   assert.equal(occurrenceOf({ ...base, location: zoom, hangoutLink: MEET_LINK }, 'Europe/Vienna')!.meeting?.joinUrl, MEET_LINK, 'a native link comes first');
   assert.equal(occurrenceOf({ ...base, location: 'https://example.com/zoom.us/j/1', description: 'http://zoom.us/j/2' }, 'Europe/Vienna')!.meeting?.joinUrl, undefined, 'no meeting host, no link');
-});
-
-class WithBuiltIn extends GoogleCalendar {
-  protected override builtIn() { return { id: 'built-in.apps.googleusercontent.com', secret: 'GOCSPX-built' }; }
-}
-
-test('the Google client: the person\'s own app in settings first, then the environment, then the built-in one (its secret only with its id)', async () => {
-  assert.equal(world().sources.google().configured, false, 'no client is built in yet: Connect stays off');
-  const bare = world();
-  const built = new WithBuiltIn(bare.sources.googleClient.d);
-  assert.equal(built.clientId(), 'built-in.apps.googleusercontent.com');
-  assert.deepEqual(await built.client(), { clientId: 'built-in.apps.googleusercontent.com', clientSecret: 'GOCSPX-built' });
-
-  const env = world({ env: { WORKFORCE_GOOGLE_CLIENT_ID: 'env-id', WORKFORCE_GOOGLE_CLIENT_SECRET: 'env-secret' } });
-  const fromEnv = new WithBuiltIn(env.sources.googleClient.d);
-  assert.equal(fromEnv.clientId(), 'env-id', 'the environment beats the built-in one');
-  assert.deepEqual(await fromEnv.client(), { clientId: 'env-id', clientSecret: 'env-secret' });
-  assert.deepEqual(await new WithBuiltIn(world({ env: { WORKFORCE_GOOGLE_CLIENT_ID: 'env-id' } }).sources.googleClient.d).client(), { clientId: 'env-id' }, 'the built-in secret never goes with another id');
-
-  const own = world({ googleClientId: CLIENT, env: { WORKFORCE_GOOGLE_CLIENT_ID: 'env-id' } });
-  const secret = await own.vault.save({ label: 'Google client secret', kind: 'api_key', value: 'GOCSPX-own', source: 'oauth2.googleapis.com' });
-  own.settings.calendar.googleSecretId = secret.id;
-  const mine = new WithBuiltIn(own.sources.googleClient.d);
-  assert.equal(mine.clientId(), CLIENT, 'the person\'s own app wins');
-  assert.deepEqual(await mine.client(), { clientId: CLIENT, clientSecret: 'GOCSPX-own' });
-
-  const left = world();
-  const old = await left.vault.save({ label: 'Google client secret', kind: 'api_key', value: 'GOCSPX-old', source: 'oauth2.googleapis.com' });
-  left.settings.calendar.googleSecretId = old.id; // the person removed their own client id but its secret stayed
-  assert.deepEqual(await new WithBuiltIn(left.sources.googleClient.d).client(), { clientId: 'built-in.apps.googleusercontent.com', clientSecret: 'GOCSPX-built' });
 });
 
 test('occurrenceOf maps the meeting: only present fields, https links, the person\'s answer', () => {

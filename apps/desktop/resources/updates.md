@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.43
+
+Calendar: agents can add a Zoom, Webex or other meeting link to a calendar event, add or remove people, and say why when they cancel (Outlook sends the reason to the invited). Google and Outlook events show a Zoom or Jitsi link the person wrote into the place or notes as the join link. On a personal Microsoft account, where Teams links cannot be made, the agent says so and uses another link.
+Nothing from an older version has to be repaired.
+
 ## 0.3.42
 
 GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a code is copied and github.com/login/device opens); no token to paste. An older pasted-token connection keeps working until the person signs in. OpenAutark is starred only after the person says yes.
