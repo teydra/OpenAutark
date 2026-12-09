@@ -1,8 +1,8 @@
 // Owner 19.11.2026 ("wenn ich transkribiere anfange und dann zu einer anderen App switche, dass dann das Transkribieren
 // weitergeht"): the page's "voice live" (ui/boot/voice-live.ts) – live while a dictation take, a conversation or a
 // realtime call holds the microphone; the bubble's call is the realtime chat, else the listening one; both are reported
-// on change only; the Android app hears {t:'voice.live', on, kind, connected} on change, when a port arrives and when the page
-// shows again; a new call is never connected by the last call's phase. Every Dictation reports its take in `dictationLive` (ui/lib/dictation.ts). A phone page ends its talk when hidden
+// on change only; the Android app hears {t:'voice.live', on, kind} on change, when a port arrives and when the page shows
+// again. Every Dictation reports its take in `dictationLive` (ui/lib/dictation.ts). A phone page ends its talk when hidden
 // only without the Android app's port (pwa-conversation.ts hideEndsTalk). A recording counts itself (recorder.ts
 // recordingLive, whatever its live words do) and the app's End stops it like Stop – the take is kept.
 // Owns: these assertions only. Never: a real microphone, window or app.
@@ -10,7 +10,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
-import { callChat, callConnected, follow, isVoiceLive, liveMessage, reportToApp, voiceKind, voiceSignals, type TalkingChat } from '../../../src/ui/boot/voice-live.ts';
+import { callChat, follow, isVoiceLive, liveMessage, reportToApp, voiceKind, voiceSignals, type TalkingChat } from '../../../src/ui/boot/voice-live.ts';
 import { Dictation, dictationLive, type DictationDeps } from '../../../src/ui/lib/dictation.ts';
 import { hideEndsTalk } from '../../../src/ui/chat/composer/pwa-conversation.ts';
 import { endUnsaved, recordTake, recordingLive, stopRecordings, type RecorderLike } from '../../../src/ui/blocks/ui/recorder.ts';
@@ -77,30 +77,6 @@ test('the Android app hears voice.live with its kind on change, at a new port an
   stop();
   kind.value = 'call';
   assert.equal(sent.length, 4, 'stopped');
-});
-
-test('a call is connected once its voice is up: the app hears that too, a dictation never', () => {
-  assert.equal(callConnected({ dictation: false, chats: [], realtime: 'a' }, 'connecting'), false);
-  assert.equal(callConnected({ dictation: false, chats: [], realtime: 'a' }), true);
-  assert.equal(callConnected({ dictation: false, chats: [{ conversationId: 'a' }], realtime: null }), true);
-  assert.equal(callConnected({ dictation: true, chats: [], realtime: null }), false);
-  const chats = signal<readonly TalkingChat[]>([]);
-  const realtime = signal<string | null>(null);
-  const phase = signal<'connecting' | 'listening' | 'speaking'>('listening'); // left by the call before
-  const voice = voiceSignals({ dictation: signal(false), chats, realtime, phase, title: () => 'Call' });
-  const sent: unknown[] = [];
-  const stop = reportToApp(voice.kind, { send: (msg) => { sent.push(msg); return true; }, onPort: () => () => undefined }, voice.connected);
-  phase.value = 'connecting';
-  realtime.value = 'a';
-  phase.value = 'listening';
-  phase.value = 'speaking'; // still connected: no new message
-  realtime.value = null;
-  assert.deepEqual(sent, [
-    { t: 'voice.live', on: true, kind: 'call' },
-    { t: 'voice.live', on: true, kind: 'call', connected: true },
-    { t: 'voice.live', on: false },
-  ]);
-  stop();
 });
 
 test('every Dictation reports its take in dictationLive: start, finish, cancel, and two at once', async () => {

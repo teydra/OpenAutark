@@ -2,7 +2,7 @@
 // shared/api/desktop.ts): update state, notification-click navigation, the pre-restart draft
 // flush and the "safe to restart" signal (sent on change only; not while someone dictates or talks).
 // Owner 19.11.2026: the page's "voice live" (voice-live.ts) goes to main (voiceLive: a hidden window keeps full speed) and,
-// on the phone, to the Android app (native port {t:'voice.live', on, kind, connected}; the app's {t:'voice.stop'} – its "End" in the
+// on the phone, to the Android app (native port {t:'voice.live', on, kind}; the app's {t:'voice.stop'} – its "End" in the
 // notification – ends every call, conversation and dictation here: stopAllVoice); the call the page holds goes to the
 // floating bubble (bubbleCall) and the bubble's End ends it here (endCallHere).
 // Owns: those bridge listeners and reports. Never: talks to main for anything that is runtime state (that
@@ -21,7 +21,7 @@ import { draftFor, flushAllDrafts, hasRestartDraft } from '../chat/composer/draf
 import { attachingIn } from '../chat/composer/record-take.ts';
 import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { cancelDictation, dictateIntoDraft, dictating, dictationStarting, stopVoice, transcribing } from '../chat/composer/voice.ts';
-import { realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
+import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
 import { changeNotifier, isPhoneUpdateReady, isRestartReady } from './readiness.ts';
@@ -113,7 +113,7 @@ export function stopAllVoice(): void {
 /** Wires the desktop bridge listeners; in the PWA only "voice live" for the Android app (and its voice.stop). */
 export function startDesktopBridge(): void {
   const voice = voiceSignals({
-    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, phase: realtimePhase, // a take: dictated or recorded
+    dictation: computed(() => dictationLive.value || recordingLive.value), chats: voiceSessions, realtime: realtimeChat, // a take: dictated or recorded
     title: (id) => { const chat = conversationMap.value.get(id); return chat ? chatTitle(chat) : 'Call'; },
   });
   if (platform === 'pwa') {
@@ -122,7 +122,7 @@ export function startDesktopBridge(): void {
       document.addEventListener('visibilitychange', shown);
       return () => document.removeEventListener('visibilitychange', shown);
     };
-    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected);
+    reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible });
     onNative('voice.stop', stopAllVoice);
     // Answer the current native install check with fresh state, not the last voice/draft event it happened to see.
     onNative('update.idle', ({ id }) => {
