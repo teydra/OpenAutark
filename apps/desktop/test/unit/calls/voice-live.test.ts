@@ -250,6 +250,29 @@ test('sideband: what the voice says over a status note on its own is unasked; th
   session.close();
 });
 
+test("sideband: the person's words that arrive late (after the answer began, or only as their turn.done) still make the answer asked – decided when it ends", () => {
+  const unasked: string[] = [];
+  const { connect, last } = fakeConnect();
+  const { events } = recorder();
+  const session = new LiveSideband({ route: codexRoute(), callId: 'rtc_abc123', events: { ...events, said: (text, heard) => { if (heard.unasked) unasked.push(text); } }, connect, instructions: 'You are Ava.' });
+  const socket = last();
+  socket.emit('open');
+  const created = (role: string) => socket.message({ type: 'session.turn.created', turn: { role } });
+  const done = (role: string, transcript: string) => socket.message({ type: 'session.turn.done', turn: { role, transcript } });
+  created('assistant'); done('assistant', 'Hallo, hier ist Ava.'); // the greeting
+  created('assistant'); // the voice answers before the person's transcript arrives…
+  socket.message({ type: 'session.input_transcript.delta', delta: 'Erzähl mir vom Buch' });
+  done('user', 'Erzähl mir vom Buch');
+  done('assistant', 'Alles klar, ich schau mal.'); // …still their answer
+  done('user', 'Wie viele Seiten hat es?'); // a transcript with no deltas at all
+  created('assistant'); done('assistant', 'Es hat 267 Seiten.');
+  created('user'); // their turn begins, the transcript never comes
+  created('assistant'); done('assistant', 'Ich bin da.');
+  created('assistant'); done('assistant', 'Dauert noch einen Moment.'); // nobody asked since
+  assert.deepEqual(unasked, ['Dauert noch einen Moment.']);
+  session.close();
+});
+
 test('sideband: what is sent before the socket opens waits; inform with the same key and text goes once; long context is chunked', () => {
   const { session, socket } = sideband();
   session.inform('Ava is on the build.', 'status');

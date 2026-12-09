@@ -211,7 +211,7 @@ export class LiveSideband implements LiveVoiceSession {
       }
       case 'turn.created': {
         this.turns = true;
-        const role = turnOf(event)?.role;
+        const role = turnOf(event)?.role; if (role === 'user') this.asking.ask();
         if (role === 'assistant') { this.flushHeard(); if (this.last.on) this.last.end(); else if (!this.answering) this.startAnswer(); }
         return;
       }
@@ -219,7 +219,7 @@ export class LiveSideband implements LiveVoiceSession {
         this.turns = true;
         const turn = turnOf(event);
         const transcript = typeof turn?.transcript === 'string' ? turn.transcript.trim() : '';
-        if (turn?.role === 'user') {
+        if (turn?.role === 'user') { this.asking.ask();
           const partly = this.turnFlushed; // an answer began mid-turn: pieces of this turn already went out as lines
           this.turnFlushed = false;
           // its words went out already (the answer began first); else only the rest, never the whole turn again: a repeat
@@ -283,7 +283,7 @@ export class LiveSideband implements LiveVoiceSession {
   /** A new answer: after a cut it is the voice's next words (e.g. "Stopped."), so the leg plays again. */
   private startAnswer(): void {
     if (this.cutAnswerOver) this.uncut();
-    this.answering = true; this.asking.begin();
+    this.answering = true;
     this.options.events.answerStarted();
   }
 
@@ -307,7 +307,7 @@ export class LiveSideband implements LiveVoiceSession {
     const was = this.answering;
     this.saidText = '';
     this.answering = false;
-    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...this.asking.mark(was) });
+    if (text) this.options.events.said(text, { words: text.split(/\s+/).filter(Boolean).length, ...this.asking.mark() });
     if (was || text) this.options.events.answerDone();
   }
 
