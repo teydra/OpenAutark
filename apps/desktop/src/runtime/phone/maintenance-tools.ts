@@ -22,7 +22,7 @@ const label = (value: string | undefined) => (value ?? '').slice(0, 100);
 export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
   const adb = { ...common, worksWhen: PHONE_LINKED };
   const run = async (target: string | undefined, op: Maintenance, ctx: ToolContext) => driver.maintenance
-    ? json(await driver.maintenance(target, op, ctx.signal))
+    ? json(await driver.maintenance(target, op, ctx.signal, ctx.runId))
     : failure('ADB maintenance is not set up on this PC.');
   return [
     defineTool<Args<'status'>>({

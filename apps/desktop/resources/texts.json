@@ -304,12 +304,12 @@
   "skills/phone-access/SKILL.md": {
    "v": 13,
    "sha256": "cc99d8e5e1da25c7c2f93abcb6905fba571130fd2a3d426daf735f96d653f54f",
-   "minApp": "0.3.43"
+   "minApp": "0.3.45"
   },
   "skills/phone-adb/SKILL.md": {
    "v": 5,
    "sha256": "387d4fc8c57e7f480c747eab35aab3ff151daba4cb3cf84c95bdcacf53c9b717",
-   "minApp": "0.3.43"
+   "minApp": "0.3.45"
   },
   "skills/proactive-follow-ups/SKILL.md": {
    "v": 1,

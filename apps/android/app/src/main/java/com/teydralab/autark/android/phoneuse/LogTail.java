@@ -1,7 +1,8 @@
 // Owns: what of Autark's own log leaves the phone for phone.logcat (09.12.2026, quest 3.1.31 step 2): the lines of one
 // `logcat -v threadtime,epoch,usec` read, the newest ones within a line cap and a byte cap, and the redaction every line
 // passes before it is counted – tokens, keys, passwords, bearer headers, secret:// handles, e-mail addresses and phone
-// numbers show as [redacted] (only the message is redacted; the time, pid and tag stay readable). Pure Java, so a host test pins it.
+// numbers, whole Cookie values, provider keys, card numbers and the line after a bare "token:" label show as [redacted] (the tag is
+// masked too; the time, pid and priority stay readable). Pure Java, so a host test pins it.
 // Never: reads the log, runs a command, or lets a line out unredacted.
 package com.teydralab.autark.android.phoneuse;
 
@@ -30,7 +31,7 @@ final class LogTail {
     }
 
     /** `1771761600.123456  1234  1250 I Tag: message` – the time, pid, tid, priority and tag are the head, the rest the message. */
-    private static final Pattern HEAD = Pattern.compile("^(\\s*\\d+\\.\\d+\\s+\\d+\\s+\\d+\\s+[VDIWEF]\\s+[^:]*?:\\s)(.*)$");
+    private static final Pattern HEAD = Pattern.compile("^(\\s*\\d+\\.\\d+\\s+\\d+\\s+\\d+\\s+[VDIWEF]\\s+)([^:]*?)(:\\s)(.*)$");
     private static final Pattern STAMP = Pattern.compile("^\\s*(\\d+)\\.(\\d{1,6})\\s");
 
     // Order matters: the long forms first, so a shorter rule never leaves the rest of a secret behind. A rule with a group
@@ -41,10 +42,13 @@ final class LogTail {
         {"(?i)secret://\\S+", MASK},                                                                          // a stored secret's handle
         {"(?i)\\b(?:bearer|basic)\\s+[A-Za-z0-9._~+/=-]{6,}", MASK},                                        // an Authorization header's value
         {"(?<=://)[^/\\s:@]+:[^/\\s@]+@", MASK + "@"},                                                       // user:password@ in a link
+        {"(?i)(\\b(?:set-)?cookie\\s*[:=]\\s*).+$", "$1" + MASK},                                            // a whole Cookie / Set-Cookie value, several parts, to the end of the line
+        {"(?<![A-Za-z0-9_-])(?:sk-|ghp_|xox[a-z]-|AIza)[A-Za-z0-9_-]{16,}", MASK},                         // a provider key (OpenAI/Anthropic, GitHub, Slack, Google)
         {"(?i)(\"" + NAME + "\"\\s*:\\s*)(?:\"(?:[^\"\\\\]|\\\\.)*\"|[^\\s,}\\]]+)", "$1\"" + MASK + "\""}, // "token": "…"
-        {"(?i)(\\b" + NAME + "\\s*[:=]\\s*)(?:\"[^\"]*\"|'[^']*'|[^\\s,;&)}\\]]+)", "$1" + MASK},          // token=…, password: …
+        {"(?i)(\\b" + NAME + "\\s*[:=]\\s*)(?!\\[redacted\\])(?:\"[^\"]*\"|'[^']*'|[^\\s,;&)}\\]]+)", "$1" + MASK},          // token=…, password: …
         {"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\\.[A-Za-z0-9-]{1,63}){0,6}\\.[A-Za-z]{2,24}", MASK},                         // an e-mail address
         {"(?<![A-Za-z0-9_-])(?=[A-Za-z_-]*\\d)[A-Za-z0-9_-]{32,}(?![A-Za-z0-9_-])", MASK},                    // a key, hash or id of 32+ characters
+        {"(?<![\\w.-])\\d(?:[ -]?\\d){12,18}(?![\\w.]|-\\d)", MASK},                                          // a card number, 13–19 digits, grouped by spaces or dashes
         {"\\+\\d[\\d ()-]{6,}\\d", MASK},                                                                    // +43 660 1234567
         {"(?<![\\w.])0\\d[\\d ()/-]{6,}\\d", MASK},                                                          // 0660 1234567
         {"(?<![\\w.])\\(?\\d{3}\\)?[ -]\\d{3}[ -]\\d{4}(?![\\w.])", MASK},                               // (555) 123-4567
@@ -56,7 +60,20 @@ final class LogTail {
     /** One log line with its secrets masked. */
     static String redact(String line) {
         Matcher head = HEAD.matcher(line);
-        return head.matches() ? head.group(1) + mask(head.group(2)) : mask(line);
+        return head.matches() ? head.group(1) + mask(head.group(2)) + head.group(3) + mask(head.group(4)) : mask(line);
+    }
+
+    /** A line whose message ends in a secret's label with no value (`Authorization:`, `token=`): the value is on the next line. */
+    private static final Pattern BARE_LABEL = Pattern.compile("(?i)\\b" + NAME + "\\s*[:=]\\s*(?:bearer|basic)?\\s*$");
+
+    private static boolean endsInLabel(String line) {
+        return BARE_LABEL.matcher(line.length() > 200 ? line.substring(line.length() - 200) : line).find();
+    }
+
+    /** The whole message of a line masked (the line after a bare label); the head stays. */
+    private static String maskMessage(String line) {
+        Matcher head = HEAD.matcher(line);
+        return head.matches() ? head.group(1) + mask(head.group(2)) + head.group(3) + MASK : MASK;
     }
 
     private static String mask(String text) {
@@ -72,10 +89,13 @@ final class LogTail {
     static Tail of(List<String> raw, int count, long sinceMs) {
         int want = Math.max(1, Math.min(MAX_LINES, count));
         List<String> kept = new ArrayList<>();
+        boolean afterLabel = false;
         for (String line : raw) {
             if (line == null || line.isEmpty() || line.startsWith("--------- ")) continue;
+            boolean value = afterLabel; // the line after a bare label holds its value: its whole message is masked
+            afterLabel = endsInLabel(line);
             if (sinceMs > 0 && !since(line, sinceMs)) continue;
-            kept.add(line);
+            kept.add(value ? maskMessage(line.length() > 2 * MAX_LINE ? line.substring(0, 2 * MAX_LINE) : line) : line);
         }
         List<String> tail = new ArrayList<>();
         int bytes = 0;

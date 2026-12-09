@@ -8,6 +8,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { LOG_CHARS_MAX, LOG_LINES_MAX, logAsk, tailLines, type Maintenance } from './maintenance.ts';
+import type { PhoneStepOptions } from './driver.ts';
 import type { PhoneDevice } from './uiautomator.ts';
 
 /** The maintenance ops the Autark app answers over the link; every other kind still needs ADB. */
@@ -16,16 +17,21 @@ export const LINK_OPS: ReadonlySet<Maintenance['kind']> = new Set(['status', 'lo
 /** What the link route needs of AppPhones (app-driver.ts). */
 export interface LinkPhones {
   devices(): Promise<PhoneDevice[]>;
-  maintainStep(serial: string | undefined, op: 'status' | 'logcat', args: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
+  maintainStep(serial: string, op: 'status' | 'logcat', args: Record<string, unknown>, step: PhoneStepOptions): Promise<unknown>;
 }
 
 export const MAINTENANCE_OFF = 'Phone use is off. Turn on Phone use in the Autark app on that phone. No command was sent.';
 
-const OLD_APP = (what: string) => `This Autark app version cannot ${what} yet – update the Autark app on that phone (it updates itself); no command was sent.`;
+const OLD_APP = (what: string) => `This Autark app version cannot ${what} yet – update the Autark app on that phone (it updates itself); no read ran.`;
 
 /** Says in one line what is true for a tool with no link route: it works over ADB, not yet over the Autark link. */
 export const noLinkRoute = (kind: Maintenance['kind']) => new WorkforceError('unavailable',
-  `phone.${kind} works over ADB, not yet over the Autark link, and this phone is linked through the Autark app only. To use it, pass the phone's ADB serial from phone.devices or set ADB up (skill phone-adb). No command was sent.`);
+  `phone.${kind} works over ADB, not yet over the Autark link. This phone is linked through the Autark app, and this tool needs its ADB serial: pass it from phone.devices or set ADB up (skill phone-adb). No command was sent.`);
+
+const noTarget = (serial: string | undefined, phones: PhoneDevice[]) => new WorkforceError(serial ? 'not_found' : 'conflict', serial
+  ? `Phone ${serial} is not connected through the Autark app right now (app phones: ${phones.map((phone) => phone.serial).join(', ') || 'none'}); pass one of those as serial. No command was sent.`
+  : phones.length ? `Several phones are connected through the Autark app (${phones.map((phone) => phone.serial).join(', ')}); pass serial, one of those. No command was sent.`
+    : 'No phone is connected through the Autark app right now. No command was sent.');
 
 export const LOG_SCOPE = `Autark’s own log on this phone only (the Autark app’s process), not the whole phone’s log: other apps and the system need ADB. Tokens, keys, passwords, e-mail addresses and phone numbers show as [redacted]; at most the newest ${LOG_LINES_MAX} lines within ${LOG_CHARS_MAX} characters.`;
 
@@ -62,20 +68,20 @@ export function logOf(serial: string, raw: unknown, count: number): Record<strin
 }
 
 /** One maintenance call on an app phone (drivers.ts calls it when the app phone is the target). */
-export async function appMaintenance(app: LinkPhones, serial: string | undefined, op: Maintenance, signal: AbortSignal): Promise<unknown> {
+export async function appMaintenance(app: LinkPhones, serial: string | undefined, op: Maintenance, signal: AbortSignal, job?: string): Promise<unknown> {
   if (op.kind !== 'status' && op.kind !== 'logcat') throw noLinkRoute(op.kind);
   if (op.kind === 'logcat' && op.package !== undefined) throw new WorkforceError('bad_request', 'Over the Autark link phone.logcat reads Autark’s own log only, so it takes no package. Other apps’ logs need ADB. No command was sent.');
   const ask = op.kind === 'logcat' ? logAsk(op) : undefined;
   const phones = await app.devices();
   const target = serial ? phones.find((phone) => phone.serial === serial) : phones.length === 1 ? phones[0] : undefined;
-  if (target?.state === 'phone use off') throw new WorkforceError('unavailable', MAINTENANCE_OFF);
+  if (!target) throw noTarget(serial, phones);
+  if (target.state === 'phone use off') throw new WorkforceError('unavailable', MAINTENANCE_OFF);
   const args = ask ? { count: ask.count, priority: ask.priority, ...(op.kind === 'logcat' && op.tag ? { tag: op.tag } : {}), ...(ask.since === undefined ? {} : { sinceMs: ask.since }) } : {};
-  const answer = await app.maintainStep(serial, op.kind, args, signal).catch((error: unknown) => {
+  const answer = await app.maintainStep(target.serial, op.kind, args, { signal, job }).catch((error: unknown) => {
     if (error instanceof WorkforceError && /^Unknown step (?:status|logcat)\b/i.test(error.message)) {
       throw new WorkforceError('unavailable', OLD_APP(op.kind === 'status' ? 'report its status' : 'read its log'));
     }
     throw error;
   });
-  const id = target?.serial ?? serial ?? '';
-  return ask ? logOf(id, answer, ask.count) : statusOf(id, answer);
+  return ask ? logOf(target.serial, answer, ask.count) : statusOf(target.serial, answer);
 }

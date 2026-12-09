@@ -19,7 +19,8 @@ export type Maintenance =
   | { kind: 'apps'; action: typeof APP_ACTIONS[number]; package?: string; filter?: string; thirdParty?: boolean }
   | { kind: 'logcat'; count?: number; tag?: string; package?: string; priority?: typeof PRIORITIES[number]; since?: string };
 
-export type MaintainPhone = (serial: string | undefined, op: Maintenance, signal: AbortSignal) => Promise<unknown>;
+/** `job`: the run the call belongs to, so the person's ✕ for it stops a read over the Autark link. */
+export type MaintainPhone = (serial: string | undefined, op: Maintenance, signal: AbortSignal, job?: string) => Promise<unknown>;
 export type CheckPhone = (requested: string | undefined, device?: PhoneDevice) => Promise<void>;
 export type ApkInfo = { package: string; versionCode: string; versionName: string };
 type Power = 'on' | 'off' | 'doze' | 'unknown';

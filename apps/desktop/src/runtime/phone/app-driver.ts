@@ -279,9 +279,9 @@ export class AppPhones implements PhoneDriver {
     return this.ask(this.pick(serial), 'files', args, { by: step?.by, signal: step?.signal }, cleanup ? 3_000 : begin ? 90_000 : undefined);
   }
 
-  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone. */
-  maintainStep(serial: string | undefined, op: 'status' | 'logcat', args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
-    return this.ask(this.pick(serial), op, args, { signal });
+  /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
+  maintainStep(serial: string | undefined, op: 'status' | 'logcat', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
+    return this.ask(this.pick(serial), op, args, { signal: step?.signal, job: step?.job });
   }
 
   // ---------------------------------------------------------------- internals

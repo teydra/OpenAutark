@@ -83,8 +83,8 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
   };
 
   return {
-    maintenance: adb.runMaintenance || link ? async (serial, op, signal) => {
-      if (link && viaApp(serial)) return appMaintenance(link, serial, op, signal);
+    maintenance: adb.runMaintenance || link ? async (serial, op, signal, job) => {
+      if (link && viaApp(serial)) return appMaintenance(link, serial, op, signal, job);
       if (!adb.runMaintenance) throw new WorkforceError('unavailable', 'ADB maintenance is not set up on this PC.');
       return adb.runMaintenance(serial, op, signal, checkMaintenance);
     } : undefined,
