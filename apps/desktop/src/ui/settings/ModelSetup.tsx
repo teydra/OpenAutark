@@ -22,7 +22,7 @@ import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
-import { PlanAgain, PlanButtons, reopenPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
+import { PlanAgain, PlanButtons, reopenPlan, signInPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
 import { planFlow } from '../onboarding/plan-status.ts';
 import { PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
@@ -64,7 +64,7 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
     <Row class="cli-row" label={view.name} hint={hint} reserve>
       <span class="account-slot">
         {need && <ActionButton label="Install" busy={busy} onClick={() => add(false)} />}
-        {(action === 'sign-in' || action === 'add') && <ActionButton label="Sign in" busy={busy} onClick={() => add(false)} />}
+        {(action === 'sign-in' || action === 'add') && <ActionButton label="Sign in" busy={busy} onClick={() => action === 'sign-in' && WITH_BUTTON.has(provider) ? signInPlan(provider as PlanProvider) : add(false)} />}
         {action === 'add-again' && <ActionButton label="Add again" busy={busy} onClick={() => add(true)} />}
         {action === 'check' && <ActionButton label="Check again" busy={busy} onClick={props.onChanged} />}
       </span>
@@ -153,7 +153,7 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
   const declined = JSON.stringify(settings.value?.preferences.declinedLogins ?? []);
   const rows = accounts.value.map((account) => account.id).sort().join();
   useEffect(() => { void scan(); }, [declined, rows]);
-  usePlanRescan(() => void scan(true));
+  usePlanRescan(() => void scan(true), () => report);
   const toggle = (next: 'api' | 'local') => { setAgain(null); setForm(form === next ? null : next); };
   const enterAgain = (start: FormStart) => { setAgain(start); setForm(start.kind); };
   const view = planFlow.value.view;

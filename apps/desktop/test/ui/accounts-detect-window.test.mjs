@@ -37,6 +37,7 @@ function fakeDetect(unknown, answered) {
     Object.defineProperty(window, '__wfDetect', { value: calls });
     const post = MessagePort.prototype.postMessage;
     MessagePort.prototype.postMessage = function (frame, ...rest) {
+      if (frame && typeof frame === 'object' && frame.method === 'accounts.add') return; // Hold the flow busy; do not start a real sign-in.
       if (frame && typeof frame === 'object' && frame.method === 'accounts.detect') {
         if (frame.params && frame.params.force === true) forced = true;
         asked.set(frame.id, forced ? 'answered' : 'unknown');
@@ -122,6 +123,9 @@ test('Settings › Models: "Installed · sign-in unknown" with "Check again"', {
   assert.equal(await codex.getByRole('button', { name: 'Check again' }).count(), 0);
   assert.equal(await codex.getByRole('button', { name: 'Sign in' }).count(), 1, 'the signed-out row offers Sign in');
   await shot('detect-05-answered-light');
+  await codex.getByRole('button', { name: 'Sign in' }).click();
+  await group.locator('.model-setup-plan[aria-busy="true"]').filter({ hasText: 'ChatGPT plan' }).waitFor({ timeout: 5_000 });
+  assert.equal(await group.locator('.model-setup-plan[aria-busy="true"]').count(), 1, 'row sign-in runs the shared Codex plan flow');
 
   t.diagnostic(`screenshots: ${shots}`);
   const relevant = errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text));
