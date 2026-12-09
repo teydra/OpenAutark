@@ -27,7 +27,7 @@ function rig(options: { parent?: AbortController; local?: boolean } = {}) {
   let pending: { fn: () => void; at: number } | undefined;
   const timers: Timers = { set: (fn, ms) => { pending = { fn, at: clock.now() + ms }; return pending; }, clear: () => { pending = undefined; } };
   const parent = options.parent ?? new AbortController();
-  const watch = new StallWatch({ now: () => clock.now(), parent: parent.signal, timers, ...(options.local ? { provider: 'ollama' } : {}) });
+  const watch = new StallWatch({ now: () => clock.now(), parent: parent.signal, timers, ...(options.local ? { local: true } : {}) });
   const run = (ms: number) => {
     const until = clock.now() + ms;
     while (pending && pending.at <= until) { const due = pending; pending = undefined; clock.set(due.at); due.fn(); }
@@ -156,6 +156,31 @@ test('runAttempt: the person\'s Stop stays an interrupt, never a stall', async (
   });
   const result = await runAttempt(h.services, plan, h.routed(), h.request({ signal: stop.signal }), undefined);
   assert.equal(result.result.stop, 'interrupted');
+});
+
+test('task 3.4.32: "local" is the one definition localRuntime – an OpenAI key account whose server is on localhost waits 30 minutes too; the same account in the cloud 10', async () => {
+  const silent = async (baseUrl: string) => {
+    const h = setup();
+    const plan: TurnPlan = { agent: h.tom, mode: GENERAL_MODE, conversationId: h.chat.id, memberCursor: 0, focus: '' } as unknown as TurnPlan;
+    h.state.script = (input) => new Promise((resolve) => { input.signal.addEventListener('abort', () => resolve({ text: '', stop: 'interrupted' }), { once: true }); });
+    const routed = { ...h.routed(), account: { ...h.account, provider: 'openai' as const, baseUrl } };
+    mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      let ended = false;
+      const attempt = runAttempt(h.services, plan, routed, h.request(), undefined).then((done) => { ended = true; return done; });
+      await new Promise((resolve) => setImmediate(resolve));
+      h.clock.advance(STALL_IDLE_MS);
+      mock.timers.tick(STALL_IDLE_MS);
+      await new Promise((resolve) => setImmediate(resolve));
+      const cutAtIdle = ended;
+      h.clock.advance(STALL_LOCAL_WAIT_MS - STALL_IDLE_MS);
+      mock.timers.tick(STALL_LOCAL_WAIT_MS - STALL_IDLE_MS);
+      await attempt;
+      return cutAtIdle;
+    } finally { mock.timers.reset(); }
+  };
+  assert.equal(await silent('http://localhost:1234/v1'), false, 'on this PC: still waiting at 10 minutes');
+  assert.equal(await silent('https://api.openai.com/v1'), true, 'in the cloud: cut at 10 minutes');
 });
 
 test('B-080: the cut names how long the engine was silent – 70 min of activity, then 10 min of silence is 10 min, not 80', () => {

@@ -23,7 +23,7 @@
 // paid-on hooks main gave the chat redelivery, the task watcher's retry wakes and the split holds, which all wait here now.
 // Owns: the held agents, why they wait, that listener and timer. Never: claims or changes a wake, routes, writes into a chat, or polls.
 
-import type { AccountService, RuntimeServices } from '../contracts.ts';
+import type { RuntimeServices } from '../contracts.ts';
 import type { HeldWork } from '../../shared/api/events.ts';
 import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../accounts/failure.ts';
@@ -58,8 +58,7 @@ function reading(s: RuntimeServices, agentId: string): Reading | undefined {
 /** Why routing could take nothing of `read`, in the router's words (routing/unfit.ts). */
 function whyNot(s: RuntimeServices, read: Reading, now: number): string {
   const connected = read.models.filter((model) => model.available);
-  const accounts = { list: () => read.accounts } as unknown as AccountService;
-  return accountsReason({ accounts, settings: s.settings }, connected, now) ?? (connected.length ? LIMITED_MESSAGE : NO_MODEL_MESSAGE);
+  return accountsReason({ accounts: { list: () => read.accounts }, settings: s.settings }, connected, now) ?? (connected.length ? LIMITED_MESSAGE : NO_MODEL_MESSAGE);
 }
 
 export class AccountGate {
@@ -128,8 +127,10 @@ export class AccountGate {
     const why = paid ? 'Only paid use could run a model, and it is switched off.' : whyNot(s, read, now);
     // 09.12.2026 (task 3.4.32): a model is connected and its account only pauses for a few minutes after an error – slow or busy, not "no model" (the router's own PAUSED test).
     const connected = read.models.filter((model) => model.available);
-    const busy = !paid && connected.length > 0 && pausedOnly(backAt({ accounts: { list: () => read.accounts } as unknown as AccountService }, connected, now), now);
-    return { why, taskIds, ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}), ...(busy ? { busy: true as const } : {}) };
+    const busy = !paid && connected.length > 0 && pausedOnly(backAt({ accounts: { list: () => read.accounts } }, connected, now), now);
+    // 09.12.2026: no model is connected because a server on this PC (Ollama …) does not answer – "not running", the person starts it (accounts/failure.ts 'unreachable')
+    const stopped = !paid && !connected.length ? read.accounts.find((account) => account.enabled && account.state === 'unreachable') : undefined;
+    return { why, taskIds, ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}), ...(busy ? { busy: true as const } : {}), ...(stopped ? { notRunning: stopped.label?.trim() || stopped.provider } : {}) };
   }
 
   /** Says it once, after the caller is through; not after stop(). */

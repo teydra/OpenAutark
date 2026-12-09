@@ -26,7 +26,6 @@
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { MAX_COMMAND_SECONDS } from '../tools/timeout.ts';
-import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 
 export const STALL_IDLE_MS = 10 * 60_000;
 /** Silence allowed while a call runs: the longest a command may run, and five minutes for its end to arrive. */
@@ -48,8 +47,8 @@ export interface StallWatchDeps {
   timers?: Timers;
   idleMs?: number;
   toolMs?: number;
-  /** The attempt's provider: a model on this PC (Ollama, LM Studio …) gets STALL_LOCAL_WAIT_MS while it has not answered yet. */
-  provider?: string;
+  /** The attempt's model runs on this PC (the caller's localRuntime(account), engines/provider-outage.ts): it gets STALL_LOCAL_WAIT_MS while it has not answered yet. */
+  local?: boolean;
 }
 
 /** 09.12.2026: the one plain line the person reads when a turn was cut for silence ("The model stopped answering (nothing for 10 minutes)."). */
@@ -193,7 +192,7 @@ export class StallWatch {
   }
 
   private get idleMs(): number { return this.deps.idleMs ?? STALL_IDLE_MS; }
-  private get local(): boolean { return this.deps.provider !== undefined && LOCAL_PROVIDERS.has(this.deps.provider); }
+  private get local(): boolean { return this.deps.local === true; }
   private get toolMs(): number { return this.deps.toolMs ?? STALL_TOOL_MS; }
   /** Silence allowed with no call running: the idle time, longer for a local model that has not answered yet. */
   private get quietLimit(): number { return this.local && this.waiting ? Math.max(this.idleMs, STALL_LOCAL_WAIT_MS) : this.idleMs; }

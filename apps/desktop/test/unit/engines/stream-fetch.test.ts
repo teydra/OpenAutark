@@ -8,7 +8,9 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.ts';
+import { noAnswer, postJson } from '../../../src/runtime/engines/http/common.ts';
 import { streamFetch } from '../../../src/runtime/engines/http/stream-fetch.ts';
 import { account, turnInput } from './fakes.ts';
 import { serve, sseEvent, sseHead } from './http-fixture.ts';
@@ -67,5 +69,27 @@ test('the body streams (the first chunk is read before the server ends) and the 
     const late = new AbortController();
     late.abort();
     await assert.rejects(streamFetch(`${server.url}/s`, { method: 'GET', signal: late.signal }));
+  } finally { await server.close(); }
+});
+
+/** A port nothing listens on: bind one, then let it go. */
+async function closedPort(): Promise<number> {
+  const probe = net.createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const { port } = probe.address() as net.AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
+
+test('task 3.4.32 on #475: a stopped server (connection refused) still reaches noAnswer as "unreachable"; a cut by the caller or a timeout does not', async () => {
+  const url = `http://127.0.0.1:${await closedPort()}/v1/chat/completions`;
+  const never = new AbortController().signal;
+  const refused = await postJson(streamFetch, url, {}, {}, never).catch((error) => error);
+  assert.equal(refused.data.details?.unreachable, true, 'nothing listens: Ollama is not running');
+  // A server that stays silent, ended by a timeout signal (the model list's 12 s kind): busy, not missing.
+  const server = await serve(async () => { await sleep(5000); });
+  try {
+    const cause = await streamFetch(`${server.url}/x`, { method: 'GET', signal: AbortSignal.timeout(100) }).catch((error) => error);
+    assert.equal(noAnswer('no answer', cause).data.details?.unreachable, undefined, `${(cause as Error).name} is a slow server`);
   } finally { await server.close(); }
 });

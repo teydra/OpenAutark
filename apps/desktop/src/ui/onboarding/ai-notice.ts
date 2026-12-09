@@ -23,6 +23,7 @@ import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { accounts, loaded, models, route, settings, updateSettings } from '../lib/store.ts';
 import { openWork } from '../lib/working.ts';
+import { unreachableHint } from '../settings/providers.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice } from '../shell/notices.ts';
 import { asksPaidUse, noUsableModel } from './first-run-model.ts';
 
@@ -62,7 +63,8 @@ export interface AiNoticeInput {
 export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined): Notice | null {
   if ((!input.tasks && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
   if (input.held) {
-    const { why, until, paid, busy } = input.held;
+    const { why, until, paid, busy, notRunning } = input.held;
+    if (notRunning) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: unreachableHint(notRunning), detail: why }; // 09.12.2026: the same words as Settings; nothing to set up, it goes on once the server answers
     if (busy) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${HELD_BUSY_TEXT}${until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : ''}`, detail: why };
     const next = until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : paid ? '' : ' It starts by itself when one can.';
     return {

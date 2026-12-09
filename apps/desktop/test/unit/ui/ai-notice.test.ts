@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
+import { unreachableHint } from '../../../src/ui/settings/providers.ts';
 import { AI_NOTICE_ID, AI_NOTICE_TEXT, PAID_NOTICE_TEXT, aiNotice, type AiNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
 import { resetClock } from '../../../src/ui/lib/limits.ts';
 import { NOTICE_PRIORITY } from '../../../src/ui/shell/notices.ts';
@@ -80,6 +81,14 @@ test('09.12.2026 (task 3.4.32): a model that IS set up but pauses or is slow rea
   const none = aiNotice(input({ held: { why: 'No model is connected.', taskIds: [], until } }), () => undefined, now);
   assert.equal(none?.text, `Work is waiting: no AI model can run it. Next try ${resetClock(until, now)}.`);
   assert.deepEqual(none?.actions?.map((action) => action.label), ['Set up a model']);
+});
+
+test('09.12.2026 (task 3.4.32): a model server on this PC that is not running says so in Settings\' own words – no "no AI model", no Set up button', () => {
+  const held = { why: 'Ollama not running', taskIds: [], notRunning: 'Ollama' };
+  const notice = aiNotice(input({ accounts: [account({ provider: 'ollama', state: 'unreachable' })], held }), () => assert.fail('no setup'));
+  assert.equal(notice?.text, unreachableHint('Ollama'));
+  assert.equal(notice?.detail, 'Ollama not running');
+  assert.equal(notice?.actions, undefined);
 });
 
 test('held work: the gate\'s reason and retry time win over the quota and paid-key checks, which guide setup while nothing is held', () => {
