@@ -54,7 +54,7 @@ export function setup(caps: Partial<EngineCaps> = {}) {
     settings: { get: () => ({ profile: { timezone: 'UTC' }, routing: { allowPaidFallback: true /* legacy fake-provider consent */ } }) },
     paths: { workspace: 'workspace', temp: 'temp' },
     mcp: { lease: () => ({ url: 'http://127.0.0.1:1/mcp', token: 'lease', release: () => {} }) },
-    tools: { specsFor: () => [], call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
+    tools: { specsFor: () => [], get: (name: string) => (['files.delete', 'shell.exec'].includes(name) ? { name } : undefined), call: async () => ({ content: [{ type: 'text', text: 'ok' }] }) },
     secrets: { redact: (text: string) => text },
   });
 

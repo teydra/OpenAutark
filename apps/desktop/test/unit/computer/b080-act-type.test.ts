@@ -1,5 +1,5 @@
-// B-080 computer use: computer.act hands `expect` to the helper (its bounded re-read) and checks a window it names within
-// the rest of the same VERIFY_MS, a dead read-back node counts as gone, a window step takes the window id alone; computer.type
+// B-080 computer use: computer.act hands `expect` to the helper (its bounded re-read), takes no window in it (that is
+// waitFor.window), a dead read-back node counts as gone, a window step takes the window id alone; computer.type
 // reads back where its text landed (the focused element with its ref and value, masked like a typed secret), and an
 // older helper without that read keeps the one-line answer. Review: a window that opens in front (browser.open where:
 // 'chrome') starts under the caller's pointer lease (inFront), and a window picture of a covered window says so.
@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
 import { computerTools } from '../../../src/runtime/computer/tools.ts';
+import { validate } from '../../../src/runtime/tools/validate.ts';
 import type { HelperClient } from '../../../src/runtime/computer/helper.ts';
 import type { HelperOp } from '../../../src/runtime/computer/protocol.ts';
 import type { Host } from '../../../src/runtime/host.ts';
@@ -93,7 +94,7 @@ test('a window step takes the window id alone; expect travels to the helper; a d
   assert.equal(restored.target, 'window 123');
   await assert.rejects(r.computer.act({ action: 'invoke' }), /This step needs a ref from computer\.ui_tree/);
   await r.computer.uiTree({ window: 77 });
-  r.helper.answers.act = () => ({ exists: true, element: { rid: '1.4', role: 'checkbox', name: 'My day', toggle: 'on' }, waitedMs: 300 });
+  r.helper.answers.act = () => ({ exists: true, element: { rid: '1.4', role: 'checkbox', name: 'My day', toggle: 'on' } });
   const toggled = await r.computer.act({ ref: 'e4', action: 'toggle', value: 'on', expect: { toggle: 'on' } });
   assert.deepEqual(r.helper.last('act').expect, { toggle: 'on' });
   assert.equal(toggled.verified, true);
@@ -105,20 +106,11 @@ test('a window step takes the window id alone; expect travels to the helper; a d
   assert.equal((await r.computer.act({ ref: 'e4', action: 'invoke' })).exists, true, 'a named node is no dead one');
 });
 
-test('expect.window: the window list is read again until the window shows, within what is left of the same 2 s', async () => {
-  const r = rig();
-  await r.computer.uiTree({ window: 77 });
-  let lists = 0;
-  r.helper.answers.windows = () => (++lists < 2 ? [{ hwnd: 77, title: 'WhatsApp' }] : [{ hwnd: 77, title: 'WhatsApp' }, { hwnd: 78, title: 'Speichern unter' }]);
-  r.helper.answers.act = () => ({ exists: true, element: { rid: '1.2', role: 'edit', name: 'Suchen' }, waitedMs: 0 });
-  const shown = await r.computer.act({ ref: 'e2', action: 'invoke', expect: { window: 'speichern' } });
-  assert.deepEqual([shown.verified, lists], [true, 2]);
-  lists = 0;
-  r.helper.answers.windows = () => { lists++; return [{ hwnd: 77, title: 'WhatsApp' }]; };
-  r.helper.answers.act = () => ({ exists: true, element: { rid: '1.2', role: 'edit', name: 'Suchen' }, waitedMs: 2000 });
-  const missing = await r.computer.act({ ref: 'e2', action: 'invoke', expect: { window: 'speichern' } });
-  assert.deepEqual([missing.verified, lists], [false, 1], 'the helper used the 2 s: one look');
-  assert.match(missing.checks.join('\n'), /FAILED: a window "speichern" is open/);
+test('computer.act takes no expect.window: a window that should open is waitFor.window', async () => {
+  const act = computerTools(rig().computer).find((tool) => tool.name === 'computer.act')!;
+  const errors = validate({ ref: 'e2', action: 'invoke', expect: { window: 'speichern' } }, act.inputSchema);
+  assert.match(errors.join('\n'), /^expect\.window: unknown property/);
+  assert.match(JSON.stringify(act.inputSchema), /waitFor\.window/);
 });
 
 test('inFront: a window start holds my pointer lease while it runs; another agent holding the lease is refused', async () => {

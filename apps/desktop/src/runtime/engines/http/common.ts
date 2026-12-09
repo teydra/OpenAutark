@@ -111,14 +111,24 @@ async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promi
   try { return await reader.read(); } catch { throw new HttpEngineError({ ...LOST }); }
 }
 
+/**
+ * 09.12.2026 (Sara's 0.3.42 finding): the error of a request that got no answer at all (nothing listens, no route) – not a
+ * slow one (a timeout is a busy server, not a missing one). `details.unreachable` is what accounts/failure.ts reads: for a
+ * server on this PC it means "not running", which is not a pause like an overload.
+ */
+export function noAnswer(message: string, cause: unknown): HttpEngineError {
+  const slow = cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
+  return new HttpEngineError({ code: 'unavailable', message, ...(slow ? {} : { details: { unreachable: true } }) });
+}
+
 /** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. `local`: the server whose too small context a refusal may name. */
 export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer): Promise<Response> {
   let response: Response;
   try {
     response = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), redirect: 'error', signal });
-  } catch {
+  } catch (error) {
     if (signal.aborted) throw new HttpEngineError(ERR.cancelled());
-    throw new HttpEngineError({ code: 'unavailable', message: 'Could not reach the model. Check the connection before retrying.' });
+    throw noAnswer('Could not reach the model. Check the connection before retrying.', error);
   }
   if (!response.ok) throw new HttpEngineError(await refusal(response, local));
   return response;

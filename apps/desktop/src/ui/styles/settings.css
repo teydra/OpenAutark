@@ -156,7 +156,7 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
 .state-chip { display: inline-flex; align-items: center; gap: 5px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 400; }
 .state-chip::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .state-chip.ok { color: var(--success); }
-.state-chip.needs_login, .state-chip.cooling { color: var(--warn); }
+.state-chip.needs_login, .state-chip.cooling, .state-chip.unreachable { color: var(--warn); }
 .state-chip.error { color: var(--danger); }
 .state-chip.disabled, .state-chip.unknown { color: var(--muted); }
 .state-chip.running { color: var(--success); font-weight: 600; }

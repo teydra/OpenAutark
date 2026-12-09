@@ -165,7 +165,7 @@ for (const style of ['icloud', 'nextcloud'] as const) {
     const fake = new FakeCaldav(style, { user: me, address: me });
     const { caldav, source, state } = await connect(fake, { address: me, server: `https://${fake.entry}` });
     const notes = `Agenda: budget, hiring; and more\nSecond line with ünïcödé ${'x'.repeat(120)}`;
-    const answer = await caldav.put(source, { title: 'Review, Q4; "final"', startAt: vienna('2026-10-26', '14:00'), endAt: vienna('2026-10-26', '15:00'), notes, location: 'Café Central', attendees: ['Anna@Example.org', 'bad address', me, 'anna@example.org'], online: true });
+    const answer = await caldav.put(source, { title: 'Review, Q4; "final"', startAt: vienna('2026-10-26', '14:00'), endAt: vienna('2026-10-26', '15:00'), notes, location: 'Café Central', attendees: ['Anna@Example.org', 'bad address', me, 'anna@example.org'], online: 'any' });
     const call = fake.calls.find((item) => item.method === 'PUT')!;
     assert.equal(call.headers['if-none-match'], '*');
     assert.equal(call.headers['content-type'], 'text/calendar; charset=utf-8');
@@ -201,6 +201,26 @@ for (const style of ['icloud', 'nextcloud'] as const) {
     assert.equal(answer.allDay, true);
     assert.equal(answer.endAt, vienna('2026-10-28'));
     assert.equal(answer.meeting?.attendees, undefined);
+  });
+
+  test(`${style}: a join URL in online goes into LOCATION only; a changed link replaces the old one and the read gives the new one`, async () => {
+    const fake = new FakeCaldav(style, { user: me, address: me });
+    const { caldav, source } = await connect(fake, { address: me, server: `https://${fake.entry}` });
+    const zoom = 'https://us02web.zoom.us/j/12345?pwd=hidden';
+    const times = { startAt: vienna('2026-10-26', '10:00'), endAt: vienna('2026-10-26', '10:30') };
+    const made = await caldav.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', online: zoom });
+    const text = fake.calls.find((item) => item.method === 'PUT')!.body!.replace(/\r\n /g, '');
+    assert.ok(text.includes(`LOCATION:${zoom}`), text);
+    assert.ok(text.includes('DESCRIPTION:Agenda'), 'the notes stay as they are: the link lives in one place');
+    assert.equal(made.meeting?.joinUrl, zoom);
+    // the tool sends the place it read back; a new link replaces the old one in it
+    const webex = 'https://acme.webex.com/meet/robin';
+    const current = row({ ...made, etag: fake.resources.get(made.meeting!.ref!)!.etag });
+    const changed = await caldav.put(source, { title: 'Zoom call', ...times, location: made.meeting!.location, online: webex }, current);
+    const after = fake.calls.filter((item) => item.method === 'PUT').at(-1)!.body!.replace(/\r\n /g, '');
+    assert.ok(!after.includes('zoom.us'), `the old link is gone: ${after}`);
+    assert.equal(changed.meeting?.joinUrl, webex, 'read back: the new link only');
+    assert.equal(changed.meeting?.location, webex);
   });
 
   test(`${style}: changing – GET, rewrite with SEQUENCE + 1, PUT If-Match; a change in between is a conflict; a series is refused`, async () => {

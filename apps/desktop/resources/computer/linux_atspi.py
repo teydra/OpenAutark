@@ -28,7 +28,20 @@ class Fail(Exception):
         self.wheel = None  # with 'human_active' after wheel notches turned: {'turned', 'planned'} (linux_path.py)
 
 
-SESSION = (os.environ.get('XDG_SESSION_TYPE') or ('wayland' if os.environ.get('WAYLAND_DISPLAY') else 'x11')).lower()
+def session_of(env):
+    """'x11' or 'wayland' as the desktop really is. XDG_SESSION_TYPE names it when it says x11 or wayland; an app started
+    from a login shell or a service keeps 'tty' (or nothing) there while it draws on DISPLAY, so the display decides then."""
+    kind = (env.get('XDG_SESSION_TYPE') or '').lower()
+    if kind in ('x11', 'wayland'):
+        return kind
+    if env.get('WAYLAND_DISPLAY'):
+        return 'wayland'
+    if env.get('DISPLAY'):
+        return 'x11'
+    return kind or 'x11'
+
+
+SESSION = session_of(os.environ)
 APP = set()  # the Workforce app's process ids (config appPids)
 WINDOW_IDS = {}
 WINDOW_KEYS = {}

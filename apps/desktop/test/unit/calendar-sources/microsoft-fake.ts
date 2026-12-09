@@ -36,6 +36,8 @@ export class FakeMicrosoft {
   allowedProviders: string[] = ['teamsForBusiness'];
   defaultProvider = 'teamsForBusiness';
   grantedScope = FULL_SCOPE;
+  /** A personal account: isOnlineMeeting without a provider sometimes gets a Teams link, sometimes none (Microsoft Q&A, Jan 2026). */
+  linkWithoutProvider = false;
   refreshError?: string;
   /** Graph answers 401 even to a fresh token. */
   rejectAll = false;
@@ -78,6 +80,7 @@ export class FakeMicrosoft {
     if (!id) return init.method === 'POST' ? this.write(body!, undefined) : json(405, {});
     const event = this.events.get(id);
     if (!event) return json(404, { error: { code: 'ErrorItemNotFound' } });
+    if (action === 'cancel' && init.method === 'POST') { this.events.delete(id); return answer(202, ''); }
     if (action && init.method === 'POST') {
       const response = { accept: 'accepted', tentativelyAccept: 'tentativelyAccepted', decline: 'declined' }[action];
       if (!response || body?.sendResponse !== true) return json(400, { error: { code: 'BadRequest' } });
@@ -101,7 +104,7 @@ export class FakeMicrosoft {
     if (body.isAllDay !== undefined) next.isAllDay = body.isAllDay;
     if (body.location) next.location = { displayName: body.location.displayName };
     if (body.attendees) next.attendees = body.attendees.map((one: { emailAddress: { address: string } }) => ({ emailAddress: { address: one.emailAddress.address } }));
-    if (body.isOnlineMeeting && body.onlineMeetingProvider) { next.isOnlineMeeting = true; next.onlineMeeting = { joinUrl: `https://teams.microsoft.com/l/meetup-join/${id}` }; }
+    if (body.isOnlineMeeting && (body.onlineMeetingProvider || this.linkWithoutProvider)) { next.isOnlineMeeting = true; next.onlineMeeting = { joinUrl: `https://teams.microsoft.com/l/meetup-join/${id}` }; }
     next.organizer ??= { emailAddress: { address: this.mail ?? this.principal } };
     this.events.set(id, next);
     return json(old ? 200 : 201, next);

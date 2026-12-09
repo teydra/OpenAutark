@@ -48,6 +48,7 @@ const REASONS: Readonly<Record<string, string>> = {
   unreadable: 'its database could not be read',
   migration_failed: 'updating it to this version failed',
   start_fresh: 'you chose "Start fresh" on the repair screen',
+  restored: 'you chose to bring back your older data',
 };
 
 const names = (list: readonly string[]) => (list.length ? list.join(', ') : 'none');

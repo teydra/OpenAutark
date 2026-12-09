@@ -8,9 +8,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CalendarEvent } from '../../../src/shared/model/calendar.ts';
+import { occurrenceOf } from '../../../src/runtime/calendar/sources/microsoft/graph-events.ts';
 import { MICROSOFT_ICS_WAY, MICROSOFT_PRESET } from '../../../src/runtime/calendar/sources/microsoft/index.ts';
+import { BUILT_IN_MICROSOFT_CLIENT_ID } from '../../../src/runtime/calendar/sources/built-in-clients.ts';
 import { ReconnectNeeded } from '../../../src/runtime/calendar/sources/oauth-account.ts';
-import { CLIENT, FULL_SCOPE, microsoftWorld, timed } from './microsoft-fake.ts';
+import { CLIENT, FULL_SCOPE, microsoftWorld, timed, until } from './microsoft-fake.ts';
 
 const WINDOW = (w: ReturnType<typeof microsoftWorld>) => ({ from: w.vienna('2026-10-17'), to: w.vienna('2026-12-23') });
 const row = (externalId: string, extra: Partial<CalendarEvent> = {}) => ({ externalId, ...extra }) as CalendarEvent;
@@ -32,13 +34,54 @@ test('the preset asks for read/write on Graph; enough accepts either calendar sc
   assert.equal(MICROSOFT_PRESET.enough([]), false);
 });
 
-test('without a client id connecting is refused with the ICS way; settings, a given id and the environment provide one', async () => {
-  const none = microsoftWorld({ clientId: null });
+test('built in: with no app of the own Microsoft signs in with the Autark app; an own app wins; a refusal points at the own-app field', async () => {
+  const built = microsoftWorld({ clientId: null });
+  assert.equal(built.provider.clientId(), BUILT_IN_MICROSOFT_CLIENT_ID);
+  assert.notEqual(BUILT_IN_MICROSOFT_CLIENT_ID, '');
+  const { authUrl } = await built.connect();
+  assert.equal(new URL(authUrl).searchParams.get('client_id'), BUILT_IN_MICROSOFT_CLIENT_ID);
+  assert.equal(built.fake.tokenForms[0].get('client_secret'), null, 'a public client: no secret');
+  assert.equal(microsoftWorld().provider.clientId(), CLIENT, 'the stored override wins');
+  const refused = microsoftWorld({ clientId: null });
+  const { authUrl: url } = await refused.provider.connect('human');
+  refused.loopback.hit(`/?state=${encodeURIComponent(new URL(url).searchParams.get('state')!)}&error=access_denied`);
+  await until(() => !refused.provider.waiting);
+  assert.match(refused.provider.lastError ?? '', /^The sign-in was cancelled\. .*use your own Microsoft app: Settings › Calendar › Advanced\.$/);
+});
+
+for (const startWithOwn of [false, true]) {
+  const change = startWithOwn ? 'own app → built-in' : 'built-in → own app';
+  test(`Microsoft refresh uses the client of the consent after switching ${change}`, async () => {
+    const w = microsoftWorld({ clientId: startWithOwn ? CLIENT : null });
+    const first = await w.connect();
+    const calendar = w.deps.s.settings.get().calendar!;
+    if (startWithOwn) delete calendar.microsoftClientId;
+    else calendar.microsoftClientId = CLIENT;
+    const refresh = async (source: typeof first.source) => {
+      const firstCall = w.fake.tokenForms.length;
+      w.h.clock.advance(2 * 3_600_000);
+      await w.provider.read(source, WINDOW(w), 'Europe/Vienna');
+      const calls = w.fake.tokenForms.slice(firstCall).filter((form) => form.get('grant_type') === 'refresh_token');
+      assert.equal(calls.length, 1);
+      return [calls[0].get('client_id'), calls[0].get('client_secret')];
+    };
+    const own = [CLIENT, null];
+    const builtIn = [BUILT_IN_MICROSOFT_CLIENT_ID, null];
+    assert.deepEqual(await refresh(first.source), startWithOwn ? own : builtIn, 'settings must not change the existing grant');
+    const next = await w.connect();
+    assert.equal(next.source.id, first.source.id);
+    assert.deepEqual(await refresh(next.source), startWithOwn ? builtIn : own, 'fresh consent replaces the client and vault grant');
+  });
+}
+
+test('without a client id (built-in apps off) connecting is refused with the ICS way; settings, a given id and the environment provide one', async () => {
+  const off = { WORKFORCE_OAUTH_BUILT_IN: 'off' };
+  const none = microsoftWorld({ clientId: null, env: off });
   assert.equal(none.provider.clientId(), undefined);
   await assert.rejects(none.provider.connect('human'), (error: Error) => error.message === MICROSOFT_ICS_WAY);
   assert.equal(none.loopback.isOpen(), false);
-  assert.equal(microsoftWorld({ clientId: null, env: { WORKFORCE_MICROSOFT_CLIENT_ID: ' env-id ' } }).provider.clientId(), 'env-id');
-  assert.equal(microsoftWorld({ env: { WORKFORCE_MICROSOFT_CLIENT_ID: 'env-id' } }).provider.clientId(), CLIENT, 'settings come first');
+  assert.equal(microsoftWorld({ clientId: null, env: { ...off, WORKFORCE_MICROSOFT_CLIENT_ID: ' env-id ' } }).provider.clientId(), 'env-id');
+  assert.equal(microsoftWorld({ env: { ...off, WORKFORCE_MICROSOFT_CLIENT_ID: 'env-id' } }).provider.clientId(), CLIENT, 'settings come first');
   const given = await none.provider.connect('human', 'given-id');
   assert.equal(new URL(given.authUrl).searchParams.get('client_id'), 'given-id');
   none.provider.stop();
@@ -106,7 +149,7 @@ test('read pages through the window and maps all-day, declined, cancelled, Teams
 
 test('put creates an entry with attendees and a Teams link; the answer is the entry as Outlook has it', async () => {
   const { w, source } = await connected();
-  const entry = await w.provider.put(source, { title: 'Review', startAt: w.vienna('2026-10-30', '14:00'), endAt: w.vienna('2026-10-30', '15:00'), notes: 'Slides', location: 'HQ', attendees: ['kim@example.com'], online: true });
+  const entry = await w.provider.put(source, { title: 'Review', startAt: w.vienna('2026-10-30', '14:00'), endAt: w.vienna('2026-10-30', '15:00'), notes: 'Slides', location: 'HQ', attendees: ['kim@example.com'], online: 'any' });
   const [sent] = w.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.subject, sent.body, sent.isAllDay, sent.start, sent.end, sent.location, sent.attendees, sent.isOnlineMeeting, sent.onlineMeetingProvider], [
     'Review', { contentType: 'text', content: 'Slides' }, false, { dateTime: '2026-10-30T13:00:00', timeZone: 'UTC' }, { dateTime: '2026-10-30T14:00:00', timeZone: 'UTC' },
@@ -119,22 +162,65 @@ test('put creates an entry with attendees and a Teams link; the answer is the en
   assert.deepEqual([second.attendees, second.isOnlineMeeting, plain.meeting?.joinUrl], [undefined, undefined, undefined], 'no attendees, no link unless asked');
 });
 
-test('put all-day writes the local dates; no meeting kind means no link request; a change patches the entry and keeps its link', async () => {
+test('put all-day writes the local dates; a change patches the entry and keeps its link', async () => {
   const { w, source } = await connected();
   const day = await w.provider.put(source, { title: 'Offsite', startAt: w.vienna('2026-11-02'), endAt: w.vienna('2026-11-03'), allDay: true });
   const [sent] = w.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.isAllDay, sent.start, sent.end], [true, { dateTime: '2026-11-02T00:00:00', timeZone: 'UTC' }, { dateTime: '2026-11-03T00:00:00', timeZone: 'UTC' }]);
   assert.deepEqual([day.allDay, day.startAt, day.endAt], [true, w.vienna('2026-11-02'), w.vienna('2026-11-03')]);
-  const made = await w.provider.put(source, { title: 'Call', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30'), online: true });
-  const changed = await w.provider.put(source, { title: 'Call (moved)', startAt: w.vienna('2026-11-04', '10:00'), endAt: w.vienna('2026-11-04', '10:30'), online: true }, row(made.externalId, { meeting: made.meeting }));
+  const made = await w.provider.put(source, { title: 'Call', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30'), online: 'any' });
+  const changed = await w.provider.put(source, { title: 'Call (moved)', startAt: w.vienna('2026-11-04', '10:00'), endAt: w.vienna('2026-11-04', '10:30'), online: 'any' }, row(made.externalId, { meeting: made.meeting }));
   const [patch] = w.fake.bodies('PATCH', `/me/events/${made.externalId}`);
   assert.deepEqual([patch.subject, patch.start.dateTime, patch.isOnlineMeeting], ['Call (moved)', '2026-11-04T09:00:00', undefined], 'its link is not asked for again');
   assert.deepEqual([changed.externalId, changed.title, changed.startAt, changed.meeting?.joinUrl], [made.externalId, 'Call (moved)', w.vienna('2026-11-04', '10:00'), made.meeting?.joinUrl]);
-  const noKind = microsoftWorld();
-  noKind.fake.allowedProviders = []; noKind.fake.defaultProvider = 'unknown';
-  const other = (await noKind.connect()).source;
-  await noKind.provider.put(other, { title: 'Call', startAt: noKind.vienna('2026-11-04', '09:00'), endAt: noKind.vienna('2026-11-04', '09:30'), online: true });
-  assert.equal(noKind.fake.bodies('POST', '/me/events')[0].isOnlineMeeting, undefined);
+});
+
+test('a personal account (no Teams for work): isOnlineMeeting goes without a provider; a link that comes back is read, none comes back as no link', async () => {
+  const personal = microsoftWorld();
+  personal.fake.allowedProviders = ['skypeForConsumer']; personal.fake.defaultProvider = 'unknown';
+  const source = (await personal.connect()).source;
+  const times = { startAt: personal.vienna('2026-11-04', '09:00'), endAt: personal.vienna('2026-11-04', '09:30') };
+  const none = await personal.provider.put(source, { title: 'Call', ...times, online: 'any' });
+  const [sent] = personal.fake.bodies('POST', '/me/events');
+  assert.deepEqual([sent.isOnlineMeeting, 'onlineMeetingProvider' in sent, none.meeting?.joinUrl], [true, false, undefined], 'asked for without a provider; this fake gave no link');
+  personal.fake.linkWithoutProvider = true;
+  const some = await personal.provider.put(source, { title: 'Call 2', ...times, online: 'teams' });
+  assert.match(some.meeting!.joinUrl!, /^https:\/\/teams\.microsoft\.com\//);
+  assert.equal('onlineMeetingProvider' in personal.fake.bodies('POST', '/me/events')[1], false);
+  const work = await connected();
+  await work.w.provider.put(work.source, { title: 'Call', ...times, online: 'any' });
+  assert.equal(work.w.fake.bodies('POST', '/me/events')[0].onlineMeetingProvider, 'teamsForBusiness', 'a work account still names Teams');
+});
+
+test('a join URL in online goes into the place only; no online meeting is asked for; the read finds it again', async () => {
+  const { w, source } = await connected();
+  const zoom = 'https://us02web.zoom.us/j/12345?pwd=hidden';
+  const times = { startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30') };
+  const entry = await w.provider.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', online: zoom });
+  const [sent] = w.fake.bodies('POST', '/me/events');
+  assert.deepEqual([sent.location, sent.body.content, sent.isOnlineMeeting], [{ displayName: zoom }, 'Agenda', undefined]);
+  assert.equal(entry.meeting?.joinUrl, zoom, 'read back from the place');
+  await w.provider.put(source, { title: 'With place', ...times, location: 'Room 4', online: zoom });
+  const [, second] = w.fake.bodies('POST', '/me/events');
+  assert.deepEqual(second.location, { displayName: `Room 4 · ${zoom}` }, 'a given place stays; the link is added to it');
+  assert.deepEqual(occurrenceOf({ id: 'x', start: { dateTime: '2026-11-04T08:00:00.0000000' }, bodyPreview: `Join: ${zoom}.` }, 'Europe/Vienna')!.meeting, { joinUrl: zoom }, 'or from the start of the notes');
+  assert.equal(occurrenceOf({ id: 'y', start: { dateTime: '2026-11-04T08:00:00.0000000' }, onlineMeeting: { joinUrl: 'https://teams.microsoft.com/l/meetup-join/n' }, location: { displayName: zoom } }, 'Europe/Vienna')!.meeting?.joinUrl,
+    'https://teams.microsoft.com/l/meetup-join/n', 'a native link comes first');
+});
+
+test('cancel with a reason uses /cancel with the comment when people are invited; else the plain delete', async () => {
+  const { w, source } = await connected();
+  const { fake, provider } = w;
+  fake.add(timed('a', '2026-11-05', '10:00', '11:00'));
+  fake.add(timed('b', '2026-11-05', '12:00', '13:00'));
+  fake.add(timed('c', '2026-11-05', '14:00', '15:00'));
+  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), 'Sick, sorry');
+  assert.deepEqual(fake.bodies('POST', '/me/events/a/cancel'), [{ comment: 'Sick, sorry' }]);
+  assert.equal(fake.events.has('a'), false);
+  await provider.remove(source, row('b', { meeting: { attendees: ['kim@example.com'] } }));
+  await provider.remove(source, row('c'), 'Nobody to tell');
+  assert.deepEqual(fake.apiCalls().filter((call) => /\/me\/events\/[bc]\b/.test(call)), ['DELETE /me/events/b', 'DELETE /me/events/c'], 'no reason or no invited: DELETE as before');
+  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), 'again'); // already gone: fine
 });
 
 test('remove deletes the entry and a missing one counts as done; reply accepts or declines and tells the organizer', async () => {

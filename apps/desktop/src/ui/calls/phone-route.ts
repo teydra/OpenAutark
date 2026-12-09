@@ -2,8 +2,9 @@
 // sounds on the Android phone. The app's port (pwa/native-port.ts) answers {t:'call.audioRoutes'} with
 // {t:'call.audioRoutes', routes: ['earpiece'|'speaker'|'bluetooth'…], current, error?}, switches on
 // {t:'call.audioRoute', route} and answers with the same message, and sends it again when a headset comes or goes;
-// its 'status' says audioRoute:true where it can. The in-call screen's audio picker (AudioPicker.tsx) shows the routes
-// as "Sound from" and the Audio control names the current one. A web view without the app, or an older app, offers
+// its 'status' says audioRoute:true where it can. 09.12.2026 (owner: "a quick tap for the speaker, not a menu"): the in-call
+// screen's sound button (InCall.tsx) shows the current route and one tap goes to the next (nextRoute); the pre-call sheet's
+// picker (AudioPicker.tsx) still lists them as "Sound from". A web view without the app, or an older app, offers
 // none of this (the page cannot route audio itself).
 // Owns: the routes signal, the asks over the port and their words. Never: routes audio itself or keeps a choice.
 
@@ -36,6 +37,22 @@ export function readRoutes(msg: Record<string, unknown>): PhoneRoutes | null {
 /** The Audio control's word: the current route on the phone, else "Audio". */
 export function audioControlLabel(routes: PhoneRoutes | null): string {
   return routes?.current ? routeLabel(routes.current) : 'Audio';
+}
+
+/**
+ * The route one tap on the call's sound button goes to: the next of the phone's routes after the current one, in the app's order
+ * (phone → speaker → Bluetooth when it is connected → phone). Null where there is nothing to switch to (one route, or none known).
+ */
+export function nextRoute(routes: PhoneRoutes | null): string | null {
+  if (!routes || routes.routes.length < 2) return null;
+  const at = routes.current ? routes.routes.indexOf(routes.current) : -1;
+  return routes.routes[(at + 1) % routes.routes.length] ?? null;
+}
+
+/** The sound button's word: where one more tap sends the sound ("Speaker" while on the phone), for the screen reader and the tooltip. */
+export function routeToggleHint(routes: PhoneRoutes | null): string {
+  const next = nextRoute(routes);
+  return next ? `Sound: ${routeLabel(routes?.current ?? 'earpiece')} – tap for ${routeLabel(next)}` : 'Sound';
 }
 
 let listening = false;

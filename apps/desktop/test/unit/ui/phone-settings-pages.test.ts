@@ -126,5 +126,10 @@ test('the pages gate their rows by what the session may call, not by the desktop
   const apps = read('AppsPage.tsx');
   assert.match(apps, /openInPcPane\(app\.signInUrl!\)/);
   assert.match(apps, /app\.transport !== 'mail' \|\| can\('files\.writePath'\)/);
-  assert.match(read('calendar-sources.tsx'), /canEditOwnerSettings\(\) && <OwnGoogleApp \/>/);
+  const calendars = read('calendar-sources.tsx');
+  assert.match(calendars, /const google = can\('calendar\.connectGoogle'\) && can\('secrets\.save'\) && canEditOwnerSettings\(\);/);
+  assert.match(calendars, /const microsoft = can\('calendar\.connectMicrosoft'\) && canEditOwnerSettings\(\);/);
+  assert.match(calendars, /\{google && <OwnGoogleApp \/>\}/);
+  assert.match(calendars, /\{microsoft && <OwnMicrosoftApp \/>\}/);
+  assert.doesNotMatch(calendars, /platform === 'desktop'/, 'the phone may configure its owner’s calendar apps');
 });

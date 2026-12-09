@@ -8,6 +8,20 @@ here before it ships (the release check looks for it).
 ## 0.3.43
 
 Phone: a big video, recording or picture from a chat now plays on the phone (it loads when the person taps "Load video", and shows how far it is), and Save to phone / Download saves a big file instead of showing a bare icon: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). A file that cannot be played, shown or saved says why in plain words and how to get it. Nothing is read or sent until the person taps.
+Linux: when Autark can’t open your computer’s password store, it explains what to do next in plain English. Find technical details under “More…”.
+Tasks: when an Ollama model is too small for a task, the task says why and offers Choose model next to Retry.
+Calendars: you can now connect Google Calendar and Outlook / Microsoft 365 with one click in Settings › Calendar – Autark brings its own Google and Microsoft apps, so nobody has to create one first. While Autark's Google app is in testing, only approved test accounts can connect and Google may show a verification warning. Other users can open Settings › Calendar › Advanced › "Use your own Google app" (or the Microsoft option) to connect new calendars with their own app instead. A calendar connected with an own app earlier keeps working and keeps using it.
+Calendar: agents can add a Zoom, Webex or other meeting link to a calendar event, add or remove people, and say why when they cancel (Outlook sends the reason to the invited). Google and Outlook events show a Zoom or Jitsi link the person wrote into the place or notes as the join link. On a personal Microsoft account, where Teams links cannot be made, the agent says so and uses another link.
+Calls: the ChatGPT plan's live voice is on by default for every ChatGPT login (an off stays off), and a call you join in a group uses it like a 1:1. The call screen says Connected as soon as the agent talks. Free voice: the first line comes without waiting for the model's cold load, and the end summary follows the call's language after a lone greeting. A live voice's filler words stay out of the chat.
+Secure mode: a held request without a stored step is skipped, not guessed.
+Linux: screen tools get real window positions also when Autark was started outside the graphical login.
+Privacy page: the Google user data section carries the Limited Use sentence.
+Calls on the phone: the call volume is lifted while a call runs and comes back after it; one tap on the sound button switches the speaker.
+Old data: a profile set aside by 0.3.29–0.3.38 can be brought back with 'Bring back all my old data' (Settings).
+Models: a model that writes its tool call as text gives one plain line, not the raw text; a stopped local server says 'Not running' with one Start Ollama line on every OS.
+Pictures with the Google Antigravity login are paused until its file limit is verified; transcription with it keeps working, and a used-up quota now says so for both.
+Calls: the Luna gate asks once more when its answer is still missing after 2 seconds.
+Files: a letter can be made as a PDF by Autark itself, and an .html file shows as a page, not as code.
 Nothing from an older version has to be repaired.
 
 ## 0.3.42
@@ -16,6 +30,7 @@ GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a 
 Connected apps: Settings › Apps lists Miro, Netlify and Microsoft Learn; an agent asked to connect something reads the same list first.
 Home Assistant and other apps on the home network (for example http://homeassistant.local:8123) connect over plain http when the person adds the address themselves in Settings › Apps.
 Permissions: after the person answers a permission ask with Allow once, Always or Decline in the ask's own view, the app goes back to the chat that asked; a waiting agent points to the open ask, not to Settings.
+Secure mode: a permission ask held only because of Secure mode says so on its card, with a one-tap Switch to Trust AI; after the switch, the asks whose step then ran close by themselves. The first-setup button reads "Start with Trust AI".
 Phone: the red recording bar says to tap ✓ Done when the code or pattern is entered, and its buttons fit small screens.
 Nothing from an older version has to be repaired.
 

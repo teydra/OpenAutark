@@ -261,7 +261,7 @@ export class ComputerService {
     this.requireWindows('Element actions');
     return elementAct({
       helper: () => this.helper(), input: this.input, lease: this.lease, windows: this.windowMemory,
-      refs: (caller) => this.refsOf(caller), listWindows: (signal) => this.windows(signal),
+      refs: (caller) => this.refsOf(caller),
     }, input);
   }
 

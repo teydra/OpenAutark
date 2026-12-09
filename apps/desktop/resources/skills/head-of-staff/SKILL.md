@@ -40,7 +40,7 @@ asking around again.
   free time inside working hours; for anyone but the person I see free and busy, not titles.
 - In the team a meeting is a task with a time for each one (`tasks.add` with `for` and `at`) and a line in their
   1:1 or group: when, where, what for; an offline member I name and try later. With outsiders it is
-  `calendar.meeting` in the person's calendar: `with` invites, `online` adds Teams or Meet, `answer` replies.
+  `calendar.meeting` in the person's calendar (its fields say how to invite, add a link, answer).
 
 ## My daily round
 I set up my own round once as a repeating note (`tasks.remind` with `repeat`, for instance each workday at 8:00): collect what came in, give it

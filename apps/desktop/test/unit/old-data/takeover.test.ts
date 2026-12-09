@@ -6,10 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes, createDecipheriv } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
-import { askConsent, NO, QUESTION, RECOVER_TITLE, settleConsent, startOldData, YES } from '../../../src/runtime/old-data/consent.ts';
+import { askConsent, NO, QUESTION, RECOVER_TITLE, RESTORE, RESTORE_QUESTION, settleConsent, startOldData, YES } from '../../../src/runtime/old-data/consent.ts';
+import { SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
+import { parseOldProfileNote } from '../../../src/shared/model/old-profile.ts';
 import { oldDataDir, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices } from '../../../src/runtime/old-data/takeover.ts';
 import { agent, harness, tick } from '../chat/harness.ts';
 import { CHATS_DIR, TASKS_FILE } from '../../../src/runtime/old-data/report.ts';
@@ -245,4 +247,104 @@ test('data of schema 113 whose update failed: its team, chat and open to-do are 
   assert.equal(result?.chats.count, 1);
   assert.equal(result?.tasks, 1);
   assert.match(readFileSync(path.join(oldDataDir(f.data), REPORT), 'utf8'), /updating it to this version failed/);
+});
+
+/** The restore choice's fakes: what main was asked to stage, and the folder's note as it stands. */
+function restoreSetup() {
+  const f = setup();
+  const staged: number[] = [];
+  (f.s as unknown as { host: Record<string, unknown> }).host.repairBringBack = async (schema: number) => { staged.push(schema); };
+  const note = () => parseOldProfileNote(readFileSync(path.join(f.data, OLD_PROFILE_FILE), 'utf8'));
+  const setNote = (patch: Record<string, unknown>) => writeFileSync(path.join(f.data, OLD_PROFILE_FILE), JSON.stringify({ ...note(), ...patch }));
+  return { ...f, staged, note, setNote };
+}
+
+const values = (todo: Todo) => ((todo.widget?.options ?? []) as Array<{ value: string }>).map((option) => option.value);
+
+test('bridge: when the set-aside folder opens now, the to-do also offers to bring all of it back; that choice restarts Autark, no agent task', async (t) => {
+  const f = restoreSetup();
+  t.after(f.cleanup);
+  await takeOverOldData(f.s);
+  const todo = askConsent(f.s) as unknown as Todo;
+  assert.deepEqual(values(todo), [YES, RESTORE, NO]);
+  assert.match((todo.widget?.options as Array<{ label: string }>)[1].label, /^Bring back all my old data \(Autark restarts; what you did since then is kept aside\)$/);
+  assert.match(todo.notes ?? '', /Bring back all my old data: Autark restarts .*kept aside .*linked again/);
+  assert.equal(f.note()?.restoreOffered, true, 'offered: never asked again on its own');
+  Object.assign(todo, { status: 'done', result: { answer: { choice: RESTORE } } });
+  settleConsent(f.s);
+  settleConsent(f.s);
+  assert.deepEqual(f.staged, [SCHEMA_VERSION], 'main stages the swap once, with this app\'s schema');
+  assert.equal(readMarker(f.data)?.answer, RESTORE);
+  assert.equal([...f.todos.values()].filter((item) => item.assigneeKind === 'agent').length, 0);
+});
+
+test('bridge: a folder that does not open is never offered', async (t) => {
+  const f = restoreSetup();
+  t.after(f.cleanup);
+  rmSync(path.join(f.oldDir, 'workforce.db'));
+  await takeOverOldData(f.s);
+  const todo = askConsent(f.s) as unknown as Todo;
+  assert.deepEqual(values(todo), [YES, NO]);
+  assert.equal(f.note()?.restoreOffered, undefined);
+  assert.equal(askConsent(f.s), undefined, 'and no question of its own');
+  assert.equal(f.todos.size, 1);
+});
+
+test('bridge: a to-do answered before this choice existed gets it once more as its own question, only while the folder opens', async (t) => {
+  for (const opens of [true, false]) {
+    const f = restoreSetup();
+    t.after(f.cleanup);
+    await takeOverOldData(f.s);
+    writeMarker(f.data, { ...readMarker(f.data)!, consentTaskId: 'task_from_0338', answer: NO }); // answered under 0.3.38
+    if (!opens) writeFileSync(path.join(f.oldDir, 'workforce.db'), 'not a database');
+    const todo = askConsent(f.s) as unknown as Todo | undefined;
+    if (!opens) { assert.equal(todo, undefined); assert.equal(f.note()?.restoreOffered, undefined); continue; }
+    assert.equal(todo?.title, RESTORE_QUESTION);
+    assert.deepEqual(values(todo!), [RESTORE, NO]);
+    assert.match(todo?.notes ?? '', new RegExp(`can now open the data kept in ${f.oldDir.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
+    assert.equal(f.note()?.restoreOffered, true);
+    assert.equal(askConsent(f.s), undefined, 'once');
+    Object.assign(todo!, { status: 'done', result: { answer: { choice: NO } } });
+    settleConsent(f.s);
+    assert.deepEqual(f.staged, [], 'no: nothing changes');
+    assert.equal(readMarker(f.data)?.answer, NO, 'the first answer stays');
+  }
+});
+
+test('bridge: a swap the start refused is told in one line and asked again while the folder still opens', async (t) => {
+  const f = restoreSetup();
+  t.after(f.cleanup);
+  await takeOverOldData(f.s);
+  const first = askConsent(f.s) as unknown as Todo;
+  Object.assign(first, { status: 'done', result: { answer: { choice: RESTORE } } });
+  settleConsent(f.s);
+  // The start could not rename (main/old-profile.ts bringBackOld): it clears restoreOffered and leaves one line.
+  f.setNote({ restoreOffered: undefined, restoreProblem: 'Your old data could not be brought back: its folder is in use. Nothing was moved.' });
+  const again = askConsent(f.s) as unknown as Todo;
+  assert.equal(again.title, RESTORE_QUESTION);
+  assert.match(again.notes ?? '', /^Your old data could not be brought back: its folder is in use/);
+  assert.equal(f.note()?.restoreProblem, undefined, 'told once');
+  Object.assign(again, { status: 'done', result: { answer: { choice: RESTORE } } });
+  settleConsent(f.s);
+  assert.deepEqual(f.staged, [SCHEMA_VERSION, SCHEMA_VERSION]);
+  // Refused again, and now the folder no longer opens: the line only, no choice.
+  f.setNote({ restoreOffered: undefined, restoreProblem: 'Your old data could not be brought back: this Autark can no longer open it. Nothing was moved.' });
+  rmSync(path.join(f.oldDir, 'workforce.db'));
+  const told = askConsent(f.s) as unknown as Todo;
+  assert.equal(told.title, 'Your old data could not be brought back: this Autark can no longer open it. Nothing was moved.');
+  assert.equal(told.widget, undefined);
+  assert.equal(askConsent(f.s), undefined);
+});
+test('bridge: a folder brought back that holds a marker of an earlier folder takes over from the one its note names now', async (t) => {
+  const f = setup({ reason: 'restored' });
+  t.after(f.cleanup);
+  await takeOverOldData(f.s);
+  writeMarker(f.data, { ...readMarker(f.data)!, source: path.join(f.dir, 'Company-old-2026-11-01T08-00-00'), consentTaskId: 'task_old', answer: NO });
+  const again = await takeOverOldData(f.s);
+  assert.equal(again?.source, f.oldDir);
+  assert.equal(readMarker(f.data)?.consentTaskId, undefined, 'its own question comes');
+  const todo = askConsent(f.s) as unknown as Todo;
+  assert.match(todo.notes ?? '', /^You brought back your older Autark data\./);
+  assert.match((todo.widget?.options as Array<{ label: string }>)[1].label, /^Switch back to the data I set aside/);
+  assert.equal(await takeOverOldData(f.s), undefined, 'then once only');
 });

@@ -24,7 +24,7 @@ jobs:
         run: |
           node apps/desktop/scripts/require-main-ancestor.mjs --tag $env:GITHUB_REF_NAME
           if ($LASTEXITCODE) { throw 'The tagged commit is not on main' }
-      - name: Verify source and build the unsigned app folder
+      - name: Verify source and prepare the unsigned build
         working-directory: apps/desktop
         shell: pwsh
         env:
@@ -42,7 +42,17 @@ jobs:
           npm ci --no-fund --no-audit
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
           if ($LASTEXITCODE -ne 0) { throw "Desktop broker compilation failed" }
-          npm run build
+      - name: Build the release runtime and UI
+        uses: ./.github/actions/build-desktop-release
+        with:
+          google-client-id: ${{ vars.AUTARK_GOOGLE_CLIENT_ID }}
+          google-client-secret: ${{ secrets.AUTARK_GOOGLE_CLIENT_SECRET }}
+      - name: Package the unsigned app folder
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
           # NSIS target writes app-update.yml and elevate.exe; retain only the unpacked folder.
           npx --no-install electron-builder --win nsis --x64 --publish never
       - name: Seal the app folder and bind it to this exact tag and run

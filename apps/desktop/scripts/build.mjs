@@ -2,6 +2,7 @@
 //   node scripts/build.mjs            all targets
 //   node scripts/build.mjs --only ui  one target (main, preload, runtime, cli, wf, meet, sleeper, ui, hosted)
 //   node scripts/build.mjs --dev      inline sourcemaps, no minify
+//   node scripts/build.mjs --release  require the Google Desktop OAuth build inputs
 // Output layout (loaded by Electron and electron-builder):
 //   app/main.cjs  app/preload.cjs  app/runtime.mjs  app/runtime-cli.mjs  app/wf.mjs  app/meet.mjs  app/sleeper.mjs  app/ui/**
 
@@ -50,11 +51,27 @@ const common = {
 const nodeExternal = ['electron', 'electron-updater', 'playwright-core', 'pdfjs-dist', '@thednp/dommatrix'];
 const esmBanner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" };
 
+// The public Google desktop client values belong only in the two local runtimes, not in UI bundles
+// or the tracked source snapshot. Missing either value leaves the built-in Google client unavailable.
+const googleClientId = process.env.AUTARK_GOOGLE_CLIENT_ID?.trim();
+const googleClientSecret = process.env.AUTARK_GOOGLE_CLIENT_SECRET?.trim();
+if (args.includes('--release') && (!googleClientId || !googleClientSecret)) {
+  throw new Error('Release build requires AUTARK_GOOGLE_CLIENT_ID and AUTARK_GOOGLE_CLIENT_SECRET.');
+}
+const calendarRuntime = {
+  ...common, define: {
+    ...common.define,
+    __AUTARK_GOOGLE_OAUTH__: JSON.stringify(googleClientId && googleClientSecret
+      ? { clientId: googleClientId, clientSecret: googleClientSecret }
+      : null),
+  },
+};
+
 const targets = {
   main: () => build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'app/main.cjs', platform: 'node', format: 'cjs', target: 'node24', external: nodeExternal }),
   preload: () => build({ ...common, entryPoints: ['src/preload/index.ts'], outfile: 'app/preload.cjs', platform: 'node', format: 'cjs', target: 'node24', external: ['electron'] }),
-  runtime: () => build({ ...common, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
-  cli: () => build({ ...common, entryPoints: ['src/runtime/cli.ts'], outfile: 'app/runtime-cli.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
+  runtime: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/entry-electron.ts'], outfile: 'app/runtime.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
+  cli: () => build({ ...calendarRuntime, entryPoints: ['src/runtime/cli.ts'], outfile: 'app/runtime-cli.mjs', platform: 'node', format: 'esm', target: 'node24', external: nodeExternal, banner: esmBanner }),
   // C7: the wf terminal client – self-contained (node: builtins and the global WebSocket only).
   wf: () => build({ ...common, entryPoints: ['src/runtime/wf-cli/wf.ts'], outfile: 'app/wf.mjs', platform: 'node', format: 'esm', target: 'node24' }),
   // The meeting server (services/remote-relay) in one file, so a PC with a public address runs it from the app
@@ -105,14 +122,14 @@ const targets = {
   hosted: async () => { await writeHosted(root, { minify: !dev }); },
 };
 
+const names = only ? only.split(',') : Object.keys(targets);
+for (const name of names) {
+  if (!Object.hasOwn(targets, name)) throw new Error(`Unknown build target: ${name}`);
+}
 process.chdir(root);
 if (!only) await rm(out, { recursive: true, force: true });
 await mkdir(out, { recursive: true });
-const names = only ? only.split(',') : Object.keys(targets);
 const started = Date.now();
-for (const name of names) {
-  if (!targets[name]) throw new Error(`Unknown build target: ${name}`);
-  await targets[name]();
-}
+for (const name of names) await targets[name]();
 await writeFile(path.join(out, 'build.json'), JSON.stringify({ version: pkg.version, builtAt: new Date().toISOString(), dev }, null, 2));
 console.log(`built ${names.join(', ')} in ${Date.now() - started} ms`);
