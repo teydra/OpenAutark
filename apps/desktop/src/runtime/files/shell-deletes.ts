@@ -120,7 +120,7 @@ function searchRoot(scope: ShellScope, state: State, text: string | undefined, h
 }
 /** `name args` read as a search (shell-searches.ts) when it is one. */
 const searched = (scope: ShellScope, state: State, name: string, args: Array<string | undefined>) => {
-  const found = searchRoots(name, args);
+  const found = searchRoots(name, args, scope.platform);
   for (const text of found?.roots ?? []) searchRoot(scope, state, text, found!.hidden);
 };
 

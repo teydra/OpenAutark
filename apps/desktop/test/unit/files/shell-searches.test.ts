@@ -62,6 +62,8 @@ test('search guard: rg, ag and fd without --hidden/-u pass where the profile sit
   const scope = { platform: 'darwin' as const, cwd: '/tmp', env: { HOME: mac }, home: mac, exists: (dir: string) => dir === `${mac}/Library/Application Support/Firefox` };
   assert.match(searchRefusal(recursiveSearches('rg Termin ~', scope), scope) ?? '', REFUSAL, 'macOS: Library is no dot folder');
   assert.match(win('rg --hidden Termin $HOME') ?? '', REFUSAL, 'Windows: --hidden enters AppData');
+  assert.equal(win('rg Termin $HOME'), undefined, 'Windows: rg skips the hidden AppData');
+  assert.match(win('ag Termin $HOME') ?? '', REFUSAL, 'Windows: ag skips only dot names, so it walks into AppData (Felix 09.12)');
 });
 
 test('search guard: without a browser profile on this PC nothing is refused', () => {

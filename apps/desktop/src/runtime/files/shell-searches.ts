@@ -16,7 +16,7 @@ import type { ShellScope } from './shell-deletes.ts';
 
 /** How a grep-like program takes its arguments: options with a value, the ones that bring the pattern, whether it is recursive
  *  without -r; `hidden`: it skips hidden (dot) folders by default, and these options make it enter them. */
-interface Tool { value: Set<string>; pattern: Set<string>; always: boolean; hidden?: { short: string; long: Set<string> } }
+interface Tool { value: Set<string>; pattern: Set<string>; always: boolean; hidden?: { short: string; long: Set<string> }; dotNamesOnly?: true }
 /** A recursive search's start folder; `hidden` false when the program skips hidden folders below it (rg, ag, fd without --hidden/-u;
  *  Get-ChildItem without -Force/-Hidden/-Attributes Hidden). */
 export interface SearchRoot { dir: string; hidden: boolean }
@@ -24,7 +24,7 @@ const names = (list: string) => new Set(list.split(' '));
 const TOOLS: Record<string, Tool> = {
   grep: { always: false, pattern: names('e f regexp file'), value: names('e f m A B C d D regexp file max-count after-context before-context context devices directories binary-files label include exclude exclude-from exclude-dir group-separator') },
   rg: { always: true, hidden: { short: 'u.', long: names('hidden unrestricted') }, pattern: names('e f regexp file files'), value: names('e f g t T m A B C j M r E d regexp file glob iglob type type-not type-add max-count max-depth max-filesize after-context before-context context replace threads encoding ignore-file sort sortr') },
-  ag: { always: true, hidden: { short: 'u', long: names('hidden unrestricted') }, pattern: names('g'), value: names('A B C G g m p ignore ignore-dir depth file-search-regex max-count path-to-ignore') },
+  ag: { always: true, dotNamesOnly: true, hidden: { short: 'u', long: names('hidden unrestricted') }, pattern: names('g'), value: names('A B C G g m p ignore ignore-dir depth file-search-regex max-count path-to-ignore') },
   ack: { always: true, pattern: names('g'), value: names('A B C g m ignore-dir ignore-file type max-count') },
   fd: { always: true, hidden: { short: 'Hu', long: names('hidden unrestricted') }, pattern: names(''), value: names('e E t d S j c o extension exclude type max-depth min-depth size threads owner ignore-file changed-within changed-before') },
 };
@@ -87,13 +87,16 @@ function findRoots(args: Array<string | undefined>): Array<string | undefined> {
 interface Found { roots: Array<string | undefined>; hidden: boolean }
 
 /** The start folders of `name args` when it is a recursive search, else undefined. */
-export function searchRoots(name: string, given: Array<string | undefined>): Found | undefined {
+export function searchRoots(name: string, given: Array<string | undefined>, platform: NodeJS.Platform): Found | undefined {
   const tool = ALIASES[name] ?? name;
   const redirect = /^\d*(?:>>?|<|&>)/; // `2>/dev/null`, `> out.txt`: no operand of the search
   const args = given.filter((a, i) => !(a !== undefined && redirect.test(a)) && !(i > 0 && given[i - 1] !== undefined && /^\d*(?:>>?|<|&>)$/.test(given[i - 1]!)));
   if (tool === 'find') return { roots: findRoots(args), hidden: true };
   if (tool === 'findstr' || tool === 'dir') { const roots = cmdRoots(tool, args); return roots && { roots, hidden: true }; }
-  return TOOLS[tool] ? grepRoots(TOOLS[tool], args) : undefined;
+  if (!TOOLS[tool]) return undefined;
+  const found = grepRoots(TOOLS[tool], args);
+  // ag skips only dot names, not Windows' hidden attribute: there it walks into AppData, so it counts as entering hidden folders
+  return found && TOOLS[tool].dotNamesOnly && platform === 'win32' ? { ...found, hidden: true } : found;
 }
 
 /** The refusal when a search starting in one of `roots` (absolute) would walk into a browser profile that exists; undefined when none would. */
