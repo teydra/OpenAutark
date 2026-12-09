@@ -11,9 +11,9 @@
 // already (net-repeat.ts) – spoken and posted in the call's chat (a call that ended during the
 // turn, or a turn that did not end done: those blocks as a normal line there); engine files (generated
 // images) beside it or into the wake's chat; and one safety net – a person's line woke the turn (its input or a line folded
-// in) and no block of the turn was for the chat of that person's newest line (chat-out.ts addressedChat): its final text
-// outside blocks goes there as a normal message, counted by log.info('unaddressed answer posted') (08.12.2026, Sara's S3
-// run: a block to another chat had left the asking chat empty) – only a line delivery gave this agent as its own
+// in) and the message store says the run has not answered in that chat (net-repeat.ts): its final text outside blocks
+// goes there as a normal message, unless the outbox held or refused a block to that chat. Counted by
+// log.info('unaddressed answer posted'); only for a line delivery gave this agent as its own
 // (chat/addressed.ts; 15.11.2026 privacy fix: a colleague given a task in the person's chat had posted its closing text
 // there). Every final text (and a failed or stopped turn's partial text) is journaled as the run item 'Answer' (visibility
 // 'internal' when nothing of it reached a chat).
@@ -61,7 +61,7 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { requestOf } from '../../shared/model/kept-line.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
-import { answeredAlready, MIMICKED_NOTE, saidThisRun, silentNote, WRITTEN_CALL_LINE } from './net-repeat.ts';
+import { answeredAlready, MIMICKED_NOTE, silentNote, WRITTEN_CALL_LINE } from './net-repeat.ts';
 import { writtenCall } from '../engines/rebuild-text.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
@@ -192,16 +192,16 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     if (mimicked) { answer = WRITTEN_CALL_LINE; try { services.runs.item(request.runId, { kind: 'note', data: { writtenCall: mimicked, text: written.slice(0, 2000) }, effectStatus: 'none' }); } catch { /* journal is best effort */ } }
     const cursor = had;
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
-    let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when no block was for it
     services.db.tx(() => {
       // A call's answer is spoken: the blocks to the call's chat (its outbox left those out); without one, the text outside
       // blocks – unless the call's voice answered the person already (net-repeat.ts): then it stays in the run log and is not sent to the voice.
       // KI-Runde 17.11.2026 (decision 8.3): only while that call still runs – a call that ended during the turn hears nothing more.
       const call = plan.callId && member && conversationId && callRunning(services, conversationId, plan.callId) ? conversationId : undefined;
+      // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out) is a normal line there.
+      const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
       const waiting = call ? undefined : personChat(services, plan, request, cursor);
-      const person = waiting && !out?.addressedChat(waiting) ? waiting : undefined;
-      awaited = person;
-      // 17.11.2026 (agents/net-repeat.ts): not into a chat this run already answered (wf send), never a rest of replayed-call records
+      const person = waiting && !(late && waiting === conversationId) && !out?.blocksClosing(waiting) ? waiting : undefined;
+      // Blocks, chat.send and wf send use the same landed-answer check. An outbox hold/refusal is a guard, not an answer.
       const net = person && !answeredAlready(services, { runId: request.runId, agentId, chatId: person }) ? person : undefined;
       if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked: !!mimicked });
       const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
@@ -226,15 +226,12 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
         todos(services, finalMessage);
         if (net) services.log.info('unaddressed answer posted', { agentId, runId: request.runId, conversationId: net });
       }
-      // A call turn whose call ended meanwhile: what it addressed to the call's chat (its outbox left that out) is a normal line there.
-      const late = plan.callId && !call && member && conversationId ? toCallChat(blocks, conversationId, out) : '';
       if (late) { const line = services.chats.postAgentMessage(conversationId!, agentId, request.runId, { body: late, meta }); todos(services, line); finalMessage ??= line; }
+      // A quiet or failed block is no answer. If still owed but no closing words or files, leave an open loop.
+      // A held block already has its own recovery; a mimicked closing line already gets Retry.
+      if (net && !written && !files.length) unanswered = net;
     });
-    // 30.11.2026 (feedback 80A52336): a turn without any text while a person's line awaited it sends nothing – the next one is told.
-    // 04.12.2026: a text that held only <idle/> sent nothing either.
-    const silent = awaited && !stripIdle(answer).text.trim() && !files.length && !saidThisRun(services, { runId: request.runId, agentId, chatId: awaited }) ? awaited : undefined;
-    unanswered = silent;
-    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : []), ...(silent ? [silentNote(silent)] : [])]);
+    saveRepairNotes(services, agentId, thread, [...repairNotesOf(answer), ...(out?.notes ?? []), ...(out?.untold ?? []), ...(mimicked ? [MIMICKED_NOTE] : []), ...(unanswered ? [silentNote(unanswered)] : [])]);
   } else {
     // 30.11.2026: what did not arrive in this turn is told on the next one here too, a block cut off mid-way included.
     out?.cut();

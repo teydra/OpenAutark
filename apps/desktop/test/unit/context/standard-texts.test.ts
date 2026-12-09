@@ -136,7 +136,8 @@ test('what reaches the person is a result, a question only they can answer or a 
     const chats = writing(text);
     assert.ok(chats.includes('What reaches them is a result, a question only they can answer, or a step only they can take'), name);
     assert.ok(chats.includes('`quiet` for what happens on the way'), name);
-    assert.ok(chats.includes('My closing words reach a person only when the last line of my input names them – then they are my message to them, as "you", with only what they need; else they reach nobody'), name);
+    assert.ok(chats.includes('My closing words are a message to the person in the latest “My closing words go to …” cue, as "you", with only what they need; without a cue they stay in the run log'), name);
+    assert.ok(chats.includes('A block that was held or refused I do not route around with closing words.'), name);
     assert.ok(chats.includes('Each line stands on its own – no "see below": what came out'), name);
     assert.ok(chats.includes('silence means it stands in the chat'), name);
     assert.doesNotMatch(text, /say in a line what I started|say so in a line and act|`quiet` for the record|I write when something changed for them/, name);

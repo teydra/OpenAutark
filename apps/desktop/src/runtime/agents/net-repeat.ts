@@ -6,12 +6,12 @@
 // the final text stays in the run log when this run already has a landed, not quiet message there after the person's newest line.
 // Quiet means asked quiet (meta.level): a task's room stores a normal line silent too, and that line is an answer (Felix, #502).
 // 09.12.2026 (task 3.4.46): one rule, read from the message store – the old overlap/work heuristic let a report written after
-// chat.send and 7 tool calls reach the owner twice; a quiet post, a held or failed send and a post into another chat are no answer, and
-// a person's line folded in later re-opens it. The input's last line tells the model so (closing-line.ts).
+// chat.send and 7 tool calls reach the owner twice; a quiet post, an undelivered send and a post into another chat are no answer,
+// and a person's line folded in later re-opens it. A block hold or refusal separately guards against a fallback (chat-out.ts).
 // A call turn's closing text (08.12.2026, free voice): the agent's work runs behind the voice, so once the voice has answered
 // the person's line, that line has its answer – the closing text is the agent's own note (it read one aloud to the caller,
 // about her, in the third person). Where no voice answered (it is off, failed or stayed silent) the closing text is the answer.
-// Owns: that judgement. Never: posts, or touches the outbox rule (out.addressedChat).
+// Owns: that judgement. Never: posts or decides whether the outbox allows a fallback.
 
 import type { RuntimeServices } from '../contracts.ts';
 /** BEFUND §3 + 09.12.2026 (task 3.4.32): a final text that is a written call (rebuild-text.ts writtenCall) is never posted. The
@@ -19,13 +19,8 @@ import type { RuntimeServices } from '../contracts.ts';
 export const MIMICKED_NOTE = 'My last turn ended with a tool call written as text ("[ran …]", "<tool>…" or its JSON). Nothing of it ran: a tool runs only as a real tool call.';
 export const WRITTEN_CALL_LINE = 'The model wrote its tool call as text instead of running it, so nothing ran. Press Retry, or pick a model that can use tools.';
 
-/** 30.11.2026: the repair note of a turn that wrote nothing while a person's line in `chatId` awaited it. */
-export const silentNote = (chatId: string): string => `My last turn ended without any text while a line in chat ${chatId} awaited an answer: nothing went there. If it still waits, I answer with a <chat to="${chatId}"> block.`;
-
-/** Whether this run posted a text of its own into `chatId` (a block, `chat.send`, `wf send` or a tool). */
-export function saidThisRun(services: Pick<RuntimeServices, 'db'>, input: { runId: string; agentId: string; chatId: string }): boolean {
-  return services.db.get(`SELECT 1 AS n FROM messages WHERE run_id = ? AND author_id = ? AND conversation_id = ? AND kind = 'text'`, [input.runId, input.agentId, input.chatId]) !== undefined;
-}
+/** 30.11.2026: the repair note of a turn that ended with no answer to a line in `chatId`. */
+export const silentNote = (chatId: string): string => `My last turn left a line in chat ${chatId} unanswered. If it still waits, I answer with a <chat to="${chatId}"> block.`;
 
 /** A call turn: its call and the newest message it started with (the person's line it is about is the newest up to there). */
 export interface TurnCall { id: string; upTo: number }
