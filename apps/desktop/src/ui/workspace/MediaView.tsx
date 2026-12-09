@@ -1,13 +1,13 @@
 // Pane tab › Media: one stored file (a media library row or a chat file, by its id) or a file on this
 // PC (by its path, stored first) – an image fitted into the page area, a video or recording in a
-// player (streamed, never autoplayed), a PDF in Chromium's viewer on the desktop (issue #1, 07.12.2026; elsewhere its text head), a text or Markdown file as its text (17.11.2026), any other
-// file as its icon and name. One
+// player (streamed, never autoplayed; a phone app loads it over its link, blocks/ui/media-link.tsx), a PDF in Chromium's viewer on the desktop (issue #1, 07.12.2026; elsewhere its text head), a text or Markdown file as its text (17.11.2026), any other
+// file as its icon, name and the line saying how to open it. One
 // line under it: the name, its facts ("1280×720 · 0:42 · 3.2 MB") and Open on the PC. A right click
 // offers Open and Show in folder. B-076: a file of a linked PC (`device`) is stored there and its bytes
 // come here (one line says so while that PC is offline); a video's second follows the same tab
 // elsewhere when someone seeks or pauses (view-sync.ts). B-084: a stored file (by id, or one of a linked PC) also has
 // Open and "Save" on the desktop (files.open with reveal: a named copy here, shown in its folder – files.open fetches
-// bytes still on the other PC first); off the desktop "Save to phone" in a phone app, else "Download" (media-save.ts).
+// bytes still on the other PC first); off the desktop "Save to phone" in a phone app, else "Download" (SaveButton.tsx).
 // B-081: a path that holds nothing on its PC is the not-found page (PathMissing.tsx: that PC's similar paths, no Create)
 // and is not asked for again – only an unreachable PC is.
 // Owns: that view. Never: describes, tags, segments or deletes files (an agent does that on request).
@@ -26,14 +26,22 @@ import { errorText, rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon, Spinner, type MenuSection } from '../lib/ui.tsx';
+import { overLimit } from '../lib/files.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { onPc } from './file-tabs.ts';
 import { mediaFacts, TEXT_VIEW_MAX, textKind, viewKind, type TextKind } from './media-facts.ts';
-import { saveFile } from './media-save.ts';
+import { cantSave } from './media-save.ts';
 import { nameTab } from './pages.ts';
 import { PathMissing } from './PathMissing.tsx';
+import { SaveButton } from './SaveButton.tsx';
 import { useSpace } from './space.ts';
 import { useTimePosition } from './view-sync.ts';
+
+/** What to do with a file this view cannot show (a phone's too large one: why it cannot be saved either). */
+function wayToIt(file: FileRef): string {
+  if (platform === 'desktop') return 'Open it with the button below.';
+  return cantSave(file.size) || `${isPhoneApp() ? 'Save it to your phone' : 'Download it'} to open it.`;
+}
 
 /** 17.11.2026: a stored text file's words – Markdown rendered, other text as it is (files.read, at most TEXT_VIEW_MAX). */
 function TextStage(props: { file: FileRef; kind: TextKind }) {
@@ -53,7 +61,7 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
     }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
     return () => { alive = false; };
   }, [file.id, large]);
-  if (large) return file.textPreview ? <pre class="pane-media-text">{file.textPreview}</pre> : <p class="pane-note">This file is too large to show here.</p>;
+  if (large) return file.textPreview ? <pre class="pane-media-text">{file.textPreview}</pre> : <p class="pane-note">This file is too large to show here: {overLimit(file.size, TEXT_VIEW_MAX)}. {wayToIt(file)}</p>;
   if (failed) return <p class="pane-note">{failed}</p>;
   if (text === null) return <Spinner label="Loading file" />;
   return kind === 'markdown' ? <Markdown text={text} class="pane-media-doc" /> : <pre class="pane-media-text">{text}</pre>;
@@ -73,7 +81,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
     const load = fileId ? rpc.call('files.get', { id: fileId }) : rpc.call('files.uploadPath', { path: path ?? '', ...onPc(device) });
     // A file of a linked PC that could not be had is asked for again on the one waiting rule (1 s doubling to 30 s): that PC may be back by then
     const again = () => { if (alive && device) retry = setTimeout(() => setAttempt((n) => n + 1), againIn(attempt + 1, PACE.link)); };
-    load.then((ref) => { if (!alive) return; setFailed(''); setFile(ref); nameTab(id, ref.name, space); }, (error: unknown) => {
+    load.then((ref) => { if (!alive) return; setFailed(''); setFile(ref); nameTab(id, ref.name, space, viewKind(ref.mime, ref.name) === 'video'); }, (error: unknown) => {
       if (!alive) return;
       setFailed(errorText(error));
       if (!path) { again(); return; }
@@ -88,15 +96,9 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   const local = Boolean(path) && !device;
   const desktop = platform === 'desktop';
   const canOpen = desktop && (local ? can('files.openPath') : can('files.open'));
-  const [saving, setSaving] = useState(false);
   const open = (reveal: boolean) => {
     const done = local && path ? openPath(path, reveal) : file ? rpc.call('files.open', { id: file.id, reveal }) : Promise.resolve();
     void Promise.resolve(done).catch((error: unknown) => toastError(error, "Couldn't open the file"));
-  };
-  const save = () => {
-    if (!file) return;
-    setSaving(true);
-    saveFile(file).catch((error: unknown) => toastError(error, "Couldn't save the file")).finally(() => setSaving(false));
   };
   const menu = useContextMenu((): MenuSection[] => canOpen && file ? [{ items: [
     { label: 'Open', onSelect: () => open(false) },
@@ -115,7 +117,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   else if (pdfFrame) stage = <iframe class="pane-media-pdf" src={pdfFrame} title={file.name} />;
   else if (kind === 'pdf' && file.textPreview) stage = <pre class="pane-media-text">{file.textPreview}</pre>;
   else if (text) stage = <TextStage file={file} kind={text} />;
-  else stage = <div class="workspace-start"><Icon name="file" size={24} /><p>{file.name}</p></div>;
+  else stage = <div class="workspace-start"><Icon name="file" size={24} /><p>{file.name}</p><p class="pane-note">Autark can't show this kind of file. {wayToIt(file)}</p></div>;
 
   return (
     <div class={`pane-view pane-media kind-${text ? 'text' : pdfFrame ? 'pdf-frame' : kind}`} {...menu}>
@@ -124,7 +126,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
         <span class="pane-foot-text" title={file?.name}>{file ? [file.name, mediaFacts(file)].filter(Boolean).join(' · ') : ''}</span>
         {canOpen && <button type="button" class="button secondary pane-foot-button" disabled={!file} onClick={() => open(false)}>Open</button>}
         {canOpen && !local && <button type="button" class="button secondary pane-foot-button" disabled={!file} onClick={() => open(true)}>Save</button>}
-        {!desktop && <button type="button" class="button secondary pane-foot-button" disabled={!file || saving} onClick={save}>{isPhoneApp() ? 'Save to phone' : 'Download'}</button>}
+        {!desktop && <SaveButton file={file} class="pane-foot-button" />}
       </div>
     </div>
   );

@@ -114,6 +114,8 @@ function readChosen(): string {
 
 /** Tabs an address is being opened in (main does not list them yet). */
 const opening = new Set<string>();
+/** Panels asked for before the layout arrived: a phone reads its PC's only once its pane opens, often by the very tap that opens a file. */
+const early = new Set<string>();
 const newTabId = () => `web-${newId('req').slice(4)}`;
 
 /** The personal browser exists here (the desktop app). */
@@ -185,6 +187,7 @@ export function openPanel(tab: AppTab, inPlaceOf?: string, space = inPlaceOf ? s
   if (current.some((page) => page.id === id)) setTabs(space, current.filter((page) => page.id === id || page.id !== inPlaceOf).map((page) => page.id === id ? entry : page));
   else if (inPlaceOf && current.some((page) => page.id === inPlaceOf)) setTabs(space, current.map((page) => page.id === inPlaceOf ? entry : page));
   else setTabs(space, [...current, entry]);
+  if (!layoutReady) early.add(id);
   selectPage(id, space);
   opener(space);
 }
@@ -215,12 +218,12 @@ export function openScreen(space?: string): void {
   openPanel({ kind: 'screen' }, undefined, space);
 }
 
-/** A media tab learned its file's name (shown in the header and the tab list). */
-export function nameTab(id: string, name: string, space = GLOBAL_SPACE): void {
+/** A media tab learned its file's name and whether it is a video (shown in the header, the tab list and its icon). */
+export function nameTab(id: string, name: string, space = GLOBAL_SPACE, video = false): void {
   const current = tabsNow(space);
   const entry = current.find((page) => page.id === id);
-  if (entry?.kind !== 'media' || entry.name === name) return;
-  setTabs(space, current.map((page) => page.id === id ? { ...entry, name } : page));
+  if (entry?.kind !== 'media' || (entry.name === name && Boolean(entry.video) === video)) return;
+  setTabs(space, current.map((page) => page.id === id ? { ...entry, name, ...(video ? { video: true as const } : { video: undefined }) } : page));
 }
 
 /** Ctrl+F: the find field of the space's shown website tab (false when no website tab is shown). */
@@ -349,16 +352,18 @@ function announceDownloads(pages: readonly WorkspaceBrowserPage[], quiet: boolea
   }
 }
 
-/** What side-tabs.json says now (main's, or the phone's PC's); a blank tab stays where it is, it never goes there. */
+/** What side-tabs.json says now (main's, or the phone's PC's); a blank tab stays where it is, it never goes there. A panel asked for before the first one stays too, and shown. */
 export function acceptLayout(layout: SideSpaces): void {
   const before = spaces.peek();
   const next: Record<string, SpaceTabs> = {};
   for (const key of new Set([...Object.keys(layout), ...Object.keys(before)])) {
-    const blank = before[key]?.tabs.filter((tab) => tab.kind === 'new' || opening.has(tab.id)) ?? [];
+    const mine = before[key]?.tabs.filter((tab) => tab.kind === 'new' || opening.has(tab.id) || early.has(tab.id)) ?? [];
     const listed = layout[key] ? fromSideSpace(layout[key]) : [];
-    const tabs = [...listed, ...blank.filter((tab) => !listed.some((item) => item.id === tab.id))];
-    if (tabs.length) next[key] = { tabs, shown: restoredTabId(tabs, layout[key]?.shown ?? before[key]?.shown ?? '') };
+    const tabs = [...listed, ...mine.filter((tab) => !listed.some((item) => item.id === tab.id))];
+    const asked = early.has(before[key]?.shown ?? '') ? before[key]!.shown : undefined;
+    if (tabs.length) next[key] = { tabs, shown: restoredTabId(tabs, asked ?? layout[key]?.shown ?? before[key]?.shown ?? '') };
   }
+  early.clear();
   layoutReady = true;
   sentLayout = JSON.stringify(layoutOf(next));
   spaces.value = next;
