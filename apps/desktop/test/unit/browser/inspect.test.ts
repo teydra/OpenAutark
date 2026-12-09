@@ -103,7 +103,7 @@ test('wait: ends on the page\'s own signal (text, change, idle, url) and answers
   assert.match(textOf(await tool(tools, 'browser.wait').run({ idle: true, timeoutMs: 100 }, ctx)), /it did not come in time/);
   page.waitForURL = async (match) => { page.urlValue = 'https://app.test/done'; assert.equal(match(new URL(page.urlValue)), true); };
   assert.match(textOf(await tool(tools, 'browser.wait').run({ url: '/done' }, ctx)), /it came/);
-  await assert.rejects(tool(tools, 'browser.wait').run({ text: 'a', change: true }, ctx), /exactly one of text, url, change or idle/);
+  await assert.rejects(tool(tools, 'browser.wait').run({ text: 'a', change: true }, ctx), /exactly one of text, gone, url, change or idle/);
   await browser.close();
 });
 
