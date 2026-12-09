@@ -60,7 +60,7 @@ function useGlobalHotkeys(): void {
     const off = [
       hotkey('mod+k', () => { paletteOpen.value = !paletteOpen.value; }, { label: 'Search and commands' }),
       hotkey('mod+,', toggleSettings, { label: 'Open or close Settings' }),
-      hotkey('mod+b', toggleSidebar, { label: 'Show or hide sidebar' }),
+      hotkey('mod+b', toggleSidebar, { label: 'Show or hide sidebar', shown: () => !isMobile.value }), // the phone stack has no sidebar
       // never a dialog whose Create is refused; a web browser keeps this key for its own new window, so it is not listed there
       hotkey('mod+n', () => { if (canStartChat()) newChatOpen.value = {}; }, { label: 'New chat', shown: () => platform === 'desktop' && canStartChat() }),
     ];
