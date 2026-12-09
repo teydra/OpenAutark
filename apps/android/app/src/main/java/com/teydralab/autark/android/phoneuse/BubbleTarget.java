@@ -99,6 +99,11 @@ public final class BubbleTarget {
         return null;
     }
 
+    /** Whether a tap on Call asks for the PC's last chat first and goes on with it: only while the head has no chat and none is gone (never a dead end on "no chat yet"). */
+    static boolean seekFirst(String chatId, boolean gone) {
+        return chatId == null && !gone;
+    }
+
     /** What a screen reader says for the head. */
     static String says(String chatId, String title, boolean german) {
         return label(chatId, title, german) + (german ? " – tippen zum Wechseln" : " – tap to change");

@@ -127,11 +127,8 @@ public final class TodoTest {
     }
 
     private static void uiLanguage() throws Exception {
-        // Owner 18.11.2026 ("Generell nichts in der App … standardmäßig nirgendwo"): the app's own words are German only
-        // when the Autark profile says German – never because the phone is set to German
-        check(SpeechLang.german("de") && SpeechLang.german("de-AT") && SpeechLang.german("de_DE") && SpeechLang.german(" DE "));
-        check(!SpeechLang.german(null) && !SpeechLang.german("") && !SpeechLang.german("en") && !SpeechLang.german("en-DE")
-                && !SpeechLang.german("Deutsch") && !SpeechLang.german("dex") && !SpeechLang.german("fr-CH"));
+        // 9.12.2026: the app's own words (bubble, call screen, call notices) are in the app's language – English, like the rest of it –
+        // never the Autark profile's (that is what agents speak and how dictation hears) and never the phone's
         String base = "app/src/main/java/com/teydralab/autark/android/";
         for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java",
                 "phoneuse/BubblePick.java", "phoneuse/BubbleSettings.java", "phoneuse/Dictation.java", "phoneuse/TodoButton.java",
@@ -140,9 +137,8 @@ public final class TodoTest {
             check(text.contains("UiLang.german(") && !text.contains("Locale.getDefault().getLanguage()"));
         }
         String ui = source(base + "phoneuse/UiLang.java"), button = source(base + "phoneuse/TodoButton.java");
-        // the stored profile language TodoButton keeps is the one UiLang reads; a fresh answer switches the bubble's words
-        check(ui.contains("PLACE = \"todo_button\", KEY = \"speech_lang\"") && button.contains("getSharedPreferences(\"todo_button\"")
-                && button.contains("putString(\"speech_lang\", found)") && button.contains("german = UiLang.german(found);"));
+        check(ui.contains("public static boolean german() { return false; }") && !ui.contains("SharedPreferences") && !ui.contains("speech_lang"));
+        check(button.contains("this.german = UiLang.german();") && !button.contains("german = UiLang.german(found)") && button.contains("putString(\"speech_lang\", found)"));
     }
 
     /** Owner 29.11.2026: on the lock screen the display went off 3 s after a touch, in the middle of a hold. */

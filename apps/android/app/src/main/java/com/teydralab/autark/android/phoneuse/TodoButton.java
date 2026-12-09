@@ -165,7 +165,7 @@ final class TodoButton {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final SharedPreferences place;
     private final float density;
-    private volatile boolean german; // the profile language from the PC (UiLang), English until one arrives
+    private volatile boolean german; // the app's own words (UiLang): English, like the rest of the app
     private final TodoPost post = new TodoPost();
     private final ExecutorService work = Executors.newSingleThreadExecutor((job) -> {
         Thread thread = new Thread(job, "autark-todo");
@@ -255,6 +255,7 @@ final class TodoButton {
     private volatile String profileLanguage;
     /** The link whose profile language was asked for; one ask per link (a failed ask lets the next sync ask again). */
     private UseLink languageFor;
+    private long languageAt; // when the profile language was last asked (SpeechLang.due)
     private boolean busy;
     /** The text while the window is gone (the link paused); never stored anywhere else. */
     private String draft = "";
@@ -327,7 +328,7 @@ final class TodoButton {
         this.place = service.getSharedPreferences("todo_button", Context.MODE_PRIVATE);
         this.density = service.getResources().getDisplayMetrics().density;
         this.profileLanguage = SpeechLang.valid(place.getString("speech_lang", null));
-        this.german = UiLang.german(profileLanguage);
+        this.german = UiLang.german();
         this.keyguard = (KeyguardManager) service.getSystemService(Context.KEYGUARD_SERVICE);
         this.power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
         this.outbox = new Outbox(new File(service.getFilesDir(), Outbox.FOLDER));
@@ -462,8 +463,10 @@ final class TodoButton {
      */
     private void refreshLanguage() {
         UseLink link = UseLink.linked();
-        if (link == null || link == languageFor) return;
+        long now = System.currentTimeMillis();
+        if (link == null || (link == languageFor && !SpeechLang.due(languageAt, now))) return;
         languageFor = link;
+        languageAt = now;
         String origin = link.origin();
         if (!origin.equals(place.getString("speech_lang_origin", null))) profileLanguage = null;
         run(() -> {
@@ -477,8 +480,7 @@ final class TodoButton {
                 // the link changed or went meanwhile: a late answer of the old PC changes nothing
                 if (!SpeechLang.isActive(languageFor, link) || !SpeechLang.isActive(UseLink.linked(), link)) return;
                 if (again) { languageFor = null; return; }
-                profileLanguage = found;
-                german = UiLang.german(found);
+                profileLanguage = found; // the language speech is heard in; the bubble's words stay the app's own (UiLang)
                 if (found == null) place.edit().remove("speech_lang").remove("speech_lang_origin").apply(); // none set (or refused): the phone's own
                 else place.edit().putString("speech_lang", found).putString("speech_lang_origin", origin).apply();
             });
@@ -624,6 +626,7 @@ final class TodoButton {
     private void show(Look next) {
         if (root == null) return;
         look = next;
+        refreshLanguage(); // the speech language may have changed on the PC since the link began (due again after SpeechLang.STALE_MS)
         if (next != Look.TAB) dodging = false; // only the dodge itself calls show(TAB) with dodging set
         dot.setVisibility(next == Look.DOT ? View.VISIBLE : View.GONE);
         tab.setVisibility(next == Look.TAB ? View.VISIBLE : View.GONE);
@@ -2552,6 +2555,7 @@ final class TodoButton {
             if (link != null) callFailure(link.origin(), headId, "device unreachable");
             return;
         }
+        if (headId == null && BubbleTarget.seekFirst(headId, headGone)) { callWhenChat(link); return; } // no chat yet: the PC's last chat is asked for and the call goes on with it
         String problem = headProblem();
         if (problem != null) { say(problem); if (pick.getVisibility() != View.VISIBLE) togglePick(); return; }
         String route = PhoneRoutes.call(headId);
@@ -2576,6 +2580,54 @@ final class TodoButton {
             say(german ? "Die App ging nicht auf." : "The app did not open.");
             callFailure(company, target, "route-refused");
         }
+    }
+
+    private boolean seeking;
+
+    /**
+     * The first tap on Call while the head has no chat yet (the PC's last chat has not come as the seed): it asks for that chat
+     * now (the same two asks as the head's seed, kept on the phone as its target) and the call goes on with it – no second tap.
+     * Only when there is no chat at all or the PC does not answer does the chooser open with one plain line.
+     */
+    private void callWhenChat(UseLink link) {
+        if (seeking) return;
+        seeking = true;
+        say(german ? "Chat für den Anruf wird gesucht …" : "Finding the chat for the call …");
+        String device = link.deviceId();
+        try {
+            quickWork.execute(() -> {
+                String last = null, lastName = null;
+                try {
+                    last = BubbleChat.lastChatId(link.request("ui.state", Json.map(), QUICK_MS));
+                    if (last != null) {
+                        Object summary = link.request("chats.get", Json.map("id", last), QUICK_MS);
+                        if (BubbleTarget.sendTo(last, summary) == null) last = null; else lastName = BubbleTarget.title(summary);
+                    }
+                } catch (UseLink.Refused refused) {
+                    last = null;
+                } catch (InterruptedException stop) {
+                    Thread.currentThread().interrupt();
+                    last = null;
+                } catch (RuntimeException error) {
+                    android.util.Log.w("autark", "bubble call seed failed: " + error.getClass().getName());
+                    last = null;
+                }
+                String id = last, title = lastName;
+                main.post(() -> {
+                    seeking = false;
+                    if (closed) return;
+                    String idKey = BubbleTarget.idKey(device);
+                    if (headId == null && id != null) {
+                        headId = id; headTitle = title; headGone = false;
+                        if (idKey != null && phoneTarget(device) == null) place.edit().putString(idKey, id).putString(BubbleTarget.nameKey(device), title).apply();
+                        renderHead();
+                    }
+                    if (headId != null) { call(); return; }
+                    say(BubbleTarget.callProblem(null, false, german));
+                    if (pick.getVisibility() != View.VISIBLE) togglePick();
+                });
+            });
+        } catch (RuntimeException shutDown) { seeking = false; }
     }
 
     /** Keep a non-chat diagnostic for the next outbox retry; never include the draft. */
