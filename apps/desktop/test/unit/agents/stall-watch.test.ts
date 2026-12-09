@@ -8,7 +8,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { ManualClock } from '../fakes.ts';
-import { STALL_IDLE_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, stallError } from '../../../src/runtime/agents/stall-watch.ts';
+import { STALL_IDLE_MS, STALL_LOCAL_WAIT_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, stallError, stallLine } from '../../../src/runtime/agents/stall-watch.ts';
 import { MAX_COMMAND_SECONDS } from '../../../src/runtime/tools/timeout.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
@@ -22,12 +22,12 @@ import { setup } from './fixture.ts';
 const MINUTE = 60_000;
 
 /** Fake timers: `run(ms)` advances the clock and fires what is due. */
-function rig(options: { parent?: AbortController } = {}) {
+function rig(options: { parent?: AbortController; local?: boolean } = {}) {
   const clock = new ManualClock(0);
   let pending: { fn: () => void; at: number } | undefined;
   const timers: Timers = { set: (fn, ms) => { pending = { fn, at: clock.now() + ms }; return pending; }, clear: () => { pending = undefined; } };
   const parent = options.parent ?? new AbortController();
-  const watch = new StallWatch({ now: () => clock.now(), parent: parent.signal, timers });
+  const watch = new StallWatch({ now: () => clock.now(), parent: parent.signal, timers, ...(options.local ? { provider: 'ollama' } : {}) });
   const run = (ms: number) => {
     const until = clock.now() + ms;
     while (pending && pending.at <= until) { const due = pending; pending = undefined; clock.set(due.at); due.fn(); }
@@ -175,4 +175,49 @@ test('B-080: a stall is our own engine process – the turn may fail over once, 
   assert.equal(recordAccountFailure({ accounts: accounts as never, clock: new ManualClock(0) }, account('acc_claude', 'claude'), 'claude-opus-5-5', result), 'overload');
   assert.equal(cooled, false, 'no cooling for any agent');
   assert.equal(canFailover({ result, streamed: '', reasoning: '', toolCalls: 0, usage: { inputTokens: 0, outputTokens: 0 }, ms: 1 }, new AbortController().signal), true);
+});
+
+test('09.12.2026 (task 3.4.32): a model on this PC reading a long prompt may be silent past the old 5 and 10 minutes; once it streams, the idle time applies', () => {
+  const { watch, run } = rig({ local: true });
+  watch.start();
+  run(STALL_IDLE_MS + 5 * MINUTE); // silent for 15 minutes before its first token (a 19k-token prompt on a weak PC)
+  assert.equal(watch.stalled, false, 'a local model gets STALL_LOCAL_WAIT_MS before its first token');
+  watch.activity(); // first token
+  run(STALL_IDLE_MS - 1);
+  assert.equal(watch.stalled, false);
+  run(1);
+  assert.equal(watch.stalled, true, 'streaming, then silent: the usual 10 minutes');
+  assert.equal(watch.quietMs, STALL_IDLE_MS);
+});
+
+test('09.12.2026: the local allowance has an end, and starts again for the next request (after a tool result)', () => {
+  const a = rig({ local: true });
+  a.watch.start();
+  a.run(STALL_LOCAL_WAIT_MS - 1);
+  assert.equal(a.watch.stalled, false);
+  a.run(1);
+  assert.equal(a.watch.stalled, true, 'a model silent for 30 minutes really stopped');
+  assert.equal(a.watch.quietMs, STALL_LOCAL_WAIT_MS);
+
+  const b = rig({ local: true });
+  b.watch.start();
+  b.watch.activity();
+  b.watch.call('c1', true);
+  b.run(MINUTE);
+  b.watch.call('c1', false); // the result goes to the model, which reads the prompt again
+  b.run(STALL_IDLE_MS + 5 * MINUTE);
+  assert.equal(b.watch.stalled, false);
+  b.run(STALL_LOCAL_WAIT_MS);
+  assert.equal(b.watch.stalled, true);
+
+  const cloud = rig();
+  cloud.watch.start();
+  cloud.run(STALL_IDLE_MS);
+  assert.equal(cloud.watch.stalled, true, 'every other engine: 10 minutes, as before');
+});
+
+test('09.12.2026: the person reads one plain line for a cut turn', () => {
+  assert.equal(stallLine(STALL_IDLE_MS), 'The model stopped answering (nothing for 10 minutes).');
+  assert.equal(stallLine(MINUTE), 'The model stopped answering (nothing for 1 minute).');
+  assert.equal(stallLine(), 'The model stopped answering.');
 });

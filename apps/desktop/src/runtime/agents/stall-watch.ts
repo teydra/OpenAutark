@@ -15,16 +15,24 @@
 // and details.overlong: no account failure, so no failover and no cooling. cutError is the error of either cut.
 // 04.12.2026 (DESIGN-2 §3): STALL_TOOL_MS is the one command cap (tools/timeout.ts MAX_COMMAND_SECONDS, an hour) and five
 // minutes – at 45 minutes a command the cap still allowed was cut as a stall.
+// 09.12.2026 (task 3.4.32): this is the ONE rule for how long an engine may be silent – no request has a timer of its own under
+// it (engines/http/stream-fetch.ts: the global fetch's 5-minute timers cut a slow local model while it read its prompt). A model
+// on this PC (Ollama, LM Studio …) sends nothing at all while it reads a long prompt – minutes on a weak PC –, so while the turn waits
+// for the model's answer (its start, and after each tool result) a local engine gets STALL_LOCAL_WAIT_MS instead of STALL_IDLE_MS;
+// once it streams, the usual idle time applies. Nothing here cools an account (details.stalled, accounts/failure.ts).
 // Owns: the timing, the calls in flight and the cut. Never: decides failover, or cuts a turn the
 // dispatcher or the person already stopped (their abort wins: the parent signal).
 
 import { WorkforceError, type WorkforceErrorData } from '../../shared/errors.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { MAX_COMMAND_SECONDS } from '../tools/timeout.ts';
+import { LOCAL_PROVIDERS } from '../engines/http/common.ts';
 
 export const STALL_IDLE_MS = 10 * 60_000;
 /** Silence allowed while a call runs: the longest a command may run, and five minutes for its end to arrive. */
 export const STALL_TOOL_MS = (MAX_COMMAND_SECONDS + 300) * 1000;
+/** 09.12.2026: silence allowed while a model on this PC reads the prompt, before its first token (a weak PC takes minutes for 19k tokens). */
+export const STALL_LOCAL_WAIT_MS = 30 * 60_000;
 export const STALL_MESSAGE = 'The engine stopped responding.';
 /** The error text of a turn cut because its account was switched off (no "sign in" or "api key" in it: accounts/failure.ts reads those as a sign-out). */
 export const SWITCHED_OFF_MESSAGE = 'The account was switched off.';
@@ -40,6 +48,14 @@ export interface StallWatchDeps {
   timers?: Timers;
   idleMs?: number;
   toolMs?: number;
+  /** The attempt's provider: a model on this PC (Ollama, LM Studio …) gets STALL_LOCAL_WAIT_MS while it has not answered yet. */
+  provider?: string;
+}
+
+/** 09.12.2026: the one plain line the person reads when a turn was cut for silence ("The model stopped answering (nothing for 10 minutes)."). */
+export function stallLine(quietMs?: number): string {
+  const minutes = quietMs === undefined ? 0 : Math.round(quietMs / 60_000);
+  return minutes >= 1 ? `The model stopped answering (nothing for ${minutes} minute${minutes === 1 ? '' : 's'}).` : 'The model stopped answering.';
 }
 
 /** The error a stalled attempt ends with (code 'unavailable': an outage, not a model failure). */
@@ -60,6 +76,8 @@ export class StallWatch {
   private armedMs = 0;
   private ended = false;
   private fired = false;
+  /** 09.12.2026: no event since the turn started, or since the last tool result – the model is reading its prompt. */
+  private waiting = true;
   private quiet: number | undefined;
   /** B-059: the overrun's cut, waiting for the running calls to end; `overran` once it cut. */
   private overrunError: WorkforceError | undefined;
@@ -135,12 +153,19 @@ export class StallWatch {
   /** Starts the quiet time (call it right before the engine runs). */
   start(): void {
     this.last = this.deps.now();
-    this.arm(this.idleMs);
+    this.arm(this.quietLimit);
   }
 
   /** An engine event arrived. */
   activity(): void {
     this.last = this.deps.now();
+    const first = this.waiting;
+    this.waiting = false;
+    // 09.12.2026: the first sign of life ends a local model's long allowance – the timer, armed for it, now counts the idle time.
+    if (first && this.local && this.calls.size === 0 && this.handle !== undefined && !this.ended) {
+      (this.deps.timers ?? realTimers).clear(this.handle);
+      this.arm(this.idleMs);
+    }
   }
 
   /** A tool call (the engine's own, a hub call or ours) started or ended. */
@@ -154,9 +179,10 @@ export class StallWatch {
     // B-059: an overrun waited for this step to end.
     if (before > 0 && this.calls.size === 0 && this.overrunError && !this.ended) { this.cutOverlong(); return; }
     // The last running call ended: the shorter idle limit applies from now, not at the tool limit's check.
+    if (before > 0 && this.calls.size === 0) this.waiting = true; // 09.12.2026: the model reads the result next
     if (before > 0 && this.calls.size === 0 && this.handle !== undefined) {
       (this.deps.timers ?? realTimers).clear(this.handle);
-      this.arm(this.idleMs);
+      this.arm(this.quietLimit);
     }
   }
 
@@ -167,7 +193,10 @@ export class StallWatch {
   }
 
   private get idleMs(): number { return this.deps.idleMs ?? STALL_IDLE_MS; }
+  private get local(): boolean { return this.deps.provider !== undefined && LOCAL_PROVIDERS.has(this.deps.provider); }
   private get toolMs(): number { return this.deps.toolMs ?? STALL_TOOL_MS; }
+  /** Silence allowed with no call running: the idle time, longer for a local model that has not answered yet. */
+  private get quietLimit(): number { return this.local && this.waiting ? Math.max(this.idleMs, STALL_LOCAL_WAIT_MS) : this.idleMs; }
 
   private arm(ms: number): void {
     if (this.ended) return;
@@ -186,8 +215,8 @@ export class StallWatch {
     this.handle = undefined;
     if (this.ended || this.deps.parent.aborted) return;
     const now = this.deps.now();
-    if (now - this.armedAt - this.armedMs > SLEEP_GAP_MS) { this.last = now; this.arm(this.idleMs); return; } // B-059 #22: the PC slept, the engine was not silent
-    const limit = this.calls.size ? this.toolMs : this.idleMs;
+    if (now - this.armedAt - this.armedMs > SLEEP_GAP_MS) { this.last = now; this.arm(this.quietLimit); return; } // B-059 #22: the PC slept, the engine was not silent
+    const limit = this.calls.size ? this.toolMs : this.quietLimit;
     const quiet = now - this.last;
     if (quiet < limit) { this.arm(limit - quiet); return; }
     this.quiet = quiet;

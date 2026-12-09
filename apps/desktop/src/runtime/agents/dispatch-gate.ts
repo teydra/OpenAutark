@@ -29,7 +29,7 @@ import type { Account, ModelInfo } from '../../shared/model/providers.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../accounts/failure.ts';
 import { paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import { companyPlansOnly } from '../routing/company-plans.ts';
-import { accountsReason, LIMITED_MESSAGE, NO_MODEL_MESSAGE } from '../routing/unfit.ts';
+import { accountsReason, backAt, LIMITED_MESSAGE, NO_MODEL_MESSAGE, pausedOnly } from '../routing/unfit.ts';
 import { DueTimer } from '../people/due-timer.ts';
 import type { Timers } from '../flow/timers.ts';
 import { realTimers } from '../flow/timers.ts';
@@ -126,7 +126,10 @@ export class AccountGate {
     const until = turnAccountFreeAt(read.accounts, now, read.models);
     const paid = turnAccountUsable(read.accounts, now, read.models); // an account could run it: only the cost lock keeps it
     const why = paid ? 'Only paid use could run a model, and it is switched off.' : whyNot(s, read, now);
-    return { why, taskIds, ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}) };
+    // 09.12.2026 (task 3.4.32): a model is connected and its account only pauses for a few minutes after an error – slow or busy, not "no model" (the router's own PAUSED test).
+    const connected = read.models.filter((model) => model.available);
+    const busy = !paid && connected.length > 0 && pausedOnly(backAt({ accounts: { list: () => read.accounts } as unknown as AccountService }, connected, now), now);
+    return { why, taskIds, ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}), ...(busy ? { busy: true as const } : {}) };
   }
 
   /** Says it once, after the caller is through; not after stop(). */

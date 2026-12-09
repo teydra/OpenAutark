@@ -70,6 +70,18 @@ test('08.12.2026: work waiting at the runtime\'s gate shows on the Tasks page an
   assert.equal(aiNotice(input({ held, readable: false }), () => undefined), null);
 });
 
+test('09.12.2026 (task 3.4.32): a model that IS set up but pauses or is slow reads "slow or busy" – no Set up button; "no AI model can run it" only when none is set up', () => {
+  const now = Date.UTC(2026, 11, 9, 10);
+  const until = now + 300_000;
+  const busy = aiNotice(input({ accounts: [account({ state: 'cooling' })], models: [model()], held: { why: 'Ollama paused until 11:05', taskIds: [], until, busy: true } }), () => assert.fail('no setup'), now);
+  assert.equal(busy?.text, `The model is slow or busy – work starts again by itself. Next try ${resetClock(until, now)}.`);
+  assert.equal(busy?.detail, 'Ollama paused until 11:05');
+  assert.equal(busy?.actions, undefined, 'nothing to set up');
+  const none = aiNotice(input({ held: { why: 'No model is connected.', taskIds: [], until } }), () => undefined, now);
+  assert.equal(none?.text, `Work is waiting: no AI model can run it. Next try ${resetClock(until, now)}.`);
+  assert.deepEqual(none?.actions?.map((action) => action.label), ['Set up a model']);
+});
+
 test('held work: the gate\'s reason and retry time win over the quota and paid-key checks, which guide setup while nothing is held', () => {
   const now = Date.UTC(2026, 11, 8, 11);
   const reset = now + 3_600_000;

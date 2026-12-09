@@ -31,6 +31,8 @@ export const AI_NOTICE_TEXT = "No AI is connected yet – your team can't start.
 /** 08.12.2026: the only AI is a key billed per use while paid use is off (runtime accounts/paid-lock.ts). */
 export const PAID_NOTICE_TEXT = "Your AI key is billed per use, and paid use is off – your team can't start.";
 const HELD_TEXT = 'Work is waiting: no AI model can run it.';
+/** 09.12.2026: a model is set up and only pauses after an error (slow PC, busy server): no setup button, it goes on by itself. */
+const HELD_BUSY_TEXT = 'The model is slow or busy – work starts again by itself.';
 const HELD_PAID_TEXT = 'Work is waiting: only paid use could run it, and paid use is off.';
 export const SECURE_NOTICE_ID = 'secure-mode';
 export const SECURE_NOTICE_TEXT = 'Secure mode: the app asks you before the team goes beyond what you opened.';
@@ -60,7 +62,8 @@ export interface AiNoticeInput {
 export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined): Notice | null {
   if ((!input.tasks && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
   if (input.held) {
-    const { why, until, paid } = input.held;
+    const { why, until, paid, busy } = input.held;
+    if (busy) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${HELD_BUSY_TEXT}${until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : ''}`, detail: why };
     const next = until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : paid ? '' : ' It starts by itself when one can.';
     return {
       id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,

@@ -139,7 +139,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const steer = turn.engine.steer?.bind(turn.engine);
   out?.attach(steer ? (line) => steer(request.runId, line).catch(() => false) : undefined);
   // B-044: the engine and our calls run on the watch's signal (the turn's own abort, or the stall cut).
-  const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal });
+  const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, provider: turn.account.provider });
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting
   // agents.split – ends 'stopped' then, so its parts wake the origin instead of counting as read.
   const ended = new AbortController();

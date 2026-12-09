@@ -62,6 +62,7 @@ import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
+import { stallLine } from './stall-watch.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { clockText, profileZone } from '../context/time.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -242,13 +243,16 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const error = stop === 'limit' ? result.error ?? { code: 'rate_limited' as const, message: 'The usage limit of this account was reached.' } : result.error;
     wait = stop === 'error' || stop === 'limit'
       ? waitAfter(services, plan, error, attempt.toolCalls === 0 || effectsKnown(services, request.runId, attempt.toolCalls), accountName(turn.account)) : undefined;
-    paused = wait !== undefined && accountOutage(error); // its wake goes back: no line, no failure
+    // 09.12.2026: a turn cut for silence (stall-watch.ts) is the one outage the person is told: its wake still goes back, but a silent
+    // retry loop on a model that never answers looked like "working forever" – one plain line says what happened.
+    const stalled = error?.details?.stalled === true;
+    paused = wait !== undefined && accountOutage(error) && !stalled; // its wake goes back: no line, no failure
     // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing – the live
     // bar simply ends). Other interrupts leave nothing behind; an account outage leaves no line at all – no failed bubble,
     // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
     // in the run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
-    const failure = result.error?.message ?? 'The turn failed.';
+    const failure = stalled ? stallLine(typeof error?.details?.quietMs === 'number' ? error.details.quietMs : undefined) : result.error?.message ?? 'The turn failed.';
     const owed = () => {
       // The request of this room alone: a newer line folded in from another chat does not take its failure away.
       const asked = stop === 'error' ? personLine(services, plan, { control: { ...request.control, others: undefined } }, had) : undefined;
