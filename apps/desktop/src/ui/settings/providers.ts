@@ -10,6 +10,7 @@ import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { accountOrder } from '../../shared/model/account-order.ts';
 import { extraUsageAllowed } from '../../shared/model/plan-quota.ts';
 import { quotaLabel } from '../lib/limits.ts';
+import { PLAN_LABELS, type PlanProvider } from '../onboarding/plan-setup.ts';
 
 
 export type ProviderGroup = 'plans' | 'api' | 'local';
@@ -127,6 +128,19 @@ const PLAN_NAMES: Record<string, string> = { ultra: 'Ultra plan', max: 'Max plan
 export function planLabel(plan: string | undefined): string | undefined {
   const value = plan?.trim();
   return value ? PLAN_NAMES[value.toLowerCase()] ?? value : undefined;
+}
+
+/**
+ * 09.12.2026 (Sara's student run): a student knows "ChatGPT plan", not "Codex" – a plan row is titled as its button
+ * (plan-setup.ts PLAN_LABELS), the program's name (PROVIDER_NAMES) goes to the grey hint. A name the person chose stays.
+ */
+export function planTitle(provider: ProviderId, label?: string): string | undefined {
+  const plan = PLAN_LABELS[provider as PlanProvider];
+  if (!plan) return undefined;
+  const name = PROVIDER_NAMES[provider];
+  if (label === undefined || label === name) return plan;
+  const more = label.startsWith(`${name} `) ? label.slice(name.length + 1) : undefined; // "Codex 2" → "ChatGPT plan 2"
+  return more !== undefined && /^\d+$/.test(more) ? `${plan} ${more}` : undefined;
 }
 
 /** The plan CLIs the PC scan looks for, in the order the model setup lists them. */

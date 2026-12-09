@@ -9,6 +9,7 @@ here before it ships (the release check looks for it).
 
 Phone: while an AI uses the phone, the person can tap its bubble and type to it; the line goes to that AI at once and shows in the bubble as a plain line (it needs the Android app 0.3.44 – an older app shows no field). If the line could not go out, its words come back into the field.
 Permissions: while an agent's step waits for the person's Allow once, Always or Decline, its task says "Waits for you: allow a step" in the Tasks list and in the task's header, and one tap opens the ask; the line goes when the ask is answered. After a held step is allowed, the tool result begins with a line that says it waited and which button the person pressed.
+First setup (Sara's student and older-person runs): the AI card names a plan row as its button – "ChatGPT plan", "Claude plan", "Google plan" – with the program's name (Codex …) as the small grey line; installing says "Installing the ChatGPT connection… (1–2 min)"; while a plan sign-in is open and nothing else can answer, Continue reads "Continue without AI". The Manager's greeting no longer carries the password and GitHub-star questions: the app posts them once after an agent's first finished reply, and the GitHub-star task from Autark (3.1.152) waits for that reply too (a company that already had replies is counted as answered, so nothing is asked again). The Secure-mode line no longer lies over an open chat.
 Nothing from an older version has to be repaired.
 
 ## 0.3.43
