@@ -7,6 +7,8 @@
 // remote.relay method / relay.updated event (augmenting Methods / EventMap).
 // Never: carries keys, tickets or anything the server could use to read traffic.
 
+import { isHomeHost } from '../home-address.ts';
+
 /** The meeting server every install uses unless settings.devices.relay names another ("" = off): Autark's own, mounted
  * on the TeleCoding relay host under /autark (B-072, 04.11.2026; one Render process, behind Cloudflare). */
 export const DEFAULT_RELAY = 'wss://telecoding-relay.onrender.com/autark';
@@ -76,8 +78,6 @@ export function relayLimitText(until: number, clock: (at: number) => string): st
 /** F25 (Konrad 16.11.2026): the STUN server a new install offers for the WebRTC way between PCs (settings.devices.stun) –
  * Cloudflare, which already stands in front of the meeting server, so no new party sees the devices' addresses. */
 export const DEFAULT_STUN = ['stun:stun.cloudflare.com:3478'];
-
-import { isHomeHost } from '../home-address.ts';
 
 const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 const ADDRESS = /^(wss?):\/\/(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::([0-9]{1,5}))?(\/[A-Za-z0-9._~\/-]*)?$/;
