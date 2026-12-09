@@ -130,16 +130,39 @@ test('self barge-in: only with echo cancellation, only above the echo, only when
   assert.equal(refused.barged.length > 0 && refused.uploads.length === 0, true, 'nothing of the loop was read: no take');
 });
 
+/** Block levels (85 ms each) of a normal voice, measured in the group call of Autark 0.3.42: it dips between its syllables, mean 0.04, peaks 0.09. */
+const SPOKEN = [0.001, 0.082, 0.088, 0.065, 0.041, 0.066, 0.032, 0.044, 0.051, 0.053, 0.043, 0.042, 0.05, 0.009, 0.059, 0.034, 0.043, 0.019, 0.031, 0.011, 0.032, 0.037, 0.047, 0.027];
+
+test('a person who talks over the reading in a normal voice is taken: the echo guard keeps no line from them (group call 0.3.42)', async () => {
+  const r = rig({ aec: true, bargeIn: () => true });
+  await r.capture.open();
+  r.view('speaking');
+  r.run(0.003, 700); // the reading's echo on the microphone
+  for (const level of SPOKEN) r.run(level, BLOCK_MS);
+  assert.deepEqual(r.barged, ['mic_1'], 'the voice with its dips is held: the reading stops for it');
+  r.view('listening');
+  r.run(0, 1400);
+  await r.tick();
+  assert.deepEqual(r.utterances, ['file_1'], 'their line goes out, it is not lost');
+  r.capture.close();
+});
+
 test('the barge-in detector learns the echo and wants a held voice above it', () => {
-  const detector = new BargeInDetector({ ratio: 3, minLevel: 0.06, holdMs: 350, warmMs: 600 });
+  const detector = new BargeInDetector({ ratio: 3, minLevel: 0.06, holdMs: 350, warmMs: 600, gapMs: 255 });
   let now = 0;
   const feed = (level: number, ms: number) => { let fired = false; for (let t = 0; t < ms; t += 85) { now += 85; fired = detector.feed(level, now) || fired; } return fired; };
   assert.equal(feed(0.1, 600), false, 'warm-up only learns');
   assert.equal(feed(0.25, 170), false, 'below three times the echo');
   assert.equal(feed(0.1, 85), false);
   assert.equal(feed(0.5, 255), false, 'not held long enough');
-  assert.equal(feed(0.1, 85), false, 'a quiet block starts it over');
-  assert.equal(feed(0.5, 500), true);
+  assert.equal(feed(0.1, 85), false, 'a quiet block of a held voice is a dip between syllables');
+  assert.equal(feed(0.5, 170), true, 'the voice goes on after the dip: held 350 ms in all');
+  detector.stop();
+  feed(0.1, 600);
+  assert.equal(feed(0.5, 255), false);
+  assert.equal(feed(0.1, 340), false, 'a gap longer than GAP_MS ends the held voice');
+  assert.equal(feed(0.5, 255), false, 'and starts it over');
+  assert.equal(feed(0.5, 200), true);
   detector.stop();
   assert.equal(feed(0.5, 300), false, 'a new reading warms up again');
   detector.stop();
