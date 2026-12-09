@@ -24,7 +24,7 @@ import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { PlanAgain, PlanButtons, reopenPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
 import { planFlow } from '../onboarding/plan-status.ts';
-import { PLAN_LABELS, PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
+import { PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
 import { signInStarted } from './account-actions.ts';
 import { ConnectionForm } from './account-forms.tsx';
@@ -50,7 +50,7 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
   const [busy, run] = useBusy();
   const view = cliRowView(props.cli, accounts.value);
   const provider = props.cli.provider;
-  const covered = WITH_BUTTON.has(provider) && (view.action === 'install' || view.action === 'sign-in');
+  const covered = WITH_BUTTON.has(provider) && view.action === 'install';
   const action = props.scanned && !covered ? view.action : undefined;
   const add = (detected: boolean) => void run(async () => {
     const added = await rpc.call('accounts.add', { provider, ...(detected ? { detected: true } : {}) });
@@ -58,9 +58,7 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
     else pushToast({ title: `${view.name}: ${stateLabel(added)}` });
   });
   const need = action === 'install' ? ROW_INSTALLS.get(provider) : undefined;
-  // 08.12.2026: a signed-out plan with a button below names it – "Google Antigravity" signs in with "Google plan"
-  const below = covered && view.action === 'sign-in' ? `use ${PLAN_LABELS[provider as PlanProvider]} below` : undefined;
-  const extra = need ? (busy ? 'installing…' : need) : below;
+  const extra = need ? (busy ? 'installing…' : need) : undefined;
   const hint = !props.scanned ? 'Looking…' : extra ? `${view.hint} · ${extra}` : view.hint;
   return (
     <Row class="cli-row" label={view.name} hint={hint} reserve>
