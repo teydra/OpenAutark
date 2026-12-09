@@ -189,7 +189,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     idle = marked;
     const mimicked = writtenCall(written, (name) => services.tools.get(name) !== undefined); // BEFUND §3 + 3.4.32: see the header
     const rest = mimicked ? '' : written;
-    if (mimicked) { answer = WRITTEN_CALL_LINE; try { services.runs.item(request.runId, { kind: 'note', data: { writtenCall: mimicked }, effectStatus: 'none' }); } catch { /* journal is best effort */ } }
+    if (mimicked) { answer = WRITTEN_CALL_LINE; try { services.runs.item(request.runId, { kind: 'note', data: { writtenCall: mimicked, text: written.slice(0, 2000) }, effectStatus: 'none' }); } catch { /* journal is best effort */ } }
     const cursor = had;
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
     let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when no block was for it

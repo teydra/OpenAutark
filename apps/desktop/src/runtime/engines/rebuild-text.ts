@@ -76,12 +76,27 @@ export function writtenCall(text: string, isTool: (name: string) => boolean): st
   const head = text.trimStart();
   if (imitatedCall(head)) return /^\[ran ([\w.-]+)/.exec(head)?.[1] ?? 'record';
   const tag = /^<([a-z][a-z0-9_.-]{0,63})[\s>/]/.exec(head)?.[1];
-  if (tag) return isTool(tag) ? tag : undefined;
-  const json = /^(?:```(?:json)?\s*)?(\{[\s\S]*\})\s*(?:```)?\s*$/.exec(head)?.[1];
-  if (!json) return undefined;
+  if (tag && !CALL_WRAPPERS.has(tag)) return isTool(tag) ? tag : undefined;
+  if (tag) { // Qwen/Hermes `<tool_call>{json}</tool_call>`, and our own trace shape `<tool_call name="…" args='…'>` (trace-text.ts)
+    const named = /^<[^>]*?\bname\s*=\s*["']([^"']+)["']/.exec(head)?.[1];
+    if (named) return isTool(named) ? named : undefined;
+    const inner = /^<[^>]*>\s*([\s\S]*?)\s*(?:<\/[a-z_]+>)?\s*$/.exec(head)?.[1];
+    return inner ? jsonCall(inner, isTool) : undefined;
+  }
+  const json = /^(?:```(?:json)?\s*)?([{[][\s\S]*[}\]])\s*(?:```)?\s*$/.exec(head)?.[1];
+  return json ? jsonCall(json, isTool) : undefined;
+}
+
+/** Tags that wrap a call rather than name one; the tool's name is inside. */
+const CALL_WRAPPERS = new Set(['tool_call', 'function_call', 'tool_use']);
+
+/** `{"name": "<tool>", "arguments"|"parameters"|"input": …}`, or Llama 3.x's array of them (its first). */
+function jsonCall(json: string, isTool: (name: string) => boolean): string | undefined {
   try {
-    const call = JSON.parse(json) as { name?: unknown; arguments?: unknown; parameters?: unknown };
-    return typeof call.name === 'string' && ('arguments' in call || 'parameters' in call) && isTool(call.name) ? call.name : undefined;
+    const parsed = JSON.parse(json) as unknown;
+    const call = (Array.isArray(parsed) ? parsed[0] : parsed) as { name?: unknown } | null | undefined;
+    if (!call || typeof call !== 'object' || typeof call.name !== 'string') return undefined;
+    return ('arguments' in call || 'parameters' in call || 'input' in call) && isTool(call.name) ? call.name : undefined;
   } catch { return undefined; }
 }
 

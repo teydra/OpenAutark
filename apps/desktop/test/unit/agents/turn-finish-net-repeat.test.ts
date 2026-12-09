@@ -96,6 +96,26 @@ test('3.4.32: the JSON shape of a call (also in a fence) is the same; a tool nam
   assert.deepEqual(other.mine(other.h.chat.id), ['<made.up>{"path":"/x"}</made.up>']);
 });
 
+test('3.4.32 (Felix): the Qwen/Hermes wrapper, our own trace shape and the Llama array are calls too; the run keeps the text', async () => {
+  const shapes = [
+    '<tool_call>\n{"name": "files.delete", "arguments": {"path": "/x"}}\n</tool_call>',
+    `<tool_call name="files.delete" args='{"path":"/x"}'>`,
+    '[{"name": "shell.exec", "parameters": {"command": "ls ~"}}]',
+  ];
+  for (const shape of shapes) {
+    const { h, finish } = await turn();
+    finish(shape);
+    const mine = h.chats.messages(h.chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id);
+    assert.equal(mine.length, 1, shape);
+    assert.equal(mine[0]!.state, 'failed', shape);
+    assert.ok(h.items.some((item) => item.kind === 'note' && (item.data as { text?: string }).text === shape), shape);
+  }
+  const other = await turn();
+  other.finish('<tool_call>{"name": "made.up", "arguments": {}}</tool_call>');
+  assert.equal(other.mine(other.h.chat.id).length, 1);
+  assert.notEqual(other.h.chats.messages(other.h.chat.id, { limit: 50 }).find((message) => message.authorId === other.h.tom.id)!.state, 'failed');
+});
+
 test('3.4.32 kept: a normal answer that names a tool in a sentence still posts', async () => {
   const { h, finish, mine } = await turn();
   finish('Ich habe files.delete nicht benutzt – <files.delete> wäre nur der Name des Werkzeugs, es wurde nichts gelöscht.');
