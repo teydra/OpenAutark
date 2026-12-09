@@ -27,19 +27,19 @@ const win = (command: string, cwd = W_HOME) => {
   const scope = { platform: 'win32' as const, cwd, env: W_ENV, home: W_HOME, exists: (dir: string) => dir === `${W_HOME}\\AppData\\Roaming\\Mozilla\\Firefox` };
   return searchRefusal(recursiveSearches(command, scope), scope);
 };
-const REFUSAL = /^BLOCKED – not executed\. This search would also read your browser profiles \(Firefox\)\. Use files\.search – it skips them – or search a narrower folder such as ~\/Documents\.$/;
+const REFUSAL = /^BLOCKED – not executed\. This search would also read your browser profiles \(Firefox\)\. Use files\.search – it skips them – or search a narrower folder such as your Documents folder\.$/;
 
 test('search guard: the command of the trial (cd into the home, find, then grep -ril … .) is refused', () => {
   const line = `cd ${HOME}; find . -path ./.config -prune -o -path ./.cache -prune -o -type f -newermt "2026-12-09 09:40" -print; grep -ril finkentor --exclude-dir=.config --exclude-dir=.cache . 2>/dev/null | head`;
   assert.match(posix(line, '/') ?? '', REFUSAL);
-  assert.deepEqual(recursiveSearches(line, { platform: 'linux', cwd: '/', env: { HOME }, home: HOME }), [HOME, HOME]);
+  assert.deepEqual(recursiveSearches(line, { platform: 'linux', cwd: '/', env: { HOME }, home: HOME }), [{ dir: HOME, hidden: true }, { dir: HOME, hidden: true }]);
 });
 
 test('search guard: a recursive search from the home folder or above is refused – grep, rg, ag, ack, fd, find, in every spelling', () => {
   for (const line of [
     'grep -rl Termin ~', 'grep -rl Termin $HOME', 'grep -R Termin /var/tmp', 'grep --recursive Termin ~', 'egrep -ri "Termin|Arzt" ~', 'grep -r --include="*.txt" Termin ~',
-    `rg Termin ${HOME}`, 'rg -g "*.md" Termin ~', 'rg --files ~', 'ag Termin ~', 'ack -g jpg ~', 'fd jpg ~', 'find ~ -name "*.jpg"', 'find -L ~ -type f', 'find / -name x',
-    'cd ~ && grep -r x .', 'cd ~ && grep -r x', 'cd ~ && fd -e jpg', 'cd ~ && find . -name x 2>/dev/null', 'cd ~ && grep -rn x 2>/dev/null', "sh -c 'grep -r x ~'", 'bash -c "cd ~; find . -type f"',
+    `rg --hidden Termin ${HOME}`, 'rg -uu -g "*.md" Termin ~', 'rg -. --files ~', 'ag -u Termin ~', 'ag --hidden Termin ~', 'ack -g jpg ~', 'fd -H jpg ~', 'fd --unrestricted jpg ~', 'find ~ -name "*.jpg"', 'find -L ~ -type f', 'find / -name x',
+    'cd ~ && grep -r x .', 'cd ~ && grep -r x', 'cd ~ && fd -He jpg', 'cd ~ && find . -name x 2>/dev/null', 'cd ~ && grep -rn x 2>/dev/null', "sh -c 'grep -r x ~'", 'bash -c "cd ~; find . -type f"',
     'sudo grep -r x ~', 'find ~ | head', 'grep -r -e Termin ~', 'grep -rie Termin ~',
   ]) assert.match(posix(line, '/tmp') ?? '', REFUSAL, line);
   assert.match(posix('grep -r x', HOME) ?? '', REFUSAL, 'no folder named: it searches where it runs');
@@ -52,6 +52,16 @@ test('search guard: a search in a folder without a profile, inside one, or one t
     'cd ~/Documents && grep -r x .', 'grep Termin ~/letter.txt', 'grep -l Termin ~/*.txt', 'grep x ~', 'ls ~', 'cat ~/.mozilla/firefox/profiles.ini', 'echo grep -r x ~',
     'grep -r --exclude-dir .config -e x ~/Documents', 'rg -g "*.md" Termin ~/Documents', 'find ~/Documents ~/Pictures -name x', 'fd jpg ~/Pictures',
   ]) assert.equal(posix(line, '/tmp'), undefined, line);
+});
+
+// Felix 09.12.2026: rg, ag and fd skip dot folders by default – refusing `rg foo ~` would be a false stop agents learn to route around.
+test('search guard: rg, ag and fd without --hidden/-u pass where the profile sits below a dot folder, and are refused where it does not', () => {
+  for (const line of ['rg Termin ~', 'rg -g "*.md" Termin ~', 'rg --files ~', 'ag Termin ~', 'fd jpg ~', 'cd ~ && fd -e jpg', 'rg -H Termin ~', 'rg -i -w Termin ~'])
+    assert.equal(posix(line, '/tmp'), undefined, line);
+  const mac = '/Users/x';
+  const scope = { platform: 'darwin' as const, cwd: '/tmp', env: { HOME: mac }, home: mac, exists: (dir: string) => dir === `${mac}/Library/Application Support/Firefox` };
+  assert.match(searchRefusal(recursiveSearches('rg Termin ~', scope), scope) ?? '', REFUSAL, 'macOS: Library is no dot folder');
+  assert.match(win('rg Termin $HOME') ?? '', REFUSAL, 'Windows: AppData is no dot folder');
 });
 
 test('search guard: without a browser profile on this PC nothing is refused', () => {
@@ -74,6 +84,8 @@ test('search guard: PowerShell and cmd on Windows – the profiles lie under App
 test('search guard: a folder the reading cannot know lets the command run (no throw)', () => {
   assert.equal(posix('grep -r x "$(pwd)"'), undefined);
   assert.equal(posix('cd "$(dirname $0)" && grep -r x .'), undefined);
+  assert.equal(posix('cd "$(git rev-parse --show-toplevel)" && grep -r x . && rg -uu y'), undefined);
+  assert.match(posix('cd "$(pwd)" && cd ~ && grep -r x .') ?? '', REFUSAL, 'a known cd after an unknown one counts again');
   assert.equal(posix('grep -r x $UNKNOWN_VARIABLE'), undefined);
 });
 
