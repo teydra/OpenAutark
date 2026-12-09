@@ -22,6 +22,7 @@ import { CompanyKeys } from './keys.ts';
 import { CompanyState, STATE_METHOD } from './state.ts';
 import { rowDeviceOf, rowUserOf } from './rows.ts';
 import { isCeo, liveDevice, mayLead, mayRemove } from './rules.ts';
+import { isSeat } from '../devices/sync/home.ts';
 import { removalText } from '../../shared/company/index.ts';
 
 export { STATE_METHOD } from './state.ts';
@@ -55,10 +56,6 @@ export interface CompanyDeps {
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
 const EVERY: readonly ('ceo' | 'employee' | 'employer')[] = ['ceo', 'employee', 'employer'];
-
-/** An employee's PC from before P5: it keeps a link to its employer's PC (devices/repo.ts joinedAs 'employee'), also while
- * pairing or revoked – wider than devices/sync/home.ts isSeat (a live link only), which is why there are two. */
-export const seat = (db: Db): boolean => new DevicesRepo(db).list({ kinds: ['pc'] }).some((record) => !record.self && record.joinedAs === 'employee');
 
 /** What the link to the device with this key carries today (devices/sync/home.ts linkOf, until P6). */
 export function linkKindOf(db: Db, key: string): 'ceo' | 'employee' | 'employer' | 'colleague' | undefined {
@@ -223,7 +220,7 @@ export class Company {
     // 5.1.7 (04.12.2026): a stored key the keychain has not opened (yet) is loaded again, never replaced by a new one –
     // a new key here is a new Company ID for every device and every code handed out.
     if (this.keys.hasStoredRow()) { void this.keys.ready(); return; }
-    if (!this.deps.setUp() || seat(this.deps.db)) return;
+    if (!this.deps.setUp() || isSeat(this.deps.db, 'ever')) return;
     const numbers = this.deps.numbers();
     const self = this.self();
     if (!numbers || !self || !isCeo(numbers.user(self.user))) return; // a member's device waits for the company's key

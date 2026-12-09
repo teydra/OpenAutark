@@ -35,7 +35,10 @@ import { CallSheet } from '../../calls/CallSheet.tsx';
 import { joinRoomPath } from '../../calls/join-room.ts';
 import { demo, dropLive, liveInChat, setTalkIn, startScoped } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
-import { realtimeChat, stopRealtime } from './realtime-call.ts';
+import { stopShare } from './call-view.ts';
+import { realtimeChat, stopRealtime, talking } from './realtime-call.ts';
+
+export { talking };
 
 /** The call cell's id (`.frame-header [data-cell="call"]`). */
 export const CALL_CELL = 'call';
@@ -43,11 +46,6 @@ export const CALL_CELL = 'call';
 /** This chat may talk on this connection (no system chats; never in the iPhone Store build, which has no voice). */
 export function callable(chat: ConversationSummary): boolean {
   return !iosStoreTextOnly() && !chat.settings.system && conversationAvailable();
-}
-
-/** Voice or realtime voice runs in this chat on this device. */
-export function talking(conversationId: string): boolean {
-  return realtimeChat.value === conversationId || voiceSessions.value.some((chat) => chat.conversationId === conversationId);
 }
 
 /** B-081: takes the call `callId` on this device – answers a ring; `join`: joins a running one beside its devices. Call from the tap. */
@@ -75,6 +73,7 @@ setTalkIn((conversationId, callId) => startCall(conversationId, callId)); // Cal
 
 /** Calls rebuilt: Hang up on the in-call screen and the pill's screen – this device leaves the call (the demo's call is forgotten). */
 export function hangUp(conversationId: string, callId?: string): void {
+  stopShare(conversationId); // what this device shows ends with its call at the tap
   if (demo) { if (callId) dropLive(callId); return; }
   endCall(conversationId);
 }

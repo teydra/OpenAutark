@@ -164,6 +164,16 @@
 .call-stop-banner > .icon { flex: none; }
 .call-stop-banner .call-continue { flex: none; background: var(--call-on-fill); border-color: var(--call-on-fill); color: var(--call-stop-ink); }
 
+/* calls v3 point 4: this device shows its screen or camera (ShareStrip.tsx) – red like the stop banner, the preview under it */
+.in-call-share { display: flex; flex-direction: column; flex: none; gap: 6px; }
+.call-share-strip {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--call-danger); color: var(--call-on-fill); font-size: calc(13px * var(--ui-text, 1)); font-weight: 600;
+}
+.call-share-strip > span:not(.icon) { flex: 1; min-width: 0; }
+.call-share-strip > .icon { flex: none; }
+.call-share-strip small { display: block; font-size: calc(12px * var(--ui-text, 1)); font-weight: 400; }
+.call-share-strip .call-share-stop { flex: none; background: var(--call-on-fill); border-color: var(--call-on-fill); color: var(--call-stop-ink); }
+
 .in-call-controls { display: flex; justify-content: space-between; gap: 6px; }
 .in-call .call-control {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; flex: 1 1 0;
@@ -184,6 +194,7 @@
   background: var(--success); color: var(--call-on-fill); font: inherit; font-size: calc(13px * var(--ui-text, 1)); font-weight: 600; box-shadow: var(--shadow-raised); cursor: pointer;
 }
 .call-pill.stopped { background: var(--call-danger); }
+.call-pill-share { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--call-danger); color: var(--call-on-fill); }
 .call-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: call-pulse 1.6s ease-in-out infinite; }
 
 /* ---------------------------------------------------------------- the incoming card */

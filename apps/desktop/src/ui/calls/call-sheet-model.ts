@@ -22,6 +22,9 @@ export interface SheetMember {
   devices?: string;
 }
 
+/** A private 1:1 (the default chat of a pair): one to call and nobody to add – the call sheet and + Add have nothing to pick there. */
+export const privateChat = (chat: { settings: { direct?: boolean } } | undefined): boolean => chat?.settings.direct === true;
+
 export interface SheetInput {
   /** The chat's members other than the person using the sheet (agents and people), in the chat's order. */
   chat: readonly SheetMember[];
@@ -45,7 +48,7 @@ export function offeredMembers(input: SheetInput): SheetMember[] {
 }
 
 export interface MainButtonInput {
-  /** The chat is a 1:1 with this agent (its name); undefined for a group. */
+  /** The chat is a 1:1 with this one (their name); undefined for a group. */
   direct?: string;
   wholeSystem: boolean;
   /** Picked rows' names, in tap order. */

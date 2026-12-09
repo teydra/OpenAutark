@@ -51,7 +51,7 @@ export interface SocketCall {
   takes?: boolean;
 }
 
-/** What a device's realtime session gets back: the raw session, whether the hub holds it, its release, and `lose` (end the voice, not the call). */
+/** What a device's realtime session gets back: the raw session, whether the hub holds it, its release, and `lose` (end the voice, not the call; `reason` is said in the call's line, so only one the person can act on). */
 export interface OpenedSocket { session: LiveVoiceSession; hub: boolean; close(): void; lose(reason: string): void }
 
 /** One voice of a call. */
@@ -88,6 +88,8 @@ export interface Held {
   /** What a renewal needs to open the same voice again (begin). */
   candidate?: EngineCandidate;
   config?: LiveVoiceConfig;
+  /** What its opening text holds, by section name and size (for the log). */
+  sections?: string;
   legs?: EngineLegs;
   /** The engine session's generation: a renewal makes a new one, and the old one's late events go nowhere. */
   gen: number;

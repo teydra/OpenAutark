@@ -28,13 +28,11 @@
 // work open (idle/presence.ts) for the `open` list of agent.activity – agents.activity itself still answers the running runs
 // only (its result type and every caller stay as they are).
 
-import { HUMAN_ID } from '../../../shared/ids.ts';
 import { HOME_MAX_CHARS, MAX_SYSTEM_MD } from '../../../shared/model/agent-core.ts';
 import type { Agent, AgentPatch, Space } from '../../../shared/model/org.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { id, input, notFound, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
 import { staleBase } from '../../root/text-doc.ts';
-import { homeOnOwnPcs } from '../../agents/own-homes.ts';
 import { readAgentLog } from '../../runs/log.ts';
 import { allActivity, chatLiveOf } from '../../chat/live.ts';
 import { liveSyncOf } from '../../devices/sync/live.ts';
@@ -112,7 +110,6 @@ export function register(table: HandlerTable): void {
   });
   table.add('agents.org', { agent: 'open', params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.org.tree());
   table.add('agents.templates', { agent: 'open', person: 'ceo', params: { type: 'object', properties: {} } }, (_params, ctx) => { stillHere(ctx); return ctx.services.org.templates(); });
-  // 0.3.20 (Konrad #830): the person's new agent is at home on all of their own PCs (agents/own-homes.ts); existing ones stay as they are.
   // F13: a CEO's hire names an agent as manager (org/hire.ts); a person manager (in her view) is set right after it, the owner is the top.
   table.add('agents.create', { agent: 'team', person: 'ceo', params: {
     type: 'object',
@@ -132,7 +129,7 @@ export function register(table: HandlerTable): void {
     if (hire.home !== undefined && ctx.scope.kind !== 'owner') {
       throw new WorkforceError('forbidden', 'Choose the home folder in the app on this PC.');
     }
-    if (!who.person) return homeOnOwnPcs(ctx.services, ctx.services.org.create(hire), { by: HUMAN_ID, hire: true, reason: 'at home on the person\'s own PCs' });
+    if (!who.person) return ctx.services.org.create(hire);
     const managerId = hire.managerId === undefined ? undefined : who.real(hire.managerId);
     const agent = ctx.services.org.create({ ...hire, managerId: managerId && !isHumanActor(managerId) ? managerId : undefined });
     return seenBy(who, managerId && isPersonId(managerId) ? ctx.services.org.update(agent.id, { managerId }, { by: who.id }) : agent);

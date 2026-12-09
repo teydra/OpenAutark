@@ -2,6 +2,8 @@
 // call holds something for ("<name>: yes – <what>") – tolerantly, as models write such lines.
 // Owns: reading that verdict. Never: asks the voice or wakes anyone (talker.ts).
 
+import { untagged } from './voice-text.ts';
+
 /**
  * The agents the voice's closing lines name as acting on the call ("<name>: yes – <what>"), each with what it acts on ('' when
  * the line names nothing), read tolerantly: a bold or underlined name, a role in brackets after it, a dash instead of the
@@ -17,7 +19,7 @@ export function actsOn(verdict: string, agents: Array<{ id: string; name: string
     const who = agents.find((agent) => agent.name.toLowerCase() === wanted || agent.id.toLowerCase() === wanted);
     if (!who) continue;
     named = true;
-    if (/^(ja|yes)$/i.test(match[2])) acts.set(who.id, match[3].replace(/^[\s:–—,-]+/, '').trim());
+    if (/^(ja|yes)$/i.test(match[2])) acts.set(who.id, untagged(match[3]).replace(/^[\s:–—,-]+/, '')); // it goes into a wake note and onto the card
   }
   return named ? acts : undefined;
 }

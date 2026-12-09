@@ -126,6 +126,9 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await openSheet();
   assert.equal(await mainText(), 'Call Ava');
   assert.equal(await sheet.locator('.call-luna-line').count(), 0, 'no Luna line for one agent');
+  assert.equal((await sheet.locator('.call-sheet-head strong').textContent()).trim(), 'Call Ava');
+  assert.equal(await sheet.getByRole('switch', { name: 'Whole system' }).count(), 0, 'a 1:1 has no Whole system switch');
+  assert.equal(await sheet.locator('.call-members').count(), 0, 'a 1:1 has nobody to pick');
   await shot('pc-sheet-1to1');
   await main.click();
   assert.deepEqual(await started(), { conversationId: direct.id }, 'this chat\'s call carries no scope');

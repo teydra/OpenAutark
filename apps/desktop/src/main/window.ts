@@ -11,6 +11,7 @@
 // onPageGone tells the bubble that a call held by the page ended with it (window closed, renderer gone). Closing the
 // window while voice is live only hides it, and the close happens once the voice ends (window-voice.ts); letGo() is
 // the quit's and the system's (sign-out, shutdown): from then on a close closes.
+// 08.12.2026: without a bubble (noBubble: Wayland) that close minimizes, and coming back to the window drops it.
 // Owns: one BrowserWindow at a time and its event wiring. Never: decides whether closing quits
 // the app (desktop.ts does), grants permissions (session-guards.ts), talks RPC.
 
@@ -25,6 +26,7 @@ import { titleBarColors, titleBarOverlay, trafficLightPosition } from './title-b
 import { MIN_HEIGHT, MIN_WIDTH, clampBounds } from './window-state.ts';
 import { RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
 import { VoiceHold } from './window-voice.ts';
+import { revealWhenReady } from './window-reveal.ts';
 import type { ThemePreference, WindowState } from './window-state.ts';
 
 export const APP_URL = 'app://app/index.html';
@@ -33,6 +35,7 @@ export interface MainWindowDeps {
   paths: AppPaths;
   title: string;
   platform: string;
+  noBubble?: boolean; // no floating bubble to show a call of a closed window (window-voice.ts)
   devTools: boolean; // F12 / Ctrl+Shift+I in development builds
   renderer: RendererLink;
   state: WindowState;
@@ -55,10 +58,11 @@ export class MainWindow {
   /** A window loaded hidden (load) maximizes at its first show – maximize() would show it at once. */
   private maximizeOnShow = false;
   private readonly pageGone = new Set<() => void>();
-  private readonly voice = new VoiceHold();
+  private readonly voice: VoiceHold;
 
   constructor(deps: MainWindowDeps) {
     this.deps = deps;
+    this.voice = new VoiceHold(deps.noBubble ? 'minimize' : 'hide');
     this.state = deps.state;
     nativeTheme.themeSource = this.state.theme ?? 'system';
     nativeTheme.on('updated', () => this.recolor());
@@ -222,7 +226,7 @@ export class MainWindow {
       });
     }
 
-    window.once('ready-to-show', () => { if (visible && !window.isDestroyed()) window.show(); });
+    if (visible) revealWhenReady(window, deps.platform); // Linux: not on 'ready-to-show' alone (window-reveal.ts)
     window.on('focus', () => deps.onFocus());
     window.on('resize', () => this.scheduleSave());
     window.on('move', () => this.scheduleSave());
@@ -231,9 +235,12 @@ export class MainWindow {
     window.on('session-end', () => this.voice.letGo());
     window.on('close', event => {
       this.saveNow();
-      if (this.voice.close() === 'close') return;
+      const keep = this.voice.close();
+      if (keep === 'close') return;
       event.preventDefault(); // voice is live: the page goes on hidden
-      window.hide();
+      if (keep === 'hide') { window.hide(); return; }
+      window.minimize();
+      window.once('focus', () => this.voice.shown()); // back from the dock: the close that waited is off
     });
     window.on('closed', () => {
       if (this.window === window) this.window = null;

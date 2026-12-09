@@ -24,6 +24,7 @@ import type { AccountState } from '../../shared/model/providers.ts';
 import type { AppStatus } from '../../shared/model/apps.ts';
 import type { BridgeStatus } from '../../shared/model/bridges.ts';
 import type { RelayState } from '../../shared/model/relay.ts';
+import type { SandboxOff } from '../../shared/model/system.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { ROOT_STATUS } from './layout.ts';
 import { writeMap, GATHER_MS as README_GATHER_MS } from './readme.ts';
@@ -88,6 +89,8 @@ export interface StatusFacts {
   checkIns?: { open: string[]; stuck: string[] };
   /** 08.12.2026: turns waiting for memory at least LONG_WAIT_MS (agents/dispatch-memory.ts state). */
   memory?: MemoryWaitState;
+  /** Linux: Autark runs without Chromium's sandbox (host/linux-sandbox.ts) – agents use that browser too. */
+  sandbox?: SandboxOff;
   problems: Problem[];
 }
 
@@ -236,7 +239,10 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
       ? line('ok', 'Numbers', `this device is ${device}, its user ${user} – new chats, agents, spaces and schedules take stamps ${user}.${device}.n`)
       : line('fallback', 'Numbers', 'this device has no number yet – new things take old-shape ids until a start or a link gives one (runtime/numbers)'));
   }
-  if (facts.disk) out.push(line('needs you', 'Disk', `only ${facts.disk.freeGb.toFixed(1)} GB free on this PC – make room (temp files, caches, build output)`));
+  if (facts.sandbox) out.push(facts.sandbox.fix
+    ? line('needs you', 'Browser sandbox', 'off – websites in the browser are not walled off from this PC; Settings › General has the command that fixes it')
+    : line('fallback', 'Browser sandbox', 'off – websites in the browser are not walled off from this PC (Autark was started with --no-sandbox)'));
+  if (facts.disk) out.push(line('needs you', 'Disk',`only ${facts.disk.freeGb.toFixed(1)} GB free on this PC – make room (temp files, caches, build output)`));
   if (facts.checkIns) out.push(checkInLine(facts.checkIns));
   return out;
 }
@@ -330,6 +336,7 @@ export function statusFacts(s: RuntimeServices, sources: StatusSources = {}): St
   facts.numbers = quiet(() => (s.numbers ? s.numbers.self() ?? {} : undefined));
   facts.checkIns = quiet(() => (s.org && s.tasks && s.wakes ? checkInFacts(s) : undefined)); // 04.12.2026: the idle mark's check-ins
   facts.memory = quiet(() => { const wait = s.memoryWaits?.(); return wait && wait.waitedMs >= LONG_WAIT_MS ? wait : undefined; }); // 08.12.2026: the gate's one threshold
+  facts.sandbox = quiet(() => s.host.app.sandboxOff);
   facts.disk = quiet(() => {
     const free = (sources.disk ?? freeBytes)(s.paths.data);
     return free !== undefined && free < DISK_TELL_BYTES ? { freeGb: Math.floor((free / GB) * 10) / 10 } : undefined;

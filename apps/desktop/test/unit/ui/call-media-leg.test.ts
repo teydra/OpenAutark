@@ -181,7 +181,7 @@ test('media leg: a failed connection ends it with why; a call that moved or ende
     await leg.start();
     h.peer.state('connected');
     h.peer.state('failed');
-    assert.deepEqual(e.ends, ['The live voice connection was lost.']);
+    assert.deepEqual(e.ends, ['The live voice ended – using the free voice.']);
     assert.equal(h.peer.closed, true);
   }
   {

@@ -15,9 +15,10 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import os from 'node:os';
 import path from 'node:path';
 import {
-  CAP_WINDOW_MS, NOTICES, QUIT_SETTLE_MS, RunStateMarks, UPDATE_GRACE_MS, beginLaunch, decideLaunch, launchSource, readNextDue, readRunState,
+  CAP_WINDOW_MS, NOTICES, QUIT_SETTLE_MS, RunStateMarks, beginLaunch, decideLaunch, launchSource, readNextDue, readRunState,
   writeRunState, type LaunchInput,
 } from '../../../src/main/launcher.ts';
+import { UPDATE_GRACE_MS } from '../../../src/shared/model/launch.ts';
 import type { RunState } from '../../../src/shared/model/launch.ts';
 
 const MIN = 60_000;

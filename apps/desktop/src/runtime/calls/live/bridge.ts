@@ -13,7 +13,8 @@
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallDelta } from '../../../shared/model/call-live.ts';
-import { FREE_VOICE_NAME } from '../../../shared/model/free-voice.ts';
+import type { CallShare } from '../../../shared/model/call-share.ts';
+import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -21,7 +22,7 @@ import type { Timers } from '../../flow/timers.ts';
 import { saveRepairNotes } from '../../agents/turn-finish.ts';
 import { isDirect } from '../../chat/direct.ts';
 import { waitIn } from '../../tasks/transitions.ts';
-import { clockText, profileZone } from '../../context/time.ts';
+import { clockSeconds, profileZone } from '../../context/time.ts';
 import { quiet } from '../call-row.ts';
 import { liveCallEnd } from '../call-end.ts';
 import type { ChatOpener } from '../../decision/engine-runner.ts';
@@ -43,14 +44,16 @@ const STEPS: ReadonlySet<string> = new Set(['tool_call', 'tool_result', 'reasoni
 interface Section { from: number; at: number; runId?: string; read?: true; relayed?: true }
 
 const ENGINE_LABEL: Record<string, string> = {
-  'codex-live': 'ChatGPT Live on the plan, unofficial', 'gpt-live': 'GPT-Live · API key', 'gpt-realtime': 'GPT Realtime · API key',
-  'gemini-live': 'Gemini Live · API key', talker: FREE_VOICE_NAME,
+  'codex-live': `${VOICE_NAME['codex-live']} on the plan, unofficial`, 'gpt-live': `${VOICE_NAME['gpt-live']} · API key`, 'gpt-realtime': `${VOICE_NAME['gpt-realtime']} · API key`,
+  'gemini-live': `${VOICE_NAME['gemini-live']} · API key`, talker: VOICE_NAME.talker,
 };
 
 export interface BridgeDeps {
   services: () => RuntimeServices;
   hub: CallLive;
   timers: Timers;
+  /** Who shows a screen or camera in the call now (call-log.ts shares) – the section says so. */
+  shares(callId: string): CallShare[];
   /** Whether the talker writes the call's end blocks (calls/voice/wiring.ts voiceUsesTalker). */
   talkerEnds(callId: string): boolean;
   /** The small model that gives a live voice's closing verdict. */
@@ -177,6 +180,7 @@ export class Bridge {
     return renderSection(delta, {
       ...this.view(entry, agentId), role, chatTitle: this.title(entry), elapsed: elapsed(now - entry.state.startedAt),
       ...(entry.state.voice ? { engine: ENGINE_LABEL[entry.state.voice.engine] ?? entry.state.voice.engine } : {}), devices: record?.devices ?? [],
+      shares: this.deps.shares(entry.state.callId),
     });
   }
 
@@ -297,7 +301,7 @@ export class Bridge {
     const zone = quiet(() => profileZone(this.s), undefined);
     return {
       selfName: this.deps.hub.nameOf(entry, agentId), role: 'in', person: this.deps.hub.person(),
-      time: (ms) => `${clockText(ms, zone)}:${String(new Date(ms).getUTCSeconds()).padStart(2, '0')}`,
+      time: (ms) => clockSeconds(ms, zone),
       nameOf: (id) => this.deps.hub.nameOf(entry, id), ...(outsideLast(entry) ? { outside: true as const } : {}),
     };
   }
