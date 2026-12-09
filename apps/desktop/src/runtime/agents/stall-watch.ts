@@ -52,9 +52,15 @@ export interface StallWatchDeps {
 }
 
 /** 09.12.2026: the one plain line the person reads when a turn was cut for silence ("The model stopped answering (nothing for 10 minutes)."). */
+const STALL_WORDS = 'The model stopped answering';
+
+/** Felix 09.12.2026: two failed lines are one failure when they say the same – any two stall lines too, whatever their minutes (a local model cut while it waited, then while it streamed); turn-finish.ts posts it once. */
+export function sameFailure(said: unknown, error: string): boolean {
+  return said === error || (typeof said === 'string' && said.startsWith(STALL_WORDS) && error.startsWith(STALL_WORDS));
+}
 export function stallLine(quietMs?: number): string {
   const minutes = quietMs === undefined ? 0 : Math.round(quietMs / 60_000);
-  return minutes >= 1 ? `The model stopped answering (nothing for ${minutes} minute${minutes === 1 ? '' : 's'}).` : 'The model stopped answering.';
+  return minutes >= 1 ? `${STALL_WORDS} (nothing for ${minutes} minute${minutes === 1 ? '' : 's'}).` : `${STALL_WORDS}.`;
 }
 
 /** The error a stalled attempt ends with (code 'unavailable': an outage, not a model failure). */

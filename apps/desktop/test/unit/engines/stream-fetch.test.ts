@@ -93,3 +93,7 @@ test('task 3.4.32 on #475: a stopped server (connection refused) still reaches n
     assert.equal(noAnswer('no answer', cause).data.details?.unreachable, undefined, `${(cause as Error).name} is a slow server`);
   } finally { await server.close(); }
 });
+
+test('Felix 09.12.2026: a body that is not text is refused out loud, not dropped', async () => {
+  await assert.rejects(Promise.resolve().then(() => streamFetch('http://127.0.0.1:9/x', { method: 'POST', body: new Uint8Array([1]) as unknown as string })), TypeError);
+});

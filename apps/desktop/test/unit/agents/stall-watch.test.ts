@@ -8,7 +8,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { ManualClock } from '../fakes.ts';
-import { STALL_IDLE_MS, STALL_LOCAL_WAIT_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, stallError, stallLine } from '../../../src/runtime/agents/stall-watch.ts';
+import { STALL_IDLE_MS, STALL_LOCAL_WAIT_MS, STALL_MESSAGE, STALL_TOOL_MS, StallWatch, sameFailure, stallError, stallLine } from '../../../src/runtime/agents/stall-watch.ts';
 import { MAX_COMMAND_SECONDS } from '../../../src/runtime/tools/timeout.ts';
 import type { Timers } from '../../../src/shared/flow/timers.ts';
 import { canFailover, runAttempt } from '../../../src/runtime/agents/turn-attempt.ts';
@@ -245,4 +245,12 @@ test('09.12.2026: the person reads one plain line for a cut turn', () => {
   assert.equal(stallLine(STALL_IDLE_MS), 'The model stopped answering (nothing for 10 minutes).');
   assert.equal(stallLine(MINUTE), 'The model stopped answering (nothing for 1 minute).');
   assert.equal(stallLine(), 'The model stopped answering.');
+});
+
+test('Felix 09.12.2026: two stall lines of one request are one failure, whatever their minutes; other errors only when equal', () => {
+  assert.equal(sameFailure(stallLine(30 * 60_000), stallLine(10 * 60_000)), true);
+  assert.equal(sameFailure(stallLine(), stallLine(10 * 60_000)), true);
+  assert.equal(sameFailure('The turn failed.', 'The turn failed.'), true);
+  assert.equal(sameFailure('The turn failed.', stallLine(10 * 60_000)), false);
+  assert.equal(sameFailure(undefined, stallLine()), false);
 });

@@ -5,7 +5,7 @@
 // loops in an hour). So a request here has no timer of its own: how long an engine may stay silent is decided in one place,
 // agents/stall-watch.ts (the caller's `signal` ends the request, as fetch's does).
 // Owns: one request without undici's timers, answered as a fetch Response. Never: retries, redirects (the engines refuse them),
-// proxies, or a time limit.
+// proxies, decompression (it sends no Accept-Encoding, so answers come plain – keep it that way), or a time limit.
 
 import http from 'node:http';
 import https from 'node:https';
@@ -16,6 +16,7 @@ import type { FetchFn } from './common.ts';
 export const streamFetch: FetchFn = (url, init) => new Promise<Response>((resolve, reject) => {
   const target = new URL(url);
   const headers = new Headers(init.headers);
+  if (init.body !== undefined && init.body !== null && typeof init.body !== 'string') throw new TypeError('streamFetch sends a text body only.');
   const body = typeof init.body === 'string' ? init.body : undefined;
   if (body !== undefined && !headers.has('content-length')) headers.set('content-length', String(Buffer.byteLength(body)));
   const send = target.protocol === 'https:' ? https.request : http.request;

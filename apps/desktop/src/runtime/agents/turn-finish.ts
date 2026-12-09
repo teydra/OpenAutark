@@ -62,7 +62,7 @@ import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
-import { stallLine } from './stall-watch.ts';
+import { sameFailure, stallLine } from './stall-watch.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { clockText, profileZone } from '../context/time.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -429,7 +429,7 @@ function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string):
 /** This agent's failed line with this error already stands after `asked`: a retry that fails the same way adds nothing, whatever was posted in between. */
 function alreadySaid(services: RuntimeServices, asked: Message, agentId: string, error: string): boolean {
   return services.chats.messages(asked.conversationId, { afterSeq: asked.seq, limit: 200 })
-    .some((message) => message.authorId === agentId && message.state === 'failed' && message.meta.error === error);
+    .some((message) => message.authorId === agentId && message.state === 'failed' && sameFailure(message.meta.error, error));
 }
 
 function summaryOf(text: string | undefined): string | undefined {
