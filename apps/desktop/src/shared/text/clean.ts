@@ -10,6 +10,18 @@ export function cleanText(value: string): string {
   return value.replace(INVISIBLE, '');
 }
 
+/**
+ * Markdown links as plain words: `[label](target)` → `label` (a push, a spoken line), or – `keepUrl` – `label (url)` for a
+ * messenger that cannot show links (the url alone when the label is the url; a quoted title after the url is dropped).
+ */
+export function linkWords(text: string, keepUrl = false): string {
+  return text.replace(/\[([^\]]+)\]\(([^)]*)\)/g, (all, label: string, target: string) => {
+    if (!keepUrl) return label;
+    const url = target.trim().replace(/\s+"[^"]*"$/, '');
+    return !url ? all : label === url ? url : `${label} (${url})`;
+  });
+}
+
 /** Plain text: links and images as their label, no fences, HTML tags, chat tokens, [[…]] directives or secret handles. */
 export function stripMarkup(value: string): string {
   return value

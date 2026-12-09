@@ -4,6 +4,7 @@
 // Owns: those pure conversions. Never: sends, logs or decides which messages leave the app.
 
 import { parseMessage } from '../../shared/blocks/parse.ts';
+import { linkWords } from '../../shared/text/clean.ts';
 import { MESSAGE_LIMIT } from './telegram-api.ts';
 
 export const INTERACTIVE_LINE = '[interactive content – open the app]';
@@ -63,7 +64,7 @@ function plainMarkdown(text: string): string {
 function inline(text: string): string {
   return text
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_all, alt: string) => (alt.trim() ? `[image: ${alt.trim()}]` : '[image]'))
-    .replace(/\[([^\]]+)\]\((\S+?)(?:\s+"[^"]*")?\)/g, (_all, label: string, url: string) => (label === url ? url : `${label} (${url})`))
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, (link) => linkWords(link, true))
     .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2') // bold
     .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, '$1$2') // *italic*
     .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1') // strikethrough

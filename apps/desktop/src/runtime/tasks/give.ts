@@ -30,6 +30,7 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { linkWords } from '../../shared/text/clean.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
 import { isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -389,7 +390,7 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
     return;
   }
   if (owner === by) return; // the person's own to-do
-  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(task.notes.replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1'), 160), taskId: task.id }); // a Markdown link is its words in a push
+  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id }); // a Markdown link is its words in a push
 }
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;

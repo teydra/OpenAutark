@@ -223,8 +223,8 @@ export class Security implements SecurityService {
     const label = settings.mode === 'trust' ? 'Trust AI allows it' : 'Settings allow it now';
     const woken = new Map<string, StoredRequest[]>();
     for (const request of held) {
-      const step = stepToCheck(request);
-      if (!step || decide(settings, places, { agentId: request.agentId, ...step }).verdict !== 'open') continue;
+      // a request without its step is from before 0.3.42: it has given up long since and expires – never guessed here
+      if (!request.step || decide(settings, places, { agentId: request.agentId, capability: request.capability, ...request.step }).verdict !== 'open') continue;
       const settled = store.settle(request.id, 'setting');
       if (!settled) continue;
       if (request.todoId) closeApprovalTodo(s, request.todoId, 'setting', label);
@@ -400,23 +400,9 @@ export function secureReasonText(capability: SecuritySwitch, name: string, asked
   return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; ${trust}. Unless this chat already says so, my answer tells ${name} once, in plain words, ${rest}.`;
 }
 
-/** What `decide` needs of a gate request, kept with the held request. */
-function stepOf(req: GateRequest): StoredRequest['step'] {
-  return { capability: req.capability, ...(req.path ? { path: req.path } : {}), ...(req.app ? { app: req.app } : {}), ...(req.site ? { site: req.site } : {}), ...(req.web ? { web: req.web } : {}) };
-}
-
-/**
- * The step to look at again after a settings change: as stored, else – for a request made before 0.3.42 – rebuilt from its
- * switch and place. undefined where that would guess (a read or write without a place reads as "open" without a path).
- */
-function stepToCheck(request: StoredRequest): NonNullable<StoredRequest['step']> | undefined {
-  if (request.step) return request.step;
-  const place = request.place;
-  if ((request.capability === 'read' || request.capability === 'write') && place?.kind !== 'folder') return undefined;
-  return {
-    capability: request.capability,
-    ...(place?.kind === 'folder' ? { path: place.value } : {}), ...(place?.kind === 'app' ? { app: place.value } : {}), ...(place?.kind === 'site' ? { site: place.value } : {}),
-  };
+/** What `decide` needs of a gate request besides the switch (the request's own capability), kept with the held request. */
+function stepOf(req: GateRequest): NonNullable<StoredRequest['step']> {
+  return { ...(req.path ? { path: req.path } : {}), ...(req.app ? { app: req.app } : {}), ...(req.site ? { site: req.site } : {}), ...(req.web ? { web: req.web } : {}) };
 }
 
 /** What every refusal ends with: a step that did not run is never reported as done. */
