@@ -11,7 +11,7 @@ import { callHub } from '../../calls/live/hub-of.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { RING_MS } from '../../../shared/model/call.ts';
-import type { ChatCallResult, RingDevice, RingFeel } from '../../../shared/model/call-live.ts';
+import type { ChatCallResult, RingDevice } from '../../../shared/model/call-live.ts';
 import { ringPerson } from '../../calls/live/ring-person.ts';
 import { findOrCreateDirect } from '../../chat/direct.ts';
 import { ringsOf } from '../../calls/wiring.ts';
@@ -23,10 +23,12 @@ const WHY_MAX = 200;
 const SAY_MAX = 600;
 const WITH_MAX = 5;
 
+type RingFeel = { volume?: number; vibrate?: boolean };
+
 /** My note in the result: what happens now (an option, in my words). */
 export const CALL_NOTE = `It rings for ${RING_MS / 1000} s on the devices in ringing. When they pick up, my live voice opens with my first sentence (say, else why) and carries the talk; their words reach me as their lines in this chat. If nobody picks up, it stops by itself. A decline ("Declined") or no answer ("Not answered") comes back to me as a turn, and when they are in a call my result says "Busy" – then I write in the chat or call again later.`;
 /** Calls rebuilt: the ringing note names the devices and how loud ("Pixel (sound), Office PC (display only)"). */
-export const ringingNote = (devices: readonly RingDevice[], feel: Pick<RingFeel, 'volume' | 'vibrate'> = {}) => {
+export const ringingNote = (devices: readonly RingDevice[], feel: RingFeel = {}) => {
   const how = (one: RingDevice) => one.alert === 'sound' ? ['sound', ...(feel.volume !== undefined ? [`volume ${feel.volume}`] : []), ...(feel.vibrate === false ? ['no vibration'] : [])].join(', ') : 'display only';
   return `${CALL_NOTE} Ringing: ${devices.map((one) => `${one.name} (${how(one)})`).join(', ')}.`;
 };
