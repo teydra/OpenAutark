@@ -226,6 +226,14 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .message-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .important-marker { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .message-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); }
+.message-failure.model-limit { display: grid; justify-items: start; gap: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); }
+.model-limit strong { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.model-limit strong .icon { color: var(--danger); flex-shrink: 0; }
+.model-limit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.model-limit-pick.button { min-height: 32px; border: 1px solid var(--border); }
+@media (pointer: coarse) { .model-limit-pick.button { min-height: 44px; } }
+.model-limit details { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
+.model-limit summary { cursor: pointer; }
 .message-failure.state-stopped { color: var(--muted); }
 .message-failure .text-button { padding: 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
 .message-failure .text-button:hover { color: var(--text); }

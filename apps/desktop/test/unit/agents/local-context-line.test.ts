@@ -69,6 +69,7 @@ test('#388 Ollama\'s own too-large check reaches the chat the same way (before: 
   }, 'word '.repeat(6000));
   const { outcome, own, cooled, routes } = await chatTurn(result);
   assert.equal(outcome.status, 'failed');
+  assert.equal(own[0]?.meta.modelContextRequired, Number(own[0]?.meta.error?.match(/^This turn needs about (\d+)/)?.[1]));
   assert.match(own[0]?.meta.error as string, /small's maximum context is 8192\. Choose a model with a larger context window\.$/);
   assert.deepEqual([cooled, routes, outcome.wait], [[], 1, undefined]);
 });

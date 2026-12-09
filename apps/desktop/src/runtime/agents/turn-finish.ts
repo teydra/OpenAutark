@@ -248,6 +248,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
     // in the run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
+    const required = error?.details?.modelContextRequired;
     const failure = result.error?.message ?? 'The turn failed.';
     const owed = () => {
       // The request of this room alone: a newer line folded in from another chat does not take its failure away.
@@ -262,7 +263,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       finalMessage = services.chats.postAgentMessage(conversationId!, agentId, request.runId, {
         ...(files.length ? { files } : {}),
         body: partial, state: stop === 'interrupted' ? 'stopped' : 'failed',
-        meta: { ...meta, error: stop === 'interrupted' ? undefined : failure },
+        meta: { ...meta, error: stop === 'interrupted' ? undefined : failure,
+          ...(stop === 'error' && typeof required === 'number' ? { modelContextRequired: required } : {}) },
       });
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
