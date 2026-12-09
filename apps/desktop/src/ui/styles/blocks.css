@@ -221,6 +221,8 @@ figure.b-chart { margin-inline: 0; container-type: inline-size; }
   border: 1px dashed var(--field); border-radius: var(--r-md); background: var(--sidebar); color: var(--secondary); font-size: calc(13px * var(--ui-text, 1));
 }
 .b-media-load:hover { border-color: var(--focus); color: var(--text); }
+.b-media-note { flex-direction: column; justify-content: center; max-width: min(100%, 360px); line-height: 1.45; text-align: center; }
+.pane-stage .b-media-save { display: none; } /* a side-pane tab's own line holds Save, of the file itself */
 .b-media-load .icon, .b-media-missing .icon { opacity: .7; }
 
 /* file: a deliverable row with Open / Show in folder (desktop) */

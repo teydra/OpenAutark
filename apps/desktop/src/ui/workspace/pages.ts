@@ -114,6 +114,8 @@ function readChosen(): string {
 
 /** Tabs an address is being opened in (main does not list them yet). */
 const opening = new Set<string>();
+/** Panels asked for before the layout arrived: a phone reads its PC's only once its pane opens, often by the very tap that opens a file. */
+const early = new Set<string>();
 const newTabId = () => `web-${newId('req').slice(4)}`;
 
 /** The personal browser exists here (the desktop app). */
@@ -185,6 +187,7 @@ export function openPanel(tab: AppTab, inPlaceOf?: string, space = inPlaceOf ? s
   if (current.some((page) => page.id === id)) setTabs(space, current.filter((page) => page.id === id || page.id !== inPlaceOf).map((page) => page.id === id ? entry : page));
   else if (inPlaceOf && current.some((page) => page.id === inPlaceOf)) setTabs(space, current.map((page) => page.id === inPlaceOf ? entry : page));
   else setTabs(space, [...current, entry]);
+  if (!layoutReady) early.add(id);
   selectPage(id, space);
   opener(space);
 }
@@ -349,16 +352,18 @@ function announceDownloads(pages: readonly WorkspaceBrowserPage[], quiet: boolea
   }
 }
 
-/** What side-tabs.json says now (main's, or the phone's PC's); a blank tab stays where it is, it never goes there. */
+/** What side-tabs.json says now (main's, or the phone's PC's); a blank tab stays where it is, it never goes there. A panel asked for before the first one stays too, and shown. */
 export function acceptLayout(layout: SideSpaces): void {
   const before = spaces.peek();
   const next: Record<string, SpaceTabs> = {};
   for (const key of new Set([...Object.keys(layout), ...Object.keys(before)])) {
-    const blank = before[key]?.tabs.filter((tab) => tab.kind === 'new' || opening.has(tab.id)) ?? [];
+    const mine = before[key]?.tabs.filter((tab) => tab.kind === 'new' || opening.has(tab.id) || early.has(tab.id)) ?? [];
     const listed = layout[key] ? fromSideSpace(layout[key]) : [];
-    const tabs = [...listed, ...blank.filter((tab) => !listed.some((item) => item.id === tab.id))];
-    if (tabs.length) next[key] = { tabs, shown: restoredTabId(tabs, layout[key]?.shown ?? before[key]?.shown ?? '') };
+    const tabs = [...listed, ...mine.filter((tab) => !listed.some((item) => item.id === tab.id))];
+    const asked = early.has(before[key]?.shown ?? '') ? before[key]!.shown : undefined;
+    if (tabs.length) next[key] = { tabs, shown: restoredTabId(tabs, asked ?? layout[key]?.shown ?? before[key]?.shown ?? '') };
   }
+  early.clear();
   layoutReady = true;
   sentLayout = JSON.stringify(layoutOf(next));
   spaces.value = next;

@@ -1,11 +1,13 @@
 // File helpers for the UI: upload browser File/Blob objects to the blob store (inline for
 // small files, in ≤ 4 MB chunks above that – the PWA's /ws frame limit is 6 MB) and turn stored
-// file ids into object URLs for previews/avatars (cached, small files only – identity-sync P8: on a phone's link read in
-// 1 MiB pieces, files.piece; past PREVIEW_KEEP bytes the least recently
-// drawn go first – never one a mounted component holds through useFileUrl – and load again when drawn).
+// file ids into object URLs for previews/avatars (cached; by itself a page loads at most PREVIEW_MAX – identity-sync P8: on
+// a phone's link read in 1 MiB pieces, files.piece; past PREVIEW_KEEP bytes the least recently
+// drawn go first – never one a mounted component holds through useFileUrl – and load again when drawn). 08.12.2026: a
+// phone has no streaming route, so a bigger video, recording or picture (a 39 s 1080×1920 export, its light copy 12 MB)
+// is loaded when the person asks for it, up to PHONE_FILE_MAX (blocks/ui/media-link.tsx).
 // F-52 (wave 2): on a person's device a file for a chat goes up chunked with that chat's id – people
 // upload only into their own chats (runtime/people/uploads.ts); the owner's uploads are unchanged.
-// Owns: base64 encoding, the inline/chunked choice, the preview URL cache.
+// Owns: base64 encoding, the inline/chunked choice, the preview URL cache, the size limits of reading a stored file.
 // Never: keeps file bytes in signals, or holds more than one chunk of a large file in memory.
 
 import { iosStoreTextOnly, isAudioUpload } from './store-text-only.ts';
@@ -18,7 +20,8 @@ import type { FileRef } from '../../shared/model/system.ts';
 import { newId } from '../../shared/ids.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { isPersonSession } from './people.ts';
-import { rpc } from './rpc.ts';
+import { fileSize } from './format.ts';
+import { rpc, RpcError } from './rpc.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024; // per file (concept: 20 MB)
@@ -85,7 +88,27 @@ export async function uploadFile(file: File | Blob, name?: string, target?: Uplo
 }
 
 const urls = new Map<string, Signal<string | null>>();
-const PREVIEW_MAX = 8 * 1024 * 1024;
+/** The most of a stored file a page loads by itself (a preview, a player, a picture). */
+export const PREVIEW_MAX = 8 * 1024 * 1024;
+/**
+ * The most a phone takes over its link, to play or to save. Through the meeting server it is a third more on the wire
+ * (base64) out of the 256 MiB a PC gets there per day (runtime/devices/rendezvous/phone-traffic.ts RELAY_DAY_BUDGET).
+ */
+export const PHONE_FILE_MAX = 100 * 1024 * 1024;
+
+/** "25.5 MB, over the 25 MB limit" – the words every refusal for size uses. */
+export function overLimit(size: number, max: number): string {
+  return `${fileSize(size)}, over the ${Math.round(max / (1024 * 1024))} MB limit`;
+}
+
+/** A read refused for the file's size: asking again changes nothing. */
+export class FileTooLarge extends Error {
+  constructor(size: number, max: number) {
+    super(`This file is ${overLimit(size, max)}.`);
+    this.name = 'FileTooLarge';
+  }
+}
+
 /** Preview bytes the page keeps at most; past it the least recently drawn files that no mounted component holds go (their next draw loads them again). */
 export const PREVIEW_KEEP = 48 * 1024 * 1024;
 /** The cap trim() uses (PREVIEW_KEEP; a test sets a small one). */
@@ -102,13 +125,13 @@ const settled = (error: unknown): boolean => ['not_found', 'forbidden', 'bad_req
 
 /**
  * identity-sync P8: on a phone's link a stored file comes in pieces of at most 1 MiB (one frame each, files.piece), up to
- * `max` bytes. A lost connection does not lose it (main 1.12.2026, an 8 MiB attachment that never arrived): a piece that
- * fails is asked for again at its offset after the one waiting rule's link pace, what arrived stays, and only no new byte
- * for GIVE_UP_MS – or a refusal – ends it. `progress` hears the share that arrived.
+ * `max` bytes, each handed to `take` as it arrives (false: no more wanted). A lost connection does not lose it (main
+ * 1.12.2026, an 8 MiB attachment that never arrived): a piece that fails is asked for again at its offset after the one
+ * waiting rule's link pace, what arrived stays, and only no new byte for GIVE_UP_MS – or a refusal – ends it. `progress`
+ * hears the share that arrived.
  */
-export async function readOverLink(fileId: string, max: number, progress?: (ratio: number) => void, deps: PieceDeps = PIECES): Promise<Blob> {
-  const parts: Uint8Array<ArrayBuffer>[] = [];
-  let mime = '';
+export async function piecesOverLink(fileId: string, max: number, take: (bytes: Uint8Array<ArrayBuffer>, file: { mime: string; size: number }) => boolean | void,
+  progress?: (ratio: number) => void, deps: PieceDeps = PIECES): Promise<void> {
   let tries = 0;
   let moved = deps.now();
   for (let offset = 0; ;) {
@@ -120,23 +143,33 @@ export async function readOverLink(fileId: string, max: number, progress?: (rati
       await deps.wait(againIn(++tries, PACE.link));
       continue;
     }
-    if (piece.size > max) throw new Error(max === PREVIEW_MAX ? 'This file is too large to show here.' : 'The file is larger than 25 MB.');
+    if (piece.size > max) throw new FileTooLarge(piece.size, max);
     const binary = atob(piece.data);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    parts.push(bytes);
-    mime = piece.mime;
     offset += bytes.length;
+    if (!bytes.length && offset < piece.size) throw new Error('The file ended early.');
     tries = 0; moved = deps.now();
+    if (take(bytes, piece) === false) return;
     progress?.(piece.size ? Math.min(1, offset / piece.size) : 1);
-    if (offset >= piece.size || !bytes.length) break;
+    if (offset >= piece.size) return;
   }
+}
+
+/** The whole file over the link as one Blob (each piece becomes a Blob at once, so the script's own memory holds one piece). */
+export async function readOverLink(fileId: string, max: number, progress?: (ratio: number) => void, deps: PieceDeps = PIECES): Promise<Blob> {
+  const parts: Blob[] = [];
+  let mime = '';
+  await piecesOverLink(fileId, max, (bytes, file) => { parts.push(new Blob([bytes])); mime = file.mime; }, progress, deps);
   return new Blob(parts, { type: mime });
 }
 
-async function readBlob(fileId: string): Promise<Blob> {
-  if (onPhoneLink()) return readOverLink(fileId, PREVIEW_MAX);
-  const { dataBase64, mime } = await rpc.call('files.read', { id: fileId, maxBytes: PREVIEW_MAX });
+async function readBlob(fileId: string, max: number, progress: (ratio: number) => void): Promise<Blob> {
+  if (onPhoneLink()) return readOverLink(fileId, max, progress);
+  const { dataBase64, mime } = await rpc.call('files.read', { id: fileId, maxBytes: max }).catch((error: unknown) => {
+    const size = error instanceof RpcError ? (error.data.details as { size?: unknown } | undefined)?.size : undefined;
+    throw typeof size === 'number' && size > max ? new FileTooLarge(size, max) : error;
+  });
   const binary = atob(dataBase64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -149,6 +182,16 @@ const kept = new Map<string, { url: string; bytes: number }>();
 let keptBytes = 0;
 /** How many mounted components hold each file's URL (useFileUrl): those are never freed. */
 const holders = new Map<string, number>();
+/** Files refused for their size, with the limit then: asked again only with a higher one. */
+const refused = new Map<string, number>();
+const arrived = new Map<string, Signal<number>>();
+
+/** The share (0–1) of `fileId`'s running or last load that arrived. */
+export function loadProgress(fileId: string): Signal<number> {
+  let entry = arrived.get(fileId);
+  if (!entry) arrived.set(fileId, (entry = signal(0)));
+  return entry;
+}
 
 /** A draw of `fileId`: it becomes the most recent one. */
 function touch(fileId: string): void {
@@ -167,18 +210,24 @@ function trim(keep?: string): void {
   }
 }
 
-/** The one load of a stored file's object URL (shared by fileUrl and fileUrlReady; forgotten when it fails). */
-function load(fileId: string): Promise<string> {
+/** The one load of a stored file's object URL (shared by fileUrl and fileUrlReady; forgotten when it fails – but not a refusal for its size). */
+function load(fileId: string, max = PREVIEW_MAX): Promise<string> {
+  if ((refused.get(fileId) ?? max) < max) { refused.delete(fileId); loads.delete(fileId); urls.delete(fileId); }
   let pending = loads.get(fileId);
   if (!pending) {
-    pending = readBlob(fileId).then((blob) => {
+    const share = loadProgress(fileId);
+    share.value = 0;
+    pending = readBlob(fileId, max, (ratio) => { share.value = ratio; }).then((blob) => {
       const url = URL.createObjectURL(blob);
       kept.set(fileId, { url, bytes: blob.size }); keptBytes += blob.size;
       trim(fileId);
       return url;
     });
     loads.set(fileId, pending);
-    pending.catch(() => { loads.delete(fileId); urls.delete(fileId); });
+    pending.catch((error: unknown) => {
+      if (error instanceof FileTooLarge) { refused.set(fileId, max); return; }
+      loads.delete(fileId); urls.delete(fileId);
+    });
   } else touch(fileId);
   return pending;
 }
@@ -213,7 +262,7 @@ export function useFileUrl(fileId: string | null | undefined): string | null {
   return fileId ? fileUrl(fileId).value : null;
 }
 
-/** B-084: the same object URL, awaited – a first tap on a file whose preview has not loaded yet. Throws when unavailable. */
-export function fileUrlReady(fileId: string): Promise<string> {
-  return load(fileId);
+/** B-084: the same object URL, awaited – a first tap on a file whose preview has not loaded yet. Throws when unavailable. `max`: a load the person asked for. */
+export function fileUrlReady(fileId: string, max?: number): Promise<string> {
+  return load(fileId, max);
 }
