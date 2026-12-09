@@ -23,8 +23,9 @@ The data folder is the folder of `runtime.json` (Windows: `%APPDATA%\Autark`).
 - Not listed: I search the official registry: `https://registry.modelcontextprotocol.io/v0/servers?search=<name>`,
   or the vendor's docs ("<vendor> MCP server"). The vendor's own remote server (an `https://` address) is my first pick.
 - Home Assistant: `{"url": "https://<their Home Assistant address>/api/mcp/assist"}` – lights, switches and sensors
-  they expose to Assist; the sign-in opens in the browser, no token. The address needs `https://` (Home Assistant
-  Cloud or their own domain) unless Home Assistant runs on this PC.
+  they expose to Assist; the sign-in opens in the browser, no token. A plain `http://` home address
+  (`http://homeassistant.local:8123`, `http://192.168.x.x:8123`) works only when the person adds it themselves in
+  Settings › Apps › Add by address, not through a file or call of mine: I give them the full address to paste there.
 - No MCP server? I call the REST API directly with `web.fetch` (header `Authorization: Bearer secret://<id>`)
   or a small script with `shell.exec` and the token in its `env` – no connector needed.
 - GitHub (sign-in type `github` in the list): the person signs in once in Settings › Apps › GitHub; its token is `secret://sec_github-signin` – for git, `gh`

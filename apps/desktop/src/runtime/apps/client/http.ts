@@ -6,13 +6,14 @@
 // Mcp-Name (base64 form when not header-safe). 401 / 403 insufficient_scope → McpAuthRequired; other statuses →
 // HttpStatusError (status only); a 400 to a request with a session that names no other cause (no body, -32600 or
 // -32000) counts as an expired session too (Python/TS SDK servers). Redirects are followed only within the same
-// origin; https only (http on loopback). Headers of the target merge without regard to case (one value per name);
+// origin; https only (http on loopback, or on `home`, 3.1.138). Headers of the target merge without regard to case (one value per name);
 // a failure while building them (a refresh that failed, a missing vault entry) means nothing was sent. An SSE answer
 // stream that ends without the answer after an event id is resumed (2025-11-25 servers may close it): GET with
 // Last-Event-ID after the server's `retry` (at most 5 s), at most 3 times, within the request's deadline.
 // Owns: that wire. Never: logs or returns a header value, the session id or a body; puts a body into an error.
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { homeOrigin } from '../../../shared/home-address.ts';
 import { McpAuthRequired, McpTransportError, ReconnectNeeded, type HttpTarget } from '../types.ts';
 import { authChallenge } from './challenge.ts';
 import { SseParser } from './sse.ts';
@@ -45,13 +46,18 @@ const NOT_SENT = new Set([
   'DEPTH_ZERO_SELF_SIGNED_CERT', 'SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
 ]);
 
-/** The MCP endpoint as a URL: https, or http on 127.0.0.1 / localhost / [::1]; no user name or password. */
-export function checkHttpUrl(url: string): URL {
+/** The MCP endpoint as a URL: https, or http on 127.0.0.1 / localhost / [::1], or http on `home` (the home-network origin
+ *  of an address the person typed); no user name or password. */
+export function checkHttpUrl(url: string, home?: string): URL {
   let parsed: URL;
   try { parsed = new URL(url); } catch { throw new McpTransportError('The app address is not a valid web address.', false); }
   if (parsed.username || parsed.password) throw new McpTransportError('The app address may not contain a user name or password.', false);
-  const allowed = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && LOOPBACK.has(parsed.hostname));
-  if (!allowed) throw new McpTransportError('The app address must start with https://.', false);
+  const atHome = homeOrigin(parsed.href);
+  const allowed = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && LOOPBACK.has(parsed.hostname)) || (home !== undefined && atHome === home);
+  if (!allowed) {
+    const say = atHome ? 'Plain http:// works only for a home address you added yourself: remove this app, then add it in Settings › Apps › Add by address.' : 'The app address must start with https://.';
+    throw new McpTransportError(say, false);
+  }
   parsed.hash = '';
   return parsed;
 }
@@ -147,7 +153,7 @@ export class HttpWire implements Wire {
   private closed = false;
 
   constructor(target: HttpTarget, deps: HttpWireDeps) {
-    this.url = checkHttpUrl(target.url);
+    this.url = checkHttpUrl(target.url, target.home);
     this.target = target;
     this.fetchFn = deps.fetch;
     this.incoming = deps.incoming;

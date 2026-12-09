@@ -5,7 +5,8 @@
 // entry that needs a key and a connected app that asks for one. MCP additions are preflighted, their keys saved to Secrets,
 // then sent through apps.add as handles; the mailbox form writes mail.json itself. The runtime connects, and
 // a server that signs in opens the PC browser. The
-// Connected row shows how it went. 16.11.2026: what runs on the PC – a local command server, a pasted one, the mailbox –
+// Connected row shows how it went. 3.1.138: a plain http:// home-network address says before Connect that it is not
+// encrypted (addLine). 16.11.2026: what runs on the PC – a local command server, a pasted one, the mailbox –
 // is offered wherever this session manages the PC's files (files.writePath: the owner and the owner's own phone; the runtime
 // checks the same, connected-apps.ts onPc); a device without that adds web servers only.
 // Owns: these rows and dialogs. Never: keeps a typed token or password after saving, writes one into a file, or logs it.
@@ -29,7 +30,7 @@ import { ActionButton, Group, Row, Segmented, useBusy } from './controls.tsx';
 import { APP_CATALOG, searchCatalog, type CatalogEntry } from '../../shared/model/apps-catalog.ts';
 import { catalogConnected } from './apps-catalog.ts';
 import {
-  addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
+  addLine, addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
   type MailFields,
 } from './apps-files.ts';
 import type { KvRow } from './secret-groups.ts';
@@ -155,7 +156,7 @@ function ServerForm(props: { onClose: () => void }) {
       <div class="secret-band-body apps-rows">
         <NameValueRows rows={rows} onChange={setRows} onEnter={save} masked={(row) => holdsSecret(row.name, row.value, kind === 'url')} />
       </div>
-      <DialogActions message={error || blocked || 'Keys and tokens go into Secrets; other values stay in the file'} tone={error ? 'error' : 'muted'}>
+      <DialogActions message={error || blocked || addLine(kind === 'url' ? target : '', 'Keys and tokens go into Secrets; other values stay in the file')} tone={error ? 'error' : 'muted'}>
         <Button variant="secondary" onClick={props.onClose}>Cancel</Button>
         <Button variant="primary" busy={busy} disabled={Boolean(blocked)} onClick={save}>Connect</Button>
       </DialogActions>

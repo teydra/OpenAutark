@@ -7,6 +7,8 @@
 // remote.relay method / relay.updated event (augmenting Methods / EventMap).
 // Never: carries keys, tickets or anything the server could use to read traffic.
 
+import { isHomeHost } from '../home-address.ts';
+
 /** The meeting server every install uses unless settings.devices.relay names another ("" = off): Autark's own, mounted
  * on the TeleCoding relay host under /autark (B-072, 04.11.2026; one Render process, behind Cloudflare). */
 export const DEFAULT_RELAY = 'wss://telecoding-relay.onrender.com/autark';
@@ -77,7 +79,7 @@ export function relayLimitText(until: number, clock: (at: number) => string): st
  * Cloudflare, which already stands in front of the meeting server, so no new party sees the devices' addresses. */
 export const DEFAULT_STUN = ['stun:stun.cloudflare.com:3478'];
 
-const PRIVATE_HOST = /^(localhost|127(?:\.\d{1,3}){3}|10(?:\.\d{1,3}){3}|192\.168(?:\.\d{1,3}){2}|172\.(?:1[6-9]|2\d|3[01])(?:\.\d{1,3}){2}|\[::1\]|[a-z0-9-]+\.local)$/;
+const LOOPBACK_HOST = /^(localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 const ADDRESS = /^(wss?):\/\/(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(?::([0-9]{1,5}))?(\/[A-Za-z0-9._~\/-]*)?$/;
 
 /**
@@ -91,7 +93,7 @@ export function relayAddress(value: string): string | undefined {
   const host = rawHost.toLowerCase();
   if (!host.startsWith('[') && host.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label))) return undefined;
   if (port && (Number(port) < 1 || Number(port) > 65535)) return undefined;
-  if (scheme === 'ws' && !PRIVATE_HOST.test(host)) return undefined;
+  if (scheme === 'ws' && !isHomeHost(host) && !LOOPBACK_HOST.test(host)) return undefined;
   const defaultPort = scheme === 'wss' ? '443' : '80';
   const path = rawPath && rawPath !== '/' ? rawPath.replace(/\/+$/, '') : '';
   return `${scheme}://${host}${port && port !== defaultPort ? `:${port}` : ''}${path}`;

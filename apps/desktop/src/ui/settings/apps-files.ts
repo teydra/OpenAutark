@@ -6,6 +6,7 @@
 // Owns: pure editor transforms, entries forms/paste make, secret extraction, and the legacy desktop mailbox edit.
 // Never: holds a value after handing it to secrets.save, writes a key into a file, or connects anything itself (the runtime does).
 
+import { homeOrigin } from '../../shared/home-address.ts';
 import type { AppStatus, ConnectedApp, MailServer } from '../../shared/model/apps.ts';
 import { isSecretPair, kindForName } from '../../shared/model/key-values.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
@@ -230,13 +231,21 @@ function preflightEntry(entry: Json): Json {
   return out;
 }
 
-/** The paste dialog's check line for servers that parsed: their names, how many keys go into Secrets, a ${…} still to fill in. */
+/** 3.1.138: the one line read before a plain http:// home-network address connects. */
+export const UNENCRYPTED = 'Not encrypted: for your home network only';
+
+/** The add form's line under its fields: that warning for such an address, else `otherwise`. */
+export const addLine = (address: string, otherwise: string): string => (homeOrigin(address) ? UNENCRYPTED : otherwise);
+
+/** The paste dialog's check line for servers that parsed: their names, how many keys go into Secrets, a ${…} still to fill
+ *  in, the plain-http warning (once). */
 export function pasteLine(servers: readonly PastedServer[]): string {
   const keys = servers.reduce((sum, server) => sum + secretSpots(server.entry).length, 0);
   return [
     `Adds ${servers.map((server) => server.name).join(', ')}`,
     keys ? `${keys} ${keys === 1 ? 'key goes' : 'keys go'} into Secrets` : '',
     servers.some((server) => JSON.stringify(server.entry).includes('${')) ? 'fill in each ${…} first' : '',
+    servers.some((server) => homeOrigin(serverAddress(server.entry))) ? UNENCRYPTED : '',
   ].filter(Boolean).join(' · ');
 }
 
