@@ -13,7 +13,8 @@ export function copyMacKeyring(appRoot: string, executable: string): 'copied' | 
     '--test-requirement', '=' + RELEASE_SIGNING_REQUIREMENT, bundle], { ...options, timeout: 15_000 });
   if (signature.status !== 0) return 'unavailable';
   const helper = path.join(path.dirname(appRoot), 'app.asar.unpacked', 'resources', 'computer', 'darwin', 'autark-mac-helper');
-  const copy = spawnSync(helper, ['--copy-autark-keyring'], { ...options, timeout: 120_000 });
+  // Two macOS dialogs with a password: a real person needs minutes (the real-Mac test with 120 s failed when the clicks were slow).
+  const copy = spawnSync(helper, ['--copy-autark-keyring'], { ...options, timeout: 300_000 });
   if (copy.error && (copy.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') return 'denied';
   return copy.status === 0 ? 'copied' : copy.status === 2 ? 'denied' : 'unavailable';
 }
