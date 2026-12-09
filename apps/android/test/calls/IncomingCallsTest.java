@@ -23,6 +23,9 @@ public final class IncomingCallsTest {
         check("First".equals(rings.remove("first")) && rings.latest(start) == null, "the last terminal event removes the card");
 
         String notice = source("CallNotice");
+        check(!notice.contains("UiLang.german") && !source("CallCard").contains("UiLang.german") &&
+                !source("CallScreen").contains("UiLang.german") && !source("CallPermission").contains("UiLang.german"),
+                "the Android incoming-call surfaces are English, independent of profile language");
         check(notice.contains(".setOngoing(true)") && !notice.contains(".setAutoCancel(true)"), "shade notice stays when opened");
         check(notice.contains("Notification.CallStyle.forIncomingCall(caller.build(), decline, accept)"), "system call style supplies both actions");
         check(notice.contains("\"Accept\", accept") &&

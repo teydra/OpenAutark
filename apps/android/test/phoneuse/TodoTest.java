@@ -133,7 +133,7 @@ public final class TodoTest {
         check(!SpeechLang.german(null) && !SpeechLang.german("") && !SpeechLang.german("en") && !SpeechLang.german("en-DE")
                 && !SpeechLang.german("Deutsch") && !SpeechLang.german("dex") && !SpeechLang.german("fr-CH"));
         String base = "app/src/main/java/com/teydralab/autark/android/";
-        for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java",
+        for (String file : new String[] {"KeepAlive.java", "phoneuse/AskNotice.java",
                 "phoneuse/BubblePick.java", "phoneuse/BubbleSettings.java", "phoneuse/Dictation.java", "phoneuse/TodoButton.java",
                 "phoneuse/UseBubble.java", "phoneuse/UseDisclosure.java"}) {
             String text = source(base + file);
