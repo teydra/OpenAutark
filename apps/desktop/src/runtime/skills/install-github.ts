@@ -9,11 +9,15 @@ export const isGitHubSkillFolder = (url: URL): boolean =>
 
 /**
  * `fetch` with the person's GitHub sign-in on GitHub's API and raw host only: their private skill repos work, and 5,000
- * calls an hour instead of 60. Refused with it (revoked, or an organisation that did not approve Autark): read without.
+ * calls an hour instead of 60. Refused with it – HTTP 401/403 (revoked, or an organisation that did not approve Autark) –
+ * it reads once without; any other error (abort, size cap, network) stands as it is.
  */
 export const withSignIn = (fetch: PublicFetch, token: string | undefined): PublicFetch => (url, limit, signal) =>
   token && (url.origin === 'https://api.github.com' || url.origin === 'https://' + GITHUB_RAW)
-    ? fetch(url, limit, signal, 'Bearer ' + token).catch(() => fetch(url, limit, signal))
+    ? fetch(url, limit, signal, 'Bearer ' + token).catch((error: unknown) => {
+      if (error instanceof Error && /HTTP 40[13]\b/.test(error.message)) return fetch(url, limit, signal);
+      throw error;
+    })
     : fetch(url, limit, signal);
 
 export async function gitHubFiles(url: URL, get: (url: URL, limit: number) => Promise<Buffer>, add: AddFile): Promise<void> {
