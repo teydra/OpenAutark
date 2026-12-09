@@ -14,6 +14,7 @@ import { agentNote, colleagueName, realtimeAgent, realtimeChoice, realtimeHistor
 import { personSource } from '../live/stop-detector.ts';
 import { briefText, sectionSizes } from '../live/voice-context.ts';
 import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
+import { voiceOn } from '../../../shared/model/voice-catalog.ts';
 import { LIVE_VOICES } from './live-webrtc.ts';
 import { outsideInstructions } from './outside-leg.ts';
 import type { Held } from './voice-held.ts';
@@ -48,7 +49,8 @@ export function voiceAgentOf(s: RuntimeServices, conversationId: string): string
  * else one picked by its id (skipping the shared voice's), so the same agent always sounds the same.
  */
 export function mouthVoice(own: string | undefined, agentId: string, shared: string): string {
-  const set = own?.trim().toLowerCase();
+  const typed = own?.trim().toLowerCase();
+  const set = typed && LIVE_VOICES.includes(typed) ? typed : voiceOn('openai', own)?.toLowerCase(); // another provider's voice: its tone here
   if (set && set !== shared && LIVE_VOICES.includes(set)) return set;
   let hash = 0;
   for (const char of agentId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;

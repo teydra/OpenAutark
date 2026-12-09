@@ -7,8 +7,9 @@ here before it ships (the release check looks for it).
 
 ## 0.3.44
 
-Faces: every agent gives itself its own face. A new agent (first setup, a hire, a copy) and, after this update, every agent that still has initials or an emoji gets one quiet task of its own, "Give yourself a face" (one per agent, no chat line, no ping), and makes a cut-paper portrait with the agent-portrait skill. Its look line is the new `look` field (agents.update, agents.list); the next agent reads the team's look lines so no two faces look alike. A photo the person chose stays. Settings › agent › Make a new portrait asks the agent for a fresh one.
-Nothing from an older version has to be repaired. An agent that already has a portrait keeps it; one whose "Give yourself a face" task was dropped does not get it again.
+Faces and voices: every agent gives itself its own face and its own voice. A new agent (first setup, a hire, a copy) and, after this update, every agent that still has initials or an emoji, or no voice, gets one quiet task of its own, "Give yourself a face and a voice" (one per agent, no chat line, no ping), and makes a cut-paper portrait with the agent-portrait skill. Its look line is the new `look` field (agents.update, agents.list); the next agent reads the team's look lines so no two faces look alike. A photo the person chose stays. Settings › agent › Make a new portrait asks the agent for a fresh one.
+The voice is `Agent.voice` (already there; nothing is converted). The agent picks one from the list of the voices this company's calls can speak (OpenAI: cedar, ash, echo, ballad, verse, marin, coral, sage, shimmer, alloy; Google: Charon, Fenrir, Orus, Puck, Kore, Aoede, Leda, Zephyr) that no teammate has, and Settings › agent › Voice shows it with a list and a Play button. A voice the person or an older version set stays. On a call that runs on the other provider, the agent speaks with the voice of the same tone there.
+Nothing from an older version has to be repaired. An agent that already has a portrait and a voice keeps both; one whose face-and-voice task was dropped does not get it again.
 
 ## 0.3.43
 

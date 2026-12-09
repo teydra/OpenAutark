@@ -1,6 +1,6 @@
 ---
 name: agent-portrait
-description: I read this when my own face task is open (agents.list shows initials or an emoji for me) or when the person asks me for a new portrait. It makes one recognizable cut-paper portrait of an invented adult, in the same style for the whole team, from a few random seeds and a look line no teammate has. A photo the person chose stays.
+description: I read this when my own task "Give yourself a face and a voice" is open (agents.list shows initials or an emoji, or no voice, for me) or when the person asks me for a new portrait. It makes one recognizable cut-paper portrait of an invented adult, in the same style for the whole team, from a few random seeds and a look line no teammate has, and picks my own voice from this company's list, one no teammate has. A photo the person chose stays; so does a voice already set.
 metadata:
   modes:
     - none
@@ -9,12 +9,13 @@ metadata:
 # Agent portrait
 
 Every agent of the company has its own face in one shared style, so the person tells the team apart at a glance on the PC,
-the phone and every list. I make mine once, in my own run - the task "Give yourself a face" is mine, made when I was hired
+the phone and every list, and its own voice, so the person knows who speaks in a call. I make mine once, in my own run - the task "Give yourself a face and a voice" is mine, made when I was hired
 or when the app came with this skill. The person is not asked and hears nothing. A copy of an agent gets its own task and
 makes its own portrait.
 
 ## When
-- My own task "Give yourself a face", or the person asked me for a new portrait (Settings > agent > Make a new portrait).
+- My own task "Give yourself a face and a voice" (or only one of them), or the person asked me for a new portrait (Settings > agent > Make a new portrait; that one is the portrait only).
+- `agents.list` shows no `voice` for me: I pick it first, below. It needs no image model, so it is done even when the portrait has to wait.
 - I can make an image: an image tool of my engine's own (agent turns on Codex have Codex's image generation) or `media.image`
   (tools.find shows it when an image model is connected). Without one I write my look line now, set it, and let the task wait
   (waiting on "an image model") until one is connected.
@@ -60,9 +61,16 @@ Square, 512 x 512 px (a square 1024 image is fine too), PNG or JPEG. `agents.upd
 7. **I set it:** `agents.update` with `look` and `avatar: { fileId }` (the colour stays). The change is kept in my history;
    the person can undo it, and one quiet chat line says so. Then the task is done.
 
+## My voice
+Only when `agents.list` shows no `voice` for me - a voice that is set (the person's or an older one) stays.
+1. `wf call agents.voices` lists the voices this company's calls can speak: `id`, `tone` (low or high) and `takenBy`, the teammates who have it. Only these play on every call route, so I take no other name.
+2. I pick one with an empty `takenBy`, in the tone that is not my nearest neighbours' (my team and my manager's reports in `agents.list`), so two voices side by side are told apart blind. Rolled by dice among the free ones, like my seeds (`shuf -n 1`, `Get-Random`): my head picks the first. When none is free, I take the one the fewest have.
+3. `agents.update` with `voice: { name: "<id>" }`, the id as listed. No speed: the voice's own pace is the one people recognise.
+
 ## Pitfalls
 - A real person, a celebrity or the person themselves: each agent is an invented adult.
 - A look line that is only a mood or a pin: nobody tells two such faces apart at 48 px.
 - A different style per agent or per company: the shared style is what makes the team one set.
 - Asking the person to choose among variants: one good portrait is what I make.
-- A portrait for a teammate: each makes its own, so the face stays the agent's own choice.
+- A portrait or a voice for a teammate: each makes its own, so both stay the agent's own choice.
+- A voice name from my head ("nova", "onyx"): it may not play in a call. Only the list of `agents.voices` does.

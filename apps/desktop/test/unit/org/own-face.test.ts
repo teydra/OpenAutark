@@ -1,4 +1,4 @@
-// Faces & voices PR A (3.4.24): every agent gets its own task "Give yourself a face" – once, quietly. One function
+// Faces & voices (3.4.24; PR A the face, PR B the voice): every agent gets its own task "Give yourself a face and a voice" – once, quietly. One function
 // (org/own-face.ts giveOwnFaceTask), two callers: a hire (Org.create via OrgDeps.hired) and the company open
 // (giveTeamFaceTasks). A photo the person chose stays; Agent.look is the agent's own look line.
 // Owns: these assertions only. Never: real engines, an image model or blobs.
@@ -9,11 +9,12 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS } from '../../../src/runtime/org/own-face.ts';
+import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS } from '../../../src/runtime/org/own-face.ts';
 import { personPhoto, avatarPatch } from '../../../src/runtime/tools/builtin/agent-avatar.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
+import { VOICE_CATALOG } from '../../../src/shared/model/voice-catalog.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { RESOURCES } from '../store/helpers.ts';
 import { peopleRig } from '../people/rig.ts';
@@ -43,7 +44,7 @@ test('a hire gets its own face task: its own, once, and no ping to the person', 
   assert.equal(rows[0].created_by, dev.id, 'the agent made it for itself');
   const view = h.tasks.get(rows[0].id)!;
   assert.equal(view.title, FACE_TASK_TITLE);
-  assert.equal(view.notes, 'Open the skill agent-portrait and follow it.\nI have no face of my own yet; this task is mine, the person is not asked.', 'the skill holds the steps; the note holds only the way in and the reason');
+  assert.equal(view.notes, 'Open the skill agent-portrait and follow it.\nI have no face and voice of my own yet; this task is mine, the person is not asked.', 'the skill holds the steps; the note holds only the way in and the reason');
   assert.deepEqual(h.notified, [], 'the person hears nothing');
   assert.equal(view.status, 'waiting', 'it starts in a short wait: the first chat is not held up behind a portrait');
   assert.equal(view.waitingOn?.until, h.clock.now() + FACE_START_MS);
@@ -63,7 +64,7 @@ test('run twice, one task: the key is stable per agent, and a finished task is n
   assert.equal(faceTasks(dev.id).length, 1, 'a finished task is the answer: no second one');
 });
 
-test('the company open gives the task only to agents without a picture, and not to the person\'s photo', () => {
+test('the company open gives the task only to agents without a picture or a voice, and not to the person\'s photo with a voice', () => {
   const { h, org, manager, faceTasks } = rig({ hook: false });
   const make = (name: string) => org.create({ name, role: 'Writer', managerId: manager.id, createdBy: manager.id });
   const plain = make('Plain');
@@ -71,7 +72,7 @@ test('the company open gives the task only to agents without a picture, and not 
   const photo = make('Photo');
   const gone = make('Gone');
   org.update(emoji.id, { avatar: { kind: 'emoji', value: '🦊' } });
-  org.update(photo.id, { avatar: { kind: 'image', value: PHOTO } });
+  org.update(photo.id, { avatar: { kind: 'image', value: PHOTO }, voice: { name: 'marin' } });
   org.archive(gone.id);
   assert.equal(faceTasks().length, 0, 'no hook, no task');
   giveTeamFaceTasks(h.services);
@@ -155,4 +156,50 @@ test('the cut-paper style lives once, in the agent-portrait skill; a copy makes 
   assert.match(skill, /Picture yourself on a team good enough to take on the job nobody else wants/, 'the invitation, verbatim');
   assert.doesNotMatch(readFileSync(path.join(RESOURCES, 'skills', 'agent-duplicate', 'SKILL.md'), 'utf8'), /skill `agent-portrait`/, 'no portrait step in the copy skill');
   assert.doesNotMatch(skill, /\bnever\b/i);
+});
+
+// ----------------------------------------------------------------------------------------------- PR B: the voice, in the same task
+
+test('the one task is "a face and a voice": a picture without a voice gets the voice only; with both, nothing', () => {
+  const { h, org, manager, faceTasks } = rig({ hook: false });
+  const make = (name: string) => org.create({ name, role: 'Writer', managerId: manager.id, createdBy: manager.id });
+  const both = make('Both');
+  const photo = make('Photo');
+  const voiceOnly = make('VoiceOnly');
+  const faceOnly = make('FaceOnly');
+  org.update(both.id, { avatar: { kind: 'image', value: PHOTO }, voice: { name: 'marin' } });
+  org.update(photo.id, { avatar: { kind: 'image', value: PHOTO } });
+  org.update(voiceOnly.id, { avatar: { kind: 'emoji', value: '🦊' } });
+  org.update(faceOnly.id, { avatar: { kind: 'initials', value: 'FO' }, voice: { name: 'Kore' } });
+  giveTeamFaceTasks(h.services);
+  const title = (agentId: string) => faceTasks(agentId).map((row) => h.tasks.get(row.id)!.title);
+  assert.deepEqual(faceTasks(both.id), [], 'a picture and a voice: nothing to give');
+  assert.deepEqual(title(photo.id), [VOICE_ONLY_TITLE], 'the person\'s photo stays; only the voice is missing');
+  assert.deepEqual(title(voiceOnly.id), [FACE_TASK_TITLE]);
+  assert.deepEqual(title(faceOnly.id), [FACE_ONLY_TITLE], 'a voice that is set stays');
+  assert.deepEqual(title(manager.id), [FACE_TASK_TITLE]);
+  assert.equal(h.tasks.get(faceTasks(photo.id)[0].id)!.notes, 'Open the skill agent-portrait and follow it.\nI have no voice of my own yet; this task is mine, the person is not asked.');
+  const before = faceTasks().length;
+  giveTeamFaceTasks(h.services);
+  assert.equal(faceTasks().length, before, 'run again: still one per agent');
+});
+
+test('a hire gets face and voice in ONE task, once; an agent that picked its voice is not given the task again', () => {
+  const { h, org, manager, faceTasks } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  assert.equal(faceTasks(dev.id).length, 1);
+  const view = h.tasks.get(faceTasks(dev.id)[0].id)!;
+  assert.equal(view.title, FACE_TASK_TITLE);
+  assert.match(view.doneWhen ?? '', /my voice/);
+  org.update(dev.id, { avatar: { kind: 'image', value: PHOTO }, voice: { name: 'cedar' } });
+  giveTeamFaceTasks(h.services);
+  assert.equal(faceTasks(dev.id).length, 1, 'no second task');
+});
+
+test('the skill picks the voice from agents.voices and sets it with agents.update – the list lives only in the catalog', () => {
+  const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
+  assert.match(skill, /wf call agents\.voices/);
+  assert.match(skill, /`agents\.update` with `voice: \{ name:/);
+  assert.doesNotMatch(skill, /\bnever\b/i);
+  for (const entry of VOICE_CATALOG) assert.doesNotMatch(skill, new RegExp(`\\b${entry.id}\\b`, 'i'), entry.id);
 });

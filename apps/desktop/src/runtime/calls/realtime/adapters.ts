@@ -7,6 +7,7 @@
 // Owns: that list and those rules. Never: reads keys (session.ts passes the key it read), or opens a socket by itself.
 
 import type { Account } from '../../../shared/model/providers.ts';
+import { voiceOn } from '../../../shared/model/voice-catalog.ts';
 import type { SocketFactory, VoiceEngine } from './engine.ts';
 import { GEMINI_LIVE_MODEL, GEMINI_VOICE, GEMINI_VOICES, GeminiLive } from './gemini-live.ts';
 import { DEFAULT_REALTIME_MODEL, DEFAULT_REALTIME_VOICE, OPENAI_VOICES, OpenAiRealtime } from './openai.ts';
@@ -25,14 +26,14 @@ const OPENAI_GA_FAMILY = /^gpt-realtime(-\d+(\.\d+)?)?(-mini)?(-\d{4}-\d{2}-\d{2
 
 const OPENAI_SHAPED: RealtimeAdapter = {
   rank: (model) => (OPENAI_GA_FAMILY.test(model) ? 1 : 0),
-  voice: (name) => { const known = name?.trim().toLowerCase(); return known && OPENAI_VOICES.has(known) ? known : DEFAULT_REALTIME_VOICE; },
+  voice: (name) => { const known = name?.trim().toLowerCase(); return known && OPENAI_VOICES.has(known) ? known : voiceOn('openai', name) ?? DEFAULT_REALTIME_VOICE; }, // another provider's voice: the one of its tone here
   create: ({ key, baseUrl, connect }) => new OpenAiRealtime({ key, baseUrl, connect }),
 };
 
 const GEMINI: RealtimeAdapter = {
   defaultModel: GEMINI_LIVE_MODEL,
   rank: (model) => Number(/gemini-(?:live-)?(\d+(?:\.\d+)?)/i.exec(model)?.[1] ?? 0) - (/thinking/i.test(model) ? 0.5 : 0), // the newest generation first, its plain model before its thinking one
-  voice: (name) => [...GEMINI_VOICES].find((entry) => entry.toLowerCase() === name?.trim().toLowerCase()) ?? GEMINI_VOICE,
+  voice: (name) => [...GEMINI_VOICES].find((entry) => entry.toLowerCase() === name?.trim().toLowerCase()) ?? voiceOn('google', name) ?? GEMINI_VOICE,
   create: ({ key, baseUrl, connect }) => new GeminiLive({ key, baseUrl, connect }),
 };
 

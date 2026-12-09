@@ -14,8 +14,10 @@ import { randomUUID } from 'node:crypto';
 import type { LiveVoiceConfig, LiveVoiceEvents, LiveVoiceSession, VoiceEngineId } from '../../../shared/model/call-live.ts';
 import type { EngineSocket, SocketFactory } from '../realtime/engine.ts';
 import { LastWords, later, type Later } from './last-words.ts';
+import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
 
+export { LIVE_VOICES, liveVoice } from './live-voices.ts';
 export type LiveDialect = 'codex' | 'public';
 
 /** The part of fetch call creation uses (a fake in tests). */
@@ -36,8 +38,6 @@ export const CODEX_LIVE_MODEL = 'gpt-live-1.1-codex';
 export const GPT_LIVE_MODEL = 'gpt-live-1.1';
 export const CODEX_CALLS_URL = 'https://chatgpt.com/backend-api/codex/realtime/calls?intent=quicksilver&architecture=avas';
 export const LIVE_SESSIONS_URL = 'https://api.openai.com/v1/live/sessions';
-/** Live's voices (the agent's voice name when it is one of them, else the first – cove, tested 07.12.2026). */
-export const LIVE_VOICES = ['cove', 'marin', 'cedar', 'alloy', 'ash', 'ballad', 'coral', 'echo', 'sage', 'shimmer', 'verse'];
 /** Context chunks Live takes per event (codex: tested 500 bytes). */
 export const LIVE_CHUNK_BYTES = 500;
 const HISTORY_CHARS = 6_000;
@@ -47,12 +47,6 @@ const SIDEBAND_WINDOW_MS = 15_000;
 /** The headers of a codex-live route for this login. */
 export function codexHeaders(token: string, accountId: string): Record<string, string> {
   return { Authorization: `Bearer ${token}`, 'chatgpt-account-id': accountId, 'OpenAI-Alpha': 'quicksilver=v2' };
-}
-
-/** The voice Live knows for the agent's voice name. */
-export function liveVoice(name: string | undefined): string {
-  const known = name?.trim().toLowerCase();
-  return known && LIVE_VOICES.includes(known) ? known : LIVE_VOICES[0];
 }
 
 /** The standing text a Live session starts with: instructions, the context pack, recent chat lines (newest kept). */

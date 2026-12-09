@@ -10,6 +10,7 @@
 // failures), or stores files.
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { voiceOn } from '../../../shared/model/voice-catalog.ts';
 import { encodeWav, pcm16Samples } from '../../../shared/voice/wav.ts';
 import { endpointFor } from '../../engines/http/common.ts';
 import { GENERATED_MAX_BYTES, mediaExchange, reached, unusable } from '../generate-http.ts';
@@ -124,7 +125,7 @@ async function image(request: GenerationRequest, target: GenerationTarget, ctx: 
 
 async function speech(request: GenerationRequest, target: GenerationTarget, ctx: GenerationContext): Promise<Generated> {
   const voice = request.voice?.trim() ?? '';
-  const chosen = /^voice(key)?_[\w-]{1,100}$/.test(voice) ? voice : VOICES.get(voice.toLowerCase()) ?? DEFAULT_VOICE;
+  const chosen = /^voice(key)?_[\w-]{1,100}$/.test(voice) ? voice : VOICES.get(voice.toLowerCase()) ?? voiceOn('google', voice) ?? DEFAULT_VOICE; // an OpenAI voice: the one of its tone here
   const text = request.text ?? request.prompt;
   // speech_metadata.style steers the delivery (3.8 TTS); preview models read the text verbatim without it
   const style = request.text && request.prompt && request.prompt !== request.text && !/preview/.test(target.model) ? request.prompt.slice(0, 500) : undefined;
