@@ -82,7 +82,7 @@ const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; cha
       alert: { type: 'string', enum: ['sound', 'display'], description: "My choice for this call: sound rings (default); display only shows the call, with no sound and no vibration. The person's own 'Display only' setting for a device and the night quiet hours win over a sound ring (unless urgent and they allowed urgent phone rings)." },
       volume: { type: 'integer', minimum: 0, maximum: 100, description: "How loud a sound ring is, 0–100 of the phone's own ring volume (default 100; the phone's volume setting and silent mode still apply, and its system volume stays as it was). Gentle for a friendly call, high for something that matters." },
       vibrate: { type: 'boolean', description: "Whether a sound ring also vibrates the phone (default true). false: sound only." },
-      urgent: { type: 'boolean', description: 'It cannot wait: passes the one-ring-per-30-min limit; at night a phone may sound if they allowed it.' },
+      urgent: { type: 'boolean', description: 'It cannot wait: at night a phone may sound if they allowed it.' },
     },
     additionalProperties: false,
   },

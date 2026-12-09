@@ -167,15 +167,6 @@ export class Rings {
     return undefined;
   }
 
-  /** Calls rebuilt: the rings of the last hour (who rang when) – RingPolicy's limits. */
-  recent(): Array<{ by: string; at: number }> {
-    const s = this.s;
-    const rows = quiet(() => s.db.all<{ by: string | null; at: number }>(
-      `SELECT json_extract(meta, '$.call.ring.by') AS by, json_extract(meta, '$.call.startedAt') AS at FROM messages WHERE kind = 'status' AND created_at > ? AND json_extract(meta, '$.call.ring.by') IS NOT NULL`,
-      [s.clock.now() - 60 * 60_000]), []);
-    return rows.filter((row): row is { by: string; at: number } => typeof row.by === 'string' && typeof row.at === 'number');
-  }
-
   /** Calls rebuilt: a second agent rings with the running ring – both are in when the person picks up. False: it rings no more. */
   joinRing(callId: string, agentId: string): boolean {
     const entry = this.entries.get(callId);

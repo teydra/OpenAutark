@@ -13,13 +13,12 @@ import { CALL_SETTINGS_DEFAULT } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { localSubs, ownKey, pushTo } from '../../pwa/held.ts';
 import { pushTarget, type PushFetch } from '../../pwa/push.ts';
-import { KvRepo } from '../../store/kv.ts';
 import '../../contracts/people.ts'; // services.people (module augmentation)
 import { chatWakeKey } from '../../chat/delivery.ts';
 import type { Rings } from '../ring.ts';
 import { mayJoin } from './calls-chat.ts';
 import { callHub } from './hub-of.ts';
-import { deviceAlert, planRing, isNight, ringLimit, type RingWorld } from './ring-policy.ts';
+import { deviceAlert, planRing, isNight, type RingWorld } from './ring-policy.ts';
 import { ringTargets, type RingTarget } from './presence.ts';
 
 export interface RingPersonRequest {
@@ -55,37 +54,26 @@ export async function ringWorld(services: RuntimeServices, rings: Rings, targets
     targets: targets ?? await ringTargets(services),
     ...(personCall ? { personCall } : {}),
     ...(ringing ? { ringing: { callId: ringing.callId, agents: ringing.agents } } : {}),
-    recent: rings.recent(),
   };
 }
-
-/** The rings of colleagues that agents asked for in the last hour (kv), for the limits. */
-const RUNG = { ns: 'calls', key: 'colleague-rings' } as const;
-interface ColleagueRing { by: string; person: string; at: number }
 
 /**
  * Team-Call (21.11.2026) + Calls rebuilt §2.6: a colleague – a person who is a member of the call's chat – is rung into a
  * running call: a push to their devices (their own subscriptions on this PC) that opens the chat, where their PC window
  * shows Join; the call lists them as ringing. Someone outside the chat is refused (add them to the chat first).
  * Review 07.12.2026 (P3-1): RingPolicy holds for them too – each device as loud as its setting and the night allow
- * (never urgent, so a night ring is display only), and an agent's rings count in the limits per colleague. The person's
- * own tap (`byPerson`) is not limited. `wanted` is their id; call.invite turns a name into it first (chat-joins.ts namedOne).
+ * (never urgent, so a night ring is display only). 09.12.2026: no ring limits any more; a colleague who is ringing in
+ * this call already is not rung a second time by an agent (the person's own tap, `byPerson`, rings again). `wanted` is their id; call.invite turns a name into it first (chat-joins.ts namedOne).
  */
 export async function ringColleague(services: RuntimeServices, call: Pick<CallLiveState, 'callId' | 'conversationId' | 'people'>, agentId: string, wanted: string, why: string, options: { alert?: RingAlert; byPerson?: boolean; /** Tests: the push service's fetch. */ fetch?: PushFetch } = {}): Promise<{ person: string; devices: string[] } | { why: string }> {
   const key = wanted.trim().toLowerCase();
   const member = quiet(() => services.chats.members(call.conversationId), []).find((one) => one.kind === 'human' && one.memberId !== HUMAN_ID && one.leftAt === undefined && one.memberId.toLowerCase() === key);
   if (!member) return { why: "not a person in this call's chat – add them to the chat first" };
   if (call.people.some((person) => person.id === member.memberId && person.state === 'in')) return { why: 'already in the call' };
+  if (!options.byPerson && call.people.some((person) => person.id === member.memberId && person.state === 'ringing')) return { why: 'already ringing for this call – their answer comes in the call' };
   const own = await ownKey(services).catch(() => undefined);
   const subs = own ? localSubs(services.db, own.pub, services.clock.now()).filter((sub) => sub.person === member.memberId) : [];
-  // read, check and write with no await in between: two invites at once count each other
   const now = services.clock.now();
-  const kv = new KvRepo(services.db);
-  const rung = (kv.get<ColleagueRing[]>(RUNG.ns, RUNG.key) ?? []).filter((ring) => ring.at > now - 60 * 60_000);
-  if (!options.byPerson) {
-    const limit = ringLimit(agentId, rung.filter((ring) => ring.person === member.memberId), now, false, false);
-    if (limit) return { why: limit };
-  }
   const settings = quiet(() => services.settings.get(), undefined);
   const calls = { ...CALL_SETTINGS_DEFAULT, ...(settings?.calls ?? {}) };
   const night = isNight(now, settings?.profile?.timezone, settings?.notifications?.quietHours);
@@ -95,7 +83,6 @@ export async function ringColleague(services: RuntimeServices, call: Pick<CallLi
     return 'alert' in one ? [{ sub, alert: one.alert }] : [];
   });
   if (subs.length > 0 && loud.length === 0) return { why: 'their devices are set to never ring' };
-  if (!options.byPerson) kv.set(RUNG.ns, RUNG.key, [...rung, { by: agentId, person: member.memberId, at: now }], now);
   const agent = quiet(() => services.org.get(agentId)?.name, undefined) ?? 'An agent';
   const { url } = pushTarget({ kind: 'important', conversationId: call.conversationId });
   for (const alert of ['sound', 'display'] as const) {

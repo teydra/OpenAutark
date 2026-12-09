@@ -17,7 +17,7 @@ import type { RuntimeServices } from '../../../../src/runtime/contracts.ts';
 import { ringTargets, type RingTarget } from '../../../../src/runtime/calls/live/presence.ts';
 import { useCallHub } from '../../../../src/runtime/calls/live/hub-of.ts';
 import { ringColleague } from '../../../../src/runtime/calls/live/ring-person.ts';
-import { deviceAlert, isNight, planRing, RING_AGENT_GAP_MS, type RingAsk, type RingWorld } from '../../../../src/runtime/calls/live/ring-policy.ts';
+import { deviceAlert, isNight, planRing, type RingAsk, type RingWorld } from '../../../../src/runtime/calls/live/ring-policy.ts';
 import { createCalls, stopCalls } from '../../../../src/runtime/calls/wiring.ts';
 import { DevicesRepo } from '../../../../src/runtime/devices/repo.ts';
 import type { PushFetch } from '../../../../src/runtime/pwa/push.ts';
@@ -46,7 +46,7 @@ const LAPTOP: RingTarget = { device: 'dev_laptop', name: 'Laptop', n: 2, kind: '
 const PHONE: RingTarget = { device: 'dev_pixel', name: 'Pixel phone', n: 3, kind: 'phone', inUse: false };
 
 const world = (extra: Partial<RingWorld> = {}, settings: Partial<CallSettings> = {}): RingWorld => ({
-  now: NOW, night: false, settings: { ...CALL_SETTINGS_DEFAULT, ...settings }, targets: [PC, LAPTOP, PHONE], recent: [], ...extra,
+  now: NOW, night: false, settings: { ...CALL_SETTINGS_DEFAULT, ...settings }, targets: [PC, LAPTOP, PHONE], ...extra,
 });
 const ask = (extra: Partial<RingAsk> = {}): RingAsk => ({ agentId: 'ag_ava', devices: 'auto', alert: 'sound', urgent: false, ...extra });
 
@@ -104,18 +104,15 @@ test('planRing: loudness – display only by setting or at night, said in skippe
   assert.equal(never.outcome, 'refused');
 });
 
-test('planRing: knock in the person\'s call; join a running ring; queue behind two; the limits', () => {
+test('planRing: knock in the person\'s call; join a running ring; queue behind two; one ring at a time per agent, no other limit', () => {
   assert.deepEqual([planRing(ask(), world({ personCall: { callId: 'call_x' } })).outcome, planRing(ask(), world({ personCall: { callId: 'call_x' } })).callId], ['knock', 'call_x']);
   assert.equal(planRing(ask(), world({ ringing: { callId: 'call_r', agents: ['ag_ben'] } })).outcome, 'join-ring');
   assert.equal(planRing(ask(), world({ ringing: { callId: 'call_r', agents: ['ag_ben', 'ag_mia'] } })).outcome, 'queued');
-  const three = [{ by: 'ag_ben', at: NOW - 50 * 60_000 }, { by: 'ag_mia', at: NOW - 40 * 60_000 }, { by: 'ag_theo', at: NOW - 10 * 60_000 }];
-  const full = planRing(ask({ urgent: true }), world({ recent: three }));
-  assert.deepEqual([full.outcome, /3 times in the last hour/.test(full.why ?? '')], ['refused', true], 'three per hour, urgent or not');
-  const mine = planRing(ask(), world({ recent: [{ by: 'ag_ava', at: NOW - 10 * 60_000 }] }));
-  assert.equal(mine.outcome, 'refused');
-  assert.match(mine.why ?? '', /in 20 min/);
-  assert.equal(planRing(ask({ urgent: true }), world({ recent: [{ by: 'ag_ava', at: NOW - 10 * 60_000 }] })).outcome, 'ring', 'urgent passes the 30 minutes');
-  assert.equal(planRing(ask(), world({ recent: [{ by: 'ag_ava', at: NOW - RING_AGENT_GAP_MS - 1 }] })).outcome, 'ring');
+  const own = planRing(ask(), world({ ringing: { callId: 'call_r', agents: ['ag_ava'] } }));
+  assert.deepEqual([own.outcome, own.callId, own.devices], ['refused', 'call_r', []], 'my own ring runs: no second ring');
+  assert.match(own.why ?? '', /still running; its answer .* comes as my result/);
+  // 09.12.2026 (Stanislaus): no 3-per-hour cap and no 30-minute gap – ring after ring, urgent or not.
+  for (let n = 0; n < 6; n += 1) assert.equal(planRing(ask({ urgent: n % 2 === 0 }), world()).outcome, 'ring');
 });
 
 test('ringTargets: the person\'s own devices, this PC first, in use by idle time and last request; another person\'s and revoked devices never', async () => {
@@ -273,14 +270,17 @@ test('P3-1: ringing a colleague keeps the night, their device\'s setting and the
   assert.deepEqual(await ring('ag_ava'), { person: 'per_ben', devices: ['dev_col'] });
   assert.deepEqual(sent.at(-1), { alert: 'sound', silent: undefined });
   assert.equal(hub.state('call_1')!.people[0].name, 'Ben', 'their name, not their id');
-  assert.match((await ring('ag_ava') as { why: string }).why, /less than 30 minutes ago; I may ring again in 30 min\.$/);
+  assert.match((await ring('ag_ava') as { why: string }).why, /already ringing for this call/, 'one ring at a time: no second ring while theirs runs');
+  const unring = () => hub.setPeople('call_1', []); // their ring ended unanswered
+  unring();
   settings({ notifications: { quietHours: { from: '08:00', to: '10:00' } }, calls: { ringNight: 'phone-sound' } });
   await ring('ag_theo');
   assert.deepEqual(sent.at(-1), { alert: 'display', silent: true }, 'night: display only');
+  unring();
   settings({});
   await ring('ag_mia', { alert: 'display' });
+  unring();
   assert.deepEqual(sent.at(-1), { alert: 'display', silent: true });
-  assert.match((await ring('ag_lea') as { why: string }).why, /3 times in the last hour/);
   assert.equal('person' in await ring('ag_ava', { byPerson: true }), true, 'the person\'s own tap is not limited');
   settings({ calls: { ringNight: 'display', devices: { dev_col: 'never' } } });
   const count = sent.length;
