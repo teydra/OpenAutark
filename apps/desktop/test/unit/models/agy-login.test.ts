@@ -108,11 +108,11 @@ async function fake(options: { found?: boolean; home?: string } = {}) {
 
 type Fake = Awaited<ReturnType<typeof fake>>;
 
-function imageServices(f: Fake, accounts: Account[], uses: Record<string, string> = {}, codex = fakeCodex(async () => ({ text: '', stop: 'error' }) as EngineTurnResult)): RouteServices {
+function imageServices(f: Fake, accounts: Account[], uses: Record<string, string> = {}, codex = fakeCodex(async () => ({ text: '', stop: 'error' }) as EngineTurnResult)): RouteServices & Parameters<typeof agyImage>[0] {
   return {
     ...services(accounts, uses, 'gpt-image-1', [LUNA]), catalog: { list: () => [LUNA], get: () => LUNA },
     engines: codex.engines, paths: { temp: path.join(f.dir, 'temp') }, log: { warn: () => {}, info: () => {} }, agy: f.agy,
-  } as unknown as RouteServices;
+  } as unknown as RouteServices & Parameters<typeof agyImage>[0];
 }
 
 test('Antigravity is not an image choice but remains a speech choice', async () => {
@@ -122,7 +122,7 @@ test('Antigravity is not an image choice but remains a speech choice', async () 
     assert.deepEqual(ids([GOOGLE]), []);
     assert.deepEqual(ids([GOOGLE, PLAN]), ['codex']);
     assert.deepEqual(ids([GOOGLE, PLAN], { image: 'antigravity' }), ['codex']);
-    assert.equal(agyAccount({ ...imageServices(f, [GOOGLE]), agy: undefined } as never), undefined);
+    assert.equal(agyAccount({ ...imageServices(f, [GOOGLE]), agy: undefined }), undefined);
     assert.deepEqual(loginsFor(imageServices(f, [GOOGLE]), STT_LOGINS, 'stt').picks.map((pick) => pick.login.value), ['antigravity']);
     const chosen = routesFor(imageServices(f, [PLAN, GOOGLE], { image: 'antigravity' }), 'image');
     assert.equal(chosen.first?.via === 'plan' && chosen.first.login.value, 'codex');
