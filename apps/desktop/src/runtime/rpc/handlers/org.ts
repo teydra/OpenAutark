@@ -51,7 +51,7 @@ import type { OpenWork } from '../../../shared/api/events.ts';
 
 const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
 /** Fields the human may change through agents.update (identity, org place, model policy, the pause switch). */
-const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills', 'modelPolicy', 'managerId', 'spaceId', 'team', 'deviceId', 'voice', 'status'] as const;
+const AGENT_PATCH = ['name', 'role', 'avatar', 'instructions', 'mode', 'skills', 'modelPolicy', 'managerId', 'spaceId', 'team', 'deviceId', 'voice', 'look', 'status'] as const;
 /** The only statuses from outside: Pause and Resume. 'working', 'waiting' and 'error' are the runtime's own. */
 const STATUS_FROM_OUTSIDE = ['paused', 'idle'] as const;
 

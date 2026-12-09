@@ -103,6 +103,15 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   for (const label of ['Name', 'Role', 'Instructions']) assert.equal(await editor.getByLabel(label, { exact: true }).count(), 1, label);
   await shot('agent-editor-01-open-light');
 
+  // 3.4.24: "Make a new portrait" asks the agent itself – one task for it, made by the person; the editor stays as it is.
+  await editor.getByRole('button', { name: 'Make a new portrait' }).click();
+  await page.getByText('Lena is making a new portrait').first().waitFor({ timeout: 10_000 }); // the status line says so
+  const asked = (await rpc.call('tasks.list', {})).filter((task) => task.title === 'Make a new portrait' && task.assigneeId === lena.id);
+  assert.equal(asked.length, 1, 'one task for Lena');
+  assert.match(asked[0].notes, /agent-portrait/);
+  assert.equal(await editor.getByRole('button', { name: 'Save' }).isDisabled(), true, 'asking changes nothing in the form');
+  await shot('agent-editor-01b-new-portrait');
+
   // Emoji avatar with a palette color.
   await editor.getByRole('radio', { name: 'Emoji', exact: true }).click();
   await editor.locator('.avatar-emoji-pick', { hasText: '🎬' }).click();

@@ -8,7 +8,8 @@ here before it ships (the release check looks for it).
 ## 0.3.43
 
 Phone: a big video, recording or picture from a chat now plays on the phone (it loads when the person taps "Load video", and shows how far it is), and Save to phone / Download saves a big file instead of showing a bare icon: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). A file that cannot be played, shown or saved says why in plain words and how to get it. Nothing is read or sent until the person taps.
-Nothing from an older version has to be repaired.
+Faces: every agent gives itself its own face. A new agent (first setup, a hire, a copy) and, after this update, every agent that still has initials or an emoji gets one quiet task of its own, "Give yourself a face" (one per agent, no chat line, no ping), and makes a cut-paper portrait with the agent-portrait skill. Its look line is the new `look` field (agents.update, agents.list); the next agent reads the team's look lines so no two faces look alike. A photo the person chose stays. Settings › agent › Make a new portrait asks the agent for a fresh one.
+Nothing from an older version has to be repaired. An agent that already has a portrait keeps it; one whose "Give yourself a face" task was dropped does not get it again.
 
 ## 0.3.42
 
