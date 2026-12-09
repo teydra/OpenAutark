@@ -18,7 +18,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isLater, needsYou, onForYouList } from '../../shared/model/todo-later.ts';
-import { isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
 import { cardAsks, type WaitingCard } from '../../shared/model/waiting-cards.ts';
 
 /** How many quest colours there are (tokens.css --wf-c1 … --wf-c8, the mockup's eight). */
@@ -162,13 +162,16 @@ export function stillShown(done: PageLists['done'], news: (taskId: string) => bo
  * row's `done`; a dropped one is gone). Order: running, then waiting on the person, then the unfinished newest first, then
  * the done ones. `cards`: the ids a Needs you card already answers – they show there. ?owner= narrows it like Working.
  */
+/** How far up the parents "Asked by you" looks for a given quest above a to-do (quests nest at most a few levels). */
+const PARENT_HOPS = 8;
+
 function askedByYou(index: ReadonlyMap<string, Task>, input: ListsInput, makeRow: (task: Task) => WorkRow, cards: ReadonlySet<string>): WorkRow[] {
   const all = new Map<string, Task>(index);
   for (const task of input.finished) if (!all.has(task.id)) all.set(task.id, task);
   const given = (task: Task) =>
     giverOf(task) === HUMAN_ID && !isMine(task) && (isOpen(task) || (task.status === 'done' && (task.completedAt ?? 0) >= input.dayStart));
   const underAsk = (task: Task) => {
-    for (let id = task.parentId, hops = 0; id && hops < 8; hops++) {
+    for (let id = task.parentId, hops = 0; id && hops < PARENT_HOPS; hops++) {
       const parent = all.get(id);
       if (!parent) return false;
       if (given(parent)) return true;
@@ -194,9 +197,6 @@ export const ASKED_SHOWN = 6;
 export function askedShown(rows: readonly WorkRow[], open: boolean): WorkRow[] {
   return open ? [...rows] : rows.slice(0, ASKED_SHOWN);
 }
-
-/** Who gave a task: the one who last gave it its owner, else its maker – the rule of the runtime's TaskFilter.givenBy. */
-export const giverOf = (task: Pick<Task, 'assignedBy' | 'createdBy'>): string => task.assignedBy ?? task.createdBy;
 
 /** The page's lists on today (see the header). */
 export function pageLists(input: ListsInput): PageLists {

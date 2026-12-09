@@ -75,7 +75,7 @@ export function TaskLists(props: TaskListsProps) {
       {lists.askedByYou.length > 0 && (
         <>
           <Head title="Asked by you" count={count(lists.askedByYou.length)} />
-          <ul class="todo-rows work-rows asked-rows" aria-label="Asked by you">{askedShown(lists.askedByYou, askedOpen.value).map(theirs)}</ul>
+          <ul class="todo-rows work-rows asked-rows" aria-label="Asked by you">{askedShown(lists.askedByYou, askedOpen.value).map((row) => <WorkRow key={row.task.id} row={row} index={index} now={now} selected={props.selected === row.task.id} noCreated />)}</ul>
           {lists.askedByYou.length > ASKED_SHOWN && (
             <button type="button" class={`tasks-fold${askedOpen.value ? ' open' : ''}`} aria-expanded={askedOpen.value} onClick={() => toggle(askedOpen)}>
               <Icon name="caret-right" size={14} />{askedOpen.value ? 'Fewer' : `All ${lists.askedByYou.length}`}

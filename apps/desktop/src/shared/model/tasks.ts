@@ -197,6 +197,11 @@ export const UNFINISHED: readonly TaskStatus[] = ['open', 'waiting'];
 
 export function isFinished(status: TaskStatus): boolean { return status === 'done' || status === 'dropped'; }
 
+/** Who gave the task: the one who last gave it its owner, else its maker ("given by"; the rule of TaskFilter.givenBy). */
+export function giverOf(task: Pick<Task, 'createdBy' | 'assignedBy'>): string {
+  return task.assignedBy ?? task.createdBy;
+}
+
 /**
  * The words that make a person's to-do repeat (Repeat › Daily · Weekdays · Weekly, a timer block's `repeat`): presets – each
  * writes one ScheduleSpec at the to-do's time (runtime/schedules/when.ts presetSpec, the translator of tasks.remind's words),

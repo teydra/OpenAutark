@@ -10,8 +10,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Schedule, Task } from '../../../src/shared/model/tasks.ts';
 import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
+import { giverOf } from '../../../src/shared/model/tasks.ts';
 import {
-  HUES, doerOf, doneToday, forYou, nextNote, pageLists, ASKED_SHOWN, askedShown, giverOf, questChoices, questHue, questLines, questProgress, stillShown, type ListsInput,
+  HUES, doerOf, doneToday, forYou, nextNote, pageLists, ASKED_SHOWN, askedShown, questChoices, questHue, questLines, questProgress, stillShown, type ListsInput,
 } from '../../../src/ui/tasks/page-model.ts';
 
 const NOW = Date.UTC(2026, 10, 20, 8, 40);
