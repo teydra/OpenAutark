@@ -240,8 +240,8 @@ export interface LiveVoiceConfig {
 export interface LiveVoiceEvents {
   heardPartial(text: string, source: AudioSource): void;
   heard(text: string, source: AudioSource): void;
-  /** A finished voice answer: its text, words spoken and how much the person heard (barge-in). */
-  said(text: string, heard: { words: number; heardChars?: number }): void;
+  /** A finished voice answer: its text, words spoken and how much the person heard (barge-in). `by`: the agent whose row it is, when the engine stored it itself (the talker's row author); else the speaker the hub knows. */
+  said(text: string, heard: { words: number; heardChars?: number; by?: string }): void;
   speechStarted(): void;
   answerStarted(): void;
   answerDelta?(): void; // a piece of the running answer arrived (audio or its transcript): the floor's sign its holder is alive
