@@ -46,6 +46,8 @@ test('no line in Trust AI mode, during the first run, before the snapshots or wh
   assert.equal(secureNotice(input('secure', { loaded: false }), () => undefined), null);
   assert.equal(secureNotice(input('secure', { writable: false }), () => undefined), null);
   assert.equal(secureNotice(input('secure', { settings: null }), () => undefined), null);
+  assert.equal(secureNotice(input('secure', { chat: true }), () => undefined), null, 'never over an open chat: it covered the Manager\'s first lines');
+  assert.ok(secureNotice(input('secure', { chat: false }), () => undefined));
 });
 
 /** Every rpc call setSecurityMode makes, in order; `fail` makes that method throw once. */

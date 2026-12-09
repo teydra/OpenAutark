@@ -22,11 +22,13 @@ import { restoreAtStart, runStopSteps, stopSteps } from './compose/lifecycle.ts'
 import { keepOwnerDirects } from './chat/direct.ts';
 import { recordStart } from './system/install-record.ts';
 import { sendUpdateNote } from './system/update-note.ts';
+import { giveTeamFaceTasks } from './org/own-face.ts';
 import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
 import { startOldData } from './old-data/consent.ts';
 import { startStar } from './github/star.ts';
+import { startFirstAnswer } from './onboarding/first-answer.ts';
 import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
@@ -127,6 +129,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offOldData = startOldData(s);
   // Task 3.1.152: the person's answer to "star OpenAutark?" (greeting or task from Autark) – read by code, a star only on
   // their yes (github/star.ts); after a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
+  const offFirstAnswer = startFirstAnswer(s, () => giveFeedTasks(s)); // 09.12.2026: the cards and the star task wait for the first useful answer
   const offStar = startStar(s, { token: async () => s.github?.token() });
   const offGitHub = s.github?.observe((view) => { if (view.state === 'signed-in') useSignInForGitHubApps(s); });
   // 07.12.2026: every few hours a cheap model writes who is on what into <data>/company-picture.md, for the task router and
@@ -140,6 +143,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // B-057: a split's cut run is its part's (put back by splits/reconcile.ts) – no recovery note wakes its main self.
   const continued = s.ownership.recover({ interruptedRuns: recoveryRuns(s.runs, runs.runIds) });
   sendUpdateNote(s, options.version); // before recordStart advances the version marker
+  try { giveTeamFaceTasks(s); } catch (error) { log.warn('face tasks not made', { error: String(error) }); } // 3.4.24: every agent without a face gets its own quiet task, once (org/own-face.ts)
   // RC1: one notice after an update or a crash ("Updated to X · N tasks continued"), read by system.info.
   try { recordStart(s, { version: options.version, interrupted: runs.interrupted, continued }); } catch (error) { log.warn('start notice not stored', { error: String(error) }); }
 
@@ -198,6 +202,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offBackWake();
       offMoves();
       offOldData();
+      offFirstAnswer();
       offStar();
       offGitHub?.();
       s.github?.cancel();

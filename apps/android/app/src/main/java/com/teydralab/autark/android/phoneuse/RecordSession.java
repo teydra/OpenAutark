@@ -1,0 +1,107 @@
+// Owns: the states of one input recording on the phone (owner 09.12.2026: "man klickt selbstständig auf Aufnehmen, also auf
+// Start und dann auf Stopp, weil sonst nimmt es alles auf"): WAITING (the small bar is up, the person uses the phone as
+// always – wakes it, swipes up to the keypad – and nothing is seen), RECORDING (between Start and Stop), then exactly one
+// end: DONE (Stop), CANCELLED (✕), LOST (a touch the recorder missed), TIMEOUT (the clock: arm() for Start, again for Stop). It keeps the strokes of the take and says
+// what may be kept: only a stroke made between Start and Stop, never one from the bar, nothing after the end; "Nochmal"
+// clears the take and records on. Nothing ends it but those taps and the clock – a screen that turns off or a keyguard that
+// comes is not a state here, so the recording stays open (the bar keeps the screen on, RecordOverlay).
+// Pure Java, so a host test pins it (test/phoneuse/RecordSessionTest.java). Never: Android classes, a point or a label.
+package com.teydralab.autark.android.phoneuse;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+final class RecordSession {
+    enum Phase { WAITING, RECORDING, DONE, CANCELLED, LOST, TIMEOUT }
+
+    private final AtomicReference<Phase> phase = new AtomicReference<>(Phase.WAITING);
+    private final List<Map<String, Object>> take = new ArrayList<>();
+
+    /** The one recording this phone holds at a time (09.12.2026: two calls at 09:37 ended each other). */
+    private static final AtomicReference<RecordSession> OPEN = new AtomicReference<>();
+
+    /** Takes the phone's one recording slot for `session`; false while another recording is open (that one is left alone). */
+    static boolean open(RecordSession session) { return OPEN.compareAndSet(null, session); }
+
+    /** Gives the slot back – only the session that holds it. */
+    static void release(RecordSession session) { OPEN.compareAndSet(session, null); }
+
+    /** A recording is open on this phone right now. */
+    static boolean busy() { return OPEN.get() != null; }
+
+    static final String ALREADY_OPEN = "A recording is already open on this phone. The person finishes or cancels it first; I did not touch it, and nothing new was recorded.";
+
+    Phase phase() { return phase.get(); }
+
+    boolean ended() { return phase.get().ordinal() >= Phase.DONE.ordinal(); }
+
+    /** Start: only from WAITING. */
+    boolean start() { return phase.compareAndSet(Phase.WAITING, Phase.RECORDING); }
+
+    /** Stop: only while recording – a Stop before Start is no recording. */
+    boolean stop() { return phase.compareAndSet(Phase.RECORDING, Phase.DONE); }
+
+    /** ✕: at any time before the end. */
+    boolean cancel() { return end(Phase.CANCELLED); }
+
+    /** A touch the recorder missed: only while recording. */
+    boolean lost() { return phase.compareAndSet(Phase.RECORDING, Phase.LOST); }
+
+    /** The clock ran out, before Start or before Stop. */
+    boolean timeout() { return end(Phase.TIMEOUT); }
+
+    private boolean end(Phase to) {
+        return phase.compareAndSet(Phase.WAITING, to) || phase.compareAndSet(Phase.RECORDING, to);
+    }
+
+    /** Whether a touch that came down now is a stroke of the take: while recording, and not on the bar. */
+    boolean takes(boolean onBar) { return !onBar && phase.get() == Phase.RECORDING; }
+
+    private int pending;
+    private volatile long dueNanos;
+
+    /**
+     * Gives the person `seconds` from `nowNanos`: at the bar's first showing for Start, and again at Start for Stop – each step
+     * has its own time (review 09.12.2026: one clock for both left a late Start almost no time to enter the code).
+     */
+    void arm(long nowNanos, long seconds) { dueNanos = nowNanos + seconds * 1_000_000_000L; }
+
+    /** The time left for the step the person is on; zero or less once it ran out. */
+    long leftNanos(long nowNanos) { return dueNanos - nowNanos; }
+
+    /**
+     * A finger just came up on the layer: true when that stroke belongs to the take – while recording. The stroke is read
+     * and passed on a moment later (add), possibly after the person's Stop, and still counts: it was made before it.
+     */
+    synchronized boolean accept() {
+        if (phase.get() != Phase.RECORDING) return false;
+        pending++;
+        return true;
+    }
+
+    /** An accepted stroke, read, into the take; false (nothing kept) for one never accepted or when the recording ended another way than Stop. */
+    synchronized boolean add(Map<String, Object> stroke) {
+        if (pending == 0) return false;
+        pending--;
+        Phase now = phase.get();
+        if (now != Phase.RECORDING && now != Phase.DONE) return false;
+        take.add(stroke);
+        return true;
+    }
+
+    int size() { synchronized (this) { return take.size(); } }
+
+    /** "Nochmal": what was recorded since Start goes, the recording goes on. False outside a recording. */
+    synchronized boolean redo() {
+        if (phase.get() != Phase.RECORDING) return false;
+        take.clear();
+        return true;
+    }
+
+    /** What the person recorded: the take after Stop, nothing after any other end or before one. */
+    synchronized List<Map<String, Object>> kept() {
+        return phase.get() == Phase.DONE ? new ArrayList<>(take) : new ArrayList<>();
+    }
+}

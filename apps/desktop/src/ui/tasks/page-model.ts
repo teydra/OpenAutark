@@ -4,6 +4,10 @@
 //   Needs you   one card per question that waits on the person (shared/model/waiting-cards.ts) and the person's tasks
 //               that need them now – shared/model/todo-later.ts needsYou, the one rule of the badge, this list and the push;
 //   Yours       the person's other open tasks (their "Only me" lines that wait for their time): today's first, then Later;
+//   Asked by you  what the person gave to someone else, at any level (a to-do inside an agent's quest is its own row), until it
+//               is done – done ones stay faded for the day – or dropped: running first, then what waits on them, then the
+//               newest; six rows, "All n" opens the rest (09.12.2026, Stanislaus: "I don't even see them anymore" – his asks
+//               drowned in Working). One row per task: it is not shown again under Working, Waiting or Done today;
 //   Working     everyone else's open tasks – agents', colleagues', the team's –, one row per job: a top task with the work
 //               of its parts (a part's owner running makes its task run), running ones first;
 //   Waiting     the same rows while they wait (on someone, a task or outside; Paused is a kind of wait), the longest first;
@@ -14,7 +18,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isLater, needsYou, onForYouList } from '../../shared/model/todo-later.ts';
-import { isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
 import { cardAsks, type WaitingCard } from '../../shared/model/waiting-cards.ts';
 
 /** How many quest colours there are (tokens.css --wf-c1 … --wf-c8, the mockup's eight). */
@@ -134,6 +138,8 @@ export interface ListsInput {
 export interface PageLists {
   needs: { cards: readonly WaitingCard[]; tasks: Task[]; count: number };
   yours: { now: Task[]; later: Task[] };
+  /** What the person gave to someone else (see askedBy): all rows in order; the page shows `ASKED_SHOWN` of them closed. */
+  askedByYou: WorkRow[];
   working: WorkRow[];
   waiting: WorkRow[];
   /** In the order done; `row` for someone else's job, none for the person's own task. */
@@ -150,6 +156,48 @@ export function stillShown(done: PageLists['done'], news: (taskId: string) => bo
   return done.filter(({ task, row }) => row !== undefined && (row.running || news(task.id) || task.id === selected));
 }
 
+/**
+ * "Asked by you": the tasks the person gave (giverOf = 'human') that someone else does – at any level, a to-do inside an
+ * agent's quest as its own row, but never both a quest and its to-do. Unfinished ones, and done ones of today (faded by the
+ * row's `done`; a dropped one is gone). Order: running, then waiting on the person, then the unfinished newest first, then
+ * the done ones. `cards`: the ids a Needs you card already answers – they show there. ?owner= narrows it like Working.
+ */
+/** How far up the parents "Asked by you" looks for a given quest above a to-do (quests nest at most a few levels). */
+const PARENT_HOPS = 8;
+
+function askedByYou(index: ReadonlyMap<string, Task>, input: ListsInput, makeRow: (task: Task) => WorkRow, cards: ReadonlySet<string>): WorkRow[] {
+  const all = new Map<string, Task>(index);
+  for (const task of input.finished) if (!all.has(task.id)) all.set(task.id, task);
+  const given = (task: Task) =>
+    giverOf(task) === HUMAN_ID && !isMine(task) && (isOpen(task) || (task.status === 'done' && (task.completedAt ?? 0) >= input.dayStart));
+  const underAsk = (task: Task) => {
+    for (let id = task.parentId, hops = 0; id && hops < PARENT_HOPS; hops++) {
+      const parent = all.get(id);
+      if (!parent) return false;
+      if (given(parent)) return true;
+      id = parent.parentId;
+    }
+    return false;
+  };
+  const rows: WorkRow[] = [];
+  for (const task of all.values()) {
+    if (!given(task) || underAsk(task) || cards.has(task.id)) continue;
+    const row = makeRow(task);
+    if (input.owner && row.who !== input.owner && !row.parts.some((part) => doerOf(part) === input.owner)) continue;
+    rows.push(row);
+  }
+  const rank = (row: WorkRow) => (row.task.status === 'done' ? 3 : row.running ? 0 : row.task.waitingOn?.on === 'who' && row.task.waitingOn.who === HUMAN_ID ? 1 : 2);
+  return rows.sort((a, b) => rank(a) - rank(b) || b.task.createdAt - a.task.createdAt || a.task.id.localeCompare(b.task.id));
+}
+
+/** How many "Asked by you" rows show before the "All n" fold. */
+export const ASKED_SHOWN = 6;
+
+/** The rows "Asked by you" shows: the first `ASKED_SHOWN`, or all of them once the fold is open. */
+export function askedShown(rows: readonly WorkRow[], open: boolean): WorkRow[] {
+  return open ? [...rows] : rows.slice(0, ASKED_SHOWN);
+}
+
 /** The page's lists on today (see the header). */
 export function pageLists(input: ListsInput): PageLists {
   const { index, now, dayEnd } = input;
@@ -163,16 +211,20 @@ export function pageLists(input: ListsInput): PageLists {
   const working: WorkRow[] = [];
   const waiting: WorkRow[] = [];
   const done: PageLists['done'] = doneToday(input.finished, input.dayStart).map((task) => ({ task }));
+  const makeRow = (task: Task): WorkRow => {
+    const parts = children.get(task.id) ?? [];
+    const note = nextNote(input.schedules, new Set([task.id, ...parts.map((part) => part.id)]));
+    const runPart = input.running.has(task.id) ? undefined : parts.find((part) => input.running.has(part.id));
+    return { task, who: doerOf(task), running: input.running.has(task.id) || Boolean(runPart), ...(runPart ? { runPart } : {}), parts, ...(note ? { note } : {}) };
+  };
+  const askedBy = askedByYou(index, input, makeRow, new Set([...input.cards.flatMap((card) => card.taskIds), ...needs.map((task) => task.id)]));
+  const asked = new Set(askedBy.map((row) => row.task.id));
   for (const task of index.values()) {
-    if (topOf(task) !== task.id) continue; // a part counts for its task
+    if (topOf(task) !== task.id || asked.has(task.id)) continue; // a part counts for its task; an ask of the person has its own list
     const parts = children.get(task.id) ?? [];
     if (input.owner && doerOf(task) !== input.owner && !parts.some((part) => doerOf(part) === input.owner)) continue;
     const others = parts.filter((part) => !isMine(part) && isOpen(part));
-    const row = (): WorkRow => {
-      const note = nextNote(input.schedules, new Set([task.id, ...parts.map((part) => part.id)]));
-      const runPart = input.running.has(task.id) ? undefined : parts.find((part) => input.running.has(part.id));
-      return { task, who: doerOf(task), running: input.running.has(task.id) || Boolean(runPart), ...(runPart ? { runPart } : {}), parts, ...(note ? { note } : {}) };
-    };
+    const row = () => makeRow(task);
     if (isFinished(task.status)) {
       if (task.status === 'done' && (task.completedAt ?? 0) >= input.dayStart && !(isMine(task) && task.kind !== 'quest')) done.push({ task, row: row() });
       continue;
@@ -186,5 +238,5 @@ export function pageLists(input: ListsInput): PageLists {
   working.sort((a, b) => Number(b.running) - Number(a.running) || b.task.createdAt - a.task.createdAt);
   waiting.sort((a, b) => since(a) - since(b));
   done.sort((a, b) => (a.task.completedAt ?? 0) - (b.task.completedAt ?? 0));
-  return { needs: { cards: input.cards, tasks: needs, count: input.cards.filter((card) => !card.later).length + needs.length }, yours, working, waiting, done };
+  return { needs: { cards: input.cards, tasks: needs, count: input.cards.filter((card) => !card.later).length + needs.length }, yours, askedByYou: askedBy, working, waiting, done };
 }

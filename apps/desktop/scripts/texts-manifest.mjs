@@ -58,8 +58,8 @@ export function build(previous) {
     if (task) {
       const date = /^tasks\/(\d{4}-\d{2}-\d{2})-/.exec(rel)?.[1];
       if (!date) throw new Error(`${rel}: a task's name begins with its day, tasks/YYYY-MM-DD-name.md`);
-      const unknown = named.needs?.find((need) => need !== 'trust' && need !== 'feedback');
-      if (unknown) throw new Error(`${rel}: unknown condition "${unknown}" in needs (trust, feedback)`);
+      const unknown = named.needs?.find((need) => need !== 'trust' && need !== 'feedback' && need !== 'reply');
+      if (unknown) throw new Error(`${rel}: unknown condition "${unknown}" in needs (trust, feedback, reply)`);
       out.tasks[rel] = { ...entry, date, ...(named.needs?.length ? { needs: named.needs } : {}) };
     } else out.texts[rel] = entry;
   }

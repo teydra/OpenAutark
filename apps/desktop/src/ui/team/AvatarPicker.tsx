@@ -13,7 +13,8 @@ import { Avatar, Button, Icon } from '../lib/ui.tsx';
 import { agents } from '../lib/store.ts';
 import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
-import { toastError } from '../lib/toasts.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
+import { rpc } from '../lib/rpc.ts';
 import { Segmented } from '../settings/controls.tsx';
 import { EMOJI_PICKS, PALETTE_SIZE, firstEmoji, previewLook, shownColor } from './editor-model.ts';
 
@@ -62,6 +63,7 @@ export function AvatarPicker(props: AvatarPickerProps) {
   const [typed, setTyped] = useState('');
   const [imageId, setImageId] = useState(value.kind === 'image' ? value.value : '');
   const [uploading, setUploading] = useState(false);
+  const [asking, setAsking] = useState(false);
   const look = previewLook(agents.value, agentId, name, value);
   const color = shownColor(agentId, value, look);
   const letters = avatarInitials(name.trim() || '?');
@@ -95,6 +97,18 @@ export function AvatarPicker(props: AvatarPickerProps) {
       setUploading(false);
     }
   };
+  const askForPortrait = async () => {
+    if (asking) return;
+    setAsking(true);
+    try {
+      await rpc.call('agents.newPortrait', { id: agentId });
+      pushToast({ title: `${name || 'The agent'} is making a new portrait`, tone: 'info' });
+    } catch (error) {
+      toastError(error, 'Could not ask for a portrait');
+    } finally {
+      setAsking(false);
+    }
+  };
   const choose = () => { void pickFiles({ accept: 'image/*' }).then(([file]) => upload(file)); };
 
   const preview: AvatarModel = value.kind === 'initials' ? { kind: 'initials', value: look?.text ?? letters, color } : value;
@@ -104,6 +118,10 @@ export function AvatarPicker(props: AvatarPickerProps) {
       <div class="avatar-picker-head">
         <Avatar name={name || '?'} avatar={preview} size={56} class="avatar-picker-preview" title="Avatar preview" agent />
         <Segmented label="Avatar type" value={tab} options={KINDS} onChange={pickKind} />
+      </div>
+      <div class="avatar-new-portrait">
+        <Button variant="secondary" icon="sparkle" busy={asking} onClick={() => { void askForPortrait(); }}>Make a new portrait</Button>
+        <span class="avatar-new-portrait-hint">{name || 'The agent'} draws it itself, in the team's style.</span>
       </div>
       {showPalette && (
         <div class="avatar-swatches" role="radiogroup" aria-label="Avatar color">

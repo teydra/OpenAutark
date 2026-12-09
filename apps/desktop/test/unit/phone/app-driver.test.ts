@@ -10,6 +10,7 @@ import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { recordingBus } from '../devices/fakes.ts';
+import { RECORD_SECONDS, RECORD_WAIT_MS } from '../../../src/runtime/secrets/input-sequence.ts';
 
 /** One-shot timers fired by hand: `fire(ms)` runs the ones set for at most `ms`. */
 class HandTimers {
@@ -432,4 +433,32 @@ test('open with app sends the name; the phone\'s answer and its refusals come ba
   await tick();
   reply('dev_phone0000001', requests[1].id, { error: { code: 'not_found', message: 'No app named "Banking" is on this phone. Its apps: Chrome, WhatsApp.' } });
   await assert.rejects(missing, (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && /Its apps: Chrome/.test(error.message));
+});
+
+// 09.12.2026: Emil's and Mia's recordings at 09:37 ended each other. One recording per phone: the phone refuses the second at
+// once ('conflict', RecordSession.ALREADY_OPEN – the one home of that rule), the PC passes its words on, and the first runs on.
+test('record: the phone refuses a second recording and the first is left alone', async () => {
+  const { phones, requests, reply } = rig();
+  const id = 'dev_phone0000001';
+  const open = 'A recording is already open on this phone. The person finishes or cancels it first; I did not touch it, and nothing new was recorded.';
+  const first = phones.record(undefined, { job: 'emil' });
+  await tick();
+  const second = phones.record(undefined, { job: 'mia' });
+  await tick();
+  assert.deepEqual(requests.map((request) => request.op), ['record', 'record']);
+  reply(id, requests[1].id, { error: { code: 'conflict', message: open } });
+  await assert.rejects(second, (error: unknown) => error instanceof WorkforceError && error.code === 'conflict' && error.message === open);
+  reply(id, requests[0].id, { error: { code: 'cancelled', message: 'The person tapped ✕. Nothing was recorded.' } });
+  await assert.rejects(first, (error: unknown) => error instanceof WorkforceError && error.code === 'cancelled' && /tapped ✕/.test(error.message));
+});
+
+// Review 09.12.2026 (Felix): 90 s to tap Start and a fresh 90 s for Stop – the PC waits for both (one number, RECORD_WAIT_MS),
+// and tells the link, whose own cap is 120 s.
+test('record: the PC waits for both of the person\'s steps and names that wait on the request', async () => {
+  const { phones, requests, timers } = rig();
+  void phones.record(undefined, { job: 'emil' }).catch(() => {});
+  await tick();
+  assert.equal(requests[0].deadlineMs, RECORD_WAIT_MS);
+  assert.ok(RECORD_WAIT_MS > 2 * RECORD_SECONDS * 1000, 'both steps and the way there and back');
+  assert.ok([...timers.pending.values()].some((timer) => timer.ms === RECORD_WAIT_MS), 'its own timer waits that long too');
 });

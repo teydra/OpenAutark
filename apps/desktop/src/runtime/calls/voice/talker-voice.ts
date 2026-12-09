@@ -70,7 +70,7 @@ class TalkerVoiceSession implements LiveVoiceSession {
       this.events.heard(message.body.trim(), 'person-mic');
     } else if (message.authorKind === 'agent' && message.meta.call?.voice === 'talker') {
       this.seen.add(message.id);
-      this.events.said(message.body.trim(), { words: words(message.body) });
+      this.events.said(message.body.trim(), { words: words(message.body), by: message.authorId }); // the row's author speaks it: the hub's label reads the same fact
     }
   }
 

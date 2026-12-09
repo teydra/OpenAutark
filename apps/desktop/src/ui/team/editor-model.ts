@@ -1,7 +1,7 @@
-// Agent editor rules (O6), pure: the draft the form starts from (name, role, avatar, instructions), the patch
+// Agent editor rules (O6), pure: the draft the form starts from (name, role, avatar, voice, instructions), the patch
 // with only the changed fields, the avatar a draft stands for (generated initials follow the name; the look a
-// new color gets among the other agents) and one-emoji input. Where it reports to, its space, team, mode, PC and
-// voice are set by the manager or by asking the AI (agents.update).
+// new color gets among the other agents) and one-emoji input. Where it reports to, its space, team, mode and
+// PC are set by the manager or by asking the AI (agents.update).
 // Owns: these rules (unit-tested in test/unit/ui/agent-editor.test.ts).
 // Never: imports the store, rpc or the DOM – callers pass data in; never decides validity (the runtime
 // validates every field again).
@@ -19,6 +19,8 @@ export interface EditorDraft {
   instructions: string;
   /** The chosen avatar; for initials the letters are taken from the name when saving. */
   avatar: Avatar;
+  /** The voice's name ('' = none yet, the agent picks its own in its first task). */
+  voice: string;
 }
 
 /** agents.update patch the editor sends: only changed fields. */
@@ -27,6 +29,8 @@ export interface EditorPatch {
   role?: string;
   instructions?: string;
   avatar?: Avatar;
+  /** The whole voice setting: the new name, the speed it had. */
+  voice?: { name: string; speed?: number };
 }
 
 /** Quick picks of the emoji avatar (any other emoji can be typed or pasted). */
@@ -45,6 +49,7 @@ export function draftOf(agent: Agent, instructions: string): EditorDraft {
     role: agent.role,
     instructions,
     avatar: { ...agent.avatar },
+    voice: agent.voice?.name ?? '',
   };
 }
 
@@ -71,6 +76,7 @@ export function editorPatch(agent: Agent, instructions: string, draft: EditorDra
   const avatar = draftAvatar(draft, agent.name);
   const lettersOnly = agent.avatar.kind === 'initials' && avatar.kind === 'initials' && (avatar.color ?? -1) === (agent.avatar.color ?? -1);
   if (!lettersOnly && !sameAvatar(avatar, agent.avatar)) patch.avatar = avatar;
+  if (draft.voice && draft.voice !== (agent.voice?.name ?? '')) patch.voice = { name: draft.voice, ...(agent.voice?.speed !== undefined ? { speed: agent.voice.speed } : {}) };
   return patch;
 }
 

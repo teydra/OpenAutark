@@ -1,8 +1,9 @@
 <!--
 minApp: 0.3.42
+needs: reply
 Task 3.1.152 (09.12.2026): companies set up before this version get the star question once – new ones get it in the
 Manager's greeting (prompts/onboarding.md). The block's id "autark-star", "todo": true and the option values "yes" / "no"
-are read by code (runtime/github/star.ts): only the person's click on "yes" stars, once.
+are read by code (runtime/github/star.ts): only the person's click on "yes" stars, once. It is given only after an agent has finished a first reply (needs: reply) – never ahead of the person's first job.
 -->
 # Ask the person once: give OpenAutark a star on GitHub?
 

@@ -83,6 +83,7 @@ export function fakeSources(sources: CalendarSource[]): CalendarSources & { sync
     addCaldav: () => Promise.reject(new Error('no')),
     row: () => undefined,
     writer: () => ({ reason: 'No calendar here can write.' }),
+    whyNot: () => 'No calendar here can write.',
     putMeeting: () => Promise.reject(new Error('no')),
     removeMeeting: () => Promise.reject(new Error('no')),
     replyMeeting: () => Promise.reject(new Error('no')),

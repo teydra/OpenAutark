@@ -65,6 +65,7 @@ import { answeredAlready, MIMICKED_NOTE, saidThisRun, silentNote, WRITTEN_CALL_L
 import { writtenCall } from '../engines/rebuild-text.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
+import { sameFailure, stallLine } from './stall-watch.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { clockText, profileZone } from '../context/time.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -242,20 +243,20 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const partial = chatBlocks(attempt.streamed, { final: true }).rest;
     answer = attempt.streamed;
     const files = result.files ?? [];
-    // Einfach-Runde 2 point 3: a turn that met an account outage, a usage limit or a transient engine error puts its wake
-    // back (dispatch-runs.ts) – a chat's, a task's, a chat-free one's; an account outage always (owner: it never really
-    // aborts), a transient error unless a tool ran whose effect is unknown.
+    // Einfach-Runde 2 point 3: a turn that met an account outage, a usage limit or a transient engine error puts its wake back (dispatch-runs.ts) –
+    // a chat's, a task's, a chat-free one's; an account outage always (it never really aborts), a transient error unless a tool ran with unknown effect.
     const error = stop === 'limit' ? result.error ?? { code: 'rate_limited' as const, message: 'The usage limit of this account was reached.' } : result.error;
     wait = stop === 'error' || stop === 'limit'
       ? waitAfter(services, plan, error, attempt.toolCalls === 0 || effectsKnown(services, request.runId, attempt.toolCalls), accountName(turn.account)) : undefined;
-    paused = wait !== undefined && accountOutage(error); // its wake goes back: no line, no failure
-    // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing – the live
-    // bar simply ends). Other interrupts leave nothing behind; an account outage leaves no line at all – no failed bubble,
-    // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
-    // in the run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
+    // 09.12.2026: a turn cut for silence (stall-watch.ts) is the one outage the person is told, in one plain line (its wake still goes back).
+    const stalled = error?.details?.stalled === true;
+    paused = wait !== undefined && accountOutage(error) && !stalled; // its wake goes back: no line, no failure
+    // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing). Other interrupts and an account outage
+    // leave no line (no failed bubble, no Paused line: the work goes on, its partial text stays in the run journal). A task turn's failure stays in the
+    // run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
     const limit = error?.details?.modelContextRequired; const required = typeof limit === 'number' ? limit : undefined;
-    const failure = result.error?.message ?? 'The turn failed.';
+    const failure = stalled ? stallLine(typeof error?.details?.quietMs === 'number' ? error.details.quietMs : undefined) : result.error?.message ?? 'The turn failed.';
     const owed = () => {
       // The request of this room alone: a newer line folded in from another chat does not take its failure away.
       const asked = stop === 'error' ? personLine(services, plan, { control: { ...request.control, others: undefined } }, had) : undefined;
@@ -433,8 +434,7 @@ function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string):
 /** This agent's failed line with this error already stands after `asked`: a retry that fails the same way adds nothing, whatever was posted in between. */
 function alreadySaid(services: RuntimeServices, asked: Message, agentId: string, error: string, required?: number): boolean {
   return services.chats.messages(asked.conversationId, { afterSeq: asked.seq, limit: 200 })
-    .some((message) => message.authorId === agentId && message.state === 'failed' && message.meta.error === error
-      && message.meta.modelContextRequired === required);
+    .some((message) => message.authorId === agentId && message.state === 'failed' && sameFailure(message.meta.error, error) && message.meta.modelContextRequired === required);
 }
 
 function summaryOf(text: string | undefined): string | undefined {
