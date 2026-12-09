@@ -1,7 +1,7 @@
 // Owns: explicit contact stops from a configured local DNC file, read for every delivery.
 // Never: infers stops from message text or keeps a second contact list.
 import { readFileSync } from 'node:fs';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { domainToASCII } from 'node:url';
 import { MailError } from './mailbox.ts';
 
@@ -15,6 +15,19 @@ function address(value: string): string {
   if (parts.length !== 2 || !parts[0] || /[\s<>]/.test(parts[0])) throw new Error();
   return `${parts[0]}@${domain(parts[1])}`;
 }
+/**
+ * 09.12.2026 (4.4.4: mail.json syncs and agents move between PCs): the list file a configured path names on this PC. A relative
+ * path (`/` or `\` alike) is the company workspace's file, so one list in the workspace works on every PC; an absolute one stays.
+ * A path that can't be one here (another system's drive path, outside the workspace, no workspace) stays as written, and the
+ * check refuses it by name.
+ */
+export function contactStopPath(configured: string, workspace: string | undefined): string {
+  if (isAbsolute(configured) || !workspace || /^[a-zA-Z]:[\\/]|^[\\/]{2}/.test(configured)) return configured;
+  const full = resolve(workspace, configured.replace(/\\/g, '/'));
+  const inside = relative(workspace, full);
+  return inside && inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside) ? full : configured;
+}
+
 export function assertContactRecipients(file: string | undefined, recipients: string[]): void {
   if (file === undefined) return;
   let stopped = false;
@@ -40,6 +53,6 @@ export function assertContactRecipients(file: string | undefined, recipients: st
       const normalized = address(recipient), host = normalized.split('@')[1];
       return addresses.has(normalized) || domains.some((d) => host === d || host.endsWith(`.${d}`));
     });
-  } catch { throw new MailError('Not sent: configured contact-stop file could not be read or validated.'); }
+  } catch { throw new MailError(`Not sent: the contact-stop list ${file} could not be read or is not valid (a relative path is read from the company workspace).`); }
   if (stopped) throw new MailError('Not sent: recipient matches an explicit contact stop.');
 }

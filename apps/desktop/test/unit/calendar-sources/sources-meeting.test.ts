@@ -12,7 +12,7 @@ import { BOTH_SCOPES, MEET_LINK } from './google-fake.ts';
 import { setup, timed } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
-const meeting = { title: 'Kickoff', startAt: vienna('2026-10-28', '14:00'), endAt: vienna('2026-10-28', '15:00'), attendees: ['Ann@Example.com', 'ann@example.com', 'bob@example.com'], online: true };
+const meeting = { title: 'Kickoff', startAt: vienna('2026-10-28', '14:00'), endAt: vienna('2026-10-28', '15:00'), attendees: ['Ann@Example.com', 'ann@example.com', 'bob@example.com'], online: 'any' };
 
 /** A calendar added by link, made before the Google one (it comes first in the list). */
 function linkCalendar(w: Awaited<ReturnType<typeof setup>>['w']): string {

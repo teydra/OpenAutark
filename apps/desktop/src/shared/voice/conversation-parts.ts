@@ -9,6 +9,7 @@ import type { MethodName, ParamsOf, ResultOf } from '../api/methods.ts';
 import type { Topic } from '../api/protocol.ts';
 import { callMember, type CallRecord } from '../model/call.ts';
 import type { Attachment, Message, SpeechMeta } from '../model/chat.ts';
+import { linkWords } from '../text/clean.ts';
 
 /** What the microphone does: the listening chat and its state ('speaking' while any reply is read). */
 export interface VoiceSessionView {
@@ -233,10 +234,9 @@ export function echoOf(take: string, said: Iterable<string>): boolean {
  * line that ends without a stop (a heading, a list item) ends as a sentence; bounded.
  */
 export function speakable(markdown: string, max = 4000): string {
-  return markdown
+  return linkWords(markdown
     .replace(/```[\s\S]*?(```|$)/g, ' ')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' '))
     .replace(/^[ \t]*[-+•*][ \t]+/gm, '')
     .replace(/^[ \t]*\[[ xX]\][ \t]+/gm, '') // a task list's box
     .replace(/[`*_#>|~]+/g, ' ')

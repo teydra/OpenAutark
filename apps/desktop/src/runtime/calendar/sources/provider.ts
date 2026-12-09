@@ -39,8 +39,8 @@ export interface Provider {
    * organizes). With attendees the calendar sends the invitations / updates. Answers the entry as the calendar has it now.
    */
   put?(source: SourceRecord, input: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence>;
-  /** Removes the entry `row` is the copy of (the organizer's removal cancels it for everyone). */
-  remove?(source: SourceRecord, row: CalendarEvent): Promise<void>;
+  /** Removes the entry `row` is the copy of (the organizer's removal cancels it for everyone; `reason` goes with it where the calendar takes one – Microsoft). */
+  remove?(source: SourceRecord, row: CalendarEvent, reason?: string): Promise<void>;
   /** Answers an invitation; the entry as it is now, or undefined when it left the calendar (a decline). */
   reply?(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<SourceOccurrence | undefined>;
   /** Other people's busy times by address in [from, to) (Microsoft getSchedule; undefined: not offered). */

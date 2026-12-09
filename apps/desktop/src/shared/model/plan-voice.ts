@@ -2,7 +2,8 @@
 // its words and which accounts carry it, in one place. 07.12.2026: the person wants it at setup too – on the first run's
 // AI card where a ChatGPT (Codex) plan is found or signed in, on a plan added later, and in Settings › Models. All three
 // are the same account row (ui/settings/AccountRow.tsx inside ModelSetup.tsx) writing the same accounts.update {planVoice};
-// the runtime's messages that point to the switch name it with PLAN_VOICE_LABEL. Off until the person turns it on.
+// the runtime's messages that point to the switch name it with PLAN_VOICE_LABEL. On by default on every ChatGPT plan login
+// (the person, 09.12.2026: "standardmäßig angeschalten … man kann es ja auch abschalten" – migration 134); an off stays off.
 // Owns: the label, its one line, and canPlanVoice. Never: the switch's state (Account.planVoice, runtime/accounts/switches.ts).
 
 import type { Account } from './providers.ts';

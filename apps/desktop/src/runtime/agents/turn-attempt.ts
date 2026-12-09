@@ -129,7 +129,6 @@ export function journalTrace(services: RuntimeServices, plan: TurnPlan, runId: s
     services.log.warn('journaling the subconscious calls failed', { runId, error: String(error) });
   }
 }
-
 export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, request: TurnRequest, out?: ChatOutbox): Promise<AttemptResult> {
   const started = services.clock.now();
   recordTurnInput(services, plan, request, turn.lastSeq);
@@ -363,6 +362,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
     status('Working'); // D5: the reasoning headline or the running step replaces it as soon as there is one
     watch.start();
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
+    services.log.info('engine dispatch attempt', { runId: request.runId, engine: turn.engine.id, model: turn.model });
     result = await runWithNativeTimeouts(turn.engine, {
       runId: request.runId, agentId: plan.agent.id, account: turn.account, model: turn.model, effort: turn.route.effort,
       ...(temperature !== undefined ? { temperature } : {}), // B-078/B-083: the turn's temperature (engines whose model takes one send it)

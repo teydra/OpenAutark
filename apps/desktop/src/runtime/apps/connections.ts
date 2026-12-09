@@ -12,6 +12,7 @@
 
 import type { Logger } from '../contracts.ts';
 import { LoginSeries } from './mail/login-series.ts';
+import { contactStopPath } from './mail/contact-stop.ts';
 import type { MailServer } from '../../shared/model/apps.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 import {
@@ -52,6 +53,8 @@ export interface ConnectionDeps {
   idleMs?: number;
   env: NodeJS.ProcessEnv;
   platform: NodeJS.Platform;
+  /** This PC's company workspace: a mailbox's relative contactStopFile is read from it (contact-stop.ts). */
+  workspace?: string;
   log?: Logger;
 }
 
@@ -260,7 +263,7 @@ export class AppConnections {
     assertCurrent();
     return {
       assertCurrent,
-      kind: 'mail', contactStopFile: mail.contactStopFile, address: mail.address, imap: { ...servers.imap }, smtp: { ...servers.smtp },
+      kind: 'mail', contactStopFile: mail.contactStopFile === undefined ? undefined : contactStopPath(mail.contactStopFile, this.d.workspace), address: mail.address, imap: { ...servers.imap }, smtp: { ...servers.smtp },
       series: this.loginSeries(connector),
       login: async () => {
         assertCurrent();

@@ -1,5 +1,5 @@
 // Owns: saving a file from the page into the phone's Downloads (B-084 decision 11) – the port's 'download' chunks
-// (base64, in seq order, ≤ 25 MB) collected in a cache file. identity-sync P8: a stored file of the company the page reads
+// (base64, in seq order, ≤ LIMIT, which the app's 'status' tells the page as saveMax) collected in a cache file. identity-sync P8: a stored file of the company the page reads
 // over the link itself, piece by piece, so a lost connection loses nothing (ui/lib/files.ts readOverLink) – the app's
 // entrance serves no /files route, and the app fetches nothing of its own. The finished file goes to MediaStore Downloads
 // (Android 10+, no permission) or the app's Downloads folder (8–9), then one short toast "Saved to Downloads: <name>"
@@ -30,7 +30,8 @@ final class PhoneDownloads {
     /** The file is in Downloads under this name (main thread). */
     interface Saved { void saved(String name); }
 
-    static final long LIMIT = 25L * 1024 * 1024;
+    /** The page sends the chunks as they arrive over the link, so a file's size costs disk here, not memory. */
+    static final long LIMIT = 100L * 1024 * 1024;
     private static final String TAG = "AutarkDownloads";
     private static final ExecutorService DISK = Executors.newSingleThreadExecutor();
     private final Activity activity;
@@ -71,7 +72,7 @@ final class PhoneDownloads {
                 }
                 if (out == null || at != seq || chunk == null) throw new IOException("A part of the file was missing.");
                 size += chunk.length;
-                if (size > LIMIT) throw new IOException("The file is larger than 25 MB.");
+                if (size > LIMIT) throw new IOException("The file is larger than 100 MB.");
                 out.write(chunk);
                 seq++;
                 if (!last) return;
@@ -150,7 +151,7 @@ final class PhoneDownloads {
         long total = 0;
         for (int read; (read = in.read(buffer)) > 0; ) {
             total += read;
-            if (total > limit) throw new IOException("The file is larger than 25 MB.");
+            if (total > limit) throw new IOException("The file is larger than 100 MB.");
             out.write(buffer, 0, read);
         }
     }

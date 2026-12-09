@@ -62,7 +62,7 @@ voice module it would be 2.25. The legacy runtime itself asks only GLIBC_2.3.3, 
 
 Type-2 and legacy give the same lines. Not caused by the runtime, but visible in this test: `host-services.ts`
 (`storageProblem`) asks `isAsyncEncryptionAvailable()`, which stays true without any Secret Service, so a start without a
-keyring shows the normal shell instead of "Autark needs an unlocked system keyring". The repository test
+keyring shows the normal shell instead of "Autark can’t open your computer’s password store". The repository test
 `test/ui/linux-keyring-appimage.test.mjs` therefore fails on both builds at its first launch without a keyring
 (`REPO-TEST … rc=1` in both jobs; reported, not fatal, in this workflow). A synthetic encrypt/decrypt round trip also
 succeeds without a bus (`asyncRoundTrip: ok`), which means Chromium may be using its fixed-key fallback there. That

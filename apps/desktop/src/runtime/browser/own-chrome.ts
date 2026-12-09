@@ -20,6 +20,7 @@ import type { ComputerCaller } from '../computer/lease.ts';
 import { isPresenceRefusal } from '../computer/presence.ts';
 import type { ComputerService, ScreenInfo, UiTree, WindowInfo } from '../computer/service.ts';
 import { frameOnly } from '../computer/tree.ts';
+import { waitUntil } from '../waits/engine.ts';
 import { channelCandidates, defaultChannelEnv, detectChannel, type ChannelEnv } from './channel.ts';
 import { normaliseUrl } from './page.ts';
 
@@ -82,17 +83,17 @@ function startDetached(exe: string, args: string[]): () => Error | undefined {
 async function newWindow(
   computer: Pick<ComputerService, 'windows'>, ours: (window: WindowInfo) => boolean, signal: AbortSignal | undefined, findMs: number, failed: () => Error | undefined, browser: string,
 ): Promise<WindowInfo> {
-  const until = Date.now() + findMs;
-  for (;;) {
+  let found: WindowInfo | undefined;
+  const check = async () => {
     const error = failed();
     if (error) throw new WorkforceError('unavailable', `${browser} did not start: ${error.message}`);
-    const found = (await computer.windows(signal)).find(ours);
-    if (found) return found;
-    if (Date.now() >= until || signal?.aborted) {
-      throw new WorkforceError('timeout', `I started ${browser}, but no new window of it showed within ${Math.round(findMs / 1000)} s; computer.windows lists what is open.`);
-    }
-    await new Promise<void>((resolve) => { const timer = setTimeout(resolve, STEP_MS); (timer as { unref?: () => void }).unref?.(); });
-  }
+    found = (await computer.windows(signal)).find(ours);
+    return found ? '' : undefined;
+  };
+  // At least one look, also with no time to wait.
+  if ((await check()) === undefined) await waitUntil({ everyMs: STEP_MS, check }, { timeoutMs: findMs, signal });
+  if (found) return found;
+  throw new WorkforceError('timeout', `I started ${browser}, but no new window of it showed within ${Math.round(findMs / 1000)} s; computer.windows lists what is open.`);
 }
 
 /** A window on some screen (no rectangle or no screen list: I cannot tell, so it counts). */

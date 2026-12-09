@@ -29,7 +29,7 @@ const HTTP_DOWN = /^The model request failed \(HTTP 50[024]\)\.$/;
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** A local runtime: a local provider, or any account whose server runs on this PC. */
-function localRuntime(account: Pick<Account, 'provider' | 'baseUrl'>): boolean {
+export function localRuntime(account: Pick<Account, 'provider' | 'baseUrl'>): boolean {
   if (LOCAL_PROVIDERS.has(account.provider)) return true;
   try { return account.baseUrl !== undefined && LOOPBACK.has(new URL(account.baseUrl).hostname); } catch { return false; }
 }

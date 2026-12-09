@@ -47,7 +47,7 @@ export const DEADLINE_MS: { readonly [op in HelperOp]: number } = {
   click: 20_000, move: 20_000, scroll: 20_000, key: 20_000,
   type: 10_000, path: 10_000, // + their input's own length
   screenshot: 25_000,
-  act: 32_000, // UI Automation's invoke plus the 2 s verification read (element-act.ts VERIFY_MS) + an approach path
+  act: 32_000, // UI Automation's invoke plus the helper's 2 s verification read + an approach path
   tree: 40_000, find: 40_000, ocr: 40_000, // a large window's UI Automation walk, Windows OCR
   release: 60_000, // after a Stop, on a fresh helper: lets go of every held button and key
 };

@@ -4,7 +4,11 @@
 // getAvailableCommunicationDevices; before it: the speakerphone and Bluetooth SCO switches. A change of the plugged or paired
 // devices (AudioDeviceCallback) is pushed to the page again, so its audio picker never shows a route that went. Which device type is
 // which route is CallAudioRouteRule (host-tested). The route a call ends on goes back to Android's own choice (reset).
-// Never: records, opens a microphone, or changes the volume.
+// 09.12.2026 (owner: the agent's voice was far too quiet, and the speaker was a menu away): while a call's voice is live (begin, from
+// KeepAlive's call hold) the phone is in MODE_IN_COMMUNICATION and the call stream (the one the volume keys then change) is lifted to
+// its route's floor (CallAudioRouteRule.volumeFor) on the call's first arrival on each route. The call stream is the phone's own call
+// volume: the level before the call comes back in reset (CallAudioRouteRule.CallVolume), so his normal phone calls stay as he set them.
+// Never: records or opens a microphone, or lowers the volume during a call.
 package com.teydralab.autark.android;
 
 import android.content.Context;
@@ -24,6 +28,10 @@ final class CallAudioRoute {
 
     /** Set once a route was chosen: the end of the call then lets Android choose again. */
     private static volatile boolean changed;
+    /** Set while a call's voice is live (begin): the phone is in call mode until reset. */
+    private static volatile boolean started;
+    /** The call's volume from its first begin or route switch until reset: the level to give back, and the routes already lifted. */
+    private static CallAudioRouteRule.CallVolume volume;
 
     /** The outputs a call may use now: Android 12+ names them itself, before it every output device. */
     private static List<AudioDeviceInfo> devices(AudioManager audio) {
@@ -67,7 +75,7 @@ final class CallAudioRoute {
 
     /** The page asked for `route`; the answer is {@link #message}. */
     @SuppressWarnings("deprecation")
-    static JSONObject set(Context context, String route) {
+    static synchronized JSONObject set(Context context, String route) {
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null || !CallAudioRouteRule.valid(route)) return message(context, "Unknown route.");
         if (!available(audio).contains(route)) return message(context, "This phone has no " + route + " now.");
@@ -84,20 +92,58 @@ final class CallAudioRoute {
             else { audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
             done = true;
         }
-        if (done) changed = true;
+        if (done) {
+            changed = true;
+            try { arrive(audio, route); } catch (RuntimeException ignored) { /* volume not allowed now: the route still switched */ }
+        }
         return message(context, done ? null : "Android did not switch to " + route + ".");
     }
 
-    /** The call ended: Android chooses the route again. */
-    @SuppressWarnings("deprecation")
-    static void reset(Context context) {
-        if (!changed) return;
-        changed = false;
+    /**
+     * A call's voice went live: the phone is in call mode (the sound is the call stream – the volume keys change it, the earpiece and
+     * the speaker switch apply) and the call starts at least at its route's floor. Without the mode the speaker switch of API < 31
+     * did nothing and the voice stayed at Android's low default call volume.
+     */
+    static synchronized void begin(Context context) {
         AudioManager audio = context.getSystemService(AudioManager.class);
         if (audio == null) return;
         try {
+            audio.setMode(AudioManager.MODE_IN_COMMUNICATION);
+            started = true;
+            arrive(audio, current(audio, available(audio)));
+        } catch (RuntimeException ignored) { /* the audio service went */ }
+    }
+
+    /**
+     * The call arrived on `route`: the first time on it, the call stream is raised to its floor (never lowered). The level before the
+     * call is kept the first time any route is reached, for reset.
+     */
+    private static void arrive(AudioManager audio, String route) {
+        int now = audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL);
+        if (volume == null) volume = new CallAudioRouteRule.CallVolume(now);
+        int next = volume.arrive(route, now, audio.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL));
+        if (next >= 0) audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, next, 0);
+    }
+
+    /** The call ended: the call volume the phone had before it, and Android chooses the route and the mode again. */
+    @SuppressWarnings("deprecation")
+    static synchronized void reset(Context context) {
+        if (!changed && !started && volume == null) return;
+        CallAudioRouteRule.CallVolume was = volume;
+        changed = false;
+        started = false;
+        volume = null;
+        AudioManager audio = context.getSystemService(AudioManager.class);
+        if (audio == null) return;
+        if (was != null) {
+            try {
+                if (audio.getStreamVolume(AudioManager.STREAM_VOICE_CALL) != was.before()) audio.setStreamVolume(AudioManager.STREAM_VOICE_CALL, was.before(), 0);
+            } catch (RuntimeException ignored) { /* volume not allowed now (Do Not Disturb): the mode still goes back */ }
+        }
+        try {
             if (Build.VERSION.SDK_INT >= 31) audio.clearCommunicationDevice();
             else { audio.setSpeakerphoneOn(false); audio.setBluetoothScoOn(false); audio.stopBluetoothSco(); }
+            audio.setMode(AudioManager.MODE_NORMAL);
         } catch (RuntimeException ignored) { /* the audio service went */ }
     }
 

@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import { MEETING_LIMITS, type CalendarEvent, type MeetingInfo, type MeetingResponse } from '../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from './apply.ts';
+import { firstMeetingUrl } from './ics.ts';
 import { ICS_TEXT_LIMITS } from './ics-parse.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 
@@ -79,7 +80,8 @@ export function meetingOf(event: GoogleEvent): MeetingInfo | undefined {
   const location = event.location?.trim();
   if (location) meeting.location = clip(location, MEETING_LIMITS.location);
   const video = event.conferenceData?.entryPoints?.find((point) => point.entryPointType === 'video' && point.uri?.startsWith('https://'))?.uri;
-  const join = event.hangoutLink?.startsWith('https://') ? event.hangoutLink : video;
+  const native = event.hangoutLink?.startsWith('https://') ? event.hangoutLink : video;
+  const join = native ?? firstMeetingUrl(location) ?? firstMeetingUrl(event.description ? plainText(event.description) : undefined); // a Zoom or Jitsi link the person or an add-on wrote into the place or notes
   if (join && join.length <= MEETING_LIMITS.joinUrl) meeting.joinUrl = join;
   const organizer = event.organizer?.email?.trim();
   if (organizer) meeting.organizer = clip(organizer, MEETING_LIMITS.organizer);

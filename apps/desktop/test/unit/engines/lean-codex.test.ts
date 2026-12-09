@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { LEAN_LIMITS, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanReady, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
+import { hedged, LEAN_LIMITS, LEAN_URL, leanCodex, leanDecides, leanLimits, leanModel, leanRead, leanReady, leanRunner, type LeanServices } from '../../../src/runtime/engines/lean-codex.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import { tempDir } from '../store/helpers.ts';
 import { createDecisionHub } from '../../../src/runtime/compose/decisions.ts';
@@ -237,4 +237,49 @@ test('a picture whose smaller copy is slow does not take the pick: the request s
   assert.equal(answer.text, 'a1');
   const parts = calls[0].body.input[0].content as Array<{ type: string; image_url?: string }>;
   assert.equal(parts[1].image_url, `data:image/jpeg;base64,${bytes.toString('base64')}`);
+});
+
+// 09.12.2026: the call gate's Luna asks answered p99 3.6–4.0 s, about 1 % over its 4 s; a second request cuts that tail.
+const hangs = (signal: AbortSignal) => new Promise<never>((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+
+test('hedged: a silent first try is asked once more after the wait, the first answer wins and the other try is stopped', async () => {
+  const tries: Array<{ signal: AbortSignal }> = [];
+  const run = hedged(async (signal) => { tries.push({ signal }); return tries.length === 1 ? hangs(signal) : 'second'; }, 20, new AbortController().signal);
+  assert.equal(await run, 'second');
+  assert.equal(tries.length, 2);
+  assert.equal(tries[0].signal.aborted, true, 'the slow try is stopped');
+});
+
+test('hedged: a quick answer sends one request only; a failure before the wait ends it; a failing slow try waits for the second', async () => {
+  let count = 0;
+  assert.equal(await hedged(async () => { count++; return 'fast'; }, 50, new AbortController().signal), 'fast');
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(count, 1, 'no second request after the answer');
+  count = 0;
+  await assert.rejects(hedged(async () => { count++; throw new Error('HTTP 500'); }, 10_000, new AbortController().signal), /HTTP 500/);
+  assert.equal(count, 1, 'a refusal is no slow tail: no second request, the caller goes to its next way');
+  count = 0;
+  assert.equal(await hedged(async (signal) => { count++; if (count === 1) { await new Promise((resolve) => setTimeout(resolve, 40)); throw new Error('late failure'); } void signal; return 'second'; }, 10, new AbortController().signal), 'second');
+});
+
+test('hedged: the caller’s stop ends it at once and stops every request', async () => {
+  const stop = new AbortController();
+  const signals: AbortSignal[] = [];
+  const run = hedged((signal) => { signals.push(signal); return hangs(signal); }, 10, stop.signal);
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  stop.abort(new Error('call ended'));
+  await assert.rejects(run, /call ended/);
+  assert.deepEqual(signals.map((signal) => signal.aborted), [true, true]);
+});
+
+test('a lean call with hedgeMs: the first request hangs in the slow tail, the second answers within the limit (main: no answer)', async () => {
+  const { s } = services();
+  let requests = 0;
+  const fetch = ((_url: string, init: RequestInit) => (++requests === 1 ? hangs(init.signal!) : Promise.resolve(new Response(stream('quick'), { status: 200 })))) as unknown as typeof globalThis.fetch;
+  const deps = { ...scripted().deps, fetch };
+  const answer = await leanCodex(s, { ...call, tier: 'small', timeoutMs: 1_000, hedgeMs: 20 }, deps);
+  assert.equal(answer?.text, 'quick');
+  assert.equal(requests, 2);
+  requests = 0;
+  assert.equal(await leanCodex(s, { ...call, tier: 'small', timeoutMs: 100 }, deps), undefined, 'without the second request the slow one runs out of time');
 });

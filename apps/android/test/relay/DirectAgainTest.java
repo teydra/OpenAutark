@@ -143,6 +143,7 @@ public final class DirectAgainTest {
                 for (int i = 0; i < 200 && (connection.used() == null || !connection.used().direct() || !tunnelPipe.closed); i++) Thread.sleep(50);
                 PeerChannel used = connection.used();
                 check(used != null && used.direct() && !used.isClosed(), "without a resume the page moved to a direct channel (" + used + ")");
+                for (int i = 0; i < 100 && !tunnelPipe.closed; i++) Thread.sleep(50); // the tunnel closes just after the page moves: a loaded runner is slower than the loop above
                 check(tunnelPipe.closed, "the tunnel closed once the direct channel passed its handshake");
                 check("ok".equals(seen.poll(5, TimeUnit.SECONDS)), "the PC's LAN listener ran the pinned handshake");
             } finally {

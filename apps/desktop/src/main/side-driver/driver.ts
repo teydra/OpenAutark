@@ -30,7 +30,7 @@ import { describeStep, newStepGroup, release, runStep, type StepContext } from '
 import type { SideDriverDeps } from './surface.ts';
 import { SideTab, type PersonInput } from './tab.ts';
 import { checkCall } from './validate.ts';
-import { waitFor } from './wait.ts';
+import { cancelWaits, waitFor } from './wait.ts';
 import type { TabGuardHooks } from '../workspace-guard.ts';
 
 export const PERSON_PRIORITY_MS = 2000;
@@ -254,7 +254,8 @@ export class SideDriver {
         if (tab.dialog) throw dialogError(tab)!; // the page is blocked until the dialog is answered
         return { ok: true, ...this.where(tab), text: await evaluate(tab, call.expression!) };
       case 'wait': {
-        const out = await waitFor(tab, call.wait!, { now: () => this.now() });
+        if (call.wait!.cancel) { cancelWaits(tab, call.agent.id); return { ok: true, ...this.where(tab) }; }
+        const out = await waitFor(tab, call.wait!, { now: () => this.now(), agent: call.agent.id });
         return out.ok ? { ok: true, ...this.where(tab), text: out.note } : { ok: false, ...this.where(tab), error: out.error };
       }
     }

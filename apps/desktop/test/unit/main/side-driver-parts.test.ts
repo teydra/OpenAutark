@@ -50,7 +50,7 @@ test('call check: every field, with one sentence for the agent', () => {
   assert.match(error({ action: 'act', agent, steps: [{ action: 'warp', ref: 's1' }] }), /unknown action/);
   assert.match(error({ action: 'act', agent, steps: Array.from({ length: 21 }, () => ({ action: 'back' })) }), /At most 20 steps/);
   assert.match(error({ action: 'act', agent, steps: [{ action: 'back' }], motion: 'teleport' }), /motion must be/);
-  assert.match(error({ action: 'wait', agent, wait: {} }), /wait needs text, url, change or idle/);
+  assert.match(error({ action: 'wait', agent, wait: {} }), /wait needs text, gone, url, change or idle/);
   assert.match(error({ action: 'wait', agent, wait: { idle: true, timeoutMs: 60_000 } }), /between 0 and 30000/);
   assert.match(error({ action: 'find', agent }), /find needs a query/);
   assert.match(error({ action: 'close', agent }), /close needs the tab/);
