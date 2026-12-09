@@ -47,7 +47,8 @@ export function meetSnapshotScript(): string {
 
 // ---------------------------------------------------------------- reading the state (German and English)
 
-export const ASK_TO_JOIN = /\b(ask to join|join now|teilnahme erbitten|jetzt teilnehmen)\b/i;
+/** The knock button. Without a camera Meet words it "Ohne Kamera um Teilnahme bitten" (seen live 09.12.2026); "Other ways to join" is not it. */
+export const ASK_TO_JOIN = /\b(ask to join|join now|join without (a )?camera|teilnahme erbitten|um teilnahme bitten|jetzt teilnehmen|ohne kamera teilnehmen)\b/i;
 /** The first step for a visitor who is not signed in (seen live 09.12.2026, German): "Als Gast fortfahren" before the name field and the join button. */
 export const CONTINUE_AS_GUEST = /\b(continue as guest|als gast fortfahren)\b/i;
 export const LEAVE_CALL = /\b(leave call|anruf verlassen)\b/i;

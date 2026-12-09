@@ -29,6 +29,7 @@ const STATES: Array<[string, string, MeetSnapshot]> = [
   ['ended', 'de', snap('Du hast den Anruf verlassen Wieder teilnehmen', [ctl('Wieder teilnehmen')])],
   ['ended', 'en', snap('You\'ve been removed from the meeting Return to home screen', [ctl('Return to home screen')])],
   ['prejoin', 'de', snap('Meet Kamera nicht gefunden Als Gast fortfahren Oder zum Teilnehmen anmelden Mit Google anmelden', [ctl('Als Gast fortfahren', 998, 226), ctl('Mit Google anmelden', 998, 380)])],
+  ['prejoin', 'de', snap('Meet Wie heißen Sie? 15/60 Teilnahme erbitten', [ctl('Ohne Kamera um Teilnahme bitten', 998, 343), ctl('Weitere Möglichkeiten zur Teilnahme')], { x: 998, y: 270 })],
   ['denied', 'de', snap('Sie können nicht an diesem Videoanruf teilnehmen. Zurück zum Startbildschirm Feedback geben Ihre Besprechung ist sicher', [ctl('Zurück zum Startbildschirm')])],
 ];
 
@@ -73,6 +74,8 @@ test('the actions are trusted input: a click is move, press, release at the cont
   assert.equal(await askToJoin(page, snap('', [ctl('Teilnahme erbitten', 410, 396, true)])), false, 'greyed out: no click');
   assert.equal(page.sent.length, 0);
   assert.equal(await askToJoin(page, snap('', [ctl('Weitere Möglichkeiten zur Teilnahme')])), false, '"other ways to join" is not the join button');
+  assert.equal(await askToJoin(page, snap('', [ctl('Ohne Kamera um Teilnahme bitten', 998, 343)])), true, 'the knock without a camera (seen live)');
+  page.sent.length = 0;
   assert.equal(await askToJoin(page, prejoin), true);
   assert.deepEqual(page.sent.map((entry) => [entry.params.type, entry.params.x, entry.params.y]), [['mouseMoved', 410, 396], ['mousePressed', 410, 396], ['mouseReleased', 410, 396]]);
 
