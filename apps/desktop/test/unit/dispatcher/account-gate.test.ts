@@ -352,3 +352,17 @@ test('the cost lock (main 0.3.27): while paid use is off a used-up plan with onl
   await flush();
   await h.dispatcher.stop();
 });
+
+test('3.4.47: with paid use off a used-up plan and a prepaid-only credits key let the agent run; the plain key alone holds it', async () => {
+  const h = rig(['ag_tom']);
+  h.paid.allowed = false;
+  h.state.models.push(model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5'));
+  const plan = account('acc_cc', 'claude', usedUp(h.clock.now() + 10 * HOUR));
+  h.state.accounts = [plan, account('acc_key', 'anthropic'), account('acc_credits', 'anthropic', { credits: true })];
+  assert.equal(h.dispatcher.accountsUsable('ag_tom'), false, 'a paying key and an unmarked credits key: held');
+  h.state.accounts = [plan, account('acc_key', 'anthropic'), account('acc_credits', 'anthropic', { credits: true, prepaidOnly: true })];
+  assert.equal(h.dispatcher.accountsUsable('ag_tom'), true, 'its credits cannot be topped up: it runs the turn');
+  const fresh = { ...plan, limits: { readAt: h.clock.now(), windows: [{ name: 'weekly', windowMinutes: 10_080, usedPercent: 10, resetsAt: h.clock.now() + 10 * HOUR }] } } as Account;
+  h.state.accounts = [fresh, account('acc_credits', 'anthropic', { credits: true, prepaidOnly: true })];
+  assert.equal(h.dispatcher.accountsUsable('ag_tom'), true, 'the plan has quota again: it runs on the plan');
+});

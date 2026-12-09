@@ -13,7 +13,7 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { chosenFor, isProviderChoice } from '../../shared/model/models-uses.ts';
 import { compareAccounts } from '../../shared/model/account-order.ts';
 import { ENGINE_PROVIDERS } from '../accounts/candidates.ts';
-import { withinPlan } from '../accounts/paid-lock.ts';
+import { plansLeftOf, withinPlan } from '../accounts/paid-lock.ts';
 import { categoryLabel } from './categories.ts';
 import { runnableAccounts } from './pool.ts';
 
@@ -62,7 +62,7 @@ export function routeOrder(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'c
   const seats = new Map<string, { behind: number; account?: Account }>();
   const seatOf = (model: ModelInfo, now: number): { behind: number; account?: Account } => {
     try {
-      const usable = withinPlan(s.settings, runnableAccounts(s, model), now, model.model);
+      const usable = withinPlan(s.settings, runnableAccounts(s, model), now, model.model, plansLeftOf(s.accounts, now)); // 3.4.47: as the pool
       const own = usable.length ? usable : s.accounts.list()
         .filter((account) => account.enabled && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id)));
       const [account] = [...own].sort((a, b) => compareAccounts(a, b, now, model.model));

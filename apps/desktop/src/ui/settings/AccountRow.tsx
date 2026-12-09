@@ -20,6 +20,7 @@
 // first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
 // 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
 // person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
+// 09.12.2026 (task 3.4.47): with Plan credits on, "No payment method" (Account.prepaidOnly, runtime/accounts/paid-lock.ts); its line replaces the credits hint.
 // AF-024 (Autark-Plus): why an agent's own sign-in was refused (until it works), and a used-up daily quota with its reset.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
@@ -51,6 +52,8 @@ const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli',
 /** B-083: the "Plan credits" switch's hint – routing spends them like a plan and before any paying key (accounts/candidates.ts,
  *  routing/pool.ts), not before a plan with quota left. */
 const CREDITS_HINT = 'Prepaid credits from a plan – used like a plan, before paying keys; they expire monthly';
+/** 3.4.47: the switch under Plan credits – the key's organisation cannot pay more than the credits it holds. */
+export const PREPAID_LABEL = 'No payment method', PREPAID_HINT = 'Used only when every plan is out of quota; stops when the credits run out';
 /** 24.11.2026: a compatible key's plan credits are a subscription such as Alibaba's Qwen Token Plan, which runs here only as an agent tool – shown only for a DashScope address (dashscope-host.ts). */
 const COMPATIBLE_CREDITS_NOTE = 'Alibaba Qwen Token Plan covers agent tools such as Autark; direct API calls are excluded from its Personal plan';
 
@@ -129,7 +132,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const [showModels, setShowModels] = useState(false);
   const notRunning = account.enabled && account.state === 'unreachable'; // 09.12.2026: its server does not answer – no model of it looks usable
   const listed = notRunning ? [] : modelsOf(account, models.value);
-  const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
+  const update = (patch: { enabled?: boolean; credits?: boolean; prepaidOnly?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
   const index = siblings.indexOf(account);
   // swap priorities with the neighbour so the order is explicit and stable
   const move = (dir: -1 | 1) => {
@@ -223,7 +226,16 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {refused && <div class="account-billing-hint account-refused">{refused}</div>}
         {failing && <div class="account-billing-hint account-failing">{failing}</div>}
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class="account-credits-hint account-quota">{line}</div>)}
-        {credits && <div class="account-credits-hint">{CREDITS_HINT}</div>}
+        {credits && account.prepaidOnly !== true && <div class="account-credits-hint">{CREDITS_HINT}</div>}
+        {credits && account.credits === true && (
+          <div class="account-prepaid">
+            <label class="account-share-switch">
+              <Toggle label={`${account.label}: ${PREPAID_LABEL.toLowerCase()}`} checked={account.prepaidOnly === true} disabled={busy} onChange={(prepaidOnly) => update({ prepaidOnly })} />
+              <span>{PREPAID_LABEL}</span>
+            </label>
+            <div class="account-share-hint">{PREPAID_HINT}</div>
+          </div>
+        )}
         {credits && account.provider === 'compatible' && isDashScopeBaseUrl(account.baseUrl) && <div class="account-credits-hint">{COMPATIBLE_CREDITS_NOTE}</div>}
         {plan && signedIn && <LimitBars account={account} />}
         {showModels && listed.length > 0 && <div class="account-models">{listed.map((model) => shortModelName(model.name) || model.model).join(' · ')}</div>}

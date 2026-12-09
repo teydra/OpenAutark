@@ -33,12 +33,13 @@ import { run as personOwnerNull } from './migrations/131-person-owner-null.ts';
 import { sql as accountCheckMessage } from './migrations/132-account-check-message.ts';
 import { sql as scheduleRuns } from './migrations/133-schedule-runs.ts';
 import { sql as planVoiceOn } from './migrations/134-plan-voice-on.ts';
+import { sql as accountPrepaidOnly } from './migrations/136-account-prepaid-only.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (133 now).
+ * number above the highest one used so far (136 now).
  */
 export interface Migration {
   version: number;
@@ -88,6 +89,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 132, name: 'account-check-message', sql: accountCheckMessage }, // 07.12.2026: accounts.check_message – why an account's check fails on this PC
   { version: 133, name: 'schedule-runs', sql: scheduleRuns },
   { version: 134, name: 'plan-voice-on', sql: planVoiceOn }, // 09.12.2026 the person's word: the ChatGPT plan voice is on by default; an off stays off
+  { version: 136, name: 'account-prepaid-only', sql: accountPrepaidOnly }, // 09.12.2026 task 3.4.47: accounts.prepaid_only – a credits key whose organisation has no payment method (135 is agent-look, batch 0.3.44)
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

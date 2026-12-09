@@ -2,13 +2,14 @@
 // it at once. 30.11.2026 (feedback 3EF84743): and the cost lock (accounts/paid-lock.ts) – checked right before every
 // engine request, the continuations too, and cutting the attempt when paid use is switched off or the provider's reading
 // shows paid extra usage (turn.ts then reroutes it within the plans, or pauses it). Always with the setting and the account
-// as they are now.
+// as they are now. 09.12.2026 (task 3.4.47): with whether a plan has quota left (paid-lock.ts plansLeft) – a turn on a
+// prepaid-only credits key is cut when a plan has quota again, and turn.ts reroutes it to that plan.
 // Owns: those checks, cuts and their subscriptions. Never: picks an account or reroutes.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { AccountLimits } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { accountPaidError, assertChargeAllowed, paidSince } from '../accounts/paid-lock.ts';
+import { accountPaidError, assertChargeAllowed, paidSince, plansLeftOf } from '../accounts/paid-lock.ts';
 import type { StallWatch } from './stall-watch.ts';
 import type { RoutedTurn } from './turn-types.ts';
 
@@ -23,7 +24,10 @@ export interface AccountWatch {
 
 export function accountWatch(services: RuntimeServices, turn: Pick<RoutedTurn, 'account' | 'model'>, watch: Pick<StallWatch, 'cutPaid' | 'cutSwitchedOff'>): AccountWatch {
   const account = () => { try { return services.accounts.get(turn.account.id) ?? turn.account; } catch { return turn.account; } };
-  const at = () => ({ now: services.clock.now(), model: turn.model });
+  const at = () => {
+    const now = services.clock.now();
+    return { now, model: turn.model, ...(account().prepaidOnly ? { plansLeft: plansLeftOf(services.accounts, now) } : {}) };
+  };
   const check = () => assertChargeAllowed(services.settings, account(), 'turn', at());
   return {
     check,

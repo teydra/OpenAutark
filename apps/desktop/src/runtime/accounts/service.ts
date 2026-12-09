@@ -249,8 +249,9 @@ export class AccountServiceImpl implements AccountServiceContract {
     return account;
   }
 
-  /** `credits` (B-083): the account holds a plan's monthly API credits – charged and routed like a plan (shared/model/charge.ts). */
-  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>> & { planVoice?: boolean }): Account {
+  /** `credits` (B-083): the account holds a plan's monthly API credits – charged and routed like a plan (shared/model/charge.ts);
+   *  `prepaidOnly` (3.4.47): their organisation has no payment method (paid-lock.ts). */
+  update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'prepaidOnly' | 'extraUsage' | 'thisPcOnly'>> & { planVoice?: boolean }): Account {
     const account = this.require(id);
     const next: Account = { ...account };
     if (typeof patch.label === 'string' && patch.label.trim()) {
@@ -258,7 +259,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (this.file?.has(id)) this.file.rename(id, next.label);
     }
     if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) next.priority = Math.round(patch.priority);
-    applySwitches(account, next, patch); // credits, extra usage, this PC only, plan voice (switches.ts)
+    applySwitches(account, next, patch); // credits, no payment method, extra usage, this PC only, plan voice (switches.ts)
     if (typeof patch.enabled === 'boolean') { next.enabled = patch.enabled; if (!patch.enabled) next.state = 'disabled'; else if (next.state === 'disabled') next.state = 'unknown'; }
     const saved = this.save(next);
     // switched back on: checked again at once ('unknown' until the check answers – Settings says "Checking…")

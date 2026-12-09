@@ -48,7 +48,7 @@ import type { Account, Effort, EngineId, RouteDecision } from '../../shared/mode
 import type { AccountService, Clock, EngineRegistry, Logger, ModelCatalog, NotificationService, Paths, RouteRequest, Router, SettingsService } from '../contracts.ts';
 import type { EngineEvent, EngineTurnResult, TurnInputItem } from '../engines/types.ts';
 import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
-import { accountPaidError, assertChargeAllowed, paidAllowed, paidCause, paidSince } from '../accounts/paid-lock.ts';
+import { accountPaidError, assertChargeAllowed, paidAllowed, paidCause, paidSince, plansLeftOf } from '../accounts/paid-lock.ts';
 import { cachedInput } from '../engines/shared.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
@@ -135,8 +135,14 @@ function asNow(deps: { accounts?: Partial<Pick<AccountService, 'get'>> }, accoun
   return deps.accounts?.get?.(account.id) ?? account;
 }
 
+/** 09.12.2026 (task 3.4.47): whether a plan has quota left, for a prepaid-only credits key (paid-lock.ts plansLeft). No
+ *  settings – a job marked no-paid (createEngineRunner allowPaid false) – keeps that key locked too. */
+function plansNow(deps: { settings?: unknown; accounts?: Partial<Pick<AccountService, 'list'>>; clock: { now(): number } }, account: Account): boolean {
+  return !deps.settings || !account.prepaidOnly || plansLeftOf(deps.accounts, deps.clock.now());
+}
+
 /** One tool-less engine turn on a routed account and model – session-less, or on the kept session of a call's voice (`session`, `keep`). */
-export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts?: Pick<AccountService, 'get'> }, engine: EngineId, target: { account: Account; model: string; effort: Effort },
+export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts?: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'list'>> }, engine: EngineId, target: { account: Account; model: string; effort: Effort },
   turn: { system: string; input: TurnInputItem[]; schema?: Record<string, unknown>; signal: AbortSignal; onEvent?: (event: EngineEvent) => void; temperature?: number;
     session?: { ref: string; generation: number }; keep?: true }): Promise<EngineTurnResult> {
   const cwd = path.join(deps.paths.temp, HELPER_DIR);
@@ -145,14 +151,17 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
   let refused: WorkforceError | undefined;
   const onEvent = (event: EngineEvent) => {
     if (event.type === 'limits' && !refused) {
-      const at = { now: deps.clock.now(), model: target.model };
       const account = asNow(deps, target.account);
+      const at = { now: deps.clock.now(), model: target.model, plansLeft: plansNow(deps, account) };
       const cause = paidSince(deps.settings, account, event.limits, at);
       if (cause) { refused = accountPaidError(account, cause, 'helper call', at); held.abort(); }
     }
     turn.onEvent?.(event);
   };
-  const beforeDispatch = () => assertChargeAllowed(deps.settings, asNow(deps, target.account), 'helper call', { now: deps.clock.now(), model: target.model });
+  const beforeDispatch = () => {
+    const account = asNow(deps, target.account);
+    assertChargeAllowed(deps.settings, account, 'helper call', { now: deps.clock.now(), model: target.model, plansLeft: plansNow(deps, account) });
+  };
   beforeDispatch();
   const result = await deps.engines.get(engine).run({
     runId: newId('run', deps.clock.now()),
@@ -310,7 +319,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
     };
     const attempt = async (line: ChatLine, cut: AbortSignal): Promise<Ran> => {
       // 30.11.2026: a lane the cost lock holds now (the setting or its quota changed) is left for one that costs nothing
-      if (held && !paidAllowed(deps.settings) && paidCause(asNow(deps, held.account), deps.clock.now(), held.model)) letGo();
+      if (held && !paidAllowed(deps.settings) && paidCause(asNow(deps, held.account), deps.clock.now(), held.model, plansNow(deps, asNow(deps, held.account)))) letGo();
       held ??= await lane();
       const on = held;
       const kept = on.session !== undefined;
@@ -377,7 +386,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       if (closed || held) return;
       held = on;
       const engine = deps.engines.get(on.route.engine);
-      assertChargeAllowed(deps.settings, asNow(deps, on.account), 'call voice', { now: deps.clock.now(), model: on.model });
+      assertChargeAllowed(deps.settings, asNow(deps, on.account), 'call voice', { now: deps.clock.now(), model: on.model, plansLeft: plansNow(deps, asNow(deps, on.account)) });
       if (!engine.keepOpen) { await engine.prewarm?.(on.account); return; }
       const cwd = path.join(deps.paths.temp, HELPER_DIR);
       await mkdir(cwd, { recursive: true, mode: 0o700 });

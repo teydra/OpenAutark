@@ -119,6 +119,11 @@ export interface Account {
   /** B-083: an API key whose organisation holds the API credits a plan includes (Claude Max/Ultra, ChatGPT Pro/Business):
    *  prepaid and lost at the end of each billing month, so routing uses it like a plan while they last (charge.ts). */
   credits?: boolean;
+  /** 09.12.2026 (task 3.4.47, Konrad): only with `credits` – the person confirmed the key's organisation has no payment method
+   *  and no auto-reload, so it can spend only the credits it holds. While routing.allowPaidFallback is false it serves once
+   *  every plan is out of included quota (runtime/accounts/paid-lock.ts plansLeft); a used-up balance cools it like any
+   *  credits key (engines/http/common.ts creditError). */
+  prepaidOnly?: boolean;
   /** 17.11.2026: a plan (Claude Code, Codex) whose owner allows the provider's extra usage once its window is used up (Claude
    *  "usage credits", ChatGPT "credits" – switched on at the provider, billed by it): routing keeps the account instead of
    *  waiting for the reset, behind every plan that has quota left (runtime/accounts/candidates.ts inOverage). Off until the

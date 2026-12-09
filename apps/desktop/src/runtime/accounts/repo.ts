@@ -18,6 +18,7 @@ function toAccount(row: Row): Account {
     priority: Number(row.priority), enabled: bool(row.enabled), detected: bool(row.detected),
     deviceId: opt<string>(row.device_id), createdAt: Number(row.created_at), checkedAt: opt<number>(row.checked_at),
     ...(bool(row.credits) ? { credits: true } : {}), // B-083: holds a plan's monthly API credits
+    ...(bool(row.prepaid_only) ? { prepaidOnly: true } : {}), // 09.12.2026 (3.4.47): its credits' organisation has no payment method
     ...(bool(row.extra_usage) ? { extraUsage: true } : {}), // 17.11.2026: the plan may go on past its limit on the provider's extra usage
     ...(bool(row.this_pc_only) ? { thisPcOnly: true } : {}), // 17.11.2026: stays on this PC (not synced)
     ...(bool(row.plan_voice) ? { planVoice: true } : {}), // 07.12.2026 calls P4b: its ChatGPT plan may speak in calls (unofficial)
@@ -42,17 +43,17 @@ export class AccountRepo {
 
   save(a: Account): Account {
     const added = !this.db.get('SELECT 1 FROM accounts WHERE id = ?', [a.id]);
-    this.db.run(`INSERT INTO accounts (id, provider, label, auth, home, base_url, secret_id, env_var, state, plan, email, limits, cooling_until, priority, enabled, detected, device_id, created_at, checked_at, credits, extra_usage, this_pc_only, hold, plan_voice, check_message)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    this.db.run(`INSERT INTO accounts (id, provider, label, auth, home, base_url, secret_id, env_var, state, plan, email, limits, cooling_until, priority, enabled, detected, device_id, created_at, checked_at, credits, extra_usage, this_pc_only, hold, plan_voice, check_message, prepaid_only)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET provider = excluded.provider, label = excluded.label, auth = excluded.auth, home = excluded.home,
         base_url = excluded.base_url, secret_id = excluded.secret_id, env_var = excluded.env_var, state = excluded.state, plan = excluded.plan,
         email = excluded.email, limits = excluded.limits, cooling_until = excluded.cooling_until, priority = excluded.priority,
         enabled = excluded.enabled, detected = excluded.detected, device_id = excluded.device_id,
-        checked_at = excluded.checked_at, credits = excluded.credits, extra_usage = excluded.extra_usage, this_pc_only = excluded.this_pc_only, hold = excluded.hold, plan_voice = excluded.plan_voice, check_message = excluded.check_message`, [
+        checked_at = excluded.checked_at, credits = excluded.credits, extra_usage = excluded.extra_usage, this_pc_only = excluded.this_pc_only, hold = excluded.hold, plan_voice = excluded.plan_voice, check_message = excluded.check_message, prepaid_only = excluded.prepaid_only`, [
       a.id, a.provider, a.label, a.auth, a.home ?? null, a.baseUrl ?? null, a.secretId ?? null, a.envVar ?? null, a.state, a.plan ?? null,
       a.email ?? null, a.limits ? toJson(a.limits) : null, a.coolingUntil ?? null, a.priority, int(a.enabled), int(a.detected),
       a.deviceId ?? null, a.createdAt, a.checkedAt ?? null, int(a.credits === true), int(a.extraUsage === true), int(a.thisPcOnly === true),
-      a.hold ? toJson(a.hold) : null, int(a.planVoice === true), a.checkMessage ?? null,
+      a.hold ? toJson(a.hold) : null, int(a.planVoice === true), a.checkMessage ?? null, int(a.prepaidOnly === true),
     ]);
     if (added) this.log?.info('account added', { account: a.id, provider: a.provider });
     return added ? this.get(a.id) ?? a : a; // a new row as stored: the database sets a default (migration 134: the plan voice)

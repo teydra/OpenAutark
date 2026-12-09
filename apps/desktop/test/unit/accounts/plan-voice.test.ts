@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { topicOf } from '../../../src/shared/api/events.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
+import { sql as prepaidOnlyColumn } from '../../../src/runtime/db/migrations/136-account-prepaid-only.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { engineCandidates } from '../../../src/runtime/calls/voice/engine-choice.ts';
@@ -22,6 +23,7 @@ test('migration 130: accounts get plan_voice, off for every row before it', () =
   db.run("INSERT INTO accounts (id, provider, label, auth, state, priority, enabled, detected, created_at) VALUES ('acc_old', 'codex', 'Codex', 'cli', 'ok', 0, 1, 0, 1)");
   migrate(db, { until: 133 });
   assert.equal(db.get<{ plan_voice: number }>("SELECT plan_voice FROM accounts WHERE id = 'acc_old'")!.plan_voice, 0);
+  db.exec(prepaidOnlyColumn); // the repo writes the later column too (136 prepaid_only); 134 would switch the voice on
   const repo = new AccountRepo(db);
   assert.equal(repo.get('acc_old')!.planVoice, undefined, 'off by default');
   repo.save({ ...repo.get('acc_old')!, planVoice: true });
