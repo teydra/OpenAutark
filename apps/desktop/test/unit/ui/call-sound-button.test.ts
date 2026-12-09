@@ -105,7 +105,7 @@ function screen(routes: { routes: string[]; current?: string } | null) {
     text: root.textContent,
     tap(): Array<Record<string, unknown>> {
       context.sent = [];
-      button!.listeners.click!.call(button, { type: 'click' }); // Preact's handler reads its own element as this
+      button!.listeners.click!.call(button!, { type: 'click' }); // Preact's handler reads its own element as this
       return JSON.parse(JSON.stringify(context.sent)); // made in the page's own realm: plain objects for deepEqual
     },
   };
