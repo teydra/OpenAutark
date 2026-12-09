@@ -18,6 +18,10 @@
 //     clears the hold (recordAccountSuccess – the person switches it on again after paying, or an agent with accounts.update);
 //   09.12.2026 a server on this PC that did not answer at all (Ollama stopped: details.unreachable, engines/http/common.ts noAnswer)
 //     → state 'unreachable', no cooling – Settings says "Not running", the monitor asks again (monitor.ts); the turn still fails over once;
+//   09.12.2026 (Sara 0.3.43, task 22.4.6): a cloud provider that did not answer at all (one connection that failed in 0.6 s on a loaded
+//     host) cools nothing either – one failed connection says nothing about the provider, and a 5-minute pause of the only account held all
+//     work. The turn still fails over once; its wake goes back after the one waiting rule (dispatch-runs.ts againAt: 1 minute, doubling
+//     per failure, so repeated failures still back off). What the provider said (overloaded, a 5xx, a 429) cools as before;
 //   anything else unavailable (overload, connection, a CLI that could not start, a rejected or missing
 //     API key – 401/403 may concern one model only; B-059: a provider overloaded or unreachable,
 //     engines/provider-outage.ts) → a short cooling;
@@ -101,9 +105,9 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
     else if (!deps.accounts.setHold) deps.accounts.markLimited(account.id, deps.clock.now() + BILLING_COOLDOWN_MS); // a service without holds: a long cooling
     return failure;
   }
-  if (failure === 'overload' && result.error?.details?.unreachable === true && localRuntime(account)) { // 09.12.2026 (Sara 0.3.42): a server on this PC that does not answer is not running – its own state, no pause
-    deps.accounts.markUnavailable(account.id, 'unreachable');
-    return failure; // still an overload for the caller: one failover
+  if (failure === 'overload' && result.error?.details?.unreachable === true) { // 09.12.2026: a request that got no answer at all is no word of the provider – never a pause (see the header)
+    if (localRuntime(account)) deps.accounts.markUnavailable(account.id, 'unreachable'); // (Sara 0.3.42) a server on this PC that does not answer is not running – its own state
+    return failure; // still an overload for the caller: one failover; a cloud account stays 'ok', its wake backs off (againAt)
   }
   const now = deps.clock.now();
   if (failure === 'limit') {

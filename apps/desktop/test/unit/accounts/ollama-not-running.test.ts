@@ -56,8 +56,12 @@ test('Ollama that does not answer is booked as "unreachable", not as a short pau
   assert.equal(done.failure, 'overload', 'the caller keeps its one failover');
 });
 
-test('a cloud provider that cannot be reached keeps its short pause (the pause rule is unchanged)', () => {
-  assert.deepEqual(bookings(cloud(), noAnswer).calls, ['markLimited']);
+test('one request a cloud provider never answered (Sara 0.3.43: 0.6 s) pauses nothing – a provider that said "overloaded" still does', () => {
+  const one = bookings(cloud(), noAnswer);
+  assert.deepEqual(one.calls, [], 'no cooling, no state change: the account stays usable, the wake backs off (againAt)');
+  assert.equal(one.failure, 'overload', 'the caller keeps its one failover');
+  const said: EngineTurnResult = { ...noAnswer, error: { code: 'unavailable', message: 'The provider is overloaded.' } };
+  assert.deepEqual(bookings(cloud(), said).calls, ['markLimited'], 'what the provider said still cools');
   assert.deepEqual(bookings(server(), { ...noAnswer, error: { ...noAnswer.error!, details: undefined } }).calls, ['markLimited'], 'without the engine\'s marker nothing changes');
 });
 
