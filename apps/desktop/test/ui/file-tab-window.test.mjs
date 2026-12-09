@@ -112,7 +112,9 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await openPath(report);
   await readPage.waitFor();
   assert.equal(await readPage.locator('h1').textContent(), 'Result for Thomas · Stage 1');
-  assert.equal(await readPage.locator('.file-doc > :first-child').evaluate((node) => node.tagName), 'PRE', 'front matter is a box');
+  const frontMatter = readPage.locator('.file-doc > :first-child');
+  assert.equal(await frontMatter.locator('pre > code').textContent(), 'title: Check\nstage: 1\n', 'front matter remains one YAML code box');
+  assert.equal(await frontMatter.getByRole('button', { name: 'Copy', exact: true }).count(), 1, 'front matter has the shared copy control');
   assert.equal(await readPage.locator('table tr').count(), 3);
   assert.equal(await mode.getByRole('button').textContent(), 'Edit');
   await shot('04a-markdown-read-light');

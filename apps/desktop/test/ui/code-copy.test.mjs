@@ -30,9 +30,11 @@ test('code blocks: one copy button each, exact text, keyboard and touch, a failu
       import { Markdown } from './src/ui/blocks/markdown.tsx';
       import { MessageBody } from './src/ui/blocks/MessageBody.tsx';
       import { toasts } from './src/ui/lib/toasts.ts';
+      import { readable } from './src/ui/workspace/file-doc.ts';
       window.toasts = toasts;
       window.rowClicks = 0;
       window.showNotes = (text) => render(h('div', { onClick: () => window.rowClicks++ }, h(Markdown, { text })), document.getElementById('notes'));
+      window.showFile = (text) => window.showNotes(readable(text));
       window.showMessage = (body) => render(h(MessageBody, { message: { id: 'm1', conversationId: 'c1', seq: 1, authorId: 'a1', authorKind: 'agent', state: 'final', kind: 'text', body } }), document.getElementById('chat'));
     ` },
   });
@@ -96,6 +98,16 @@ test('code blocks: one copy button each, exact text, keyboard and touch, a failu
   await page.waitForFunction(() => document.querySelectorAll('#notes button').length === 1);
   await buttons.nth(0).click();
   assert.deepEqual(await copied(page), ['new text']);
+
+  // Markdown files show front matter as an ordinary YAML code box with that same control.
+  await page.evaluate(() => window.showFile('---\ntitle: Check\nstage: 1\n---\n# Result'));
+  const yaml = page.locator('#notes .md > :first-child');
+  assert.equal(await yaml.locator('pre > code').textContent(), 'title: Check\nstage: 1\n');
+  const yamlCopy = yaml.getByRole('button', { name: 'Copy', exact: true });
+  assert.equal(await yamlCopy.count(), 1);
+  await page.evaluate(() => { window.copied = []; });
+  await yamlCopy.click();
+  assert.deepEqual(await copied(page), ['title: Check\nstage: 1']);
 
   // A chat message: its own fence is CodeBlock's (one button, no second one); quoted code stays in Markdown and gets one.
   await page.evaluate(() => window.showMessage('```js\nown fence\n```\n\n> ```\n> quoted\n> ```'));
