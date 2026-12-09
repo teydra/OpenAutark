@@ -401,6 +401,20 @@ final class TodoButton {
         return bottom > 0 ? bottom + dp(4) : 0;
     }
 
+    /** The AI's bubble (its stack) came, changed or went (main thread): the resting dot lies below it – or hides when there is no
+     *  room – and returns to its stored place when the bubble is gone. Its stored place is never changed here. */
+    void dodgeAgent() {
+        if (closed || root == null || params == null || look != Look.DOT || bin != null) return;
+        int[] screen = screen();
+        int stored = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
+        int bottom = service.agentBottom();
+        int y = TodoPlace.clearOf(stored, dp(DOT_DP), service.agentTop(), bottom > 0 ? bottom + dp(4) : 0, screen[1]);
+        dot.setVisibility(y == TodoPlace.HIDDEN ? View.INVISIBLE : View.VISIBLE);
+        if (y == TodoPlace.HIDDEN || y == params.y) return;
+        params.y = y;
+        update();
+    }
+
     /** The AI's bubble came up (any thread): an open panel moves below it once it is laid out, so its buttons stay reachable. */
     void clearAgent() {
         main.postDelayed(() -> {
@@ -623,6 +637,7 @@ final class TodoButton {
         } else if (next == Look.DOT) {
             params.x = TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP + 8)), dp(DOT_DP), screen[0]);
             params.y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
+            root.post(this::dodgeAgent); // under the AI's bubble stack: below it
         } else {
             int[] at = TodoPlace.panel(params.x, params.y, dp(DOT_DP), dp(PANEL_DP), panelHeight(), screen[0], screen[1]);
             params.x = at[0];
@@ -832,6 +847,7 @@ final class TodoButton {
                             int screenWidth = screen()[0];
                             place.edit().putInt("x", params.x).putInt("y", params.y).apply();
                             if (TodoPlace.droppedAtEdge(event.getRawX(), screenWidth, dp(EDGE_DP))) toTab(event.getRawX() < screenWidth / 2f);
+                            else main.post(this::dodgeAgent); // dropped under the AI's bubble: it lies below it while that stands
                         } else {
                             v.performClick();
                         }

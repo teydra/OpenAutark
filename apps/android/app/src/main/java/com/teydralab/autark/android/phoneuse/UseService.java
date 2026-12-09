@@ -147,6 +147,9 @@ public final class UseService extends AccessibilityService {
     /** task_244tjyzf (S9 B1): where the AI's bubble ends on the screen (0: none), so the person's open panel lies below it (main thread). */
     int agentBottom() { return bubble == null ? 0 : bubble.bottomOnScreen(); }
 
+    /** Where the AI's bubble (its stack) begins on the screen (0: none), so the resting dot keeps out from under it (main thread). */
+    int agentTop() { return bubble == null ? 0 : bubble.topOnScreen(); }
+
     /** The person's to-do button while the service is on (BubblePull: the app's pull brings it out). Main thread. */
     TodoButton todo() { return todo; }
 
@@ -176,6 +179,7 @@ public final class UseService extends AccessibilityService {
             @Override public void end() { synchronized (state) { state.end(); bubble.close(); } }
             @Override public boolean mayWrite() { return todo != null && todo.mayWrite(); }
             @Override public void wrote(String chat, String words) { personWrote(chat, words); }
+            @Override public void moved() { TodoButton button = todo; if (button != null) button.dodgeAgent(); }
         });
         current = this;
         awake = new Awake(this);

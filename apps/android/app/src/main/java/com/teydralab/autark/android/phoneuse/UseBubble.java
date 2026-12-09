@@ -51,6 +51,8 @@ final class UseBubble {
         boolean mayWrite();
         /** The person's line for `chat`. */
         void wrote(String chat, String words);
+        /** The bubble came, grew, shrank or went (main thread): the resting dot steps out of its way (TodoPlace.clearOf). */
+        void moved();
     }
 
     private enum Look { ACTIVE, HELD, DONE }
@@ -62,6 +64,8 @@ final class UseBubble {
     private static final long FRAME_MS = 32;
     /** The longest a step waits for the bubble to hide or let touches through. */
     private static final long WAIT_MS = 1_000;
+    /** The light outline of the AI's answer choices under the pill. */
+    private static final int BUTTON_OUTLINE = Color.argb(200, 255, 255, 255);
     private final AccessibilityService service;
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -85,6 +89,14 @@ final class UseBubble {
         int[] at = new int[2];
         view.getLocationOnScreen(at);
         return at[1] + view.getHeight();
+    }
+
+    /** The screen y where this bubble (its stack) begins, 0 while it is not there (main thread). */
+    int topOnScreen() {
+        if (view == null || params == null) return 0;
+        int[] at = new int[2];
+        view.getLocationOnScreen(at);
+        return view.getHeight() <= 0 ? params.y : at[1];
     }
     private WindowManager.LayoutParams params;
     private TextView line;
@@ -507,7 +519,7 @@ final class UseBubble {
             button.setMaxLines(2);
             button.setEllipsize(TextUtils.TruncateAt.END);
             button.setPadding(dp4 * 4, dp4 * 2, dp4 * 4, dp4 * 2);
-            button.setBackground(pillBackground());
+            button.setBackground(buttonBackground()); // a button, not a line: the person's own typed line keeps the plain dark pill
         }
         button.setOnClickListener((tap) -> reply(label));
         return button;
@@ -548,6 +560,14 @@ final class UseBubble {
         return background;
     }
 
+    /** The AI's answer choices under the pill: the pill's dark shape with the same 1 dp light outline the hide target wears
+     *  (TodoButton), so they read as buttons and never as something the person said (S9 check 09.12.2026). */
+    private GradientDrawable buttonBackground() {
+        GradientDrawable background = pillBackground();
+        background.setStroke(Math.max(1, Math.round(density)), BUTTON_OUTLINE);
+        return background;
+    }
+
     private void ensure() {
         if (view != null) return;
         density = service.getResources().getDisplayMetrics().density;
@@ -583,7 +603,12 @@ final class UseBubble {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         params.y = Math.round(36 * density);
-        try { windows.addView(view, params); } catch (RuntimeException error) { view = null; params = null; }
+        try { windows.addView(view, params); } catch (RuntimeException error) { view = null; params = null; return; }
+        // The stack grows and shrinks as the person and the AI write: the dot keeps out from under it every time.
+        view.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (top != oldTop || bottom != oldBottom) person.moved();
+        });
+        person.moved();
     }
 
     /** One bubble's frame: opaque (task_fcse84jh, S9: the app's text ran through "… is using this phone" and its Pause and
@@ -659,5 +684,6 @@ final class UseBubble {
         try { windows.removeView(view); } catch (RuntimeException ignored) { /* already gone */ }
         view = null;
         params = null;
+        person.moved(); // the dot may return to its place
     }
 }

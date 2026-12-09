@@ -161,13 +161,32 @@ public final class TodoTest {
         check(ScreenAwake.LONGEST_MS >= 3 * 60_000 && ScreenAwake.CHECK_MS < grace); // room for a long dictation; asked again often
     }
 
-    private static void place() {
+    private static void place() throws Exception {
         check(!TodoPlace.dragged(3, 4, 8) && TodoPlace.dragged(6, 7, 8) && !TodoPlace.dragged(0, 8, 8)); // the slop is a tap
         check(TodoPlace.clamp(-20, 100, 1080) == 0 && TodoPlace.clamp(1000, 100, 1080) == 980 && TodoPlace.clamp(500, 100, 1080) == 500);
         check(TodoPlace.clamp(10, 2000, 1080) == 0); // wider than the screen: at its start
         // task_244tjyzf: the open panel starts below the AI's pill (its bottom at 180) so the pill covers none of its buttons
         check(TodoPlace.below(40, 600, 180, 2400) == 180 && TodoPlace.below(400, 600, 180, 2400) == 400 && TodoPlace.below(40, 600, 0, 2400) == 40);
         check(TodoPlace.below(40, 2300, 180, 2400) == 100); // too tall to fit below it: whole on the screen first
+        // The resting dot never sits under the AI's bubble stack (S9 check 09.12.2026): clear of it it stays, else it lies just below it,
+        // and when there is no room below it hides. 200 px dot, stack at 140 … 900, screen 2400 high.
+        check(TodoPlace.clearOf(986, 200, 140, 900, 2400) == 986); // below the stack already
+        check(TodoPlace.clearOf(300, 200, 140, 900, 2400) == 900); // under the stack: just below it
+        check(TodoPlace.clearOf(800, 200, 140, 900, 2400) == 900); // its top edge still inside it
+        check(TodoPlace.clearOf(20, 200, 140, 900, 2400) == 900); // its bottom edge reaches into it
+        check(TodoPlace.clearOf(20, 100, 140, 900, 2400) == 20); // above the stack, not touching it
+        check(TodoPlace.clearOf(300, 200, 140, 0, 2400) == 300); // no bubble: where it is
+        check(TodoPlace.clearOf(300, 200, 140, 2300, 2400) == TodoPlace.HIDDEN); // the stack reaches the bottom: no room, it hides
+        check(TodoPlace.clearOf(300, 200, 140, 2200, 2400) == 2200); // exactly fits
+        // wiring: the bubble tells the dot whenever it changes, the dot asks clearOf and leaves its stored place alone
+        String bubble = stripComments(source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java"));
+        check(bubble.contains("addOnLayoutChangeListener") && bubble.contains("person.moved()"));
+        String todo = stripComments(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"));
+        int dodge = todo.indexOf("void dodgeAgent()");
+        check(dodge > 0 && todo.substring(dodge, todo.indexOf("void clearAgent()")).contains("TodoPlace.clearOf(") && !todo.substring(dodge, todo.indexOf("void clearAgent()")).contains("place.edit()"));
+        // the AI's answer choices wear an outline, the person's typed line stays the plain dark pill
+        check(bubble.contains("button.setBackground(buttonBackground())") && bubble.contains("background.setStroke("));
+        check(bubble.contains("mine.setBackground(pillBackground())"));
         check(TodoPlace.droppedAtEdge(10, 1080, 42) && TodoPlace.droppedAtEdge(1050, 1080, 42) && !TodoPlace.droppedAtEdge(540, 1080, 42) && !TodoPlace.droppedAtEdge(43, 1080, 42));
         check(TodoPlace.left(100, 120, 1080) && !TodoPlace.left(900, 120, 1080) && !TodoPlace.left(480, 120, 1080));
         check(TodoPlace.sideX(true, 30, 1080) == 0 && TodoPlace.sideX(false, 30, 1080) == 1050);
