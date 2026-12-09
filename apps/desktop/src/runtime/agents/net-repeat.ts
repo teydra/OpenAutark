@@ -19,6 +19,9 @@ import { imitatedCall } from '../engines/rebuild-text.ts';
 export const onlyCallRecords = imitatedCall;
 export const MIMICKED_NOTE = 'My last turn ended with a written imitation of a tool call ("[ran …]"). Nothing of it ran: a tool runs only as a real tool call.';
 
+/** 09.12.2026 (task 3.4.32): what the person reads when the model wrote its tool call as its answer (rebuild-text.ts writtenToolCall) instead of calling it. */
+export const TOOLLESS_LINE = 'This model could not use Autark\'s tools, so it gave no answer. Pick a model that can use tools, then press Retry.';
+
 const SAME_WORDS = 0.3;
 const WORK_CALLS = 3;
 const WORK_MS = 120_000;

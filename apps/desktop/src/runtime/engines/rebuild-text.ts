@@ -66,6 +66,24 @@ export function imitatedCall(text: string): boolean {
   return /^\s*\[(ran [\w.-]+[:\]]|record of an earlier call\b|output of\b|its output\b)/.test(text); // \"[ran out of …\" is prose
 }
 
+/**
+ * 09.12.2026 (task 3.4.32, Sara's run on 0.3.42, llama3.2:3b): the tool a final text is written as – our tool's name as a tag
+ * at its start (`<files.delete>…`) or the JSON shape `{"name": "<tool>", "arguments"|"parameters": …}` (alone, or in a code
+ * fence) –, else undefined. A model that cannot call tools wrote its call as its answer; nothing ran. `isTool`: the registry's
+ * own names, no list here. A sentence that merely names a tool is no such text.
+ */
+export function writtenToolCall(text: string, isTool: (name: string) => boolean): string | undefined {
+  const head = text.trimStart();
+  const tag = /^<([a-z][a-z0-9_.-]{0,63})[\s>/]/.exec(head)?.[1];
+  if (tag) return isTool(tag) ? tag : undefined;
+  const json = /^(?:```(?:json)?\s*)?(\{[\s\S]*\})\s*(?:```)?\s*$/.exec(head)?.[1];
+  if (!json) return undefined;
+  try {
+    const call = JSON.parse(json) as { name?: unknown; arguments?: unknown; parameters?: unknown };
+    return typeof call.name === 'string' && ('arguments' in call || 'parameters' in call) && isTool(call.name) ? call.name : undefined;
+  } catch { return undefined; }
+}
+
 // Historical engine-owned shell rows were not protected at the model boundary. Never replay their
 // arguments or results as model context, regardless of the target tool inventory.
 export const legacyShellOmission = (count: number): string =>

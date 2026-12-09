@@ -17,6 +17,8 @@
 // (chat/addressed.ts; 15.11.2026 privacy fix: a colleague given a task in the person's chat had posted its closing text
 // there). Every final text (and a failed or stopped turn's partial text) is journaled as the run item 'Answer' (visibility
 // 'internal' when nothing of it reached a chat).
+// 09.12.2026 (task 3.4.32, a model that cannot call tools): a final text written as a call of one of our tools (rebuild-text.ts
+// writtenToolCall: "<files.delete>…" or its JSON shape) is no answer – the person's chat gets one failed line with Retry (TOOLLESS_LINE), the run a note.
 // A turn the person stopped posts what it had written as a 'stopped' message (nothing when it wrote nothing); B-080: every
 // other interrupt (an important line, a shutdown) posts nothing, also with partial text – it stays in the run journal.
 // Ownership outcome of a task turn: a human Stop → 'stopped' (the task pauses, no retry); an important message or shutdown
@@ -59,7 +61,8 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { requestOf } from '../../shared/model/kept-line.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
-import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
+import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote, TOOLLESS_LINE } from './net-repeat.ts';
+import { writtenToolCall } from '../engines/rebuild-text.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
@@ -182,8 +185,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let answer = '';
   if (stop === 'done') {
     answer = result.text || attempt.streamed;
-    const { blocks, rest, idle: marked } = chatBlocks(answer, { final: true });
+    const { blocks, rest: written, idle: marked } = chatBlocks(answer, { final: true });
     idle = marked;
+    const toolless = writtenToolCall(written, (name) => services.tools.get(name) !== undefined); // 09.12.2026 (3.4.32): see the header
+    const rest = toolless ? '' : written;
+    if (toolless) { answer = TOOLLESS_LINE; try { services.runs.item(request.runId, { kind: 'note', data: { toolText: toolless }, effectStatus: 'none' }); } catch { /* journal is best effort */ } }
     const mimicked = onlyCallRecords(rest); // BEFUND §3: a turn that "called" a tool by writing its record ran nothing
     const cursor = had;
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
@@ -197,7 +203,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const person = waiting && !out?.addressedChat(waiting) ? waiting : undefined;
       awaited = person;
       // 17.11.2026 (agents/net-repeat.ts): not into a chat this run already answered (wf send), never a rest of replayed-call records
-      const net = person && !mimicked && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: rest }) ? person : undefined;
+      const net = person && !mimicked && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: toolless ? TOOLLESS_LINE : rest }) ? person : undefined;
       if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked });
       const closing = (chatId: string) => (mimicked || answeredAlready(services, { runId: request.runId, agentId, chatId, body: rest, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
       const toRead = call ? toCallChat(blocks, call, out, 'quiet') : '';
@@ -212,6 +218,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       }
       const callMeta = call ? { call: { id: plan.callId!, participant: `agent:${agentId}`, name: plan.agent.name } } : {};
       if (toRead) { finalMessage = services.chats.postAgentMessage(call!, agentId, request.runId, { body: toRead, meta: { ...meta, ...callMeta }, silent: true }); todos(services, finalMessage); }
+      if (toolless && net) finalMessage = services.chats.postAgentMessage(net, agentId, request.runId, { body: '', state: 'failed', meta: { ...meta, error: TOOLLESS_LINE } });
       if (where && (body || files.length)) {
         finalMessage = services.chats.postAgentMessage(where, agentId, request.runId, {
           body, meta: { ...meta, ...callMeta },
