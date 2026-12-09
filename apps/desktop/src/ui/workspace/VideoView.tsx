@@ -3,13 +3,15 @@
 // videos come from the media library (media.list) and stay fresh through media.upserted, so a new
 // render shows at once unless the person picked a version. "Comment at 0:12.4" puts a pointer to that
 // moment into the chat's message field and the person sends it (video-pointer.ts). A right click offers
-// Open, Show in folder and the chat's other renders.
+// Open, Show in folder and the chat's other renders. Off the desktop the line has "Save to phone" / "Download" of the
+// shown version itself (SaveButton.tsx); a phone app loads the light copy over its link (blocks/ui/media-link.tsx).
 // Owns: that view and the picked version. Never: timelines, keyframes, plans or segment marks, or sends a message.
 
 import { signal, type Signal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { MediaInfo } from '../../shared/model/media.ts';
 import { MediaPlayer } from '../blocks/ui/Media.tsx';
+import { CantShow } from '../blocks/ui/media-link.tsx';
 import { draftFor, updateDraft } from '../chat/composer/draft.ts';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { fullDate } from '../lib/format.ts';
@@ -22,6 +24,7 @@ import { shownConversationId } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner, type MenuSection } from '../lib/ui.tsx';
 import { mediaFacts } from './media-facts.ts';
+import { SaveButton } from './SaveButton.tsx';
 import { focusComposer } from './send-page.ts';
 import { joinPointer, pointerText, type PointerClip } from './video-pointer.ts';
 import { timecode } from '../../shared/text/media-ref.ts';
@@ -50,6 +53,7 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
   const player = useRef<HTMLVideoElement>(null);
   const resumeAt = useRef<number | null>(null);
   const playhead = useMemo(() => signal(0), []);
+  const [broken, setBroken] = useState<string | null>(null); // the stream the player could not play
   useEffect(() => { setPicked(props.fileId ?? null); }, [props.fileId]);
   useEffect(() => {
     let alive = true;
@@ -93,12 +97,13 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
   const url = playId ? streamUrl(playId) : null;
   let stage;
   if (!clip) stage = rows === null && !failed ? <Spinner label="Loading videos" /> : <p class="pane-note">{failed || 'The videos agents make in this chat show up here.'}</p>;
+  else if (url && url === broken) stage = <CantShow kind="video" save={false} />;
   else if (url) {
     const track = (event: Event) => { playhead.value = (event.currentTarget as HTMLVideoElement).currentTime * 1000; };
     stage = <video ref={player} key={clip.fileId} class="pane-video-player" src={url} controls preload="metadata" playsInline {...playerGuard(url)}
-      onTimeUpdate={track} onSeeked={track}
+      onTimeUpdate={track} onSeeked={track} onError={() => setBroken(url)}
       onLoadedMetadata={(event) => { const at = resumeAt.current; resumeAt.current = null; if (at !== null) event.currentTarget.currentTime = Math.min(at, event.currentTarget.duration || at); track(event); }} />;
-  } else stage = <MediaPlayer key={clip.fileId} src={playId ?? clip.fileId} fileId={playId ?? clip.fileId} kind="video" />; // no stream route here (the relay's phone app): the light copy fits what it can read
+  } else stage = <MediaPlayer key={clip.fileId} src={playId ?? clip.fileId} fileId={playId ?? clip.fileId} kind="video" />; // no stream route here (the relay's phone app): the light copy is the smaller load
 
   const versions = shown?.render.versions ?? [];
   return (
@@ -116,6 +121,7 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
         )}
         <span class="pane-foot-text" title={clip?.name}>{clip ? [clip.name, mediaFacts(clip)].filter(Boolean).join(' · ') : ''}</span>
         {clip && url && <CommentButton chatId={conversationId} clip={{ fileId: clip.fileId, name: clip.name }} all={renders.flatMap((render) => render.versions)} playhead={playhead} />}
+        {clip && platform !== 'desktop' && <SaveButton key={clip.fileId} fileId={clip.fileId} name={clip.name} size={clip.size} class="pane-foot-button" />}
       </div>
     </div>
   );

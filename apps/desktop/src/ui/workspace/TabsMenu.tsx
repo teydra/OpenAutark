@@ -34,7 +34,7 @@ export function TabIcon(props: { tab: TabInfo }) {
   if (tab.agentId) return <AgentAvatar agentId={tab.agentId} size={16} />;
   if (tab.loading) return <Spinner size={12} />;
   if (tab.favicon) return <img src={tab.favicon} width={16} height={16} alt="" />;
-  return <Icon name={KIND_ICON[tab.kind]} size={16} />;
+  return <Icon name={tab.video ? 'play' : KIND_ICON[tab.kind]} size={16} />;
 }
 
 /** A tab's tooltip: its name and address, the agent that opened it, and what a preview tab is. */

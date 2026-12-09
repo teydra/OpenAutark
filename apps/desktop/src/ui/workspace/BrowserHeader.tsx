@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { GLOBAL_SPACE, type WorkspaceBrowserPage } from '../../shared/api/workspace-browser.ts';
 import { bridge, isMobile } from '../lib/platform.ts';
 import { IconButton } from '../lib/ui.tsx';
-import { APP_KIND_LABEL, displayAddress, isAppTab } from './browser-model.ts';
+import { displayAddress, isAppTab, tabWord } from './browser-model.ts';
 import { FindField } from './FindField.tsx';
 import { Omnibox } from './Omnibox.tsx';
 import { addressFocus, browserPages, command, findOpen, goTo, switchToTab, tabsOf } from './pages.ts';
@@ -95,7 +95,7 @@ export function BrowserHeader(props: { id: string | undefined }) {
         onClick={() => { if (id) void command({ action: 'pick', id, on: page?.picking !== true }); }} />}
       {app?.kind === 'file' || app?.kind === 'folder' ? <PathField key={app.id} id={app.id} path={app.path} device={app.device} />
         : app
-        ? <div class="browser-address-form"><div class="browser-address browser-address-view is-static"><span class="browser-url">{APP_KIND_LABEL[app.kind]}</span></div></div>
+        ? <div class="browser-address-form"><div class="browser-address browser-address-view is-static"><span class="browser-url">{tabWord(app)}</span></div></div>
         : finding ? <FindField id={id!} page={page} /> : <Address id={id} page={page} blank={blank} />}
       <PaneMenu id={id} />
       {live && page?.loading && <span class="browser-loading" aria-hidden="true" />}
