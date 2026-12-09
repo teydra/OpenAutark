@@ -22,8 +22,17 @@ export function providerGroup(provider: ProviderId): ProviderGroup {
 
 /** 'unknown': not checked yet – the runtime checks a new or switched-on account at once (accounts/service.ts), so it reads as under way. */
 export const STATE_LABELS: Record<Account['state'], string> = {
-  ok: 'Connected', needs_login: 'Sign-in needed', cooling: 'Limit reached', error: 'Error', disabled: 'Switched off', unknown: 'Checking…',
+  ok: 'Connected', needs_login: 'Sign-in needed', cooling: 'Limit reached', error: 'Error', disabled: 'Switched off', unknown: 'Checking…', unreachable: 'Not running',
 };
+
+/**
+ * 09.12.2026 (Sara's 0.3.42 finding): a model program on this PC (Ollama …) that does not answer is not "paused" – it is not
+ * running. One line for a beginner: what is wrong and the one way out; the runtime asks again by itself (monitor.ts), so the
+ * row turns "Connected" without a click.
+ */
+export function unreachableHint(providerName: string): string {
+  return `${providerName} is not running on this PC. Open the ${providerName} app to start it. This row checks again by itself.`;
+}
 
 /** A cooling without a used-up limit window is the short pause after an overloaded or unanswered provider. */
 export const SHORT_PAUSE_LABEL = 'Paused briefly';

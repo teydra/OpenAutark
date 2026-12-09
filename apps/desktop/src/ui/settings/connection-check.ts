@@ -14,7 +14,7 @@ export const SERVER_NOT_ANSWERING = 'Not answering – check the server';
 
 /** The one line of a connection whose check failed; undefined while it works, waits, is checked or is switched off. */
 export function connectionProblem(account: Pick<Account, 'enabled' | 'state' | 'auth'>): string | undefined {
-  if (!account.enabled || (account.state !== 'needs_login' && account.state !== 'error')) return undefined;
+  if (!account.enabled || (account.state !== 'needs_login' && account.state !== 'error' && account.state !== 'unreachable')) return undefined;
   return account.auth === 'local' || account.auth === 'none' ? SERVER_NOT_ANSWERING : KEY_NOT_ANSWERING;
 }
 

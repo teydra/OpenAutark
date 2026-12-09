@@ -44,7 +44,7 @@ import { extraUsageView } from './extra-usage.ts';
 import { ApiCredits } from './ApiCredits.tsx';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, recheckOnFocus, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
-import { billingHint, needsSignIn, planLabel, runningLabel, SIGN_IN, SIGN_OUT, stateLabel } from './providers.ts';
+import { billingHint, needsSignIn, planLabel, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
 const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli', 'grok-cli']);
@@ -127,7 +127,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const { account, siblings } = props;
   const [busy, run] = useBusy();
   const [showModels, setShowModels] = useState(false);
-  const listed = modelsOf(account, models.value);
+  const notRunning = account.enabled && account.state === 'unreachable'; // 09.12.2026: its server does not answer – no model of it looks usable
+  const listed = notRunning ? [] : modelsOf(account, models.value);
   const update = (patch: { enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean }) => void run(() => rpc.call('accounts.update', { id: account.id, ...patch }));
   const index = siblings.indexOf(account);
   // swap priorities with the neighbour so the order is explicit and stable
@@ -209,7 +210,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const running = runningLabel(props.running);
   const billing = billingHint(account);
   const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
-  const failing = account.enabled && account.state === 'error' ? account.checkMessage : undefined; // why its check fails on this PC
+  const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label)
+    : account.enabled && account.state === 'error' ? account.checkMessage : undefined; // why its check fails on this PC
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}

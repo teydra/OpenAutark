@@ -134,6 +134,7 @@ function engineLines(engines: NonNullable<StatusFacts['engines']>): StatusLine[]
     const why = account.why ? ` (${account.why.replace(/\.$/, '')})` : ''; // 07.12.2026: what its check said
     if (account.state === 'needs_login') bad.push(line('needs you', part, `${account.name}: sign-in lapsed – accounts.sign_in starts it, the person finishes it`));
     else if (account.state === 'error') bad.push(others ? line('fallback', part, `${account.name}: error${why} – the other accounts take its turns`) : line('needs you', part, `${account.name}: error${why} and no other account runs`));
+    else if (account.state === 'unreachable') bad.push(others ? line('fallback', part, `${account.name}: not running on this PC – the other accounts take its turns; it returns by itself once it answers`) : line('needs you', part, `${account.name}: not running on this PC and no other account runs – the person starts it`));
     else if (account.hold || account.state === 'cooling') bad.push(line('waits', part, `${account.name}: ${account.hold ?? 'cooling'}`));
     else okNames.push(account.name);
   }
