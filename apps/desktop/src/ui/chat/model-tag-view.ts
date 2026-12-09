@@ -8,6 +8,7 @@
 
 import type { Message, ModelTag } from '../../shared/model/chat.ts';
 import { EFFORT_LABEL } from './live-text.ts';
+import type { Row } from './message-rows.ts';
 
 export interface ModelTagView {
   /** The model's short name (the catalog's, else the id's last segment). */
@@ -44,12 +45,33 @@ export function messageModelTag(message: Pick<Message, 'authorKind' | 'kind' | '
  * (meta.model) is not the one suggested, the reply says which model answered – "Answered by Opus 5.5", the tooltip why: the pick
  * is a tip, the agent chooses its own model. Nothing when they match, the reply has no model, or the line carried no pick.
  */
-export function answeredTag(reply: Pick<Message, 'authorKind' | 'kind' | 'meta'>, suggested: ModelTag | undefined, nameOf: NameOf): ModelTagView | undefined {
-  if (reply.authorKind !== 'agent' || reply.kind === 'status' || !suggested || typeof suggested.modelId !== 'string' || suggested.modelId === 'auto') return undefined;
-  const model = reply.meta.model;
-  if (typeof model !== 'string' || !model) return undefined;
+export function answeredTag(reply: Pick<Message, 'authorKind' | 'kind' | 'meta'> & { silent?: boolean }, suggested: ModelTag | undefined, nameOf: NameOf): ModelTagView | undefined {
+  if (!isReply(reply) || !suggested || typeof suggested.modelId !== 'string' || suggested.modelId === 'auto') return undefined;
+  const model = reply.meta.model as string;
   const answered = nameOf(model);
   const wanted = nameOf(suggested.modelId);
   if (!answered || !wanted || answered === wanted) return undefined;
   return { name: answered, label: `Answered by ${answered}`, pinned: false, title: `Answered by ${answered}, not ${wanted} – a pick is a tip for the agent, which chooses its own model` };
+}
+
+/** The one rule for "an agent's reply the person sees": an agent's line, not a status line, not quiet, with the model that wrote it. */
+function isReply(message: Pick<Message, 'authorKind' | 'kind' | 'meta'> & { silent?: boolean }): boolean {
+  return message.authorKind === 'agent' && message.kind !== 'status' && !message.silent && typeof message.meta.model === 'string' && Boolean(message.meta.model);
+}
+
+/**
+ * Which reply answers which pick (Vera's review of #468): walking the chat's rows, a person's text line sets the pick (none
+ * when it carried none), and the first reply after it (isReply) takes it – once. Status and call rows and quiet lines pass by.
+ * Returns the reply's id → the pick it answers; answeredTag then decides whether there is anything to say.
+ */
+export function answersFor(rows: readonly Row[]): Map<string, ModelTag> {
+  const answers = new Map<string, ModelTag>();
+  let suggested: ModelTag | undefined;
+  for (const row of rows) {
+    if (row.kind !== 'message') continue;
+    const message = row.message;
+    if (message.authorKind === 'human' && message.kind === 'text') suggested = message.meta.modelHint as ModelTag | undefined;
+    else if (suggested && isReply(message)) { answers.set(message.id, suggested); suggested = undefined; }
+  }
+  return answers;
 }
