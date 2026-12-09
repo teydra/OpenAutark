@@ -108,7 +108,7 @@ interface Event {
 
 /** Reads the NDJSON stream as it grows; `read` answers true once a step is not allowed. */
 function watch(call: AgyCall, dir: string) {
-  const state = { at: 0, conversation: undefined as string | undefined, strayed: false, imageQuota: false, imageError: false, used: [] as string[], result: undefined as Event['result'] };
+  const state = { at: 0, conversation: undefined as string | undefined, strayed: false, toolQuota: false, toolError: false, used: [] as string[], result: undefined as Event['result'] };
   const read = (stdout: string): boolean => {
     for (let end = stdout.indexOf('\n', state.at); end >= 0; end = stdout.indexOf('\n', state.at)) {
       const line = stdout.slice(state.at, end);
@@ -124,9 +124,9 @@ function watch(call: AgyCall, dir: string) {
       const tool = step.tool_name ?? step.step_type ?? '';
       if (!call.allows(tool, step.tool_info?.parameters ?? {}, dir)) state.strayed = true;
       else {
-        if (tool === 'generate_image' && step.tool_info?.error != null) {
-          state.imageError = true;
-          if (/(?:\b429\b|quota|rate.?limit|resource.?exhausted)/i.test(JSON.stringify(step.tool_info.error))) state.imageQuota = true;
+        if (step.tool_info?.error != null) {
+          state.toolError = true;
+          if (/(?:\b429\b|quota|rate.?limit|resource.?exhausted)/i.test(JSON.stringify(step.tool_info.error))) state.toolQuota = true;
         }
         if (step.state === 'DONE') state.used.push(tool);
       }
@@ -183,7 +183,7 @@ export function agyCli(deps: AgyDeps): AgyCli {
       const env = childEnv(deps.env ?? process.env, { ...ACP_PROVIDERS.antigravity.env, TEMP: dir, TMP: dir, TMPDIR: dir });
       const ran = await runCli(deps.supervisor, exe, args, { env, cwd: dir, timeoutMs: call.timeoutMs, maxBytes: MAX_OUTPUT, owner: 'agy-media', signal: call.signal, until: stream.read });
       stream.read(`${ran.stdout}\n`);
-      const { strayed, result, used, conversation, imageQuota, imageError } = stream.state;
+      const { strayed, result, used, conversation, toolQuota, toolError } = stream.state;
       if (call.signal?.aborted) throw new WorkforceError('cancelled', 'Stopped.');
       if (strayed) throw new WorkforceError('unavailable', `${NAME} started something else than asked, so it was stopped.`);
       if (ran.timedOut) throw new WorkforceError('timeout', `${NAME} did not answer within ${Math.round(call.timeoutMs / 1000)} s.`);
@@ -191,8 +191,8 @@ export function agyCli(deps: AgyDeps): AgyCli {
         deps.log?.warn('the Antigravity CLI used a tool without running the guard hook of the run');
         throw new WorkforceError('unavailable', `${NAME} did not keep to Autark's limits, so its result is not used.`);
       }
-      if (imageQuota) throw new WorkforceError('rate_limited', `${NAME}'s usage limit is reached. Try again after it resets.`);
-      if (imageError) throw new WorkforceError('unavailable', `${NAME} could not do it.`);
+      if (toolQuota) throw new WorkforceError('rate_limited', `${NAME}'s usage limit is reached. Try again after it resets.`);
+      if (toolError) throw new WorkforceError('unavailable', `${NAME} could not do it.`);
       if (result?.status !== 'SUCCESS' || !conversation) throw failure(`${result?.error ?? ''}\n${ran.stderr}`);
       return await read({ response: result.response ?? '', used, brain: path.join(home, 'brain', conversation) });
     } finally {

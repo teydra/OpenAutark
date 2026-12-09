@@ -76,6 +76,7 @@ if (mode === 'not-opened') { done('I cannot listen to audio.'); }
 if (mode === 'stray') { step('read_file', { Path: path.join(out, 'secret.txt') }, 'ACTIVE'); setTimeout(() => done('the secret'), 5000); }
 if (mode === 'image-error') { tool('generate_image', { Prompt: 'x' }); line({ event: 'step_update', step_update: { step_type: 'tool', tool_name: 'generate_image', state: 'DONE', tool_info: { error: 'private upstream detail' } } }); done('Sorry.'); }
 if (mode === 'image-quota') { tool('generate_image', { Prompt: 'x' }); line({ event: 'step_update', step_update: { step_type: 'tool', tool_name: 'generate_image', state: 'DONE', tool_info: { error: { code: 429, message: 'private upstream detail' } } } }); done('Sorry.'); }
+if (mode === 'speech-quota' || mode === 'speech-quota-unguarded') { tool('read_file', { Path: path.join(cwd, recording) }, { guarded: mode === 'speech-quota' }); line({ event: 'step_update', step_update: { step_type: 'tool', tool_name: 'read_file', state: 'DONE', tool_info: { parameters: { Path: path.join(cwd, recording) }, error: { code: 429, message: 'private upstream detail' } } } }); done('Sorry.'); }
 if (mode === 'quota') { done('', 'ERROR', 'RESOURCE_EXHAUSTED: quota exceeded'); process.exitCode = 1; }
 `;
 
@@ -212,6 +213,16 @@ test('speech to text: the take goes to the CLI as a file, and its words come bac
     assert.match(call.args[call.args.indexOf('-p') + 1], /^Open the audio file recording\.m4a in this folder.*code "de"/s);
     assert.equal(existsSync(call.cwd), false);
     assert.equal(f.left(), false, 'the CLI\'s copy of the recording is removed');
+  } finally { f.cleanup(); }
+});
+
+test('speech tool quota is reported safely, after the guard check', async () => {
+  const f = await fake();
+  try {
+    f.mode('speech-quota');
+    await assert.rejects(hearing(f).stt.hearFile(FILE_ID, { purpose: 'file' }), (error: { code?: string; message: string }) => error.code === 'rate_limited' && !error.message.includes('private upstream detail'));
+    f.mode('speech-quota-unguarded');
+    await assert.rejects(hearing(f).stt.hearFile(FILE_ID, { purpose: 'file' }), /did not keep to Autark's limits/);
   } finally { f.cleanup(); }
 });
 
