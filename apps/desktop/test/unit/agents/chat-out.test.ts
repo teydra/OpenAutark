@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ChatOutbox, chatBlocks, notMemberNote } from '../../../src/runtime/agents/chat-out.ts';
+import { ChatOutbox, chatBlocks, notMemberNote, stripIdle } from '../../../src/runtime/agents/chat-out.ts';
 import { chatOverview, overviewLine } from '../../../src/runtime/context/chat-overview.ts';
 import { excerpt } from '../../../src/shared/text/chat-names.ts';
 import { lineLabel } from '../../../src/runtime/context/render.ts';
@@ -153,4 +153,136 @@ test('"[ran out of …" at the start of a block is prose and posts (review 20.11
   out.segment(`<chat to="${h.mine.id}">[ran out of time on the export – it continues tomorrow]</chat>`, true);
   await out.done();
   assert.equal(h.tom(h.mine.id).length, 1);
+});
+
+// 09.12.2026 (#503, Vera's review): one code-range scanner – CommonMark fence lengths, an unclosed fence inert to the end,
+// tags matched in the text as written, and the same posts however the stream splits. Every quoted case asserts at the OUTBOX:
+// the stream and the final text each land nothing.
+const BIG = '`'.repeat(4);
+const TICKS = '`'.repeat(3);
+
+/** Feeds `chunks` as stream deltas, then the whole text as the final one; the bodies posted after each step. `@@` stands for the chat's id. */
+async function landed(template: string, split: number | 'chars' | 'whole') {
+  const h = room();
+  const whole = template.replaceAll('@@', h.mine.id);
+  const chunks = split === 'whole' ? [whole] : split === 'chars' ? [...whole] : [whole.slice(0, split), whole.slice(split)];
+  const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
+  for (const chunk of chunks) out.text(chunk);
+  await out.done();
+  const streamed = h.tom(h.mine.id).map((message) => message.body);
+  out.segment(whole, true);
+  await out.done();
+  return { mine: h.mine.id, streamed, final: h.tom(h.mine.id).map((message) => message.body) };
+}
+
+test('#503 (a): a four-backtick fence holding a ``` line keeps its quoted block inert – streamed and final', async () => {
+  const h = room();
+  const text = `Example:\n${BIG}\n${TICKS}\n<chat to="${h.mine.id}">hi</chat>\n${BIG}\nDone.`;
+  const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
+  out.text(text);
+  out.segment(text, true);
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id), [], 'no message lands');
+  assert.deepEqual(chatBlocks(text, { final: true }).blocks, []);
+});
+
+test('#503 (b): the same fence holding <idle/> – the mark stays, strips nothing and sets no idle', () => {
+  const text = `Example:\n${BIG}\n${TICKS}\n<idle/>\n${BIG}\nDone.`;
+  assert.deepEqual(stripIdle(text), { text, idle: false });
+  const out = chatBlocks(text, { final: true });
+  assert.equal(out.idle, false);
+  assert.equal(out.rest, text);
+});
+
+test('#503 (c): an unclosed ``` fence holding a quoted block is inert to the end – nothing posts in the stream or at the turn end', async () => {
+  const h = room();
+  const text = `Look:\n${TICKS}\n<chat to="${h.mine.id}">hi</chat>`;
+  const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
+  out.text(text);
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id), [], 'not in the stream');
+  out.segment(text, true);
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id), [], 'not at the turn end');
+  assert.deepEqual(chatBlocks(text, { final: true }).blocks, []);
+  assert.equal(stripIdle(`${TICKS}\n<idle/>`).idle, false, 'the idle mark in an unclosed fence is quoted too');
+});
+
+test('#503 (d): a ~~~ fence with a ``` line inside is one fence; its quoted block does not post', async () => {
+  const h = room();
+  const text = `~~~\n${TICKS}\n<chat to="${h.mine.id}">hi</chat>\n~~~\nafter`;
+  const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
+  out.text(text);
+  out.segment(text, true);
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id), []);
+  assert.equal(chatBlocks(text, { final: true }).rest, text);
+});
+
+test('#503 (e): a double-backtick span holding a backtick and a tag is quoted; the block closes at the real tag', async () => {
+  const h = room();
+  const quotedBlock = 'Say `` ` `` and `` <chat to="' + h.mine.id + '">x</chat> `` – done.';
+  const real = '<chat to="' + h.mine.id + '">Write ``a ` </chat> b`` to end it.</chat>';
+  const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
+  out.text(quotedBlock);
+  out.segment(quotedBlock, true);
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id), [], 'a quoted block posts nothing');
+  out.text(real);
+  out.segment(real, true);
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id).map((message) => message.body), ['Write ``a ` </chat> b`` to end it.']);
+});
+
+test('#503: a closing fence right before the real tag, and a real block after a properly closed longer fence, post once', async () => {
+  const h = room();
+  const first = `<chat to="${h.mine.id}">Look:\n${TICKS}ui\n{}\n${TICKS}</chat> after`;
+  const second = `${BIG}\n${TICKS}\n${BIG}\n<chat to="${h.mine.id}">real</chat>`;
+  const tilde = `<chat to="${h.mine.id}">T:\n~~~\ncode\n~~~</chat>`;
+  const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
+  for (const text of [first, second, tilde]) { out.text(text); out.segment(text, true); }
+  await out.done();
+  assert.deepEqual(h.tom(h.mine.id).map((message) => message.body), [`Look:\n${TICKS}ui\n{}\n${TICKS}`, 'real', 'T:\n~~~\ncode\n~~~']);
+});
+
+test('#503: spaces after a closing fence close it; text after it, a shorter fence or the other character do not', () => {
+  const closes = (text: string) => chatBlocks(`${text}\n<chat to="x">hi</chat>`, { final: true }).blocks.length;
+  assert.equal(closes(`${TICKS}\ncode\n${TICKS}   `), 1, 'spaces only');
+  assert.equal(closes(`${TICKS}\ncode\n${TICKS} text`), 0, 'a line with words is content');
+  assert.equal(closes(`${BIG}\ncode\n${TICKS}`), 0, 'a shorter fence is content');
+  assert.equal(closes(`${TICKS}\ncode\n~~~`), 0, 'the other character is content');
+  assert.equal(closes(`${TICKS}\ncode\n${BIG}`), 1, 'a longer fence closes');
+  assert.equal(closes(`   ${TICKS}js\ncode\n   ${TICKS}`), 1, 'up to three spaces of indent');
+  assert.equal(closes(`${TICKS}a\`b\ncode`), 1, 'a backtick in a backtick fence\'s info string: no fence');
+});
+
+test('#503: tags are matched as written – </chat + a code span + > is no closing tag', () => {
+  const text = '<chat to="x">Typo: </chat`a`> still open. Real end.</chat>';
+  assert.deepEqual(chatBlocks(text, { final: true }).blocks.map((block) => block.body), ['Typo: </chat`a`> still open. Real end.']);
+  const idle = stripIdle('<idle`a`/> stays');
+  assert.deepEqual(idle, { text: '<idle`a`/> stays', idle: false });
+});
+
+// Vera 17:18: one reply posts the same wherever the stream splits – also right after the real closing tag and inside it.
+test('#503: every split of a reply posts what the whole reply posts, in the stream and after the final text', async () => {
+  const to = (body: string) => `<chat to="@@">${body}</chat>`;
+  const id = '@@';
+  const replies: Array<{ text: string; posts: string[] }> = [
+    { text: `${to('one')} ${TICKS}\n${to('two')}\n${TICKS}`, posts: ['one', 'two'] },
+    { text: `Hm.\n${to('x')}\n${TICKS}\n${to('quoted')}\n${TICKS}\n${to('y')}`, posts: ['x', 'y'] },
+    { text: `<chat to="${id}">Look:\n${TICKS}ui\n{}\n${TICKS}</chat> \`\n${to('z')}`, posts: [`Look:\n${TICKS}ui\n{}\n${TICKS}`, 'z'] },
+    { text: `<chat to="${id}">p</chat\n>q<chat to="${id}">use \`</chat>\` here</chat >`, posts: ['p', 'use `</chat>` here'] },
+  ];
+  for (const { text, posts } of replies) {
+    const whole = await landed(text, 'whole');
+    assert.deepEqual(whole.final, posts, `the whole reply posts ${posts.join(' + ')}`);
+    const length = text.replaceAll('@@', room().mine.id).length;
+    for (const split of [...Array(length - 1).keys()].map((index) => index + 1 as number | 'chars')) {
+      const got = await landed(text, split);
+      assert.deepEqual(got.final, whole.final, `after the final text, split at ${String(split)} of ${JSON.stringify(text)}`);
+      assert.deepEqual(got.streamed, whole.streamed, `in the stream, split at ${String(split)} of ${JSON.stringify(text)}`);
+    }
+    const chars = await landed(text, 'chars');
+    assert.deepEqual([chars.streamed, chars.final], [whole.streamed, whole.final], 'one character at a time');
+  }
 });
