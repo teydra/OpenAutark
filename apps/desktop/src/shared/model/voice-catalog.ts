@@ -4,6 +4,7 @@
 // in Live, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file.
 // The agent's voice is plain: Agent.voice.name = an id of this list (no provider prefix). When a call runs on the other provider than the
 // voice's own, voiceOn gives the voice of the same tone there – the same name always the same one – so the agent still sounds like itself.
+// Every route asks speakAs which voice to open with – the one rule "its own name, else the same tone, else its default" lives only here.
 // Owns: the list, the company's providers and what is offered. Never: opens a session, reads a key or plays a sound.
 
 /** The two providers whose voices a call speaks with (the free talker speaks with the device's own voice: no catalog voice). */
@@ -71,4 +72,18 @@ export function voiceOn(provider: VoiceProvider, name: string | undefined): stri
   const there = VOICE_CATALOG.filter((entry) => entry.provider === provider && entry.tone === own.tone);
   const here = VOICE_CATALOG.filter((entry) => entry.provider === own.provider && entry.tone === own.tone);
   return there[here.findIndex((entry) => entry.id === own.id) % there.length]?.id;
+}
+
+/**
+ * The voice a route speaks an agent's voice `name` with – the one rule every route (Live, the Realtime socket, Gemini Live, speech files)
+ * shares: a name the route knows beyond the catalog (`extra`: "cove" in Live, "fable" in speech – compared without case, answered as
+ * written there), else `voiceOn(provider, name)` (the provider's own voice, or the one of its tone), else the route's `fallback`
+ * – for an empty name too. Without a fallback an unknown name answers undefined, so the caller picks its own.
+ */
+export function speakAs(provider: VoiceProvider, name: string | undefined, route: { extra?: readonly string[]; fallback: string }): string;
+export function speakAs(provider: VoiceProvider, name: string | undefined, route?: { extra?: readonly string[]; fallback?: undefined }): string | undefined;
+export function speakAs(provider: VoiceProvider, name: string | undefined, route: { extra?: readonly string[]; fallback?: string } = {}): string | undefined {
+  const known = name?.trim().toLowerCase();
+  if (!known) return route.fallback;
+  return route.extra?.find((entry) => entry.toLowerCase() === known) ?? voiceOn(provider, name) ?? route.fallback;
 }

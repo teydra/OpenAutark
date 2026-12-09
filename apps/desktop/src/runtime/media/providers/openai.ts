@@ -8,7 +8,7 @@
 // the key or a provider's raw error body (generate-http.ts maps failures), or stores files.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { voiceIds, voiceOn } from '../../../shared/model/voice-catalog.ts';
+import { speakAs } from '../../../shared/model/voice-catalog.ts';
 import { endpointFor } from '../../engines/http/common.ts';
 import { GENERATED_MAX_BYTES, imageMime, mediaExchange, reached, unusable } from '../generate-http.ts';
 import type { Generated, GenerationContext, GenerationKind, GenerationRequest, GenerationTarget, MediaAdapter } from './types.ts';
@@ -36,12 +36,12 @@ export function speechRetired(provider: string, model: string, now = Date.now())
  * every route (a local speaker number "3", a Gemini "Kore"); OpenAI refuses any other name with HTTP 400 – a refusal
  * that never falls back – so on OpenAI itself another name speaks as "alloy". Compatible servers keep their own names.
  */
-const OPENAI_VOICES = new Set([...voiceIds('openai'), 'fable', 'nova', 'onyx']); // the catalog's, and the three only speech knows (older settings keep them)
+const SPEECH_ONLY_VOICES = ['fable', 'nova', 'onyx']; // the three only speech knows besides the catalog's (older settings keep them)
 
 export function speechVoice(provider: string, voice: string | undefined): string {
   const name = voice?.trim() ?? '';
   if (provider !== 'openai') return name || 'alloy';
-  return OPENAI_VOICES.has(name.toLowerCase()) ? name.toLowerCase() : voiceOn('openai', name) ?? 'alloy'; // a Gemini voice: the one of its tone here
+  return speakAs('openai', name, { extra: SPEECH_ONLY_VOICES, fallback: 'alloy' }); // a Gemini voice: the one of its tone here
 }
 
 /** GPT image models always answer base64 and refuse `response_format`; dall-e and most compatible servers need it for base64. */

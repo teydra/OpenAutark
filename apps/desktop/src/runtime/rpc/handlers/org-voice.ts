@@ -29,7 +29,7 @@ export function register(table: HandlerTable): void {
     if (known) return known;
     const services = ctx.services as RouteServices;
     const routes = routesFor(services, 'speech');
-    if (routes.first?.via !== 'model') throw new WorkforceError('unavailable', 'A sample needs a speech model: add an OpenAI or Gemini key (Settings › Models).');
+    if (routes.first?.via !== 'model') throw new WorkforceError('unavailable', 'Add an OpenAI or Gemini key to play a sample (Settings › Models). A ChatGPT plan alone has no speech model.');
     const made = await generateRouted(services, { first: routes.first }, { prompt: '', text: SAMPLE, voice: entry.id, language: 'en', format: 'mp3' }, { signal: ctx.signal });
     const sample = { audio: Buffer.from(made.bytes).toString('base64'), mime: made.mime };
     heard.set(entry.id, sample);

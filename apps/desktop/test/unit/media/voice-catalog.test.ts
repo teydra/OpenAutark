@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { VOICE_CATALOG, catalogVoice, companyVoiceProviders, offeredVoices, voiceIds, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
+import { VOICE_CATALOG, catalogVoice, companyVoiceProviders, offeredVoices, speakAs, voiceIds, voiceOn } from '../../../src/shared/model/voice-catalog.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { OPENAI_VOICES } from '../../../src/runtime/calls/realtime/openai.ts';
@@ -78,6 +78,29 @@ test('a call on the other provider speaks the voice of the same tone there – t
   assert.ok(LIVE_VOICES.includes(mouthVoice('Puck', 'ag_x', 'cedar')), 'an agent\'s own mouth in Live');
 });
 
+test('speakAs: its own name kept, a route\'s extra name kept, another provider\'s voice as the one of its tone, else the route\'s default', () => {
+  assert.equal(speakAs('openai', 'marin', { fallback: 'alloy' }), 'marin', 'own name');
+  assert.equal(speakAs('openai', '  Marin ', { fallback: 'alloy' }), 'marin', 'trimmed, any case, answered as the catalog spells it');
+  assert.equal(speakAs('google', 'kore', { fallback: 'Puck' }), 'Kore', 'Google\'s spelling');
+  assert.equal(speakAs('openai', 'Cove', { extra: ['cove'], fallback: 'alloy' }), 'cove', 'a route extra stays on its route');
+  assert.equal(speakAs('openai', 'nova', { extra: ['fable', 'nova', 'onyx'], fallback: 'alloy' }), 'nova');
+  assert.equal(speakAs('openai', 'nova', { fallback: 'alloy' }), 'alloy', 'the same name on a route without that extra: its default');
+  assert.equal(speakAs('google', 'Callirrhoe', { extra: ['Callirrhoe'], fallback: 'Kore' }), 'Callirrhoe', 'answered as the route writes it');
+  assert.equal(speakAs('google', 'callirrhoe', { extra: ['Callirrhoe'], fallback: 'Kore' }), 'Callirrhoe');
+  for (const entry of VOICE_CATALOG) {
+    const other = entry.provider === 'openai' ? 'google' : 'openai';
+    assert.equal(speakAs(other, entry.id, { fallback: 'x' }), voiceOn(other, entry.id), `${entry.id} on the other provider: the voice of its tone`);
+    assert.equal(catalogVoice(speakAs(other, entry.id, { fallback: 'x' }))?.tone, entry.tone);
+  }
+  assert.equal(speakAs('openai', 'Zzz', { fallback: 'alloy' }), 'alloy', 'an unknown name: the default');
+  assert.equal(speakAs('openai', '3', { extra: ['cove'], fallback: 'cove' }), 'cove', 'a speaker number: the default');
+  assert.equal(speakAs('openai', undefined, { fallback: 'alloy' }), 'alloy');
+  assert.equal(speakAs('openai', '   ', { fallback: 'alloy' }), 'alloy');
+  assert.equal(speakAs('openai', undefined, { extra: ['cove'] }), undefined, 'no default given: the caller picks its own');
+  assert.equal(speakAs('openai', 'Zzz'), undefined);
+  assert.equal(speakAs('openai', 'Kore'), voiceOn('openai', 'Kore'));
+});
+
 test('Agent.voice round-trips: update sets it, a new Org reads it back, {} restores the default', () => {
   const h = harness();
   const make = () => new Org({ db: h.db, bus: h.bus, clock: h.clock, templatesDir: path.join(RESOURCES, 'agents') });
@@ -106,4 +129,13 @@ test('agents.voices lists what the company\'s calls can speak with who has each;
   assert.deepEqual(voices.find((entry) => entry.id === voiceOn('google', 'marin'))!.takenBy, ['Manager']);
   assert.deepEqual(voices.filter((entry) => entry.takenBy.length).map((entry) => entry.id).sort(), ['Charon', voiceOn('google', 'marin')!].sort());
   assert.match((await r.owner.request('agents.voiceSample', { voice: 'nova' })).error?.message ?? '', /not on the list/);
+});
+
+test('agents.voiceSample with only a ChatGPT plan (no OpenAI or Gemini key) names the fix: add a key', async (t) => {
+  const r = peopleRig({ modules: [orgVoice] });
+  t.after(() => r.cleanup());
+  const services = r.services as unknown as { accounts: { list(): unknown[] } };
+  services.accounts = { list: () => [{ provider: 'codex', enabled: true, planVoice: true }] };
+  const said = (await r.owner.request('agents.voiceSample', { voice: 'marin' })).error?.message ?? '';
+  assert.match(said, /Add an OpenAI or Gemini key to play a sample/);
 });
