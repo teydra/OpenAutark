@@ -213,6 +213,11 @@ export class LocalSpeechEngine {
     return { samples: audio.samples, sampleRate: audio.sampleRate || tts.sampleRate };
   }
 
+  /** Loads the model now (09.12.2026: a cold speech-to-text model held a call's first line ~8 s); it stays IDLE_MS like after any use. */
+  async warm(model: LocalSpeechModel, language?: string): Promise<void> {
+    await this.use(model, async () => undefined, language);
+  }
+
   /** Drops every idle model now (the next use loads it again). */
   unloadIdle(): void {
     let dropped = false;
