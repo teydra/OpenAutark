@@ -34,6 +34,7 @@
   "calendar.meeting": {"gate":["message fp=d4618f4194d7b5f4f3262e322cfb2d7d:message"],"gateEmpty":["message fp=eae2f7e5149dfd2600d1afea3a037195:message"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "call.invite": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "call.leave": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "call.look": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "call.say": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "chat.call": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "chat.create": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["manager","manager/bare"],"notOffered":[]},

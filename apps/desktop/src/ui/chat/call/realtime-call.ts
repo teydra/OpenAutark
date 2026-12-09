@@ -29,6 +29,7 @@ import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
 import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { bridge } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
+import { voiceSessions } from '../../lib/shell-state.ts';
 import { liveCalls } from './call-notices.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
@@ -40,6 +41,11 @@ const CHUNK_BYTES = 4800; // 100 ms of 24 kHz PCM16
 export const realtimeChat = signal<string | null>(null);
 /** B-085: where this device's realtime session stands (the call card's status). */
 export const realtimePhase = signal<'connecting' | 'listening' | 'speaking'>('connecting');
+
+/** Voice or realtime voice runs in this chat on this device. */
+export function talking(conversationId: string): boolean {
+  return realtimeChat.value === conversationId || voiceSessions.value.some((chat) => chat.conversationId === conversationId);
+}
 
 export interface RealtimeDeps {
   call: typeof rpc.call;
