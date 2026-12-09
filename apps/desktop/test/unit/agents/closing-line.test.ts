@@ -22,10 +22,10 @@ const input = async (h: ReturnType<typeof setup>, request = h.request()) => {
 
 test('a person\'s line in a 1:1 woke the turn: the input\'s last line names that person, the chat and what a line there does', async () => {
   const h = setup();
-  Object.assign(h.services.settings, { get: () => ({ profile: { name: 'Stanislaus', timezone: 'UTC' }, routing: { allowPaidFallback: true } }) });
+  Object.assign(h.services.settings, { get: () => ({ profile: { name: 'Alex', timezone: 'UTC' }, routing: { allowPaidFallback: true } }) });
   h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Wie steht es?' });
   const { last } = await input(h);
-  assert.match(last, new RegExp(`^→ My closing words go to Stanislaus in ${h.chat.id}[ :"]`));
+  assert.match(last, new RegExp(`^→ My closing words go to Alex in ${h.chat.id}[ :"]`));
   assert.ok(last.endsWith(`: a message to them, as "you" – only what they need. A line I post to ${h.chat.id} in this turn, not quiet, replaces them.`), last);
 });
 

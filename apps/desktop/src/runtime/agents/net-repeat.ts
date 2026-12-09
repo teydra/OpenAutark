@@ -4,6 +4,7 @@
 // (35 times between 13. and 17.11.; the owner, 17.11.: „Dieselbe Nachricht schicke ich nie zweimal“).
 // The rule, per chat (an answer only into another chat leaves the person's chat without one, so the net still answers):
 // the final text stays in the run log when this run already has a landed, not quiet message there after the person's newest line.
+// Quiet means asked quiet (meta.level): a task's room stores a normal line silent too, and that line is an answer (Felix, #502).
 // 09.12.2026 (task 3.4.46): one rule, read from the message store – the old overlap/work heuristic let a report written after
 // chat.send and 7 tool calls reach the owner twice; a quiet post, a held or failed send and a post into another chat are no answer, and
 // a person's line folded in later re-opens it. The input's last line tells the model so (closing-line.ts).
@@ -44,7 +45,8 @@ export function answeredAlready(services: Pick<RuntimeServices, 'db'>, input: { 
   if (input.call && voiceAnswered(services, input.chatId, input.call)) return true;
   try {
     return services.db.get(
-      `SELECT 1 AS n FROM messages WHERE run_id = ? AND author_id = ? AND conversation_id = ? AND kind = 'text' AND state = 'final' AND silent = 0
+      `SELECT 1 AS n FROM messages WHERE run_id = ? AND author_id = ? AND conversation_id = ? AND kind = 'text' AND state = 'final'
+         AND COALESCE(json_extract(meta, '$.level'), CASE silent WHEN 1 THEN 'quiet' ELSE 'normal' END) <> 'quiet'
          AND seq > COALESCE((SELECT max(seq) FROM messages WHERE conversation_id = ? AND author_kind IN ('human', 'external') AND kind IN ('text', 'answer')), 0)`,
       [input.runId, input.agentId, input.chatId, input.chatId],
     ) !== undefined;

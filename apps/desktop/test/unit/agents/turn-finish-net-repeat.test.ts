@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from '../../../src/runtime/agents/net-repeat.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import { postLine } from '../../../src/runtime/agents/chat-line.ts';
 import type { ManualClock } from '../fakes.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { setup } from './fixture.ts';
@@ -49,7 +50,7 @@ test('§2: a different wording right after the send (no work between) stays in t
   assert.deepEqual(mine(h.chat.id), ['Ja, Liquid d1 ist genau so ein Entscheidungsmodell.']);
 });
 
-// 09.12.2026 (task 3.4.46, Konrad 16:20 and Hugo): chat.send, then 7 tool calls, then a report as closing words – the report also
+// 09.12.2026 (task 3.4.46, two agents on one day): chat.send, then 3–7 tool calls, then a report as closing words – the report also
 // reached the owner. One rule now: a line the run posted into the chat replaces the closing words, however much work follows.
 test('3.4.46: chat.send, then 7 tool calls, then closing words – nothing more is posted (stays in the run log)', async () => {
   const { h, wfSend, toolCalls, finish, mine } = await turn();
@@ -79,6 +80,23 @@ test('3.4.46 kept: a chat.send that was held posted nothing – the closing word
   const { h, finish, mine } = await turn(); // a held send leaves no message (chat-send.ts held: true)
   finish('Stripe ist eingetragen.');
   assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.']);
+});
+
+// 09.12.2026 (Felix, #502): a task's room stores a normal line silent (chat-line.ts); it is still an answer – only a line asked quiet is not.
+test('3.4.46: in a task\'s room a normal line (stored silent) is the answer – the closing words stay in the run log', async () => {
+  const { h, request, finish, mine } = await turn();
+  const line = (level: 'normal' | 'quiet', body: string) => postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level, body, files: [] });
+  const { message } = await line('normal', 'Stripe ist eingetragen.');
+  assert.equal(message.silent, true);
+  finish('Ich habe Stripe eingetragen und die Aufgabe abgeschlossen.');
+  assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.']);
+});
+
+test('3.4.46 kept: in a task\'s room a line asked quiet is no answer – the closing words post', async () => {
+  const { h, request, finish, mine } = await turn();
+  await postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level: 'quiet', body: 'Ich suche gerade.', files: [] });
+  finish('Gefunden: Stripe ist eingetragen.');
+  assert.deepEqual(mine(h.chat.id), ['Ich suche gerade.', 'Gefunden: Stripe ist eingetragen.']);
 });
 
 test('§2 kept: a send only into another chat leaves the person\'s chat its answer', async () => {
