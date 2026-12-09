@@ -70,11 +70,10 @@ public final class CallRinger {
         if (v != null) v.cancel();
     }
 
-    static boolean ringing() { return callId != null; }
-
     private static void playTone(Context app, int volume) {
+        MediaPlayer made = null;
         try {
-            MediaPlayer made = MediaPlayer.create(app, R.raw.call_chime, RING, ((AudioManager) app.getSystemService(Context.AUDIO_SERVICE)).generateAudioSessionId());
+            made = MediaPlayer.create(app, R.raw.call_chime, RING, ((AudioManager) app.getSystemService(Context.AUDIO_SERVICE)).generateAudioSessionId());
             if (made == null) return;
             float gain = CallRingPlan.gain(volume);
             made.setVolume(gain, gain);
@@ -82,6 +81,7 @@ public final class CallRinger {
             made.start();
             player = made;
         } catch (RuntimeException failed) {
+            if (made != null) made.release();
             Log.w(TAG, "the ring tone did not start: " + failed.getMessage());
         }
     }

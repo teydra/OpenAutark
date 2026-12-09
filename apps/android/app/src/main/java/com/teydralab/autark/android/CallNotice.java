@@ -135,7 +135,6 @@ public final class CallNotice extends BroadcastReceiver {
         long left = in.left();
         if (manager == null || left <= 0) return;
         boolean german = UiLang.german(app);
-        manager.deleteNotificationChannel(CallRingPlan.CHANNEL_LEGACY);
         String channel = in.foreground ? CHANNEL_FOREGROUND : in.plan.channel;
         manager.createNotificationChannel(channel(channel, german));
         String id = in.ring.callId;

@@ -25,8 +25,6 @@ public final class CallRingPlan {
 
     /** The channel of a sound ring ("Calls"): silent itself – the tone and the vibration come from CallRinger, so the agent's volume and vibrate choice can follow each call. */
     public static final String CHANNEL_SOUND = "calls-ring";
-    /** The first sound channel: its ring tone and vibration are fixed by Android once made, so a ring that sets its own volume and vibration (CallRinger) uses a silent new one and this one is deleted. */
-    public static final String CHANNEL_LEGACY = "calls";
     /** The channel of a display-only ring ("Calls – quiet": a heads-up notice without sound or vibration). */
     public static final String CHANNEL_QUIET = "calls-quiet";
     public static final String SOUND = "sound";

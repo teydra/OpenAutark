@@ -150,6 +150,9 @@ public final class CallRingPlanTest {
         java.io.File chime = new java.io.File(System.getProperty("autark.android"), "app/src/main/res/raw/call_chime.wav");
         check(chime.isFile() && chime.length() > 20_000 && chime.length() < 100_000, "the ring tone file is small (under 100 KB): " + chime.length());
         String manifest = source("app/src/main/AndroidManifest.xml");
+        check(!manifest.contains("DebugRingLink") && source("app/src/debug/AndroidManifest.xml").contains(".DebugRingLink"),
+                "the RingTest launcher is declared only in debug builds");
+        check(!notice.contains("deleteNotificationChannel"), "new ring channels do not delete existing channel preferences");
         for (String needed : new String[] {"android.permission.MANAGE_OWN_CALLS", "android.permission.USE_FULL_SCREEN_INTENT", "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
                 "android.permission.BIND_TELECOM_CONNECTION_SERVICE", "android.telecom.ConnectionService", "remoteMessaging|microphone|mediaProjection|phoneCall", ".CallConnectionService", ".CallScreen"}) {
             check(manifest.contains(needed), "manifest: " + needed);
