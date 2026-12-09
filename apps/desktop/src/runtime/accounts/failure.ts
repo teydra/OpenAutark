@@ -19,17 +19,20 @@
 //   09.12.2026 a server on this PC that did not answer at all (Ollama stopped: details.unreachable, engines/http/common.ts noAnswer)
 //     → state 'unreachable', no cooling – Settings says "Not running", the monitor asks again (monitor.ts); the turn still fails over once;
 //   09.12.2026 (Sara 0.3.43, task 22.4.6): a cloud provider that did not answer at all (one connection that failed in 0.6 s on a loaded
-//     host) cools nothing either – one failed connection says nothing about the provider, and a 5-minute pause of the only account held all
-//     work. The turn still fails over once; its wake goes back after the one waiting rule (dispatch-runs.ts againAt: 1 minute, doubling
-//     per failure, so repeated failures still back off). What the provider said (overloaded, a 5xx, a 429) cools as before;
-//   anything else unavailable (overload, connection, a CLI that could not start, a rejected or missing
+//     host) cools nothing the first NO_ANSWERS_TO_COOL - 1 times in a row – one failed connection says nothing about the provider, and a
+//     5-minute pause of the only account held all work; the turn still fails over once and its wake backs off (dispatch-runs.ts againAt).
+//     The NO_ANSWERS_TO_COOL-th in a row without a success between (recordAccountSuccess resets it) is an outage: the short cooling, so
+//     helper calls skip the account, fresh wakes wait at the gate and the banner says why (Felix's review of #500). What the provider
+//     said (overloaded, a 5xx, a 429) cools at once, as before;
+//   anything else unavailable (overload, a CLI that could not start, a rejected or missing
 //     API key – 401/403 may concern one model only; B-059: a provider overloaded or unreachable,
 //     engines/provider-outage.ts) → a short cooling;
 //   a timeout is the turn's own (B-075: a cold Codex app-server that did not open the thread in time) → nothing.
 // B-080: a failure of our own engine process (the local app-server not answering in time or its connection closing while a turn
 // opened or started – details.local –, a stall – details.stalled)
 // changes nothing about the account: it still counts as an overload, so the turn fails over once and keeps its outage
-// handling, but no account cools. Only what a provider said (a limit, signed out, overloaded or unreachable) cools one.
+// handling, but no account cools. Only what a provider said (a limit, signed out, overloaded) or a cloud provider unreachable
+// NO_ANSWERS_TO_COOL times in a row cools one.
 // B-059: whether any account that can run an agent turn is usable now (turnAccountUsable) and when the first is free again
 // (turnAccountFreeAt) – Einfach-Runde 2 point 3: the dispatcher's one gate waits for it (agents/dispatch-gate.ts); a
 // media-only account (B-058) never counts.
@@ -60,6 +63,10 @@ export type AccountFailure = 'limit' | 'signed_out' | 'missing' | 'overload' | '
 
 /** B-047 D10: the sign-in work of an account service instance (see the header); returns the detach function. */
 const attached = new WeakMap<object, ReloginService>();
+/** 22.4.6: a cloud account's requests that got no answer at all, in a row (by account id); a success resets it. */
+const noAnswers = new Map<string, number>();
+/** The no-answers in a row that make an outage: then the short cooling (see the header). */
+export const NO_ANSWERS_TO_COOL = 3;
 export function attachRelogin(accounts: object, relogin: ReloginService): () => void {
   attached.set(accounts, relogin);
   return () => { if (attached.get(accounts) === relogin) attached.delete(accounts); };
@@ -105,9 +112,12 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
     else if (!deps.accounts.setHold) deps.accounts.markLimited(account.id, deps.clock.now() + BILLING_COOLDOWN_MS); // a service without holds: a long cooling
     return failure;
   }
-  if (failure === 'overload' && result.error?.details?.unreachable === true) { // 09.12.2026: a request that got no answer at all is no word of the provider – never a pause (see the header)
-    if (localRuntime(account)) deps.accounts.markUnavailable(account.id, 'unreachable'); // (Sara 0.3.42) a server on this PC that does not answer is not running – its own state
-    return failure; // still an overload for the caller: one failover; a cloud account stays 'ok', its wake backs off (againAt)
+  if (failure === 'overload' && result.error?.details?.unreachable === true) { // 09.12.2026: a request that got no answer at all (see the header)
+    if (localRuntime(account)) { deps.accounts.markUnavailable(account.id, 'unreachable'); return failure; } // (Sara 0.3.42) a server on this PC that does not answer is not running – its own state
+    const inRow = (noAnswers.get(account.id) ?? 0) + 1;
+    noAnswers.set(account.id, inRow);
+    if (inRow < NO_ANSWERS_TO_COOL) return failure; // still an overload for the caller: one failover; the account stays 'ok', its wake backs off (againAt)
+    noAnswers.delete(account.id); // an outage: the short cooling below; the count starts again after it
   }
   const now = deps.clock.now();
   if (failure === 'limit') {
@@ -157,6 +167,7 @@ function reportBilling(deps: Pick<FailureDeps, 'notifications'>, account: Accoun
 
 /** 06.12.2026: a turn succeeded on `account` – a hold it carried (a payment problem) is over. Errors of the account service propagate. */
 export function recordAccountSuccess(deps: { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'setHold'>> }, account: Pick<Account, 'id'>): void {
+  noAnswers.delete(account.id); // 22.4.6: the no-answers in a row end
   if (deps.accounts.get(account.id)?.hold) deps.accounts.setHold?.(account.id);
 }
 
