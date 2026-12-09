@@ -297,7 +297,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await skill.click();
   await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'SKILL.md');
   await readPage.waitFor();
-  assert.equal(await readPage.locator('.file-doc > :first-child').evaluate((node) => node.tagName), 'PRE', 'the skill\'s front matter is a box');
+  assert.equal(await readPage.locator('.file-doc > :first-child').evaluate((node) => (node.matches('pre') ? node : node.querySelector(':scope > pre'))?.tagName), 'PRE', 'the skill\'s front matter is a box (the copy button may wrap it)');
   // the overview: the small Company group stands open, its row shows the entry's title
   await page.locator('#settings-memory .memory-group-head', { hasText: 'Company' }).waitFor();
   await page.locator('#settings-memory .memory-entry', { hasText: 'Supplier' }).click();
