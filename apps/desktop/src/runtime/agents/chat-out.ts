@@ -35,7 +35,7 @@
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
 // text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
 // 08.12.2026 (Sara, 3.4.6: a short reply was stored as "ok<idle/>"): the mark counts anywhere, not only on a line of its
-// own – beside words too. Quoted it stays: inside a ``` fence or an inline code span on one line. A line the mark leaves
+// own – beside words too. Quoted it stays: inside a ``` fence or a multiline inline code span. A line the mark leaves
 // empty goes; one with words keeps them, without the space left at its end.
 // 06.12.2026 (owner: "hier schreiben jetzt irgendwie alle"; five agents answered one group line within a minute, none
 // seeing the others): the pre-send look. Just before a block posts into a chat, the lines others wrote there that this turn
@@ -141,8 +141,15 @@ export function chatBlocks(text: string, options: { final?: boolean; from?: numb
   const blocks: ChatBlock[] = [];
   const outside: string[] = [];
   const first = options.from ?? 0;
-  const ranges = codeRanges(text, { streaming: !options.final });
-  const openers = [...text.matchAll(OPEN)].filter((match) => (match.index ?? 0) >= first && addressing(text, match) && !quoted(ranges, match.index ?? 0)); // quoted: prose
+  const candidates = [...text.matchAll(OPEN)].filter((match) => addressing(text, match));
+  const leadingSpace = /\s*/y;
+  const bodies = candidates.map((match) => {
+    leadingSpace.lastIndex = match.index + match[0].length;
+    leadingSpace.exec(text);
+    return { tag: match.index, body: leadingSpace.lastIndex };
+  });
+  const ranges = codeRanges(text, { streaming: !options.final, bodies });
+  const openers = candidates.filter((match) => match.index >= first && !quoted(ranges, match.index)); // quoted: prose
   const closes = closingTags(text, ranges).filter((tag) => tag.at >= first);
   const marks = idleMarks(text, ranges).filter((mark) => mark.at >= first);
   let at = first;

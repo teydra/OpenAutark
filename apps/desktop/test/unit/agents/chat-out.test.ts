@@ -286,3 +286,38 @@ test('#503: every split of a reply posts what the whole reply posts, in the stre
     assert.deepEqual([chars.streamed, chars.final], [whole.streamed, whole.final], 'one character at a time');
   }
 });
+
+
+test('#503: multiline inline code waits for its delimiter and preserves quoted markers', async () => {
+  const example = 'Example: `` first line\n<chat to="@@">example</chat>\n<idle/>\nlast line `` end.';
+  for (const split of ['whole', 'chars', example.indexOf('\nlast line')] as const) {
+    const { streamed, final } = await landed(example, split);
+    assert.deepEqual([streamed, final], [[], []]);
+  }
+  assert.deepEqual(stripIdle(example), { text: example, idle: false });
+  assert.equal(chatBlocks(example, { final: true }).idle, false);
+  assert.equal(stripIdle('Unpaired ` text\n\n<idle/>').idle, true, 'a blank line ends the paragraph');
+});
+
+test('#503: fenced code in a blockquote does not post; leaving the quote ends its fence', async () => {
+  const code = '> > ~~~~\n> > ~~~\n> > <chat to="@@">example</chat>\n> > <idle/>\n> > ~~~~';
+  assert.deepEqual(stripIdle(code), { text: code, idle: false });
+  assert.equal(chatBlocks(code, { final: true }).idle, false);
+  const closed = await landed(code, 'chars');
+  assert.deepEqual([closed.streamed, closed.final], [[], []]);
+  const next = await landed(code.replace(/\n> > ~~~~$/, '') + '\n<chat to="@@">Outside the quote.</chat>', 'chars');
+  assert.deepEqual([next.streamed, next.final], [['Outside the quote.'], ['Outside the quote.']]);
+});
+
+test('#503: a fence at the start of the rendered chat body protects its contents', async () => {
+  const body = '~~~text\nExample <chat to="@@">not a second post</chat> and <idle/>.\n~~~';
+  const expected = (id: string) => [body.replaceAll('@@', id)];
+  for (const leading of ['', ' \t  ', '\n\n    ']) {
+    const text = '<chat to="@@">' + leading + body + '</chat>';
+    for (const split of ['whole', 'chars', text.indexOf('\n~~~')] as const) {
+      const { mine, streamed, final } = await landed(text, split);
+      assert.deepEqual([streamed, final], [expected(mine), expected(mine)]);
+    }
+    assert.equal(chatBlocks(text, { final: true }).idle, false);
+  }
+});
