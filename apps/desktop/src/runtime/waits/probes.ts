@@ -26,7 +26,7 @@ const look = (file: string): Promise<Look> => stat(file).then((found) => ({ stat
  * `verdict` (the registry's own gate decision for the same need) is asked again before every look and may not have got
  * stricter (a link pointed elsewhere, a setting changed). A read that fails for another reason than "absent" ends the wait.
  */
-export function fileProbe(file: string, verdict: () => Verdict = () => 'open'): Probe {
+export function fileProbe(file: string, verdict: () => Verdict): Probe {
   const allowed = RANK[verdict()];
   const first = look(file);
   return {

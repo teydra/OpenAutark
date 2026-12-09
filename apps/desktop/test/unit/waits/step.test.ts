@@ -235,7 +235,7 @@ test('waitFor.file: the gate is asked again at every look; a read error that is 
   await assert.rejects(probe.check(), /no longer open/);
   // ENOTDIR is absent too; EACCES is not
   writeFileSync(path.join(dir, 'plain'), '');
-  assert.equal(await (fileProbe(path.join(dir, 'plain', 'x')) as unknown as { check(): Promise<undefined> }).check(), undefined);
+  assert.equal(await (fileProbe(path.join(dir, 'plain', 'x'), () => 'open') as unknown as { check(): Promise<undefined> }).check(), undefined);
   if (process.getuid?.() === 0) return;
   mkdirSync(path.join(dir, 'locked'));
   chmodSync(path.join(dir, 'locked'), 0o000);
