@@ -1,7 +1,8 @@
 // The Tasks page's lists on today (rebuild tasks P5, plan §2.5, 30.11.2026 – they replace "For you", "Waiting on you"
 // and "At work"): Needs you n – the cards of what waits on the person (WaitingOnYou.tsx: one answer reaches every task on
 // a card) and the person's tasks that need them now (TodoRow.tsx); Yours n – the person's other open tasks, today's first,
-// then "Later"; Working n and Waiting n – everyone else's jobs, one row each (WorkRow.tsx); "Done today (n)", closed by
+// then "Later"; Asked by you n – what the person gave to others, still open or done today (faded), six rows then "All n"
+// (09.12.2026, Stanislaus: his asks drowned in Working; the same WorkRow, one row per task); Working n and Waiting n – everyone else's jobs, one row each (WorkRow.tsx); "Done today (n)", closed by
 // default, the person's own and everyone else's in the order done – closed it still shows the rows that matter now
 // (page-model.ts stillShown: the answer is being written, or waits unread under its dot). ?owner= (an agent's "All tasks") narrows the others'
 // work to that one, with a × to show everyone again; "Other" from the quest column narrows the person's lists to tasks
@@ -14,8 +15,8 @@ import type { Task } from '../../shared/model/tasks.ts';
 import { Icon } from '../lib/ui.tsx';
 import { notLoaded } from '../shell/connection-line.ts';
 import { hasThreadNews } from '../chat/threads.ts';
-import { stillShown, type PageLists, type WorkRow as Row } from './page-model.ts';
-import { clearOwner, doneOpen, otherOnly, toggle } from './page-state.ts';
+import { ASKED_SHOWN, askedShown, stillShown, type PageLists, type WorkRow as Row } from './page-model.ts';
+import { askedOpen, clearOwner, doneOpen, otherOnly, toggle } from './page-state.ts';
 import { TodoRow } from './TodoRow.tsx';
 import { WaitingCards } from './WaitingOnYou.tsx';
 import { doerName, WorkRow } from './WorkRow.tsx';
@@ -69,6 +70,17 @@ export function TaskLists(props: TaskListsProps) {
             {lists.yours.later.length > 0 && <li class="tasks-sec later" aria-hidden="true">Later</li>}
             {lists.yours.later.map(mine)}
           </ul>
+        </>
+      )}
+      {lists.askedByYou.length > 0 && (
+        <>
+          <Head title="Asked by you" count={count(lists.askedByYou.length)} />
+          <ul class="todo-rows work-rows asked-rows" aria-label="Asked by you">{askedShown(lists.askedByYou, askedOpen.value).map((row) => <WorkRow key={row.task.id} row={row} index={index} now={now} selected={props.selected === row.task.id} noCreated />)}</ul>
+          {lists.askedByYou.length > ASKED_SHOWN && (
+            <button type="button" class={`tasks-fold${askedOpen.value ? ' open' : ''}`} aria-expanded={askedOpen.value} onClick={() => toggle(askedOpen)}>
+              <Icon name="caret-right" size={14} />{askedOpen.value ? 'Fewer' : `All ${lists.askedByYou.length}`}
+            </button>
+          )}
         </>
       )}
       <Head title="Working" count={count(lists.working.length)} />

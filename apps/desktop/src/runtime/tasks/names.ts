@@ -5,12 +5,9 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
 import type { Task } from '../../shared/model/tasks.ts';
-import type { RuntimeServices } from '../contracts.ts';
 
-/** Who gave the task (the last giver, else its maker). */
-export function giverOf(task: Pick<Task, 'createdBy' | 'assignedBy'>): string {
-  return task.assignedBy ?? task.createdBy;
-}
+export { giverOf } from '../../shared/model/tasks.ts';
+import type { RuntimeServices } from '../contracts.ts';
 
 export interface NoteNames { nameOf(id: string): string; zone: string }
 

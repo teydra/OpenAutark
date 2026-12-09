@@ -157,7 +157,7 @@ ${pageHero({
         ${release.renamed ? '' : `<p>The data folder still carries the working name. The rename release is built to move it once, in place, so there is no second app and no second folder ${statusPill('next')}. That move has been tested in code, not yet through a real update.</p>`}
 
         ${h2('leaves')}
-        <p>No ${site.name} server holds your data, and the app has no analytics. The one thing it reports about its use is an <a href="/privacy/#counts">anonymous count</a>. Our meeting server only connects your devices and passes end-to-end encrypted traffic. Things do leave your PC, though, and these are the places:</p>
+        <p>No ${site.name} server holds your data, and the app does not track you. The one thing it reports about its use is an <a href="/privacy/#counts">anonymous count</a>: plain counters with no ID, no cookie and no content. Our meeting server only connects your devices and passes end-to-end encrypted traffic. Things do leave your PC, though, and these are the places:</p>
         <dl class="kv">
           <dt>Your AI provider</dt><dd>Everything an agent works with: your messages, its instructions, what it read, including private files if it opened them. That provider’s terms apply. With a local model it stays on your hardware.</dd>
           <dt>Model downloads</dt><dd>The small local search model (118 MB plus a 17 MB tokenizer, from huggingface.co) is fetched without asking the first time it is needed. Speech models come from huggingface.co or github.com when you pick them.</dd>
