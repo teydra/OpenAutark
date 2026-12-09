@@ -9,13 +9,14 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, FACE_TASK_TITLE, FACE_START_MS, FACE_STAGGER_MS } from '../../../src/runtime/org/own-face.ts';
+import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS } from '../../../src/runtime/org/own-face.ts';
 import { personPhoto, avatarPatch } from '../../../src/runtime/tools/builtin/agent-avatar.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { RESOURCES } from '../store/helpers.ts';
+import { peopleRig } from '../people/rig.ts';
 
 const PHOTO = 'b'.repeat(64);
 
@@ -42,7 +43,7 @@ test('a hire gets its own face task: its own, once, and no ping to the person', 
   assert.equal(rows[0].created_by, dev.id, 'the agent made it for itself');
   const view = h.tasks.get(rows[0].id)!;
   assert.equal(view.title, FACE_TASK_TITLE);
-  assert.match(view.notes, /agent-portrait/);
+  assert.equal(view.notes, 'Open the skill agent-portrait and follow it.\nI have no face of my own yet; this task is mine, the person is not asked.', 'the skill holds the steps; the note holds only the way in and the reason');
   assert.deepEqual(h.notified, [], 'the person hears nothing');
   assert.equal(view.status, 'waiting', 'it starts in a short wait: the first chat is not held up behind a portrait');
   assert.equal(view.waitingOn?.until, h.clock.now() + FACE_START_MS);
@@ -78,6 +79,42 @@ test('the company open gives the task only to agents without a picture, and not 
   const starts = faceTasks().map((row) => h.tasks.get(row.id)!.waitingOn!.until!).sort((a, b) => a - b);
   assert.deepEqual(starts.map((at) => at - h.clock.now()), [0, 1, 2].map((i) => FACE_START_MS + i * FACE_STAGGER_MS), 'one after the other');
   assert.equal(personPhoto(h.db, org.get(photo.id)!), true, 'no run made it: it is the person\'s');
+});
+
+test('"Make a new portrait" twice: two tasks (fresh keys), each starting now, each note short – the steps stay in the skill', () => {
+  const { h, org, manager, faceTasks } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  org.update(dev.id, { avatar: { kind: 'emoji', value: '🦊' } });
+  const first = giveOwnFaceTask(h.services, org.get(dev.id)!, { again: h.clock.now() })!;
+  h.clock.advance(1000);
+  const second = giveOwnFaceTask(h.services, org.get(dev.id)!, { again: h.clock.now() })!;
+  assert.ok(first && second && first !== second, 'a new key for every ask');
+  assert.equal(giveOwnFaceTask(h.services, org.get(dev.id)!, { again: h.clock.now() }), second, 'the same moment is the same ask');
+  const asked = [first, second].map((id) => h.tasks.get(id)!);
+  for (const view of asked) {
+    assert.equal(view.title, NEW_PORTRAIT_TITLE);
+    assert.equal(view.assigneeId, dev.id);
+    assert.equal(view.notes, 'Open the skill agent-portrait and follow it.\nThe person asked me for a new portrait.');
+    assert.equal(view.waitingOn, undefined, 'no wait: it starts now');
+  }
+  assert.equal(new Set(h.db.all<{ client_id: string }>("SELECT client_id FROM tasks WHERE client_id LIKE 'new-portrait:%'").map((row) => row.client_id)).size, 2);
+  assert.match(newPortraitKey(dev.id, 5), /^new-portrait:.+:5$/);
+  assert.equal(faceTasks(dev.id).length, 1, 'the agent\'s own first-face task is a third, separate one – it has no portrait yet');
+  assert.doesNotMatch(asked[0].notes + h.tasks.get(faceTasks(dev.id)[0].id)!.notes, /seed|look line|agents\.update|photo/i, 'no retold steps');
+});
+
+test('agents.newPortrait: the owner\'s click makes the task for that agent; an archived agent is refused', async (t) => {
+  const r = peopleRig();
+  t.after(() => r.cleanup());
+  const made = await r.owner.call<{ taskId: string }>('agents.newPortrait', { id: 'ag_research' });
+  const view = r.tasks.get(made.taskId)!;
+  assert.equal(view.title, NEW_PORTRAIT_TITLE);
+  assert.equal(view.assigneeId, 'ag_research');
+  assert.match(view.notes, /^Open the skill agent-portrait and follow it\./);
+  r.clock.advance(1000);
+  assert.notEqual((await r.owner.call<{ taskId: string }>('agents.newPortrait', { id: 'ag_research' })).taskId, made.taskId, 'a second click, a second task');
+  r.org.require('ag_research').archivedAt = r.clock.now();
+  assert.match((await r.owner.request('agents.newPortrait', { id: 'ag_research' })).error?.message ?? '', /cannot make a portrait/);
 });
 
 test('the person\'s photo is kept: an agent cannot replace it', async () => {

@@ -47,6 +47,7 @@ import { personActivity } from '../../people/events.ts';
 import { viewAgent } from '../../people/perspective.ts';
 import { presenceOf } from '../../idle/presence.ts';
 import { armIfOpen } from '../../idle/turn-end.ts';
+import { giveOwnFaceTask } from '../../org/own-face.ts';
 import type { OpenWork } from '../../../shared/api/events.ts';
 
 const SPACE_KINDS = ['company', 'brand', 'private', 'custom'] as const;
@@ -138,6 +139,17 @@ export function register(table: HandlerTable): void {
     const who = actorOf(ctx);
     const o = input(params);
     return seenBy(who, updateAgent(who.person ? ceoPatch(ctx, who, o) : o, ctx, who.id));
+  });
+  // 3.4.24 "Make a new portrait": the same maker as the agent's own first face task (org/own-face.ts), under a fresh key, starting now.
+  table.add('agents.newPortrait', { agent: ownAgent('setup'), person: 'ceo', params: { type: 'object', properties: { id: { type: ['string', 'null'] } } } }, (params, ctx) => {
+    const who = actorOf(ctx);
+    const o = input(params);
+    onlyKeys(o, ['id']);
+    const agent = ctx.services.org.require(who.real(id(o)));
+    if (who.person && ownersOwnAgent(ctx.services.org, who.id, agent)) throw new WorkforceError('forbidden', 'This agent works for the owner personally – its look stays as he set it.', { details: { agentId: agent.id } });
+    const taskId = giveOwnFaceTask(ctx.services, agent, { again: ctx.services.clock.now() });
+    if (!taskId) throw new WorkforceError('unavailable', `${agent.name} cannot make a portrait here: it is archived or works on another PC. Ask on that PC.`);
+    return { taskId };
   });
   table.add('agents.archive', { agent: 'team', person: 'ceo', params: { type: 'object', properties: { id: { type: ['string', 'null'] } } } }, (params, ctx) => archiveAgent(params, ctx, actorOf(ctx).id));
   table.add('agents.restore', { agent: 'team', person: 'ceo', params: {

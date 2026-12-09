@@ -15,7 +15,6 @@ import { pickFiles } from '../lib/field/pick-files.ts';
 import { uploadFile } from '../lib/files.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { rpc } from '../lib/rpc.ts';
-import { newPortraitTask } from './new-portrait.ts';
 import { Segmented } from '../settings/controls.tsx';
 import { EMOJI_PICKS, PALETTE_SIZE, firstEmoji, previewLook, shownColor } from './editor-model.ts';
 
@@ -102,7 +101,7 @@ export function AvatarPicker(props: AvatarPickerProps) {
     if (asking) return;
     setAsking(true);
     try {
-      await rpc.call('tasks.create', newPortraitTask({ id: agentId, name }, Date.now()));
+      await rpc.call('agents.newPortrait', { id: agentId });
       pushToast({ title: `${name || 'The agent'} is making a new portrait`, tone: 'info' });
     } catch (error) {
       toastError(error, 'Could not ask for a portrait');
