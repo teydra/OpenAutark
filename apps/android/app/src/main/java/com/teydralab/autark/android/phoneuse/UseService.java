@@ -874,60 +874,89 @@ public final class UseService extends AccessibilityService {
 
     // ------------------------------------------------------------------ input secrets (owner 06.12.2026)
 
-    /** How long the person has for a recording at most (desktop RECORD_SECONDS). */
-    static final long RECORD_SECONDS = 60;
+    /** How long the person has for a recording at most, before Start and after it (desktop RECORD_SECONDS). */
+    static final long RECORD_SECONDS = 90;
     /** The app name a recording on the lock screen carries (the PC compares the lock instead of an app there). */
     static final String KEYGUARD = "keyguard";
 
+    /** What one take of a recording has counted so far; "Nochmal" starts a new one. */
+    private static final class RecordTake {
+        final List<Map<String, Object>> elements = new ArrayList<>();
+        final Map<String, Integer> known = new java.util.HashMap<>();
+        long firstDown = -1;
+        final java.util.concurrent.atomic.AtomicInteger passed = new java.util.concurrent.atomic.AtomicInteger(),
+                lost = new java.util.concurrent.atomic.AtomicInteger(), cancelledPasses = new java.util.concurrent.atomic.AtomicInteger(),
+                tooMany = new java.util.concurrent.atomic.AtomicInteger();
+    }
+
+    /** The screen the person set up, read at their Start (not before: they wake the phone and swipe up first). */
+    private static final class RecordScreen {
+        int[] size; int rotation; boolean locked; String app; List<List<Object>> clickables;
+    }
+
     /**
-     * phone.record_input: the recording state (RecordOverlay) until the person's ✓; each of their strokes is read – the
-     * element under each point, from the window in front before the app got the touch – and then passed on to that app as
-     * it was made, so the screen reacts as if the layer were not there. Answers the screen, the app, the strokes with their
-     * elements, the clickable boxes at the start and whether the screen changed. ✕ answers "cancelled", the time limit
+     * phone.record_input: the small bar (RecordOverlay) until the person's Start – the phone works as always meanwhile and
+     * nothing is seen –, then the recording state until Stop; each stroke between them is read – the element under each
+     * point, from the window in front before the app got the touch – and then passed on to that app as it was made, so the
+     * screen reacts as if the layer were not there. "Nochmal" clears the take. Answers the screen, the app, the strokes with
+     * their elements, the clickable boxes at Start and whether the screen changed. ✕ answers "cancelled", the time limit
      * "timeout"; neither keeps anything. A recording the app got more of than the recorder (RecordRule.incomplete) answers
-     * "conflict" and keeps nothing either. Never logs a point or a label.
+     * "conflict" and keeps nothing either. One recording per phone: a second call is refused and the first left alone.
+     * A dark or locked screen does not end it (the bar keeps the screen on, over the lock screen). Never logs a point or a label.
      */
     private Map<String, Object> record(long askedSeconds) throws UseError {
-        if (!interactive()) throw new UseError("conflict", "The screen is off; the person turns it on first. Nothing was recorded.");
-        long seconds = Math.max(5, Math.min(RECORD_SECONDS, askedSeconds));
-        int[] size = screen();
-        int rotation = rotation();
-        boolean lockedAtStart = locked();
-        List<Map<String, Object>> startRows = rows();
-        AccessibilityNodeInfo startRoot = front();
-        String app = lockedAtStart ? KEYGUARD : startRoot == null ? "" : str(startRoot.getPackageName());
-        if (app.isEmpty()) throw new UseError("unavailable", "Android names no app in front right now. Nothing was recorded.");
-        List<List<Object>> clickables = RecordRule.clickables(startRows);
+        RecordSession session = new RecordSession();
+        if (!RecordSession.open(session)) throw new UseError("conflict", RecordSession.ALREADY_OPEN);
+        try { return record(session, Math.max(5, Math.min(RECORD_SECONDS, askedSeconds))); }
+        finally { RecordSession.release(session); }
+    }
 
-        List<Map<String, Object>> elements = new ArrayList<>();
-        Map<String, Integer> known = new java.util.HashMap<>();
-        List<Map<String, Object>> strokes = Collections.synchronizedList(new ArrayList<>());
-        long[] firstDown = { -1 };
-        AtomicReference<String> ended = new AtomicReference<>();
+    private Map<String, Object> record(RecordSession session, long seconds) throws UseError {
+        AtomicReference<RecordScreen> seen = new AtomicReference<>();
+        AtomicReference<UseError> refused = new AtomicReference<>();
+        AtomicReference<RecordTake> take = new AtomicReference<>(new RecordTake());
         CountDownLatch finish = new CountDownLatch(1);
         java.util.concurrent.ExecutorService passOn = java.util.concurrent.Executors.newSingleThreadExecutor();
         AtomicReference<RecordOverlay> layer = new AtomicReference<>();
         // Review 06.12.2026: what the app got and the recording did not (lost fingers, cancelled passes, too many strokes)
-        // ends the recording at once; more app clicks than strokes passed on is checked at ✓. Nothing incomplete is stored.
-        java.util.concurrent.atomic.AtomicInteger passed = new java.util.concurrent.atomic.AtomicInteger();
-        int[] lostFingers = { 0 }, cancelledPasses = { 0 }, tooMany = { 0 };
-        Runnable incomplete = () -> { if (ended.compareAndSet(null, "lost")) finish.countDown(); };
-        RecordOverlay overlay = new RecordOverlay(this, new RecordOverlay.Listener() {
+        // ends the recording at once; more app clicks than strokes passed on is checked at Stop. Nothing incomplete is stored.
+        Runnable incomplete = () -> { if (session.lost()) finish.countDown(); };
+        RecordOverlay overlay = new RecordOverlay(this, session, new RecordOverlay.Listener() {
+            @Override public boolean starting() {
+                RecordScreen screen = new RecordScreen();
+                screen.size = screen();
+                screen.rotation = rotation();
+                screen.locked = locked();
+                List<Map<String, Object>> startRows = rows();
+                AccessibilityNodeInfo startRoot = front();
+                screen.app = screen.locked ? KEYGUARD : startRoot == null ? "" : str(startRoot.getPackageName());
+                if (screen.app.isEmpty()) {
+                    refused.set(new UseError("unavailable", "Android names no app in front right now. Nothing was recorded."));
+                    session.cancel();
+                    finish.countDown();
+                    return false;
+                }
+                screen.clickables = RecordRule.clickables(startRows);
+                seen.set(screen);
+                watchClicks(true); // from Start on only: the person's own swipes before it are not counted
+                return true;
+            }
             @Override public void stroke(long downAt, List<float[]> points) {
-                if (ended.get() != null || points.isEmpty()) return;
+                if (points.isEmpty() || !session.accept()) return;
                 passOn.execute(() -> {
-                    if (ended.get() != null && !"done".equals(ended.get())) return;
-                    if (strokes.size() >= RecordRule.MAX_STROKES) { tooMany[0]++; incomplete.run(); return; }
-                    List<Map<String, Object>> now = rows(); // the window as the touch found it: the app has not had it yet
+                    RecordTake now = take.get();
+                    if (session.ended() && session.phase() != RecordSession.Phase.DONE) return;
+                    if (session.size() >= RecordRule.MAX_STROKES) { now.tooMany.incrementAndGet(); incomplete.run(); return; }
+                    List<Map<String, Object>> rows = rows(); // the window as the touch found it: the app has not had it yet
                     List<Object> flat = new ArrayList<>();
                     for (float[] point : points) {
-                        int row = RecordRule.hit(now, point[0], point[1]);
+                        int row = RecordRule.hit(rows, point[0], point[1]);
                         int element = -1;
                         if (row >= 0) {
-                            Map<String, Object> found = RecordRule.element(now, row);
+                            Map<String, Object> found = RecordRule.element(rows, row);
                             String key = String.valueOf(found);
-                            Integer at = known.get(key);
-                            if (at == null && elements.size() < RecordRule.MAX_ELEMENTS) { at = elements.size(); elements.add(found); known.put(key, at); }
+                            Integer at = now.known.get(key);
+                            if (at == null && now.elements.size() < RecordRule.MAX_ELEMENTS) { at = now.elements.size(); now.elements.add(found); now.known.put(key, at); }
                             element = at == null ? -1 : at;
                         }
                         flat.add(Math.round(point[0]));
@@ -935,16 +964,26 @@ public final class UseService extends AccessibilityService {
                         flat.add(Math.round(point[2]));
                         flat.add(element);
                     }
-                    if (firstDown[0] < 0) firstDown[0] = downAt;
+                    if (now.firstDown < 0) now.firstDown = downAt;
                     long duration = Math.max(1, Math.round(points.get(points.size() - 1)[2]));
-                    strokes.add(Json.map("t", downAt - firstDown[0], "d", duration, "p", flat));
-                    if (passStroke(layer.get(), points, duration)) passed.incrementAndGet();
-                    else { cancelledPasses[0]++; incomplete.run(); }
+                    session.add(Json.map("t", downAt - now.firstDown, "d", duration, "p", flat));
+                    if (passStroke(layer.get(), points, duration)) now.passed.incrementAndGet();
+                    else { now.cancelledPasses.incrementAndGet(); incomplete.run(); }
                 });
             }
-            @Override public void lost() { lostFingers[0]++; incomplete.run(); }
-            @Override public void done() { if (ended.compareAndSet(null, "done")) finish.countDown(); }
-            @Override public void cancel() { if (ended.compareAndSet(null, "cancel")) finish.countDown(); }
+            @Override public void lost() { take.get().lost.incrementAndGet(); incomplete.run(); }
+            @Override public void stop() { if (session.stop()) finish.countDown(); }
+            @Override public void redo() {
+                passOn.execute(() -> { // behind the strokes already queued: they reach the app, then the take starts over
+                    SystemClock.sleep(150); // their clicks reach this service
+                    if (session.redo()) {
+                        take.set(new RecordTake());
+                        java.util.concurrent.atomic.AtomicInteger counted = recordClicks;
+                        if (counted != null) counted.set(0);
+                    }
+                });
+            }
+            @Override public void cancel() { if (session.cancel()) finish.countDown(); }
         });
         layer.set(overlay);
         UseBubble shown = bubble;
@@ -957,28 +996,32 @@ public final class UseService extends AccessibilityService {
             try {
                 if (shown != null) shown.hideForShot();
                 if (button != null) button.hideForShot();
-                watchClicks(true);
-                if (!overlay.show()) throw new UseError("unavailable", "Android did not show the recording layer. Nothing was recorded.");
-                if (!finish.await(seconds, TimeUnit.SECONDS)) ended.compareAndSet(null, "timeout");
+                if (!overlay.show()) throw new UseError("unavailable", "Android did not show the recording bar. Nothing was recorded.");
+                if (!finish.await(seconds, TimeUnit.SECONDS)) session.timeout();
                 passOn.shutdown();
                 passOn.awaitTermination(5, TimeUnit.SECONDS); // the last stroke reaches the app before the layer goes
                 SystemClock.sleep(150); // its click reaches this service
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
-                ended.set("cancel");
-                throw new UseError("cancelled", "The recording was stopped. Nothing was recorded.");
+                session.cancel();
+                throw new UseError("cancelled", "The recording was stopped by the task or the link, not by the person. Nothing was recorded.");
             } finally {
                 clicks = watchClicks(false);
             }
-            String how = ended.get();
-            if ("cancel".equals(how)) throw new UseError("cancelled", "The person tapped ✕. Nothing was recorded.");
-            if ("timeout".equals(how)) throw new UseError("timeout", "No ✓ within " + seconds + " s. Nothing was recorded.");
-            String missed = RecordRule.incomplete(passed.get(), lostFingers[0], cancelledPasses[0], tooMany[0], clicks);
-            if (missed != null || "lost".equals(how)) {
+            UseError failed = refused.get();
+            if (failed != null) throw failed;
+            switch (session.phase()) {
+                case CANCELLED: throw new UseError("cancelled", "The person tapped ✕. Nothing was recorded.");
+                case TIMEOUT: throw new UseError("timeout", (seen.get() == null ? "No Start within " : "No Stop within ") + seconds + " s. Nothing was recorded.");
+                default: break;
+            }
+            RecordTake last = take.get();
+            String missed = RecordRule.incomplete(last.passed.get(), last.lost.get(), last.cancelledPasses.get(), last.tooMany.get(), clicks);
+            if (missed != null || session.phase() == RecordSession.Phase.LOST) {
                 throw new UseError("conflict", (missed != null ? missed : "A touch was lost while recording.")
                         + " Nothing was recorded. Record it again: one touch at a time, each after the red frame is bright again.");
             }
-            if (strokes.isEmpty()) throw new UseError("conflict", "The person tapped ✓ without touching the screen. Nothing was recorded.");
+            if (session.kept().isEmpty()) throw new UseError("conflict", "The person tapped Stop without touching the screen. Nothing was recorded.");
         } finally {
             passOn.shutdownNow();
             overlay.close();
@@ -986,14 +1029,15 @@ public final class UseService extends AccessibilityService {
             if (button != null) { button.passThrough(false); button.showAfterShot(); }
         }
         SystemClock.sleep(700); // the app answers the last touch (unlocks, moves on)
+        RecordScreen start = seen.get();
         boolean lockedAfter = locked();
         AccessibilityNodeInfo afterRoot = front();
         String appAfter = lockedAfter ? KEYGUARD : afterRoot == null ? "" : str(afterRoot.getPackageName());
-        boolean changed = RecordRule.changed(app, lockedAtStart, clickables, appAfter, lockedAfter, RecordRule.clickables(rows()));
+        boolean changed = RecordRule.changed(start.app, start.locked, start.clickables, appAfter, lockedAfter, RecordRule.clickables(rows()));
         int density = getResources().getDisplayMetrics().densityDpi;
-        return Json.map("screen", Json.map("width", size[0], "height", size[1], "rotation", rotation, "density", density),
-                "pkg", app, "locked", lockedAtStart, "elements", elements, "strokes", new ArrayList<>(strokes),
-                "clickables", clickables, "changed", changed);
+        return Json.map("screen", Json.map("width", start.size[0], "height", start.size[1], "rotation", start.rotation, "density", density),
+                "pkg", start.app, "locked", start.locked, "elements", take.get().elements, "strokes", session.kept(),
+                "clickables", start.clickables, "changed", changed);
     }
 
     /**

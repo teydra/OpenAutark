@@ -24,6 +24,9 @@ export interface InputTarget {
   device: string;
   /** For texts: "S23 Alex", "this PC". */
   name: string;
+  /** Before the first look: brings the recorded screen up where the replay can (the phone wakes and swipes up to a recorded lock
+   *  screen). A plain reason refuses the replay with nothing touched; undefined goes on to the check. */
+  prepare?(value: InputValue): Promise<string | undefined>;
   /** The screen as it is now (size, app, readable elements – compared, never shown); `value` for a size the device cannot read. */
   screen(value: InputValue): Promise<ScreenNow>;
   /** Enters the planned strokes once, with the expectation the device checks itself right before. */
@@ -87,6 +90,8 @@ export async function replayInput(ctx: ToolContext, handle: string, target: Inpu
     value = logged(value, { at: at(), agent, device: target.device, action: 'approved', result: 'the person allowed one more try' });
   }
 
+  const unready = await target.prepare?.(value);
+  if (unready) return refuse(unready, false);
   const before = await target.screen(value);
   const plan = planReplay(value, before);
   if (!plan.ok) return refuse(plan.reason);

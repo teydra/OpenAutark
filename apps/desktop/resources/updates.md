@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.43
+
+Phone: recording a code or pattern (phone.record_input) is now the person's own Start and Stop – a small red bar waits at the top (drag it up or down), nothing is seen before Start, ↺ Redo clears a try, ✕ cancels. It shows over the lock screen and keeps the screen on, and a second recording on the same phone is refused instead of ending the first. Entering an unlock recording (phone.enter_input) wakes the phone and swipes up to the keypad or pattern itself. The person has 90 s in all.
+Nothing from an older version has to be repaired; an unlock recording made before this still replays.
+
 ## 0.3.42
 
 GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a code is copied and github.com/login/device opens); no token to paste. An older pasted-token connection keeps working until the person signs in. OpenAutark is starred only after the person says yes.

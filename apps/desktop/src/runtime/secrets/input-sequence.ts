@@ -21,8 +21,9 @@ import { WorkforceError } from '../../shared/errors.ts';
 export const INPUT_KIND = 'input-sequence' as const;
 export const INPUT_PREFIX = 'autark-input/1';
 export const INPUT_TAG = 'input-sequence';
-/** How long the person has on the device before an unconfirmed recording is discarded. */
-export const RECORD_SECONDS = 60;
+/** How long the person has on the device before an unconfirmed recording is discarded – before Start (to get the keypad in
+ *  front of them) and after it. The phone (UseService.RECORD_SECONDS, StepDeadline.RECORD_MS) keeps to it; one value here. */
+export const RECORD_SECONDS = 90;
 /** Limits a recording must stay inside (the phone and the PC helper keep to them too). */
 export const MAX_STROKES = 64;
 export const MAX_POINTS = 400;
