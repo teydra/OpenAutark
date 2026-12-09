@@ -9,7 +9,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, FACE_TASK_TITLE } from '../../../src/runtime/org/own-face.ts';
+import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, FACE_TASK_TITLE, FACE_START_MS, FACE_STAGGER_MS } from '../../../src/runtime/org/own-face.ts';
 import { personPhoto, avatarPatch } from '../../../src/runtime/tools/builtin/agent-avatar.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -44,7 +44,9 @@ test('a hire gets its own face task: its own, once, and no ping to the person', 
   assert.equal(view.title, FACE_TASK_TITLE);
   assert.match(view.notes, /agent-portrait/);
   assert.deepEqual(h.notified, [], 'the person hears nothing');
-  assert.ok(h.wakeRows().some((row) => row.agent_id === dev.id && row.task_id === rows[0].id), 'the agent is woken on its task');
+  assert.equal(view.status, 'waiting', 'it starts in a short wait: the first chat is not held up behind a portrait');
+  assert.equal(view.waitingOn?.until, h.clock.now() + FACE_START_MS);
+  assert.ok(!h.wakeRows().some((row) => row.task_id === rows[0].id), 'no wake now');
 });
 
 test('run twice, one task: the key is stable per agent, and a finished task is not made again', () => {
@@ -73,6 +75,8 @@ test('the company open gives the task only to agents without a picture, and not 
   assert.equal(faceTasks().length, 0, 'no hook, no task');
   giveTeamFaceTasks(h.services);
   assert.deepEqual(faceTasks().map((row) => row.assignee_id).sort(), [manager.id, plain.id, emoji.id].sort());
+  const starts = faceTasks().map((row) => h.tasks.get(row.id)!.waitingOn!.until!).sort((a, b) => a - b);
+  assert.deepEqual(starts.map((at) => at - h.clock.now()), [0, 1, 2].map((i) => FACE_START_MS + i * FACE_STAGGER_MS), 'one after the other');
   assert.equal(personPhoto(h.db, org.get(photo.id)!), true, 'no run made it: it is the person\'s');
 });
 
