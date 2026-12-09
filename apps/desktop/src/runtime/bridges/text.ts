@@ -62,9 +62,8 @@ function plainMarkdown(text: string): string {
 }
 
 function inline(text: string): string {
-  return text
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_all, alt: string) => (alt.trim() ? `[image: ${alt.trim()}]` : '[image]'))
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, (link) => linkWords(link, true))
+  return linkWords(text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_all, alt: string) => (alt.trim() ? `[image: ${alt.trim()}]` : '[image]')), true)
     .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2') // bold
     .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, '$1$2') // *italic*
     .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1') // strikethrough
