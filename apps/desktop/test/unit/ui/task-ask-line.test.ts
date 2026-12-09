@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
 import { askFor, WAITS_FOR_YOU } from '../../../src/ui/tasks/asks.ts';
+import type { Message } from '../../../src/shared/model/chat.ts';
+import { MODEL_LIMIT_TITLE, modelLimitLine } from '../../../src/ui/chat/model-limit.ts';
 import { roomLine, stateLine } from '../../../src/ui/tasks/waiting.ts';
 
 const names = (id: string) => ({ ag_tom: 'Tom' } as Record<string, string>)[id] ?? id;
@@ -63,4 +65,28 @@ test('the run bar, Team and Work say it too: a run whose task has an open ask wa
   assert.equal(lineText({ ...run, taskId: 'task_other002' }), 'Running echo moved', 'another task\'s ask is not this run\'s');
   putTask(card('task_card0009', 'task_work0002', { status: 'done', rev: 2 }));
   assert.equal(lineText(run), 'Running echo moved', 'answered: back to what it does');
+});
+
+/** Tom's own failed line that carries the stored model limit (what an Ollama model that is too small leaves in the room). */
+const limitLine = { id: 'msg_limit001', authorId: 'ag_tom', authorKind: 'agent', kind: 'text', state: 'failed', silent: false, meta: { modelContextRequired: 49621 } } as unknown as Message;
+/** What chat-face.tsx chatSubtitle shows for an open task: the model-limit line, else the room line (with the ask when one waits). */
+const header = (work: TaskView, latest: Message | undefined, asking: boolean) => modelLimitLine(work, latest, asking) ?? roomLine(work, names, NOW, undefined, false, asking);
+
+test('header: an old model-limit failure alone still says the model is too small', () => {
+  const work = view('task_limit0001');
+  assert.equal(header(work, limitLine, false), MODEL_LIMIT_TITLE);
+  assert.equal(header(work, undefined, false), 'Tom has it', 'no failed line: the task state');
+  assert.equal(header(work, { ...limitLine, authorId: 'ag_ben' } as Message, false), 'Tom has it', 'a line of someone else is not the failure');
+});
+
+test('header: a pending permission ask alone says "Waits for you: allow a step"', () => {
+  assert.equal(header(view('task_ask0001'), undefined, true), WAITS_FOR_YOU);
+});
+
+test('header: an old model-limit failure AND a pending permission ask – the ask wins (#478 merge fix)', () => {
+  const work = view('task_both0001');
+  assert.equal(modelLimitLine(work, limitLine, true), undefined, 'the old failure does not hide the ask');
+  assert.equal(header(work, limitLine, true), WAITS_FOR_YOU);
+  // The same task once the ask is answered: the old failure is the latest line again.
+  assert.equal(header(work, limitLine, false), MODEL_LIMIT_TITLE);
 });
