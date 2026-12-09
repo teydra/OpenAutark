@@ -6,7 +6,7 @@
 // It waits for two things of every other PC of the person (review of #423): that PC runs 0.3.40 – an older one reads a
 // cleared row as "waits for its PC" –, and what it had is here since this start (the sync's claim): the newer row wins
 // whole, so clearing a row from before its changes would undo them, the PC an agent moved to among them.
-// Delete it with its call and the sync's onClaim two releases after the one it ships in.
+// Delete it with its call and its listener on the sync's claims two releases after the one it ships in.
 // Owns: that clearing and its mark (kv 'bridge'). Never: touches an agent of the company this PC is an employee of, or
 // clears a second time (a list named after it is the person's own choice).
 
@@ -18,7 +18,7 @@ import { links } from '../devices/sync/home.ts';
 import type { SyncEngine } from '../devices/sync/engine.ts';
 
 /** Clears now when nothing is waited for, else at the device change or claim that ends the wait; returns the off switch. */
-export function clearStoredHomes(s: Pick<RuntimeServices, 'db' | 'org' | 'log' | 'clock' | 'bus'>, sync: Pick<SyncEngine, 'onClaim'> | undefined): () => void {
+export function clearStoredHomes(s: Pick<RuntimeServices, 'db' | 'org' | 'log' | 'clock' | 'bus'>, sync: Pick<SyncEngine, 'claims'> | undefined): () => void {
   const here = new Set<string>(); // the PCs whose claim came since this start
   const run = (): void => {
     try {
@@ -39,8 +39,9 @@ export function clearStoredHomes(s: Pick<RuntimeServices, 'db' | 'org' | 'log' |
       s.log.warn('stored homes not looked at', { error: String(error) });
     }
   };
-  if (sync) sync.onClaim = (peer) => { here.add(peer); run(); };
+  const claimed = (peer: string): void => { here.add(peer); run(); };
+  sync?.claims.add(claimed);
   const off = s.bus.on('device.upserted', run);
   run();
-  return off;
+  return () => { off(); sync?.claims.delete(claimed); };
 }

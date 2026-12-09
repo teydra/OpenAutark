@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.45
+
+Sign-in: after a PC wakes, starts or is online again, Autark waits up to 3 minutes for your other PCs to bring a newer sign-in before it asks anyone to sign in to Codex or Claude Code again – no sign-in task and no woken agent when the login arrives by itself. A PC without a linked PC asks at once, as before.
+Nothing from an older version has to be repaired.
+
 ## 0.3.43
 
 Phone: a big video, recording or picture from a chat now plays on the phone (it loads when the person taps "Load video", and shows how far it is), and Save to phone / Download saves a big file instead of showing a bare icon: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). A file that cannot be played, shown or saved says why in plain words and how to get it. Nothing is read or sent until the person taps.

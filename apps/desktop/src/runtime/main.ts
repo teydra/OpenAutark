@@ -119,6 +119,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   if (options.host.app.start !== 'join') s.org.ensureSeed();
   const offDirects = keepOwnerDirects(s);
   const offHomes = clearStoredHomes(s, sync.engine); // bridge 0.3.40: once every PC of mine runs it – no stored list means all of my PCs now
+  const reloginClaims = (peer: string) => s.relogin?.claimed?.(peer); // 3.1.167: a sign-out after a wake waits for the linked PCs' logins
+  sync.engine?.claims.add(reloginClaims);
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
@@ -193,6 +195,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       s.texts?.stop();
       offDirects();
       offHomes();
+      sync.engine?.claims.delete(reloginClaims);
       offPeerOpened();
       sync.stop();
       offBackWake();
