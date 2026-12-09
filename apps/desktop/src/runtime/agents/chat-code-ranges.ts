@@ -68,4 +68,3 @@ export function codeRanges(text: string, options: { streaming?: boolean } = {}):
 
 /** Whether position `at` lies in one of `ranges` (from codeRanges). */
 export const quoted = (ranges: readonly CodeRange[], at: number): boolean => ranges.some(([start, end]) => at >= start && at < end);
-
