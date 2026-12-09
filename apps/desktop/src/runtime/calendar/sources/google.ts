@@ -16,7 +16,7 @@
 import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
-import type { CalendarEvent, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
+import { isOnlineUrl, type CalendarEvent, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf } from '../../../shared/text/when.ts';
 import type { SourceOccurrence } from './apply.ts';
 import { builtInClients } from './built-in-clients.ts';
@@ -24,6 +24,7 @@ import { GoogleApi } from './google-api.ts';
 import { GOOGLE_AUTH_URL, GOOGLE_REVOKE_URL, GOOGLE_TOKEN_HOST, GOOGLE_TOKEN_URL } from './google-auth.ts';
 import { occurrenceOf, type GoogleTime } from './google-events.ts';
 import { HttpFailure } from './http.ts';
+import { withJoinLink } from './ics.ts';
 import { AccountConsent, AccountTokens, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
 import type { SourceRecord } from './repo.ts';
@@ -156,14 +157,15 @@ export class GoogleCalendar implements SignInProvider {
   }
 
   /** Creates an event in the person's main calendar, or changes the one `row` is the copy of; Google sends the invitations. */
-  async put(source: SourceRecord, input: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
+  async put(source: SourceRecord, given: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
     this.ready(source);
     const zone = this.d.zone();
+    const input = withJoinLink(given); // a join URL in `online` (Zoom …) goes into the place; Google makes no conference then
     const body: Record<string, unknown> = { summary: input.title, ...this.times(input, zone) };
     if (input.notes !== undefined) body.description = input.notes;
     if (input.location !== undefined) body.location = input.location;
     if (input.attendees) body.attendees = input.attendees.map((email) => ({ email }));
-    if (input.online && !(row && row.meeting?.joinUrl)) body.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
+    if (input.online && !isOnlineUrl(input.online) && !(row && row.meeting?.joinUrl)) body.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
     const api = this.api(source);
     const event = row?.externalId ? await api.patchEvent('primary', row.externalId, body, SEND) : await api.insertEvent('primary', body, SEND);
     return this.occurrence(event, zone);

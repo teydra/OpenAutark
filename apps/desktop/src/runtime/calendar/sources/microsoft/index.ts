@@ -123,8 +123,11 @@ export class MicrosoftCalendar implements SignInProvider {
     return this.entry(await api.get(written.id));
   }
 
-  async remove(source: SourceRecord, row: CalendarEvent): Promise<void> {
-    if (row.externalId) await this.api(source).remove(row.externalId);
+  /** With a reason and invited people the cancellation carries it (POST …/cancel); else the plain delete, which also tells them. */
+  async remove(source: SourceRecord, row: CalendarEvent, reason?: string): Promise<void> {
+    if (!row.externalId) return;
+    const api = this.api(source);
+    if (reason && row.meeting?.attendees?.length) await api.cancel(row.externalId, reason); else await api.remove(row.externalId);
   }
 
   async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<SourceOccurrence | undefined> {

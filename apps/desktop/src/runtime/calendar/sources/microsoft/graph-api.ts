@@ -99,6 +99,11 @@ export class GraphApi {
     await this.call<void>(`/me/events/${id(eventId)}`, { method: 'DELETE' }, [404]);
   }
 
+  /** Cancels a meeting the person organizes: the attendees get the cancellation with `comment`, the entry leaves the calendar. */
+  async cancel(eventId: string, comment: string): Promise<void> {
+    await this.call<void>(`/me/events/${id(eventId)}/cancel`, { method: 'POST', json: { comment } }, [404]);
+  }
+
   /** Answers an invitation and tells the organizer. */
   async respond(eventId: string, action: 'accept' | 'tentativelyAccept' | 'decline', comment?: string): Promise<void> {
     await this.call<void>(`/me/events/${id(eventId)}/${action}`, { method: 'POST', json: { sendResponse: true, ...(comment ? { comment } : {}) } });

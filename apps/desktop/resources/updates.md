@@ -12,6 +12,7 @@ Nothing from an older version has to be repaired.
 Linux: when Autark can’t open your computer’s password store, it explains what to do next in plain English. Find technical details under “More…”.
 Tasks: when an Ollama model is too small for a task, the task says why and offers Choose model next to Retry.
 Calendars: you can now connect Google Calendar and Outlook / Microsoft 365 with one click in Settings › Calendar – Autark brings its own Google and Microsoft apps, so nobody has to create one first. While Autark's Google app is in testing, only approved test accounts can connect and Google may show a verification warning. Other users can open Settings › Calendar › Advanced › "Use your own Google app" (or the Microsoft option) to connect new calendars with their own app instead. A calendar connected with an own app earlier keeps working and keeps using it.
+Calendar: agents can add a Zoom, Webex or other meeting link to a calendar event, add or remove people, and say why when they cancel (Outlook sends the reason to the invited). Google and Outlook events show a Zoom or Jitsi link the person wrote into the place or notes as the join link. On a personal Microsoft account, where Teams links cannot be made, the agent says so and uses another link.
 Nothing from an older version has to be repaired.
 
 ## 0.3.42

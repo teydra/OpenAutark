@@ -227,9 +227,9 @@
    "minApp": "0.3.27"
   },
   "skills/day/SKILL.md": {
-   "v": 1,
+   "v": 3,
    "sha256": "65bd3957763f43201c4bf7582602788a4ffe2e0e6aafcecf50086646c39517fe",
-   "minApp": "0.3.27"
+   "minApp": "0.3.42"
   },
   "skills/design-together/SKILL.md": {
    "v": 1,
@@ -247,9 +247,9 @@
    "minApp": "0.3.34"
   },
   "skills/head-of-staff/SKILL.md": {
-   "v": 1,
-   "sha256": "d3f6cd9f18e1b6fd18e296b5021916dc9b19001dd72344cb8210946be0f9d4f7",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "77e96ca95ca05c6dcfaa40d63e8522c135a404313910d507db456c79e1e4eccf",
+   "minApp": "0.3.42"
   },
   "skills/human-minimal-handoff/SKILL.md": {
    "v": 2,
