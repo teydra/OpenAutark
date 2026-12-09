@@ -241,6 +241,10 @@ final class TodoButton {
     private final Outbox outbox;
     private int outboxTries;
     private boolean sending;
+    /** The use bubble's lines still in the outbox: what runs once Autark took one (main thread). */
+    private final java.util.Map<String, Runnable> lineTaken = new java.util.HashMap<>();
+    /** A bubble line Autark refused: its words go back into the bubble's field (UseBubble.notSent). */
+    private final java.util.Map<String, Runnable> lineLost = new java.util.HashMap<>();
     /** sendOutbox came while a round ran: one more round right after it. */
     private boolean roundAgain;
     private final Runnable outboxRound = this::sendOutbox;
@@ -398,6 +402,23 @@ final class TodoButton {
         int bottom = service.agentBottom();
         return bottom > 0 ? bottom + dp(4) : 0;
     }
+
+    /** The AI's bubble (its stack) came, changed or went (main thread): the resting dot lies below it – or hides when there is no
+     *  room – and returns to its stored place when the bubble is gone. Its stored place is never changed here. */
+    void dodgeAgent() {
+        if (closed || root == null || params == null || look != Look.DOT || bin != null) return;
+        int[] screen = screen();
+        int stored = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
+        int bottom = service.agentBottom();
+        int y = TodoPlace.clearOf(stored, dp(DOT_DP), service.agentTop(), bottom > 0 ? bottom + dp(4) : 0, screen[1]);
+        dot.setVisibility(y == TodoPlace.HIDDEN ? View.INVISIBLE : View.VISIBLE);
+        if (y == TodoPlace.HIDDEN || y == params.y) return;
+        params.y = y;
+        update();
+    }
+
+    /** The screen turned (any thread): the dot steps out from under the AI's bubble again, on the new screen size. */
+    void screenTurned() { main.post(this::dodgeAgent); }
 
     /** The AI's bubble came up (any thread): an open panel moves below it once it is laid out, so its buttons stay reachable. */
     void clearAgent() {
@@ -621,6 +642,7 @@ final class TodoButton {
         } else if (next == Look.DOT) {
             params.x = TodoPlace.clamp(place.getInt("x", screen[0] - dp(DOT_DP + 8)), dp(DOT_DP), screen[0]);
             params.y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
+            root.post(this::dodgeAgent); // under the AI's bubble stack: below it
         } else {
             int[] at = TodoPlace.panel(params.x, params.y, dp(DOT_DP), dp(PANEL_DP), panelHeight(), screen[0], screen[1]);
             params.x = at[0];
@@ -830,6 +852,7 @@ final class TodoButton {
                             int screenWidth = screen()[0];
                             place.edit().putInt("x", params.x).putInt("y", params.y).apply();
                             if (TodoPlace.droppedAtEdge(event.getRawX(), screenWidth, dp(EDGE_DP))) toTab(event.getRawX() < screenWidth / 2f);
+                            else main.post(TodoButton.this::dodgeAgent); // dropped under the AI's bubble: it lies below it while that stands
                         } else {
                             v.performClick();
                         }
@@ -916,7 +939,8 @@ final class TodoButton {
     }
 
     private void toTab(boolean left) {
-        place.edit().putBoolean("tab", true).putBoolean("left", left).putInt("y", params.y).apply();
+        // The stored place, not params.y: while the dot steps out from under the AI's bubble, params.y is the dodge, not theirs.
+        place.edit().putBoolean("tab", true).putBoolean("left", left).putInt("y", place.getInt("y", params.y)).apply();
         dodging = false;
         show(Look.TAB);
     }
@@ -2274,6 +2298,40 @@ final class TodoButton {
         return outbox.put(company, body, parts, System.currentTimeMillis());
     }
 
+    /** Whether words may go from the lock screen now (the person's choice, BubbleLock): the use bubble asks before its field. */
+    boolean mayWrite() { return BubbleLock.shows(lockChoiceNow(), locked()); }
+
+    /**
+     * The line written into the use bubble (UseBubble, main thread): through this same outbox, so a dead link loses nothing,
+     * but as a message in `chat`, never a task. `taken` runs on the main thread once Autark has it.
+     */
+    void line(String chat, String words, Runnable taken, Runnable lost) {
+        boolean wasLocked = locked(); // as the person sent it
+        String choice = lockChoiceNow();
+        String company = company();
+        run(() -> {
+            Outbox.Entry entry;
+            try {
+                entry = outbox.putLine(company, chat, BubbleLock.body(words, BubbleLock.noted(choice, wasLocked)), System.currentTimeMillis());
+            } catch (IOException | RuntimeException error) {
+                android.util.Log.w("autark", "bubble line failed: " + error.getClass().getName());
+                main.post(() -> {
+                    Toast.makeText(service, german ? "Senden ging nicht – kein Platz auf dem Handy?" : "Sending failed – no room on the phone?", Toast.LENGTH_LONG).show();
+                    lost.run();
+                });
+                return;
+            }
+            main.post(() -> {
+                lineTaken.put(entry.id, taken);
+                lineLost.put(entry.id, lost);
+                UseLink link = UseLink.linked();
+                if (link == null || !link.reachable()) Toast.makeText(service, clockLine(), Toast.LENGTH_LONG).show();
+                showClock();
+                sendOutbox();
+            });
+        });
+    }
+
     /** The company the bubble sends to now (its link's place; an entry waits for that company's link, never another's). */
     private static String company() {
         UseLink link = UseLink.linked();
@@ -2297,7 +2355,7 @@ final class TodoButton {
             List<String[]> taken = new ArrayList<>(); // per entry Autark took: {who got it or null, its name or null, the task's title or null}
             for (int i = 0; i < round.results.size(); i++) {
                 Object result = round.results.get(i);
-                if (!"task".equals(round.sent.get(i).kind)) { taken.add(null); continue; } // a log entry (phone.log) is no task: no toast
+                if (!"task".equals(round.sent.get(i).kind)) { taken.add(null); continue; } // a log entry or a bubble line is no task: no toast
                 String receiver = BubbleChat.receiverId(result); // the door's own default receiver (rebuild tasks P5/P7): its owner, else the assistant
                 taken.add(new String[] { receiver, receiver == null ? null : agentName(link, receiver), BubbleChat.taskTitle(result) });
             }
@@ -2311,6 +2369,9 @@ final class TodoButton {
         sending = false;
         if (closed) return;
         for (int i = 0; i < round.sent.size(); i++) {
+            lineLost.remove(round.sent.get(i).id);
+            Runnable then = lineTaken.remove(round.sent.get(i).id);
+            if (then != null) then.run();
             if (!"task".equals(round.sent.get(i).kind)) continue;
             sentTo(taken.get(i));
             if (!round.sent.get(i).id.equals(awaiting)) continue;
@@ -2318,6 +2379,12 @@ final class TodoButton {
             if (awaitingHold) holdSent(); else if (look == Look.PANEL && field != null && field.getText().length() == 0 && post.bare()) sent();
         }
         for (int i = 0; i < round.refused.size(); i++) {
+            if ("line".equals(round.refused.get(i).kind)) {
+                lineTaken.remove(round.refused.get(i).id);
+                Runnable lost = lineLost.remove(round.refused.get(i).id);
+                Toast.makeText(service, (german ? "Nicht gesendet – " : "Not sent – ") + round.why.get(i), Toast.LENGTH_LONG).show();
+                if (lost != null) lost.run();
+            }
             if (!"task".equals(round.refused.get(i).kind)) continue; // a refused log entry never comes back into the panel
             if (round.refused.get(i).id.equals(awaiting)) awaiting = null;
             holdToPanel(round.refused.get(i).text, (german ? "Nicht gesendet – " : "Not sent – ") + round.why.get(i));

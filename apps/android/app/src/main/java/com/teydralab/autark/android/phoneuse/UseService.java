@@ -13,7 +13,8 @@
 // with the tapped label (SayChoices); KI-Runde 17.11.2026: the question also vibrates once and, with the screen off or
 // the app not in front, is a notification whose buttons answer it the same way – AskNotice, answerAsk) and done (owner
 // 19.11.2026: the PC's run is over – the bubble goes at once instead of lingering).
-// Each step shows the bubble (UseBubble, naming the request's agent `by`); the AI's screenshot leaves it out and its own
+// Each step shows the bubble (UseBubble, naming the request's agent `by`; what the person types there goes into their chat
+// `chat` with that agent and ends its open question or its phone.wait – personWrote); the AI's screenshot leaves it out and its own
 // gestures pass through it – unless it asks for the screen as the person sees it (`bubble`, to check Autark's own
 // overlays): then screenshot keeps the bubble and the to-do button, ui_tree lists both first (ScreenTree.withOverlays)
 // and bubble_tap lets the to-do button take the finger. The AI's bubble never takes one: Pause, ✕ and the answers to its
@@ -146,6 +147,9 @@ public final class UseService extends AccessibilityService {
     /** task_244tjyzf (S9 B1): where the AI's bubble ends on the screen (0: none), so the person's open panel lies below it (main thread). */
     int agentBottom() { return bubble == null ? 0 : bubble.bottomOnScreen(); }
 
+    /** Where the AI's bubble (its stack) begins on the screen (0: none), so the resting dot keeps out from under it (main thread). */
+    int agentTop() { return bubble == null ? 0 : bubble.topOnScreen(); }
+
     /** The person's to-do button while the service is on (BubblePull: the app's pull brings it out). Main thread. */
     TodoButton todo() { return todo; }
 
@@ -173,6 +177,9 @@ public final class UseService extends AccessibilityService {
             @Override public void pause() { synchronized (state) { if (state.pause()) show(); } }
             @Override public void resume() { synchronized (state) { if (state.resume()) show(); } }
             @Override public void end() { synchronized (state) { state.end(); bubble.close(); } }
+            @Override public boolean mayWrite() { return todo != null && todo.mayWrite(); }
+            @Override public void wrote(String chat, String words) { personWrote(chat, words); }
+            @Override public void moved() { TodoButton button = todo; if (button != null) button.dodgeAgent(); }
         });
         current = this;
         awake = new Awake(this);
@@ -221,12 +228,29 @@ public final class UseService extends AccessibilityService {
         if (pkg != null && !getPackageName().contentEquals(pkg)) cameUp = pkg.toString();
     }
 
+    @Override public void onConfigurationChanged(android.content.res.Configuration changed) {
+        super.onConfigurationChanged(changed);
+        TodoButton button = todo;
+        if (button != null) button.screenTurned(); // the bubble's own layout listener does not fire on a turn
+    }
+
     @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
+
+    /** The person's line from the use bubble: it goes into their chat with that agent. Once Autark has it, it ends the AI's
+     *  open question (SayChoices.reply, no words of its own), else the agent's phone.wait (UseState.wrote). */
+    private void personWrote(String chat, String words) {
+        TodoButton button = todo;
+        Consumer<String> open = asking; // the question open when they wrote: a line that waited out a dead link ends no newer one
+        if (button != null) button.line(chat, words, () -> {
+            if (open != null && asking == open) open.accept(null);
+            else synchronized (state) { state.wrote(); }
+        }, () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); });
+    }
 
     interface Step { Object run() throws UseError; }
 
     /** Admit a step while UseLink still holds its channel lock. Only short state/UI updates here, never wait on Android. */
-    Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by) throws UseError {
+    Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by, String chat) throws UseError {
         boolean say = "say".equals(op);
         boolean ask = say && Boolean.TRUE.equals(args.get("ask"));
         List<String> buttons = say ? SayChoices.of(args.get("buttons"), ask) : Collections.emptyList();
@@ -247,7 +271,7 @@ public final class UseService extends AccessibilityService {
                 if (say) throw new UseError("ended", "The person ended my phone use for this task with ✕, so the bubble stays closed for it; I tell them in the chat.");
                 throw new UseError(refused.code, refused.message);
             }
-            state.present(step, sameJob -> bubble.stepFrom(by, sameJob));
+            state.present(step, sameJob -> bubble.stepFrom(by, chat, sameJob));
             Awake hold = awake;
             if (hold != null) hold.step();
             if (say) {
@@ -301,9 +325,10 @@ public final class UseService extends AccessibilityService {
 
     /** Enqueue the question at admission, then wait outside both the channel and the state locks. */
     private Step beginAsk(UseState.Run step, String line, List<String> buttons) {
-        AtomicReference<String> answer = new AtomicReference<>();
+        AtomicReference<Map<String, Object>> answer = new AtomicReference<>();
         CountDownLatch done = new CountDownLatch(1);
-        Consumer<String> reply = (label) -> { if (answer.compareAndSet(null, SayChoices.answer(label))) done.countDown(); };
+        // a tapped label, or null: they wrote into the bubble instead
+        Consumer<String> reply = (label) -> { if (answer.compareAndSet(null, SayChoices.reply(label))) done.countDown(); };
         asking = reply;
         bubble.ask(line, buttons, reply);
         return () -> {
@@ -311,18 +336,18 @@ public final class UseService extends AccessibilityService {
                 synchronized (state) { if (asking == reply) AskNotice.show(this, line, buttons); }
                 await(done, ASK_MS);
             } finally {
-                answer.compareAndSet(null, "none");
+                answer.compareAndSet(null, SayChoices.reply("none"));
                 synchronized (state) {
                     if (asking == reply) {
                         asking = null;
                         AskNotice.cancel(this);
-                        boolean agreed = "yes".equals(answer.get()) && state.presenting(step);
+                        boolean agreed = "yes".equals(answer.get().get("answer")) && state.presenting(step);
                         bubble.askDone(agreed);
                         if (agreed) { state.agreed(step); show(); }
                     }
                 }
             }
-            return Json.map("answer", answer.get());
+            return answer.get();
         };
     }
 
@@ -673,12 +698,16 @@ public final class UseService extends AccessibilityService {
             } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* package not visible to Autark */ }
         }
         notLate();
+        boolean wrote;
         synchronized (state) {
             UseState.Refusal refused = state.read(step);
             if (refused != null) throw new UseError(refused.code, refused.message);
             if (aside && state.ownsBubble(step)) bubble.stepAside(on && (keyguard || auth));
+            wrote = state.takeWrote(step);
         }
-        return Json.map("interactive", on, "locked", keyguard, "biometric", auth, "pkg", pkg, "title", label);
+        Map<String, Object> seen = Json.map("interactive", on, "locked", keyguard, "biometric", auth, "pkg", pkg, "title", label);
+        if (wrote) seen.put("wrote", true);
+        return seen;
     }
 
     private Map<String, Object> open(String url, String pkg, String app) throws UseError {

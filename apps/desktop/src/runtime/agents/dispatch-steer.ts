@@ -50,7 +50,7 @@
 // Never: includes the agent's own lines among the new ones or other status lines, skips past a line that is held back (it must reach
 // the agent later in full; a row still streaming holds no final text and is passed – its answer takes a new seq at
 // the end), advances the member cursor, or shows the
-// owner's Telegram line (C9) without the note the delta gives it (context/render.ts) – a steered
+// owner's Telegram or phone-bubble line without the note the delta gives it (context/via-note.ts) – a steered
 // line is not delivered again.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -60,9 +60,9 @@ import { messageLevel, type Member, type Message } from '../../shared/model/chat
 /** The frame of every fold: the lines name their chats themselves. */
 export const NEW_LINES = 'New lines while I work:';
 import { isHumanActor } from '../../shared/model/people.ts';
-import { fromBridgeOwner } from '../../shared/model/bridges.ts';
 import { renderContext } from '../context/delta.ts';
-import { BRIDGE_OWNER_NOTE, suggestionTag, agentBody, attachmentLines, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
+import { viaNote } from '../context/via-note.ts';
+import { suggestionTag, agentBody, attachmentLines, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
 import { ultraNote } from '../context/split-section.ts'; // B-057 S17: a steered line that suggested Ultra keeps its note
@@ -102,7 +102,8 @@ function render(ctx: RenderContext, message: Message, byId: ReadonlyMap<string, 
   const level = messageLevel(message);
   const flag = level === 'important' ? '(important) ' : '';
   const task = message.kind === 'text' && message.taskId ? ` [task ${message.taskId}]` : '';
-  const via = fromBridgeOwner(message) ? ` ${BRIDGE_OWNER_NOTE}` : '';
+  const note = viaNote(message);
+  const via = note ? ` ${note}` : '';
   const reply = replyLine(ctx, message, byId);
   const secrets = secretLines(ctx.services, ctx.agentId, message.meta?.secrets).join('\n');
   const files = message.attachments.length ? attachmentLines(ctx, message.attachments, undefined, false).lines.join('\n') : ''; // B-080: each file with its place
