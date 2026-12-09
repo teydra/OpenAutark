@@ -3,7 +3,7 @@
 // that task took the first turn (8m57s to start) and two cards stood before the person had anything useful. They come
 // after the first finished reply of an agent (a message with a run, state final): this module posts the two blocks as the
 // Manager's own line in its first chat (the {{#cards}} part of prompts/onboarding.md, once, kv 'onboarding' / 'first-answer')
-// and gives the tasks that need 'reply' (texts/tasks.ts). A company that already had replies when this version first ran
+// and gives the tasks that need 'reply' (texts/tasks.ts) – not once the cards asked the star question themselves. A company that already had replies when this version first ran
 // counts as answered, so an update shows no card to anyone twice.
 // Owns: the flag, the cards' line and its trigger. Never: asks for a star or an import itself (their own readers do).
 
@@ -14,9 +14,13 @@ import { cardsText } from './brief.ts';
 
 const NS = 'onboarding';
 const KEY = 'first-answer';
+const ASKED = 'cards-posted';
 
 type Services = RuntimeServices;
 type Light = Pick<RuntimeServices, 'db' | 'clock'>;
+
+/** Whether the cards (and so the star question) were already asked in the chat: the star task then has nothing left to ask. */
+export const cardsAsked = (s: Pick<RuntimeServices, 'db'>): boolean => Boolean(new KvRepo(s.db).get(NS, ASKED));
 
 /** Whether this company has had its first finished agent reply (or had one before this version). */
 export const firstAnswered = (s: Pick<RuntimeServices, 'db'>): boolean => Boolean(new KvRepo(s.db).get(NS, KEY));
@@ -34,6 +38,7 @@ export function postCards(s: Services): void {
   const body = cardsText(s);
   if (!manager || !chat || !body) return;
   s.chats.send({ conversationId: chat.id, body, authorId: manager.id, authorKind: 'agent', clientId: 'onboarding:cards' });
+  new KvRepo(s.db).set(NS, ASKED, { at: s.clock.now() }, s.clock.now());
 }
 
 /** main.ts: at start, a company that had replies before counts as answered; then the first reply posts the cards and gives the waiting tasks. Returns the stop. */
@@ -46,8 +51,9 @@ export function startFirstAnswer(s: Services, then: () => void): () => void {
   }
   return s.bus.on('message.created', (message) => {
     if (firstAnswered(s) || !isAnswer(message)) return;
+    try { if (!s.settings.get().onboarding.completed) return; } catch { return; } // before the layer is through nobody has met the greeting
     mark(s);
-    try { if (s.settings.get().onboarding.completed) postCards(s); } catch (error) { s.log.warn('first answer: cards not posted', { error: String(error) }); }
+    try { postCards(s); } catch (error) { s.log.warn('first answer: cards not posted', { error: String(error) }); }
     then();
   });
 }

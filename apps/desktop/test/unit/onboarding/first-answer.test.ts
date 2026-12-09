@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { firstAnswered, startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
+import { cardsAsked, firstAnswered, startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { clock, memoryDb } from '../store/helpers.ts';
 
@@ -48,6 +48,7 @@ test('the first reply marks it, gives the waiting tasks and posts the cards once
   assert.equal(f.given(), 1);
   assert.equal(f.posted.length, 1);
   assert.equal((f.posted[0] as { body: string }).body, 'card');
+  assert.equal(cardsAsked(f.s), true, 'the star question was asked: the star task has nothing left to ask');
 });
 
 test('a company that had replies before this version counts as answered at start: no card, tasks given', () => {
@@ -56,4 +57,12 @@ test('a company that had replies before this version counts as answered at start
   assert.equal(f.given(), 1);
   assert.equal(f.posted.length, 0);
   assert.equal(new KvRepo((f.s as { db: never }).db).get('onboarding', 'first-answer') !== undefined, true);
+});
+
+test('before the first run is through, a reply marks nothing', () => {
+  const f = setup(false, false);
+  f.listeners[0](reply);
+  assert.equal(firstAnswered(f.s), false);
+  assert.equal(f.given(), 0);
+  assert.equal(f.posted.length, 0);
 });
