@@ -55,7 +55,7 @@ export const USE_OF: Record<GenerationKind, ModelUse> = { image: 'image', speech
 
 const MODELS = 'Settings › Models';
 export const ABILITY: Record<GenerationKind, { what: string; noun: string; where: string; keys: string }> = {
-  image: { what: 'Image generation', noun: 'images', where: `${MODELS} › Images`, keys: 'sign in to Codex with a ChatGPT plan, or add an OpenAI or Gemini API key' },
+  image: { what: 'Image generation', noun: 'images', where: `${MODELS} › Images`, keys: 'sign in to Codex with a ChatGPT plan or to Google Antigravity, or add an OpenAI or Gemini API key' },
   speech: { what: 'Speech generation', noun: 'speech', where: `${MODELS} › Speech`, keys: 'download the local voice, or add a Gemini API key or an ElevenLabs key' },
   music: { what: 'Music generation', noun: 'music', where: `${MODELS} › Music`, keys: 'add a Gemini API key, an ElevenLabs key or a fal.ai key' },
   sound: { what: 'Sound effect generation', noun: 'sound effects', where: `${MODELS} › Sound effects`, keys: 'add an ElevenLabs key or a fal.ai key' },
@@ -77,6 +77,8 @@ export interface MediaTarget {
   modelId: string;
   /** Pay-per-use API key: the call goes through the permission/budget gate. */
   paid: boolean;
+  /** Settings names this model (not the automatic order). */
+  chosen?: true;
   adapter: MediaAdapter;
 }
 
@@ -114,7 +116,8 @@ export function resolveTarget(s: GenerateServices, fn: ModelFunction | Generatio
   if (kind === 'speech' && speechRetired(account.provider, status.choice.model)) {
     return { error: unusable(`OpenAI turned ${status.choice.modelId} off on 06.01.2027. Choose another speech model (${where}).`) };
   }
-  return { target: { kind, account, model: status.choice.model, modelId: status.choice.modelId, paid: accountCharge(account) === 'paid', adapter } };
+  const chosen = status.choice.source === 'settings' ? { chosen: true as const } : {};
+  return { target: { kind, account, model: status.choice.model, modelId: status.choice.modelId, paid: accountCharge(account) === 'paid', adapter, ...chosen } };
 }
 
 /** The target, or the clear error. */

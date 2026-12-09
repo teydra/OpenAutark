@@ -69,6 +69,22 @@ export function dictationPrompt(language: string | undefined, dictation: ListenD
   ].filter(Boolean).join('\n\n');
 }
 
+/** What a model that hears is asked for a take: the listening model and a plan login that hears (models/agy) alike. */
+export function transcriptionAsk(language: string | undefined, dictation?: ListenDictation): { system: string; prompt: string } {
+  return {
+    system: dictation?.alternatives ? `${SYSTEM}\n\n${ALTERNATIVES_RULES}` : SYSTEM,
+    prompt: dictation ? dictationPrompt(language, dictation) : language ? `Transcribe this recording. The speaker most likely speaks the language with the code "${language}"; if not, write the language actually spoken.` : 'Transcribe this recording.',
+  };
+}
+
+/** A hearing model's answer as the transcript: '' for no speech, an error for an unusable one. */
+export function spokenText(answer: string): string {
+  const text = answer.trim().replace(/^["“„']+|["”']+$/g, '').trim();
+  if (!text || text.toLowerCase() === NO_SPEECH) return '';
+  if (text.length > MAX_TEXT || text.includes('\0')) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
+  return text;
+}
+
 /** A connected model that hears audio runs on a free or plan account; cheap, no network. */
 export function listenerReady(s: RuntimeServices): boolean {
   try { const options = listenOptions(s); return options.models.length > 0 && options.free; } catch { return false; }
@@ -84,11 +100,7 @@ export async function listenTranscript(s: RuntimeServices, ref: Pick<FileRef, 'i
   const listen = listener ?? createListener({ engines: s.engines, router: s.router, accounts: s.accounts, catalog: s.catalog, paths: s.paths, clock: s.clock, settings: s.settings, notifications: s.notifications, timeoutMs: LISTEN_TIMEOUT_MS });
   const heard = await listen({
     // B-080: local() pulls the bytes of a take whose row came from another of the person's PCs
-    audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, system: dictation?.alternatives ? `${SYSTEM}\n\n${ALTERNATIVES_RULES}` : SYSTEM, allowPaid: false,
-    prompt: dictation ? dictationPrompt(language, dictation) : language ? `Transcribe this recording. The speaker most likely speaks the language with the code "${language}"; if not, write the language actually spoken.` : 'Transcribe this recording.',
+    audio: { path: await s.files.local(ref.id), name: ref.name, mime: ref.mime }, allowPaid: false, ...transcriptionAsk(language, dictation),
   });
-  const text = heard.text.trim().replace(/^["“„']+|["”']+$/g, '').trim();
-  if (!text || text.toLowerCase() === NO_SPEECH) return '';
-  if (text.length > MAX_TEXT || text.includes('\0')) throw new WorkforceError('unavailable', 'The transcription returned no usable text.');
-  return text;
+  return spokenText(heard.text);
 }

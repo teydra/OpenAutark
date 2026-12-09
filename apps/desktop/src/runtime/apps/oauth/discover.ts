@@ -6,7 +6,8 @@
 // No metadata anywhere: the app has no MCP sign-in (OAuthUnsupported → the token prompt). A candidate address that
 // answers 4xx, 5xx, no JSON or no object is "not here" (the next one is tried; a 5xx is reported only when none
 // answers). Every address the server names must pass endpointUrl with the app's `local` (an app not on this PC never
-// leads to this PC or a private address). Also: the scope choice and the token endpoint's client authentication methods.
+// leads to this PC or a private address). Also: the scope choice, the token endpoint's client authentication methods
+// and whether the server accepts a Client ID Metadata Document (CIMD) address as client_id.
 // Owns: discovery, its checks and scope selection. Never: trusts a server's text beyond these fields, or follows an
 // address that is not HTTPS (plain HTTP only on this PC).
 
@@ -26,6 +27,8 @@ export interface AuthServer {
   authMethodsSupported?: string[];
   /** RFC 9207: the server sends `iss` with every authorization answer (so a missing one is refused). */
   issParameter: boolean;
+  /** The server accepts a Client ID Metadata Document address as client_id (client_id_metadata_document_supported). */
+  clientIdMetadataDocument: boolean;
 }
 
 export interface Discovery {
@@ -134,6 +137,7 @@ export async function serverMetadata(fetchFn: FetchLike, issuer: string, local =
     ...(grantTypes ? { grantTypesSupported: grantTypes } : {}),
     ...(strings(document.token_endpoint_auth_methods_supported) ? { authMethodsSupported: strings(document.token_endpoint_auth_methods_supported) } : {}),
     issParameter: document.authorization_response_iss_parameter_supported === true,
+    clientIdMetadataDocument: document.client_id_metadata_document_supported === true,
   };
 }
 

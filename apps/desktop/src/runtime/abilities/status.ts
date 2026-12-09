@@ -29,7 +29,7 @@ export interface Named { model: string; via: string }
 export interface LocalNamed { id: string; label: string; downloadMb: number }
 
 /** How one kind of media is made now (generate-route.ts routesFor). */
-export type MakeFact = { via: 'model'; named: Named } | { via: 'plan' } | { via: 'local'; installed: boolean; downloadMb?: number; id?: string } | { via: 'none'; off: boolean };
+export type MakeFact = { via: 'model'; named: Named } | { via: 'plan'; source: string } | { via: 'local'; installed: boolean; downloadMb?: number; id?: string } | { via: 'none'; off: boolean };
 
 export interface AbilityFacts {
   /** The local speech engine loads on this PC. */
@@ -42,6 +42,8 @@ export interface AbilityFacts {
   sttRecommended?: LocalNamed;
   /** The speech-to-text function model (routing.stt or the first connected one). */
   sttService?: Named;
+  /** The plan login that hears, when it is asked before a service and a listening model (voice/hear-file.ts hearingLogin). */
+  sttLogin?: string;
   /** The host decodes compressed recordings and video sound (G6). */
   hostDecodes: boolean;
   /** The host takes keyframes of videos (the desktop app). */
@@ -64,7 +66,7 @@ const WAV_ONLY = 'WAV recordings only until the app can decode other formats';
 
 function hearSpeech(f: AbilityFacts): Ability {
   const id: AbilityId = 'hear-speech';
-  const service = f.sttService ? named(f.sttService) : undefined;
+  const service = f.sttLogin ?? (f.sttService ? named(f.sttService) : undefined);
   // a chosen model only hears while the engine loads here
   if (f.stt && f.engine) return { id, state: 'ready', source: `${f.stt.label} on this PC`, ...(f.hostDecodes ? {} : { note: WAV_ONLY }) };
   if (f.sttInstalled && f.engine) return { id, state: 'setup', source: service, action: download(f.sttInstalled.id, 'Use'), note: `${f.sttInstalled.label} is downloaded but not in use` };
@@ -107,7 +109,7 @@ function tool(id: AbilityId, fact: { tools: boolean }, source: string): Ability 
 
 /** The key that turns a kind on (the free or cheapest one) and the line that says so. */
 const KEY_FOR: Record<GenerationKind, { provider: string; note: string }> = {
-  image: { provider: 'fal', note: 'Sign in to Codex with a ChatGPT plan, or add a key – fal.ai is the cheapest' },
+  image: { provider: 'fal', note: 'Sign in to Codex with a ChatGPT plan or to Google Antigravity, or add a key – fal.ai is the cheapest' },
   speech: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },
   music: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },
   sound: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },
@@ -116,7 +118,7 @@ const KEY_FOR: Record<GenerationKind, { provider: string; note: string }> = {
 
 function make(id: AbilityId, kind: GenerationKind, fact: MakeFact): Ability {
   if (fact.via === 'model') return { id, state: 'ready', source: named(fact.named) };
-  if (fact.via === 'plan') return { id, state: 'ready', source: 'ChatGPT plan via Codex' };
+  if (fact.via === 'plan') return { id, state: 'ready', source: fact.source };
   if (fact.via === 'local') {
     if (fact.installed) return { id, state: 'ready', source: 'Local voice on this PC' };
     return { id, state: 'ready', source: `Local voice (downloads on first use${fact.downloadMb ? `, ${fact.downloadMb} MB` : ''})`, ...(fact.id ? { action: download(fact.id) } : {}) };
