@@ -176,6 +176,28 @@ test('decline: written here or arriving by sync, it wakes the agent only on the 
   assert.throws(() => h.rings.decline('call_far', { key: 'pc', name: 'Office PC' }), /no longer rings/);
 });
 
+test('a joined caller (ring.also) hears the same end as the one who rang – decline and no answer', async () => {
+  const h = setup();
+  const declined = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Contract' });
+  assert.equal(h.rings.joinRing(declined.callId, 'ag_ben'), true);
+  assert.deepEqual(h.record(declined.callId).ring?.also, ['ag_ben']);
+  h.clock.advance(5000);
+  h.rings.decline(declined.callId, { key: 'phone', name: 'Pixel' });
+  const declineNote = 'Declined: the person declined my call about "Contract" on Pixel. I write what I wanted in this chat, or call again later when it still matters.';
+  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.note]).sort(), [['ag_ava', declineNote], ['ag_ben', declineNote]], 'the ringer and the joined agent each get Declined, once');
+  h.bus.emit('message.updated', h.row(declined.callId));
+  assert.equal(h.wakeRows().length, 2, 'an echo of the row wakes nobody again');
+
+  const missed = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ben', why: 'Deploy' });
+  assert.equal(h.rings.joinRing(missed.callId, 'ag_ava'), true);
+  h.clock.advance(RING_MS);
+  h.timers.fireAll();
+  const missedNote = 'Not answered: nobody picked up my call about "Deploy" within 45 s, and it stopped ringing. I write what I wanted in this chat, or call again later when it still matters.';
+  // a wake of one agent in one chat coalesces: the still-waiting Declined note and the new one join in one row per agent
+  assert.deepEqual(h.wakeRows().map((row) => [row.agent_id, row.note]).sort(), [['ag_ava', `${declineNote}\n\n${missedNote}`], ['ag_ben', `${declineNote}\n\n${missedNote}`]], 'both hear Not answered');
+  h.rings.stop();
+});
+
 test('answer: a device takes the ring – no wake, the opening line as the agent\'s live voice joins the call; then it is listed running', async () => {
   const h = setup();
   const { callId } = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Logo', say: 'Hallo Gerd!' });

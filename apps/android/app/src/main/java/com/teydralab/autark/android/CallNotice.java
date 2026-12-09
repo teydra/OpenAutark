@@ -97,6 +97,7 @@ public final class CallNotice extends BroadcastReceiver {
         long left = CallRingPlan.left(in.ring, System.currentTimeMillis());
         if (left <= 0) return;
         boolean german = UiLang.german(app);
+        for (String legacy : CallRingPlan.LEGACY_SOUND_CHANNELS) manager.deleteNotificationChannel(legacy); // an upgraded phone: the old channel's system ring would play on top of CallRinger
         manager.createNotificationChannel(channel(in.plan.sound, german));
         String callId = in.ring.callId;
         PendingIntent open = PendingIntent.getActivity(app, callId.hashCode(), new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, in.chatRoute).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
@@ -153,7 +154,7 @@ public final class CallNotice extends BroadcastReceiver {
     private static NotificationChannel channel(boolean sound, boolean german) {
         NotificationChannel channel = new NotificationChannel(sound ? CallRingPlan.CHANNEL_SOUND : CallRingPlan.CHANNEL_QUIET,
                 sound ? (german ? "Anrufe" : "Calls") : (german ? "Anrufe – leise" : "Calls – quiet"), NotificationManager.IMPORTANCE_HIGH);
-        // A new channel leaves the old system-ringtone channel untouched. CallRinger owns sound and vibration.
+        // Both channels are silent and still: CallRinger owns sound and vibration (the old ringtone channels are deleted in post()).
         channel.setSound(null, null);
         channel.enableVibration(false);
         if (!sound) channel.setShowBadge(false);

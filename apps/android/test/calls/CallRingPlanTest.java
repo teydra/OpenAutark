@@ -21,6 +21,12 @@ public final class CallRingPlanTest {
         return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), path)), java.nio.charset.StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
+    private static int count(String text, String part) {
+        int n = 0;
+        for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length())) n++;
+        return n;
+    }
+
     private static Map<String, Object> call(String json) { return Json.object(json); }
 
     private static final CallRingPlan.Phone UNLOCKED = new CallRingPlan.Phone(34, false, false, true, true);
@@ -152,7 +158,21 @@ public final class CallRingPlanTest {
         String manifest = source("app/src/main/AndroidManifest.xml");
         check(!manifest.contains("DebugRingLink") && source("app/src/debug/AndroidManifest.xml").contains(".DebugRingLink"),
                 "the RingTest launcher is declared only in debug builds");
-        check(!notice.contains("deleteNotificationChannel"), "new ring channels do not delete existing channel preferences");
+        // Upgrades: Android keeps a channel's sound and vibration when it is created again under the same id, so the silent ring channel needs a fresh id
+        // and the older ones – created WITH the system ringtone – are deleted, else that ring plays on top of CallRinger (and at volume 0 it still rings).
+        java.util.List<String> legacy = java.util.Arrays.asList(CallRingPlan.LEGACY_SOUND_CHANNELS);
+        check(!legacy.contains(CallRingPlan.CHANNEL_SOUND) && legacy.contains("calls-ring") && legacy.contains("calls"), "the sound channel's id is none of the older ones: " + CallRingPlan.CHANNEL_SOUND);
+        check(!CallRingPlan.CHANNEL_SOUND.equals(CallRingPlan.CHANNEL_QUIET), "sound and quiet channel are two channels");
+        check(!notice.contains("\"calls-ring\"") && !notice.contains("\"calls\""), "CallNotice has no channel id of its own: CallRingPlan is the one source");
+        String channel = notice.substring(notice.indexOf("private static NotificationChannel channel("));
+        channel = channel.substring(0, channel.indexOf("\n    }"));
+        check(channel.contains("new NotificationChannel(sound ? CallRingPlan.CHANNEL_SOUND : CallRingPlan.CHANNEL_QUIET") && channel.contains("channel.setSound(null, null)") && channel.contains("channel.enableVibration(false)"),
+                "both ring channels are created silent and without vibration, whatever the sound flag (CallRinger plays the tone)");
+        check(!channel.contains("if (sound)") && !channel.contains("RingtoneManager") && !channel.contains("setVibrationPattern"), "no branch gives the sound channel a ringtone or a vibration");
+        int deleteAt = notice.indexOf("manager.deleteNotificationChannel(legacy)");
+        check(notice.contains("for (String legacy : CallRingPlan.LEGACY_SOUND_CHANNELS)") && deleteAt > 0 && deleteAt < notice.indexOf("manager.createNotificationChannel(channel("),
+                "the older ringtone channels are deleted before the silent one is created");
+        check(count(notice, "deleteNotificationChannel(") == 1 && count(notice, "createNotificationChannel(") == 1, "one delete loop, one create");
         for (String needed : new String[] {"android.permission.MANAGE_OWN_CALLS", "android.permission.USE_FULL_SCREEN_INTENT", "android.permission.FOREGROUND_SERVICE_PHONE_CALL",
                 "android.permission.BIND_TELECOM_CONNECTION_SERVICE", "android.telecom.ConnectionService", "remoteMessaging|microphone|mediaProjection|phoneCall", ".CallConnectionService", ".CallScreen"}) {
             check(manifest.contains(needed), "manifest: " + needed);
