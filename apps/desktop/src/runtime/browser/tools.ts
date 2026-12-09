@@ -198,7 +198,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       },
       required: ['url'], additionalProperties: false,
     },
-    category: 'read', ...device,
+    category: 'read', ...device, waitsOn: 'page',
     needs: { gate: 'web', web: 'open' },
     describe: (args) => ({ summary: `Open ${args.url}${args.where === 'chrome' ? " in the person's own Chrome" : ''}`, resource: hostOf(args.url), reversible: true, external: false }),
     async run(args, ctx) {
@@ -244,7 +244,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
     name: 'browser.act',
     description: 'Does one action on the page, such as click, fill or select, and returns what changed. type presses real keys for autocomplete; many steps at once go in browser.batch.',
     inputSchema: { type: 'object', properties: { ...STEP_PROPS, tab: TAB_PROP, where: WHERE_PROP, motion: MOTION_PROP, full: FULL_PROP }, required: ['action'], additionalProperties: false },
-    category: 'device', ...device,
+    category: 'device', ...device, waitsOn: 'page',
     needs: { gate: 'web', web: 'tab', files: ['files'] },
     describe: (args) => ({ summary: stepSummary(args), reversible: args.submit !== true, external: args.submit === true }),
     run: (args, ctx) => runSteps(browser, places, ctx, { tab: args.tab, where: args.where, full: args.full, motion: args.motion, steps: [args] }, DEFAULT_MOTION),
@@ -261,7 +261,7 @@ export function browserTools(browser: BrowserService, computer?: ComputerService
       },
       required: ['steps'], additionalProperties: false,
     },
-    category: 'device', ...device,
+    category: 'device', ...device, waitsOn: 'page',
     needs: { gate: 'web', web: 'tab' },
     describe: (args) => {
       const outside = args.steps.some((step) => step.submit === true);

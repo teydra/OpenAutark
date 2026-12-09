@@ -160,10 +160,28 @@ test('wait: event-driven on text, address and change; times out with a sentence'
   dbg.emit('Page.navigatedWithinDocument', { frameId: 'main', url: contents.url });
   assert.equal((await url).ok, true);
 
+  const going = driver.call({ action: 'wait', agent, wait: { gone: 'All done', timeoutMs: 5000 } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  state.text = 'Thank you';
+  dbg.report({ k: 'mut' });
+  assert.equal((await going).text, 'Now the text "All done" is gone.');
+
   const already = await driver.call({ action: 'wait', agent, wait: { url: 'checkout' } });
   assert.equal(already.text, 'Already true: the address matches "checkout".');
   const late = await driver.call({ action: 'wait', agent, wait: { change: true, timeoutMs: 60 } });
   assert.deepEqual([late.ok, late.error], [false, 'Waited 0.1 s – the page did not change.']);
+});
+
+test('wait cancel: ends this agent\'s waits on the tab at once, watching stops, another agent\'s wait goes on', async () => {
+  const { driver } = setup({ tree: checkoutTree(), text: 'Loading' });
+  const mine = driver.call({ action: 'wait', agent, wait: { text: 'Done', timeoutMs: 20_000 } });
+  const other = { id: 'ag_bob', name: 'Bob' };
+  const theirs = driver.call({ action: 'wait', agent: other, wait: { text: 'Never', timeoutMs: 300 } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await driver.call({ action: 'wait', agent, wait: { cancel: true } })).ok, true);
+  assert.equal(await Promise.race([mine.then(() => 'mine'), theirs.then(() => 'theirs')]), 'mine');
+  assert.deepEqual([(await mine).ok, (await mine).error], [false, 'Stopped.']);
+  assert.match((await theirs).error!, /did not appear/);
 });
 
 test('console and network through the driver: buffers from attach, secrets hidden', async () => {

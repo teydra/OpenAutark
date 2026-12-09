@@ -48,10 +48,10 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
         value: { type: 'string', maxLength: 10_000, description: 'set_value text; toggle on/off; scroll direction.' },
         expect: {
           type: 'object',
-          description: 'What holds afterwards when it worked; checked.',
+          description: 'What holds of the element afterwards when it worked; checked. A window that should open: waitFor.window.',
           properties: {
             value: { type: 'string' }, toggle: { type: 'string', enum: ['on', 'off'] }, expanded: { type: 'boolean' },
-            selected: { type: 'boolean' }, gone: { type: 'boolean' }, window: { type: 'string', description: 'A window title holding this.' },
+            selected: { type: 'boolean' }, gone: { type: 'boolean' },
           },
           additionalProperties: false,
         },
@@ -60,7 +60,7 @@ export function actTool(computer: ComputerService, refLabels: RefLabels, apps: W
       required: ['action'],
       additionalProperties: false,
     },
-    category: 'device', remote: true, requires: 'device',
+    category: 'device', remote: true, requires: 'device', waitsOn: 'screen',
     needs: { gate: 'computer', app: true },
     describe: (args, ctx) => {
       const step = `${args.action.replace(/_/g, ' ')} ${args.ref ? `element ${args.ref}` : args.name ? `"${args.name}"` : args.window !== undefined ? `window ${args.window}` : 'element'}`;

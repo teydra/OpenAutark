@@ -187,9 +187,9 @@
    "minApp": "0.3.27"
   },
   "skills/browser-accounts/SKILL.md": {
-   "v": 4,
-   "sha256": "12d28470bf34397ccfab4ae17375e203fefee6455c7b4bb23c9e1b2c2af3213a",
-   "minApp": "0.3.37"
+   "v": 5,
+   "sha256": "bad6fd8eb573d0ced6558ee82438d2bf3c046d8cdeaf3782c6c45af598109e85",
+   "minApp": "0.3.43"
   },
   "skills/ceo-assistant/SKILL.md": {
    "v": 1,
@@ -212,9 +212,9 @@
    "minApp": "0.3.27"
   },
   "skills/computer-use-windows/SKILL.md": {
-   "v": 2,
-   "sha256": "9f3e359dbfa672d1efebf144ca01319154c37a1202ac679425be7a8fc3161b81",
-   "minApp": "0.3.34"
+   "v": 4,
+   "sha256": "e3ab4983dcc1a3d23f2f87bac99eb2ac38fbb9f3d034aebc30947cc4c1648df6",
+   "minApp": "0.3.43"
   },
   "skills/connect-apps/SKILL.md": {
    "v": 9,
@@ -302,9 +302,9 @@
    "minApp": "0.3.27"
   },
   "skills/phone-access/SKILL.md": {
-   "v": 11,
-   "sha256": "09ce4a43e34b97d70f739ea83c210e9c846a522cfb16439259fe3f3aca40c798",
-   "minApp": "0.3.40"
+   "v": 12,
+   "sha256": "88fd643c6fb94df226e1a251549d699c6f649f20a4c8d31e91308f0bc1f74527",
+   "minApp": "0.3.43"
   },
   "skills/phone-adb/SKILL.md": {
    "v": 4,
@@ -382,9 +382,9 @@
    "minApp": "0.3.27"
   },
   "skills/web-dev-workflow/SKILL.md": {
-   "v": 1,
-   "sha256": "a13358ce74a09aed90ee95a0c7437e2e803424903b80a286bf03b72225ee31fd",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "d2d1787700da87b391b79ffe77c3f4dedd799ba036c8b9e1f6d3d3c72ef3b79e",
+   "minApp": "0.3.43"
   },
   "skills/whatsapp-bridge/SKILL.md": {
    "v": 1,

@@ -72,22 +72,18 @@ test('cancel interrupts a read that never returns', async () => {
   await assert.rejects(waitForPhone(driver, 'one', { for: 'unlocked' }, { signal: cancel.signal }, fakeClock()), (error) => error === stopped);
 });
 
-test('phone.say waits on the phone that received the line and only after yes when asking', async () => {
+test('phone.say answers held without a ✓, so the registry skips its waitFor; after ✓ it answers plainly', async () => {
   let answer = 'no';
-  const calls: string[] = [];
-  const driver = {
-    async say() { calls.push('say'); return { serial: 'one', answer }; },
-    async state(serial: string) { calls.push(serial); return ready; },
-  };
+  const driver = { async say() { return { serial: 'one', answer }; } };
   const ctx = { status() {} } as unknown as ToolContext;
   const say = phoneTools(driver as never).find((tool) => tool.name === 'phone.say')!;
-  const args = { text: 'Please continue on your phone', ask: true, waitFor: { for: 'unlocked' } };
-  await say.run(args, ctx);
-  assert.deepEqual(calls, ['say']);
+  const args = { text: 'Please continue on your phone', ask: true };
+  for (const unanswered of ['no', 'none', 'Later']) {
+    answer = unanswered;
+    assert.equal(((await say.run(args, ctx)).structured as { held?: boolean } | undefined)?.held, true, unanswered);
+  }
   answer = 'yes';
-  const out = await say.run(args, ctx);
-  assert.deepEqual(calls, ['say', 'say', 'one']);
-  assert.equal((out.structured as { met: boolean }).met, true);
+  assert.equal(((await say.run(args, ctx)).structured as { held?: boolean } | undefined)?.held, undefined);
 });
 
 test('the authenticator handoff waits past a locked phone and the wrong app without reading screen text', async () => {

@@ -60,7 +60,7 @@ const sendMessage = defineTool<SendArgs>({
     required: ['text'],
     additionalProperties: false,
   },
-  category: 'think',
+  category: 'think', waitsOn: 'none',
   needs: {},
   describe: (args, ctx) => internal('Send a message', Array.isArray(args.to) ? args.to.join(', ') : args.to ?? ctx.conversationId),
   async run(args, ctx) {
