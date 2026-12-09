@@ -173,6 +173,7 @@ export function toAgent(row: Row): Agent {
     status: row.status === 'paused' ? 'paused' : 'idle',
     template: opt<string>(row.template),
     voice: agentVoice(row.voice),
+    look: opt<string>(row.look),
     createdBy: String(row.created_by),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),

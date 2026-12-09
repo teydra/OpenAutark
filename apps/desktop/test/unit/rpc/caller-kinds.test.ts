@@ -28,7 +28,7 @@ const MEMBER = [
 ];
 /** A CEO beyond a member: the hire templates, agents, the organisation's people (F13). */
 const CEO = [
-   'agents.archive', 'agents.create', 'agents.instructions', 'agents.restore', 'agents.templates', 'agents.update',
+   'agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update',
    'people.audit', 'people.chats', 'people.remove', 'people.removeDevice', 'people.revoke', 'people.save',
 ];
 /** An external agent (a connector token): its own chat only. */

@@ -224,6 +224,8 @@ button.agent-link:hover { text-decoration: underline; text-underline-offset: 2px
 .agent-editor > .agent-editor-actions { margin-top: 0; }
 .avatar-picker { display: flex; flex-direction: column; gap: 12px; }
 .avatar-picker-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.avatar-new-portrait { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.avatar-new-portrait-hint { color: var(--muted); font-size: calc(13px * var(--ui-text, 1)); }
 .avatar-swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .avatar-swatch { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 50%; }
 .avatar-swatch.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--focus); }
