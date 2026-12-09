@@ -2,7 +2,8 @@
 // to-dos, with their count –, Other, AI only), a quest's colour from its id (eight hues), the quests a to-do can move
 // into, the person's open to-dos in order (overdue and today first, timed by time, the rest by age, then Later), their
 // "Done today", and the lists by state (rebuild tasks P5): Needs you (needsYou and the cards), Yours, Working, Waiting,
-// Done today – one job in one list, a task with parts one row; ?owner= and Other narrow them.
+// Done today – one job in one list, a task with parts one row; ?owner= and Other narrow them; and Asked by you (09.12.2026):
+// what the person gave to others, any level, until done (faded today) or dropped.
 // Owns: these assertions only. Never: the DOM, rpc or a real clock.
 
 import { test } from 'node:test';
@@ -10,7 +11,7 @@ import assert from 'node:assert/strict';
 import type { Schedule, Task } from '../../../src/shared/model/tasks.ts';
 import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import {
-  HUES, doerOf, doneToday, forYou, nextNote, pageLists, questChoices, questHue, questLines, questProgress, stillShown, type ListsInput,
+  HUES, doerOf, doneToday, forYou, nextNote, pageLists, ASKED_SHOWN, askedShown, giverOf, questChoices, questHue, questLines, questProgress, stillShown, type ListsInput,
 } from '../../../src/ui/tasks/page-model.ts';
 
 const NOW = Date.UTC(2026, 10, 20, 8, 40);
@@ -98,8 +99,8 @@ test('the lists by state (plan §2.5): Needs you by needsYou, Yours today then L
   const overdue = task({ title: 'Call the tax office', createdBy: 'human', at: NOW - 3_600_000 });
   const own = task({ title: 'Water the plants', createdBy: 'human' });
   const later = task({ title: 'Book the dentist', createdBy: 'human', at: DAY_END + 9 * 3_600_000 });
-  const idle = task({ title: 'Draft the newsletter', assigneeKind: 'agent', assigneeId: 'ag_mira', createdBy: 'human', createdAt: NOW - 5_000 });
-  const busy = task({ title: 'Fix the build', assigneeKind: 'agent', assigneeId: 'ag_ida', createdBy: 'human', createdAt: NOW - 9_000 });
+  const idle = task({ title: 'Draft the newsletter', assigneeKind: 'agent', assigneeId: 'ag_mira', createdAt: NOW - 5_000 });
+  const busy = task({ title: 'Fix the build', assigneeKind: 'agent', assigneeId: 'ag_ida', createdAt: NOW - 9_000 });
   const outside = task({ title: 'Await Certum', assigneeKind: 'agent', assigneeId: 'ag_felix', status: 'waiting', waitingOn: { on: 'outside', why: 'Certum checks the papers', since: NOW - 60_000 } });
   const paused = task({ title: 'Sort the inbox', assigneeKind: 'agent', assigneeId: 'ag_ben', status: 'waiting', waitingOn: { on: 'paused', who: 'human', why: '', since: NOW - 120_000 } });
   const doneMine = task({ title: 'Pay the rent', createdBy: 'human', status: 'done', completedAt: NOW - 2_000 });
@@ -117,7 +118,7 @@ test('the lists by state (plan §2.5): Needs you by needsYou, Yours today then L
 });
 
 test('closed "Done today" still shows others\' work whose answer is being written or waits unread, and the open one – no ticked to-do of the person\'s', () => {
-  const theirs = (title: string) => task({ title, assigneeKind: 'agent', assigneeId: 'ag_mira', createdBy: 'human', status: 'done', completedAt: NOW - 1_000 });
+  const theirs = (title: string) => task({ title, assigneeKind: 'agent', assigneeId: 'ag_mira', status: 'done', completedAt: NOW - 1_000 });
   const [writing, unread, read, open] = [theirs('Writing'), theirs('Unread'), theirs('Read'), theirs('Open')];
   const own = task({ title: 'Mine', createdBy: 'human', status: 'done', completedAt: NOW - 500 });
   const shown = lists([writing, unread, read, open, own], { running: new Set([writing.id]) });
@@ -159,8 +160,8 @@ test('the person\'s own task with parts: a row while others work on its parts, b
 });
 
 test('?owner= narrows the others\' work to that one (a part of theirs counts); Other narrows the person\'s lists', () => {
-  const colleague = task({ title: 'Sign the lease', assigneeId: 'per_meral', createdBy: 'human' });
-  const team = task({ title: 'Book the venue', assigneeKind: 'team', createdBy: 'human' });
+  const colleague = task({ title: 'Sign the lease', assigneeId: 'per_meral' });
+  const team = task({ title: 'Book the venue', assigneeKind: 'team' });
   const quest = task({ kind: 'quest', title: 'Launch', assigneeKind: 'agent', assigneeId: 'ag_max' });
   const part = task({ parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_felix' });
   const inQuest = task({ parentId: 'task_elsewhere', createdBy: 'human' });
@@ -176,4 +177,72 @@ test('notes and progress: a task\'s next note about it or its parts; progress co
   const soon = reminder({ nextAt: NOW + 60_000 });
   assert.equal(nextNote([soon], new Set(['task_x'])), undefined, 'not about the task');
   assert.deepEqual(questProgress([task({ status: 'done' }), task(), task({ status: 'dropped' })]), { done: 1, total: 2 });
+});
+
+const asked = (patch: Partial<Task> = {}) => task({ createdBy: 'human', assigneeKind: 'agent', assigneeId: 'ag_felix', ...patch });
+
+test('Asked by you: the person\'s task owned by an agent shows there – once, not in Working; an agent-given task does not', () => {
+  const mine = asked({ title: 'Face and voice' });
+  const theirs = task({ assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_lukas' });
+  const reassigned = task({ assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: 'human', assignedBy: 'ag_lukas' });
+  const own = task({ createdBy: 'human' });
+  const out = lists([mine, theirs, reassigned, own]);
+  assert.deepEqual(ids(out.askedByYou), [mine.id]);
+  assert.ok(!ids(out.working).includes(mine.id) && !ids(out.waiting).includes(mine.id), 'one row per task');
+  assert.ok(ids(out.working).includes(theirs.id) && ids(out.working).includes(reassigned.id), 'its giver is assignedBy, else createdBy (the runtime\'s givenBy)');
+  assert.equal(giverOf(reassigned), 'ag_lukas');
+  assert.equal(out.askedByYou[0].who, 'ag_felix', 'the row carries its owner');
+});
+
+test('Asked by you: a to-do the person gave inside an agent\'s quest is its own row; the quest stays in Working', () => {
+  const quest = task({ kind: 'quest', assigneeKind: 'agent', assigneeId: 'ag_konrad', createdBy: 'ag_konrad' });
+  const other = task({ parentId: quest.id, assigneeKind: 'agent', assigneeId: 'ag_jonas', createdBy: 'ag_konrad' });
+  const mine = asked({ parentId: quest.id });
+  const out = lists([quest, other, mine]);
+  assert.deepEqual(ids(out.askedByYou), [mine.id]);
+  assert.deepEqual(ids(out.working), [quest.id], 'the quest row, not the to-dos');
+});
+
+test('Asked by you: a quest and its to-do both given by the person – only the quest', () => {
+  const quest = asked({ kind: 'quest' });
+  const part = asked({ parentId: quest.id, assigneeId: 'ag_jonas' });
+  const out = lists([quest, part]);
+  assert.deepEqual(ids(out.askedByYou), [quest.id]);
+  assert.deepEqual(out.working, [], 'and not again in Working');
+});
+
+test('Asked by you: done today stays (done row, faded by the page), done yesterday and dropped are gone; a done ask is not in Done today too', () => {
+  const done = asked({ status: 'done', completedAt: NOW - 3_600_000 });
+  const old = asked({ status: 'done', completedAt: DAY_START - 1000 });
+  const dropped = asked({ status: 'dropped', completedAt: NOW - 1000 });
+  const open = asked();
+  const out = lists([done, old, dropped, open]);
+  assert.deepEqual(ids(out.askedByYou), [open.id, done.id], 'the open one leads, the done one stays');
+  assert.equal(out.askedByYou[1].task.status, 'done');
+  assert.deepEqual(ids(out.done), [], 'one row per task');
+});
+
+test('Asked by you: running first, then waiting on the person, then the newest given; done ones last; a card\'s task shows under Needs you only', () => {
+  const oldest = asked({ createdAt: NOW - 50_000 });
+  const newest = asked({ createdAt: NOW - 10_000 });
+  const onYou = asked({ status: 'waiting', createdAt: NOW - 40_000, waitingOn: { on: 'who', who: 'human', why: 'Which logo?', since: NOW - 30_000 } });
+  const running = asked({ createdAt: NOW - 60_000 });
+  const done = asked({ status: 'done', completedAt: NOW - 1000, createdAt: NOW - 5_000 });
+  const out = lists([oldest, newest, onYou, running, done], { running: new Set([running.id]), cards: [] });
+  assert.deepEqual(ids(out.askedByYou), [running.id, onYou.id, newest.id, oldest.id, done.id]);
+  assert.equal(out.askedByYou[0].running, true);
+  const carded = lists([onYou, newest]);
+  assert.deepEqual(ids(carded.askedByYou), [newest.id], 'a Needs you card already answers it');
+  assert.equal(carded.needs.cards.length, 1);
+});
+
+test('Asked by you: the first six show, "All n" opens the rest; ?owner= narrows it like Working', () => {
+  const many = Array.from({ length: 8 }, (_, index) => asked({ createdAt: NOW - 1000 * (index + 1), assigneeId: index < 2 ? 'ag_max' : 'ag_felix' }));
+  const out = lists(many);
+  assert.equal(out.askedByYou.length, 8);
+  assert.equal(ASKED_SHOWN, 6);
+  assert.deepEqual(ids(askedShown(out.askedByYou, false)), ids(out.askedByYou).slice(0, 6));
+  assert.equal(askedShown(out.askedByYou, true).length, 8, 'the fold\'s count is all n');
+  assert.deepEqual(ids(lists(many, { owner: 'ag_max' }).askedByYou), [many[0].id, many[1].id]);
+  assert.deepEqual(lists([]).askedByYou, [], 'hidden with none');
 });
