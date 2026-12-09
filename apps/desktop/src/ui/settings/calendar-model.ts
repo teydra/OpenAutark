@@ -22,7 +22,7 @@ export function googleView(value: unknown): GoogleView {
 }
 
 /** The hint under a calendar added by link (it cannot take the team's appointments). */
-export const READ_ONLY_HINT = 'Read only – connect Google or Microsoft so the team can add appointments.';
+export const READ_ONLY_HINT = 'Connect Google or Microsoft so the team can add appointments';
 
 /** A calendar added by link is read only: its row carries the "Read only" tag. */
 export const showReadOnlyTag = (source: Pick<CalendarSource, 'kind'>): boolean => source.kind === 'ics';
