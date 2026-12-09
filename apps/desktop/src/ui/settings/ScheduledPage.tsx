@@ -4,7 +4,8 @@
 // (tasks/schedule-edit.ts); what an agent set up for itself stands on that agent's page (team/AgentDetails.tsx), where the
 // person can step in with the same editor. A row: the text, then the rule in words when it repeats, the next run or its
 // state (tasks/schedule-state.ts) and the level; on the right a switch (on = it runs, off = paused), Edit and Delete in
-// fixed cells – the same three in the row's right-click menu. Edit and "New message" open ScheduleDialog.tsx. The list is
+// fixed cells – the same three in the row's right-click menu, which alone also has "Duplicate…" (a new message filled from
+// this one; messages only). Edit, Duplicate and "New message" open ScheduleDialog.tsx. The list is
 // the shared schedules signal (tasks/schedules.ts), kept fresh by schedule.upserted / schedule.removed, so a change from a
 // chat or another PC shows here. `rowHint` is shared with the agent page.
 // Owns: this page. Never: builds specs or holds its own copy of the schedules.
@@ -44,7 +45,7 @@ export function rowHint(schedule: Schedule, where: boolean) {
   return <>{description && <div>{description}</div>}<ScheduleTiming schedule={schedule} /></>;
 }
 
-function ScheduleRow(props: { schedule: Schedule; onEdit: () => void }) {
+function ScheduleRow(props: { schedule: Schedule; onEdit: () => void; onDuplicate: () => void }) {
   const { schedule } = props;
   const setActive = (active: boolean) => void act(() => rpc.call('schedules.update', { id: schedule.id, active }), active ? 'Could not resume' : 'Could not pause');
   const remove = async () => {
@@ -53,6 +54,7 @@ function ScheduleRow(props: { schedule: Schedule; onEdit: () => void }) {
   };
   const menu = (): MenuSection[] => [{ items: [
     ...(can('schedules.update') ? [{ label: schedule.active ? 'Pause' : 'Resume', onSelect: () => setActive(!schedule.active) }, { label: 'Edit', onSelect: props.onEdit }] : []),
+    ...(can('messages.schedule') && schedule.kind === 'message' ? [{ label: 'Duplicate…', onSelect: props.onDuplicate }] : []),
     ...(can('schedules.delete') ? [{ label: 'Delete', danger: true, onSelect: () => void remove() }] : []),
   ] }];
   return (
@@ -77,7 +79,7 @@ export function ScheduledPage() {
       </Group>
       {groups.map((group) => (
         <Group key={group.conversationId ?? 'none'} title={chatName(group.conversationId)}>
-          {group.schedules.map((schedule) => <ScheduleRow key={schedule.id} schedule={schedule} onEdit={() => setEditing(schedule)} />)}
+          {group.schedules.map((schedule) => <ScheduleRow key={schedule.id} schedule={schedule} onEdit={() => setEditing(schedule)} onDuplicate={() => setEditing({ copyOf: schedule })} />)}
         </Group>
       ))}
       <ScheduleDialog target={editing} onClose={() => setEditing(null)} />
