@@ -5,7 +5,7 @@
 <!-- hero-loop: ≤10 s MP4/GIF from the promo film goes here -->
 ![OpenAutark demo: the manager turns a product launch request into a checklist and assigns the announcement to a specialist](docs/screenshots/main-window.png)
 
-**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/download/mac/) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone web app](https://openautark.com/download/iphone/)
+**Get Autark:** [Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) · [macOS](https://openautark.com/get/mac) · [Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) · [Android companion](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) · [iPhone web app](https://openautark.com/download/iphone/)
 
 - **Work in parallel.** Agents can research, draft and review different parts of a job at the same time, then combine the results.
 - **Hand off real work.** With your permission, agents can browse the web, open apps and work with files on your PC.
@@ -33,7 +33,7 @@ These links point to the latest downloads and setup instructions.
 | Device | File | Download |
 |---|---|---|
 | Windows 10/11 (x64) | `autark-windows-x64.exe` | [Download for Windows](https://github.com/teydra/OpenAutark/releases/latest/download/autark-windows-x64.exe) |
-| Mac (Apple silicon and Intel) | Universal DMG | [Download for Mac](https://openautark.com/download/mac/) |
+| Mac (Apple silicon and Intel) | Universal DMG | [Download for Mac](https://openautark.com/get/mac) |
 | Linux (x64) | `autark-linux-x64.AppImage` | [Download for Linux](https://github.com/teydra/OpenAutark/releases/latest/download/autark-linux-x64.AppImage) |
 | Android phone | `autark-android-lite.apk` | [Download for Android](https://github.com/teydra/OpenAutark/releases/latest/download/autark-android-lite.apk) |
 | iPhone | Web app | [Add to Home Screen](https://openautark.com/download/iphone/) |
