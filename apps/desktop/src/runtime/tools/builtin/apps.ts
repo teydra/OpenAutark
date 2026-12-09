@@ -2,13 +2,15 @@
 // again – only the RPC behind `wf call`): an agent connects a connector again through AppsService.reconnect, the same
 // step as the person's "Reconnect" – a mailbox logs in afresh, an MCP server that needs a sign-in opens its page for the
 // person ('waiting'). Category 'account', gate 'accounts' like the RPC method (rpc/handlers/connected-apps.ts).
+// apps.catalog reads the services Settings › Apps offers (shared/model/apps-catalog.ts), so the agent and the person see one list.
 // Owns: choosing the connector (by id, or the only one that needs it) and the answer text.
 // Never: reads or returns a password, token, header or env value, changes a connector file, or signs out.
 
+import { searchCatalog } from '../../../shared/model/apps-catalog.ts';
 import type { ConnectedApp } from '../../../shared/model/apps.ts';
 import type { ToolContext, ToolDef } from '../types.ts';
-import { failure, text } from '../types.ts';
-import { defineTool } from './util.ts';
+import { failure, json, text } from '../types.ts';
+import { defineTool, internal } from './util.ts';
 import '../../contracts/apps.ts';
 
 type ReconnectArgs = { id?: string };
@@ -63,4 +65,14 @@ const reconnect = defineTool<ReconnectArgs>({
   },
 });
 
-export const appsTools: ToolDef[] = [reconnect];
+const catalog = defineTool<{ query?: string }>({
+  name: 'apps.catalog',
+  description: 'Finds services in the public Settings › Apps catalog by name or purpose, with the official address and sign-in type. It does not connect or contact the service.',
+  inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 100 } }, additionalProperties: false },
+  category: 'read',
+  needs: {},
+  describe: () => internal('Read the public connected-apps catalog'),
+  async run({ query }) { return json(searchCatalog(query ?? '')); },
+});
+
+export const appsTools: ToolDef[] = [catalog, reconnect];

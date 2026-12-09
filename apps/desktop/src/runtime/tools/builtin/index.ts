@@ -69,7 +69,7 @@ export function builtinTools(deps: BuiltinDeps = {}): ToolDef[] {
     ...callInviteTools, // Calls rebuilt (P3): call.invite – I bring agents or people into my call, or knock
     ...callLeaveTools, // Calls rebuilt (P3): call.leave – I step back to the background or out
     ...callLookTools, // call.look – I see the screen or camera shared in my call
-    ...appsTools, // R64: apps.reconnect – a connector or mailbox connects again, found through tools.find
+    ...appsTools, // R64: apps.catalog – the services of Settings › Apps; apps.reconnect – a connector or mailbox connects again; found through tools.find
   ];
 }
 

@@ -19,14 +19,15 @@ The data folder is the folder of `runtime.json` (Windows: `%APPDATA%\Autark`).
 
 ## 1. I find the server
 
-- I search the official registry: `https://registry.modelcontextprotocol.io/v0/servers?search=<name>`,
+- I first look in Autark's own list, `apps.catalog` (via `tools.call` if needed): the services of Settings › Apps with their official address and sign-in type.
+- Not listed: I search the official registry: `https://registry.modelcontextprotocol.io/v0/servers?search=<name>`,
   or the vendor's docs ("<vendor> MCP server"). The vendor's own remote server (an `https://` address) is my first pick.
 - Home Assistant: `{"url": "https://<their Home Assistant address>/api/mcp/assist"}` – lights, switches and sensors
   they expose to Assist; the sign-in opens in the browser, no token. The address needs `https://` (Home Assistant
   Cloud or their own domain) unless Home Assistant runs on this PC.
 - No MCP server? I call the REST API directly with `web.fetch` (header `Authorization: Bearer secret://<id>`)
   or a small script with `shell.exec` and the token in its `env` – no connector needed.
-- GitHub: the person signs in once in Settings › Apps › GitHub; its token is `secret://sec_github-signin` – for git, `gh`
+- GitHub (sign-in type `github` in the list): the person signs in once in Settings › Apps › GitHub; its token is `secret://sec_github-signin` – for git, `gh`
   and the API (`GH_TOKEN` / `GITHUB_TOKEN` in `env`) and for the GitHub app. Not signed in yet: I ask them for that one
   click instead of a pasted token. A 403 inside an organisation that restricts OAuth apps means one of its owners
   approves "Autark" once – signing in again does not help. I never star a repository for them unless they ask.
