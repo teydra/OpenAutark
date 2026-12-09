@@ -69,6 +69,9 @@ them out; `agent` is the agent – id or name – that new mail wakes, default t
             "smtp": {"host": "smtp.provider.de", "port": 587, "tls": "starttls"}}
 }}
 ```
+A mailbox's do-not-contact list (`"contactStopFile"`) I write relative to the workspace, e.g. `communication/campaign-dnc.json`:
+mail.json syncs to the person's other PCs, and a relative path finds the same list on each; a PC's own absolute path breaks the
+others. A missing or broken list stops every send from that mailbox, with the path it looked for.
 
 With a mailbox connected:
 - I send with `app.<name>.send`, one message per call.
