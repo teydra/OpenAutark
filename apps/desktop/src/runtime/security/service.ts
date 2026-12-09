@@ -35,6 +35,7 @@ import { KvRepo } from '../store/kv.ts';
 import { currentCaller } from '../rpc/caller.ts';
 import { Approvals, WAIT_MS, type StoredRequest } from './approvals.ts';
 import { closedText, decide, opened, ownFolders, placeOf, realPath, securityFolder, tempFolders, appName, type Places } from './policy.ts';
+import { heldEarlierText, waitedText } from './wait-notes.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
 
@@ -63,7 +64,8 @@ export interface GateRequest {
   /** The turn ends or is cancelled → stop waiting (the request stays). */
   signal?: AbortSignal;
 }
-export type GateResult = { ok: true } | { ok: false; text: string }; // text: first person, for the agent
+/** `note` (ok): a step that was held for the person's permission and let through says so – first person, for the agent (tools/registry.ts puts it first in the step's result). */
+export type GateResult = { ok: true; note?: string } | { ok: false; text: string }; // text: first person, for the agent
 export interface FileScope {
   mode: SecurityMode;
   /** 'all' or the absolute folders that are open (the company's own folders first, then the listed ones). */
@@ -140,14 +142,14 @@ export class Security implements SecurityService {
       return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
     const store = this.approvals();
-    if (store.take(req.agentId, req.fingerprint)) return { ok: true };
+    if (store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
     const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
-    return { ok: true };
+    return { ok: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerLabel(request, answer)}"`) };
   }
 
   fileScope(agentId: string): FileScope {
@@ -223,9 +225,9 @@ export class Security implements SecurityService {
     const label = settings.mode === 'trust' ? 'Trust AI allows it' : 'Settings allow it now';
     const woken = new Map<string, StoredRequest[]>();
     for (const request of held) {
-      const step = stepToCheck(request);
-      if (!step || decide(settings, places, { agentId: request.agentId, ...step }).verdict !== 'open') continue;
-      const settled = store.settle(request.id, 'setting');
+      // a request without its step is from before 0.3.42: it has given up long since and expires – never guessed here
+      if (!request.step || decide(settings, places, { agentId: request.agentId, capability: request.capability, ...request.step }).verdict !== 'open') continue;
+      const settled = store.settle(request.id, 'setting', 'opened'); // no click: a waiting call hears the settings did it
       if (!settled) continue;
       if (request.todoId) closeApprovalTodo(s, request.todoId, 'setting', label);
       if (settled.waited) continue; // a call is still waiting: it goes on by itself, nobody is woken
@@ -400,23 +402,9 @@ export function secureReasonText(capability: SecuritySwitch, name: string, asked
   return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; ${trust}. Unless this chat already says so, my answer tells ${name} once, in plain words, ${rest}.`;
 }
 
-/** What `decide` needs of a gate request, kept with the held request. */
-function stepOf(req: GateRequest): StoredRequest['step'] {
-  return { capability: req.capability, ...(req.path ? { path: req.path } : {}), ...(req.app ? { app: req.app } : {}), ...(req.site ? { site: req.site } : {}), ...(req.web ? { web: req.web } : {}) };
-}
-
-/**
- * The step to look at again after a settings change: as stored, else – for a request made before 0.3.42 – rebuilt from its
- * switch and place. undefined where that would guess (a read or write without a place reads as "open" without a path).
- */
-function stepToCheck(request: StoredRequest): NonNullable<StoredRequest['step']> | undefined {
-  if (request.step) return request.step;
-  const place = request.place;
-  if ((request.capability === 'read' || request.capability === 'write') && place?.kind !== 'folder') return undefined;
-  return {
-    capability: request.capability,
-    ...(place?.kind === 'folder' ? { path: place.value } : {}), ...(place?.kind === 'app' ? { app: place.value } : {}), ...(place?.kind === 'site' ? { site: place.value } : {}),
-  };
+/** What `decide` needs of a gate request besides the switch (the request's own capability), kept with the held request. */
+function stepOf(req: GateRequest): NonNullable<StoredRequest['step']> {
+  return { ...(req.path ? { path: req.path } : {}), ...(req.app ? { app: req.app } : {}), ...(req.site ? { site: req.site } : {}), ...(req.web ? { web: req.web } : {}) };
 }
 
 /** What every refusal ends with: a step that did not run is never reported as done. */

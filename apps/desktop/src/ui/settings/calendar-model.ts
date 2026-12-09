@@ -5,7 +5,7 @@
 // checks of the forms (a calendar link, a CalDAV account, working hours, a client ID) – the runtime checks again.
 // Owns: these pure texts and checks. Never: RPC, signals or the DOM.
 
-import type { CalendarSource } from '../../shared/model/calendar.ts';
+import { WRITABLE_CALENDARS, type CalendarSource } from '../../shared/model/calendar.ts';
 import { clockMinutes } from '../../shared/model/day-settings.ts';
 import { listTime } from '../lib/format.ts';
 
@@ -21,9 +21,15 @@ export function googleView(value: unknown): GoogleView {
   };
 }
 
-/** What the source is: "Link · read only", "Google · two-way", "Google · read only on this PC". */
+/** The hint under a calendar added by link (it cannot take the team's appointments). */
+export const READ_ONLY_HINT = `Connect ${WRITABLE_CALENDARS} so the team can add appointments`;
+
+/** A calendar added by link is read only: its row carries the "Read only" tag. */
+export const showReadOnlyTag = (source: Pick<CalendarSource, 'kind'>): boolean => source.kind === 'ics';
+
+/** What the source is: "Link (ICS)", "Google · two-way", "Google · read only on this PC". */
 export function sourceKind(source: Pick<CalendarSource, 'kind' | 'writable'>): string {
-  if (source.kind === 'ics') return 'Link · read only';
+  if (source.kind === 'ics') return 'Link (ICS)';
   if (source.kind === 'microsoft') return 'Outlook / Microsoft 365';
   if (source.kind === 'caldav') return 'CalDAV';
   return source.writable ? 'Google · two-way' : 'Google · read only on this PC';
@@ -40,7 +46,7 @@ export function syncLine(source: Pick<CalendarSource, 'status' | 'error' | 'last
 
 /** The hint of "Connect Google Calendar". */
 export function googleHint(view: GoogleView): string {
-  if (!view.configured) return 'Needs a Google client ID – add one under “Use your own Google app”';
+  if (!view.configured) return 'No Google app in this build – add your own under Advanced';
   if (view.waiting) return 'Finish signing in in your browser';
   if (view.error) return view.error;
   return 'Reads your main calendar and writes to-do blocks to an “Autark” calendar';
@@ -48,7 +54,7 @@ export function googleHint(view: GoogleView): string {
 
 /** The hint of "Connect Outlook / Microsoft 365 (Teams)". */
 export function microsoftHint(view: GoogleView): string {
-  if (!view.configured) return "Needs a Microsoft app for Autark (not in this build) or your own below – or add Outlook's published ICS link above.";
+  if (!view.configured) return "No Microsoft app in this build – add your own under Advanced, or add Outlook's published ICS link above.";
   if (view.waiting) return 'Finish signing in in your browser';
   if (view.error) return view.error;
   return 'Reads your calendar; meetings Autark makes get a Teams link';

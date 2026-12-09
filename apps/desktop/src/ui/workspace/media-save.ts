@@ -1,27 +1,32 @@
-// B-084 (decision 12) MediaView › "Save to phone" / "Download" off the desktop: inside an app with its port the page
-// fetches the bytes (≤ 25 MB) and hands them over, and the app writes them to the phone's Downloads; in a plain browser a file of that size goes through
+// B-084 (decision 12) "Save to phone" / "Download" off the desktop (SaveButton.tsx): inside an app with its port the page
+// fetches the bytes and hands them over, and the app writes them to the phone's Downloads; in a plain browser a file up to 25 MB goes through
 // a blob: link, so the browser's download list never keeps the device token of the /files URL; otherwise, or when that
 // fails, a same-origin link to the same route with `download=1` (runtime/http/files.ts answers `attachment` with the
 // stored name), which the browser or the app's DownloadListener saves. The desktop's "Save" is files.open with reveal
 // (MediaView), not here. identity-sync P8: a page inside a phone app has no file route – its bytes come over the link
-// (lib/files.ts readOverLink: piece by piece, a lost connection loses nothing) and go to the app's Downloads through the port, or,
-// in the iPhone web app, through a blob: link.
+// (lib/files.ts piecesOverLink: piece by piece, a lost connection loses nothing) and go to the app's Downloads through the
+// port as they arrive, or, in the iPhone web app, through a blob: link. A file over what the app (pwa/phone-download.ts
+// appSaveMax) or the link (PHONE_FILE_MAX) takes is refused in plain words with the way to get it (cantSave).
 // Owns: that choice and the link. Never: builds a URL for anything but a stored blob (lib/media-stream.ts streamUrl).
 
 import type { FileRef } from '../../shared/model/system.ts';
-import { readOverLink } from '../lib/files.ts';
+import { overLimit, PHONE_FILE_MAX, piecesOverLink, readOverLink } from '../lib/files.ts';
 import { streamUrl } from '../lib/media-stream.ts';
 import { isAndroidApp } from '../pwa/native.ts';
 import { hasNativePort } from '../pwa/native-port.ts';
 import { onPhoneLink } from '../pwa/phone-link.ts';
-import { PHONE_DOWNLOAD_MAX, saveToPhone } from '../pwa/phone-download.ts';
+import { appSaveMax, BROWSER_DOWNLOAD_MAX, saveToPhone, streamToPhone } from '../pwa/phone-download.ts';
 
 export interface SaveDeps {
   url(fileId: string): string | null;
   /** P8: inside a phone app (the link only, no file route). */
   link(): boolean;
-  /** The file's bytes over the link (≤ 25 MB). */
-  readLink(file: FileRef): Promise<Blob>;
+  /** The file's bytes over the link. */
+  readLink(file: FileRef, progress?: (ratio: number) => void): Promise<Blob>;
+  /** Over the link into the app's Downloads as the bytes arrive; false: the port did not take it. */
+  linkToPhone(file: FileRef, progress?: (ratio: number) => void): Promise<boolean>;
+  /** The most the app behind the port takes in one save. */
+  appMax(): number;
   port(): boolean;
   /** False inside the Android app: its WebView saves no blob: download. */
   blobs(): boolean;
@@ -49,7 +54,9 @@ function followLink(url: string, name: string): void {
 const PAGE: SaveDeps = {
   url: streamUrl,
   link: onPhoneLink,
-  readLink: (file) => readOverLink(file.id, PHONE_DOWNLOAD_MAX),
+  readLink: (file, progress) => readOverLink(file.id, PHONE_FILE_MAX, progress),
+  linkToPhone: (file, progress) => streamToPhone(file.name, file.mime, (put) => piecesOverLink(file.id, appSaveMax(), (bytes, { size }) => put(bytes, size), progress)),
+  appMax: appSaveMax,
   port: hasNativePort,
   blobs: () => !isAndroidApp(),
   fetchBlob: async (url) => {
@@ -66,18 +73,27 @@ const PAGE: SaveDeps = {
   },
 };
 
-/** 'phone' = the app saved it, 'link' = handed to the browser's download; throws when this page has no file route. */
-export async function saveFile(file: FileRef, deps: SaveDeps = PAGE): Promise<'phone' | 'link'> {
+/** Why this page cannot save a file of `size` bytes, with the way to get it; '' when it can. A browser has no limit of ours. */
+export function cantSave(size: number, deps: Pick<SaveDeps, 'link' | 'port' | 'appMax'> = PAGE, android = isAndroidApp()): string {
+  if (!deps.link()) return '';
+  const max = deps.port() ? deps.appMax() : PHONE_FILE_MAX;
+  if (size <= max) return '';
+  const way = max < PHONE_FILE_MAX && size <= PHONE_FILE_MAX && android ? 'Update the Autark app, or open it on your PC.' : 'Open it on your PC, or ask for a smaller copy.';
+  return `This file is too large to save to the phone: ${overLimit(size, max)}. ${way}`;
+}
+
+/** 'phone' = the app saved it, 'link' = handed to the browser's download; throws, in the person's words, when it cannot be saved. */
+export async function saveFile(file: FileRef, deps: SaveDeps = PAGE, progress?: (ratio: number) => void): Promise<'phone' | 'link'> {
   if (deps.link()) {
-    if (file.size > PHONE_DOWNLOAD_MAX) throw new Error('The file is larger than 25 MB.');
-    const blob = await deps.readLink(file);
-    if (deps.port() && await deps.toPhone(blob, file.name)) return 'phone';
-    if (deps.blobs()) { deps.saveBlob(blob, file.name); return 'link'; }
+    const no = cantSave(file.size, deps);
+    if (no) throw new Error(no);
+    if (deps.port() && await deps.linkToPhone(file, progress)) return 'phone';
+    if (deps.blobs()) { deps.saveBlob(await deps.readLink(file, progress), file.name); return 'link'; }
     throw new Error("This file can't be saved here.");
   }
   const url = deps.url(file.id);
   if (!url) throw new Error("This file can't be saved here.");
-  if (file.size <= PHONE_DOWNLOAD_MAX && (deps.port() || deps.blobs())) {
+  if (file.size <= BROWSER_DOWNLOAD_MAX && (deps.port() || deps.blobs())) {
     const blob = await deps.fetchBlob(url);
     if (deps.port() && await deps.toPhone(blob, file.name)) return 'phone';
     if (deps.blobs()) { deps.saveBlob(blob, file.name); return 'link'; }

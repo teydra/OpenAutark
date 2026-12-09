@@ -76,6 +76,8 @@ export interface Host {
     info(): Promise<HostOps['memory.info']['result']>;
     relieve(): Promise<HostOps['memory.relieve']['result']>;
   };
+  /** 08.12.2026: an HTML page as PDF bytes (host op 'pdf.print'). Missing headless – files.write says so there. */
+  printPdf?(html: string): Promise<Uint8Array>;
   /** Seconds since last user input on this machine (human-presence for computer use). */
   idleSeconds(): Promise<number>;
   /** Keeps the system awake while long work runs; returns a release function. */
@@ -90,6 +92,8 @@ export interface Host {
   restart?(): Promise<void>;
   /** Repair only: a full app relaunch moves the company after Chromium releases its locks. */
   repairFresh?(schema?: number): Promise<void>;
+  /** The old-data to-do (bridge): stages "bring back the set-aside folder" for the next start, then quits and opens the app again. */
+  repairBringBack?(appSchema: number): Promise<void>;
   /** Repair only: quits and opens the app again, so Chromium asks the OS keyring anew. */
   repairRelaunch?(): Promise<void>;
   repairDownloads?(): Promise<string>;

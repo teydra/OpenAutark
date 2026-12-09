@@ -14,6 +14,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { SECURITY_LABELS, securityDefaults, type SecurityMode, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import { securityOf } from '../../../src/shared/model/system.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
 const root = path.resolve('secure-card-release-root');
@@ -122,7 +123,7 @@ test('a call that is still waiting goes on by itself when the settings open its 
   const [todo] = h.tasks.todos(50);
   h.switchTo('trust');
   await h.later();
-  assert.deepEqual(await pending, { ok: true });
+  assert.equal((await pending).ok, true);
   assert.equal(h.tasks.get(todo.id)?.status, 'done');
   assert.equal(h.wakeRows().length, 0);
 });
@@ -140,4 +141,26 @@ test('"Always" for a switch also ends the other requests of that switch, and kee
   assert.equal(h.tasks.get(first.id)?.result?.summary, `Always: ${SECURITY_LABELS.commands}`);
   assert.equal(h.tasks.get(second.id)?.status, 'done');
   assert.deepEqual(h.wakeRows().map((w) => w.agent_id).sort(), ['ag_eva', 'ag_tom'], 'each agent is woken once');
+});
+
+test('a held write into Autark\'s setup (its own switch) is ended when Trust AI opens setup', async () => {
+  const h = setup('secure');
+  h.sec.follow();
+  await textOf(h.sec, step({ capability: 'write', summary: 'Edit a shared skill', path: path.join(root, 'Workforce', 'skills', 'x.md') }));
+  assert.deepEqual(h.sec.requests().map((r) => r.capability), ['setup'], 'the request carries the switch that decided it');
+  h.switchTo('trust');
+  await h.later();
+  assert.equal(h.sec.requests().length, 0);
+});
+
+test('a request saved by an older version (no stored step) is left alone: it is not guessed at, it expires', async () => {
+  const h = setup('secure');
+  const old = { id: 'apr_old', agentId: 'ag_tom', agentName: 'Tom', at: h.clock.now(), capability: 'commands', summary: 'Run: npm install', fingerprint: 'fp_old' };
+  new KvRepo(h.db).set('security.approvals', 'pending', [old], h.clock.now());
+  h.sec.follow();
+  assert.equal(h.sec.requests().length, 1);
+  h.switchTo('trust');
+  await h.later();
+  assert.equal(h.sec.requests().length, 1, 'still there');
+  assert.equal(h.wakeRows().length, 0);
 });

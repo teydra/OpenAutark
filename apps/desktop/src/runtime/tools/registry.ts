@@ -1,6 +1,7 @@
 // The tool registry: one list of Autark tools, the same for every engine (an engine differs only in its direct offer,
 // core-sets.ts). shell.exec starts in the CLI engines' env (engines/wf-shim.ts agentEnv).
-// Owns: registration (remote tools get the optional `device` argument), the per-agent/per-mode offer (sorted, for prompt
+// Owns: registration (remote tools get the optional `device` argument, acting ones `waitFor`: waits/step.ts, run on the
+// PC that runs the step), the per-agent/per-mode offer (sorted, for prompt
 // caching) and the one call path: can it work here → company placement (placement.ts placeCompany) → coerce + validate →
 // device placement → leak redactor (secrets/guard.ts: a stored secret value arrives as its handle) → idempotency by
 // (run, call id): a resend while it runs gets its result, one cut off before its result is told so → run here, on a
@@ -32,7 +33,7 @@ import type { RuntimeServices, ToolRegistry } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
-import type { ActionDescription, Guest, GuestCall, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
+import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
 import { inCompany, isRecord, onPc, place, placeCompany, safeSelfId, withDeviceArg, type CompanyTarget } from './placement.ts';
@@ -45,8 +46,10 @@ import { noteLearned } from './learned.ts';
 import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
-import { gateToolCall } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
+import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
+import { prepareWait, withWaitArg } from '../waits/step.ts';
+import { WAIT_ARG } from '../waits/condition.ts';
 import '../contracts/vectors.ts';
 
 export { resolveDevice, withDeviceArg, type DeviceTarget } from './placement.ts';
@@ -104,7 +107,9 @@ export class Registry implements ToolRegistry {
 
   register(tool: ToolDef): void {
     if (!/^[a-z][a-z0-9_.-]{0,63}$/.test(tool.name)) throw new Error(`Invalid tool name: ${tool.name}`);
-    this.tools.set(tool.name, withDeviceArg(tool));
+    const surface = tool.watches?.surface;
+    if (surface && this.all().some((other) => other.name !== tool.name && other.watches?.surface === surface)) throw new Error(`Tool ${tool.name}: another tool already watches the ${surface}.`);
+    this.tools.set(tool.name, withWaitArg(withDeviceArg(tool)));
   }
 
   unregister(name: string): void {
@@ -113,6 +118,11 @@ export class Registry implements ToolRegistry {
 
   get(name: string): ToolDef | undefined {
     return this.tools.get(name);
+  }
+
+  /** The watch of a surface, from the one tool that declares it (waits/step.ts). */
+  private watcher(surface: SurfaceWatch['surface']): SurfaceWatch | undefined {
+    return [...this.tools.values()].find((tool) => tool.watches?.surface === surface)?.watches;
   }
 
   all(): ToolDef[] {
@@ -240,12 +250,14 @@ export class Registry implements ToolRegistry {
     // Sicher-Runde: the security gate; a wait counts as the call running. A call for a linked PC is gated there (the same
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).
+    let waited: string | undefined; // 09.12.2026: the step was held for the person's permission and allowed – its result says so first
     if (!target) {
-      const refused = (placedIn.target ? undefined : tool.refusedNow?.(ctx)) // before the gate: nobody approves what cannot run
-        ?? await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => toErrorData(error).message);
-      if (refused) { report(false); return refuse(refused); }
+      const early = placedIn.target ? undefined : tool.refusedNow?.(ctx); // before the gate: nobody approves what cannot run
+      const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
+      if (gated.refused) { report(false); return refuse(gated.refused); }
+      waited = gated.note;
     }
-    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest }, callId, idemKey, target?.name);
+    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest, ...(waited ? { waited } : {}) }, callId, idemKey, target?.name);
     this.running.set(idemKey, call);
     try { return await call; } finally { this.running.delete(idemKey); report(false); }
   }
@@ -302,8 +314,8 @@ export class Registry implements ToolRegistry {
 
   /** run → journal, for a call id that has not started before. A guest's output is redacted, never cut (its caller cuts
    *  and keeps a long one on its own PC), and a throw goes back to it as it is once journaled here (its caller reads it). */
-  private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
-    const { tool, args: input, action, ctx, company, guest } = call;
+  private async invoke(services: RuntimeServices, call: { tool: ToolDef; args: Record<string, unknown>; action: ActionDescription; ctx: ToolContext; company?: CompanyTarget; guest?: Guest; waited?: string }, callId: string, idemKey: string, device?: string): Promise<ToolOutput> {
+    const { tool, args: input, action, ctx, company, guest, waited } = call;
     const name = tool.name;
     // Summaries are redacted too: a tool may echo a filled value.
     const callData = { callId, args: preview(services.secrets, journalArgs(input, hiddenArgs(tool))), summary: preview(services.secrets, action.summary), category: tool.category, ...(device ? { device } : {}) };
@@ -312,13 +324,14 @@ export class Registry implements ToolRegistry {
     let output: ToolOutput;
     let thrown: unknown;
     try {
-      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, ctx);
+      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, ctx, action);
     } catch (error) {
       thrown = error;
       // A throw after an external call started may still have had an effect: never retry blindly.
       output = { ...failure(toErrorData(error).message + (guest ? '' : backLater(ctx, error))), effect: action.external ? { status: 'unknown' } : undefined };
     }
-    const { output: finalOutput, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name);
+    const { output: shown, blobIds } = guest ? { output: redactOutput(output, services.secrets), blobIds: [] } : await finalizeOutput(output, services, name);
+    const finalOutput: ToolOutput = waited ? { ...shown, content: [{ type: 'text', text: waited }, ...shown.content] } : shown; // the fact at its source: first line of what the model reads and the journal keeps
     if (callItem && action.external) {
       const status = finalOutput.effect?.status ?? (finalOutput.isError ? 'failed' : 'confirmed');
       safeUpdate(services, callItem, { effectStatus: status, data: { ...callData, ms: Date.now() - started, externalId: finalOutput.effect?.externalId } });
@@ -328,9 +341,14 @@ export class Registry implements ToolRegistry {
     return finalOutput;
   }
 
-  private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
+  private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, action: ActionDescription): Promise<ToolOutput> {
     const remote = ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services);
-    if (!remote) return normalizeOutput(await tool.run(input, ctx));
+    if (!remote) {
+      const wait = prepareWait(tool, input, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
+      if (!wait) return normalizeOutput(await tool.run(input, ctx));
+      if ('refused' in wait) return failure(wait.refused);
+      try { return await wait.after(normalizeOutput(await tool.run(wait.args, ctx))); } finally { wait.close(); }
+    }
     // Nothing ran there when the dial failed or was stopped (reachable: false) or that PC refused the call before
     // its tool ran (PEER_REFUSALS): a plain failure, never unknown.
     let result: unknown;
@@ -341,6 +359,11 @@ export class Registry implements ToolRegistry {
       }, ctx.signal);
     } catch (error) {
       if (!nothingRan(error)) throw error;
+      // An Autark from before `waitFor` refuses the argument itself, as a property it does not know.
+      if (input[WAIT_ARG] !== undefined && error.code === 'bad_request' && error.message.includes(`${WAIT_ARG}: unknown property`)) {
+        const pc = ctx.services.devices.list().find((device) => device.id === ctx.deviceId)?.name ?? ctx.deviceId;
+        return failure(`PC ${pc} runs an Autark without ${WAIT_ARG} – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.wait.`);
+      }
       return failure(error.message + backLater(ctx, error, ctx.deviceId));
     }
     return normalizeOutput(result);

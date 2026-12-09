@@ -17,6 +17,8 @@
 // (chat/addressed.ts; 15.11.2026 privacy fix: a colleague given a task in the person's chat had posted its closing text
 // there). Every final text (and a failed or stopped turn's partial text) is journaled as the run item 'Answer' (visibility
 // 'internal' when nothing of it reached a chat).
+// 09.12.2026 (task 3.4.32): a final text that is a written call (rebuild-text.ts writtenCall: "[ran …]", "<files.delete>…", its JSON)
+// is no answer – never posted; the person who waits gets one failed line with Retry (WRITTEN_CALL_LINE), the next turn MIMICKED_NOTE.
 // A turn the person stopped posts what it had written as a 'stopped' message (nothing when it wrote nothing); B-080: every
 // other interrupt (an important line, a shutdown) posts nothing, also with partial text – it stays in the run journal.
 // Ownership outcome of a task turn: a human Stop → 'stopped' (the task pauses, no retry); an important message or shutdown
@@ -59,7 +61,8 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { requestOf } from '../../shared/model/kept-line.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
-import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
+import { answeredAlready, MIMICKED_NOTE, saidThisRun, silentNote, WRITTEN_CALL_LINE } from './net-repeat.ts';
+import { writtenCall } from '../engines/rebuild-text.ts';
 import { healsItself, isOutage } from './outages.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { sameFailure, stallLine } from './stall-watch.ts';
@@ -183,9 +186,11 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
   let answer = '';
   if (stop === 'done') {
     answer = result.text || attempt.streamed;
-    const { blocks, rest, idle: marked } = chatBlocks(answer, { final: true });
+    const { blocks, rest: written, idle: marked } = chatBlocks(answer, { final: true });
     idle = marked;
-    const mimicked = onlyCallRecords(rest); // BEFUND §3: a turn that "called" a tool by writing its record ran nothing
+    const mimicked = writtenCall(written, (name) => services.tools.get(name) !== undefined); // BEFUND §3 + 3.4.32: see the header
+    const rest = mimicked ? '' : written;
+    if (mimicked) { answer = WRITTEN_CALL_LINE; try { services.runs.item(request.runId, { kind: 'note', data: { writtenCall: mimicked, text: written.slice(0, 2000) }, effectStatus: 'none' }); } catch { /* journal is best effort */ } }
     const cursor = had;
     const files = result.files ?? []; // engine outputs (e.g. generated images) reach a chat as attachments
     let awaited: string | undefined; // the chat of the person's line this turn owed an answer, when no block was for it
@@ -198,9 +203,9 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       const person = waiting && !out?.addressedChat(waiting) ? waiting : undefined;
       awaited = person;
       // 17.11.2026 (agents/net-repeat.ts): not into a chat this run already answered (wf send), never a rest of replayed-call records
-      const net = person && !mimicked && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: rest }) ? person : undefined;
-      if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked });
-      const closing = (chatId: string) => (mimicked || answeredAlready(services, { runId: request.runId, agentId, chatId, body: rest, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
+      const net = person && !answeredAlready(services, { runId: request.runId, agentId, chatId: person, body: mimicked ? WRITTEN_CALL_LINE : rest }) ? person : undefined;
+      if (person && !net) services.log.info('unaddressed answer kept in the run log', { agentId, runId: request.runId, conversationId: person, mimicked: !!mimicked });
+      const closing = (chatId: string) => (answeredAlready(services, { runId: request.runId, agentId, chatId, body: rest, call: { id: plan.callId!, upTo: turn.lastSeq } }) ? '' : rest);
       const toRead = call ? toCallChat(blocks, call, out, 'quiet') : '';
       const body = call ? toCallChat(blocks, call, out, 'aloud') || (toRead ? '' : closing(call)) : net ? rest : ''; // a quiet block is for reading: it stands in the chat, unsaid
       const where = call ?? net ?? (files.length && member ? conversationId : undefined);
@@ -213,6 +218,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       }
       const callMeta = call ? { call: { id: plan.callId!, participant: `agent:${agentId}`, name: plan.agent.name } } : {};
       if (toRead) { finalMessage = services.chats.postAgentMessage(call!, agentId, request.runId, { body: toRead, meta: { ...meta, ...callMeta }, silent: true }); todos(services, finalMessage); }
+      if (mimicked && net) finalMessage = services.chats.postAgentMessage(net, agentId, request.runId, { body: '', state: 'failed', meta: { ...meta, error: WRITTEN_CALL_LINE } });
       if (where && (body || files.length)) {
         finalMessage = services.chats.postAgentMessage(where, agentId, request.runId, {
           body, meta: { ...meta, ...callMeta },
@@ -237,26 +243,24 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     const partial = chatBlocks(attempt.streamed, { final: true }).rest;
     answer = attempt.streamed;
     const files = result.files ?? [];
-    // Einfach-Runde 2 point 3: a turn that met an account outage, a usage limit or a transient engine error puts its wake
-    // back (dispatch-runs.ts) – a chat's, a task's, a chat-free one's; an account outage always (owner: it never really
-    // aborts), a transient error unless a tool ran whose effect is unknown.
+    // Einfach-Runde 2 point 3: a turn that met an account outage, a usage limit or a transient engine error puts its wake back (dispatch-runs.ts) –
+    // a chat's, a task's, a chat-free one's; an account outage always (it never really aborts), a transient error unless a tool ran with unknown effect.
     const error = stop === 'limit' ? result.error ?? { code: 'rate_limited' as const, message: 'The usage limit of this account was reached.' } : result.error;
     wait = stop === 'error' || stop === 'limit'
       ? waitAfter(services, plan, error, attempt.toolCalls === 0 || effectsKnown(services, request.runId, attempt.toolCalls), accountName(turn.account)) : undefined;
-    // 09.12.2026: a turn cut for silence (stall-watch.ts) is the one outage the person is told: its wake still goes back, but a silent
-    // retry loop on a model that never answers looked like "working forever" – one plain line says what happened.
+    // 09.12.2026: a turn cut for silence (stall-watch.ts) is the one outage the person is told, in one plain line (its wake still goes back).
     const stalled = error?.details?.stalled === true;
     paused = wait !== undefined && accountOutage(error) && !stalled; // its wake goes back: no line, no failure
-    // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing – the live
-    // bar simply ends). Other interrupts leave nothing behind; an account outage leaves no line at all – no failed bubble,
-    // no Paused line: its work goes on by itself, its partial text stays in the run journal. A task turn's failure stays
-    // in the run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
+    // The person's stop posts what the turn had written, marked as stopped (nothing when it wrote nothing). Other interrupts and an account outage
+    // leave no line (no failed bubble, no Paused line: the work goes on, its partial text stays in the run journal). A task turn's failure stays in the
+    // run journal, unless the person's request in its room awaits it (08.12.2026: it stood as "<agent> has it").
     const stoppedByPerson = stop === 'interrupted' && request.control.stopKind === 'human';
+    const limit = error?.details?.modelContextRequired; const required = typeof limit === 'number' ? limit : undefined;
     const failure = stalled ? stallLine(typeof error?.details?.quietMs === 'number' ? error.details.quietMs : undefined) : result.error?.message ?? 'The turn failed.';
     const owed = () => {
       // The request of this room alone: a newer line folded in from another chat does not take its failure away.
       const asked = stop === 'error' ? personLine(services, plan, { control: { ...request.control, others: undefined } }, had) : undefined;
-      return asked !== undefined && !alreadySaid(services, asked, agentId, failure);
+      return asked !== undefined && !alreadySaid(services, asked, agentId, failure, required);
     };
     const shown = member && !plan.split && (!plan.task || owed());
     const goes = !files.length && (stop === 'interrupted' ? !stoppedByPerson || !partial : paused);
@@ -266,7 +270,8 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
       finalMessage = services.chats.postAgentMessage(conversationId!, agentId, request.runId, {
         ...(files.length ? { files } : {}),
         body: partial, state: stop === 'interrupted' ? 'stopped' : 'failed',
-        meta: { ...meta, error: stop === 'interrupted' ? undefined : failure },
+        meta: { ...meta, error: stop === 'interrupted' ? undefined : failure,
+          ...(stop === 'error' && required !== undefined ? { modelContextRequired: required, modelContextRejected: turn.route.modelId } : {}) },
       });
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
@@ -427,9 +432,9 @@ function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string):
 }
 
 /** This agent's failed line with this error already stands after `asked`: a retry that fails the same way adds nothing, whatever was posted in between. */
-function alreadySaid(services: RuntimeServices, asked: Message, agentId: string, error: string): boolean {
+function alreadySaid(services: RuntimeServices, asked: Message, agentId: string, error: string, required?: number): boolean {
   return services.chats.messages(asked.conversationId, { afterSeq: asked.seq, limit: 200 })
-    .some((message) => message.authorId === agentId && message.state === 'failed' && sameFailure(message.meta.error, error));
+    .some((message) => message.authorId === agentId && message.state === 'failed' && sameFailure(message.meta.error, error) && message.meta.modelContextRequired === required);
 }
 
 function summaryOf(text: string | undefined): string | undefined {

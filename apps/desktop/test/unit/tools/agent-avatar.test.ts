@@ -159,7 +159,8 @@ test('the bundled skill agent-portrait; the core rules no longer name it (B-047)
   assert.equal(parsed.data.name, 'agent-portrait');
   assert.ok(String(parsed.data.description).length <= 1024);
   assert.match(parsed.body, /A photo the person chose stays/);
-  assert.match(parsed.body, /No text, letters, logos/);
+  assert.match(parsed.body, /no words, border, logos or brands/);
+  assert.match(parsed.body, /Cut-paper editorial portrait/); // 3.4.24: one style for every company
   assert.match(parsed.body, /Square, 512 x 512 px/);
   // Owner 29.10.: agent threads on Codex keep Codex's image generation – the skill names it beside media.image.
   assert.ok(!AGENT_FEATURES_OFF.includes('image_generation'));

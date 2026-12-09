@@ -58,6 +58,7 @@ export function patchedAgent(agent: Agent, patch: Partial<Agent>, rules: PatchRu
   if (has('team')) next.team = cleared('team') ? undefined : cleanText(patch.team, 'team', 80).trim() || undefined;
   if (has('deviceId')) next.deviceId = cleared('deviceId') ? undefined : cleanText(patch.deviceId, 'device', 80);
   if (has('homes')) next.homes = cleanHomes(patch.homes); // the PCs it is at home on; none = all of the person's own (devices/sync/home.ts homesOf)
+  if (has('look')) next.look = cleared('look') ? undefined : cleanText(patch.look, 'look', 240).trim() || undefined; // 3.4.24: the agent's own look line
   if (has('voice')) {
     if (cleared('voice')) next.voice = undefined;
     else {

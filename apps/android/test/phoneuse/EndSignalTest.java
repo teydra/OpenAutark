@@ -57,7 +57,7 @@ public final class EndSignalTest {
         int askDone = bubble.indexOf("void askDone(boolean keep)");
         int flush = bubble.indexOf("if (endSignal.questionClosed()) { end(true); return; }", askDone);
         check(flush > askDone && bubble.indexOf("question = null;", askDone) < flush
-                && flush < bubble.indexOf("if (!keep && !shownBeforeQuestion)", askDone), "closing the question consumes done before restoring or hiding the old active bar");
+                && flush < bubble.indexOf("if (!keep && !shownBeforeQuestion", askDone), "closing the question consumes done before restoring or hiding the old active bar");
         check(bubble.contains("endSignal.stepStarted();\n            by ="), "a stale deferred completion cannot be used with a newer owner's name");
         check(bubble.contains("if (look != Look.DONE) render();"), "link loss does not retract a visible done label");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");

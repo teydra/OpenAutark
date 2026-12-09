@@ -5,12 +5,47 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.44
+
+Phone: while an AI uses the phone, you can tap its bubble and type to it. Your line goes to that AI at once and shows in the bubble. This needs the Android app 0.3.44; an older app shows no field. If a line cannot go out, your words come back into the field.
+Phone: the call button in the phone bubble no longer waits for the chat's name. With a chat chosen it starts the call right away; before, a slow or missing name could leave "the chat for the call is still loading" under the input, and the call never started (Android app 0.3.44).
+Phone: the bubble's call button also works on the first tap when the bubble has no chat yet: it takes your last chat and starts the call instead of saying "pick it here". The bubble's and the call's own words (buttons, notices, lines) are now English like the rest of the app (Accept, Decline, Calls); before, they came in German when your Autark profile language was German. The profile language still decides how agents speak with you and how your dictation is heard, and a change of it now reaches the phone without linking it again.
+Permissions: while an AI's step waits for your Allow once, Always or Decline, its task says "Waits for you: allow a step" in the Tasks list and at the top of the task. One tap opens the question. After you allow a step, the result starts with a line that says it waited and which button you pressed. This line also wins over an older "This model is too small for this task" line.
+Tasks: a new short list “Asked by you” shows what you gave to others – with who has it and what it is doing – until it is done (today’s done ones stay, faded). It no longer drowns in the long lists of everyone’s work.
+First setup: the AI card names a plan row as its button ("ChatGPT plan", "Claude plan", "Google plan"), with the program's name as the small grey line. Installing says "Installing the ChatGPT connection… (1–2 min)". While a plan sign-in is open and nothing else can answer, Continue reads "Continue without AI". The Manager's first greeting no longer asks about a password and a GitHub star; Autark asks once, after an AI's first finished reply. A company that already had replies counts as asked, so nothing is asked again. The Secure-mode line no longer shows over an open chat.
+Phone: recording a code or pattern for the AI is now your own Start and Stop. A small red bar waits at the top (drag it up or down), and nothing is seen before Start. ↺ Redo clears a try and ✕ cancels. The bar shows over the lock screen and keeps the screen on, and a second recording on the same phone is refused instead of ending the first. You have 90 seconds to tap Start and 90 more to tap Stop; a timeout says so on the phone. On the lock screen there is no Redo, because a second try would count against the lock. When the AI enters an unlock recording, the phone wakes and swipes up to the keypad or pattern by itself.
+Settings › Calendar: a calendar added by link shows a "Read only" tag and says how to let the team add appointments (connect Google, Microsoft or iCloud). When no connected calendar can take an appointment, the AI says so in one line and names the fix; it no longer hands out a Save link.
+Faces and voices: every AI gives itself its own face and its own voice. A new AI and, after this update, every AI that still has initials, an emoji or no voice gets one quiet task, "Give yourself a face and a voice" (one per AI, no chat line, no ping). It makes a cut-paper portrait and picks a voice no teammate has, from the voices this company's calls can speak (about 18 across OpenAI and Google). Settings › the AI › Voice shows it with a Play button, and Make a new portrait asks for a fresh face. A photo or voice you chose stays. On a call that runs on the other provider, the AI speaks with the voice of the same tone there.
+Calls: an AI may ring you as often as it needs. The limits of 3 rings an hour and one ring per AI every 30 minutes are gone. An AI still rings only once at a time, and your own "Display only" device setting and the night hours still keep a ring quiet.
+Mac: some older Mac installs show two macOS Keychain prompts once, when Autark moves its saved key to its own name. Choose Allow for both.
+Nothing from an older version has to be repaired; an unlock recording made before this still replays. An AI that already has a portrait and a voice keeps both, and one whose face-and-voice task was dropped does not get it again.
+
+## 0.3.43
+
+Phone: a big video, recording or picture from a chat now plays on the phone (it loads when the person taps "Load video", and shows how far it is), and Save to phone / Download saves a big file instead of showing a bare icon: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). A file that cannot be played, shown or saved says why in plain words and how to get it. Nothing is read or sent until the person taps.
+Linux: when Autark can’t open your computer’s password store, it explains what to do next in plain English. Find technical details under “More…”.
+Tasks: when an Ollama model is too small for a task, the task says why and offers Choose model next to Retry.
+Calendars: you can now connect Google Calendar and Outlook / Microsoft 365 with one click in Settings › Calendar – Autark brings its own Google and Microsoft apps, so nobody has to create one first. While Autark's Google app is in testing, only approved test accounts can connect and Google may show a verification warning. Other users can open Settings › Calendar › Advanced › "Use your own Google app" (or the Microsoft option) to connect new calendars with their own app instead. A calendar connected with an own app earlier keeps working and keeps using it.
+Calendar: agents can add a Zoom, Webex or other meeting link to a calendar event, add or remove people, and say why when they cancel (Outlook sends the reason to the invited). Google and Outlook events show a Zoom or Jitsi link the person wrote into the place or notes as the join link. On a personal Microsoft account, where Teams links cannot be made, the agent says so and uses another link.
+Calls: the ChatGPT plan's live voice is on by default for every ChatGPT login (an off stays off), and a call you join in a group uses it like a 1:1. The call screen says Connected as soon as the agent talks. Free voice: the first line comes without waiting for the model's cold load, and the end summary follows the call's language after a lone greeting. A live voice's filler words stay out of the chat.
+Secure mode: a held request without a stored step is skipped, not guessed.
+Linux: screen tools get real window positions also when Autark was started outside the graphical login.
+Privacy page: the Google user data section carries the Limited Use sentence.
+Calls on the phone: the call volume is lifted while a call runs and comes back after it; one tap on the sound button switches the speaker.
+Old data: a profile set aside by 0.3.29–0.3.38 can be brought back with 'Bring back all my old data' (Settings).
+Models: a model that writes its tool call as text gives one plain line, not the raw text; a stopped local server says 'Not running' with one Start Ollama line on every OS.
+Pictures with the Google Antigravity login are paused until its file limit is verified; transcription with it keeps working, and a used-up quota now says so for both.
+Calls: the Luna gate asks once more when its answer is still missing after 2 seconds.
+Files: a letter can be made as a PDF by Autark itself, and an .html file shows as a page, not as code.
+Nothing from an older version has to be repaired.
+
 ## 0.3.42
 
 GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a code is copied and github.com/login/device opens); no token to paste. An older pasted-token connection keeps working until the person signs in. OpenAutark is starred only after the person says yes.
 Connected apps: Settings › Apps lists Miro, Netlify and Microsoft Learn; an agent asked to connect something reads the same list first.
 Home Assistant and other apps on the home network (for example http://homeassistant.local:8123) connect over plain http when the person adds the address themselves in Settings › Apps.
 Permissions: after the person answers a permission ask with Allow once, Always or Decline in the ask's own view, the app goes back to the chat that asked; a waiting agent points to the open ask, not to Settings.
+Secure mode: a permission ask held only because of Secure mode says so on its card, with a one-tap Switch to Trust AI; after the switch, the asks whose step then ran close by themselves. The first-setup button reads "Start with Trust AI".
 Phone: the red recording bar says to tap ✓ Done when the code or pattern is entered, and its buttons fit small screens.
 Nothing from an older version has to be repaired.
 

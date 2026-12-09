@@ -46,10 +46,12 @@ export interface CalendarSources {
   row(rowId: string): CalendarEvent | undefined;
   /** The source the AI's entries go into: `sourceId`, else the owner's first connected calendar that can write now; else why none. */
   writer(ownerId: string, sourceId?: string): { source: CalendarSource } | { reason: string };
+  /** Why the AI's entries cannot go into this calendar now, with the way out (undefined: they can). */
+  whyNot(sourceId: string): string | undefined;
   /** Creates (no `rowId`) or changes (`rowId`: a row of a connected calendar the person organizes) an entry there; the row as it is now. */
   putMeeting(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent>;
-  /** Removes the entry a row is the copy of (the organizer's removal cancels it for everyone). */
-  removeMeeting(rowId: string): Promise<void>;
+  /** Removes the entry a row is the copy of (the organizer's removal cancels it for everyone, with `reason` where the calendar takes one). */
+  removeMeeting(rowId: string, reason?: string): Promise<void>;
   /** Answers the invitation a row is the copy of; the row as it is now (undefined: it left the calendar). */
   replyMeeting(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined>;
   /** Other people's busy times by address, through the owner's calendars that can tell (Microsoft); `unknown` where none can. */

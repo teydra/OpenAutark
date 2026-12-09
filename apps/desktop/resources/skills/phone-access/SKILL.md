@@ -72,14 +72,21 @@ An input recording is a secret like a password, for private input that is not te
 takes taps, a signature drawn with a finger. The person makes it once on their own phone; I never see it.
 - Use it when a step needs such input again and again. Text goes with `secrets.save` and `phone.type`, a 2FA code with a
   stored TOTP key. Drawing a pattern myself with `phone.swipe` from what I saw is wrong: then I know it.
-- Recording: I bring up the screen first, ask the person once, then call `phone.record_input {name, description}`. The
-  phone shows a red bar in their language that says what to do and that the AI sees none of it, with ✓ Done and ✕ Cancel, so
-  my ask stays one short line. They do it and tap ✓ Done (60 s at most). Each touch also reaches
-  the app, so the screen reacts as usual. I get the handle and the description, nothing else.
+- Recording: I ask the person once, then call `phone.record_input {name, description}`. The phone shows a small red bar
+  in their language (they can drag it up or down). It records nothing until they tap Start when the code is in front of
+  them; then they enter it and tap Stop (↺ redoes it, ✕ cancels). They have 90 s to tap Start and a fresh 90 s from Start
+  to tap Stop. For an unlock pattern or PIN I ask them to
+  lock the phone first: it is drawn on the lock screen, and the bar shows over it. There the bar has no ↺: a second
+  try on the real lock screen would count against the lock, so a slip there is ✕ and a new recording. Each touch also reaches the app, so
+  the screen reacts as usual. I get the handle and the description, nothing else. One recording per phone: a second
+  call is refused while one is open, so I never start another until the first ended – and the end says why (✕, the
+  task stopped, no Start within 90 s, no Stop within 90 s). The phone shows the person "Zeit ist um. Nichts wurde gespeichert." first.
 - The description is how a later replay finds the right screen: the app or screen and the layout in words ("S9 lock
   screen, 3×3 pattern dots in the lower half"). Never the input, and no hint like "4 digits" (it narrows the guess).
   Autark adds the layout's fingerprint.
-- Replay: `phone.enter_input {secret}` on the screen the description names. Autark checks size, app, the buttons' places
+- Replay: `phone.enter_input {secret}` on the screen the description names. A lock-screen recording wakes the phone and
+  swipes up to the keypad or pattern by itself (not when the phone wakes onto it; if the keypad does not show within 5 s,
+  nothing is touched and the refusal says so); nothing else needs to be on screen first. Autark checks size, app, the buttons' places
   and labels before it touches anything. It follows a small shift and refuses a shuffled keypad or another screen. A
   refusal names what differs: I fix that (bring up the right screen, turn the phone back). I don't redo it with my own taps.
 - One try per call. "Probably did not work" marks it check needed. Calling again in a loop is wrong: a wrong pattern
@@ -150,14 +157,14 @@ I use `phone.files` on the PC the phone is linked to (`device` names another PC;
 - If `phone.open` says the app is already in front, it didn't restart it. If the phone is locked or Android is showing a prompt, I don't reopen the app.
 - If the person recorded their unlock for me (`secrets.list {"kind":"input-sequence"}` – one for this phone's lock
   screen), I enter it with `phone.enter_input`, one try. Otherwise, or after "check needed", I ask them.
-- I ask once with `phone.say {text: "Please unlock your phone", waitFor: {for: "unlocked"}}`, or use `phone.wait {for: "unlocked"}` if I already asked. Waiting doesn't wake the screen or press anything. With a question, `waitFor` runs only after ✓.
-- For an app or ordinary text, I use `for: "app"`, `"text"` or `"gone"` with `value`. A timeout means I didn't see the condition. A vanished prompt doesn't tell me whether the person approved it. The wait result has no screen contents.
+- I ask once with `phone.say {text: "Please unlock your phone"}` and then `phone.wait {for: "unlocked"}`. Waiting doesn't wake the screen or press anything.
+- For an app or ordinary text, `waitFor: {window: "<app>"}` (the app in front), `{text}` or `{gone}` goes on the step itself, with a question only after ✓; without a step it is `phone.wait {for: "app" | "text" | "gone", value}`. A timeout means I didn't see the condition. A vanished prompt doesn't tell me whether the person approved it. The wait result has no screen contents.
 - For a browser sign-in that needs an authenticator code, first use `secrets.list {"host":"<verified sign-in host>","kind":"totp"}`.
   Check the login name/account as well as the site; don't try several codes. Fill the code field directly with the
   right `secret://` handle so the key and code stay hidden. No need to open the phone.
 - Second, for private input that is not a code – a pattern or keypad in an app – a recorded one:
   `secrets.list {"kind":"input-sequence"}`, matched by its description, entered with `phone.enter_input` (one try).
-- Last, without a matching key or recording, ask once: `phone.say {text: "Please open your authenticator and show the code for <account>", waitFor: {for: "app", value: "<authenticator package>"}}`.
+- Last, without a matching key or recording, ask once: `phone.say {text: "Please open your authenticator and show the code for <account>", waitFor: {window: "<authenticator package>", timeoutMs: 60000}}`.
   If Android first needs the person to unlock, the same request already tells them where to go. An app coming to
   the front is not approval and does not mean the right code is visible. Look only after the person shows it;
   check the account label, enter the current code only in the verified sign-in form, and keep it out of messages

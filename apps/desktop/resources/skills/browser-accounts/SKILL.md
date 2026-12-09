@@ -68,7 +68,7 @@ logins. Their own browsers on this PC usually have them.
   `browser.act` value `"secret://<handle id>"`. The current code is entered without my seeing it. If several
   results might be the account, don't try them in turn.
 - With no matching key, ask the person once in the phone bubble to open their authenticator and show the code
-  for that account. Use `phone.say` with `waitFor: {for: "app", value: "<authenticator package>"}` and follow
+  for that account. Use `phone.say` with `waitFor: {window: "<authenticator package>", timeoutMs: 60000}` and follow
   phone-access: only read it after they show it. If the phone is unavailable, use a secret form instead.
 - Right after the sign-in succeeds, check the site's security settings. Under the accounts trust agreement
   (in Trust AI, part of the job), add a separate authenticator for this login if the site supports it.

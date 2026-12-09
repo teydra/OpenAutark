@@ -8,7 +8,7 @@
 // Never: imports electron (the parent port is passed in).
 
 import type { Host, HostCapture } from './host.ts';
-import { AUDIO_DECODE_LIMITS, IMAGE_LIMITS, KEYFRAME_LIMITS } from '../shared/api/host-bridge.ts';
+import { AUDIO_DECODE_LIMITS, IMAGE_LIMITS, KEYFRAME_LIMITS, PDF_LIMITS } from '../shared/api/host-bridge.ts';
 import { PREVIEW_LIMITS } from '../shared/model/video-preview.ts';
 import type { AppInfo, HostOp, HostOps, HostResponse, PowerEvent } from '../shared/api/host-bridge.ts';
 import { WorkforceError } from '../shared/errors.ts';
@@ -33,6 +33,7 @@ const TIMEOUTS: Partial<Record<HostOp, number>> = {
   openPath: 10 * 60_000, // B-080: Windows answers an open once its app chooser or the app's first start is done (an editor took 29 s)
   'media.analyze': ANALYZER_MS, 'media.audio': ANALYZER_MS, 'media.image': ANALYZER_MS,
   'media.preview': (PREVIEW_LIMITS.waiting + 1) * PREVIEW_LIMITS.jobMs + 15_000, // 17.11.2026: its own queue, every job at its own time
+  'pdf.print': (PDF_LIMITS.waiting + 1) * PDF_LIMITS.jobMs + 15_000, // 08.12.2026: its own queue (main/print-pdf.ts)
   sideBrowser: SIDE_CALL_MAX_MS, // B-055: a browser.wait or a 20-step batch in the side browser (01.12.2026: an act stops itself after SIDE_ACT_BUDGET_MS)
 };
 
@@ -97,6 +98,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
       image: (input) => bridge.call('media.image', input), // B-058 G10: any stored image → JPEG/PNG ≤ maxPx
       preview: (input) => bridge.call('media.preview', input), // 17.11.2026: a video → a light H.264/MP4 copy in a temp file
     },
+    printPdf: async (html) => (await bridge.call('pdf.print', { html })).data, // 08.12.2026: main/print-pdf.ts
     sideBrowser: (call) => bridge.call('sideBrowser', call), // B-055: main/side-driver (the person's side browser)
     sideView: { // B-076: main/side-driver/caster.ts (a side tab watched from another PC or a phone)
       cast: (args) => bridge.call('sideCast', args), input: (args) => bridge.call('sideInput', args), nav: (args) => bridge.call('sideNav', args),
@@ -115,6 +117,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
     // Main answers first and restarts the utility process afterwards (RuntimeHost).
     restart: async () => { await bridge.call('runtime.restart', {}); },
     repairFresh: async schema => { await bridge.call('repair.fresh', { schema }); },
+    repairBringBack: async appSchema => { await bridge.call('repair.bringBack', { appSchema }); },
     repairRelaunch: async () => { await bridge.call('repair.relaunch', {}); },
     repairDownloads: async () => (await bridge.call('repair.downloads', {})).path,
     // Best effort: an older main without the op keeps its normal boot timeout.

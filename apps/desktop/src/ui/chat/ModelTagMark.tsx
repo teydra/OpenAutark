@@ -11,7 +11,7 @@ export function ModelTagMark(props: { tag: ModelTagView | undefined; class?: str
   if (!tag) return null;
   return (
     <span class={`message-model${props.class ? ` ${props.class}` : ''}`} title={tag.title}>
-      {tag.pinned && <Icon name="push-pin" size={11} />}<span class="message-model-name">{tag.name}</span>
+      {tag.pinned && <Icon name="push-pin" size={11} />}<span class="message-model-name">{tag.label}</span>
     </span>
   );
 }

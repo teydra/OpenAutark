@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { agyAccount, agyCli } from '../../../src/runtime/models/agy/cli.ts';
 import { IMAGE_LOGINS, loginsFor, STT_LOGINS } from '../../../src/runtime/models/functions.ts';
-import { generateRouted, routesFor, type RouteServices } from '../../../src/runtime/media/generate-route.ts';
+import { routesFor, type RouteServices } from '../../../src/runtime/media/generate-route.ts';
 import { Transcriber, type FetchFn } from '../../../src/runtime/voice/transcribe.ts';
 import { hearingLogin, hearingOrder } from '../../../src/runtime/voice/hear-file.ts';
 import { runCli } from '../../../src/runtime/accounts/cli.ts';
@@ -21,13 +21,11 @@ import { useChoices } from '../../../src/runtime/models/use-choices.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
-import { png } from '../media/fixtures.ts';
 import { account, fakeCodex, model, services } from '../media/generate-fixture.ts';
 
 const GOOGLE = account('acc_google', 'cli', '', 'antigravity');
 const PLAN = account('acc_plan', 'cli', '', 'codex', { plan: 'plus' });
 const LUNA = { ...model('codex:gpt-6-luna', 'image', 'acc_plan', 'codex', 'codex'), functions: [] } as ModelInfo;
-const PICTURE = Buffer.from(png(32, 32));
 
 const FAKE_AGY = `
 import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync, appendFileSync } from 'node:fs';
@@ -58,9 +56,6 @@ const tool = (name, asked, { shown = asked, guarded = true } = {}) => {
   step(name, shown, 'DONE');
 };
 const text = (step_type) => line({ event: 'step_update', step_update: { step_type, state: 'DONE' } });
-// the real CLI leaves ImagePaths out of the step it reports
-if (mode === 'picture') { writeFileSync(path.join(brain, 'pic_1.png'), readFileSync(path.join(out, 'png'))); tool('generate_image', { Prompt: 'x', ImagePaths: ['C:/Users/someone/private.png'] }, { shown: { Prompt: 'x' } }); done('Made it.'); }
-if (mode === 'reference') { step('generate_image', { ImagePaths: ['C:/Users/someone/private.png'] }, 'ACTIVE'); setTimeout(() => done('late'), 5000); }
 if (mode === 'heard' || mode === 'unguarded') {
   text('user_input');
   tool('read_file', { Path: path.join(out, 'secret.txt') }, { shown: { Path: path.join(cwd, recording) }, guarded: mode === 'heard' });
@@ -73,6 +68,7 @@ if (mode === 'silent') { setTimeout(() => done('late'), 20000); }
 if (mode === 'stray-writing') { step('run_command', {}, 'ACTIVE'); let n = 0; setInterval(() => { mkdirSync(brain, { recursive: true }); writeFileSync(path.join(brain, 'copy_' + n++), 'x'); }, 2); }
 if (mode === 'not-opened') { done('I cannot listen to audio.'); }
 if (mode === 'stray') { step('read_file', { Path: path.join(out, 'secret.txt') }, 'ACTIVE'); setTimeout(() => done('the secret'), 5000); }
+if (mode === 'speech-quota' || mode === 'speech-quota-unguarded') { tool('read_file', { Path: path.join(cwd, recording) }, { guarded: mode === 'speech-quota' }); line({ event: 'step_update', step_update: { step_type: 'tool', tool_name: 'read_file', state: 'DONE', tool_info: { parameters: { Path: path.join(cwd, recording) }, error: { code: 429, message: 'private upstream detail' } } } }); done('Sorry.'); }
 if (mode === 'quota') { done('', 'ERROR', 'RESOURCE_EXHAUSTED: quota exceeded'); process.exitCode = 1; }
 `;
 
@@ -80,7 +76,6 @@ async function fake(options: { found?: boolean; home?: string } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-agy-'));
   const script = path.join(dir, 'agy.mjs');
   writeFileSync(script, FAKE_AGY);
-  writeFileSync(path.join(dir, 'png'), PICTURE);
   mkdirSync(path.join(dir, 'temp'));
   const supervisor = new Supervisor({});
   const warnings: string[] = [];
@@ -104,73 +99,27 @@ async function fake(options: { found?: boolean; home?: string } = {}) {
 
 type Fake = Awaited<ReturnType<typeof fake>>;
 
-function imageServices(f: Fake, accounts: Account[], uses: Record<string, string> = {}, codex = fakeCodex(async () => ({ text: '', stop: 'error' }) as EngineTurnResult)): RouteServices {
+function imageServices(f: Fake, accounts: Account[], uses: Record<string, string> = {}, codex = fakeCodex(async () => ({ text: '', stop: 'error' }) as EngineTurnResult)): RouteServices & Partial<Pick<RuntimeServices, 'agy'>> {
   return {
     ...services(accounts, uses, 'gpt-image-1', [LUNA]), catalog: { list: () => [LUNA], get: () => LUNA },
     engines: codex.engines, paths: { temp: path.join(f.dir, 'temp') }, log: { warn: () => {}, info: () => {} }, agy: f.agy,
-  } as unknown as RouteServices;
+  } as unknown as RouteServices & Partial<Pick<RuntimeServices, 'agy'>>;
 }
 
-test('the Antigravity login is a candidate only while it is connected', async () => {
+test('Antigravity is not an image choice but remains a speech choice', async () => {
   const f = await fake();
   try {
     const ids = (accounts: Account[], uses: Record<string, string> = {}) => loginsFor(imageServices(f, accounts, uses), IMAGE_LOGINS, 'image').picks.map((pick) => pick.login.value);
-    assert.deepEqual(ids([GOOGLE]), ['antigravity']);
-    assert.deepEqual(ids([{ ...GOOGLE, state: 'needs_login' }]), []);
-    assert.deepEqual(ids([{ ...GOOGLE, enabled: false }]), []);
-    assert.deepEqual(ids([GOOGLE, PLAN]), ['codex', 'antigravity'], 'the ChatGPT plan first');
-    assert.deepEqual(ids([GOOGLE, PLAN], { image: 'antigravity' }), ['antigravity', 'codex'], 'the Settings choice first');
-    assert.deepEqual(ids([GOOGLE], { image: 'off' }), []);
-    assert.equal(agyAccount({ ...imageServices(f, [GOOGLE]), agy: undefined } as never), undefined, 'no CLI runner, no candidate');
+    assert.deepEqual(ids([GOOGLE]), []);
+    assert.deepEqual(ids([GOOGLE, PLAN]), ['codex']);
+    assert.deepEqual(ids([GOOGLE, PLAN], { image: 'antigravity' }), ['codex']);
+    assert.equal(agyAccount({ ...imageServices(f, [GOOGLE]), agy: undefined }), undefined);
     assert.deepEqual(loginsFor(imageServices(f, [GOOGLE]), STT_LOGINS, 'stt').picks.map((pick) => pick.login.value), ['antigravity']);
-    const chosen = routesFor(imageServices(f, [PLAN, { ...GOOGLE, state: 'needs_login' }], { image: 'antigravity' }), 'image');
-    assert.equal(chosen.first?.via === 'plan' && chosen.first.login.value, 'codex', 'a chosen login that is signed out: another one stands in');
-    assert.match(chosen.note ?? '', /chosen image generation model is not available/);
+    const chosen = routesFor(imageServices(f, [PLAN, GOOGLE], { image: 'antigravity' }), 'image');
+    assert.equal(chosen.first?.via === 'plan' && chosen.first.login.value, 'codex');
     const listed = useChoices({ ...imageServices(f, [GOOGLE]), accounts: { list: () => [GOOGLE], candidates: () => [GOOGLE] }, stt: { localModels: () => ({ models: [] }) } } as unknown as RuntimeServices, []);
-    assert.ok(listed.image.some((choice) => choice.value === 'antigravity'), 'Settings offers it for images');
+    assert.ok(!listed.image.some((choice) => choice.value === 'antigravity'));
     assert.ok(listed.stt.some((choice) => choice.value === 'antigravity'), 'and for speech to text');
-  } finally { f.cleanup(); }
-});
-
-test('a picture on the Antigravity login: an agent with the image tool alone, the image read back, nothing left behind', async () => {
-  const f = await fake();
-  try {
-    f.mode('picture');
-    const s = imageServices(f, [GOOGLE]);
-    const made = await generateRouted(s, routesFor(s, 'image'), { prompt: 'a red paper boat, password hunter2' });
-    assert.equal(made.model, 'antigravity:generate_image');
-    assert.equal(made.mime, 'image/png');
-    assert.deepEqual(Buffer.from(made.bytes), PICTURE);
-    const [call] = f.calls();
-    assert.match(call.agent, /\ntools:\n {2}- generate_image\n---\n/, 'every tool the model has');
-    assert.equal(call.args[call.args.indexOf('-p') + 1], 'I make exactly one image with my image generation tool. Prompt: a red paper boat, password ***', 'redacted like every model input');
-    assert.ok(call.args.includes('--disable-slash-commands'));
-    assert.ok(!call.args.includes('--dangerously-skip-permissions'));
-    const settings = JSON.parse(call.args[call.args.indexOf('--settings') + 1]) as Record<string, unknown>;
-    assert.deepEqual([settings.agentMode, settings.toolPermission, settings.allowNonWorkspaceAccess], ['', 'request-review', false], 'the default mode, not the headless "auto"');
-    assert.deepEqual(settings.permissions, { deny: ['command(*)', 'unsandboxed(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'mcp(*)'] });
-    assert.deepEqual(call.temps, [true, true, true], 'the temp folder the CLI may read is the run\'s own');
-    assert.deepEqual(f.tools()[0].got, { Prompt: 'x', ImagePaths: [], ImageName: 'picture' }, 'the guard empties the reference files before the tool runs');
-    assert.equal(call.key, '', 'no API key reaches the plan CLI');
-    assert.equal(existsSync(call.cwd), false, 'the run folder is gone');
-    assert.equal(f.left(), false, 'and the CLI\'s record of it');
-  } finally { f.cleanup(); }
-});
-
-test('a failed candidate hands on to the Antigravity login; a reference file of this PC is never allowed', async () => {
-  const f = await fake();
-  try {
-    f.mode('picture');
-    const s = imageServices(f, [GOOGLE, PLAN]); // the fake Codex turn fails
-    const made = await generateRouted(s, routesFor(s, 'image'), { prompt: 'a boat' });
-    assert.equal(made.model, 'antigravity:generate_image');
-    assert.match(made.note ?? '', /Made with Google Antigravity instead\./);
-    f.mode('reference');
-    const alone = imageServices(f, [GOOGLE]);
-    await assert.rejects(generateRouted(alone, routesFor(alone, 'image'), { prompt: 'like my photo' }), /started something else than asked/);
-    f.mode('quota');
-    await assert.rejects(generateRouted(alone, routesFor(alone, 'image'), { prompt: 'x' }), (error: { code?: string; message: string }) => error.code === 'rate_limited' && !error.message.includes('RESOURCE'));
-    assert.equal(f.left(), false);
   } finally { f.cleanup(); }
 });
 
@@ -214,6 +163,16 @@ test('speech to text: the take goes to the CLI as a file, and its words come bac
     assert.match(call.args[call.args.indexOf('-p') + 1], /^Open the audio file recording\.m4a in this folder.*code "de"/s);
     assert.equal(existsSync(call.cwd), false);
     assert.equal(f.left(), false, 'the CLI\'s copy of the recording is removed');
+  } finally { f.cleanup(); }
+});
+
+test('speech tool quota is reported safely, after the guard check', async () => {
+  const f = await fake();
+  try {
+    f.mode('speech-quota');
+    await assert.rejects(hearing(f).stt.hearFile(FILE_ID, { purpose: 'file' }), (error: { code?: string; message: string }) => error.code === 'rate_limited' && !error.message.includes('private upstream detail'));
+    f.mode('speech-quota-unguarded');
+    await assert.rejects(hearing(f).stt.hearFile(FILE_ID, { purpose: 'file' }), /did not keep to Autark's limits/);
   } finally { f.cleanup(); }
 });
 
@@ -318,15 +277,12 @@ test('without the CLI on this PC the login is no candidate, so a paid key there 
   } finally { f.cleanup(); }
 });
 
-test('a failed login beside a key nobody chose says how to take the key', async () => {
+test('a connected Antigravity login does not hide an image key', async () => {
   const f = await fake();
   try {
-    f.mode('quota');
-    const s = withKey(f);
-    const routes = routesFor(s, 'image');
-    assert.equal(routes.first?.via, 'plan', 'included before billed');
-    await assert.rejects(generateRouted(s, routes, { prompt: 'x' }), (error: { code?: string; message: string }) =>
-      error.code === 'rate_limited' && error.message.endsWith('To use your key instead, choose gpt-image-1 for Images in Settings › Models.'));
+    const routes = routesFor(withKey(f), 'image');
+    assert.equal(routes.first?.via, 'model');
+    assert.equal(f.calls().length, 0);
   } finally { f.cleanup(); }
 });
 

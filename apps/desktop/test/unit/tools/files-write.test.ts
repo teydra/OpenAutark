@@ -1,12 +1,13 @@
 // B-080 wave 3 (live 09.11.2026: a receipt screenshot and a 40 kB JSON could not leave a Codex exec script – the only way
 // out was the command line, which ends at 32,767 characters: os error 206): files.write (tools/builtin/files.ts) writes
 // text as UTF-8 and, with base64: true, bytes – content as plain base64 or a whole data: URL – appended or not, of any
-// size up to its schema's bound, since the content travels as an argument.
+// size up to its schema's bound, since the content travels as an argument. 08.12.2026: a .pdf given as text (Markdown or a
+// whole HTML page) is printed by the app (host.printPdf), so a letter is one call.
 // Owns: these assertions only. Never: writes outside its temp folder.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
@@ -80,4 +81,62 @@ test('files.write: reachable for every engine (no engine audience), base64 in it
   assert.equal(tool.inputSchema.properties.content.maxLength, 20_000_000);
   assert.ok(tool.description.startsWith('Creates, overwrites or appends to a file anywhere on this PC, as text or bytes.'), tool.description);
   assert.doesNotMatch(tool.description, /\b(you|must|never|only if|allowed)\b/i, 'first person, facts');
+});
+
+/** files.write on a host that prints (`prints: false`: headless, no printPdf). */
+function printing(t: { after(fn: () => void): void }, prints = true) {
+  const w = world(t);
+  const pages: string[] = [];
+  const host = prints ? { printPdf: async (html: string) => { pages.push(html); return Buffer.from('%PDF-1.4\n<< /Type /Pages >>\n<< /Type /Page >>\n<< /Type /Page >>'); } } : {};
+  const ctx = { services: { paths: { workspace: w.workspace }, host } } as never;
+  const call = async (args: Record<string, unknown>) => {
+    const out = await w.tool.run(args as never, ctx) as ToolOutput;
+    const part = out.content[0];
+    return { failed: out.isError === true, text: part.type === 'text' ? part.text : '' };
+  };
+  return { ...w, pages, call };
+}
+
+test('files.write: Markdown to a .pdf path is printed – line breaks kept, the file name as title, the pages counted', async (t) => {
+  const w = printing(t);
+  const out = await w.call({ path: 'letters/Antrag.PDF', content: 'Max Muster\nHauptstraße 1\n\nSehr geehrte Damen und Herren,' });
+  assert.equal(out.failed, false, out.text);
+  const file = path.join(w.workspace, 'letters', 'Antrag.PDF');
+  const bytes = readFileSync(file);
+  assert.ok(bytes.toString('latin1').startsWith('%PDF-'), 'the PDF, not the text');
+  assert.deepEqual(JSON.parse(out.text), { ok: true, path: file, bytes: bytes.length, pages: 2 });
+  assert.equal(w.pages.length, 1);
+  assert.match(w.pages[0]!, /^<!doctype html><html><head><meta charset="utf-8"><title>Antrag<\/title><style>@page \{ size: A4;/);
+  assert.match(w.pages[0]!, /<p>Max Muster<br>Hauptstraße 1<\/p>/, 'an address stays two lines');
+});
+
+test('files.write: a whole HTML page to a .pdf path is printed as it is (a title added where it has none)', async (t) => {
+  const w = printing(t);
+  const html = '<!DOCTYPE html>\n<html lang="de"><head><style>@page { margin: 30mm }</style></head><body><p>Grüße</p></body></html>';
+  await w.call({ path: 'brief.pdf', content: html });
+  assert.equal(w.pages[0], html.replace('<head>', '<head><title>brief</title>'));
+  const titled = '<html><head><title>Mine</title></head><body>x</body></html>';
+  await w.call({ path: 'b.pdf', content: titled });
+  assert.equal(w.pages[1], titled);
+});
+
+test('files.write: PDF source, bytes and other paths are written as given; a PDF is not appended to', async (t) => {
+  const w = printing(t);
+  await w.call({ path: 'raw.pdf', content: '%PDF-1.4 by hand' });
+  await w.call({ path: 'bytes.pdf', content: Buffer.from('%PDF-bytes').toString('base64'), base64: true });
+  await w.call({ path: 'note.md', content: '# not a pdf' });
+  assert.equal(w.pages.length, 0);
+  assert.equal(readFileSync(path.join(w.workspace, 'raw.pdf'), 'utf8'), '%PDF-1.4 by hand');
+  const out = await w.call({ path: 'raw.pdf', content: 'more', append: true });
+  assert.equal(out.failed, true);
+  assert.match(out.text, /cannot be appended to/);
+  assert.equal(readFileSync(path.join(w.workspace, 'raw.pdf'), 'utf8'), '%PDF-1.4 by hand');
+});
+
+test('files.write: without the app window it says so and writes nothing – never Markdown under a .pdf name', async (t) => {
+  const w = printing(t, false);
+  const out = await w.call({ path: 'out/letter.pdf', content: 'Dear Sir' });
+  assert.equal(out.failed, true);
+  assert.match(out.text, /No PDF was written: this Autark runs without its window/);
+  assert.equal(existsSync(path.join(w.workspace, 'out')), false);
 });

@@ -7,7 +7,9 @@ package com.teydralab.autark.android;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class CallAudioRouteRule {
     private CallAudioRouteRule() {}
@@ -44,6 +46,42 @@ public final class CallAudioRouteRule {
             }
         }
         return out;
+    }
+
+    /** The share of the voice-call volume range a call never starts below: close to the ear, a speaker across the table (percent). */
+    static final int FLOOR_EARPIECE = 70, FLOOR_SPEAKER = 90, FLOOR_BLUETOOTH = 70;
+
+    /**
+     * The voice-call volume (steps 0..max) a call on `route` gets: the present one, or the route's floor when that is louder – a
+     * phone that never made a call here sits at Android's low default, which made the agent's voice almost inaudible. Never lowers.
+     */
+    public static int volumeFor(String route, int current, int max) {
+        if (max <= 0) return current;
+        int percent = SPEAKER.equals(route) ? FLOOR_SPEAKER : BLUETOOTH.equals(route) ? FLOOR_BLUETOOTH : FLOOR_EARPIECE;
+        int floor = (max * percent + 99) / 100;
+        return Math.min(max, Math.max(current, floor));
+    }
+
+    /**
+     * One call's voice-call volume. The call stream is the phone's own call volume, so the level before the call comes back at its end
+     * (`before`). Each route is lifted to its floor once, on the call's first arrival there: a turn-down with the volume keys during the
+     * call stays, also after switching to the speaker and back. Pure, so the host test pins it.
+     */
+    static final class CallVolume {
+        private final int before;
+        private final Set<String> lifted = new HashSet<>();
+
+        CallVolume(int before) { this.before = before; }
+
+        /** The level the phone had before the call. */
+        int before() { return before; }
+
+        /** The level to set on arriving at `route` (now `now` of `max` steps), or -1 to leave it: only a route's first arrival lifts. */
+        int arrive(String route, int now, int max) {
+            if (route == null || !lifted.add(route)) return -1;
+            int next = volumeFor(route, now, max);
+            return next == now ? -1 : next;
+        }
     }
 
     /**

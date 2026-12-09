@@ -194,9 +194,9 @@ export class AccountServiceImpl implements AccountServiceContract {
   private save(input: Account): Account {
     const account = input.state === 'error' || input.checkMessage === undefined ? input : { ...input, checkMessage: undefined }; // a reason lasts as long as the failing
     this.homes.note(account); // the home's note names the login's e-mail: another company adopts it by that
-    this.repo.save(account);
-    this.deps.bus.emit('account.upserted', account);
-    return account;
+    const stored = this.repo.save(account);
+    this.deps.bus.emit('account.upserted', stored);
+    return stored;
   }
 
   /** Also checks terminal sign-ins whose window may still be open (Settings asks when the person comes back). */

@@ -154,6 +154,7 @@ export class CallTalker {
       const { agentId, team } = this.voiceOf(conversationId, callId);
       const held = this.calls.get(conversationId);
       if (!agentId || held?.callId === callId) return;
+      this.s.stt?.warm?.(); // 09.12.2026: the first line is heard by a loaded model, not one that loads with it (~8 s cold)
       this.open(conversationId, callId, agentId, team).chat.open();
     } catch (error) {
       this.s.log.warn('call voice did not open', { conversationId, error: String(error) });

@@ -46,6 +46,8 @@ export interface Agent {
   template?: string; // template key it was hired from
   /** Speaking voice of the speech model (e.g. "nova"), the default of media.speak (MM3); undefined = the model's default. */
   voice?: { name?: string; speed?: number };
+  /** The agent's own look line (3.4.24): what stands out at thumbnail size – hair outline, face shape, collar. The team's lines are read for the mix-up check. */
+  look?: string;
   createdBy: string; // 'human' or an agent id
   createdAt: number;
   updatedAt: number;

@@ -4,28 +4,25 @@
 // keeps what is Microsoft's own: reading the sync window (the whole window every time – syncs are rare), writing an
 // entry into the main calendar (with attendees Outlook sends the invitations; `online` asks for a Teams link), removing
 // it (the organizer's removal cancels it), answering an invitation and other people's free/busy (getSchedule). The
-// client id: settings.calendar.microsoftClientId, WORKFORCE_MICROSOFT_CLIENT_ID, or the one built in. Without any, a
+// client id: settings.calendar.microsoftClientId (the person's own app), WORKFORCE_MICROSOFT_CLIENT_ID, or Autark's own built-in
+// one (built-in-clients.ts). Without any, a
 // connect is refused with the way that works then (MICROSOFT_ICS_WAY: the published ICS address, added by link).
 // Owns: the Microsoft client of the sources. Never: a token in a log or an error text; a client secret.
 
 import { WorkforceError } from '../../../../shared/errors.ts';
 import type { CalendarEvent, FreeBusy, MeetingInput, MeetingReply } from '../../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from '../apply.ts';
+import { builtInClients } from '../built-in-clients.ts';
 import { AccountConsent, AccountTokens, ReconnectNeeded, type OAuthClient, type OAuthPreset } from '../oauth-account.ts';
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from '../provider.ts';
 import type { SourceRecord, SourceState } from '../repo.ts';
 import { GraphApi, SCHEDULE_BATCH } from './graph-api.ts';
 import { eventBody, occurrenceOf, utcInstant } from './graph-events.ts';
 
-/**
- * Autark's own multi-tenant public client goes here once it is registered (Microsoft Entra › App registrations:
- * supported accounts "any organizational directory and personal Microsoft accounts", platform "Mobile and desktop
- * applications" with the redirect URIs http://127.0.0.1 and http://localhost – the port is ignored for loopback – no
- * client secret, delegated permissions offline_access, User.Read, Calendars.ReadWrite).
- */
-export const BUILT_IN_MICROSOFT_CLIENT_ID = '';
 
-export const MICROSOFT_ICS_WAY = 'Microsoft sign-in needs a Microsoft app for Autark, which this build does not have yet, so an Outlook calendar connects through its published ICS address (Outlook on the web › Settings › Calendar › Shared calendars › Publish a calendar), added as a calendar by link (ICS).';
+
+export const MICROSOFT_ICS_WAY = 'Microsoft sign-in has no app here (this build has none built in and none of the person\'s own is set), so an Outlook calendar connects through its published ICS address (Outlook on the web › Settings › Calendar › Shared calendars › Publish a calendar), added as a calendar by link (ICS).';
+
 
 /** A granted scope without Graph's prefix, lower case. */
 const plain = (scope: string) => scope.replace(/^https:\/\/graph\.microsoft\.com\//i, '').toLowerCase();
@@ -37,6 +34,7 @@ export const MICROSOFT_PRESET: OAuthPreset = {
   tokenHost: 'login.microsoftonline.com',
   scopes: ['offline_access', 'User.Read', 'Calendars.ReadWrite'],
   params: { prompt: 'select_account' },
+  ownAppHint: 'If your work or school needs an admin to allow the Autark app, use your own Microsoft app: Settings › Calendar › Advanced.',
   scopeInTokenCalls: true,
   enough: (granted) => granted.some((scope) => ['calendars.readwrite', 'calendars.read'].includes(plain(scope))),
 };
@@ -56,14 +54,14 @@ export class MicrosoftCalendar implements SignInProvider {
       fetch: d.fetch, clock: d.s.clock, secrets: d.s.secrets, preset: MICROSOFT_PRESET,
       client: async (sourceId) => this.client(d.repo.state(sourceId).clientId),
     });
-    this.consent = new AccountConsent({ d, preset: MICROSOFT_PRESET, tokens: this.tokens, client: async (clientId) => ({ clientId }), describe: (token) => this.describe(token) });
+    this.consent = new AccountConsent({ d, preset: MICROSOFT_PRESET, tokens: this.tokens, client: async (clientId) => ({ clientId }), builtIn: (clientId) => clientId === builtInClients(d.env).microsoftClientId, describe: (token) => this.describe(token) });
   }
 
-  /** The configured client id (settings first, then the environment, then the built-in one). */
+  /** The configured client id (the person's own app: settings, then the environment; else Autark's built-in one). */
   clientId(): string | undefined {
     let fromSettings: string | undefined;
     try { fromSettings = this.d.s.settings.get().calendar?.microsoftClientId?.trim() || undefined; } catch { /* no settings: the environment only */ }
-    return fromSettings ?? (this.d.env.WORKFORCE_MICROSOFT_CLIENT_ID?.trim() || undefined) ?? (BUILT_IN_MICROSOFT_CLIENT_ID || undefined);
+    return fromSettings ?? (this.d.env.WORKFORCE_MICROSOFT_CLIENT_ID?.trim() || undefined) ?? builtInClients(this.d.env).microsoftClientId;
   }
 
   /** A public client: the id only, never a secret. */
@@ -125,8 +123,11 @@ export class MicrosoftCalendar implements SignInProvider {
     return this.entry(await api.get(written.id));
   }
 
-  async remove(source: SourceRecord, row: CalendarEvent): Promise<void> {
-    if (row.externalId) await this.api(source).remove(row.externalId);
+  /** With a reason and invited people the cancellation carries it (POST …/cancel); else the plain delete, which also tells them. */
+  async remove(source: SourceRecord, row: CalendarEvent, reason?: string): Promise<void> {
+    if (!row.externalId) return;
+    const api = this.api(source);
+    if (reason && row.meeting?.attendees?.length) await api.cancel(row.externalId, reason); else await api.remove(row.externalId);
   }
 
   async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<SourceOccurrence | undefined> {

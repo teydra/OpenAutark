@@ -6,6 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const text = readFileSync(new URL('../../../../../.github/workflows/desktop-hotfix-source.yml', import.meta.url), 'utf8');
+const releaseBuild = 'uses: ./.autark-release-actions/.github/actions/build-desktop-release';
+const packageDesktop = 'node scripts/package-desktop.mjs --publish never --win --x64';
 const at = (needle: string): number => {
   const index = text.indexOf(needle);
   assert.notEqual(index, -1, `workflow lacks: ${needle}`);
@@ -27,7 +29,7 @@ test('the job runs from main only and builds the commit of this run', () => {
 test('the main gate runs before any dependency install, build or upload, and the checkout is bound to the run', () => {
   const gate = at('require-main-ancestor.mjs --tag $env:RELEASE_TAG --no-head-check');
   assert.ok(at('(git rev-parse HEAD) -cne $env:GITHUB_SHA') < gate);
-  for (const later of ['npm ci', 'npm run package', "'release', 'upload'"]) assert.ok(gate < at(later), `${later} comes after the gate`);
+  for (const later of ['npm ci', releaseBuild, packageDesktop, "'release', 'upload'"]) assert.ok(gate < at(later), `${later} comes after the gate`);
   assert.ok(gate < at('Verify the draft'), 'the draft is looked at after the gate');
 });
 
@@ -36,9 +38,16 @@ test('after the gate the job builds exactly the tag commit, and the tag must sti
   const checkout = at('git checkout --quiet --detach $gate.tag_sha');
   assert.ok(gate < checkout, 'the tag commit is checked out only after the main gate');
   assert.ok(checkout < at('(git rev-parse HEAD) -cne $gate.tag_sha'));
-  for (const later of ['npm ci', 'npm run package']) assert.ok(checkout < at(later), `${later} builds the tag commit`);
+  for (const later of ['npm ci', releaseBuild, packageDesktop]) assert.ok(checkout < at(later), `${later} builds the tag commit`);
   assert.ok(at('(git rev-parse HEAD) -cne $env:TAG_SHA') < at("'release', 'upload'"));
   assert.ok(at("throw 'Release tag moved during build'") < at("'release', 'upload'"));
+});
+
+test('the hotfix loads the shared release build from the workflow commit into a separate checkout', () => {
+  const checkout = at('git checkout --quiet --detach $gate.tag_sha');
+  const build = at(releaseBuild);
+  assert.match(text.slice(checkout, build), /ref: \$\{\{ github\.sha \}\}\s+path: \.autark-release-actions\s+sparse-checkout: \.github\/actions\/build-desktop-release/);
+  assert.ok(build < at(packageDesktop), 'the tag source builds before packaging');
 });
 
 test('the uploaded evidence names the source commit and is covered by the uploaded hashes', () => {

@@ -40,6 +40,13 @@ import { personSource } from './stop-detector.ts';
  * (max 2.8 s), so the 2.5 s before cut good answers.
  */
 export const GATE_TIMEOUT_MS = 4_000;
+/**
+ * A Luna ask still silent after this long is asked once more, the first answer wins (engines/lean-codex.ts `hedged`).
+ * 09.12.2026, gpt-6-luna on the plan, one ask every 2 s, no other load of ours: the single request answered p50 1.3 s, p95 2.4–3.1 s,
+ * p99 3.3–4.0 s, so 0.5–1.3 % ended on the 4 s above (4 of 510 asks); with the second request at 2.0 s none of 350 did (max 3.9 s),
+ * and about one ask in ten sent it. test/live/luna-gate-latency.ts repeats the measurement.
+ */
+export const GATE_HEDGE_MS = 2_000;
 /** A name said this soon after a Luna pick of someone else counts as a miss. */
 const MISS_WINDOW_MS = 30_000;
 

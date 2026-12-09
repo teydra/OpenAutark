@@ -31,6 +31,7 @@
 /* 24.11.2026 (B249F927): a CSV file's read page – the table at its natural width (wider ones scroll sideways), the
    header row held at the top, lines between rows, numbers right-aligned */
 .file-read.is-table { padding: 0; overflow: auto; }
+.file-read.is-html { padding: 0; overflow: hidden; } /* 08.12.2026: an HTML file's page fills the tab and scrolls itself (.pane-html) */
 .file-table-note { margin: 0; padding: 10px 16px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .file-table { width: max-content; border-collapse: separate; border-spacing: 0; min-width: 100%; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45; font-variant-numeric: tabular-nums; }
 .file-table :is(th, td) { max-width: 40ch; padding: 6px 12px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; white-space: pre-wrap; overflow-wrap: break-word; }

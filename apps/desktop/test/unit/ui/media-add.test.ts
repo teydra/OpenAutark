@@ -14,7 +14,7 @@ import type { FileRef } from '../../../src/shared/model/system.ts';
 import { PHONE_TAG, addFiles } from '../../../src/ui/workspace/media-add.ts';
 import { downloadUrl, saveFile, type SaveDeps } from '../../../src/ui/workspace/media-save.ts';
 import { PHONE_DOWNLOAD_MAX } from '../../../src/ui/pwa/phone-download.ts';
-import { GIVE_UP_MS, readOverLink } from '../../../src/ui/lib/files.ts';
+import { GIVE_UP_MS, PHONE_FILE_MAX, readOverLink } from '../../../src/ui/lib/files.ts';
 
 const ID = 'b'.repeat(64);
 const ref = (name: string, size = 3): FileRef => ({ id: `${name.length}`.padStart(64, 'c'), name, mime: 'image/jpeg', size, createdAt: 0 });
@@ -71,6 +71,8 @@ function saver(options: { port?: boolean; app?: boolean; url?: string | null; br
     url: (id) => (options.url === undefined ? `https://pc.local/files/${id}?token=t0k` : options.url),
     link: () => options.link ?? false,
     readLink: async (file) => { log.push(`link-read ${file.name}`); return new Blob(['bytes']); },
+    linkToPhone: async (file) => { log.push(`link-stream ${file.name}`); return options.app ?? true; },
+    appMax: () => PHONE_DOWNLOAD_MAX,
     port: () => options.port ?? false,
     blobs: () => options.browser ?? false,
     fetchBlob: async (url) => { log.push(`fetch ${url}`); return new Blob(['bytes']); },
@@ -120,11 +122,15 @@ test('Download in a plain browser: the bytes go through a blob link, the token U
 test('identity-sync P8: inside a phone app the bytes come over the link – to Downloads through the port, in the iPhone web app through a blob link', async () => {
   const android = saver({ link: true, port: true, url: null });
   assert.equal(await saveFile(ref('photo.jpg'), android.deps), 'phone');
-  assert.deepEqual(android.log, ['link-read photo.jpg', 'phone photo.jpg']);
+  assert.deepEqual(android.log, ['link-stream photo.jpg'], 'handed on as it arrives, never held whole by the page');
   const iphone = saver({ link: true, browser: true, url: null });
   assert.equal(await saveFile(ref('photo.jpg'), iphone.deps), 'link');
   assert.deepEqual(iphone.log, ['link-read photo.jpg', 'blob 5 photo.jpg']);
-  await assert.rejects(saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), saver({ link: true, port: true }).deps), /larger than 25 MB/);
+  const old = saver({ link: true, port: true });
+  await assert.rejects(saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), old.deps), /too large to save to the phone: 25\.0 MB, over the 25 MB limit\. .*on your PC/);
+  assert.deepEqual(old.log, [], 'refused before a byte is asked for');
+  assert.equal(await saveFile(ref('photo.jpg', PHONE_DOWNLOAD_MAX + 1), saver({ link: true, browser: true }).deps), 'link', 'the iPhone web app saves what the link takes');
+  await assert.rejects(saveFile(ref('photo.jpg', PHONE_FILE_MAX + 1), saver({ link: true, browser: true }).deps), /over the 100 MB limit\. Open it on your PC, or ask for a smaller copy\./);
 });
 
 test('a read over the link goes on after a lost connection at the piece it lost, and gives up only after two minutes without a byte', async () => {
@@ -174,5 +180,8 @@ test('MediaView: Save on the desktop for stored and linked-PC files, Save to pho
   assert.doesNotMatch(view, /&& !device &&/, 'the linked-PC gate is gone');
   assert.match(view, /const local = Boolean\(path\) && !device;/);
   assert.match(view, /\{canOpen && !local && <button[^>]*onClick=\{\(\) => open\(true\)\}>Save<\/button>\}/);
-  assert.match(view, /\{!desktop && <button[^>]*disabled=\{!file \|\| saving\}[^>]*>\{isPhoneApp\(\) \? 'Save to phone' : 'Download'\}<\/button>\}/);
+  assert.match(view, /\{!desktop && <SaveButton file=\{file\} class="pane-foot-button" \/>\}/);
+  // 08.12.2026: the Video tab had no way to get the file off the desktop
+  assert.match(source('VideoView.tsx'), /platform !== 'desktop' && <SaveButton [^>]*fileId=\{clip\.fileId\}/);
+  assert.match(source('SaveButton.tsx'), /isPhoneApp\(\) \? 'Save to phone' : 'Download'/);
 });

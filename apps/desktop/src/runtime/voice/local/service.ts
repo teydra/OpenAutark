@@ -271,6 +271,12 @@ export class LocalSpeech {
     return job;
   }
 
+  /** Loads the chosen speech-to-text model now (Transcriber.warm, a call's start), in the language its first take is heard in; none chosen: nothing. */
+  async warmHearing(): Promise<void> {
+    const model = this.sttModel();
+    if (model) await this.engine.warm(model, modelLanguage(model, [this.profileLanguage()], this.systemLocale()));
+  }
+
   /** A stored take heard by the chosen local model (readsTake); `partial`: only its start was heard (the first 20 minutes). */
   async hear(input: { fileId: string; mime: string; name: string; language?: string; dictation: boolean }): Promise<LocalTranscript & { partial?: HeardPart }> {
     const model = this.sttModel();

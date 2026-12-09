@@ -71,7 +71,7 @@ const callPerson = defineTool<{ why?: string; say?: string; with?: string[]; cha
       chatId: { type: 'string', description: 'A chat instead of this one: a group or room joins, a 1:1 rings there (my 1:1 with them when they are not in it).' },
       devices: { anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'array', items: { type: 'string', maxLength: 120 }, minItems: 1, maxItems: 8 }], description: "'auto' (default): their phones and a PC they use now. Or device ids, names or numbers from devices.list – e.g. only the phone at night." },
       alert: { type: 'string', enum: ['sound', 'display'], description: "sound (default) rings; display shows the call without any sound or vibration. At night every ring is display only unless they allowed urgent phone rings." },
-      urgent: { type: 'boolean', description: 'It cannot wait: passes the one-ring-per-30-min limit; at night a phone may sound if they allowed it.' },
+      urgent: { type: 'boolean', description: 'It cannot wait: at night a phone may sound if they allowed it.' },
     },
     additionalProperties: false,
   },

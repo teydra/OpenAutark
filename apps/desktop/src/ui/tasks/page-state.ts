@@ -1,7 +1,7 @@
 // The Tasks page's view state (Quests round 20.11.2026): the day shown (the route's ?date=, else the day the person chose
 // last – kept across a switch to the chats and back, and in the app's storage for the rest of that day; owner 23.11.2026;
 // the side pane's own), where the day line's arrows left it, Day | Week, Tasks | Calendar of a one-column page (kept the
-// same way), "Done today" open or closed, "Other" only, the one the route's ?owner= narrows the others' work to, the to-do
+// same way), "Done today" and "Asked by you" open or closed, "Other" only, the one the route's ?owner= narrows the others' work to, the to-do
 // whose chat opens on its "Can't do" reason line, and each page's one field (its text and files survive a switch
 // to another view; a calendar slot click reads it).
 // 04.12.2026: the field has no "task with parts" mode any more (the owner removed it; the receiver decides). An open task is
@@ -19,6 +19,8 @@ export type PageScope = 'main' | 'pane';
 
 export const calendarSpan = signal<'day' | 'week'>('day');
 export const doneOpen = signal(false);
+/** "Asked by you" past its first rows ("All n") open or closed. */
+export const askedOpen = signal(false);
 /** "Other" in the quest column: Needs you and Yours show only the person's tasks that are no part of another. */
 export const otherOnly = signal(false);
 /** A one-column page shows the list or the calendar. */

@@ -32,12 +32,14 @@ import { sql as accountPlanVoice } from './migrations/130-account-plan-voice.ts'
 import { run as personOwnerNull } from './migrations/131-person-owner-null.ts';
 import { sql as accountCheckMessage } from './migrations/132-account-check-message.ts';
 import { sql as scheduleRuns } from './migrations/133-schedule-runs.ts';
+import { sql as planVoiceOn } from './migrations/134-plan-voice-on.ts';
+import { sql as agentLook } from './migrations/135-agent-look.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (133 now).
+ * number above the highest one used so far (135 now).
  */
 export interface Migration {
   version: number;
@@ -86,6 +88,8 @@ const AFTER_BASELINE: Migration[] = [
   { version: 131, name: 'person-owner-null', run: personOwnerNull }, // 07.12.2026: the person as task owner has one stored form (no id)
   { version: 132, name: 'account-check-message', sql: accountCheckMessage }, // 07.12.2026: accounts.check_message – why an account's check fails on this PC
   { version: 133, name: 'schedule-runs', sql: scheduleRuns },
+  { version: 134, name: 'plan-voice-on', sql: planVoiceOn }, // 09.12.2026 the person's word: the ChatGPT plan voice is on by default; an off stays off
+  { version: 135, name: 'agent-look', sql: agentLook }, // 09.12.2026 faces & voices: agents.look – the agent's own look line
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

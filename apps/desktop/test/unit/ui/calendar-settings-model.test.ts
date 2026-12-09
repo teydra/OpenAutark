@@ -2,13 +2,14 @@
 // Owns: those pure texts and checks only.
 
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { caldavValid, googleView, microsoftHint, microsoftIdValid, removeNote, sourceKind } from '../../../src/ui/settings/calendar-model.ts';
+import { caldavValid, googleView, microsoftHint, microsoftIdValid, READ_ONLY_HINT as readOnlyHint, removeNote, showReadOnlyTag, sourceKind } from '../../../src/ui/settings/calendar-model.ts';
 
 test('every kind names itself; a removal says what stays untouched', () => {
   assert.equal(sourceKind({ kind: 'microsoft', writable: true }), 'Outlook / Microsoft 365');
   assert.equal(sourceKind({ kind: 'caldav', writable: false }), 'CalDAV');
-  assert.equal(sourceKind({ kind: 'ics', writable: false }), 'Link · read only');
+  assert.equal(sourceKind({ kind: 'ics', writable: false }), 'Link (ICS)');
   assert.match(removeNote('microsoft'), /Nothing is deleted in Outlook\./);
   assert.match(removeNote('google'), /Nothing is deleted in Google\./);
   assert.match(removeNote('caldav'), /Nothing is deleted in the CalDAV account\./);
@@ -16,7 +17,7 @@ test('every kind names itself; a removal says what stays untouched', () => {
 });
 
 test('the Microsoft row is honest while no app is known, and shows the failure', () => {
-  assert.equal(microsoftHint(googleView(undefined)), "Needs a Microsoft app for Autark (not in this build) or your own below – or add Outlook's published ICS link above.");
+  assert.equal(microsoftHint(googleView(undefined)), "No Microsoft app in this build – add your own under Advanced, or add Outlook's published ICS link above.");
   assert.equal(microsoftHint(googleView({ configured: true, waiting: true })), 'Finish signing in in your browser');
   assert.equal(microsoftHint(googleView({ configured: true, error: 'Sign-in was cancelled.' })), 'Sign-in was cancelled.');
 });
@@ -29,4 +30,16 @@ test('a Microsoft client ID is a GUID; a CalDAV account needs an address, a pass
   assert.ok(caldavValid('mee', 'x', 'https://cloud.example.com/remote.php/dav'));
   assert.ok(!caldavValid('me@icloud.com', '', ''));
   assert.ok(!caldavValid('me@icloud.com', 'x', 'http://cloud.example.com') && !caldavValid('me@icloud.com', 'x', 'cloud'));
+});
+
+test('a calendar added by link carries the Read only tag and a hint that names the way out (no final period: one sentence); Google, Microsoft and CalDAV do not', () => {
+  assert.equal(showReadOnlyTag({ kind: 'ics' }), true);
+  for (const kind of ['google', 'microsoft', 'caldav'] as const) assert.equal(showReadOnlyTag({ kind }), false, kind);
+  assert.equal(readOnlyHint, 'Connect Google, Microsoft or iCloud so the team can add appointments');
+});
+
+test('SourceRow shows the tag with the existing state-chip class, only for a link source', () => {
+  const source = readFileSync(new URL('../../../src/ui/settings/calendar-sources.tsx', import.meta.url), 'utf8');
+  assert.match(source, /showReadOnlyTag\(source\) \? <>.*<span class="state-chip unknown">Read only<\/span>/);
+  assert.match(source, /READ_ONLY_HINT/);
 });

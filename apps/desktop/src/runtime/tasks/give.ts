@@ -30,8 +30,9 @@
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { linkWords } from '../../shared/text/clean.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
-import { isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
@@ -265,7 +266,7 @@ export const GIVERS_KEPT = 5;
  */
 export function giversAfter(task: Pick<Task, 'createdBy' | 'assignedBy' | 'ledger' | 'assigneeKind' | 'assigneeId'>, by: string): string[] {
   const owner = ownerOf(task);
-  const first = task.assignedBy ?? task.createdBy;
+  const first = giverOf(task);
   const known = task.ledger.givers?.length ? task.ledger.givers : first === owner ? [] : [first];
   const chain = [...known, by].filter((id) => id && id !== SYSTEM_ID);
   return chain.filter((id, index) => chain.lastIndexOf(id) === index).slice(-GIVERS_KEPT);
@@ -311,7 +312,7 @@ function giveToTeam(t: TaskServiceImpl, before: Task, to: { kind: 'team'; team?:
 export async function placeTask(t: TaskServiceImpl, id: string): Promise<TaskView | undefined> {
   const row = t.repo.get(id);
   if (!row || row.assigneeKind !== 'team' || isFinished(row.status)) return undefined;
-  const by = row.assignedBy ?? row.createdBy;
+  const by = giverOf(row);
   const to = await pickOwner(t, row, by, row.ledger.team);
   const fresh = t.repo.get(id);
   if (!fresh || fresh.assigneeKind !== 'team' || isFinished(fresh.status)) return undefined; // placed or ended meanwhile
@@ -389,7 +390,7 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
     return;
   }
   if (owner === by) return; // the person's own to-do
-  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(task.notes.replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1'), 160), taskId: task.id }); // a Markdown link is its words in a push
+  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id }); // a Markdown link is its words in a push
 }
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;

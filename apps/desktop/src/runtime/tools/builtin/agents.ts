@@ -86,6 +86,8 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
         archivedAt: agent.archivedAt, // E1256AE5: with includeArchived an archived colleague says so
         ...(agent.archivedAt && traced && !traced.has(agent.id) ? { untouched: UNTOUCHED } : {}),
         avatar: agent.avatar.kind, color: agent.avatar.color ?? paletteIndex(agent.id), // B-044: skill agent-portrait
+        ...(agent.look ? { look: agent.look } : {}), // 3.4.24: the team's look lines – skill agent-portrait reads them for the mix-up check
+        ...(agent.voice?.name ? { voice: agent.voice.name } : {}), // 3.4.24: its own voice – the skill picks one no teammate has
       };
     });
     return json(local);
@@ -94,7 +96,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
 
 type UpdateArgs = {
   agentId?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: number; homes?: number[];
-  managerId?: string; spaceId?: string; avatar?: AvatarArgs; voice?: { name?: string; speed?: number }; home?: string; reason?: string;
+  managerId?: string; spaceId?: string; avatar?: AvatarArgs; look?: string; voice?: { name?: string; speed?: number }; home?: string; reason?: string;
 };
 
 /** Who an agent reports to and where it works. */
@@ -129,6 +131,7 @@ const updateAgent = defineTool<UpdateArgs>({
         type: 'object', properties: { color: { type: 'integer', minimum: 0, maximum: 5 }, emoji: { type: 'string', maxLength: 16 }, fileId: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, additionalProperties: false,
         description: "emoji ('' = initials), color, or fileId of a portrait my run made; a photo the person chose stays.",
       },
+      look: { type: 'string', maxLength: 240, description: "My look line: at least two things visible at thumbnail size (hair outline, face shape or age, collar). '' clears it. Skill agent-portrait." },
       voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 } }, additionalProperties: false, description: 'Voice name and speed; {} restores defaults. Names depend on the engine. Speed is supported by OpenAI Realtime (0.25–1.5, clamped); Live, Gemini and Talker ignore it. Shared voices speak with the session owner’s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
     },
     additionalProperties: false,
@@ -188,6 +191,7 @@ const updateAgent = defineTool<UpdateArgs>({
     const advice = args.mode !== undefined && targetId === ctx.agent.id ? checkModeSwitch(ctx.services, { agentId: ctx.agent.id, mode: ctx.mode, to: args.mode }).advice : undefined;
     if (args.skills !== undefined) patch.skills = args.skills;
     if (args.team !== undefined) patch.team = args.team;
+    if (args.look !== undefined) patch.look = args.look;
     if (args.voice !== undefined) patch.voice = args.voice; // OrgService validates the name
     let pin: { pin?: string; note?: string } | undefined;
     if (args.effort !== undefined || args.model !== undefined) {

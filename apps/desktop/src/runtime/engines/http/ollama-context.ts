@@ -62,7 +62,8 @@ export class OllamaContext {
     if (shown.remote || !shown.max) return model;
     const size = contextSize(chars, shown.max);
     if (size === undefined) {
-      throw new HttpEngineError({ code: 'bad_request', details: { setup: true }, message: `This turn needs about ${Math.ceil(tokensOf(chars) + ANSWER_TOKENS)} tokens including room for the answer; ${model}'s maximum context is ${shown.max}. Choose a model with a larger context window.` });
+      const modelContextRequired = Math.ceil(tokensOf(chars) + ANSWER_TOKENS);
+      throw new HttpEngineError({ code: 'bad_request', details: { setup: true, modelContextRequired }, message: `This turn needs about ${modelContextRequired} tokens including room for the answer; ${model}'s maximum context is ${shown.max}. Choose a model with a larger context window.` });
     }
     const name = contextModelName(model, size);
     const key = `${root}\n${name}`;

@@ -15,8 +15,8 @@
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
 // switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused for a
 // payment problem says "Off: payment problem" with a line of what the provider said (providers.ts billingHint).
-// 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, off
-// until the person turns it on; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
+// 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, on
+// by default since 09.12.2026, the person can turn it off; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
 // first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
 // 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
 // person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
@@ -44,7 +44,7 @@ import { extraUsageView } from './extra-usage.ts';
 import { ApiCredits } from './ApiCredits.tsx';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
 import { confirmRemove, inTerminal, recheckOnFocus, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
-import { billingHint, needsSignIn, planLabel, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
+import { billingHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
 const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli', 'grok-cli']);
@@ -104,13 +104,13 @@ export function modelsOf(account: Pick<Account, 'id'>, list: readonly ModelInfo[
 }
 
 /** The hint line: what the account is and why it waits, with its provider's name where the label does not say it. */
-function hintOf(account: Account, repair: string | undefined, count: number): string {
+function hintOf(account: Account, title: string, repair: string | undefined, count: number): string {
   const cli = account.auth === 'cli';
   const providerName = serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.provider;
   const now = Date.now();
   const reset = quotaResetAt(account.limits, now);
   return [
-    account.label.toLocaleLowerCase().includes(providerName.toLocaleLowerCase()) ? undefined : providerName,
+    title.toLocaleLowerCase().includes(providerName.toLocaleLowerCase()) ? undefined : providerName,
     repair, planLabel(account.plan), account.baseUrl && !cli ? account.baseUrl : undefined,
     account.auth === 'env' && !repair ? `Key from ${account.envVar}` : undefined, account.detected ? 'found on this PC' : undefined,
     account.state === 'cooling' && account.coolingUntil && account.coolingUntil > (reset ?? now) ? `Available again ${resetClock(account.coolingUntil, now)}` : undefined,
@@ -123,7 +123,7 @@ function hintOf(account: Account, repair: string | undefined, count: number): st
  * priority with the neighbour – it decides among plans whose week resets at the same time and among keys); `running`: the
  * turns this account carries now ("Running now · 2 turns").
  */
-export function AccountRow(props: { account: Account; siblings: readonly Account[]; running?: number }) {
+export function AccountRow(props: { account: Account; siblings: readonly Account[]; running?: number; planNames?: boolean }) {
   const { account, siblings } = props;
   const [busy, run] = useBusy();
   const [showModels, setShowModels] = useState(false);
@@ -185,7 +185,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   // 3.1.96 (Sara): Sign out stands in view beside Remove – Remove never signs out, and a menu-only Sign out was not found
   const canSignOut = cli && SIGN_OUT.has(account.provider) && account.state !== 'needs_login';
   const repair = account.state === 'needs_login' && !signIn ? repairText(account) : undefined;
-  const hint = hintOf(account, repair, listed.length);
+  const title = props.planNames && account.auth === 'cli' ? planTitle(account.provider, account.label) ?? account.label : account.label;
+  const hint = hintOf(account, title, repair, listed.length);
   const signedIn = account.state !== 'needs_login'; // a signed-out plan row shows its sign-in line, nothing about quota or paid extra
   const extra = signedIn ? extraUsageView(account) : undefined; // a plan login: the switch for the provider's extra usage, or why it has none
   const credits = creditsPossible(account); // an Anthropic/OpenAI key: no sign-in, no reset in its slot
@@ -215,7 +216,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
-      label={<><span>{account.label}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
+      label={<><span>{title}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
       hint={<>
         {account.email && <div class="account-login">Login: {account.email}</div>}
         <div class="account-hint" title={hint}>{hint}</div>

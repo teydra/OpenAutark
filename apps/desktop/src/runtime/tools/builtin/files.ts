@@ -11,8 +11,10 @@
 // argument, UTF-8 out of and into programs, no progress records); macOS and Linux keep sh. A miss of files.read /
 // files.list shows what is there (file-miss.ts missText); files.list counts the entries past its first 500.
 // task_7ja3mcr6 (28.11.2026): files.delete (files-delete.ts) is the structured way to delete; shell.exec refuses a command
-// whose recognizable recursive delete reaches a kept folder before it starts (files/shell-deletes.ts) – a layer, no sandbox.
+// whose recognizable recursive delete reaches a kept folder, or recursive search a browser profile, before it starts
+// (files/shell-deletes.ts, shell-searches.ts) – a layer, no sandbox.
 // Recognizable phone commands use phone.* instead (files/shell-phone.ts); Autark’s internal driver is not an agent shell.
+// 08.12.2026: a .pdf that files.write is given as text (Markdown or an HTML page) is printed by the app (host.printPdf).
 // Owns: files.read, files.write, files.list, shell.exec, the path rule (resolvePath) and the resource of a workspace
 // path (workspaceResource: one spelling per file); isInside / realInside for the worktrees (git/).
 // Never: lets a command run unbounded (timeout + output cap; killed on run abort).
@@ -28,12 +30,14 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { clip, defineTool } from './util.ts';
 import { commandAction, ENV_SCHEMA, runCommand } from './command.ts';
 import { searchTool } from './files-search.ts';
+import { printPage, printsAsPdf } from '../../files/print-page.ts';
 import { missText } from './file-miss.ts'; // B-080: a miss shows what is there
 import { LINE_READ_BYTES, lineWindow } from './file-window.ts';
 import { drainJobOutput, shellJobArgs, shellJobBroker } from '../../system/shell-job.ts';
 import { pwshDir } from '../../engines/wf-shim.ts'; // B-080 wave 3: the engines' PowerShell 7
 import { deleteTool, zonesFor } from './files-delete.ts'; // task_7ja3mcr6: files.delete and the kept folders
-import { shellDeleteRefusal } from '../../files/shell-deletes.ts';
+import { recursiveSearches, shellDeleteRefusal } from '../../files/shell-deletes.ts';
+import { searchRefusal } from '../../files/shell-searches.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 import os from 'node:os';
 
@@ -256,7 +260,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
   // A command line ends at 32,767 characters (os error 206), so files.write takes bytes too – base64 or a whole data: URL.
   const writeFileTool = defineTool<{ path: string; content: string; append?: boolean; base64?: boolean }>({
     name: 'files.write',
-    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies.',
+    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms); its pictures come as data: URLs.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', minLength: 1 }, content: { type: 'string', maxLength: 20_000_000, description: 'With base64: base64 or a whole data: URL.' }, append: { type: 'boolean' }, base64: { type: 'boolean' } },
@@ -267,10 +271,18 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     describe: (args) => ({ summary: `Write ${args.path}`, external: false }),
     async run(args, ctx) {
       const file = resolvePath(ctx, args.path);
+      let data: string | Uint8Array = args.base64 ? Buffer.from(args.content.replace(/^data:[^,]*,/, ''), 'base64') : args.content;
+      const printed = printsAsPdf(file, args.content, args.base64);
+      if (printed) {
+        if (args.append) return failure('A PDF cannot be appended to: I write the whole document in one call.');
+        const { host } = ctx.services;
+        if (!host.printPdf) return failure('No PDF was written: this Autark runs without its window, so it cannot print here. An agent on a PC with the desktop app can make the PDF; otherwise I hand over .docx or .md and say so.');
+        data = await host.printPdf(printPage(args.content, path.basename(file).replace(/\.pdf$/i, '')));
+      }
       await mkdir(path.dirname(file), { recursive: true });
-      const data = args.base64 ? Buffer.from(args.content.replace(/^data:[^,]*,/, ''), 'base64') : args.content;
-      await writeFile(file, data, { ...(args.base64 ? {} : { encoding: 'utf8' as const }), flag: args.append ? 'a' : 'w' });
-      return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length }), fileObservation: await observed(file, 'write') };
+      await writeFile(file, data, { ...(typeof data === 'string' ? { encoding: 'utf8' as const } : {}), flag: args.append ? 'a' : 'w' });
+      const pages = printed ? Buffer.from(data as Uint8Array).toString('latin1').match(/\/Type\s*\/Page\b/g)?.length : undefined; // a letter that spills over is seen
+      return { ...json({ ok: true, path: file, bytes: typeof data === 'string' ? Buffer.byteLength(data) : data.length, ...(pages ? { pages } : {}) }), fileObservation: await observed(file, 'write') };
     },
   });
 
@@ -304,7 +316,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       },
       required: ['command'], additionalProperties: false,
     },
-    category: 'write_system', remote: true,
+    category: 'write_system', remote: true, waitsOn: 'screen',
     // commands, and write for the folder it runs in (as given); the step is its command and folder
     needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
     describe: (args, ctx) => commandAction(ctx, { summary: `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false }, args.env),
@@ -313,8 +325,10 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
       if (phone) return failure(phone);
       const cwd = commandCwd(ctx, args.cwd);
       // task_7ja3mcr6: a recognizable recursive delete that reaches a kept folder does not start (files/shell-deletes.ts)
+      // task 3.4.8: a recognizable recursive search that would walk into a browser profile does not start either (files/shell-searches.ts)
       let refused: string | undefined;
-      try { refused = shellDeleteRefusal(args.command, { platform: process.platform, cwd, env: { ...process.env, ...args.env }, home: os.homedir() }, zonesFor(ctx)); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
+      const scope = { platform: process.platform, cwd, env: { ...process.env, ...args.env }, home: os.homedir() };
+      try { refused = shellDeleteRefusal(args.command, scope, zonesFor(ctx)) ?? searchRefusal(recursiveSearches(args.command, scope), scope); } catch { refused = undefined; } // a layer, not a gate: when the zones cannot be known the command runs as before
       if (refused) return failure(refused);
       return runCommand(shell, ctx, { command: args.command, cwd, timeoutSeconds: args.timeoutSeconds, env: args.env });
     },

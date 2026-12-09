@@ -150,6 +150,8 @@
   min-width: 0; height: 16px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); white-space: nowrap;
 }
 .chat-live { grid-column: 1; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(16px, calc(16px * var(--ui-text, 1))); text-align: left; }
+.chat-ask { display: inline-flex; align-items: center; gap: 3px; color: var(--warn); font-weight: 600; text-align: left; cursor: pointer; }
+.chat-ask:hover { text-decoration: underline; }
 .chat-resting { grid-column: 1; justify-self: start; min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* the connection away in the sub line (connection-line.ts connectionAway): the whole sentence where it fits; in a narrow
    header (a phone at high density shows ~10 characters: "teydra-ser…", Mika's rc4 run 29.11.) the short word, never cut */
@@ -226,6 +228,14 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 .message-model-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .important-marker { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .message-failure { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; color: var(--danger); font-size: calc(12px * var(--ui-text, 1)); }
+.message-failure.model-limit { display: grid; justify-items: start; gap: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); }
+.model-limit strong { display: flex; align-items: center; gap: 6px; margin-bottom: 3px; }
+.model-limit strong .icon { color: var(--danger); flex-shrink: 0; }
+.model-limit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.model-limit-pick.button { min-height: 32px; border-color: var(--line); }
+@media (pointer: coarse) { .model-limit-pick.button { min-height: 44px; } }
+.model-limit details { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
+.model-limit summary { cursor: pointer; }
 .message-failure.state-stopped { color: var(--muted); }
 .message-failure .text-button { padding: 0 2px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); text-decoration: underline; text-underline-offset: 2px; }
 .message-failure .text-button:hover { color: var(--text); }

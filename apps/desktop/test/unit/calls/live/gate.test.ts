@@ -62,8 +62,8 @@ test('readListenerAnswer: JSON text or object, ids or names, at most two, once e
   assert.doesNotMatch(long?.bids[0].about ?? '', /\n|^ /);
   assert.deepEqual(readListenerAnswer('```json\n{"live":true,"bids":[]}\n```', candidates), { live: true, bids: [] });
   for (const nonsense of ['no idea', '{"bids":"Carla","live":true}', '{"bids":[]}', '{"pick":["Carla"],"live":true,"why":""}', '[]', 42, null]) assert.equal(readListenerAnswer(nonsense, candidates), undefined, String(nonsense));
-  const schema = GATE_SCHEMA as { properties: { bids: { maxItems: number; items: { required: string[] } } }; required: string[] };
-  assert.equal(schema.properties.bids.maxItems, 2);
+  const schema = GATE_SCHEMA as { properties: { bids: { items: { required: string[] } } }; required: string[] };
+  assert.doesNotMatch(JSON.stringify(GATE_SCHEMA), /maxItems|minItems|maxLength|minLength/, 'a bound Anthropic\'s structured output refuses with 400 (0.3.42 group call: "The model did not accept this request"); readListenerAnswer holds the limits');
   assert.deepEqual([...schema.required].sort(), ['bids', 'live']);
   assert.deepEqual([...schema.properties.bids.items.required].sort(), ['about', 'agentId']);
 });
@@ -252,7 +252,7 @@ test('lunaAsk: one kept Luna conversation per call, started anew after GATE_SESS
 });
 
 /** A call with a real hub and a ChatGPT plan whose requests are scripted; `kept` counts the conversations opened. */
-function planCall(t: TestContext, options: { decision?: string; status?: number } = {}) {
+function planCall(t: TestContext, options: { decision?: string; status?: number; hang?: boolean } = {}) {
   const s = liveSetup();
   const now = s.services.clock.now();
   const account = { id: 'a', provider: 'codex', auth: 'cli', label: 'a', plan: 'pro', enabled: true, state: 'ok', priority: 0, limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10, resetsAt: now + 1e8 }], readAt: now } };
@@ -270,16 +270,17 @@ function planCall(t: TestContext, options: { decision?: string; status?: number 
   const fetch = (async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     requests.push({ url, model: body.model, instructions: body.instructions, text: body.input[0].content[0].text });
+    if (options.hang && requests.length === 1) return new Promise<Response>((_resolve, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason))); // the endpoint's slow tail
     return new Response(options.status ? 'no' : stream, { status: options.status ?? 200 });
   }) as unknown as typeof globalThis.fetch;
   const kept: string[] = [];
   const opener = (() => ({ open: () => undefined, close: () => undefined, say: async (line: { input: string }) => { kept.push(line.input); return { text: '{"live":true,"bids":[]}', by: 'luna', kept: true }; } })) as unknown as ChatOpener;
   s.startCall();
-  wireGate(s.services, { log: s.log } as unknown as CallParts, { opener, lean: { fetch, readToken: () => ({ token: 't', accountId: 'x' }), refresh: async () => false } });
+  wireGate(s.services, { log: s.log } as unknown as CallParts, { opener, lean: { fetch, readToken: () => ({ token: 't', accountId: 'x' }), refresh: async () => false }, hedgeMs: 20 });
   t.after(() => stopGate(s.services));
   const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
   const say = async (text: string) => { sink.heard(text, 'person-mic'); for (let i = 0; i < 20; i += 1) await s.flush(); };
-  return { say, requests, kept };
+  return { say, requests, kept, flush: s.flush };
 }
 
 test('Gate on a ChatGPT plan: Luna is one direct request with our text only – no conversation is opened (its first ask took 4 s)', async (t) => {
@@ -287,6 +288,16 @@ test('Gate on a ChatGPT plan: Luna is one direct request with our text only – 
   await call.say('Wie läuft es mit den Mails?');
   assert.deepEqual(call.requests.map((one) => [one.url, one.model, one.instructions]), [[LEAN_URL, 'gpt-6-luna', GATE_SYSTEM]]);
   assert.match(call.requests[0].text, /Wie läuft es mit den Mails/);
+  assert.deepEqual(call.kept, []);
+});
+
+test('Gate on a ChatGPT plan: an ask in the endpoint\'s slow tail is asked once more and answers in time (main: no bids, "error")', async (t) => {
+  const call = planCall(t, { hang: true });
+  await call.say('Wie läuft es mit den Mails?');
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  for (let i = 0; i < 20; i += 1) await call.flush();
+  assert.equal(call.requests.length, 2, 'the same moment, twice');
+  assert.equal(call.requests[1].text, call.requests[0].text);
   assert.deepEqual(call.kept, []);
 });
 
