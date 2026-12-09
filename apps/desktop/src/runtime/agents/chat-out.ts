@@ -296,10 +296,7 @@ export class ChatOutbox {
       if (!block.to.length) { this.note(UNREADABLE_NOTE, live); continue; }
       // 20.11.2026 (feedback 33b2e3af): a block that only imitates a call ("[ran …]") never reaches a chat, like a final text.
       if (imitatedCall(block.body)) {
-        for (const to of block.to) {
-          this.refused.add(to);
-          try { const task = this.services.tasks.get(to); if (task) this.refused.add(roomOf(task)); } catch { /* retain the literal target */ }
-        }
+        for (const to of block.to) this.refuseTarget(to);
         this.note(`My <chat to="${block.to.join(' ')}"> block only imitated a tool call ("[ran …]") and was not posted: nothing of it ran; a tool runs only as a real tool call.`, live);
         continue;
       }
@@ -348,6 +345,12 @@ export class ChatOutbox {
     return true;
   }
 
+  /** A refusal before delivery must also stop the fallback in the task part's room. */
+  private refuseTarget(to: string): void {
+    this.refused.add(to);
+    try { const task = this.services.tasks.get(to); if (task) this.refused.add(roomOf(task)); } catch { /* retain the literal target */ }
+  }
+
   private async post(block: ChatBlock, live: boolean, key: string, source: 'stream' | number = 'stream'): Promise<void> {
     for (const to of block.to) {
       const target = `${to}|${key}`;
@@ -358,7 +361,7 @@ export class ChatOutbox {
         // A task's id is its room – a part's line goes into its top task's room and names the part (one log per task, P4).
         const where = lineTarget(this.services, this.agentId, to);
         if (!('conversationId' in where)) {
-          this.refused.add(to);
+          this.refuseTarget(to);
           this.failed.add(key);
           this.note('refused' in where ? `My <chat to="${to}"> block was not posted: ${where.refused}` : notMemberNote(to), live);
           continue;

@@ -170,7 +170,11 @@ test('a refusal elsewhere silences nothing; a rejected tool imitation in the ask
   assert.deepEqual(failed.tomLines(failed.other.id), []);
 });
 
-for (const rejected of [false, true]) test(rejected ? 'a rejected imitation to a part cannot fall back into its task room' : 'a normal block to a part answers in its task room, even though it is stored silent', async () => {
+for (const [mode, title] of [
+  ['normal', 'a normal block to a part answers in its task room, even though it is stored silent'],
+  ['imitation', 'a rejected imitation to a part cannot fall back into its task room'],
+  ['refused', 'a part refused by lineTarget cannot fall back into its task room'],
+] as const) test(title, async () => {
   const h = setup();
   const own = { notes: '', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: HUMAN_ID } as const;
   const top = h.tasks.create({ title: 'Report', ...own });
@@ -180,12 +184,18 @@ for (const rejected of [false, true]) test(rejected ? 'a rejected imitation to a
   const request = h.request({ conversationId: chat.id });
   const plan = (await planTurn(h.services, request))!;
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: request.runId, seenSeq: () => asked.seq });
-  const text = `<chat to="${part.id}">${rejected ? '[ran Bash: {"command":"ls"}]' : 'The numbers are in.'}</chat>\n\nThe numbers are ready.`;
-  out.segment(text, true);
-  await out.done();
-  finishTurn(h.services, plan, { ...h.routed(), lastSeq: asked.seq }, request, h.attempt({ text, stop: 'done' }), out);
+  const text = `<chat to="${part.id}">${mode === 'imitation' ? '[ran Bash: {"command":"ls"}]' : 'The numbers are in.'}</chat>\n\nThe numbers are ready.`;
+  const getTask = h.tasks.get.bind(h.tasks);
+  // Only thread resolution fails: the part still exists, and the asking room is valid for finishTurn.
+  if (mode === 'refused') h.tasks.get = (id) => id === top.id ? undefined : getTask(id);
+  try {
+    out.segment(text, true);
+    await out.done();
+  } finally { h.tasks.get = getTask; }
+  if (mode === 'refused') assert.ok(out.notes.some((note) => note.includes(`Task ${top.id} not found.`)));
+  await finishTurn(h.services, plan, { ...h.routed(), lastSeq: asked.seq }, request, h.attempt({ text, stop: 'done' }), out);
   const mine = h.chats.messages(chat.id, { limit: 50 }).filter((line) => line.authorId === h.tom.id && line.kind === 'text');
-  assert.deepEqual(mine.map((line) => [line.taskId, line.body, line.silent]), rejected ? [] : [[part.id, 'The numbers are in.', true]]);
+  assert.deepEqual(mine.map((line) => [line.taskId, line.body, line.silent]), mode === 'normal' ? [[part.id, 'The numbers are in.', true]] : []);
 });
 
 test('08.12.2026: only a block elsewhere and then <idle/> – the asking chat still waits, and the next turn is told', async () => {
