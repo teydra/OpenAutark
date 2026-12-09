@@ -82,6 +82,7 @@ export function RepairScreen(props: { state: RepairState }) {
     if (!versionsOpen && !releases) void loadVersions(1);
   };
   const newer = state.backups.length - copies.length;
+  const moreButton = <Button variant="ghost" onClick={() => setMore(!more)} aria-expanded={more}>More…</Button>;
 
   return (
     <div class="repair-view">
@@ -89,13 +90,13 @@ export function RepairScreen(props: { state: RepairState }) {
         <Icon name="warning-circle" size={28} />
         <h1 id="repair-title">{text.title}</h1>
         {text.body.map((line) => <p key={line}>{line}</p>)}
-        {problem.detail && !twoChoices && !keyringNeeded && <p class="repair-detail">{problem.detail}</p>}
+        {problem.detail && !twoChoices && !keyringNeeded && !text.more && <p class="repair-detail">{problem.detail}</p>}
         {keyringNeeded ? (
           <>
             <Button variant="primary" class="repair-main" busy={busy === 'retry'} disabled={busy !== null} onClick={() => void retry()}>Try again</Button>
             <div class="repair-links">
               <a href={KEYRING_HELP_URL} target="_blank" rel="noreferrer">Help</a>
-              <Button variant="ghost" onClick={() => setMore(!more)} aria-expanded={more}>More…</Button>
+              {moreButton}
             </div>
           </>
         ) : twoChoices ? (
@@ -156,10 +157,11 @@ export function RepairScreen(props: { state: RepairState }) {
             </div>
           </section>
         )}
-        {keyringNeeded && more && (
+        {!keyringNeeded && text.more && <div class="repair-links">{moreButton}</div>}
+        {more && text.more && (
           <div class="repair-technical">
             {problem.detail && <p class="repair-detail">{problem.detail}</p>}
-            <p>If you’ve used Autark before, unlock the same keyring you used with it. For a new setup, enable GNOME Keyring or KWallet in your desktop session.</p>
+            {text.more.map((line) => <p key={line}>{line}</p>)}
           </div>
         )}
         {!twoChoices && (!keyringNeeded || more) && (
@@ -184,7 +186,7 @@ export function RepairScreen(props: { state: RepairState }) {
           </div>
         )}
         {canRestore && newer > 0 && <p class="repair-muted">{newer === 1 ? 'One copy is' : `${newer} copies are`} from a newer version and cannot be opened here.</p>}
-        {problem.detail && twoChoices && (
+        {problem.detail && twoChoices && !text.more && (
           <details class="repair-technical">
             <summary>Technical details</summary>
             <p class="repair-detail">{problem.detail}</p>
