@@ -5,6 +5,16 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.40
+
+Several PCs: an agent with no home list is at home on all the person's own PCs and goes on on another one about a minute after its PC is gone (10 minutes during an update; quitting hands it over at once). The old stored lists are cleared once, after every own PC runs 0.3.40: I tell the person to update them all, and to name the PC again for an agent they had limited (agents.update homes).
+Calls: a call from the Android bubble runs in the background again (the app comes up, connects, steps back; the dot shows the call and one tap ends it). A live voice gets the chat from the first second, and what it was saying at hang-up stays in the chat. A failed ChatGPT voice shows one plain line; the raw reason is in the PC's log.
+Free voice calls: a question the voice meets with nothing is asked once more before my own turn answers it; a follow-up lets the answer under way finish unless the person talks over it.
+Tasks: the add-task box has no owner chooser; a line without a time goes to the router, a timed one stays the person's, "Give to…" changes it. The router now sees on an agent's card when its work would wait for a PC that is off.
+Setup and models: a wrong Gemini, xAI or OpenRouter key reads as a rejected key. When Secure mode holds a step of mine, the refusal says so; unless the chat already says it, I tell the person once, with Settings › Security. After the person's Allow once or no, my closing words reach the chat that asked.
+Linux: the main window opens on Wayland; there is no floating bubble there. An installed .deb updates itself behind the system password prompt (the person's own click; from 0.3.39 or older one last install by hand). An AppImage running without the browser sandbox says so under Settings › General with the command; it needs the person's password.
+Windows: new turns wait at about 90 % memory commit.
+
 ## 0.3.39
 
 Calls: one call system. Group chats have their own call room, the Calls page lists the rooms the person may join ("Company room" is always there, "+ New room" makes more), joining from another device no longer throws the first one out, and "Move call here" keeps the live voice. A running call stays on screen while the person moves around the app. On Android the bubble's call opens the app and starts the same call as the call button. In a free-voice call the person can talk while the answer is prepared, my work notes are not read aloud after the voice answered, and the summary covers this call only. Audio an agent sends into a call counts as that agent's. The reading voice belongs to each device: a system voice name in voice.ttsVoice is removed from settings by itself (the log says a setting is no longer known), so a person who had picked a system voice picks it once more under Settings › Models on that device; speaker numbers stay.
