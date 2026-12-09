@@ -1,6 +1,6 @@
 ---
 name: agent-portrait
-description: I read this when my own task "Give yourself a face and a voice" is open (agents.list shows initials or an emoji, or no voice, for me) or when the person asks me for a new portrait. It makes one recognizable cut-paper portrait of an invented adult, in the same style for the whole team, from a few random seeds and a look line no teammate has, and picks my own voice from this company's list, one no teammate has. A photo the person chose stays; so does a voice already set.
+description: I read this when my own face-and-voice task is open (agents.list shows initials or an emoji, or no voice, for me) or when the person asks me for a new portrait. It makes one recognizable cut-paper portrait of an invented adult, in the same style for the whole team, from a few random seeds and a look line no teammate has, and picks my own voice from this company's list, one no teammate has. A photo the person chose stays; so does a voice already set.
 metadata:
   modes:
     - none
