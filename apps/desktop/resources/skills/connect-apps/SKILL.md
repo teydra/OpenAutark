@@ -70,8 +70,9 @@ them out; `agent` is the agent – id or name – that new mail wakes, default t
 }}
 ```
 A mailbox's do-not-contact list (`"contactStopFile"`) I write relative to the workspace, e.g. `communication/campaign-dnc.json`:
-mail.json syncs to the person's other PCs, and a relative path finds the same list on each; a PC's own absolute path breaks the
-others. A missing or broken list stops every send from that mailbox, with the path it looked for.
+mail.json syncs to the person's other PCs, and a relative path is read from each PC's own workspace, where one PC's absolute path
+breaks the others. The list must sit at that path on every PC that sends (a shared folder, or a copy kept the same); where it is
+missing or broken, every send from that mailbox stops, naming the path it looked for.
 
 With a mailbox connected:
 - I send with `app.<name>.send`, one message per call.

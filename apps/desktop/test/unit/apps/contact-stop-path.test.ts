@@ -30,6 +30,8 @@ test('a relative path is the workspace file on this PC, with / or \\ alike; an a
     assert.equal(contactStopPath('./communication/campaign-dnc.json', ws.dir), file);
     assert.equal(contactStopPath(file, ws.dir), file);
     assert.equal(contactStopPath(file, undefined), file);
+    writeFileSync(path.join(ws.dir, '..dnc.json'), JSON.stringify(LIST));
+    assert.equal(contactStopPath('..dnc.json', ws.dir), path.join(ws.dir, '..dnc.json'));
   } finally { ws.done(); }
 });
 

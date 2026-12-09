@@ -1,7 +1,7 @@
 // Owns: explicit contact stops from a configured local DNC file, read for every delivery.
 // Never: infers stops from message text or keeps a second contact list.
 import { readFileSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { domainToASCII } from 'node:url';
 import { MailError } from './mailbox.ts';
 
@@ -25,7 +25,7 @@ export function contactStopPath(configured: string, workspace: string | undefine
   if (isAbsolute(configured) || !workspace || /^[a-zA-Z]:[\\/]|^[\\/]{2}/.test(configured)) return configured;
   const full = resolve(workspace, configured.replace(/\\/g, '/'));
   const inside = relative(workspace, full);
-  return inside && !inside.startsWith('..') && !isAbsolute(inside) ? full : configured;
+  return inside && inside !== '..' && !inside.startsWith(`..${sep}`) && !isAbsolute(inside) ? full : configured;
 }
 
 export function assertContactRecipients(file: string | undefined, recipients: string[]): void {
