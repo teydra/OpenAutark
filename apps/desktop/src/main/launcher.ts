@@ -122,6 +122,8 @@ export function installHoldOff(lockMtimeMs: number | undefined, now: number): bo
  * Autark.exe with a close request, which looked like the person's quit, so that company stayed off after the update
  * (no wake by the updated start, companies.ts wakeCompanies; its next launcher start kept it quit) – on teydra-server the
  * linked PCs lost it for 23 minutes on 09.12.2026.
+ * Trade-off (Vera, 09.12.2026): a company the person really quits by hand while the lock is held (≤10 min) counts as
+ * the update's and is woken after it – once; that is cheaper than every update losing a company for 20+ minutes.
  */
 export function quitBy(draining: boolean, lockMtimeMs: number | undefined, now: number): QuitBy {
   return draining || installHoldOff(lockMtimeMs, now) ? 'update' : 'person';
