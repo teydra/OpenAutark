@@ -11,6 +11,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { BOTH_SCOPES, MEET_LINK } from './google-fake.ts';
 import { setup, timed } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
+import { CONNECT_TO_WRITE } from '../../../src/runtime/calendar/sources/writes.ts';
 
 const meeting = { title: 'Kickoff', startAt: vienna('2026-10-28', '14:00'), endAt: vienna('2026-10-28', '15:00'), attendees: ['Ann@Example.com', 'ann@example.com', 'bob@example.com'], online: 'any' };
 
@@ -22,9 +23,12 @@ function linkCalendar(w: Awaited<ReturnType<typeof setup>>['w']): string {
 
 test('no connected calendar, or only a link: writer says why, and putMeeting sends nothing', async () => {
   const { w } = await setup();
-  assert.deepEqual(w.sources.writer(HUMAN_ID), { reason: 'No calendar is connected yet.' });
+  assert.deepEqual(w.sources.writer(HUMAN_ID), { reason: `No calendar can take appointments yet. ${CONNECT_TO_WRITE}` });
   linkCalendar(w);
-  assert.deepEqual(w.sources.writer(HUMAN_ID), { reason: 'Holidays is read only (added by link).' });
+  assert.deepEqual(w.sources.writer(HUMAN_ID), { reason: `Holidays is read only (added by link). ${CONNECT_TO_WRITE}` });
+  assert.match(CONNECT_TO_WRITE, /^Connect Google, Microsoft or iCloud first: calendar\.connect with google, microsoft or caldav\.$/);
+  assert.doesNotMatch(CONNECT_TO_WRITE, /https?:|\.ics|webcal|Save to calendar/i);
+  assert.equal(w.sources.whyNot('cal_gone'), 'This calendar is no longer connected.');
   await assert.rejects(w.sources.putMeeting(HUMAN_ID, meeting), /read only \(added by link\)/);
   assert.deepEqual(w.sources.writer(HUMAN_ID, 'cal_nope'), { reason: 'No connected calendar with this id (calendar.connect list shows them).' });
 });
