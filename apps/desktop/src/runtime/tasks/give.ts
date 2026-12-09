@@ -389,7 +389,7 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
     return;
   }
   if (owner === by) return; // the person's own to-do
-  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(task.notes, 160), taskId: task.id });
+  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(task.notes.replace(/\[([^\]]+)\]\([^)\s]*\)/g, '$1'), 160), taskId: task.id }); // a Markdown link is its words in a push
 }
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;

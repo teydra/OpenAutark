@@ -25,6 +25,10 @@ language question went; the internal-language half sits in "way of working". The
 and a long paragraph before anything happened).
 Password import is a separate choice. The consent rule lives in browser-accounts; the greeting asks once with named
 answers so a “yes” to other setup questions is not taken as consent.
+3.1.152 (09.12.2026, owner wants the star; Konrad: only on the person's own yes, in every mode): the second block asks for a
+star on GitHub – id "autark-star", "todo": true and the option values "yes" / "no" are read by code (runtime/github/star.ts);
+keep them exactly (minApp below: older apps have no reader). Companies set up earlier get the same block once from resources/tasks/2026-12-09-github-star.md.
+minApp: 0.3.42
 -->
 {{#lang_de}}
 {{#start}}
@@ -43,6 +47,10 @@ Sobald du antwortest, lerne ich dich und deine Arbeit kennen und baue für jeden
 
 ```ui
 {"type":"choice","question":"Soll ich die in deinem Browser gespeicherten Passwörter übernehmen? Sie landen ungelesen im Geheimnis-Katalog, und ich kann mich damit für dich auf Websites anmelden.","options":["Ja, Passwörter übernehmen","Nein, keine Passwörter"]}
+```
+
+```ui
+{"type":"choice","id":"autark-star","todo":true,"question":"Gibst du OpenAutark einen Stern auf GitHub?","why":"Autark ist Open Source, und ein Stern hilft anderen, es zu finden. Ja: Autark gibt den Stern einmal mit deiner GitHub-Anmeldung (Einstellungen › Apps) – ohne Anmeldung öffnet sich die Seite, und du klickst selbst. Nein: Es passiert nichts, und ich frage nicht wieder.","options":[{"label":"Ja, Stern geben","value":"yes"},{"label":"Nein, danke","value":"no"}]}
 ```
 {{/start}}
 {{/lang_de}}
@@ -64,6 +72,10 @@ Dès que tu réponds, j’apprends à te connaître, toi et ton travail, et je m
 ```ui
 {"type":"choice","question":"Veux-tu que j’importe les mots de passe enregistrés dans ton navigateur ? Ils vont sans être lus dans le catalogue de secrets, et je peux les utiliser pour te connecter à des sites web.","options":["Oui, importer les mots de passe","Non, sans mots de passe"]}
 ```
+
+```ui
+{"type":"choice","id":"autark-star","todo":true,"question":"Tu donnes une étoile à OpenAutark sur GitHub ?","why":"Autark est open source, et une étoile aide d’autres personnes à le trouver. Oui : Autark donne l’étoile une fois avec ta connexion GitHub (Réglages › Apps) – sans connexion, la page s’ouvre et tu cliques toi-même. Non : rien ne se passe, et je ne redemande pas.","options":[{"label":"Oui, donner une étoile","value":"yes"},{"label":"Non, merci","value":"no"}]}
+```
 {{/start}}
 {{/lang_fr}}
 {{#lang_es}}
@@ -84,6 +96,10 @@ En cuanto respondas, te conozco a ti y tu trabajo y creo un equipo para cada ár
 ```ui
 {"type":"choice","question":"¿Importo las contraseñas guardadas en tu navegador? Se guardan sin leerlas en el catálogo de secretos, y puedo usarlas para iniciar sesión en sitios web por ti.","options":["Sí, importar contraseñas","No, sin contraseñas"]}
 ```
+
+```ui
+{"type":"choice","id":"autark-star","todo":true,"question":"¿Le das una estrella a OpenAutark en GitHub?","why":"Autark es de código abierto, y una estrella ayuda a que otros lo encuentren. Sí: Autark da la estrella una vez con tu inicio de sesión de GitHub (Ajustes › Apps) – sin sesión, se abre la página y haces clic tú. No: no pasa nada y no vuelvo a preguntar.","options":[{"label":"Sí, dar una estrella","value":"yes"},{"label":"No, gracias","value":"no"}]}
+```
 {{/start}}
 {{/lang_es}}
 {{#lang_en}}
@@ -103,6 +119,10 @@ As soon as you answer, I get to know you and your work and set up a team for eac
 
 ```ui
 {"type":"choice","question":"Shall I import the passwords saved in your browser? They go unread into the secrets catalog, and I can use them to sign in to websites for you.","options":["Yes, import passwords","No, skip passwords"]}
+```
+
+```ui
+{"type":"choice","id":"autark-star","todo":true,"question":"Give OpenAutark a star on GitHub?","why":"Autark is open source, and a star helps others find it. Yes: Autark gives the star once with your GitHub sign-in (Settings › Apps) – without a sign-in, the page opens and you click it yourself. No: nothing happens, and I won't ask again.","options":[{"label":"Yes, give a star","value":"yes"},{"label":"No, thanks","value":"no"}]}
 ```
 {{/start}}
 {{/lang_en}}

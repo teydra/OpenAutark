@@ -3,7 +3,8 @@
 // Secure mode (set in Settings, commands ask):
 //   * an agent's shell.exec makes a real approval request and its to-do; the person is in the agent's chat;
 //   * the notice's Open leads to the to-do's room, which shows the to-do's own choice (the one widget – Tasks page too);
-//   * "Allow once" there answers the request: the command runs, the to-do ends and the room says what was answered.
+//   * "Allow once" there answers the request: the person is back in the chat that asked, the command runs, the to-do ends
+//     and its room says what was answered.
 // SCREENSHOTS=<dir> keeps the screenshots.
 // Run: node --test test/ui/approval-window.test.mjs (needs a fresh build of main, preload, runtime and ui).
 
@@ -80,14 +81,18 @@ test('a security approval: the notice opens the to-do with its choice, "Allow on
   await page.locator('.task-start').waitFor({ timeout: 15_000 });
   await shot('approval-02-opened');
 
+  const asked = await page.evaluate(() => location.hash);
   const tool = page.locator('.task-start-tool');
   const once = tool.locator('button', { hasText: 'Allow once' });
   await once.waitFor({ timeout: 10_000 });
   assert.equal(await page.locator('button', { hasText: 'Allow once' }).count(), 1, 'one widget, once');
   await once.click();
   await until(async () => (await rpc.call('security.requests')).length === 0, 'the click answers the request');
+  await until(() => page.evaluate((id) => location.hash === `#/chat/${id}`, chat.id), 'back in the chat that asked');
+  await shot('approval-03-back-in-chat');
+  await page.evaluate((hash) => { location.hash = hash; }, asked);
   await until(async () => /Allow once/.test((await tool.locator('.todo-finished').textContent().catch(() => '')) ?? ''), 'the room says what was answered', 15_000);
-  await shot('approval-03-answered');
+  await shot('approval-04-answered');
   // The waiting call went on: the command ran in the same turn.
   const ran = async () => {
     const { runs, items } = await rpc.call('agents.log', { id: manager.id });

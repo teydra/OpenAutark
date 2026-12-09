@@ -1,7 +1,9 @@
 // Owns: the phone's recording state for an input secret (owner 06.12.2026: "irgendwas zeichnen oder so, was ich nicht
 // will, dass die KI das sieht"): a full-screen layer with a red frame and a red bar that says what to do and why it is safe
-// ("Enter your code or pattern now – the AI sees none of it.") over two buttons with words, "✓ Done" (white, the one to tap) and "✕ Cancel"
-// (Stanislaus's first try, 08.12.2026: "Aufnahme für Sara" and bare ✓/✕ – he tapped ✕). A tap on the bar's words moves it to
+// ("Enter your code or pattern, then tap ✓ Done. The AI sees none of it.") over two buttons with words, "✓ Done" (white, the one to
+// tap) and "✕ Cancel" (Stanislaus's first try, 08.12.2026: "Aufnahme für Sara" and bare ✓/✕ – he tapped ✕), stacked at full width,
+// ✓ Done on top: side by side they did not fit a 270 dp screen or a large font, and "✓ Fertig" broke in two (Sara,
+// 09.12.2026). A tap on the bar's words moves it to
 // the other edge, so it never covers what the person needs. Its words are in the profile language (UiLang), held here only.
 // It takes the person's own touches – one finger, a faint trail while it is down – and hands each finished stroke to
 // UseService, which reads the element under it and passes the stroke on to the app below while this layer lets touches
@@ -61,7 +63,7 @@ final class RecordOverlay {
         this.windows = context.getSystemService(WindowManager.class);
         this.listener = listener;
         boolean german = UiLang.german(context);
-        this.line = german ? "Gib jetzt deinen Code oder dein Muster ein – die KI sieht nichts davon." : "Enter your code or pattern now – the AI sees none of it.";
+        this.line = german ? "Gib deinen Code oder dein Muster ein, dann tippe ✓ Fertig. Die KI sieht nichts davon." : "Enter your code or pattern, then tap ✓ Done. The AI sees none of it.";
         this.doneLabel = german ? "✓ Fertig" : "✓ Done";
         this.cancelLabel = german ? "✕ Abbrechen" : "✕ Cancel";
     }
@@ -129,16 +131,12 @@ final class RecordOverlay {
         words.setTypeface(Typeface.DEFAULT_BOLD);
         words.setOnClickListener((view) -> moveBar());
         bar.addView(words, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        LinearLayout buttons = new LinearLayout(context);
-        buttons.setOrientation(LinearLayout.HORIZONTAL);
-        buttons.setGravity(Gravity.END);
-        LinearLayout.LayoutParams row = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        row.topMargin = Math.round(10 * dp);
-        bar.addView(buttons, row);
-        buttons.addView(button(cancelLabel, false, dp, listener::cancel));
-        LinearLayout.LayoutParams gap = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        gap.leftMargin = Math.round(10 * dp);
-        buttons.addView(button(doneLabel, true, dp, listener::done), gap);
+        LinearLayout.LayoutParams first = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        first.topMargin = Math.round(10 * dp);
+        bar.addView(button(doneLabel, true, dp, listener::done), first);
+        LinearLayout.LayoutParams second = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        second.topMargin = Math.round(8 * dp);
+        bar.addView(button(cancelLabel, false, dp, listener::cancel), second);
         FrameLayout.LayoutParams place = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP);
         place.setMargins(Math.round(10 * dp), Math.round(36 * dp), Math.round(10 * dp), Math.round(36 * dp));
         root.addView(bar, place);

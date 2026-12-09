@@ -59,6 +59,8 @@ export interface McpServerInfo {
 export interface HttpTarget {
   kind: 'http';
   url: string;
+  /** 3.1.138: the home origin of an address the person typed – plain http is allowed there, nowhere else. */
+  home?: string;
   /** Extra headers per request (Authorization from AppOAuth or a stored token; static imported headers). */
   headers?: () => Promise<Record<string, string>>;
 }
@@ -185,8 +187,9 @@ export class OAuthUnsupported extends Error {
 
 export interface AppOAuth {
   /** Discovery (RFC 9728 → RFC 8414/OIDC), client registration (stored per issuer), PKCE, loopback listener;
-   *  does not open the browser itself. `challenge` is the 401/403 that started it. */
-  begin(input: { appId: string; resourceUrl: string; challenge: McpAuthRequired; appName: string }): Promise<OAuthStart>;
+   *  does not open the browser itself. `challenge` is the 401/403 that started it. `home` as in HttpTarget: every
+   *  sign-in address stays on that origin. */
+  begin(input: { appId: string; resourceUrl: string; challenge: McpAuthRequired; appName: string; home?: string }): Promise<OAuthStart>;
   /** Authorization header for the next request; refreshes (serialized, rotation stored) when needed.
    *  Throws ReconnectNeeded. Returns {} when the app has no OAuth grant – or, given the app's address, when the grant
    *  belongs to another address (an app of the same id re-added elsewhere never gets the old token). */
@@ -260,7 +263,8 @@ export interface AppsService {
   reconnect(id: string, expected?: { id: string; name: string; transport: 'http' | 'stdio' | 'mail' }): Promise<ConnectedApp>;
     /** Checks a complete MCP add batch against the current files without writing or connecting. */
     validateAdd(entries: Array<{ name: string; entry: Record<string, unknown> }>): void;
-  mutate(mutation: import('./connectors.ts').ConnectorMutation): void;
+  /** `byPerson`: the person's own apps.add – only then may an added home-network http address be used (3.1.138). */
+  mutate(mutation: import('./connectors.ts').ConnectorMutation, how?: { byPerson?: boolean }): void;
   /** Ids of the connectors whose tools agents get right now (for the environment line). */
   usableBy(agentId: string): string[];
 }

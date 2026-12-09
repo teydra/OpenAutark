@@ -170,3 +170,13 @@ test('Trust AI mode: only its switches ask; fileScope is all', async () => {
   assert.deepEqual(secure.closed, [path.join(root, 'data', 'security')]);
   assert.deepEqual(secure.guarded, [path.join(root, 'Workforce', 'skills')]);
 });
+
+test('the to-do notes the room that asked – the chat, else the task – so answering can open it', async () => {
+  const h = setup({}, 10);
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
+  await h.sec.gate(req({ chatId: chat }));
+  await h.sec.gate(req({ fingerprint: 'fp_task', summary: 'Run: npm test', taskId: 'task_room000001' }));
+  await h.sec.gate(req({ fingerprint: 'fp_none', summary: 'Run: npm audit' }));
+  const noted = Object.fromEntries(h.todos().map((todo) => [todo.title, todo.ledger.askedIn]));
+  assert.deepEqual(noted, { 'Tom asks: Run: npm install': chat, 'Tom asks: Run: npm test': 'task_room000001', 'Tom asks: Run: npm audit': undefined });
+});

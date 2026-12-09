@@ -94,7 +94,7 @@ export function createAppOAuth(deps: AppOAuthDeps): AppOAuthImpl {
   const begin: AppOAuth['begin'] = async (input) => {
     const { appId, appName, challenge } = input;
     open.get(appId)?.close(replaced());
-    const found = await discover(fetchFn, input.resourceUrl, challenge.resourceMetadata);
+    const found = await discover(fetchFn, input.resourceUrl, challenge.resourceMetadata, input.home);
     const server = found.server;
     const granted = challenge.status === 403 ? grants.get(appId)?.scopes : undefined;
     const scopes = chooseScopes({ challenge: challenge.scope, resourceScopes: found.scopesSupported, serverScopes: server.scopesSupported, granted });

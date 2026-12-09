@@ -138,7 +138,9 @@ test('all four greetings ask for explicit permission to import browser passwords
     for (const mode of ['secure', 'trust'] as const) {
       h.settings.update({ profile: { language }, security: { mode } });
       const { answer } = setupLines(h.services);
-      const blocks = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
+      const choices = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
+      const blocks = choices.filter((block) => (block as { id?: unknown }).id !== 'autark-star'); // the star question is its own block (task 3.1.152, test/unit/github/star.test.ts)
+      assert.equal(choices.length - blocks.length, 1, language + ': the star question is asked once, in the same greeting');
       assert.equal(blocks.length, 1, language + ': a separate question, not assumed as part of setup');
       assert.match(String(blocks[0].question), question);
       assert.deepEqual(blocks[0].options, [yes, no].map((label) => ({ label, value: label })), 'both replies name what they authorize or decline');

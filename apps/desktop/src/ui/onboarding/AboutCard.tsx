@@ -59,7 +59,7 @@ export const SHARE_TEXT = 'Let agents share skills and notes anyone can reuse. A
 
 /** Said once when Start is pressed with Secure preselected and untouched (untouchedSecure). */
 export const SECURE_NOTE = 'Secure: your team asks you before many steps and can\'t do everything on its own. You can switch any time in Settings › Security.';
-export const SECURE_SWITCH = 'Switch to Trust AI';
+export const SECURE_SWITCH = 'Start with Trust AI';
 export const SECURE_START = 'Start with Secure';
 
 export function AboutCard() {
