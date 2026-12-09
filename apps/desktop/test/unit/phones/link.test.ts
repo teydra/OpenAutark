@@ -11,6 +11,8 @@ import { createHash } from 'node:crypto';
 import { PIECE } from '../../../src/runtime/devices/files/index.ts';
 import { PhoneUnits, unitHandlers, type UnitBackend } from '../../../src/ui/pwa/units.ts';
 import { WINDOW_MS } from '../../../src/shared/window.ts';
+import { RECORD_WAIT_MS } from '../../../src/runtime/secrets/input-sequence.ts';
+import { phoneUseWait } from '../../../src/runtime/devices/phones/link.ts';
 import { PeopleRepo } from '../../../src/runtime/people/repo.ts';
 import { DEFAULT_PERSON_SCOPES } from '../../../src/shared/model/people.ts';
 import { connectSecure } from '../../../src/runtime/devices/channel.ts';
@@ -27,6 +29,21 @@ test('a call runs with the scope the phone\'s row gives – no token in any fram
   desk.bus.emit('notify', { kind: 'info', title: 'Hi', body: 'there' } as never);
   await until(() => phone.lives.some((live) => live.event === 'notify'), 'the live frame');
   await assert.rejects(phone.call('no.such'), /Unknown method/);
+});
+
+// Review 09.12.2026 (Felix): a phone recording waits for two taps of the person (RECORD_WAIT_MS, over 120 s); the link's own 120 s
+// cap is for an ordinary step and must not cut it – the request names its wait, the link waits at least that long.
+test('phone use: a request that names a longer wait than the link\'s 120 s gets it; an ordinary one keeps 120 s', async (t) => {
+  const waits: number[] = [];
+  const timers = { set: (_fn: () => void, ms: number) => { waits.push(ms); return waits.length; }, clear: () => {} } as never;
+  const desk = await pc({ timers });
+  t.after(() => desk.stop());
+  await link(desk, await pairedPhone(desk), { 'phoneUse.request': () => new Promise(() => {}) });
+  waits.length = 0;
+  desk.bus.emit('phoneUse.request', { deviceId: PHONE_ID, id: 'pu_1', op: 'tap', args: {}, deadlineMs: 20_000 });
+  desk.bus.emit('phoneUse.request', { deviceId: PHONE_ID, id: 'pu_2', op: 'record', args: {}, deadlineMs: RECORD_WAIT_MS });
+  await until(() => waits.filter((ms) => ms >= 120_000).length >= 2, 'both calls armed');
+  assert.deepEqual(waits.filter((ms) => ms >= 120_000).sort((a, b) => a - b), [120_000, RECORD_WAIT_MS]);
 });
 
 test('a stored file comes in pieces of at most 1 MiB and hashes to its id', async (t) => {
@@ -179,4 +196,13 @@ test('file requests prefer the direct link and name quota when the fallback clos
   await until(() => started, 'the relayed file request');
   relay.channel.close();
   await checked;
+});
+
+test('Felix 09.12.2026: a bad deadline neither waits forever nor ends the call at once – it stays between 120 s and RECORD_WAIT_MS', () => {
+  for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1e12, -5, 0, undefined]) {
+    const ms = phoneUseWait(bad);
+    assert.ok(ms >= 120_000 && ms <= RECORD_WAIT_MS, `${bad} → ${ms}`);
+  }
+  assert.equal(phoneUseWait(1e12), RECORD_WAIT_MS);
+  assert.equal(phoneUseWait(20_000), 120_000);
 });

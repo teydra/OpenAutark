@@ -302,8 +302,8 @@
    "minApp": "0.3.27"
   },
   "skills/phone-access/SKILL.md": {
-   "v": 12,
-   "sha256": "88fd643c6fb94df226e1a251549d699c6f649f20a4c8d31e91308f0bc1f74527",
+   "v": 13,
+   "sha256": "9fded84245fbd9776491f78dfc6d6c8d5c680fe20c91246c2b49241ac875a68a",
    "minApp": "0.3.43"
   },
   "skills/phone-adb/SKILL.md": {

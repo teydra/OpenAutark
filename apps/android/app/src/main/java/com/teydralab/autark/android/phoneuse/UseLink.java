@@ -257,6 +257,8 @@ public final class UseLink {
         String job = Json.str(request, "job");
         if ("done".equals(op)) { finish(job, reply); return; }
         if ("files".equals(op)) { sharedFiles.request(request, reply); return; }
+        // One recording per phone, answered at once: queued behind the open one it would wait out its whole time (09.12.2026)
+        if ("record".equals(op) && RecordSession.busy()) { reply.error("conflict", RecordSession.ALREADY_OPEN); return; }
         synchronized (lock) {
             if (stopped) { reply.error("cancelled", "Phone use stopped on the phone."); return; }
             StepOrder.Ticket ticket = order.received(job);
