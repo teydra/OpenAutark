@@ -19,6 +19,7 @@ import android.media.MediaPlayer;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -33,20 +34,28 @@ public final class CallRinger {
     private static MediaPlayer player;
     private static Vibrator vibrator;
     private static Runnable limit;
+    private static PowerManager.WakeLock playbackWake;
 
     private CallRinger() {}
 
     /** The ring's tone and vibration begin, as the plan says; one ring at a time (a second one replaces the first). */
     static void start(Context context, String id, CallRingPlan.Plan plan, long leftMs) {
-        if (id == null || plan == null || !plan.sound || leftMs <= 0) return;
+        if (id == null || plan == null || !plan.sound || (plan.volume == 0 && !plan.vibrate) || leftMs <= 0) return;
         if (id.equals(callId)) return;
         stopAll();
         Context app = context.getApplicationContext();
         callId = id;
+        long duration = Math.min(leftMs, CallRingPlan.RING_MAX_MS);
+        // Handler uses uptime. Keep the CPU awake until terminal cleanup while media/vibration can loop with the screen off.
+        PowerManager power = app.getSystemService(PowerManager.class);
+        if (power != null) {
+            playbackWake = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Autark:IncomingRing");
+            playbackWake.acquire(duration + 1_000); // hard bound even if cleanup cannot run
+        }
+        limit = () -> stop(id);
+        MAIN.postDelayed(limit, duration);
         if (plan.volume > 0) playTone(app, plan.volume);
         if (plan.vibrate) vibrate(app);
-        limit = () -> stop(id);
-        MAIN.postDelayed(limit, Math.min(leftMs, CallRingPlan.RING_MAX_MS));
         Log.i(TAG, "ringer " + id + " volume=" + plan.volume + " vibrate=" + plan.vibrate + " tone=" + (player != null));
     }
 
@@ -68,6 +77,9 @@ public final class CallRinger {
         Vibrator v = vibrator;
         vibrator = null;
         if (v != null) v.cancel();
+        PowerManager.WakeLock wake = playbackWake;
+        playbackWake = null;
+        if (wake != null && wake.isHeld()) wake.release();
     }
 
     private static void playTone(Context app, int volume) {
