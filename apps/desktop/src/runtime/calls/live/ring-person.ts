@@ -59,15 +59,14 @@ export async function ringWorld(services: RuntimeServices, rings: Rings, targets
  * running call: a push to their devices (their own subscriptions on this PC) that opens the chat, where their PC window
  * shows Join; the call lists them as ringing. Someone outside the chat is refused (add them to the chat first).
  * Review 07.12.2026 (P3-1): RingPolicy holds for them too – each device as loud as its setting and the night allow
- * (never urgent, so a night ring is display only). 09.12.2026: no ring limits any more; a colleague who is ringing in
- * this call already is not rung a second time by an agent (the person's own tap, `byPerson`, rings again). `wanted` is their id; call.invite turns a name into it first (chat-joins.ts namedOne).
+ * (never urgent, so a night ring is display only). 09.12.2026: no ring limits any more – a second push to a colleague
+ * does no harm, and nothing ends a colleague's 'ringing' that a check on it could wait for. `wanted` is their id; call.invite turns a name into it first (chat-joins.ts namedOne).
  */
 export async function ringColleague(services: RuntimeServices, call: Pick<CallLiveState, 'callId' | 'conversationId' | 'people'>, agentId: string, wanted: string, why: string, options: { alert?: RingAlert; byPerson?: boolean; /** Tests: the push service's fetch. */ fetch?: PushFetch } = {}): Promise<{ person: string; devices: string[] } | { why: string }> {
   const key = wanted.trim().toLowerCase();
   const member = quiet(() => services.chats.members(call.conversationId), []).find((one) => one.kind === 'human' && one.memberId !== HUMAN_ID && one.leftAt === undefined && one.memberId.toLowerCase() === key);
   if (!member) return { why: "not a person in this call's chat – add them to the chat first" };
   if (call.people.some((person) => person.id === member.memberId && person.state === 'in')) return { why: 'already in the call' };
-  if (!options.byPerson && call.people.some((person) => person.id === member.memberId && person.state === 'ringing')) return { why: 'already ringing for this call – their answer comes in the call' };
   const own = await ownKey(services).catch(() => undefined);
   const subs = own ? localSubs(services.db, own.pub, services.clock.now()).filter((sub) => sub.person === member.memberId) : [];
   const now = services.clock.now();

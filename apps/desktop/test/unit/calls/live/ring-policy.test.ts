@@ -270,16 +270,12 @@ test('P3-1: ringing a colleague keeps the night, their device\'s setting and the
   assert.deepEqual(await ring('ag_ava'), { person: 'per_ben', devices: ['dev_col'] });
   assert.deepEqual(sent.at(-1), { alert: 'sound', silent: undefined });
   assert.equal(hub.state('call_1')!.people[0].name, 'Ben', 'their name, not their id');
-  assert.match((await ring('ag_ava') as { why: string }).why, /already ringing for this call/, 'one ring at a time: no second ring while theirs runs');
-  const unring = () => hub.setPeople('call_1', []); // their ring ended unanswered
-  unring();
+  assert.deepEqual(await ring('ag_ava'), { person: 'per_ben', devices: ['dev_col'] }, 'no limits: the same agent may ring again');
   settings({ notifications: { quietHours: { from: '08:00', to: '10:00' } }, calls: { ringNight: 'phone-sound' } });
   await ring('ag_theo');
   assert.deepEqual(sent.at(-1), { alert: 'display', silent: true }, 'night: display only');
-  unring();
   settings({});
   await ring('ag_mia', { alert: 'display' });
-  unring();
   assert.deepEqual(sent.at(-1), { alert: 'display', silent: true });
   assert.equal('person' in await ring('ag_ava', { byPerson: true }), true, 'the person\'s own tap is not limited');
   settings({ calls: { ringNight: 'display', devices: { dev_col: 'never' } } });
