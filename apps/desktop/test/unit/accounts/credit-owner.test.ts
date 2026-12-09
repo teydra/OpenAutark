@@ -40,9 +40,12 @@ function world(db?: Db) {
   return { ...h, putVault, approve, owner, engine, snapshot };
 }
 
-test('migration drops an ordinary legacy grant; updates and Account payloads cannot grant', () => {
+test('migration ignores an ordinary grant from a pre-release build; updates and Account payloads cannot grant', () => {
   const db = new Db(':memory:');
-  migrate(db, { until: 136 });
+  // Simulate the never-shipped draft that still accepted an ordinary update.
+  migrate(db, { until: 135 });
+  db.exec('ALTER TABLE accounts ADD COLUMN prepaid_only INTEGER NOT NULL DEFAULT 0');
+  db.run("UPDATE meta SET value = '136' WHERE key = 'schema'");
   db.run("INSERT INTO accounts (id, provider, label, auth, state, priority, enabled, detected, created_at, credits, prepaid_only) VALUES (?, 'anthropic', 'API', 'api_key', 'ok', 0, 1, 0, 1, 1, 1)", [id]);
   const h = world(db);
   assert.equal(h.snapshot().prepaidOnly, undefined);
