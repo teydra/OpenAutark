@@ -54,6 +54,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
+import { roomOf } from '../tasks/thread.ts';
 import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
 import { lineList, linesSince, type NewLine } from './pre-send.ts';
 
@@ -295,7 +296,10 @@ export class ChatOutbox {
       if (!block.to.length) { this.note(UNREADABLE_NOTE, live); continue; }
       // 20.11.2026 (feedback 33b2e3af): a block that only imitates a call ("[ran …]") never reaches a chat, like a final text.
       if (imitatedCall(block.body)) {
-        for (const to of block.to) this.refused.add(to);
+        for (const to of block.to) {
+          this.refused.add(to);
+          try { const task = this.services.tasks.get(to); if (task) this.refused.add(roomOf(task)); } catch { /* retain the literal target */ }
+        }
         this.note(`My <chat to="${block.to.join(' ')}"> block only imitated a tool call ("[ran …]") and was not posted: nothing of it ran; a tool runs only as a real tool call.`, live);
         continue;
       }

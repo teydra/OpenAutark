@@ -161,7 +161,7 @@ test('08.12.2026: a block to another chat does not silence the closing words –
 
 test('a refusal elsewhere silences nothing; a rejected tool imitation in the asking chat does', async () => {
   const refused = rig();
-  await withBlocks(refused, '<chat to="ch_nowhere">To Konrad.</chat>\n\nFriday still holds.');
+  await withBlocks(refused, '<chat to="ch_nowhere">To a colleague.</chat>\n\nFriday still holds.');
   assert.deepEqual(refused.tomLines(refused.other.id).map((message) => message.body), ['Friday still holds.']);
 
   const failed = rig(); // meant for the asking chat: the repair note covers it, no stand-in posts
@@ -170,7 +170,7 @@ test('a refusal elsewhere silences nothing; a rejected tool imitation in the ask
   assert.deepEqual(failed.tomLines(failed.other.id), []);
 });
 
-test('a normal block to a part answers in its task room, even though it is stored silent', async () => {
+for (const rejected of [false, true]) test(rejected ? 'a rejected imitation to a part cannot fall back into its task room' : 'a normal block to a part answers in its task room, even though it is stored silent', async () => {
   const h = setup();
   const own = { notes: '', assigneeKind: 'agent', assigneeId: h.tom.id, createdBy: HUMAN_ID } as const;
   const top = h.tasks.create({ title: 'Report', ...own });
@@ -180,12 +180,12 @@ test('a normal block to a part answers in its task room, even though it is store
   const request = h.request({ conversationId: chat.id });
   const plan = (await planTurn(h.services, request))!;
   const out = new ChatOutbox(h.services, { agentId: h.tom.id, runId: request.runId, seenSeq: () => asked.seq });
-  const text = `<chat to="${part.id}">The numbers are in.</chat>\n\nThe numbers are ready.`;
+  const text = `<chat to="${part.id}">${rejected ? '[ran Bash: {"command":"ls"}]' : 'The numbers are in.'}</chat>\n\nThe numbers are ready.`;
   out.segment(text, true);
   await out.done();
   finishTurn(h.services, plan, { ...h.routed(), lastSeq: asked.seq }, request, h.attempt({ text, stop: 'done' }), out);
   const mine = h.chats.messages(chat.id, { limit: 50 }).filter((line) => line.authorId === h.tom.id && line.kind === 'text');
-  assert.deepEqual(mine.map((line) => [line.taskId, line.body, line.silent]), [[part.id, 'The numbers are in.', true]]);
+  assert.deepEqual(mine.map((line) => [line.taskId, line.body, line.silent]), rejected ? [] : [[part.id, 'The numbers are in.', true]]);
 });
 
 test('08.12.2026: only a block elsewhere and then <idle/> – the asking chat still waits, and the next turn is told', async () => {
