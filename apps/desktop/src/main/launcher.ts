@@ -116,6 +116,17 @@ export function installHoldOff(lockMtimeMs: number | undefined, now: number): bo
   return age >= -60_000 && age < INSTALL_LOCK_STALE_MS;
 }
 
+/**
+ * 25.4.26 (09.12.2026): who ends this app at its quit. The person – unless its own update drains (`draining`) or another
+ * company's update installs right now (the install lock, installHoldOff): the Windows installer closes every company's
+ * Autark.exe with a close request, which looked like the person's quit, so that company stayed off after the update
+ * (no wake by the updated start, companies.ts wakeCompanies; its next launcher start kept it quit) – on teydra-server the
+ * linked PCs lost it for 23 minutes on 09.12.2026.
+ */
+export function quitBy(draining: boolean, lockMtimeMs: number | undefined, now: number): QuitBy {
+  return draining || installHoldOff(lockMtimeMs, now) ? 'update' : 'person';
+}
+
 /** The install lock folder's time in the person's temp folder, or undefined when there is none. */
 export function installLockTime(dir: string = os.tmpdir()): number | undefined {
   try { return statSync(path.join(dir, INSTALL_LOCK)).mtimeMs; } catch { return undefined; }
