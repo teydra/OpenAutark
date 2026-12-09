@@ -5,7 +5,7 @@
 // or change call. Everything from outside is data: clipped, links must be https.
 // Owns: these pure mappings. Never: I/O.
 
-import { MEETING_LIMITS, type MeetingInfo, type MeetingInput, type MeetingResponse } from '../../../../shared/model/calendar.ts';
+import { isOnlineUrl, MEETING_LIMITS, type MeetingInfo, type MeetingInput, type MeetingResponse } from '../../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../../shared/text/when.ts';
 import type { SourceOccurrence } from '../apply.ts';
 import { firstMeetingUrl, withJoinLink } from '../ics.ts';
@@ -110,7 +110,7 @@ const utc = (at: number) => new Date(at).toISOString().slice(0, 19);
 /**
  * The body of a create or change call. A wanted link (`online`) the entry has none of yet is asked for with
  * isOnlineMeeting; the provider goes along only for Teams for work (`meetingProvider`) – a personal account takes no
- * provider and may answer without a link (the tool then says so). A `link` made elsewhere goes into the place and notes.
+ * provider and may answer without a link (the tool then says so). A join URL in `online` goes into the place.
  */
 export function eventBody(given: MeetingInput, zone: string, meetingProvider?: string, hasLink = false): Record<string, unknown> {
   const input = withJoinLink(given);
@@ -134,7 +134,7 @@ export function eventBody(given: MeetingInput, zone: string, meetingProvider?: s
     location: { displayName: clip(input.location?.trim() ?? '', MEETING_LIMITS.location) },
   };
   if (input.attendees) body.attendees = input.attendees.slice(0, MEETING_LIMITS.attendees).map((address) => ({ emailAddress: { address }, type: 'required' }));
-  if (input.online && !hasLink) {
+  if (input.online && !isOnlineUrl(input.online) && !hasLink) {
     body.isOnlineMeeting = true;
     if (meetingProvider === 'teamsForBusiness') body.onlineMeetingProvider = meetingProvider;
   }

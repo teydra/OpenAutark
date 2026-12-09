@@ -92,7 +92,7 @@ export class CaldavCalendar implements Provider {
   }
 
   async put(source: SourceRecord, given: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
-    const input = withJoinLink(given); // a link made elsewhere goes into LOCATION and DESCRIPTION
+    const input = withJoinLink(given); // a join URL in `online` goes into LOCATION
     const { dav, state } = await this.session(source);
     const now = this.d.s.clock.now();
     const zone = this.d.zone();

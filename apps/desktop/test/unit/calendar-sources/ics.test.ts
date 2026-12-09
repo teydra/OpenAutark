@@ -160,16 +160,20 @@ test('meeting info: location, organizer and attendees lowercased; join link from
   assert.ok(!('response' in items.get('google')!.meeting!), 'a calendar read by link does not know who the person is');
 });
 
-test('firstMeetingUrl: the first link of a known meeting host in free text, trailing punctuation cut; withJoinLink puts a made link into place and notes once', () => {
+test('firstMeetingUrl: the first link of a known meeting host in free text, trailing punctuation cut; withJoinLink puts a join URL into the place once, replacing an old one', () => {
   assert.equal(firstMeetingUrl('Join (https://us02web.zoom.us/j/12345?pwd=abc), thanks'), 'https://us02web.zoom.us/j/12345?pwd=abc');
   assert.equal(firstMeetingUrl('https://example.com/a https://meet.jit.si/x.'), 'https://meet.jit.si/x');
   assert.deepEqual([firstMeetingUrl('http://zoom.us/j/2 and https://zoom.us/pricing'), firstMeetingUrl(''), firstMeetingUrl(undefined)], [undefined, undefined, undefined]);
   const link = 'https://acme.webex.com/meet/robin';
-  assert.deepEqual(withJoinLink({ title: 'x', link }), { title: 'x', link, location: link, notes: link });
-  assert.deepEqual(withJoinLink({ link, location: 'Room 1', notes: 'Agenda' }), { link, location: 'Room 1', notes: `${link}\n\nAgenda` });
-  assert.deepEqual(withJoinLink({ link, notes: `Dial ${link}` }), { link, location: link, notes: `Dial ${link}` }, 'notes that hold it already stay as they are');
-  const plain = { notes: 'n' };
-  assert.equal(withJoinLink(plain), plain, 'no link: the same entry');
+  assert.deepEqual(withJoinLink({ online: link }), { online: link, location: link }, 'the place when none is given');
+  assert.deepEqual(withJoinLink({ online: link, location: 'Room 1' }), { online: link, location: `Room 1 · ${link}` }, 'the place stays, the link joins it');
+  const old = 'https://us02web.zoom.us/j/12345?pwd=hidden';
+  assert.deepEqual(withJoinLink({ online: link, location: `Room 1 · ${old}` }), { online: link, location: `Room 1 · ${link}` }, 'a changed link takes the old one\'s place: one link, the new one');
+  assert.deepEqual(withJoinLink({ online: link, location: old }), { online: link, location: link });
+  for (const online of ['any', 'meet', 'teams', undefined]) {
+    const plain = { online, location: 'Room 1' };
+    assert.equal(withJoinLink(plain), plain, `${online}: not a URL, the same entry`);
+  }
 });
 
 test('meeting info with the account address: organizer, invited, accepted, tentative; a declined entry is left out', () => {

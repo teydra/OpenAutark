@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
-import type { CalendarEvent, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
+import { isOnlineUrl, type CalendarEvent, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf } from '../../../shared/text/when.ts';
 import type { SourceOccurrence } from './apply.ts';
 import { GoogleApi } from './google-api.ts';
@@ -152,12 +152,12 @@ export class GoogleCalendar implements SignInProvider {
   async put(source: SourceRecord, given: MeetingInput, row?: CalendarEvent): Promise<SourceOccurrence> {
     this.ready(source);
     const zone = this.d.zone();
-    const input = withJoinLink(given); // a link made elsewhere (Zoom …): in the place and the notes, no conference of Google's
+    const input = withJoinLink(given); // a join URL in `online` (Zoom …) goes into the place; Google makes no conference then
     const body: Record<string, unknown> = { summary: input.title, ...this.times(input, zone) };
     if (input.notes !== undefined) body.description = input.notes;
     if (input.location !== undefined) body.location = input.location;
     if (input.attendees) body.attendees = input.attendees.map((email) => ({ email }));
-    if (input.online && !(row && row.meeting?.joinUrl)) body.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
+    if (input.online && !isOnlineUrl(input.online) && !(row && row.meeting?.joinUrl)) body.conferenceData = { createRequest: { requestId: randomUUID(), conferenceSolutionKey: { type: 'hangoutsMeet' } } };
     const api = this.api(source);
     const event = row?.externalId ? await api.patchEvent('primary', row.externalId, body, SEND) : await api.insertEvent('primary', body, SEND);
     return this.occurrence(event, zone);

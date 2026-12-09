@@ -16,7 +16,7 @@ import type { ToolContext, ToolDef, ToolOutput } from '../types.ts';
 import { WHEN_PROPERTY, failure, json } from '../types.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type CalendarEvent, type CalendarSourceKind, type MeetingInput, type MeetingKind, type MeetingReply } from '../../../shared/model/calendar.ts';
+import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type CalendarEvent, type CalendarSource, type MeetingInput, type MeetingKind, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
 import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
@@ -24,7 +24,7 @@ import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '.
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
 import { profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
-import { isMeetingUrl } from '../../calendar/sources/ics.ts';
+import { firstMeetingUrl, isMeetingUrl } from '../../calendar/sources/ics.ts';
 import { MICROSOFT_ICS_WAY } from '../../calendar/sources/microsoft/index.ts';
 import { authorName, clip, defineTool, internal, parseWhen, readChat } from './util.ts';
 
@@ -200,13 +200,23 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
 
 type MeetingArgs = {
   action: 'create' | 'change' | 'cancel' | 'answer'; id?: string; title?: string; start?: string; end?: string; minutes?: number; allDay?: boolean;
-  where?: string; notes?: string; with?: string[]; addWith?: string[]; removeWith?: string[]; online?: boolean | MeetingKind; link?: string;
+  where?: string; notes?: string; with?: string[]; without?: string[]; online?: string;
   answer?: MeetingReply; comment?: string; calendar?: string;
 };
 
-/** The account kind that makes each link kind. */
-const KIND_OF: Readonly<Record<MeetingKind, CalendarSourceKind>> = { meet: 'google', teams: 'microsoft' };
-const NO_LINK = "This calendar made no meeting link. Take a join URL from the person's connected app (Zoom, Webex …) or their personal meeting link and pass it as link (action change).";
+const NO_LINK = "This calendar made no meeting link. Take a join URL from the person's connected app (Zoom, Webex …) or their personal meeting link and pass it as online (action change).";
+
+type LinkAsk = 'any' | MeetingKind;
+const isLinkAsk = (value: string | undefined): value is LinkAsk => value === 'any' || value === 'meet' || value === 'teams';
+/** Whether this account makes the link `ask` wants ('any': whichever kind it makes). */
+const makes = (source: CalendarSource | undefined, ask: LinkAsk) => (ask === 'any' ? !!source?.meetingKinds?.length : !!source?.meetingKinds?.includes(ask));
+/** Why no calendar makes the link, with the way out; said before anything is sent. */
+const cannotMake = (ask: LinkAsk, named?: string) => `${named ? 'This calendar cannot' : 'None of the connected calendars that can write can'} make ${ask === 'any' ? 'an online meeting' : `a ${ask === 'meet' ? 'Meet' : 'Teams'} link`}. Put a link instead: online "<URL>" (a Zoom, Webex or Jitsi link from the person's connected app or personal meeting link)${named ? '' : ', or calendar.connect adds a Google or Microsoft calendar'}.`;
+/** The one resolver: the writable calendar (the one named, else the first) whose `meetingKinds` hold the link asked for, or why none. */
+function linkCalendar(sources: NonNullable<ToolContext['services']['calendarSources']>, ask: LinkAsk, named?: string): { id: string } | { reason: string } {
+  const found = sources.list(HUMAN_ID).find((source) => makes(source, ask) && (!named || source.id === named) && 'source' in sources.writer(HUMAN_ID, source.id));
+  return found ? { id: found.id } : { reason: cannotMake(ask, named) };
+}
 
 /** The invited addresses (lowercased, deduped), or why not. */
 function inviteesOf(list: readonly string[]): string[] | string {
@@ -259,12 +269,12 @@ const SOMEONE_ELSES = "This is someone else's meeting: answer it (action answer)
 /**
  * calendar.meeting: an entry the AI writes into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud and
  * other CalDAV). create and change go through the sources' writer; the calendar sends the invitations (`with`) and makes the
- * Teams/Meet link (`online`). A row of the app's own calendar or of a calendar by link is never written here; change and
+ * join link (`online`). A row of the app's own calendar or of a calendar by link is never written here; change and
  * cancel are the organizer's, answer the invited person's.
  */
 const meeting = defineTool<MeetingArgs>({
   name: 'calendar.meeting',
-  description: "Writes into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud or another CalDAV calendar): create an appointment or meeting – with `with` that calendar sends the invitations –, change (move, add or remove people) or cancel one the person organizes, or answer an invitation (calendar.list shows `me: invited`). online: Meet (Google) or Teams (Microsoft) link made by the calendar; link: a Zoom/Webex/Jitsi URL you made with the person's connected app or their personal meeting link. A work block for the person's own to-do stays a to-do with a time (tasks.add).",
+  description: "Writes into the person's connected calendar (Outlook/Microsoft 365, Google, iCloud or another CalDAV calendar): create an appointment or meeting – `with` invites people, the calendar sends the invitations –, change one the person organizes (move it; `with` invites more, `without` takes people off), cancel it (`comment` is the reason, Outlook sends it to the invited), or answer an invitation (calendar.list shows `me: invited`). `online` adds the join link. A work block for the person's own to-do stays a to-do with a time (tasks.add).",
   inputSchema: {
     type: 'object',
     properties: {
@@ -277,13 +287,11 @@ const meeting = defineTool<MeetingArgs>({
       allDay: { type: 'boolean' },
       where: { type: 'string', maxLength: MEETING_LIMITS.location, description: 'A place or address.' },
       notes: { type: 'string', maxLength: MEETING_LIMITS.notes },
-      with: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'E-mail addresses of the people to invite; the calendar sends the invitations. On change it replaces the whole list.' },
-      addWith: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'Change: invite these people too (not with `with`).' },
-      removeWith: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'Change: take these people off the list (not with `with`).' },
-      online: { anyOf: [{ type: 'boolean' }, { type: 'string', enum: ['meet', 'teams'] }], description: 'A link the calendar makes: true = its own kind (Teams on Microsoft, Meet on Google); "meet" / "teams" = that kind, in the first connected Google / Microsoft calendar that can write.' },
-      link: { type: 'string', maxLength: MEETING_LIMITS.joinUrl, description: 'An https join URL made elsewhere (Zoom, Webex, Jitsi, Whereby …); it goes into the place and the notes. Not with online.' },
+      with: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'E-mail addresses of the people to invite (on change: in addition to those already invited).' },
+      without: { type: 'array', items: { type: 'string', maxLength: MEETING_LIMITS.address }, maxItems: MEETING_LIMITS.attendees, description: 'Change: e-mail addresses to take off the list.' },
+      online: { type: 'string', maxLength: MEETING_LIMITS.joinUrl, description: 'The join link: "any" = the calendar makes its own (Meet on Google, Teams on Microsoft; iCloud and other CalDAV calendars cannot), "meet" or "teams" = that kind, or an https join URL made elsewhere (Zoom, Webex, Jitsi … from the person\'s connected app or personal meeting link), which goes into the place. A calendar that cannot make the link asked for is refused before anything is sent.' },
       answer: { type: 'string', enum: [...MEETING_REPLIES], description: 'For action answer.' },
-      comment: { type: 'string', maxLength: 500, description: 'A line that goes with the answer, or with the cancellation (Outlook sends it to the invited).' },
+      comment: { type: 'string', maxLength: 500, description: 'A line that goes with the answer, or the reason of a cancellation.' },
       calendar: { type: 'string', maxLength: 100, description: "Create: a sourceId from calendar.connect list; default the person's first calendar that can write." },
     },
     required: ['action'], additionalProperties: false,
@@ -304,34 +312,29 @@ const meeting = defineTool<MeetingArgs>({
       const checked = (list: string[] | undefined) => (list === undefined ? undefined : inviteesOf(list));
       const invited = checked(args.with);
       if (typeof invited === 'string') return failure(invited);
-      const added = checked(args.addWith);
-      if (typeof added === 'string') return failure(added);
-      const removed = checked(args.removeWith);
-      if (typeof removed === 'string') return failure(removed);
-      if (invited && (args.addWith || args.removeWith)) return failure('Give with (the whole list) or addWith / removeWith (changes to it), not both.');
-      if (args.action === 'create' && (args.addWith || args.removeWith)) return failure('addWith / removeWith change the list of an existing entry; a new one takes with.');
-      const link = args.link?.trim();
-      if (link !== undefined && (link.length > MEETING_LIMITS.joinUrl || !isMeetingUrl(link))) return failure('link must be the https join URL of a meeting (Zoom, Webex, Teams, Meet, Whereby, Jitsi).');
-      if (link && args.online) return failure('Give online (a link the calendar makes) or link (one you made), not both: a meeting has one link.');
-      const kind = typeof args.online === 'string' ? KIND_OF[args.online] : undefined;
-      const told = invited ?? added;
-      const asked = told?.length ? { invited: told.length } : {};
-      const linked = { ...(args.online ? { online: args.online } : {}), ...(link ? { link } : {}) };
+      const dropped = checked(args.without);
+      if (typeof dropped === 'string') return failure(dropped);
+      if (args.action === 'create' && args.without) return failure('without takes people off an existing entry; a new one takes with.');
+      const online = args.online?.trim() || undefined;
+      if (online && !isLinkAsk(online) && (online.length > MEETING_LIMITS.joinUrl || !isMeetingUrl(online))) return failure('online is "any", "meet", "teams" or the https join URL of a meeting (Zoom, Webex, Teams, Meet, Whereby, Jitsi).');
+      const ask = isLinkAsk(online) ? online : undefined; // the calendar makes the link; else `online` is a URL
+      const asked = invited?.length ? { invited: invited.length } : {};
       if (args.action === 'create') {
         if (!args.title?.trim()) return failure('Give title.');
         if (!args.start?.trim()) return failure('Give start.');
         const times = timesOf(args, now, tz);
         if (typeof times === 'string') return failure(times);
         let sourceId = args.calendar;
-        if (kind) { // 'meet' / 'teams': the first calendar of that kind that can write (or the one named, when it is of that kind)
-          sourceId = sources.list(HUMAN_ID).find((source) => source.kind === kind && (!args.calendar || source.id === args.calendar) && 'source' in sources.writer(HUMAN_ID, source.id))?.id;
-          if (!sourceId) return failure(`online "${args.online}" needs a connected ${kind === 'google' ? 'Google' : 'Microsoft'} calendar that can write${args.calendar ? ' (the calendar named is none)' : ''}. calendar.connect adds one; or use online true for the calendar's own kind, or link with a Zoom/Webex/Jitsi URL.`);
+        if (ask) { // before anything is written: only a calendar whose meetingKinds hold the link can send it
+          const found = linkCalendar(sources, ask, args.calendar);
+          if ('reason' in found) return failure(found.reason);
+          sourceId = found.id;
         }
         const writer = sources.writer(HUMAN_ID, sourceId);
         if ('reason' in writer) return failure(`${writer.reason} calendar.connect connects Outlook, Google or iCloud; for the person's own work block use tasks.add.`);
-        const input: MeetingInput = { title: args.title.trim(), ...times, ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}), ...(args.where?.trim() ? { location: args.where.trim() } : {}), ...(invited?.length ? { attendees: invited } : {}), ...linked };
+        const input: MeetingInput = { title: args.title.trim(), ...times, ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}), ...(args.where?.trim() ? { location: args.where.trim() } : {}), ...(invited?.length ? { attendees: invited } : {}), ...(online ? { online } : {}) };
         const row = await sources.putMeeting(HUMAN_ID, input, { sourceId: writer.source.id });
-        return json({ ok: true, entry: agentEntry(row, undefined, tz), ...asked, ...(args.online && !row.meeting?.joinUrl ? { note: NO_LINK } : {}) });
+        return json({ ok: true, entry: agentEntry(row, undefined, tz), ...asked, ...(ask && !row.meeting?.joinUrl ? { note: NO_LINK } : {}) });
       }
       const id = args.id?.trim();
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
@@ -355,18 +358,20 @@ const meeting = defineTool<MeetingArgs>({
         return json({ ok: true });
       }
       const own = sources.list(HUMAN_ID).find((source) => source.id === row.sourceId);
-      if (kind && own?.kind !== kind) return failure(`This entry is not in a ${kind === 'google' ? 'Google' : 'Microsoft'} calendar, so it takes no "${args.online}" link: use online true, or link.`);
+      if (ask && !makes(own, ask)) return failure(cannotMake(ask, row.sourceId));
       const title = args.title?.trim() || row.title?.trim();
       if (!title) return failure('Give title.');
       const times = timesOf(args, now, tz, row);
       if (typeof times === 'string') return failure(times);
       const notes = args.notes !== undefined ? args.notes.trim() : row.notes;
       const location = args.where !== undefined ? args.where.trim() : row.meeting?.location;
-      const drop = new Set(removed);
-      const attendees = invited ?? (added || removed ? [...new Set([...(row.meeting?.attendees ?? []).map((one) => one.toLowerCase()), ...(added ?? [])])].filter((one) => !drop.has(one)) : row.meeting?.attendees);
-      const input: MeetingInput = { title, ...times, ...(notes ? { notes } : {}), ...(location ? { location } : {}), ...(attendees ? { attendees } : {}), ...linked }; // an empty list is sent: it takes everyone off
+      const kept = args.where !== undefined ? firstMeetingUrl(row.meeting?.location) : undefined; // a new place keeps the join link the old one held
+      const base = (row.meeting?.attendees ?? []).map((one) => one.toLowerCase());
+      const drop = new Set(dropped);
+      const attendees = invited || dropped ? [...new Set([...base, ...(invited ?? [])])].filter((one) => !drop.has(one)) : row.meeting?.attendees;
+      const input: MeetingInput = { title, ...times, ...(notes ? { notes } : {}), ...(location ? { location } : {}), ...(attendees ? { attendees } : {}), ...((online ?? kept) ? { online: online ?? kept } : {}) }; // an empty list is sent: it takes everyone off
       const changed = await sources.putMeeting(HUMAN_ID, input, { rowId: id });
-      return json({ ok: true, entry: agentEntry(changed, undefined, tz), ...asked, ...(args.online && !changed.meeting?.joinUrl ? { note: NO_LINK } : {}) });
+      return json({ ok: true, entry: agentEntry(changed, undefined, tz), ...asked, ...(ask && !changed.meeting?.joinUrl ? { note: NO_LINK } : {}) });
     } catch (error) { return refused(error); }
   },
 });

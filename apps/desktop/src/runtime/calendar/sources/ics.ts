@@ -9,7 +9,7 @@
 // Owns: the ICS reader and fetch. Never: the address in a log or an error text, or writes.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { MEETING_LIMITS, type CalendarEvent, type MeetingInfo } from '../../../shared/model/calendar.ts';
+import { isOnlineUrl, MEETING_LIMITS, type CalendarEvent, type MeetingInfo } from '../../../shared/model/calendar.ts';
 import { readCalendar, isCalendar, type IcsEvent } from './ics-parse.ts';
 import { daysBetween, occurrenceKey, onDate, type IcsTime } from './ics-time.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
@@ -86,13 +86,16 @@ export function firstMeetingUrl(text: string | undefined): string | undefined {
 }
 
 /**
- * `input` with its join `link` written where every calendar keeps text: the place when it names none, and the first line
- * of the notes (not twice). The calendar then shows the link, and a read finds it again (firstMeetingUrl).
+ * `input` with a join URL in `online` written into the place – the one place every calendar shows and a read looks first
+ * (joinUrlOf). A join link the place holds already is replaced, so a changed link leaves no old one behind; other words of
+ * the place stay.
  */
-export function withJoinLink<T extends { location?: string; notes?: string; link?: string }>(input: T): T {
-  const { link } = input;
-  if (!link) return input;
-  return { ...input, location: input.location || link, notes: input.notes?.includes(link) ? input.notes : [link, input.notes].filter(Boolean).join('\n\n') };
+export function withJoinLink<T extends { location?: string; online?: string }>(input: T): T {
+  const { online } = input;
+  if (!isOnlineUrl(online)) return input;
+  const old = firstMeetingUrl(input.location);
+  const location = old ? input.location!.replace(old, online) : [input.location, online].filter(Boolean).join(' · ');
+  return { ...input, location };
 }
 
 /** The first meeting link of the event: its conference properties, URL, then https links in LOCATION and DESCRIPTION. */

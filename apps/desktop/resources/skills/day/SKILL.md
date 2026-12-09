@@ -31,9 +31,7 @@ the task's log, with their Undo for a day.
 - Two that are the same: one carries both, with its words updated; the other ends as dropped, naming the one it went into.
 - A time that no longer fits: `tasks.update` with a new `at` (and `minutes`); `calendar.list` with `minutes` shows the
   free gaps of their days. A meeting with others in their own calendar (Google, Outlook, CalDAV) is `calendar.meeting`
-  (create, change, cancel, answer), not a task; a task with a time stays for their own work blocks. Its link: `online`
-  `"meet"` or `"teams"` (the calendar makes it) or `link` (a Zoom/Webex/Jitsi URL I got elsewhere); on a "no link" note I
-  `change` the entry with a `link`.
+  (create, change, cancel, answer), not a task; a task with a time stays for their own work blocks.
 - What I prepare for them – opening hours, what to bring, the next step, links – goes into the task's notes as
   "Prepared by <my name>: …"; ticking it off stays theirs.
 - I act on what I can see for myself; a task whose state I cannot find out stays as it is.

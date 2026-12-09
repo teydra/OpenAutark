@@ -11,7 +11,7 @@ import { BOTH_SCOPES, MEET_LINK } from './google-fake.ts';
 import { setup, timed } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
-const input = { title: 'Kickoff', startAt: vienna('2026-10-28', '14:00'), endAt: vienna('2026-10-28', '15:00'), notes: 'Agenda', location: 'Room 4', attendees: ['ann@example.com', 'bob@example.com'], online: true };
+const input = { title: 'Kickoff', startAt: vienna('2026-10-28', '14:00'), endAt: vienna('2026-10-28', '15:00'), notes: 'Agenda', location: 'Room 4', attendees: ['ann@example.com', 'bob@example.com'], online: 'any' };
 
 test('put creates a meeting with invitees and a Meet link; the answer is the entry as Google has it', async () => {
   const { google, w, connect } = await setup();
@@ -42,11 +42,11 @@ test('an all-day entry goes by date in the profile zone, without a conference wh
 test('put with a row changes the event: PATCH with the new times and invitees; the conference is added once', async () => {
   const { google, w, connect } = await setup();
   const source = w.sources.repo.get((await connect()).source.id)!;
-  const made = await w.sources.googleClient.put(source, { ...input, online: false });
+  const made = await w.sources.googleClient.put(source, { ...input, online: undefined });
   w.sources.rows.change(source, [made], []);
   const row = w.sources.rows.calendar.byExternal(source.id, made.externalId)!;
   assert.equal(row.meeting?.joinUrl, undefined);
-  const later = { ...input, startAt: input.startAt + 3_600_000, endAt: input.endAt + 3_600_000, attendees: ['carl@example.com'], online: true };
+  const later = { ...input, startAt: input.startAt + 3_600_000, endAt: input.endAt + 3_600_000, attendees: ['carl@example.com'], online: 'any' };
   const changed = await w.sources.googleClient.put(source, later, row);
   const call = google.calls.find((c) => c.method === 'PATCH')!;
   assert.equal(new URL(call.url).pathname, `/calendar/v3/calendars/primary/events/${made.externalId}`);
@@ -108,18 +108,21 @@ test('with the scope granted cannotWrite is undefined', async () => {
   assert.equal(w.sources.googleClient.cannotWrite(source), undefined);
 });
 
-test('a join link made elsewhere goes into the place (when none is given) and the first line of the notes; no conference is requested', async () => {
+test('a join URL in online goes into the place only; no conference is requested; a changed link replaces the old one', async () => {
   const { google, w, connect } = await setup();
   const source = w.sources.repo.get((await connect()).source.id)!;
-  const zoom = 'https://us02web.zoom.us/j/12345?pwd=abc';
+  const zoom = 'https://us02web.zoom.us/j/12345?pwd=hidden';
   const times = { startAt: input.startAt, endAt: input.endAt };
-  const item = await w.sources.googleClient.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', link: zoom });
-  const [first] = google.calls.filter((c) => c.method === 'POST' && c.url.includes('/calendars/primary/events')).map((c) => JSON.parse(c.body!));
-  assert.deepEqual([first.location, first.description, first.conferenceData], [zoom, `${zoom}\n\nAgenda`, undefined]);
+  const posts = () => google.calls.filter((c) => c.method === 'POST' && c.url.includes('/calendars/primary/events')).map((c) => JSON.parse(c.body!));
+  const item = await w.sources.googleClient.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', online: zoom });
+  const [first] = posts();
+  assert.deepEqual([first.location, first.description, first.conferenceData], [zoom, 'Agenda', undefined]);
   assert.equal(item.meeting?.joinUrl, zoom, 'read back as the join link');
-  await w.sources.googleClient.put(source, { title: 'With place', ...times, location: 'Room 4', link: zoom, notes: `see ${zoom}` });
-  const second = google.calls.filter((c) => c.method === 'POST' && c.url.includes('/calendars/primary/events')).map((c) => JSON.parse(c.body!))[1];
-  assert.deepEqual([second.location, second.description], ['Room 4', `see ${zoom}`], 'a given place stays; notes that hold the link are kept as they are');
+  await w.sources.googleClient.put(source, { title: 'With place', ...times, location: 'Room 4', online: zoom });
+  assert.equal(posts()[1].location, 'Room 4 · ' + zoom, 'a given place stays; the link is added to it');
+  const webex = 'https://acme.webex.com/meet/robin';
+  await w.sources.googleClient.put(source, { title: 'With place', ...times, location: 'Room 4 · ' + zoom, online: webex });
+  assert.equal(posts()[2].location, 'Room 4 · ' + webex, 'a new link takes the old one\'s place');
 });
 
 test('occurrenceOf finds a Zoom or Jitsi link in the place or the notes, only when no native link exists', () => {

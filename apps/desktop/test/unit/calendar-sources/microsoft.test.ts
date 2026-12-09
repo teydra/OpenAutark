@@ -107,7 +107,7 @@ test('read pages through the window and maps all-day, declined, cancelled, Teams
 
 test('put creates an entry with attendees and a Teams link; the answer is the entry as Outlook has it', async () => {
   const { w, source } = await connected();
-  const entry = await w.provider.put(source, { title: 'Review', startAt: w.vienna('2026-10-30', '14:00'), endAt: w.vienna('2026-10-30', '15:00'), notes: 'Slides', location: 'HQ', attendees: ['kim@example.com'], online: true });
+  const entry = await w.provider.put(source, { title: 'Review', startAt: w.vienna('2026-10-30', '14:00'), endAt: w.vienna('2026-10-30', '15:00'), notes: 'Slides', location: 'HQ', attendees: ['kim@example.com'], online: 'any' });
   const [sent] = w.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.subject, sent.body, sent.isAllDay, sent.start, sent.end, sent.location, sent.attendees, sent.isOnlineMeeting, sent.onlineMeetingProvider], [
     'Review', { contentType: 'text', content: 'Slides' }, false, { dateTime: '2026-10-30T13:00:00', timeZone: 'UTC' }, { dateTime: '2026-10-30T14:00:00', timeZone: 'UTC' },
@@ -126,8 +126,8 @@ test('put all-day writes the local dates; a change patches the entry and keeps i
   const [sent] = w.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.isAllDay, sent.start, sent.end], [true, { dateTime: '2026-11-02T00:00:00', timeZone: 'UTC' }, { dateTime: '2026-11-03T00:00:00', timeZone: 'UTC' }]);
   assert.deepEqual([day.allDay, day.startAt, day.endAt], [true, w.vienna('2026-11-02'), w.vienna('2026-11-03')]);
-  const made = await w.provider.put(source, { title: 'Call', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30'), online: true });
-  const changed = await w.provider.put(source, { title: 'Call (moved)', startAt: w.vienna('2026-11-04', '10:00'), endAt: w.vienna('2026-11-04', '10:30'), online: true }, row(made.externalId, { meeting: made.meeting }));
+  const made = await w.provider.put(source, { title: 'Call', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30'), online: 'any' });
+  const changed = await w.provider.put(source, { title: 'Call (moved)', startAt: w.vienna('2026-11-04', '10:00'), endAt: w.vienna('2026-11-04', '10:30'), online: 'any' }, row(made.externalId, { meeting: made.meeting }));
   const [patch] = w.fake.bodies('PATCH', `/me/events/${made.externalId}`);
   assert.deepEqual([patch.subject, patch.start.dateTime, patch.isOnlineMeeting], ['Call (moved)', '2026-11-04T09:00:00', undefined], 'its link is not asked for again');
   assert.deepEqual([changed.externalId, changed.title, changed.startAt, changed.meeting?.joinUrl], [made.externalId, 'Call (moved)', w.vienna('2026-11-04', '10:00'), made.meeting?.joinUrl]);
@@ -138,7 +138,7 @@ test('a personal account (no Teams for work): isOnlineMeeting goes without a pro
   personal.fake.allowedProviders = ['skypeForConsumer']; personal.fake.defaultProvider = 'unknown';
   const source = (await personal.connect()).source;
   const times = { startAt: personal.vienna('2026-11-04', '09:00'), endAt: personal.vienna('2026-11-04', '09:30') };
-  const none = await personal.provider.put(source, { title: 'Call', ...times, online: true });
+  const none = await personal.provider.put(source, { title: 'Call', ...times, online: 'any' });
   const [sent] = personal.fake.bodies('POST', '/me/events');
   assert.deepEqual([sent.isOnlineMeeting, 'onlineMeetingProvider' in sent, none.meeting?.joinUrl], [true, false, undefined], 'asked for without a provider; this fake gave no link');
   personal.fake.linkWithoutProvider = true;
@@ -146,21 +146,21 @@ test('a personal account (no Teams for work): isOnlineMeeting goes without a pro
   assert.match(some.meeting!.joinUrl!, /^https:\/\/teams\.microsoft\.com\//);
   assert.equal('onlineMeetingProvider' in personal.fake.bodies('POST', '/me/events')[1], false);
   const work = await connected();
-  await work.w.provider.put(work.source, { title: 'Call', ...times, online: true });
+  await work.w.provider.put(work.source, { title: 'Call', ...times, online: 'any' });
   assert.equal(work.w.fake.bodies('POST', '/me/events')[0].onlineMeetingProvider, 'teamsForBusiness', 'a work account still names Teams');
 });
 
-test('a join link made elsewhere goes into the place and the first line of the notes; no online meeting is asked for; the read finds it again', async () => {
+test('a join URL in online goes into the place only; no online meeting is asked for; the read finds it again', async () => {
   const { w, source } = await connected();
-  const zoom = 'https://us02web.zoom.us/j/12345?pwd=abc';
+  const zoom = 'https://us02web.zoom.us/j/12345?pwd=hidden';
   const times = { startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30') };
-  const entry = await w.provider.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', link: zoom });
+  const entry = await w.provider.put(source, { title: 'Zoom call', ...times, notes: 'Agenda', online: zoom });
   const [sent] = w.fake.bodies('POST', '/me/events');
-  assert.deepEqual([sent.location, sent.body.content, sent.isOnlineMeeting], [{ displayName: zoom }, `${zoom}\n\nAgenda`, undefined]);
+  assert.deepEqual([sent.location, sent.body.content, sent.isOnlineMeeting], [{ displayName: zoom }, 'Agenda', undefined]);
   assert.equal(entry.meeting?.joinUrl, zoom, 'read back from the place');
-  await w.provider.put(source, { title: 'With place', ...times, location: 'Room 4', link: zoom });
+  await w.provider.put(source, { title: 'With place', ...times, location: 'Room 4', online: zoom });
   const [, second] = w.fake.bodies('POST', '/me/events');
-  assert.deepEqual([second.location, second.body.content], [{ displayName: 'Room 4' }, zoom], 'a given place stays; the link is in the notes');
+  assert.deepEqual(second.location, { displayName: `Room 4 · ${zoom}` }, 'a given place stays; the link is added to it');
   assert.deepEqual(occurrenceOf({ id: 'x', start: { dateTime: '2026-11-04T08:00:00.0000000' }, bodyPreview: `Join: ${zoom}.` }, 'Europe/Vienna')!.meeting, { joinUrl: zoom }, 'or from the start of the notes');
   assert.equal(occurrenceOf({ id: 'y', start: { dateTime: '2026-11-04T08:00:00.0000000' }, onlineMeeting: { joinUrl: 'https://teams.microsoft.com/l/meetup-join/n' }, location: { displayName: zoom } }, 'Europe/Vienna')!.meeting?.joinUrl,
     'https://teams.microsoft.com/l/meetup-join/n', 'a native link comes first');

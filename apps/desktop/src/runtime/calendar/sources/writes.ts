@@ -61,8 +61,7 @@ export function cleanMeeting(input: MeetingInput): MeetingInput {
     if (attendees.length > MEETING_LIMITS.attendees) throw new WorkforceError('bad_request', `At most ${MEETING_LIMITS.attendees} people per entry.`);
     out.attendees = attendees;
   }
-  if (input.online) out.online = true;
-  if (input.link) out.link = input.link;
+  if (input.online) out.online = input.online.slice(0, MEETING_LIMITS.joinUrl);
   return out;
 }
 
