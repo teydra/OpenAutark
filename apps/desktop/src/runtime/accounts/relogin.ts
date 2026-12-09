@@ -19,6 +19,8 @@
 // a minute or two; before, each plan got its task and woke an agent for nothing. Then the account is checked once more
 // (after the check the login's write queued) and the work is created only while it is still signed out. Without a linked
 // PC sharing the plan, and outside that window, the work comes at once as before. The wait is in memory: a restart is a start.
+// A linked PC that looks offline still counts for the whole wait (Vera 09.12.2026): right after a wake, offline cannot be told
+// from not linked again yet, so filtering by online would end the wait exactly when the login is still on its way.
 // State: kv namespace 'relogin', per account { taskId, times } (the open work and the creation times of the day).
 // Owns: choosing who does the sign-in, creating and closing that work, the cap, its wait for the login sync after a start or
 // wake. Never: types a password, reads
