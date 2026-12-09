@@ -14,7 +14,8 @@
 
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { useRef } from 'preact/hooks';
+import { useRef, useLayoutEffect } from 'preact/hooks';
+import { pushToast, toastError } from '../lib/toasts.ts';
 import { navigate, parseRoute } from '../lib/router.ts';
 import { openPathLink, pathExtension, pathRenderer, pathTokenizer, plainInControl } from '../workspace/path-links.ts';
 import { pathStart } from '../workspace/path-text.ts';
@@ -151,6 +152,28 @@ export function Markdown(props: { text: string; class?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const html = renderMarkdown(props.text);
   useTaskChips(root, html);
+  useLayoutEffect(() => {
+    const container = root.current;
+    if (!container) return;
+    // Controls are created after sanitization; untrusted Markdown cannot create buttons.
+    for (const pre of container.querySelectorAll('pre')) {
+      const code = pre.querySelector(':scope > code');
+      if (!code) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'md-copy-code';
+      button.textContent = 'Copy code';
+      button.addEventListener('click', async (event) => {
+        event.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(code.textContent ?? '');
+          pushToast({ title: 'Copied', tone: 'info' }, 1500);
+        } catch (error) { toastError(error, 'Copy failed'); }
+      });
+      pre.insertAdjacentElement('beforebegin', button);
+    }
+    return () => { container.querySelectorAll('.md-copy-code').forEach(button => button.remove()); };
+  }, [html]);
   return (
     <div
       ref={root}

@@ -70,3 +70,7 @@ a[data-path]:focus-visible { outline: none; border-color: var(--focus); }
 /* 08.12.2026 (Stanislaus's S23): .md's overflow-wrap: anywhere let a cell shrink to one letter per line on a phone. A cell
    breaks only between words; a table wider than the message scrolls sideways (above). */
 .md :is(th, td) { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
+
+/* Separate from the selectable code, always reachable on touch and keyboard. */
+.md .md-copy-code { display: block; margin: 0 0 4px auto; min-height: 36px; padding: 4px 12px; color: var(--secondary); background: var(--sidebar); border: 1px solid var(--line); border-radius: var(--r-md); cursor: pointer; }
+.md .md-copy-code:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
