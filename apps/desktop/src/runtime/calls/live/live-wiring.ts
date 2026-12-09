@@ -18,8 +18,9 @@ import { Digest } from './digest.ts';
 import { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
+import { readShown, watchShown } from './shown.ts';
 import { CallStops } from './stop.ts';
-import { contextPack, voiceInstructions } from './voice-context.ts';
+import { briefText, voiceBrief } from './voice-context.ts';
 import { createChatOpener, type ChatOpener } from '../../decision/engine-runner.ts';
 import { tapMessages } from './voice-events.ts';
 import { voiceTool } from './voice-tools.ts';
@@ -30,6 +31,8 @@ export interface Live {
   bridge: Bridge;
   stops: CallStops;
   digest: Digest;
+  /** A share was said or ended on a leg: the call's live state takes it (shown.ts). */
+  shown(callId: string): void;
   stop(): void;
 }
 
@@ -40,9 +43,9 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
   const hub = new CallLive({ services: () => services, log, timers });
   let made = opener;
   const chats: ChatOpener = (request) => (made ??= createChatOpener(services))(request);
-  const bridge = new Bridge({ services: () => services, hub, timers, chats, talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
+  const bridge = new Bridge({ services: () => services, hub, timers, chats, shares: (callId) => log.shares(callId), talkerEnds: talkerEnds ?? ((callId) => voiceUsesTalker(services, callId)) });
   const digest = new Digest({ services: () => services, hub, timers });
-  const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry, key) => voiceInstructions(hub, entry, key || undefined) });
+  const stops = new CallStops({ services: () => services, hub, bridge, timers, rules: (entry, key) => briefText(voiceBrief(hub, entry, key, digest)) });
   const warn = (what: string) => (error: unknown) => services.log.warn(`call live: ${what} failed`, { error: String(error) });
   hub.floor = new CallFloor({
     hub, timers,
@@ -61,12 +64,13 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     delegated: (entry, agentId, text, mode) => { void bridge.voiceRead(entry.state.callId, agentId, text, mode).catch(warn('hand-over')); },
     stop: (entry, by) => { void stops.stop(entry, by).catch(warn('stop')); },
     resume: (entry, how, note) => { stops.resume(entry, how, note); },
+    brief: (entry, key) => voiceBrief(hub, entry, key, digest),
     roles: (entry) => {
-      if (!entry.voices.size) return;
-      const pack = contextPack(hub, entry, digest);
-      for (const [key, session] of entry.voices) { // every voice of the call: its own rules, the same facts
-        session.redirect(voiceInstructions(hub, entry, key || undefined));
-        session.inform(pack, 'context');
+      const callId = entry.state.callId;
+      for (const [key, session] of entry.voices) { // every voice of the call: its whole text again, built as at its start
+        try {
+          session.redirect(briefText(voiceBrief(hub, entry, key, digest))); // logged by the send itself ('call voice send')
+        } catch (error) { services.log.warn('call voice instructions not sent', { callId, error: String(error) }); }
       }
     },
     // The stop first: what it decided for its agents, the end's verdict leaves alone.
@@ -74,9 +78,11 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     toolCall: (entry, name, args) => voiceTool({ hub, bridge, stops, digest }, entry, name, args),
   };
   const untap = tapMessages(hub, () => services);
+  const unshown = watchShown(services, hub, log);
   return {
     hub, bridge, stops, digest,
-    stop: () => { untap(); digest.stop(); bridge.stop(); hub.stop(); },
+    shown: (callId) => readShown(hub, log, callId),
+    stop: () => { untap(); unshown(); digest.stop(); bridge.stop(); hub.stop(); },
   };
 }
 

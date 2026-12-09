@@ -1,7 +1,7 @@
 // What the task router knows when it places work (task router, 07.12.2026, owner: "eine Intelligenz, die alle möglichen
 // Informationen über das System hat … über die ganzen Chats … und über die ganzen KIs"): one card per target – an agent's
 // name, role, kind (lead, personal manager, specialist), whom it reports to, its team, the "## My role" lines of its
-// SYSTEM.md, its open work and its named chats; a colleague's title and open work – then the work itself, the open work
+// SYSTEM.md, its open work and its named chats, and the PC its work would wait for; a colleague's title and open work – then the work itself, the open work
 // similar to it (tasks/related.ts, the one text match) and the company picture (router/picture.ts).
 // A target is {id, kind, label, description}: agents and people (tasks/give.ts candidates).
 // Owns: the cards, their labels (unique, short – they travel as the decision's options), the context text and its limits.
@@ -88,6 +88,8 @@ export interface AgentCardInput {
   personalManagerId?: string;
   open: number;
   busy: boolean;
+  /** The PC its work would wait for (devices/sync/home.ts awaitedPc); none: it runs. */
+  waitsOn?: string;
 }
 
 /** An agent's card (see the header). */
@@ -101,7 +103,7 @@ export function agentTarget(s: ContextDeps, input: AgentCardInput): Target {
   const open = openTitles(s, agent.id);
   const chats = chatTitles(s, agent.id);
   const lines = [
-    `agent · ${kind} · reports to ${boss ?? 'the person'}${agent.team ? ` · team ${agent.team}` : ''} · ${input.open} open · ${input.busy ? 'busy right now' : 'free'}`,
+    `agent · ${kind} · reports to ${boss ?? 'the person'}${agent.team ? ` · team ${agent.team}` : ''} · ${input.open} open · ${input.busy ? 'busy right now' : 'free'}${input.waitsOn ? ` · on ${excerpt(input.waitsOn, 60)} (offline – its work waits)` : ''}`,
     ...(role ? [`Role: ${role}`] : []),
     ...(open.length ? [`Open work: ${open.join('; ')}`] : []),
     ...(chats.length ? [`Chats: ${chats.join('; ')}`] : []),

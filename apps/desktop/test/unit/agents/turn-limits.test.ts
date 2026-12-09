@@ -212,7 +212,7 @@ test('a Codex plan that could not start (slow or crashed app-server) only cools 
 });
 
 test('a rejected or missing API key only cools briefly: no needs_login and no sign-in notification without a sign-in flow', async () => {
-  for (const message of ['The provider rejected this connection. Reconnect in Settings.', 'Add an API key for this connection.']) {
+  for (const message of ['The provider did not accept this API key. Add a working key in Settings › AI.', 'Add an API key for this connection.']) {
     const h = limitSetup({ provider: 'anthropic' });
     h.state.model = 'claude-sonnet-5';
     h.scripts.acc_1 = async () => unavailable(message);
@@ -239,7 +239,7 @@ test('accountFailure classifies the engines’ own messages', () => {
     [{ text: '', stop: 'error', error: { code: 'rate_limited', message: 'Too many requests.' } }, 'limit'],
     [unavailable('Claude Code is not signed in for this account.'), 'signed_out'],
     [unavailable('Codex is not signed in for this account.'), 'signed_out'],
-    [unavailable('The provider rejected this connection. Reconnect in Settings.'), 'signed_out'],
+    [unavailable('The provider did not accept this API key. Add a working key in Settings › AI.'), 'signed_out'],
     [unavailable('Add an API key for this connection.'), 'signed_out'],
     [unavailable('Claude Code is not installed.'), 'missing'],
     [unavailable('Codex is not installed or could not start.'), 'overload'],

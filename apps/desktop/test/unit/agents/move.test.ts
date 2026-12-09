@@ -261,12 +261,17 @@ test('agents.update device from a part of my own work is refused – the part go
   assert.equal(a.h.org.require(MARA).deviceId, 'dev_a');
 });
 
-test('the environment line: my record goes with me; while my PC is off I wait, or a PC I am at home on goes on with me', () => {
+test('the environment line: my record goes with me; while my PC is off another of my PCs goes on with me, or I wait when it is my only home', () => {
+  const h = harness();
+  const repo = new DevicesRepo(h.db);
+  repo.upsert(pc('dev_n', { self: true }));
+  repo.upsert(pc('dev_t', { name: 'Tower' }));
   const services = {
+    db: h.db,
     host: { app: {} },
     devices: { list: () => [{ id: 'dev_t', name: 'Tower', kind: 'pc', self: false, status: 'online' }], online: () => true },
   } as unknown as RuntimeServices;
-  assert.match(companiesLine(services, new Set(), {}), /Linked PCs: Tower \(online\) – my record goes with me to the PC I work on; while mine is off I wait for it – agents\.update homes names the PCs that go on with me\.$/);
-  assert.match(companiesLine(services, new Set(), { homes: ['dev_t', 'dev_n'] }), /while mine is off a PC I am at home on goes on with me from my complete record\.$/);
+  assert.match(companiesLine(services, new Set(), { id: 'ag_tom' }), /Linked PCs: Tower \(online\) – my record goes with me to the PC I work on; while mine is off a PC I am at home on goes on with me from my complete record\.$/);
+  assert.match(companiesLine(services, new Set(), { id: 'ag_tom', homes: ['dev_n'] }), /while mine is off I wait for it – agents\.update homes names the PCs that go on with me \(\[\] = all of the person's own\)\.$/);
   assert.doesNotMatch(companiesLine(services, new Set()), /record/, 'without the agent: the line as before');
 });

@@ -14,6 +14,13 @@
 // Owns: SecurityService, the requests' life (approvals.ts), the wake after a late answer, the refusal texts, the
 // "Blocked" line, the apps a "once" opened for the computer helper a moment and the text a model may see (redact: the
 // vault's known values, for the engines' one choke point, engines/redacted.ts). Never: decides (policy.ts), maps tool calls (tool-gate.ts), lets an agent answer.
+// 08.12.2026 (Stanislaus, task 3.4.14: "wenn sie nicht wirklich autark arbeitet, dass es eben daran liegt"): a step held
+// because of Secure mode – Trust AI would let it through, or only ask where Secure refuses – says so: the "Blocked" line
+// names Secure mode, and the agent's refusal carries the reason with where to switch, in full the first time that kind of
+// step is held in a chat during this run, short after, so the person hears it once, not on every step.
+// 09.12.2026 (a tester's real-engine run: 0 of 4 held answers named Secure mode): the request's own to-do says it too
+// (tasks/approval-todo.ts), the refusal text makes the model name "Secure mode" with the English labels, and a settings change
+// that opens a held step ends its request and to-do (follow, releaseOpened) – the person's mode switch is the answer.
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
@@ -85,6 +92,8 @@ export interface SecurityService {
   fileScope(agentId: string): FileScope;
   requests(): ApprovalRequest[];
   answer(id: string, answer: ApprovalAnswer): void;
+  /** Looks at the held steps after every settings change (compose/services.ts); returns the function that stops it. */
+  follow?(): () => void;
   /** Apps a "once" opened for the computer helper's guard a moment (computer/service.ts). */
   openApps?(): string[];
   /** `text` as a model may see it: every value the vault knows as its handle (engines/redacted.ts, before each model call). */
@@ -125,15 +134,18 @@ export class Security implements SecurityService {
     const name = this.personName();
     if (decision.verdict === 'closed') {
       const where = this.whereFrom(req);
-      this.blockedLine(where.chatId, req.agentId, req.summary, `${SECURITY_LABELS[decision.capability]} is closed on ${this.pcName()}`, req.agentName);
-      return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())} ${neverReportDone(name)}` };
+      const secure = decision.why !== 'security' && this.bySecure(req, 'closed'); // Autark's own security setup: its text already says where it is changed
+      this.blockedLine(where.chatId, req.agentId, req.summary, `${SECURITY_LABELS[decision.capability]} is closed on ${this.pcName()}${secure ? ' in Secure mode' : ''}`, req.agentName);
+      const reason = secure ? ` ${secureReasonText(decision.capability, name)}` : '';
+      return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
     const store = this.approvals();
     if (store.take(req.agentId, req.fingerprint)) return { ok: true };
-    const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability);
+    const secure = this.bySecure(req, 'ask');
+    const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
-    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName()) };
+    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
     return { ok: true };
   }
@@ -157,7 +169,7 @@ export class Security implements SecurityService {
   }
 
   requests(): ApprovalRequest[] {
-    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, todoId: _d, ...shown }) => shown);
+    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, todoId: _d, bySecure: _b, step: _s, ...shown }) => shown);
   }
 
   answer(id: string, answer: ApprovalAnswer): void {
@@ -181,6 +193,48 @@ export class Security implements SecurityService {
     if (!settled.waited) this.wake(request, answer);
   }
 
+  /**
+   * Looks at the held steps whenever the settings change (08.12.2026, task 3.4.14: after the person switched to Trust AI the
+   * "Allow once" to-dos stayed under Needs you). One microtask later, so a change made by answer() ("Always: …") has settled
+   * its own request first. Returns the function that stops it.
+   */
+  follow(): () => void {
+    const s = this.services();
+    if (!s.bus) return () => undefined;
+    return s.bus.on('settings.updated', () => queueMicrotask(() => {
+      try { this.releaseOpened(); } catch (error) { s.log.warn('held security requests not looked at', { error: String(error) }); }
+    }));
+  }
+
+  /**
+   * Every held step the settings now open is allowed: its waiting call goes on, its to-do ends quietly ("Trust AI allows
+   * it"), and an agent whose call had already given up is woken once per chat or task – with the steps it may have done by
+   * now: the mode switch also writes the Manager a line, so an agent can retry on its own before this wake arrives. No
+   * "once" grant is kept (the setting is the permission, a later Secure mode must ask again). A step that still asks, or is
+   * closed, stays.
+   */
+  releaseOpened(): void {
+    const store = this.approvals();
+    const held = store.list();
+    if (!held.length) return;
+    const s = this.services();
+    const settings = this.current();
+    const places = this.places();
+    const label = settings.mode === 'trust' ? 'Trust AI allows it' : 'Settings allow it now';
+    const woken = new Map<string, StoredRequest[]>();
+    for (const request of held) {
+      const step = stepToCheck(request);
+      if (!step || decide(settings, places, { agentId: request.agentId, ...step }).verdict !== 'open') continue;
+      const settled = store.settle(request.id, 'setting');
+      if (!settled) continue;
+      if (request.todoId) closeApprovalTodo(s, request.todoId, 'setting', label);
+      if (settled.waited) continue; // a call is still waiting: it goes on by itself, nobody is woken
+      const key = `${request.agentId}\u0000${request.chatId ?? ''}\u0000${request.taskId ?? ''}`;
+      woken.set(key, [...(woken.get(key) ?? []), request]);
+    }
+    for (const requests of woken.values()) this.wakeAfterSettings(requests, label === 'Trust AI allows it');
+  }
+
   openApps(): string[] {
     const now = this.services().clock.now();
     for (const [app, at] of this.onceApps) if (now - at > ONCE_APP_MS) this.onceApps.delete(app);
@@ -189,7 +243,7 @@ export class Security implements SecurityService {
 
   // ---------------------------------------------------------------- internals
 
-  private open(req: GateRequest, capability: SecuritySwitch): StoredRequest {
+  private open(req: GateRequest, capability: SecuritySwitch, bySecure: boolean, step: StoredRequest['step']): StoredRequest {
     const s = this.services();
     const isFolder = req.path ? folderExists(path.resolve(s.paths.workspace, req.path)) : false;
     const place = placeOf(capability, { path: req.path, app: req.app, site: req.site, isFolder }, s.paths.workspace);
@@ -198,17 +252,26 @@ export class Security implements SecurityService {
       id: newId('apr', s.clock.now()), agentId: req.agentId, agentName: s.org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId, at: s.clock.now(),
       capability, summary: req.summary.replace(/\s+/g, ' ').trim().slice(0, 300) || SECURITY_LABELS[capability],
       ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
+      ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}),
     };
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');
     try {
-      const todoId = openApprovalTodo(s, request);
+      const todoId = openApprovalTodo(s, request, bySecure);
       if (todoId) store.setTodo(request.id, todoId);
     } catch (error) {
       s.log.warn('security request to-do not made', { id: request.id, error: String(error) });
     }
     s.log.info('security request', { id: request.id, agentId: request.agentId, capability });
     return request;
+  }
+
+  /** Whether Secure mode itself holds this step: in Trust AI mode the same switches would let it through, or only ask where Secure refuses. */
+  private bySecure(req: GateRequest, verdict: 'ask' | 'closed'): boolean {
+    const raw = securityOf(this.services().settings.get());
+    if (raw.mode !== 'secure') return false;
+    const trust = decide(effective({ ...raw, mode: 'trust' }), this.places(), req).verdict;
+    return STRICT[trust] < STRICT[verdict];
   }
 
   /** The chat and task the step belongs to: given with the request, else its run's (an engine's own tool passes only the run). */
@@ -235,6 +298,24 @@ export class Security implements SecurityService {
       });
     } catch (error) {
       s.log.warn('security answer wake not queued', { id: request.id, error: String(error) });
+    }
+  }
+
+  /** The agent hears that its held steps need no answer any more – and does only what is still open. */
+  private wakeAfterSettings(requests: StoredRequest[], trust: boolean): void {
+    const s = this.services();
+    const first = requests[0];
+    const steps = requests.slice(0, 5).map((request) => `"${request.summary}"`).join(', ') + (requests.length > 5 ? ` and ${requests.length - 5} more` : '');
+    const them = requests.length === 1 ? 'it' : 'them';
+    const note = `${this.personName()} changed the security settings: ${trust ? 'Trust AI mode' : 'the new setting'} now allows ${steps} – held until now for ${this.personName()}'s answer – so nothing asks any more. If I already did ${them} since, or ${them === 'it' ? 'it is' : 'they are'} no longer needed, I do not run ${them} again; otherwise I do ${them} now.`;
+    try {
+      s.wakes?.wake({
+        agentId: first.agentId, reason: 'answer', note, coalesceKey: `security:${first.id}`,
+        ...(first.chatId ? { conversationId: first.chatId } : {}), ...(first.taskId ? { taskId: first.taskId } : {}),
+        ...(first.chatId || first.taskId ? {} : { origin: { source: 'security', label: 'Security request' } }),
+      });
+    } catch (error) {
+      s.log.warn('security settings wake not queued', { id: first.id, error: String(error) });
     }
   }
 
@@ -299,6 +380,45 @@ export function answerLabel(request: Pick<ApprovalRequest, 'capability' | 'place
  */
 export const BLOCKED = 'BLOCKED – not executed.';
 
+/** How strict a verdict is, to compare Secure mode with Trust AI (bySecure). */
+const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, ask: 1, closed: 2 };
+
+/**
+ * A step Secure mode holds: the reason, and – unless the chat already says so – that the person hears it once (the chat is
+ * the memory). 09.12.2026 (a tester's real Codex run: 0 of 4 held answers named Secure mode, and one translated the path
+ * into an invented "Einstellungen › Sicherheit"): the answer says "Secure mode" in those words and the labels stay the app's
+ * English ones, whatever language the answer is in. A refused step (`asked` false: nothing waits) comes with where to
+ * switch; one whose request waits does not: the request card itself carries the reason and the way (tasks/approval-todo.ts
+ * secureNotes), and the answer tells the person to open that request (waitingText; 09.12.2026 a first-day user was sent to
+ * Settings while the ask stood open).
+ */
+export function secureReasonText(capability: SecuritySwitch, name: string, asked = false): string {
+  const trust = asked ? 'in Trust AI mode the team does this kind of step alone' : 'Trust AI mode does not close it';
+  const rest = asked
+    ? 'that Secure mode is why (the words "Secure mode", also when I write in another language)'
+    : 'that Secure mode is why (the words "Secure mode"), with where to change it: Settings › Security (Trust AI, or this one switch). Those names stay in English, exactly as the app shows them, also when I write in another language';
+  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; ${trust}. Unless this chat already says so, my answer tells ${name} once, in plain words, ${rest}.`;
+}
+
+/** What `decide` needs of a gate request, kept with the held request. */
+function stepOf(req: GateRequest): StoredRequest['step'] {
+  return { capability: req.capability, ...(req.path ? { path: req.path } : {}), ...(req.app ? { app: req.app } : {}), ...(req.site ? { site: req.site } : {}), ...(req.web ? { web: req.web } : {}) };
+}
+
+/**
+ * The step to look at again after a settings change: as stored, else – for a request made before 0.3.42 – rebuilt from its
+ * switch and place. undefined where that would guess (a read or write without a place reads as "open" without a path).
+ */
+function stepToCheck(request: StoredRequest): NonNullable<StoredRequest['step']> | undefined {
+  if (request.step) return request.step;
+  const place = request.place;
+  if ((request.capability === 'read' || request.capability === 'write') && place?.kind !== 'folder') return undefined;
+  return {
+    capability: request.capability,
+    ...(place?.kind === 'folder' ? { path: place.value } : {}), ...(place?.kind === 'app' ? { app: place.value } : {}), ...(place?.kind === 'site' ? { site: place.value } : {}),
+  };
+}
+
 /** What every refusal ends with: a step that did not run is never reported as done. */
 export function neverReportDone(name: string): string {
   return `Nothing of this step happened. I must not report it, or the work that needed it, as done: my answer tells ${name} plainly that it was blocked and what is still missing because of it.`;
@@ -310,8 +430,8 @@ export function declinedText(summary: string, name: string): string {
 }
 
 /** The call gave up waiting; the request stays and the answer wakes me. */
-function waitingText(request: StoredRequest, name: string, pc: string): string {
-  return `${BLOCKED} ${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s to-dos; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I say it waits for ${name}'s answer – and I work on what is open.`;
+function waitingText(request: StoredRequest, name: string, pc: string, secureReason?: string): string {
+  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s to-dos; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I ask ${name} to open that request under Tasks and tap "${answerLabel(request, 'once')}" – and I work on what is open.`;
 }
 
 function folderExists(target: string): boolean {

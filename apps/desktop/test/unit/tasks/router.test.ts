@@ -20,6 +20,9 @@ import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { taskTools } from '../../../src/runtime/tools/builtin/tasks.ts';
 import { quickCreate } from '../../../src/runtime/tasks/quick.ts';
 import { agent, harness } from '../chat/harness.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { TAKEOVER_MS, watchAwayFrom } from '../../../src/runtime/devices/sync/home.ts';
+import { record } from '../devices/sync-net.ts';
 
 const SYSTEM_MD = (who: string, role: string) => `# Who I am\nI am ${who}.\n\n## My role\n${role}\n\n## What I have here\n- nothing of note`;
 
@@ -83,6 +86,31 @@ test('the router sees each target\'s card – role, "## My role", open work, cha
   assert.match(context, /### Lukas – Personal manager · head of staff\nagent · personal manager – gets what spans areas or is unclear/);
   assert.match(context, /### Jonas – Main builder\nagent · specialist · reports to Konrad/);
   assert.match(context, /### Leo – The person's twin\nagent · specialist · reports to Lukas · 0 open · free\nRole: I hold the archive/);
+});
+
+test('a card says its work waits only while the agent\'s PC is off and none of its other PCs goes on with it', async () => {
+  const h = company((request) => ({ choice: h.label('Konrad')(request), reason: 'Konrad – software.' }));
+  const online = new Set<string>();
+  (h.services as unknown as Record<string, unknown>).devices = { online: (id: string) => online.has(id) };
+  const pcs = new DevicesRepo(h.db);
+  pcs.upsert(record('dev_a', { name: 'desk-1', self: true }));
+  pcs.upsert(record('dev_z', { name: 'laptop-1', status: 'offline', lastSeenAt: h.clock.now() }));
+  watchAwayFrom(h.db, h.clock.now());
+  Object.assign(h.org.get('ag_jonas')!, { deviceId: 'dev_z', homes: ['dev_z'] }); // its own home is listed: no PC of its own goes on with it
+  Object.assign(h.org.get('ag_leo')!, { deviceId: 'dev_z', homes: ['dev_a'] }); // this PC goes on with Leo
+  const cards = async () => { await h.route({ title: 'Fix the login page' }); return h.asked.at(-1)!.context!; };
+  const jonas = /### Jonas – Main builder\nagent · specialist · reports to Konrad · 0 open · free\n/;
+
+  assert.match(await cards(), jonas, 'a PC just out of reach is not off yet');
+
+  h.clock.advance(TAKEOVER_MS);
+  const away = await cards();
+  assert.match(away, /### Jonas – Main builder\nagent · specialist · reports to Konrad · 0 open · free · on laptop-1 \(offline – its work waits\)\n/);
+  assert.match(away, /### Leo – The person's twin\nagent · specialist · reports to Lukas · 0 open · free\n/);
+  assert.equal(away.match(/its work waits/g)!.length, 1, 'the agents that run get no extra text');
+
+  online.add('dev_z');
+  assert.match(await cards(), jonas);
 });
 
 test('the pick gets the task\'s own files by their ids, so a way that can see them reads them', async () => {
@@ -166,7 +194,7 @@ test('the same task gets the same owner through each entry point: the Tasks page
   for (const agentRow of h.org.agents.values()) agentRow.team = 'Core';
   const title = 'Review all GitHub forks and the open PR';
   const page = await h.route({ title }); // the Tasks page: tasks.create {to: "team"} → createTo
-  const typed = await quickCreate(h.services as RuntimeServices, { text: title, target: { kind: 'team', id: 'Core' } } as never, HUMAN_ID);
+  const typed = await quickCreate(h.services as RuntimeServices, { text: title }, HUMAN_ID);
   const fromLine = (await h.tasks.placed(typed.task.id))!;
   const ctx = { agent: h.org.get('ag_leo')!, runId: 'run_1', mode: 'manager', services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {} } as unknown as ToolContext;
   const out = await taskTools.find((tool) => tool.name === 'tasks.add')!.run({ title, for: 'team', doneWhen: 'Each fork reviewed' } as never, ctx);

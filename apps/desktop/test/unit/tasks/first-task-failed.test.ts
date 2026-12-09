@@ -29,7 +29,8 @@ function rig() {
 
 test('the person\'s task whose turn fails says so in its room, once – a retry with the same error adds no second line', async () => {
   const h = rig();
-  const { task } = await quickCreate(h.services, { text: 'Write three bakery jobs', target: { kind: 'agent', id: h.tom.id } }, HUMAN_ID);
+  const { task } = await quickCreate(h.services, { text: 'Write three bakery jobs' }, HUMAN_ID);
+  assert.equal(h.tasks.get(task.id)!.assigneeId, h.tom.id); // the router places it with the only agent
   await h.fail(task.id, 'run_1');
   assert.deepEqual(h.own(task.id).map((message) => [message.state, message.meta.error]), [['failed', REFUSED]]);
   await h.fail(task.id, 'run_2');
@@ -40,7 +41,8 @@ test('the person\'s task whose turn fails says so in its room, once – a retry 
 
 test('once per request: a post between two retries does not repeat the failure, a new request of the person gets its own', async () => {
   const h = rig();
-  const { task } = await quickCreate(h.services, { text: 'Write three bakery jobs', target: { kind: 'agent', id: h.tom.id } }, HUMAN_ID);
+  const { task } = await quickCreate(h.services, { text: 'Write three bakery jobs' }, HUMAN_ID);
+  assert.equal(h.tasks.get(task.id)!.assigneeId, h.tom.id); // the router places it with the only agent
   const failed = () => h.own(task.id).filter((message) => message.state === 'failed').length;
   await h.fail(task.id, 'run_1');
   h.chats.postAgentMessage(task.id, h.tom.id, 'run_other', { body: 'Meanwhile: the list of bakeries is saved.' });

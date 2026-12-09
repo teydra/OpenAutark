@@ -2,7 +2,7 @@
 // tasks P5, plan §2.4–2.6, 30.11.2026): one page instead of My day and Work. Its head is the day line (owner 23.11.2026,
 // DayLine.tsx): ‹ the days as circles ›, a small month, and Day | Week (one column: Tasks | Calendar as two symbols). The
 // list on today: "Next" (the next appointments, DayPreview.tsx), the one field ("What should be done?" – TaskInput.tsx,
-// its receiver chip "Auto" by default), on a phone or in the side pane the quests as chips, and the lists
+// nothing to choose in it), on a phone or in the side pane the quests as chips, and the lists
 // by state – Needs you · Yours · Working · Waiting · Done today (TaskLists.tsx, page-model.ts pageLists); on another day
 // that day's lines instead (a past day only to read: no field, the calendar takes no clicks or drags). Beside it the
 // calendar – the list never moves. The view and the chosen day stay across a switch to the chats (page-state.ts

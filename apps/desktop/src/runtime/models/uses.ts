@@ -15,7 +15,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Ability, AbilityAction, AbilityId } from '../../shared/model/abilities.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { localSpeechModel } from '../../shared/model/local-speech-models.ts';
-import { callsOnThisPc, isProviderChoice, MODEL_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, planHears, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
+import { callsOnThisPc, isProviderChoice, loginChoice, MODEL_USES, PLAN_DICTATION, PLAN_DICTATION_NAME, planHears, useValue, USE_AUTO, USE_LOCAL, USE_OFF, type ModelUse, type UseNow } from '../../shared/model/models-uses.ts';
 import { planAccount } from '../voice/plan-transcribe.ts';
 import { useChoices } from './use-choices.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -35,6 +35,8 @@ import { isDecisionModelName } from './catalog-merge.ts';
 import { LOCAL_EMBEDDING_NAME, LocalEmbedder } from '../vectors/local-model.ts';
 import { embeddingChoice, embeddingLockNote } from './embeddings.ts';
 import { functionStatus } from './functions.ts';
+import { hearingLogin } from '../voice/hear-file.ts';
+import { listenerReady } from '../voice/listen-transcribe.ts';
 
 type Resolved = Omit<UseNow, 'use' | 'stored' | 'state'>;
 
@@ -102,8 +104,17 @@ function sttUse(s: RuntimeServices, stored: string, facts: ReturnType<typeof abi
   const plan = planHears({ stt: stored }) ? quiet(() => planAccount(s), undefined) : undefined;
   if (plan) return { kind: 'plan', accountId: plan.id, modelId: PLAN_DICTATION, name: PLAN_DICTATION_NAME, thisPc };
   const found = stored === USE_AUTO && quiet(() => s.accounts.lastDetection?.()?.found?.some((entry) => entry.provider === 'codex' && entry.where === 'this-pc' && !entry.declined), false);
+  const login = sttLogin(s);
+  if (login) return { ...login, thisPc };
   const resolved = sttLocalOrService(s, stored, facts);
   return found ? { ...resolved, note: FOUND_CODEX } : stored === PLAN_DICTATION ? { ...resolved, gone: PLAN_DICTATION_NAME } : resolved;
+}
+
+/** The plan login that hears (Google Antigravity), when it is the next way in line (hear-file.ts hearingLogin). */
+function sttLogin(s: RuntimeServices): Omit<Resolved, 'thisPc'> | undefined {
+  const pick = quiet(() => hearingLogin(s), undefined);
+  if (!pick?.beforeService || (!pick.beforeListener && quiet(() => listenerReady(s), false))) return undefined;
+  return { kind: 'plan', accountId: pick.account.id, modelId: pick.login.value, name: pick.login.label };
 }
 
 function sttLocalOrService(s: RuntimeServices, stored: string, facts: ReturnType<typeof abilityFacts>): Resolved {
@@ -130,7 +141,7 @@ function madeUse(s: RuntimeServices, use: ModelUse, stored: string, thisPc: bool
     return { kind: 'model', accountId: first.target.account.id, ...shown(s, first.target.modelId), ...pc, ...named };
   }
   const standIn = routes.note ? { gone: stored } : {}; // the chosen model cannot serve, the free route takes over
-  if (first?.via === 'plan') return { kind: 'plan', accountId: first.account.id, modelId: 'codex', name: 'GPT Image', ...pc, ...standIn };
+  if (first?.via === 'plan') return { kind: 'plan', accountId: first.account.id, modelId: first.login.value, name: loginChoice(use, first.login.value)?.label, ...pc, ...standIn };
   if (first?.via === 'local') {
     const voiceId = quiet(() => s.settings.get().voice?.localTts, undefined);
     const offers = quiet(() => s.stt.localModels().models, []).filter((offer) => offer.purpose === 'tts');

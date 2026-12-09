@@ -20,6 +20,7 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { OldProfileNote } from '../../shared/model/old-profile.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
+import { followTodos, saidYes as consentYes } from '../tasks/consent-answer.ts';
 import { SCHEMA_VERSION } from '../db/migrate.ts';
 import { leftOver } from './report.ts';
 import { markRestoreOffered, oldDataDir, oldProfileNote, readMarker, REPORT, takeOverOldData, writeMarker, type Services as TakeoverServices, type Takeover } from './takeover.ts';
@@ -118,6 +119,9 @@ export function askConsent(s: Services): TaskView | undefined {
   return todo;
 }
 
+/** True only for the person's "yes" (a choice's value); anything else – no, a decline, other text – is no (tasks/consent-answer.ts). */
+export const saidYes = (answer: unknown): boolean => consentYes(answer, YES);
+
 /**
  * Bridge (remove once 0.3.38 is more than 3 months old, with restoreOffered): a to-do answered – or never needed – before
  * this choice existed gets it once more as its own question, only while the folder can be opened; a swap the start refused
@@ -149,11 +153,6 @@ function chosen(answer: unknown): unknown {
   const a = answer as Record<string, unknown>;
   const said = Array.isArray(a.choices) ? a.choices : [a.choice ?? a.value];
   return said.length === 1 ? said[0] : undefined;
-}
-
-/** True only for the person's "yes" (a choice's value); anything else – no, a decline, other text – is no. */
-export function saidYes(answer: unknown): boolean {
-  return chosen(answer) === YES;
 }
 
 /** The person chose to bring the folder back: main stages the token and Autark restarts (the start does the swap). */
@@ -205,18 +204,16 @@ export function settleConsent(s: Services): void {
 
 /** main.ts: after the start steps – take over (once), ask (once), and follow the answer. Returns the stop. */
 export function startOldData(s: Services & TakeoverServices): () => void {
-  // After the event, never inside the change that emitted it (an answer finishes its to-do in a transaction).
-  const later = (id: string) => setImmediate(() => {
-    try { const t = readMarker(s.paths.data); if (t?.consentTaskId === id || t?.restoreTaskId === id) settleConsent(s); } catch (error) { s.log.warn('old data answer not read', { error: String(error) }); }
+  // A finished or removed to-do: is it one of the two questions'? (after the event – tasks/consent-answer.ts)
+  const off = followTodos(s, (id, view) => {
+    if (view && !isFinished(view.status)) return;
+    const t = readMarker(s.paths.data);
+    if (t?.consentTaskId === id || t?.restoreTaskId === id) settleConsent(s);
   });
-  const offs = [
-    s.bus?.on('task.upserted', (view) => { if (isFinished(view.status)) later(view.id); }),
-    s.bus?.on('task.removed', ({ id }) => later(id)),
-  ];
   const timer = setTimeout(() => {
     void takeOverOldData(s).then(() => { askConsent(s); settleConsent(s); })
       .catch((error: unknown) => s.log.warn('old data takeover failed', { error: error instanceof Error ? error.message : String(error) }));
   }, START_DELAY_MS);
   timer.unref?.();
-  return () => { clearTimeout(timer); for (const off of offs) off?.(); };
+  return () => { clearTimeout(timer); off(); };
 }

@@ -80,6 +80,7 @@ export class FakeHub implements CallLiveHub {
     return {} as LiveVoiceEvents;
   }
 
+  brief() { return undefined; }
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void) { this.utteranceListeners.add(listener); return () => { this.utteranceListeners.delete(listener); }; }
   onAnswerDone(listener: (callId: string, agentId: string) => void) { this.answerListeners.add(listener); return () => { this.answerListeners.delete(listener); }; }
   onChange(listener: (state: CallLiveState) => void) { this.changeListeners.add(listener); return () => { this.changeListeners.delete(listener); }; }

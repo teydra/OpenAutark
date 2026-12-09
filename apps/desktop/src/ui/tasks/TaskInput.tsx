@@ -1,17 +1,19 @@
 // The Tasks page's one field (owner 19.11.2026: "nur diese eine Eingabezeile … dort kann man einfach reinsprechen"; rebuild
 // tasks P5, plan §2.4, 30.11.2026: "What should be done?"): type or dictate; as the person types, every time phrase
 // (shared/text/when.ts findTimes, in the person's zone) is marked blue in place – a mirror behind the field draws the
-// marks, the field's own text stays the person's. Under it one row of chips that is always there (nothing moves): who
-// gets it (the receiver chip – RecipientMenu.tsx: "Auto" – Autark picks – by default, "Only me", an agent, a team, a
-// colleague), the files its + added (LineExtras.tsx), the used time (a single phrase with a clock time is used at once, its
-// × drops it; a day alone or two phrases wait for a click – owner 20.11.2026: "morgen … dass am Freitag"), and a hint.
+// marks, the field's own text stays the person's. Under it one row that is always there (nothing moves): the files its +
+// added (LineExtras.tsx), the used time (a single phrase with a clock time is used at once, its × drops it; a day alone or
+// two phrases wait for a click – owner 20.11.2026: "morgen … dass am Freitag"), and a hint.
+// 08.12.2026: nothing to choose about who gets it (the owner: the task system is to be intelligent, not picked from) – the
+// field sends the words only and the runtime's one rule places each line (tasks/quick.ts); an owner is changed on the task
+// itself ("Give to…").
 // Enter gives the line – each non-empty line its own task (Shift+Enter: a new line; dictation stays one line and the
 // assistant splits it); a click into a calendar slot gives it at that time (submitLine with `slotAt`).
-// Einfach-Runde 29.11.2026: one task door – Enter sends the raw text and the person's choice to tasks.addLine (the runtime
+// Einfach-Runde 29.11.2026: one task door – Enter sends the raw text and the person's time choice to tasks.addLine (the runtime
 // makes the tasks); the marks shown here come from the same shared rule (shared/model/task-line.ts).
-// 04.12.2026: the owner removed the "task with parts" mode of this field – the receiver decides whether a line needs parts.
+// 04.12.2026: the owner removed the "task with parts" mode of this field – whoever gets a line decides whether it needs parts.
 // A task opens as its chat now: a part is added there ("+ › Task"), so this field names no task to add to.
-// Owns: the field's markup and its submit. Never: decides who does what (the receiver does) or makes the tasks itself.
+// Owns: the field's markup and its submit. Never: decides who does what (the runtime does) or makes the tasks itself.
 
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { findTimes, type TimePhrase } from '../../shared/text/when.ts';
@@ -27,7 +29,6 @@ import { FileChips, LinePlus } from './LineExtras.tsx';
 import { sendLine } from './page-actions.ts';
 import { doerOf, isMine } from './page-model.ts';
 import { clearLine, lineOf, type PageScope } from './page-state.ts';
-import { ReceiverChip, receiverOf } from './RecipientMenu.tsx';
 import { useFieldDictation } from './use-dictation.ts';
 import { joinSaid, phraseText } from './when-text.ts';
 import { doerName } from './WorkRow.tsx';
@@ -37,8 +38,7 @@ export async function submitLine(scope: PageScope, slotAt?: number): Promise<boo
   const line = lineOf(scope);
   const text = line.text.peek();
   if (!text.trim() && !line.files.peek().length) return false;
-  const { target, onlyMe } = receiverOf(line);
-  const sent = await sendLine(text, line.choice.peek(), { ...(target ? { target } : {}), private: onlyMe, files: line.files.peek() }, slotAt);
+  const sent = await sendLine(text, line.choice.peek(), line.files.peek(), slotAt);
   if (!sent) return false; // the call failed whole: the line stays as it was
   const given = sent.tasks.find((task) => !isMine(task));
   if (given) pushToast({ title: `${sent.tasks.length > 1 ? `${sent.tasks.length} tasks` : 'Task'} → ${doerName(doerOf(given))}` }, 3000);
@@ -118,7 +118,6 @@ export function TaskInput(props: { scope: PageScope }) {
           disabled={busy || uploads > 0 || (!has && !mic.active && !mic.transcribing)} />
       </div>
       <div class="task-input-chips">
-        <ReceiverChip line={line} timed={Boolean(used)} />
         <FileChips line={line} busy={uploads} />
         {used && (
           <span class="task-chip when">

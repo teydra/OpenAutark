@@ -163,7 +163,7 @@ export interface TaskService {
   list(filter?: TaskFilter): TaskView[];
   get(id: string): TaskView | undefined;
   /** The owner is set (an agent, the person or a colleague). A task never enters a chat (rebuild tasks P2): `conversationId` is the chat it was started from – its origin. `clientId`: a retry answers the first; `runtimeWidget`: the widget is the runtime's own. */
-  create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean }): TaskView;
+  create(input: CreateTaskInput & { createdBy: string }, options?: { clientId?: string; runtimeWidget?: boolean; askedIn?: string }): TaskView;
   /** New work for `to` ("me", "team", an agent, the person or a colleague by id) – "team" is stored at once and the watcher places it (row first, owner after – tasks/give.ts). */
   createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: { team?: string; route?: Omit<NextRoute, 'at' | 'reason'> }): Promise<TaskView>;
   /** A 'team' row once placed: waits for the watcher's placing here and returns the task; `route` goes to its new agent owner. */
@@ -441,6 +441,8 @@ export interface RuntimeServices {
   runs: RunJournal;
   /** Addition (MM1): speech to text for dictation and agents hearing recordings (voice/transcribe.ts). */
   stt: SpeechToText;
+  /** One headless run of the Antigravity CLI, for the media its login makes (models/agy/cli.ts); unset in narrow tests. */
+  agy?: import('./models/agy/cli.ts').AgyCli;
   /** Sicher-Runde 19.11.2026: the security gate – Trust AI or Secure mode, approval requests (security/service.ts). */
   security: SecurityService;
 }

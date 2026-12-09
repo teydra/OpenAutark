@@ -113,5 +113,5 @@ export interface Host {
    * App version and whether running packaged; `companies` (B-072): where the companies on this PC live; `start` (B-078): this
    * company's `--start=` flag; `pid` (B-080): the app's own process – an install ends it (system/install-record.ts).
    */
-  app: { version: string; packaged: boolean; resourcesDir: string; dataDir: string; executable: string; companies?: AppInfo['companies']; start?: CompanyStart; pid?: number };
+  app: { version: string; packaged: boolean; resourcesDir: string; dataDir: string; executable: string; companies?: AppInfo['companies']; start?: CompanyStart; pid?: number; sandboxOff?: AppInfo['sandboxOff'] };
 }

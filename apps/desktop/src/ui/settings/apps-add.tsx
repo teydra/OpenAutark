@@ -5,7 +5,8 @@
 // entry that needs a key and a connected app that asks for one. MCP additions are preflighted, their keys saved to Secrets,
 // then sent through apps.add as handles; the mailbox form writes mail.json itself. The runtime connects, and
 // a server that signs in opens the PC browser. The
-// Connected row shows how it went. 16.11.2026: what runs on the PC – a local command server, a pasted one, the mailbox –
+// Connected row shows how it went. 3.1.138: a plain http:// home-network address says before Connect that it is not
+// encrypted (addLine). 16.11.2026: what runs on the PC – a local command server, a pasted one, the mailbox –
 // is offered wherever this session manages the PC's files (files.writePath: the owner and the owner's own phone; the runtime
 // checks the same, connected-apps.ts onPc); a device without that adds web servers only.
 // Owns: these rows and dialogs. Never: keeps a typed token or password after saving, writes one into a file, or logs it.
@@ -17,15 +18,19 @@ import { Dialog, DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, isOwner } from '../lib/session.ts';
+import { pushToast } from '../lib/toasts.ts';
+import { GITHUB_HANDLE } from '../../shared/model/github.ts';
+import { startGitHubSignIn } from './apps-github.tsx';
 
 /** This session runs what runs on the PC (a command server, the mailbox): it manages the PC's files. */
 const onPc = (): boolean => can('files.writePath');
 import { Button } from '../lib/ui.tsx';
 import { setUpWithAi } from '../team/set-up-with-ai.ts';
 import { ActionButton, Group, Row, Segmented, useBusy } from './controls.tsx';
-import { APP_CATALOG, catalogConnected, searchCatalog, type CatalogEntry } from './apps-catalog.ts';
+import { APP_CATALOG, searchCatalog, type CatalogEntry } from '../../shared/model/apps-catalog.ts';
+import { catalogConnected } from './apps-catalog.ts';
 import {
-  addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
+  addLine, addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
   type MailFields,
 } from './apps-files.ts';
 import type { KvRow } from './secret-groups.ts';
@@ -35,6 +40,16 @@ const valueOf = (event: Event) => (event.currentTarget as HTMLInputElement).valu
 const addMcp = (name: string, entry: Record<string, unknown>) => addServers([{ name, entry }]);
 const freshRow = (): KvRow => ({ id: newId('req'), name: '', value: '' });
 const storeToken = (name: string, token: string) => storeKey(`${name} token`, 'token', token, `Connects the app ${name} (Settings › Apps).`);
+
+/** GitHub (task 3.1.152): with the one sign-in, its handle is the token; without it, Connect starts the sign-in (Settings › Apps › GitHub shows the code). */
+async function connectGitHub(entry: CatalogEntry): Promise<void> {
+  const status = await rpc.call('github.status');
+  if (status.state === 'signed-in') { await addMcp(entry.name, { url: entry.url, headers: { Authorization: `Bearer ${GITHUB_HANDLE}` } }); return; }
+  try {
+    await startGitHubSignIn(() => undefined);
+    pushToast({ title: 'Sign in to GitHub first', body: 'The code is copied and GitHub is open. Then press Connect again.' });
+  } catch (failure) { pushToast({ title: 'GitHub sign-in did not start', body: errorText(failure) }); }
+}
 
 /** What the token dialog is for: a catalog entry to connect or a connected app. */
 export type TokenTarget = { kind: 'catalog'; entry: CatalogEntry } | { kind: 'app'; app: ConnectedApp };
@@ -84,7 +99,11 @@ export function TokenDialog(props: { target: TokenTarget | null; onClose: () => 
 function CatalogRow(props: { entry: CatalogEntry; connected: boolean; onToken: () => void }) {
   const { entry } = props;
   const [busy, run] = useBusy();
-  const connect = () => { if (entry.auth === 'token') props.onToken(); else void run(() => addMcp(entry.name, { url: entry.url })); };
+  const connect = () => {
+    if (entry.auth === 'token') props.onToken();
+    else if (entry.auth === 'github') void run(() => connectGitHub(entry));
+    else void run(() => addMcp(entry.name, { url: entry.url }));
+  };
   const menu = entry.tokenHint && !props.connected ? () => [{ items: [{ label: 'Connect with a token', onSelect: props.onToken }] }] : undefined;
   return (
     <Row label={entry.name} hint={entry.blurb} reserve {...(menu ? { menu } : {})}>
@@ -137,7 +156,7 @@ function ServerForm(props: { onClose: () => void }) {
       <div class="secret-band-body apps-rows">
         <NameValueRows rows={rows} onChange={setRows} onEnter={save} masked={(row) => holdsSecret(row.name, row.value, kind === 'url')} />
       </div>
-      <DialogActions message={error || blocked || 'Keys and tokens go into Secrets; other values stay in the file'} tone={error ? 'error' : 'muted'}>
+      <DialogActions message={error || blocked || addLine(kind === 'url' ? target : '', 'Keys and tokens go into Secrets; other values stay in the file')} tone={error ? 'error' : 'muted'}>
         <Button variant="secondary" onClick={props.onClose}>Cancel</Button>
         <Button variant="primary" busy={busy} disabled={Boolean(blocked)} onClick={save}>Connect</Button>
       </DialogActions>

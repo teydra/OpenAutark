@@ -31,6 +31,7 @@ import { DISK_TELL_BYTES, freeBytes } from '../root/status.ts';
 import { MEMORY_ENTRY } from '../knowledge/memory-tree.ts';
 import { whereHint } from '../browser/place.ts'; // B-080: the person's own Chrome only beside computer.*
 import { cleanLabel, linkedPcs } from './setup-facts.ts';
+import { homesOf, selfId } from '../devices/sync/home.ts';
 import { CALL_TOOL, FIND_TOOL, nativeWebSearchName } from '../tools/core-sets.ts';
 import { listCompanies } from '../root/companies.ts'; // B-075
 import { linkedPhones, type LinkedPhone } from '../phone/linked.ts';
@@ -238,7 +239,7 @@ const named = (names: string[]): string => `${names.slice(0, MAX_PLACES).join(',
  * "Companies on this PC: Teydra lab (this one), company-2 · Linked PCs: laptop (online)" – only where there is
  * more than one company or a linked PC; with several companies, where tools.call is offered, how to act in another one.
  */
-export function companiesLine(services: RuntimeServices, offered: ReadonlySet<string>, agent?: Pick<Agent, 'homes'>): string {
+export function companiesLine(services: RuntimeServices, offered: ReadonlySet<string>, agent?: Pick<Agent, 'id' | 'homes' | 'deviceId'>): string {
   const companies = safe(() => listCompanies(services.host.app), []);
   const pcs = safe(() => linkedPcs(services), []);
   if (companies.length < 2 && !pcs.length) return '';
@@ -247,11 +248,12 @@ export function companiesLine(services: RuntimeServices, offered: ReadonlySet<st
     const how = companies.length > 1 && offered.has(CALL_TOOL) ? ' – tools.call with company: "<name>" runs a tool in another one' : '';
     parts.push(`Companies on this PC: ${named(companies.map((company) => `${cleanLabel(company.label)}${company.current ? ' (this one)' : ''}`))}${how}`);
   }
-  // Umzug 21.11.2026: one clause on where I run – my record goes with me, and what happens while my PC is off (part 2:
-  // I wait for it unless I am at home on several PCs – agents.update homes – and one of them holds my complete record).
-  const moves = !agent ? '' : ` – my record goes with me to the PC I work on; while mine is off ${agent.homes?.length
+  // Umzug 21.11.2026: one clause on where I run – my record goes with me, and what happens while my PC is off: another of
+  // my homes goes on with me (devices/sync/home.ts homesOf), or I wait when that PC is my only one.
+  const another = agent && safe(() => homesOf(services.db, agent).some((id) => id !== (agent.deviceId || selfId(services.db))), false);
+  const moves = !agent ? '' : ` – my record goes with me to the PC I work on; while mine is off ${another
     ? 'a PC I am at home on goes on with me from my complete record'
-    : 'I wait for it – agents.update homes names the PCs that go on with me'}`;
+    : "I wait for it – agents.update homes names the PCs that go on with me ([] = all of the person's own)"}`;
   if (pcs.length) parts.push(`Linked PCs: ${named(pcs.map((pc) => `${pc.n !== undefined ? `${pc.n} ` : ''}${cleanLabel(pc.name)} (${pc.online ? 'online' : 'offline'})`))}${moves}`);
   return `${parts.join(' · ')}.`;
 }

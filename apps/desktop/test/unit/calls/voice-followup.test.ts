@@ -159,7 +159,7 @@ test('P4-5: the live voice ends while the call runs – a device goes on with th
   s.h.bus.on('calls.voiceControl' as never, ((payload: unknown) => controls.push(payload)) as never);
   const callId = await s.call();
   s.events().closed('The call\'s control line was lost');
-  const line = 'The live voice ended: The call\'s control line was lost – using the free voice';
+  const line = 'The live voice ended – using the free voice.'; // the lost line's own words stay in the log and the record
   assert.deepEqual(s.talked, [callId]);
   assert.ok(s.notes().includes(line));
   assert.deepEqual(controls, [{ callId, event: { type: VOICE_ENDED, reason: line } }]);
@@ -172,7 +172,7 @@ test('P4-5: the live voice ends while the call runs – a device goes on with th
   s.events().closed('gone');
   assert.deepEqual(s.talked, [callId]);
   assert.equal(controls.length, 1);
-  assert.ok(s.notes().includes('The live voice ended: gone'));
+  assert.ok(s.notes().includes('The live voice ended.'));
   s.log.end(port, PORT.key);
   s.voice.stop();
 });
@@ -184,7 +184,7 @@ test('P4-5: paid use switched off during a paid call – the same hand-over to t
   const callId = await s.call();
   s.talked.length = 0;
   s.paidOff();
-  const line = 'The live voice ended: Paid use was switched off – using the free voice';
+  const line = 'The live voice ended: Paid use was switched off – using the free voice.';
   assert.deepEqual(s.talked, [callId]);
   assert.ok(s.notes().includes(line));
   assert.deepEqual(controls, [{ callId, event: { type: VOICE_ENDED, reason: line } }]);

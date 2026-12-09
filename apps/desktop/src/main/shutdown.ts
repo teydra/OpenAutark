@@ -75,8 +75,8 @@ export interface QuitActions {
   startSleeper?(): unknown;
 }
 
-/** The goodbye waits this long at most (the runtime's own wait is shorter, runtime/devices/away.ts BYE_MS). */
-export const BYE_STEP_MS = 3_000;
+/** The goodbye waits this long at most: the agents' hand-over (runtime/agents/move.ts QUIT_HANDOVER_MS), then the bye (runtime/devices/away.ts BYE_MS). */
+export const BYE_STEP_MS = 8_000;
 
 /** Quit order: drafts → updater timers → runtime drain → leftovers. */
 export function quitSteps(actions: QuitActions): ShutdownStep[] {

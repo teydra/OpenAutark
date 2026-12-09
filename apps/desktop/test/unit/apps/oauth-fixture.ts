@@ -102,6 +102,8 @@ export interface AsOptions {
   asScopes?: string[];
   s256?: boolean;
   registration?: boolean;
+  /** The server accepts Client ID Metadata Documents (client_id_metadata_document_supported). */
+  cimd?: boolean;
   wrongIssuer?: boolean;
   issParameter?: boolean;
   rotate?: boolean;
@@ -133,6 +135,7 @@ export async function fakeAuthServer(options: AsOptions = {}) {
     authorization_endpoint: `${base}/authorize`,
     token_endpoint: `${base}/token`,
     ...(options.registration === false ? {} : { registration_endpoint: `${base}/register` }),
+    ...(options.cimd ? { client_id_metadata_document_supported: true } : {}),
     ...(options.revocation === false ? {} : { revocation_endpoint: `${base}/revoke` }),
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'refresh_token'],

@@ -2,9 +2,9 @@
 // - a tool call on such a device is refused with its name – another PC by `device: n`, this device for every tool; the
 //   other devices take calls as before (tools/placement.ts place, devices/comm-only.ts);
 // - an agent is never put on one: a move, a new home and a hire are refused with its name; a place it already had fails no
-//   edit of something else; a new agent is at home on the person's own PCs without it (org/service.ts, agents/own-homes.ts);
-// - the flag is refused while an agent is at home there – one without a device is at home on this device (company/index.ts
-//   setCommOnly with devices/agent-homes.ts atHomeOn);
+//   edit of something else; a hire names no homes and is at home on the person's own PCs without it (org/service.ts, sync/home.ts homesOf);
+// - the flag is refused while an agent runs there or its row names it – one without a device runs on this device
+//   (company/index.ts setCommOnly with devices/agent-homes.ts atHomeOn);
 // - no turn starts on a communication-only device; once the flag goes off, what waited runs (agents/dispatcher.ts).
 // Owns: these assertions only. Never: a network, real timers or engines.
 
@@ -15,7 +15,7 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { place } from '../../../src/runtime/tools/placement.ts';
-import { ownPcIds } from '../../../src/runtime/agents/own-homes.ts';
+import { homesOf } from '../../../src/runtime/devices/sync/home.ts';
 import { atHomeOn } from '../../../src/runtime/devices/agent-homes.ts';
 import { Company } from '../../../src/runtime/company/index.ts';
 import { createNumbers } from '../../../src/runtime/numbers/index.ts';
@@ -103,12 +103,18 @@ test('agents.create with device: a communication-only PC is refused before anyon
   assert.deepEqual(org.list().map((entry) => entry.name), ['Manager'], 'nobody hired');
 });
 
-test('a new agent is at home on the person\'s own PCs without a communication-only one', () => {
-  const { db, repo } = rig();
+test('a hire is stored without homes: the person\'s own PCs are its homes, one linked later too, never a communication-only one', async () => {
+  const { db, repo, org, services, manager } = rig();
+  const create = agentOrgTools.find((entry) => entry.name === 'agents.create')!;
+  const out = await create.run({ name: 'Paula', role: 'Writer' } as never, { ...ctx(), agent: manager, services } as ToolContext);
+  assert.notEqual(out.isError, true);
+  const paula = org.list().find((entry) => entry.name === 'Paula')!;
+  assert.equal(paula.homes, undefined, 'no copy of today\'s PCs on the row');
+  assert.deepEqual(homesOf(db, paula), ['dev_t', 'dev_n']);
   repo.upsert(pc('dev_a', 'Attic'));
-  assert.deepEqual(ownPcIds(db), ['dev_t', 'dev_a', 'dev_n']);
+  assert.deepEqual(homesOf(db, paula), ['dev_t', 'dev_a', 'dev_n'], 'a PC linked later is one of them');
   commOnly(db, 'dev_a');
-  assert.deepEqual(ownPcIds(db), ['dev_t', 'dev_n']);
+  assert.deepEqual(homesOf(db, paula), ['dev_t', 'dev_n']);
 });
 
 test('communication only is refused while an agent is at home there – one without a device is at home on this device', () => {
@@ -129,6 +135,7 @@ test('communication only is refused while an agent is at home there – one with
   assert.throws(() => company.setCommOnly('dev_t', true), { code: 'conflict', message: `${label(manager.id, 'Manager')}, ${label(lukas.id, 'Lukas')} are at home on Tower – give them another home first.` });
   assert.throws(() => company.setCommOnly('dev_n', true), { message: `${label(lukas.id, 'Lukas')} is at home on Notebook – give that agent another home first.` });
   org.update(lukas.id, { deviceId: undefined, homes: [] });
+  assert.deepEqual(atHomeOn(services, 'dev_n'), [], 'agents that name no homes hold on to no PC they do not run on');
   company.setCommOnly('dev_n', true);
   assert.equal(numbers.device(2)?.commOnly, true);
   company.setCommOnly('dev_t', false); // off is never refused

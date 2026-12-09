@@ -23,7 +23,8 @@ The workflow does not accept a local ZIP or a caller-supplied digest.
 The Linux run makes two packages, `autark-linux-x64.AppImage` and `autark-linux-x64.deb`, and uploads both with
 `latest-linux.yml` (the AppImage stays its first entry; installed AppImages pick only that one). `linux-deb-check.sh`
 installs, starts and removes the `.deb` first. Both files belong in the release's `SHA256SUMS.txt`. A `.deb` install
-does not update itself: it offers the new `.deb` as a download.
+updates itself from the same `latest-linux.yml` entry: the app asks for the system password and installs the package
+after root checked it against that sha512 (`src/main/updates/deb-self-update.ts`).
 
 ### macOS public release gate
 

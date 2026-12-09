@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.39",
-    "version": "0.3.39",
-    "date": "2026-12-08",
-    "title": "Version 0.3.39",
-    "summary": "<p>Autark 0.3.39 for Windows, macOS, Linux and Android – one call system, a plain answer when no AI model can run your work, and fixes for tasks, setup and models.</p><p>Calls and voice</p><ul><li>Calls are one system now: every group chat has its own call room, and you can join from another of your devices without throwing the first one out. “Move call here” brings the call to this device and keeps the live voice. The Rooms list only shows rooms you can join. (#384, #383)</li><li>The Calls page now has Rooms: a “Company room” is always there, and “+ New room” creates more. A running call stays with you while you move around the app. (#383, #384)</li><li>On Android, calling from the bubble now opens the app and starts the same call as the call button, with the live voice where one is available. (#385)</li><li>In a free-voice call you can start talking while the answer is still being prepared; your words are no longer lost. The reading voice now downloads by itself shortly after the app starts, and while it downloads the call says so instead of “Can’t speak here”. (#373)</li><li>In a free-voice call, an agent’s own work notes are no longer read aloud after the voice has answered you. The call summary covers this call only and is written in your profile language, lists can stand in the chat without being read out, and the call panel shows clean text. (#379)</li><li>Audio that an agent sends into a call now counts as coming from that agent, not as something you said. (#374)</li><li>The reading voice now belongs to the device you pick it on, so picking one no longer changes the voice on your other devices. A system voice picked before this update has to be picked once more. (#349)</li></ul><p>Tasks and chats</p><ul><li>A task set waiting on a colleague stays waiting; a finished task named in the wait line no longer reopens it again and again. (#395)</li><li>When no AI model can run a task, Autark now says so right away: the task reads “waits for an AI model” and you get a “Set up a model” button (“Allow” if only paid use is off). A failed request inside a task now shows the error with Retry. (#350)</li><li>A new task shows your request once, not twice. (#356)</li><li>A task an agent finished stays visible under “Done today” while you have not read its answer. (#368)</li><li>Your question gets its answer in the chat where you asked, even when the agent also wrote to another chat. (#394)</li><li>A short answer no longer shows a stray “&lt;idle/&gt;” mark. (#392)</li><li>A task with a screenshot, for example from the phone bubble, gets an owner again. If the router does not answer, Autark says so instead of “Unsure”, and the router is now told to give a task that calls a colleague by name to that colleague. (#398)</li><li>Agents can now delete or send folders that contain a built app without leaving them half done. (#403)</li><li>Agents are now told to watch for misheard words in any message that reads like dictation. (#378)</li><li>When a file changes after an agent opened it with its file tools, Autark now sets the old copy aside and tells the agent. (#380)</li><li>Agents are now told not to search browser profiles or mail and chat databases for facts about you, and to look at photos and scans before they say they found nothing. (#393)</li></ul><p>Models, accounts and apps</p><ul><li>When you update straight from Autark 0.3.3–0.3.8, your data now opens by itself – chats, tasks, agents and saved keys stay, and a backup copy is made first. Data that an earlier update already moved aside is not brought back by itself; it is still in its folder. (#364)</li><li>When you or an agent ask for a certain model version, Autark now runs that version instead of quietly swapping in the newest one; if it cannot run, another model stands in and the agent is told why. (#365)</li><li>Agents now see a short list of models that can run right now before they pick: newest version per family, most used first, with price and the Artificial Analysis rating where known. (#357)</li><li>Plan logins: Grok Build shows your login e-mail, the Windows sign-in window no longer shows colour codes as text, and a signed-out account says “Sign-in needed” instead of a cost warning. (#352)</li><li>If a plan sign-in did not finish, starting it again no longer adds a second account, and the old error line clears once you are signed in. (#370)</li><li>With a local model whose context is too small, Autark now says exactly that and what to change. (#388)</li><li>Voice, music and files that a connected app returns are now saved, not thrown away. (#371)</li><li>Agents can now note the price of a connected app’s tool; such a tool counts as spending: it needs paid use to be on and shows in the spend journal. (#372)</li><li>The model settings now call a custom server “Custom server”. (#390)</li></ul><p>First setup and agents</p><ul><li>The first start explains the safety choices simply and asks before it imports browser passwords. (#389)</li><li>First setup: one name for the ChatGPT plan, step 2 opens at its top, and Continue is always visible. (#381)</li><li>A new agent that picks its own name is now asked to tell you, and you can change it. (#376)</li><li>Agents are now asked to give you the text to copy along with a link, such as a mail link, in case no mail app is set up. (#377)</li></ul><p>Phones and computer use</p><ul><li>With phone use on, an agent can open a place or route in Google Maps on your Android phone. (#396)</li><li>The bar for recording a code on your Android phone or Windows PC now says what to do, with clear Done and Cancel buttons. (#399)</li><li>On Linux X11 with several screens, agents’ screenshots and clicks now land on the right spot on every screen. (#375)</li><li>On Linux X11 with 200 % screen scaling, agents now get the right positions for buttons in GTK and Electron apps. (#386)</li></ul><p>Linux</p><ul><li>With a locked or missing keyring Autark waits on its own page instead of restarting or asking again and again. (#369)</li><li>Known issue on Ubuntu 24.04 (standard Wayland session): the main window often does not appear at start. Click the Autark icon in the top bar, then “Open”.</li><li>Known issue: the .deb does not update itself yet. Click “Download” in Autark, quit Autark, then in the folder with the new file run `sudo apt install ./autark-linux-x64.deb` (use the name of the file you downloaded). The AppImage updates when you click “Update”, or by itself if “Download updates automatically” is on.</li></ul><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb (not on the download page yet).</li><li>Android: full and lite APK (version code 41).</li><li>Not yet tried on real devices: the Mac app, this version’s .deb on a desktop, this version’s Android app on a phone, and the new calls across two devices or from the phone bubble.</li></ul>",
+    "tag": "v0.3.42",
+    "version": "0.3.42",
+    "date": "2026-12-09",
+    "title": "Version 0.3.42",
+    "summary": "<p>Autark 0.3.42 for Windows, macOS, Linux and Android – GitHub sign-in across the whole app, Miro, Netlify and Microsoft Learn in the connected apps, Home Assistant on your home network, and clearer Secure mode requests.</p><p>Changes</p><ul><li>Phone: the red recording bar now says to tap Done when you have finished, and its buttons fit small screens. (#441)</li><li>Home Assistant on your home network (for example http://homeassistant.local:8123) now connects when you add the address yourself in Settings. (#442)</li><li>GitHub sign-in now works across the whole app. (#443)</li><li>After you tap Allow once you are taken back to the chat. (#446)</li><li>The connected apps catalog adds Miro, Netlify and Microsoft Learn. (#437)</li><li>Secure mode: the reason is shown on the request card, old Allow-once cards close after you switch to Trust AI, and there is a Start with Trust AI choice. (#449)</li></ul><p>Coming from 0.3.39 or older? Please also read the notes of 0.3.40 (several PCs; an installed .deb has to be updated by hand one last time).</p><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb (not on the download page yet).</li><li>Android: full and lite APK (version code 44).</li><li>Not yet tried on real devices: the Mac app, this version’s .deb on a real desktop, and this version’s Android app on a phone.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.39-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.42-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -33,6 +33,126 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.42",
+      "link": "https://openautark.com/changelog/#v0.3.42",
+      "published": "2026-12-09T06:57:45+00:00",
+      "description": "Autark 0.3.42 for Windows, macOS, Linux and Android: GitHub sign-in across the whole app, Miro, Netlify and Microsoft Learn in the connected apps, Home Assistant on your home network, and clearer Secure mode requests. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-09",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.41",
+    "version": "0.3.41",
+    "date": "2026-12-09",
+    "title": "Version 0.3.41",
+    "summary": "<p>Autark 0.3.41 for Windows, macOS, Linux and Android – a copy button on code in files and task notes, a list of keyboard shortcuts, “Duplicate…” for scheduled messages, and small fixes.</p><p>Changes</p><ul><li>If the call loses your screen or camera share, Autark stops sharing on your device and tells you. (#432)</li><li>Detected plan accounts now offer Sign in directly when you’re signed out. (#435)</li><li>Sign-in links now open more safely on Windows. (#444)</li><li>Code blocks in files and task notes now have a copy button, just like in chat. (#433)</li><li>See Autark’s keyboard shortcuts: press Ctrl+K (⌘K on a Mac) and pick “Keyboard shortcuts”. Not on a phone. (#436)</li><li>Reuse a scheduled message: in Settings › Scheduled, “Duplicate…” opens a copy as a new draft. The original stays as it is, and nothing is scheduled until you press Schedule. Idea from Autark-Plus by @desquerteur. (#438)</li></ul><p>Coming from 0.3.39 or older? Please also read the notes of 0.3.40 (several PCs; an installed .deb has to be updated by hand one last time).</p><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb (not on the download page yet).</li><li>Android: full and lite APK (version code 43).</li><li>Not yet tried on real devices: the Mac app, this version’s .deb on a real desktop, this version’s Android app on a phone, losing a screen or camera share between two devices, and the new shortcut list in the desktop app’s own window.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.41-mac-universal-notarized.dmg · 305 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.41",
+      "link": "https://openautark.com/changelog/#v0.3.41",
+      "published": "2026-12-09T04:19:07Z",
+      "description": "Autark 0.3.41 for Windows, macOS, Linux and Android: a copy button on code in files and task notes, a list of keyboard shortcuts, “Duplicate…” for scheduled messages, and small fixes. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-09",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.40",
+    "version": "0.3.40",
+    "date": "2026-12-09",
+    "title": "Version 0.3.40",
+    "summary": "<p>Autark 0.3.40 for Windows, macOS, Linux and Android – agents that go on on another of your PCs when theirs is off, screen and camera sharing in calls, and a better Linux app.</p><p>Please update all your PCs to 0.3.40 (see “Several PCs”).</p><p>Several PCs</p><ul><li>When a PC is off, its agents now go on on another of your PCs – also agents made before the second PC was linked. Another PC takes over after about a minute (after 10 minutes if the PC is updating); when you quit Autark, they are handed over at once. (#423)</li><li>This only works fully once every one of your PCs runs 0.3.40. Then the old saved PC lists of your agents are cleared once. If you had limited an agent to certain PCs, set that again after that. (#423)</li></ul><p>Calls and voice</p><ul><li>In a call you can now show your screen or camera (Audio → Show my screen / Show camera), and an agent in the call can look. Nothing is sent until an agent asks, and no picture is stored. A phone can share its camera, not its screen. Sharing works on the PC that holds the call and on phones and browsers paired with it, and other people in the call do not see what you share. (#404)</li><li>A live voice call knows the chat from the first second. If you hang up while the voice is speaking, what it had said so far stays in the chat. (#416)</li><li>When the ChatGPT voice can’t connect, the call says so in one plain line instead of a technical error. The call sheet of a 1:1 chat has nothing to pick any more: it shows who you are calling, the audio and voice lines and the call button. (#401)</li><li>Free voice in calls: when the voice has nothing to say to a spoken question, it is now asked once more, and the agent can answer in its own turn. A follow-up like “make it short” no longer throws away the answer you are hearing; talking over the voice stops it. No technical tags on the “Call ended” card, and its summary is asked for in the language you spoke. A new PC downloads the reading voice alongside speech recognition, not after it. (#420)</li></ul><p>Tasks and chats</p><ul><li>The add-task box no longer has the “→ Auto” chooser. A task with a time stays on your calendar, otherwise Autark picks who does it; you can change that with “Give to…” on the task. (#402)</li><li>New task from a message: the message shows once in the new task, as a quote under whoever really wrote it. (#426)</li><li>If an agent’s work would have to wait because its PC is off and no other PC takes over, Autark can give a new task to someone else who fits nearly as well. (#421)</li><li>Tables in chat messages are readable on a phone: words no longer break into single letters, and a wide table scrolls sideways. (#422)</li></ul><p>Models, setup and security</p><ul><li>With a Google Antigravity login (and the `agy` program on that PC), agents can make pictures, and voice messages and recordings are written down – no paid key needed. A ChatGPT plan still comes first. With no ChatGPT plan and speech to text on automatic, recordings can now go to Google through this login. A pay-per-use image model that nobody chose now waits behind a plan login. (#428)</li><li>Home Assistant can be connected by signing in in the browser, with no token to paste. Its address needs `https://`, unless Home Assistant runs on the same PC. (#430)</li><li>A wrong Gemini, xAI or OpenRouter API key now reads as a rejected key, instead of a problem with the model or a connection that looks fine. (#411)</li><li>First setup: if you press Start with the preselected Secure mode, Autark first says once that your team will then ask before many steps, with a button to switch to Trust AI. When Secure mode holds a step back, the agent is told that this is the reason and where you can change it. (#412)</li><li>Secure mode: after you tap “Allow once” (or say no), the agent’s answer now arrives in the chat. (#425)</li></ul><p>Linux</p><ul><li>Ubuntu 24.04 (standard Wayland session): the main window now opens at start. (#405)</li><li>On Wayland there is no floating bubble for now; Settings › General says so. Closing the window during a call, dictation or recording minimizes it. (#415)</li><li>An installed .deb now updates itself: click “Update”, enter your password, and Autark opens again. Coming from 0.3.39 or older, install this version by hand one last time: click “Download” in Autark, quit Autark, then in the folder with the new file run `sudo apt install ./autark-linux-x64.deb` (use the name of the file you downloaded). (#400)</li><li>AppImage on Ubuntu 23.10 and newer: the terminal install line now sets up the browser’s sandbox (asks for your password once). If Autark runs without the sandbox, Settings › General says so and gives the command. (#406)</li></ul><p>Windows and Android</p><ul><li>Windows: when memory runs low, new agent work now starts waiting earlier (at about 90 % of the memory Windows can hand out). One agent can always work. (#414)</li><li>Android: the buttons on the bar for recording a code now have the right size on every screen. (#418)</li></ul><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb (not on the download page yet).</li><li>Android: full and lite APK (version code 42).</li><li>Not yet tried on real devices: the Mac app, this version’s .deb and its self-update on a real desktop, the Wayland changes on a real desktop, this version’s Android app on a phone, a real free-voice call, screen or camera sharing between two devices, and a takeover between two real PCs.</li></ul><p>Thanks also for work in earlier releases: to @KGKallasmaa for the Keenable web search (0.3.35), and to @desquerteur and the Autark-Plus contributors for ideas and code we adapted (0.3.36 and 0.3.37).</p>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.40-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.40",
+      "link": "https://openautark.com/changelog/#v0.3.40",
+      "published": "2026-12-09T03:10:14+00:00",
+      "description": "Autark 0.3.40 for Windows, macOS, Linux and Android: agents that go on on another of your PCs when theirs is off, screen and camera sharing in calls, and a better Linux app. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-09",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.39",
+    "version": "0.3.39",
+    "date": "2026-12-08",
+    "title": "Version 0.3.39",
+    "summary": "<p>Autark 0.3.39 for Windows, macOS, Linux and Android – one call system, a plain answer when no AI model can run your work, and fixes for tasks, setup and models.</p><p>Calls and voice</p><ul><li>Calls are one system now: every group chat has its own call room, and you can join from another of your devices without throwing the first one out. “Move call here” brings the call to this device and keeps the live voice. The Rooms list only shows rooms you can join. (#384, #383)</li><li>The Calls page now has Rooms: a “Company room” is always there, and “+ New room” creates more. A running call stays with you while you move around the app. (#383, #384)</li><li>On Android, calling from the bubble now opens the app and starts the same call as the call button, with the live voice where one is available. (#385)</li><li>In a free-voice call you can start talking while the answer is still being prepared; your words are no longer lost. The reading voice now downloads by itself shortly after the app starts, and while it downloads the call says so instead of “Can’t speak here”. (#373)</li><li>In a free-voice call, an agent’s own work notes are no longer read aloud after the voice has answered you. The call summary covers this call only and is written in your profile language, lists can stand in the chat without being read out, and the call panel shows clean text. (#379)</li><li>Audio that an agent sends into a call now counts as coming from that agent, not as something you said. (#374)</li><li>The reading voice now belongs to the device you pick it on, so picking one no longer changes the voice on your other devices. A system voice picked before this update has to be picked once more. (#349)</li></ul><p>Tasks and chats</p><ul><li>A task set waiting on a colleague stays waiting; a finished task named in the wait line no longer reopens it again and again. (#395)</li><li>When no AI model can run a task, Autark now says so right away: the task reads “waits for an AI model” and you get a “Set up a model” button (“Allow” if only paid use is off). A failed request inside a task now shows the error with Retry. (#350)</li><li>A new task shows your request once, not twice. (#356)</li><li>A task an agent finished stays visible under “Done today” while you have not read its answer. (#368)</li><li>Your question gets its answer in the chat where you asked, even when the agent also wrote to another chat. (#394)</li><li>A short answer no longer shows a stray “&lt;idle/&gt;” mark. (#392)</li><li>A task with a screenshot, for example from the phone bubble, gets an owner again. If the router does not answer, Autark says so instead of “Unsure”, and the router is now told to give a task that calls a colleague by name to that colleague. (#398)</li><li>Agents can now delete or send folders that contain a built app without leaving them half done. (#403)</li><li>Agents are now told to watch for misheard words in any message that reads like dictation. (#378)</li><li>When a file changes after an agent opened it with its file tools, Autark now sets the old copy aside and tells the agent. (#380)</li><li>Agents are now told not to search browser profiles or mail and chat databases for facts about you, and to look at photos and scans before they say they found nothing. (#393)</li></ul><p>Models, accounts and apps</p><ul><li>When you update straight from Autark 0.3.3–0.3.8, your data now opens by itself – chats, tasks, agents and saved keys stay, and a backup copy is made first. Data that an earlier update already moved aside is not brought back by itself; it is still in its folder. (#364)</li><li>When you or an agent ask for a certain model version, Autark now runs that version instead of quietly swapping in the newest one; if it cannot run, another model stands in and the agent is told why. (#365)</li><li>Agents now see a short list of models that can run right now before they pick: newest version per family, most used first, with price and the Artificial Analysis rating where known. (#357)</li><li>Plan logins: Grok Build shows your login e-mail, the Windows sign-in window no longer shows colour codes as text, and a signed-out account says “Sign-in needed” instead of a cost warning. (#352)</li><li>If a plan sign-in did not finish, starting it again no longer adds a second account, and the old error line clears once you are signed in. (#370)</li><li>With a local model whose context is too small, Autark now says exactly that and what to change. (#388)</li><li>Voice, music and files that a connected app returns are now saved, not thrown away. (#371)</li><li>Agents can now note the price of a connected app’s tool; such a tool counts as spending: it needs paid use to be on and shows in the spend journal. (#372)</li><li>The model settings now call a custom server “Custom server”. (#390)</li></ul><p>First setup and agents</p><ul><li>The first start explains the safety choices simply and asks before it imports browser passwords. (#389)</li><li>First setup: one name for the ChatGPT plan, step 2 opens at its top, and Continue is always visible. (#381)</li><li>A new agent that picks its own name is now asked to tell you, and you can change it. (#376)</li><li>Agents are now asked to give you the text to copy along with a link, such as a mail link, in case no mail app is set up. (#377)</li></ul><p>Phones and computer use</p><ul><li>With phone use on, an agent can open a place or route in Google Maps on your Android phone. (#396)</li><li>The bar for recording a code on your Android phone or Windows PC now says what to do, with clear Done and Cancel buttons. (#399)</li><li>On Linux X11 with several screens, agents’ screenshots and clicks now land on the right spot on every screen. (#375)</li><li>On Linux X11 with 200 % screen scaling, agents now get the right positions for buttons in GTK and Electron apps. (#386)</li></ul><p>Linux</p><ul><li>With a locked or missing keyring Autark waits on its own page instead of restarting or asking again and again. (#369)</li><li>Known issue on Ubuntu 24.04 (standard Wayland session): the main window often does not appear at start. Click the Autark icon in the top bar, then “Open”.</li><li>Known issue: the .deb does not update itself yet. Click “Download” in Autark, quit Autark, then in the folder with the new file run `sudo apt install ./autark-linux-x64.deb` (use the name of the file you downloaded). The AppImage updates when you click “Update”, or by itself if “Download updates automatically” is on.</li></ul><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb (not on the download page yet).</li><li>Android: full and lite APK (version code 41).</li><li>Not yet tried on real devices: the Mac app, this version’s .deb on a desktop, this version’s Android app on a phone, and the new calls across two devices or from the phone bubble.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.39-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {

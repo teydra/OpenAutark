@@ -295,8 +295,9 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
 .own-server p { margin: 0 0 10px; line-height: 1.5; }
 .own-server h4 { margin: 14px 0 6px; font-size: calc(13px * var(--ui-text, 1)); }
 .own-server code { font-family: var(--mono); font-size: calc(12px * var(--ui-text, 1)); }
-.own-server-command { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
-.own-server-command code { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: all; }
+/* a terminal line with its copy button (controls.tsx Command): here and in Settings › General */
+.copy-command { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--hover); }
+.copy-command code { flex: 1; min-width: 0; font-family: var(--mono); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; user-select: all; }
 .own-server-file { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
 
 /* Settings › Secrets: an input recording's log (SecretForm InputRecordingLog). */

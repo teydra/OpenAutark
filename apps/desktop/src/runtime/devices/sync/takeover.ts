@@ -1,6 +1,6 @@
 // Umzug 21.11.2026 (owner: an agent goes on where it is when its PC is gone); identity-sync P6c: the agent's lease is its
-// row's device (where it runs). Any of the agent's homes (Agent.homes) takes the lease once the holder – one of my PCs – has
-// been out of reach for TAKEOVER_MS: the online home with the smallest id (home.ts goesOn), this PC when it is that one. It
+// row's device (where it runs). Any of the agent's homes (home.ts homesOf) takes the lease once the holder – one of my PCs – is
+// gone (home.ts isGone: a minute out of reach, longer while it updates): the online home with the smallest id (goesOn), this PC when it is that one. It
 // writes itself as the agent's PC through the org service (the row is stamped and travels; the PC it left stays one of its
 // homes), keeps whose agent it took and logs one line; the arrival (agents/move.ts) writes the one line the agent reads and
 // runs its wakes here; its schedules follow the lease (home.ts firesHere). No "settled" gate: the record entries are units
@@ -16,10 +16,10 @@ import { KvRepo } from '../../store/kv.ts';
 import { clockText, profileZone } from '../../context/time.ts';
 import { DevicesRepo } from '../repo.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
-import { goesOn, homeElsewhere, isCeoPc, links, liveHomes, selfId, standIn, TAKEOVER_MS, watchAwayFrom } from './home.ts';
+import { goesOn, homeElsewhere, isCeoPc, isGone, links, liveHomes, selfId, standIn, watchAwayFrom } from './home.ts';
 
-/** How often waiting agents (and PCs not yet away for TAKEOVER_MS) are looked at again. */
-export const RECHECK_MS = 30_000;
+/** How often waiting agents (and PCs out of reach but not gone yet) are looked at again. */
+export const RECHECK_MS = 15_000;
 /** kv: the agents this PC took over, with the PC they came from. */
 export const TAKEN_NS = 'move.taken';
 
@@ -114,11 +114,11 @@ export class Takeover {
   /** The leases of every agent whose holder is one of my PCs out of reach (the timer, a device change). */
   recheck(): void {
     const repo = new DevicesRepo(this.s.db);
+    const now = this.s.clock.now(); // before the looks: a PC dropped below was gone for each of them
     for (const pc of [...this.away]) if (!repo.get(pc) || this.s.devices.online(pc)) this.away.delete(pc);
-    try { for (const agent of this.s.org.list()) if (agent.homes?.length) this.check(agent.id); } catch (error) { this.s.log.warn('leases not looked at', { error: String(error) }); }
-    // A PC away for TAKEOVER_MS was looked at past the limit: what waits now waits for a device change (a home online).
-    const now = this.s.clock.now();
-    for (const pc of [...this.away]) if (now - Math.max(repo.get(pc)?.lastSeenAt ?? 0, this.since) >= TAKEOVER_MS) this.away.delete(pc);
+    try { for (const agent of this.s.org.list()) this.check(agent.id); } catch (error) { this.s.log.warn('leases not looked at', { error: String(error) }); }
+    // A gone PC was looked at: what waits now waits for a device change (a home online).
+    for (const pc of [...this.away]) { const record = repo.get(pc); if (!record || isGone(record, this.since, now)) this.away.delete(pc); }
     this.rearm();
   }
 
@@ -139,8 +139,8 @@ export class Takeover {
     try {
       const agent = s.org.get(agentId);
       const home = agent && !agent.archivedAt ? homeElsewhere(s, agentId) : undefined;
-      // Back, gone, at home nowhere else, or a holder this PC never linked (the CEO PC that knows it decides): not mine to take.
-      if (!agent || !home || !agent.homes?.length || s.devices.online(home) || !isCeoPc(s.db, home)) return;
+      // Back, gone, or a holder this PC never linked (the CEO PC that knows it decides): not mine to take.
+      if (!agent || !home || s.devices.online(home) || !isCeoPc(s.db, home)) return;
       const { to, soon } = goesOn(s, agentId);
       if (soon) { this.away.add(home); return; } // looked at again once it is away long enough
       if (!to) return; // none of its homes online: a device change looks again
@@ -148,8 +148,9 @@ export class Takeover {
       const now = s.clock.now();
       new KvRepo(s.db).set(TAKEN_NS, agentId, home, now);
       s.log.info('agent lease taken', { agentId, from: home });
-      // This PC holds the lease now (no deviceId), and the PC it left stays one of its homes; stamped, it travels.
-      s.org.update(agentId, { deviceId: undefined, homes: liveHomes(s.db, [...agent.homes, home]) }, { by: 'system', reason: 'takeover' });
+      // This PC holds the lease now (no deviceId), and the PC it left stays one of the homes a row names; stamped, it travels.
+      const homes = agent.homes?.length ? { homes: liveHomes(s.db, [...agent.homes, home]) } : {};
+      s.org.update(agentId, { deviceId: undefined, ...homes }, { by: 'system', reason: 'takeover' });
     } catch (error) {
       s.log.warn('takeover not checked', { agentId, error: String(error) });
     }

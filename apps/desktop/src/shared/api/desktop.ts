@@ -79,7 +79,9 @@ export interface BrokerStatus {
 /** The rail icon's gesture steps (coordinates are never sent: main takes the pointer's place from the screen). */
 export type BubbleHandleStep = 'pull' | 'move' | 'drop' | 'park' | 'press';
 /** What the rail icon needs: this PC has the floating bubble (first company only), and whether it is out on the screen. */
-export interface BubbleHandleState { available: boolean; out: boolean }
+export interface BubbleHandleState { available: boolean; out: boolean; wayland?: boolean /* no bubble on this session (Settings says so) */ }
+/** The global shortcut that opens or closes the floating bubble (Electron accelerator syntax; main registers it, the window lists it). */
+export const FLOAT_KEYS = 'CommandOrControl+Alt+N';
 
 /** The call the page holds, as the floating bubble shows it (owner 19.11.2026): the chat and its title (the agent's name in a 1:1). */
 export interface BubbleCall { conversationId: string; title: string }

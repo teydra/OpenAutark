@@ -56,6 +56,7 @@ import { awaitsAnswer, journalAnswer } from './publishing.ts';
 import { addressedSeqs } from '../chat/addressed.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
+import { requestOf } from '../../shared/model/kept-line.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, onlyCallRecords, saidThisRun, silentNote } from './net-repeat.ts';
@@ -366,9 +367,15 @@ function isMember(services: RuntimeServices, conversationId: string, agentId: st
  * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts), or
  * the person's request in a task's room for that task's current agent owner (taskRequest): one it merely read – to the
  * manager before it joined, to another responder, to a colleague – never makes its text public.
+ * 08.12.2026 (task 3.4.25, Secure mode: after "Allow once" the answer stayed in the run log): an answer to this agent's
+ * own request – a wake with reason 'answer': the person's approval (security/service.ts wake), or the person's or a
+ * colleague's answer to a to-do without a chat (tasks/answer-receipt.ts) – awaits its reply like a typed line, in the chat
+ * (or task room) the wake names; it carries no line of its own.
  */
-export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control'>, cursor: number): string | undefined {
-  return personLine(services, plan, request, cursor)?.conversationId;
+export function personChat(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'conversationId' | 'memberCursor'>, request: Pick<TurnRequest, 'control' | 'notes'>, cursor: number): string | undefined {
+  const line = personLine(services, plan, request, cursor)?.conversationId;
+  if (line || !plan.conversationId || !request.notes.some((note) => note.reason === 'answer')) return line;
+  return isMember(services, plan.conversationId, plan.agent.id) ? plan.conversationId : undefined;
 }
 
 /** That line itself (personChat). */
@@ -385,7 +392,7 @@ function personLine(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'c
     if (to <= from || !isMember(services, chatId, agentId)) continue;
     const own = addressedSeqs(services, agentId, chatId);
     const asked = taskRequest(services, agentId);
-    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && (own.has(message.seq) || asked(message)) && awaitsAnswer(message, agentId)).at(-1);
+    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && (own.has(message.seq) || asked(message)) && (awaitsAnswer(message, agentId) || (message.kind === 'status' && asked(message)))).at(-1);
     if (line && (!newest || line.createdAt >= newest.createdAt)) newest = line; // a tie: the line folded in later
   }
   return newest;
@@ -397,7 +404,8 @@ function personLine(services: RuntimeServices, plan: Pick<TurnPlan, 'agent' | 'c
  * (tasks/quick.ts firstLine – the owner hears of the task once), so no addressed mark names them. Read here, from what every
  * PC holds (the task row and the line – a stored mark is local and would not follow an owner change or a turn on another
  * PC): a text line carrying task T (Message.taskId) in T's room, by the person who made or gave T, is the line of T's agent
- * owner now – after a hand-over too: that owner owes the answer there. Other people's lines stay out (15.11.2026).
+ * owner now – after a hand-over too: that owner owes the answer there. Other people's lines stay out (15.11.2026). A task
+ * made from a chat message has no such text line: its quote there is that request (shared/model/kept-line.ts requestOf).
  */
 function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string): (message: Message) => boolean {
   const tasks = new Map<string, Task | undefined>();
@@ -406,10 +414,11 @@ function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string):
     return tasks.get(id);
   };
   return (message) => {
-    if (message.kind !== 'text' || !message.taskId || !isHumanActor(message.authorId)) return false;
-    const task = taskOf(message.taskId);
-    return task !== undefined && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
-      && (message.authorId === task.createdBy || message.authorId === task.assignedBy);
+    const task = message.taskId ? taskOf(message.taskId) : undefined;
+    if (!task) return false;
+    const by = message.kind === 'text' ? message.authorId : requestOf(task, message);
+    return isHumanActor(by) && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
+      && (by === task.createdBy || by === task.assignedBy);
   };
 }
 

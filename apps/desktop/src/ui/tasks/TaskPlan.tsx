@@ -12,7 +12,7 @@ import { handOverItem, setPlan } from './page-actions.ts';
 import { can } from '../lib/session.ts';
 import { recipientGroups } from './center-model.ts';
 import { openTask } from './jump.ts';
-import { recipientPeople } from './RecipientMenu.tsx';
+import { recipientPeople } from './recipient-people.ts';
 
 export function PlanSummary(props: { task: Task }) {
   const { done, total, next } = planProgress(props.task.ledger.plan);
@@ -25,7 +25,7 @@ export function TaskPlan(props: { task: Task }) {
   const [busy, setBusy] = useState(false);
   const plan = readChecklist(task.ledger);
   if (!plan.length) return null;
-  const groups = recipientGroups(agents.value, recipientPeople(true));
+  const groups = recipientGroups(agents.value, recipientPeople());
   const recipients = [...groups.agents, ...groups.people];
   const closed = task.status === 'done' || task.status === 'dropped';
   const toggle = async (index: number) => {

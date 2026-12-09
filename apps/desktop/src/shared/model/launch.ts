@@ -16,6 +16,12 @@ export const RUN_STATE_FILE = 'run-state.json';
 export const INSTALL_LOCK = 'autark-install.lock';
 export const INSTALL_LOCK_STALE_MS = 10 * 60_000;
 
+/**
+ * How long an update install may take: while an update quit is younger, a launcher start does not restart the app
+ * (main/launcher.ts) and no other PC of mine takes over its agents (runtime/devices/sync/home.ts isGone).
+ */
+export const UPDATE_GRACE_MS = 10 * 60_000;
+
 /** When the earliest schedule or wake is due (epoch ms); null when nothing is. */
 export interface NextDue {
   at: number | null;

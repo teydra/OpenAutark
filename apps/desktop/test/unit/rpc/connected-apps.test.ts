@@ -91,3 +91,19 @@ test('a secure phone does what the owner\'s window does: the sign-in page, secre
   await assert.rejects(phone.call('apps.add', { path: 'C:/arbitrary.json', entries: [{ name: 'x', entry: { url: 'https://x.example' } }] }), (error: unknown) => (error as { code?: string }).code === 'bad_request');
   assert.equal(mutations.length, 6);
 });
+
+test('3.1.138: only the person\'s own apps.add counts as typed by them – never an agent\'s wf or a launch token', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const adds: Array<{ byPerson?: boolean }> = [];
+  Object.assign(f.services, { apps: { list: () => [], validateAdd: () => undefined, mutate: (_mutation: ConnectorMutation, how: { byPerson?: boolean } = {}) => { adds.push({ ...how }); } } });
+  const lan = { entries: [{ name: 'Home Assistant', entry: { url: 'http://192.168.1.5:8123/api/mcp' } }] };
+  await new TestClient(f.server, { kind: 'owner', person: true }).call('apps.add', lan);
+  await new TestClient(f.server, { kind: 'device', deviceId: 'phone', secure: true }).call('apps.add', lan);
+  assert.deepEqual(adds, [{ byPerson: true }, { byPerson: true }], 'the desktop window and the person\'s phone');
+  for (const scope of [{ kind: 'owner', agentId: 'ag_ava' }, { kind: 'owner', person: true, agentId: 'ag_ava' }, { kind: 'owner' }] as ClientScope[]) {
+    adds.length = 0;
+    await new TestClient(f.server, scope).call('apps.add', lan).catch(() => undefined); // refused or added – never as the person
+    assert.ok(adds.every((how) => how.byPerson !== true), `${JSON.stringify(scope)} is not the person`);
+  }
+});

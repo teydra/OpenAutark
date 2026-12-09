@@ -4,7 +4,10 @@
 // the loopback listener on the install's stable port (one free port of 33418–33478 picked once and kept in KV; when
 // it is busy the next free one is used and the client registers again, since registrations carry their redirect)
 // and returns the authorization address with state, PKCE S256 and `resource`; `done` checks `iss` (RFC 9207) on the
-// way back, exchanges the code and stores the grant (tokens.ts). Without a way to register: OAuthUnsupported.
+// way back, exchanges the code and stores the grant (tokens.ts). A server without registration that accepts a Client
+// ID Metadata Document (MCP 2025-11-25, e.g. Home Assistant) gets `clientMetadataUrl` as client_id instead: a public
+// client whose document (apps/website/public/oauth/client.json) lists every port of the range, so nothing is
+// registered or stored per issuer. A server that offers registration keeps it. Neither: OAuthUnsupported.
 // A sign-in that reused a stored registration and never came back (timeout or cancel, not replaced) drops it: the
 // server may have forgotten that client, so the next sign-in registers again; forget() drops the issuer's
 // registration once no stored grant uses its client any more.
@@ -36,6 +39,8 @@ export interface AppOAuthDeps {
   now?: () => number;
   /** client_name of the registration ("Workforce"). */
   clientName: string;
+  /** The HTTPS address of Autark's Client ID Metadata Document (its client_id at servers without registration). */
+  clientMetadataUrl?: string;
   random?: (bytes: number) => Buffer;
   /** Test seam: the loopback listener (default node:http on 127.0.0.1). */
   server?: LoopbackServerFactory;
@@ -89,18 +94,21 @@ export function createAppOAuth(deps: AppOAuthDeps): AppOAuthImpl {
   const begin: AppOAuth['begin'] = async (input) => {
     const { appId, appName, challenge } = input;
     open.get(appId)?.close(replaced());
-    const found = await discover(fetchFn, input.resourceUrl, challenge.resourceMetadata);
+    const found = await discover(fetchFn, input.resourceUrl, challenge.resourceMetadata, input.home);
     const server = found.server;
     const granted = challenge.status === 403 ? grants.get(appId)?.scopes : undefined;
     const scopes = chooseScopes({ challenge: challenge.scope, resourceScopes: found.scopesSupported, serverScopes: server.scopesSupported, granted });
-    let registration = storedRegistration(deps.kv, server.issuer, now());
-    if (!registration && !server.registrationEndpoint) throw new OAuthUnsupported();
+    const metadataUrl = !server.registrationEndpoint && server.clientIdMetadataDocument ? deps.clientMetadataUrl : undefined;
+    let registration = metadataUrl ? undefined : storedRegistration(deps.kv, server.issuer, now());
+    if (!metadataUrl && !registration && !server.registrationEndpoint) throw new OAuthUnsupported();
 
     const ours = new Set([...open.values()].map((other) => other.port)); // another sign-in of this PC holds these
     const listener = await openLoopback({ ports: ports(registration), verify: issuerCheck(server), timers: deps.timers, timeoutMs: deps.timeoutMs, server: deps.server, random });
     const reused = registration !== undefined && registration.redirectUri === listener.redirectUri;
     try {
-      if (!reused) {
+      if (metadataUrl) {
+        registration = { issuer: server.issuer, clientId: metadataUrl, redirectUri: listener.redirectUri, authMethod: 'none', registeredAt: now() };
+      } else if (!reused) {
         if (!server.registrationEndpoint) throw new OAuthUnsupported();
         registration = await register({ fetch: fetchFn, kv: deps.kv, secrets: deps.secrets, now: now(), clientName: deps.clientName }, server, listener.redirectUri);
       }

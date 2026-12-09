@@ -5,7 +5,8 @@
 // line when more than one agent would hear it, the members as rows to pick (an agent's ⓘ says what it does now, a
 // person's row says their devices ring), the Whole system switch with its search (agents first, then people), the audio
 // line and the engine line (which voice, whether it costs), and the main button ("Call Ava", "Call everyone here",
-// "Call 2", "Call everyone"). The same body without the main button is + Add in a running call (AddSheet.tsx).
+// "Call 2", "Call everyone"). A private 1:1 has nothing to pick: only "Call <name>", the audio and engine lines and the
+// main button. The same body without the main button is + Add in a running call (AddSheet.tsx).
 // Owns: the sheet's frame (bottom sheet / popover), its body and what the main button starts. Never: the rules of who
 // and which label (call-sheet-model.ts), the call's audio (the chat header's start).
 
@@ -24,7 +25,7 @@ import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { demo, liveInChat, loadEngines, pickedEngine, pickEngine, startScoped } from './call-live-store.ts';
-import { chosenEngine, lunaLine, mainButtonLabel, namesLine, offeredMembers, sheetEngines, startParams, type SheetMember } from './call-sheet-model.ts';
+import { chosenEngine, lunaLine, mainButtonLabel, namesLine, offeredMembers, privateChat, sheetEngines, startParams, type SheetMember } from './call-sheet-model.ts';
 import { EngineLine } from './EngineLine.tsx';
 import { Face } from './Roster.tsx';
 
@@ -167,12 +168,13 @@ export function CallSheet(props: CallSheetProps) {
   }, [props.open, chat?.id]);
   const members = useMemo(() => chatMembers(chat), [chat, knownAgentMap.value, activity.value]);
   const partner = chat ? chatPartner(chat) : undefined;
-  const direct = partner?.kind === 'agent' ? knownAgentMap.value.get(partner.memberId)?.name : undefined;
   const nameOf = (id: string) => knownAgentMap.value.get(id)?.name ?? peopleMap.value.get(id)?.name ?? id;
+  const solo = privateChat(chat) && partner ? nameOf(partner.memberId) : undefined; // a private 1:1: nothing to pick
+  const direct = solo ?? (partner?.kind === 'agent' ? knownAgentMap.value.get(partner.memberId)?.name : undefined);
   const label = mainButtonLabel({ direct, wholeSystem: whole, picked: picked.map(nameOf) });
   const agentsReached = whole ? agents.value.length : members.filter((member) => member.kind === 'agent').length;
   const luna = lunaLine({ agents: agentsReached, wholeSystem: whole, picked: picked.length });
-  const faces = picked.length ? picked : (whole ? [] : members.map((member) => member.id));
+  const faces = picked.length ? picked : (whole || solo ? [] : members.map((member) => member.id));
   const offers = sheetEngines(engines.list, accounts.value);
   const engine = chosenEngine(offers, engines.auto, enginePick);
   const toggle = (id: string) => setPicked(picked.includes(id) ? picked.filter((entry) => entry !== id) : [...picked, id]);
@@ -188,7 +190,7 @@ export function CallSheet(props: CallSheetProps) {
   return (
     <SheetFrame open={props.open} onClose={props.onClose} anchor={props.anchor} label="Call" onEnter={start}>
       <header class="call-sheet-head">
-        <strong>Call{chat && !whole ? <span class="muted"> · {chatTitle(chat)}</span> : null}</strong>
+        <strong>{solo ? label : <>Call{chat && !whole ? <span class="muted"> · {chatTitle(chat)}</span> : null}</>}</strong>
         <button type="button" class="icon-button small" aria-label="Close" onClick={props.onClose}><Icon name="x" size={16} /></button>
       </header>
       {faces.length > 0 && (
@@ -198,9 +200,11 @@ export function CallSheet(props: CallSheetProps) {
         </div>
       )}
       {luna && <p class="call-luna-line"><Icon name="sparkle" size={14} /> {luna}</p>}
-      <MemberList chat={members} wholeSystem={whole} onWholeSystem={(on) => { setWhole(on); setPicked([]); }}>
-        {(rows) => rows.map((member) => <MemberRow key={member.id} member={member} picked={picked.includes(member.id)} onTap={() => toggle(member.id)} />)}
-      </MemberList>
+      {!solo && (
+        <MemberList chat={members} wholeSystem={whole} onWholeSystem={(on) => { setWhole(on); setPicked([]); }}>
+          {(rows) => rows.map((member) => <MemberRow key={member.id} member={member} picked={picked.includes(member.id)} onTap={() => toggle(member.id)} />)}
+        </MemberList>
+      )}
       <div class="call-sheet-lines">
         <AudioPicker />
         <EngineLine engines={offers} chosen={engine} auto={engines.auto} onPick={pickEngine} isAuto={!enginePick} />
