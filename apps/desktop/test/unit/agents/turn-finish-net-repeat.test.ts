@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
-import { answeredAlready, MIMICKED_NOTE, TOOLLESS_LINE, wordOverlap } from '../../../src/runtime/agents/net-repeat.ts';
+import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE, wordOverlap } from '../../../src/runtime/agents/net-repeat.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import type { ManualClock } from '../fakes.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -65,10 +65,11 @@ test('§2 kept: a send only into another chat leaves the person\'s chat its answ
   assert.deepEqual(mine(h.chat.id), ['Die Suche übernimmt Noah, Ergebnis bis Freitag.']);
 });
 
-test('§3 (Clara 17.11 18:58): a final text that only imitates a call is never posted; the next turn reads why', async () => {
+test('§3 (Clara 17.11 18:58): a final text that only imitates a call is never posted; the person gets the failed line, the next turn reads why', async () => {
   const { h, finish, mine } = await turn();
   finish('[ran WebSearch: best text to speech API price quality comparison November 2026]');
-  assert.deepEqual(mine(h.chat.id), []);
+  assert.deepEqual(mine(h.chat.id), ['']);
+  assert.equal(h.chats.messages(h.chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id && message.state === 'failed').length, 1);
   const notes = h.db.all<{ value: string }>(`SELECT value FROM kv WHERE ns = 'repair_notes'`).map((row) => row.value).join('\n');
   assert.ok(notes.includes(MIMICKED_NOTE.slice(0, 40)), notes);
 });
@@ -82,8 +83,8 @@ test('3.4.32: a final text written as a tool call posts one plain failed line, n
   const line = h.chats.messages(h.chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id);
   assert.equal(line.length, 1);
   assert.equal(line[0]!.state, 'failed');
-  assert.equal(line[0]!.meta.error, TOOLLESS_LINE);
-  assert.ok(h.items.some((item) => item.kind === 'note' && (item.data as { toolText?: string }).toolText === 'files.delete'));
+  assert.equal(line[0]!.meta.error, WRITTEN_CALL_LINE);
+  assert.ok(h.items.some((item) => item.kind === 'note' && (item.data as { writtenCall?: string }).writtenCall === 'files.delete'));
 });
 
 test('3.4.32: the JSON shape of a call (also in a fence) is the same; a tool name the registry does not have is not', async () => {

@@ -13,14 +13,10 @@
 // Owns: that judgement. Never: posts, or touches the outbox rule (out.addressedChat).
 
 import type { RuntimeServices } from '../contracts.ts';
-import { imitatedCall } from '../engines/rebuild-text.ts';
-
-/** BEFUND §3: a final text that only imitates a call ("[ran Write: {…}]") is never posted; the next turn reads this note. */
-export const onlyCallRecords = imitatedCall;
-export const MIMICKED_NOTE = 'My last turn ended with a written imitation of a tool call ("[ran …]"). Nothing of it ran: a tool runs only as a real tool call.';
-
-/** 09.12.2026 (task 3.4.32): what the person reads when the model wrote its tool call as its answer (rebuild-text.ts writtenToolCall) instead of calling it. */
-export const TOOLLESS_LINE = 'This model could not use Autark\'s tools, so it gave no answer. Pick a model that can use tools, then press Retry.';
+/** BEFUND §3 + 09.12.2026 (task 3.4.32): a final text that is a written call (rebuild-text.ts writtenCall) is never posted. The
+ * person who waits reads WRITTEN_CALL_LINE as a failed line with Retry; the next turn reads MIMICKED_NOTE. */
+export const MIMICKED_NOTE = 'My last turn ended with a tool call written as text ("[ran …]", "<tool>…" or its JSON). Nothing of it ran: a tool runs only as a real tool call.';
+export const WRITTEN_CALL_LINE = 'The model wrote its tool call as text instead of running it, so nothing ran. Press Retry, or pick a model that can use tools.';
 
 const SAME_WORDS = 0.3;
 const WORK_CALLS = 3;

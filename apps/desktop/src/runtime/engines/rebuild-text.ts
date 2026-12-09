@@ -67,13 +67,14 @@ export function imitatedCall(text: string): boolean {
 }
 
 /**
- * 09.12.2026 (task 3.4.32, Sara's run on 0.3.42, llama3.2:3b): the tool a final text is written as – our tool's name as a tag
- * at its start (`<files.delete>…`) or the JSON shape `{"name": "<tool>", "arguments"|"parameters": …}` (alone, or in a code
- * fence) –, else undefined. A model that cannot call tools wrote its call as its answer; nothing ran. `isTool`: the registry's
- * own names, no list here. A sentence that merely names a tool is no such text.
+ * The one check that a final text is a written call, not an answer – nothing ran. 09.12.2026 (task 3.4.32, Sara's run on 0.3.42,
+ * llama3.2:3b): besides a call record or "[ran …]" (imitatedCall), our tool's name as a tag at its start (`<files.delete>…`) or the
+ * JSON shape `{"name": "<tool>", "arguments"|"parameters": …}` (alone, or in a code fence). Returns the tool's name ('record' when a
+ * record names none), else undefined. `isTool`: the registry's own names, no list here. A sentence that merely names a tool is no call.
  */
-export function writtenToolCall(text: string, isTool: (name: string) => boolean): string | undefined {
+export function writtenCall(text: string, isTool: (name: string) => boolean): string | undefined {
   const head = text.trimStart();
+  if (imitatedCall(head)) return /^\[ran ([\w.-]+)/.exec(head)?.[1] ?? 'record';
   const tag = /^<([a-z][a-z0-9_.-]{0,63})[\s>/]/.exec(head)?.[1];
   if (tag) return isTool(tag) ? tag : undefined;
   const json = /^(?:```(?:json)?\s*)?(\{[\s\S]*\})\s*(?:```)?\s*$/.exec(head)?.[1];
