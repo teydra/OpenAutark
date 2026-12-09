@@ -1,7 +1,7 @@
 // Fixed maintenance operations for Android devices over ADB. Owns: arguments and bounded
 // results. Never: chooses an arbitrary target or accepts a command line.
-import { setTimeout as sleep } from 'node:timers/promises';
 import { WorkforceError } from '../../shared/errors.ts';
+import { waitUntil } from '../waits/engine.ts';
 import { shQuote } from './adb-args.ts';
 import type { AdbRun } from './connect.ts';
 import type { PhoneDevice } from './uiautomator.ts';
@@ -61,23 +61,21 @@ export function parseApkInfo(badging: string): ApkInfo {
 }
 
 async function select(driver: Driver, serial: string | undefined, waitS: number, signal: AbortSignal, check: CheckPhone): Promise<PhoneDevice | undefined> {
-  const end = Date.now() + waitS * 1000;
   let wanted = serial;
-  for (;;) {
+  let device: PhoneDevice | undefined;
+  const look = async () => {
     signal.throwIfAborted();
     await check(wanted);
-    const devices = await driver.devices(waitS ? Math.max(100, Math.min(5000, end - Date.now())) : undefined);
+    const devices = await driver.devices(waitS ? 5000 : undefined);
     signal.throwIfAborted();
-    const device = wanted ? devices.find((candidate) => candidate.serial === wanted) : devices.length === 1 ? devices[0] : undefined;
+    device = wanted ? devices.find((candidate) => candidate.serial === wanted) : devices.length === 1 ? devices[0] : undefined;
     if (!wanted && devices.length > 1) throw new WorkforceError('conflict', 'Several ADB devices are attached. Pass serial from phone.devices.');
-    if (device) {
-      wanted = device.serial; // never change targets mid-wait
-      if (device.state === 'device') return device;
-    }
-    const left = end - Date.now();
-    if (left <= 0) return device;
-    await sleep(Math.min(500, left), undefined, { signal });
-  }
+    wanted ??= device?.serial; // never change targets mid-wait
+    return device?.state === 'device' ? '' : undefined;
+  };
+  if (waitS) await waitUntil({ everyMs: 500, check: look }, { timeoutMs: waitS * 1000, signal });
+  else await look();
+  return device;
 }
 
 export async function maintain(driver: Driver, check: CheckPhone, serial: string | undefined, op: Maintenance, signal: AbortSignal): Promise<unknown> {

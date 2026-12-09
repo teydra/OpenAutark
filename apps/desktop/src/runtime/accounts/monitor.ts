@@ -38,6 +38,8 @@ export const REFRESH_MS = { codex: 15_000, claude: MINUTE } as const;
  * rarely"): the window brought to the front reads at once (usage.list), so what the person looks at is fresh.
  */
 export const QUIET_MS = 30 * MINUTE;
+/** 09.12.2026: how often a local server that did not answer (Account.state 'unreachable') is asked again. */
+export const UNREACHABLE_MS = 15_000;
 /** After the last turn ended the working cadence holds this long (a person's next message often follows). */
 export const WORK_TAIL_MS = 2 * MINUTE;
 /** Failed reads become visibly stale instead of looking current for half an hour (while quiet: past QUIET_MS plus this). */
@@ -231,8 +233,9 @@ export class AccountMonitor {
     return list;
   }
 
+  /** A plan, or – 09.12.2026 – a server on this PC that did not answer: the same queue finds it again (state 'unreachable' → 'ok'), no second loop. */
   private watched(account: Account): boolean {
-    return account.enabled && isPlanProvider(account.provider);
+    return account.enabled && (isPlanProvider(account.provider) || account.state === 'unreachable');
   }
 
   private plans(): Account[] {
@@ -250,6 +253,7 @@ export class AccountMonitor {
 
   /** `reserve`: a plan in reserve keeps the reserve cadence while working (not for the quota details the person opens). */
   private dueAt(account: Account, working = this.working(), reserve = true): number {
+    if (account.state === 'unreachable') return this.lastCheck(account) + UNREACHABLE_MS; // one cheap local request; a person waits for it
     if (!working) return this.lastCheck(account) + QUIET_MS;
     const gap = reserve && !this.inFront(account) ? RESERVE_MS : REFRESH_MS[account.provider === 'codex' ? 'codex' : 'claude'];
     // The gap is the reading cadence; after failed reads the one waiting rule (PACE.link) is added on top of it.

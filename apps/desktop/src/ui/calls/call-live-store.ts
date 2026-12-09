@@ -12,6 +12,7 @@
 
 import { computed, effect, signal } from '@preact/signals';
 import type { CallLiveState, CallRole, CallScope, RecentCall, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
+import type { Topic } from '../../shared/api/protocol.ts';
 import { rpc } from '../lib/rpc.ts';
 import { RpcError, errorText } from '../lib/rpc-error.ts';
 import { bridge } from '../lib/platform.ts';
@@ -104,11 +105,30 @@ let watching = false;
 let noLiveState = false;
 const asked = new Set<string>();
 
-/** Follows the live states (idempotent): the event, and a load of each running call calls.live names. */
+/** The chat topics that carry the live state of these running calls (the event 'calls.state' is sent on its chat's topic). */
+export function callTopics(calls: ReadonlyArray<{ conversationId: string; state: string }>): Topic[] {
+  return [...new Set(calls.filter((call) => call.state === 'running').map((call): Topic => `chat:${call.conversationId}`))];
+}
+
+/**
+ * Follows the live states (idempotent): the event, and a load of each running call calls.live names. A phone app follows
+ * only the chat it shows, so the call's own chat is followed from any screen while the call runs – else the screen keeps
+ * the first state it loaded (the voice not yet connected: "Connecting…") for the whole call.
+ */
 export function watchLive(): void {
   if (watching || demo) return;
   watching = true;
   rpc.on('calls.state', putLive);
+  const held = new Set<Topic>();
+  effect(() => {
+    const wanted = new Set(callTopics(liveCalls.value));
+    const gone = [...held].filter((topic) => !wanted.has(topic));
+    const fresh = [...wanted].filter((topic) => !held.has(topic));
+    for (const topic of gone) held.delete(topic);
+    for (const topic of fresh) held.add(topic);
+    if (gone.length) rpc.unsubscribe(gone);
+    if (fresh.length) rpc.subscribe(fresh);
+  });
   effect(() => {
     const running = liveCalls.value.filter((call) => call.state === 'running');
     const ids = new Set(running.map((call) => call.callId));

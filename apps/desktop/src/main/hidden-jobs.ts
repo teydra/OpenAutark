@@ -17,6 +17,8 @@ import { timersOf, type TimerHooks } from './timers.ts';
 /** A hidden window (Electron in the app, a fake in tests). */
 export interface HiddenWindow {
   load(url: string): Promise<void>;
+  /** The loaded page as PDF bytes (the print window, print-pdf.ts). */
+  pdf?(): Promise<Uint8Array>;
   /** The renderer went away or the window was closed. */
   onGone(listener: () => void): void;
   destroy(): void;

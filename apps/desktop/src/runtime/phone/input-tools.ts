@@ -90,7 +90,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
     description: "Enters a stored input recording (phone.record_input) on the phone by its secret:// handle, once. It first checks that the phone shows the recorded screen – size, app, the buttons' places and labels – and touches nothing if they differ (moved layout, shuffled keypad). After a try that seemed to fail the next one needs the person's ✓ in the bubble.",
     inputSchema: { type: 'object', properties: { secret: SECRET, serial: SERIAL }, required: ['secret'], additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone' }, waitsOn: 'phone',
     describe: (args, ctx) => withHandles(phone('Enter a stored input recording on the phone', ctx, false), judgeHandles(ctx, handlesIn([String(args.secret ?? '')])), 'entered on the phone, never shown'),
     async run(args, ctx) {
       const info = inputSecretOf(ctx, args.secret);

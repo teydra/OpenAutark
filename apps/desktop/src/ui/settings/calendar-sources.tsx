@@ -1,7 +1,7 @@
 // Settings › Calendar › Calendars: every connected calendar with what it is, its sync state (syncing, last sync, the
 // runtime's error sentence, an expired Google or Microsoft sign-in with "Connect again"), Show on the Tasks page and Remove;
 // Sync now; "Add calendar by link (ICS)"; "Add CalDAV account" (address, app password, optional server); "Connect Google
-// Calendar" and "Connect Outlook / Microsoft 365 (Teams)" – disabled with one honest line while no client ID is set – and "Use
+// Calendar" and "Connect Outlook / Microsoft 365 (Teams)" – one click with Autark's built-in apps (disabled with one honest line only in a build without them) – and, behind a collapsed "Advanced", "Use
 // your own Google app" (a row whose Set up opens a dialog: the client ID into settings.calendar, the client secret into the
 // vault; settings keep its id only) and "Use your own Microsoft app" (the client ID alone: a public client). Reloaded by 'calendar.sources' and settings events and on reconnect (no polling).
 // Every control is gated with can(): 16.11.2026 the owner's phone has them all (the runtime lets its secure session do
@@ -11,19 +11,24 @@
 // dialog) it is typed into, or words statuses itself (calendar-model.ts).
 
 import { useEffect, useState } from 'preact/hooks';
+import { signal } from '@preact/signals';
 import type { CalendarSource } from '../../shared/model/calendar.ts';
 import { confirm, Dialog, DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { can, canEditOwnerSettings } from '../lib/session.ts';
 import { settings, updateSettings } from '../lib/store.ts';
-import { Button } from '../lib/ui.tsx';
+import { Button, Icon } from '../lib/ui.tsx';
 import { openInPcPane, opensInPcPane } from '../workspace/phone-tabs.ts';
 import { caldavValid, clientIdValid, GOOGLE_CLIENT_SUFFIX, googleHint, googleView, linkValid, microsoftHint, microsoftIdValid, removeNote, sourceKind, syncLine, type GoogleView } from './calendar-model.ts';
 import { act, CLEAR, Group, Note, Row, Toggle, useAsync, useBusy, useLive } from './controls.tsx';
 import { calendarSourceList } from '../tasks/calendar-sources.ts';
+import { settingsSearch } from './SettingsNav.tsx';
 
 const GOOGLE_TOKEN_HOST = 'oauth2.googleapis.com';
+
+/** "Advanced" (the person's own Google / Microsoft app) opened by hand this session – outside the component, like Settings › Models. */
+const advancedOpen = signal(false);
 
 /** The consent page where the person sees it: the PC's pane from the phone, else the system browser. */
 const showConsent = (url: string): void => { if (opensInPcPane()) void openInPcPane(url); else openExternal(url); };
@@ -125,7 +130,7 @@ function OwnGoogleApp() {
   };
   return (
     <>
-      <Row label="Use your own Google app" hint="Client ID and secret of a Google Cloud desktop app">
+      <Row label="Use your own Google app" hint={calendar.googleClientId ? "In use for new connections" : 'Client ID and secret of a Google Cloud desktop app'}>
         <button type="button" class="button secondary small" aria-haspopup="dialog" onClick={start}>Set up</button>
       </Row>
       <Dialog open={open} onClose={() => setOpen(false)} title="Use your own Google app" width={520} class="calendar-google-app anchored">
@@ -202,7 +207,7 @@ function OwnMicrosoftApp() {
   };
   return (
     <>
-      <Row label="Use your own Microsoft app" hint="Client ID of a Microsoft Entra app (no secret)">
+      <Row label="Use your own Microsoft app" hint={calendar.microsoftClientId ? "In use for new connections" : 'Client ID of a Microsoft Entra app (no secret)'}>
         <button type="button" class="button secondary small" aria-haspopup="dialog" onClick={start}>Set up</button>
       </Row>
       <Dialog open={open} onClose={() => setOpen(false)} title="Use your own Microsoft app" width={520} class="calendar-google-app anchored">
@@ -230,6 +235,30 @@ function ConnectAccount(props: { kind: Account; view: GoogleView; link: string |
       </>}>
       <button type="button" class="button small" disabled={!view.configured || view.waiting} onClick={props.onConnect}>{view.waiting ? 'Waiting…' : 'Connect'}</button>
     </Row>
+  );
+}
+
+/** The person's own Google / Microsoft app: collapsed behind "Advanced" – Autark's own apps connect with one click. */
+function OwnApps() {
+  const google = can('calendar.connectGoogle') && can('secrets.save') && canEditOwnerSettings();
+  const microsoft = can('calendar.connectMicrosoft') && canEditOwnerSettings();
+  if (!google && !microsoft) return null;
+  const open = advancedOpen.value || settingsSearch.value.trim() !== ''; // a search must find the rows behind "Advanced"
+  return (
+    <>
+      <Row label="Your own Google or Microsoft app" hint="Use it instead of Autark's">
+        <button type="button" class="text-button" aria-expanded={open} aria-controls="settings-calendar-advanced" onClick={() => { advancedOpen.value = !advancedOpen.value; }}>
+          <Icon name={open ? 'caret-down' : 'caret-right'} size={12} />
+          <span>Advanced</span>
+        </button>
+      </Row>
+      {open && (
+        <div id="settings-calendar-advanced">
+          {google && <OwnGoogleApp />}
+          {microsoft && <OwnMicrosoftApp />}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -266,8 +295,7 @@ export function CalendarsGroup() {
       {can('calendar.addCaldav') && <AddCaldav onAdded={() => void list.reload()} />}
       {showConnect('google') && <ConnectAccount kind="google" view={views.google} link={links.google ?? null} onConnect={() => connect('google')} />}
       {showConnect('microsoft') && <ConnectAccount kind="microsoft" view={views.microsoft} link={links.microsoft ?? null} onConnect={() => connect('microsoft')} />}
-      {can('calendar.connectGoogle') && can('secrets.save') && canEditOwnerSettings() && <OwnGoogleApp />}
-      {can('calendar.connectMicrosoft') && canEditOwnerSettings() && <OwnMicrosoftApp />}
+      <OwnApps />
     </Group>
   );
 }

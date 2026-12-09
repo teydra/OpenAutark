@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
-import { answeredAlready, MIMICKED_NOTE, wordOverlap } from '../../../src/runtime/agents/net-repeat.ts';
+import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE, wordOverlap } from '../../../src/runtime/agents/net-repeat.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import type { ManualClock } from '../fakes.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
@@ -65,12 +65,62 @@ test('§2 kept: a send only into another chat leaves the person\'s chat its answ
   assert.deepEqual(mine(h.chat.id), ['Die Suche übernimmt Noah, Ergebnis bis Freitag.']);
 });
 
-test('§3 (Clara 17.11 18:58): a final text that only imitates a call is never posted; the next turn reads why', async () => {
+test('§3 (Clara 17.11 18:58): a final text that only imitates a call is never posted; the person gets the failed line, the next turn reads why', async () => {
   const { h, finish, mine } = await turn();
   finish('[ran WebSearch: best text to speech API price quality comparison November 2026]');
-  assert.deepEqual(mine(h.chat.id), []);
+  assert.deepEqual(mine(h.chat.id), ['']);
+  assert.equal(h.chats.messages(h.chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id && message.state === 'failed').length, 1);
   const notes = h.db.all<{ value: string }>(`SELECT value FROM kv WHERE ns = 'repair_notes'`).map((row) => row.value).join('\n');
   assert.ok(notes.includes(MIMICKED_NOTE.slice(0, 40)), notes);
+});
+
+// 09.12.2026 (task 3.4.32, Sara on 0.3.42, llama3.2:3b): the model wrote "<files.delete> …" as its answer; it stood in the chat as
+// a normal message. Before the fix the first two cases posted the raw text as the agent's answer.
+test('3.4.32: a final text written as a tool call posts one plain failed line, not the text; the run notes the tool', async () => {
+  const { h, finish, mine } = await turn();
+  finish('<files.delete>{"path":"/x"}</files.delete>');
+  assert.deepEqual(mine(h.chat.id), ['']);
+  const line = h.chats.messages(h.chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id);
+  assert.equal(line.length, 1);
+  assert.equal(line[0]!.state, 'failed');
+  assert.equal(line[0]!.meta.error, WRITTEN_CALL_LINE);
+  assert.ok(h.items.some((item) => item.kind === 'note' && (item.data as { writtenCall?: string }).writtenCall === 'files.delete'));
+});
+
+test('3.4.32: the JSON shape of a call (also in a fence) is the same; a tool name the registry does not have is not', async () => {
+  const json = await turn();
+  json.finish('```json\n{"name": "shell.exec", "parameters": {"command": "ls ~"}}\n```');
+  assert.equal(json.h.chats.messages(json.h.chat.id, { limit: 50 }).filter((message) => message.authorId === json.h.tom.id && message.state === 'failed').length, 1);
+  const other = await turn();
+  other.finish('<made.up>{"path":"/x"}</made.up>');
+  assert.deepEqual(other.mine(other.h.chat.id), ['<made.up>{"path":"/x"}</made.up>']);
+});
+
+test('3.4.32 (Felix): the Qwen/Hermes wrapper, our own trace shape and the Llama array are calls too; the run keeps the text', async () => {
+  const shapes = [
+    '<tool_call>\n{"name": "files.delete", "arguments": {"path": "/x"}}\n</tool_call>',
+    `<tool_call name="files.delete" args='{"path":"/x"}'>`,
+    '[{"name": "shell.exec", "parameters": {"command": "ls ~"}}]',
+  ];
+  for (const shape of shapes) {
+    const { h, finish } = await turn();
+    finish(shape);
+    const mine = h.chats.messages(h.chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id);
+    assert.equal(mine.length, 1, shape);
+    assert.equal(mine[0]!.state, 'failed', shape);
+    assert.ok(h.items.some((item) => item.kind === 'note' && (item.data as { text?: string }).text === shape), shape);
+  }
+  const other = await turn();
+  other.finish('<tool_call>{"name": "made.up", "arguments": {}}</tool_call>');
+  assert.equal(other.mine(other.h.chat.id).length, 1);
+  assert.notEqual(other.h.chats.messages(other.h.chat.id, { limit: 50 }).find((message) => message.authorId === other.h.tom.id)!.state, 'failed');
+});
+
+test('3.4.32 kept: a normal answer that names a tool in a sentence still posts', async () => {
+  const { h, finish, mine } = await turn();
+  finish('Ich habe files.delete nicht benutzt – <files.delete> wäre nur der Name des Werkzeugs, es wurde nichts gelöscht.');
+  assert.equal(mine(h.chat.id).length, 1);
+  assert.ok(h.chats.messages(h.chat.id, { limit: 50 }).every((message) => message.state !== 'failed'));
 });
 
 test('net-repeat: overlap and the work rule in isolation', async () => {

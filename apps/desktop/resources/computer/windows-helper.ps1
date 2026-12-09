@@ -25,7 +25,7 @@
 # go at once and reported as 'conflict'. 'cursor' also reports the idle times (like 'presence') and, B-081, `window`:
 # the title of the top-level window under the pointer (at most 120 characters, none when it has no title).
 # B-080 (additive, protocol 4 stays): 'focused' answers the element that holds the keyboard focus and its window;
-# 'act' takes `expect` and then re-reads every 100 ms until that state shows, at most 2 s (answering `waitedMs`), and
+# 'act' takes `expect` and then re-reads every 100 ms until that state shows, at most 2 s, and
 # counts a closed window or a dead node as gone; window_* acts on the window id alone; toggle on/off waits for each
 # change (at most 1 s) before the next; a window screenshot is the window drawing itself (PrintWindow), also behind
 # another window or off the screen; focus_window brings a window that lies off every screen onto the primary one, and
@@ -1981,10 +1981,8 @@ namespace WorkforceHelper
             }
             else
             {
-                // B-080: re-read every 100 ms until the expected state shows, at most 2 s (the runtime's VERIFY_MS).
-                System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+                // B-080: re-read every 100 ms until the expected state shows, at most 2 s.
                 Until(2000, delegate () { ReadBack(el, hwnd, action, d); return Settled(expect, d); });
-                d["waitedMs"] = clock.ElapsedMilliseconds;
             }
             IntPtr foreground = Native.GetForegroundWindow();
             if (foreground != IntPtr.Zero) d["foreground"] = Windows.Describe(foreground, foreground, null);
@@ -2028,7 +2026,7 @@ namespace WorkforceHelper
         }
 
         /// Does the read-back show what `expect` names (value, toggle, expanded, selected, gone)? A gone element ends the
-        /// re-reading too: nothing about it changes any more. The expected window the runtime looks for itself.
+        /// re-reading too: nothing about it changes any more.
         static bool Settled(Dictionary<string, object> expect, Dictionary<string, object> d)
         {
             if (!(bool)d["exists"]) return true;

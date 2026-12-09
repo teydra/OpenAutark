@@ -85,7 +85,7 @@ function AgentList(props: { id: string; space: string }) {
 /** A view from <data>/pages; a right click opens its file. */
 function PageRow(props: { id: string; space: string; name: string; path: string }) {
   const { id, space, name, path } = props;
-  const menu = useContextMenu(() => [{ items: [{ label: 'Edit file', onSelect: () => openFileTab(path, undefined, space) }] }, ...pathMenu(path)]);
+  const menu = useContextMenu(() => [{ items: [{ label: 'Open file', onSelect: () => openFileTab(path, undefined, space) }] }, ...pathMenu(path)]);
   return <Row icon="app-window" label={name} menu={menu} onClick={() => openPanel({ kind: 'page', name }, id, space)} />;
 }
 

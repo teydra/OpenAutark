@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { answerOfRoute } from '../../../src/ui/lib/router.ts';
-import { audioControlLabel, readRoutes, routeLabel } from '../../../src/ui/calls/phone-route.ts';
+import { audioControlLabel, nextRoute, readRoutes, routeLabel, routeToggleHint } from '../../../src/ui/calls/phone-route.ts';
 
 test('the Accept route: chat, call and autoAudio; anything else is no answer', () => {
   assert.deepEqual(answerOfRoute('#/chat/ch_1?answer=call_9&autoAudio=1'), { conversationId: 'ch_1', callId: 'call_9', autoAudio: true });
@@ -27,4 +27,15 @@ test('the phone\'s routes: read from the app\'s message, named for the person', 
   assert.equal(routeLabel('wired'), 'Wired');
   assert.equal(audioControlLabel(null), 'Audio');
   assert.equal(audioControlLabel({ routes: ['earpiece', 'speaker'], current: 'speaker' }), 'Speaker');
+});
+
+test('one tap on the sound button: the next route in the app\'s order, round again; nothing with fewer than two', () => {
+  assert.equal(nextRoute({ routes: ['earpiece', 'speaker'], current: 'earpiece' }), 'speaker');
+  assert.equal(nextRoute({ routes: ['earpiece', 'speaker'], current: 'speaker' }), 'earpiece');
+  assert.equal(nextRoute({ routes: ['earpiece', 'speaker', 'bluetooth'], current: 'bluetooth' }), 'earpiece');
+  assert.equal(nextRoute({ routes: ['earpiece', 'speaker'] }), 'earpiece', 'current unknown: the first');
+  assert.equal(nextRoute({ routes: ['speaker'], current: 'speaker' }), null);
+  assert.equal(nextRoute(null), null);
+  assert.equal(routeToggleHint({ routes: ['earpiece', 'speaker'], current: 'earpiece' }), 'Sound: Phone – tap for Speaker');
+  assert.equal(routeToggleHint(null), 'Sound');
 });

@@ -54,7 +54,7 @@ test('a failed load is forgotten: the next tap reads again', async (t) => {
 test('on the phone a chip opens in the chat area for what the media layer shows; other files are saved', () => {
   const source = read('src/ui/chat/Attachments.tsx');
   assert.match(source, /export function opensInPane\(attachment: Attachment, desktop = platform === 'desktop'\): boolean \{/);
-  assert.match(source, /if \(desktop\) return attachment\.mime\.startsWith\('image\/'\) \|\| attachment\.mime\.startsWith\('video\/'\) \|\| viewKind\(attachment\.mime, attachment\.name\) === 'pdf';/);
+  assert.match(source, /if \(desktop\) return attachment\.mime\.startsWith\('image\/'\) \|\| attachment\.mime\.startsWith\('video\/'\) \|\| viewKind\(attachment\.mime, attachment\.name\) === 'pdf' \|\|/);
   assert.match(source, /return viewKind\(attachment\.mime, attachment\.name\) !== 'file' \|\| textKind\(attachment\.mime, attachment\.name\) !== null;/);
   // the phone path: a phone app saves as the Media tab does (identity-sync P8: over the link, piece by piece), a browser waits for the bytes
   assert.match(source, /if \(isAndroidApp\(\) \|\| onPhoneLink\(\) \|\| attachment\.size > PREVIEW_MAX\) \{ await saveFile\(\{ id: attachment\.fileId,/);

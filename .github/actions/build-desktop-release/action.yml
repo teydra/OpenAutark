@@ -1,0 +1,19 @@
+name: Build the desktop release runtime and UI
+description: Compile the tagged desktop source with Autark's registered Google Desktop client.
+inputs:
+  google-client-id:
+    description: Public Google Desktop OAuth application ID.
+    required: true
+  google-client-secret:
+    description: Desktop OAuth client value for the shipped local runtimes.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Build from the release checkout
+      working-directory: apps/desktop
+      shell: bash
+      env:
+        AUTARK_GOOGLE_CLIENT_ID: ${{ inputs.google-client-id }}
+        AUTARK_GOOGLE_CLIENT_SECRET: ${{ inputs.google-client-secret }}
+      run: npm run build -- --release

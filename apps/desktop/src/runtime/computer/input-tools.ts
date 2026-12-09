@@ -84,7 +84,7 @@ export function computerInputTools(computer: Pick<ComputerService, 'inputDeps'>)
     name: 'computer.enter_input',
     description: "Enters a stored input recording (computer.record_input) in its window on this PC by its secret:// handle, once. It first checks the window – its app, its size, the buttons' places and labels – and touches nothing if they differ (moved layout, shuffled keypad). After a try that seemed to fail the person allows the next one in Settings › Secrets.",
     inputSchema: { type: 'object', properties: { secret: SECRET, window: WINDOW }, required: ['secret'], additionalProperties: false },
-    category: 'device', remote: true, requires: 'device',
+    category: 'device', remote: true, requires: 'device', waitsOn: 'screen',
     needs: { gate: 'computer', app: true },
     describe: (args, ctx) => withHandles(deviceAction('Enter a stored input recording on this PC', ctx, false), judgeHandles(ctx, handlesIn([String(args.secret ?? '')])), 'entered in its window, never shown'),
     async run(args, ctx) {

@@ -56,6 +56,8 @@ export interface LeanCall {
   purpose: string;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** Ask again on the same login when the answer is still not here after this long (see `hedged`); the first answer wins. */
+  hedgeMs?: number;
 }
 
 export interface LeanAnswer {
@@ -213,6 +215,52 @@ async function ask(s: LeanServices, account: Account, model: ModelInfo, body: st
   }
 }
 
+/**
+ * The first answer of `start`, asked again once if the first try is still silent after `hedgeMs` (a hedged request). A try
+ * that fails before then is no slow tail: it ends the call at once and the caller's next way takes over. Only the slow tail of
+ * the endpoint is cut: measured 09.12.2026 on gpt-6-luna (n=510) the plan's answers took p50 1.3 s and p99 3.3–4.0 s – about
+ * 1 % past the call gate's 4 s, with no sign in the connection or the input's size – and a second request seldom lands in the
+ * same tail (calls/live/gate.ts GATE_HEDGE_MS). At most two requests; the one that loses is aborted. Throws the caller's
+ * abort at once, and the first error when every try failed.
+ */
+export async function hedged<T>(start: (signal: AbortSignal) => Promise<T>, hedgeMs: number, signal: AbortSignal): Promise<T> {
+  const tries: AbortController[] = [];
+  return new Promise<T>((resolve, reject) => {
+    let live = 0;
+    let first: unknown;
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (settle: () => void) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      for (const t of tries) t.abort();
+      settle();
+    };
+    const onAbort = () => finish(() => reject(signal.reason));
+    const launch = () => {
+      if (done || tries.length >= 2) return;
+      const own = new AbortController();
+      tries.push(own);
+      live++;
+      if (tries.length === 1) timer = setTimeout(launch, hedgeMs);
+      start(AbortSignal.any([signal, own.signal])).then(
+        (value) => finish(() => resolve(value)),
+        (error: unknown) => {
+          if (done) return;
+          live--;
+          first ??= error;
+          if (live === 0) finish(() => reject(first)); // the other try, if there is one, may still answer
+        },
+      );
+    };
+    if (signal.aborted) return reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    launch();
+  });
+}
+
 /** Whether a plan login could answer right now (cheap: no network, no file). */
 export function leanReady(s: LeanServices, tier: 'small' | 'strong' = 'strong'): boolean {
   try { return routes(s, tier).length > 0; } catch { return false; }
@@ -261,7 +309,8 @@ export async function leanCodex(s: LeanServices, call: LeanCall, deps: LeanDeps 
     call.signal?.throwIfAborted();
     if (timeout.aborted) break;
     try {
-      const said = await ask(s, account, model, JSON.stringify(leanBody(clean, model, files)), signal, deps);
+      const body = JSON.stringify(leanBody(clean, model, files));
+      const said = call.hedgeMs === undefined ? await ask(s, account, model, body, signal, deps) : await hedged((one) => ask(s, account, model, body, one, deps), call.hedgeMs, signal);
       const answer: LeanAnswer = { ...said, modelId: model.id, effort: leanEffort(call.effort, model), efforts: model.efforts, ms: s.clock.now() - started };
       s.log.info('lean call', { purpose: call.purpose, model: model.id, ...answer.usage, files: files.length, ms: answer.ms });
       return answer;

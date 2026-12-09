@@ -231,6 +231,7 @@ public final class KeepAlive extends Service {
         AudioManager audio = getSystemService(AudioManager.class);
         if (focus != null && audio != null) audio.abandonAudioFocusRequest(focus);
         focus = null;
+        if (!on || !"call".equals(kind)) CallAudioRoute.reset(this); // the call (or anything but a call) went: Android's own mode and route again
         if (!on) return;
         PowerManager power = getSystemService(PowerManager.class);
         if (power != null && checkSelfPermission(Manifest.permission.WAKE_LOCK) == PackageManager.PERMISSION_GRANTED) {
@@ -242,6 +243,7 @@ public final class KeepAlive extends Service {
             focus = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()).build();
             audio.requestAudioFocus(focus);
+            CallAudioRoute.begin(this); // call mode and a call volume that can be heard; the speaker toggle then applies
         }
     }
 

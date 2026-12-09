@@ -1,5 +1,5 @@
 // Attachment rendering: image thumbnails and file chips in messages, removable chips in the composer. On the
-// desktop an image, a video or a PDF (issue #1, 07.12.2026) of a message opens in the side pane (side-pane.ts); every other file opens with the
+// desktop an image, a video, a PDF (issue #1, 07.12.2026) or an HTML file (08.12.2026: rendered) of a message opens in the side pane (side-pane.ts); every other file opens with the
 // system app. B-084: on the phone everything the media layer shows (image, video, recording, PDF) opens in the chat's
 // area the same way; any other file is saved – inside the Android app to its Downloads (pwa/phone-download.ts), in a
 // browser as a download (a first tap waits for the bytes, lib/files.ts fileUrlReady; one too big for that read goes the
@@ -58,15 +58,15 @@ async function openFile(attachment: Attachment): Promise<void> {
 }
 
 /**
- * Whether this attachment of a message opens in the chat's area: on the desktop an image, a video or a PDF; on the phone
+ * Whether this attachment of a message opens in the chat's area: on the desktop an image, a video, a PDF or an HTML file; on the phone
  * everything the media layer shows (image, video, recording, PDF – media-facts.ts viewKind; text and Markdown – textKind).
  */
 export function opensInPane(attachment: Attachment, desktop = platform === 'desktop'): boolean {
-  if (desktop) return attachment.mime.startsWith('image/') || attachment.mime.startsWith('video/') || viewKind(attachment.mime, attachment.name) === 'pdf'; // issue #1: a PDF shows in the pane
+  if (desktop) return attachment.mime.startsWith('image/') || attachment.mime.startsWith('video/') || viewKind(attachment.mime, attachment.name) === 'pdf' || textKind(attachment.mime, attachment.name) === 'html'; // issue #1: a PDF shows in the pane; 08.12.2026: an HTML file as its page
   return viewKind(attachment.mime, attachment.name) !== 'file' || textKind(attachment.mime, attachment.name) !== null; // a text or Markdown file reads in the Media tab
 }
 
-/** A click: the side pane for an image, video or (desktop) PDF, else the file itself. */
+/** A click: the side pane for what opensInPane names, else the file itself. */
 export function openAttachment(attachment: Attachment, conversationId?: string): void {
   if (conversationId && opensInPane(attachment)) {
     if (attachment.mime.startsWith('video/')) showVideo(conversationId, attachment); else showMedia(conversationId, attachment);

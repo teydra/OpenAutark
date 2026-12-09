@@ -369,6 +369,17 @@ export class Transcriber implements VoiceApi, SpeechToText {
   }
 
   localModels(): LocalSpeechModels { return this.localSpeech().models(); }
+  /**
+   * SpeechToText.warm: when this PC's model is one of the ways that hear (not with hearing off or another choice without it).
+   * It may come after a plan or service that hears first – the chain decides per take –, and then it loaded for nothing:
+   * it leaves memory after the engine's idle time, as after any use, and the memory gate (engine.ts) still decides the load.
+   */
+  warm(): void {
+    try {
+      if (!hearingWays(this.deps.services()).includes('local')) return;
+      void this.deps.local?.warmHearing().catch(() => undefined); // a failure says nothing here – the first line's hearing does
+    } catch { /* a stub without settings: nothing to warm */ }
+  }
   pullLocal(id: string, options?: { choose?: () => boolean }): Promise<{ ok: true }> { return this.localSpeech().pull(id, options); }
   /** `signal`: the caller gave up (stop, deadline) – the local voice speaks no further sentence (local/engine.ts). */
   speak(input: { text: string; voice?: string; language?: string; signal?: AbortSignal }): Promise<SpokenAudio> { return this.localSpeech().speak(input); }

@@ -1,6 +1,6 @@
 ---
 name: writing-style
-description: I read this before I draft posts, scripts, emails, articles or any text published or sent in someone's name. Writing in the person's or brand's voice - a style profile from real examples that learns from the person's edits, drafting and editing with a checklist, natural German and English.
+description: I read this before I draft posts, scripts, emails, letters, forms, articles or any text published, printed or sent in someone's name. Writing in the person's or brand's voice - a style profile from real examples that learns from the person's edits, drafting and editing with a checklist, natural German and English.
 metadata:
   modes:
     - writing
@@ -64,6 +64,14 @@ action · facts that belong in it (sourced) · deadline. I fill it from context 
 When the human changes my draft, I compare old and new and save stable patterns ("prefers
 'Kund:innen' → actually 'Kunden'", "shorter intros") as style preferences with the example
 as source. An existing preference I correct rather than add a contradicting one.
+
+## Files the person uses
+- What they print, sign or post (letter, form, invoice, application) is a PDF: `files.write` to a `.pdf` path with the
+  text as Markdown, or as a whole HTML page with print CSS where the layout matters (sender, recipient, date on the
+  right), in their language. Then I attach it; `pages` in the answer shows a letter that spilled onto a second one.
+- What they will go on editing is a `.docx`. What they only read is my chat line, or `.md` when it is long.
+- `.html` is for a web page. A letter as `.html` is the wrong move: what they open is a web page or its code, not a
+  document to print.
 
 ## Pitfalls
 - Generic AI tone: lists of three adjectives, "in today's fast-paced world", rhetorical
