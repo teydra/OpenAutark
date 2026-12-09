@@ -14,8 +14,9 @@
 
 import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { useRef, useLayoutEffect } from 'preact/hooks';
-import { pushToast, toastError } from '../lib/toasts.ts';
+import { render } from 'preact';
+import { useLayoutEffect, useRef } from 'preact/hooks';
+import { CopyButton } from './CodeBlock.tsx';
 import { navigate, parseRoute } from '../lib/router.ts';
 import { openPathLink, pathExtension, pathRenderer, pathTokenizer, plainInControl } from '../workspace/path-links.ts';
 import { pathStart } from '../workspace/path-text.ts';
@@ -148,32 +149,33 @@ function onKeyDown(event: KeyboardEvent): void {
   }
 }
 
+/**
+ * A code block that stays in Markdown (a file, task notes, quoted code – a chat message's own fences are CodeBlock) gets
+ * CodeBlock's frame and copy button. Built after the sanitizer, which keeps forbidding buttons and classes in the text.
+ */
+function useCodeCopy(root: { current: HTMLElement | null }, html: string): void {
+  useLayoutEffect(() => {
+    const heads = [...(root.current?.querySelectorAll('pre > code') ?? [])].map((code) => {
+      const pre = code.parentElement as HTMLElement;
+      const block = document.createElement('div');
+      const head = document.createElement('div');
+      block.className = 'code-block';
+      head.className = 'code-head';
+      pre.replaceWith(block);
+      block.append(head, pre);
+      // marked ends every code block with one newline of its own: pasted into a terminal it would run the last line.
+      render(<><span class="code-lang" /><CopyButton text={(code.textContent ?? '').replace(/\n$/, '')} /></>, head);
+      return head;
+    });
+    return () => { for (const head of heads) render(null, head); };
+  }, [html]);
+}
+
 export function Markdown(props: { text: string; class?: string }) {
   const root = useRef<HTMLDivElement>(null);
   const html = renderMarkdown(props.text);
   useTaskChips(root, html);
-  useLayoutEffect(() => {
-    const container = root.current;
-    if (!container) return;
-    // Controls are created after sanitization; untrusted Markdown cannot create buttons.
-    for (const pre of container.querySelectorAll('pre')) {
-      const code = pre.querySelector(':scope > code');
-      if (!code) continue;
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'md-copy-code';
-      button.textContent = 'Copy code';
-      button.addEventListener('click', async (event) => {
-        event.stopPropagation();
-        try {
-          await navigator.clipboard.writeText(code.textContent ?? '');
-          pushToast({ title: 'Copied', tone: 'info' }, 1500);
-        } catch (error) { toastError(error, 'Copy failed'); }
-      });
-      pre.insertAdjacentElement('beforebegin', button);
-    }
-    return () => { container.querySelectorAll('.md-copy-code').forEach(button => button.remove()); };
-  }, [html]);
+  useCodeCopy(root, html);
   return (
     <div
       ref={root}
