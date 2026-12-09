@@ -61,7 +61,7 @@ test('search guard: rg, ag and fd without --hidden/-u pass where the profile sit
   const mac = '/Users/x';
   const scope = { platform: 'darwin' as const, cwd: '/tmp', env: { HOME: mac }, home: mac, exists: (dir: string) => dir === `${mac}/Library/Application Support/Firefox` };
   assert.match(searchRefusal(recursiveSearches('rg Termin ~', scope), scope) ?? '', REFUSAL, 'macOS: Library is no dot folder');
-  assert.match(win('rg Termin $HOME') ?? '', REFUSAL, 'Windows: AppData is no dot folder');
+  assert.match(win('rg --hidden Termin $HOME') ?? '', REFUSAL, 'Windows: --hidden enters AppData');
 });
 
 test('search guard: without a browser profile on this PC nothing is refused', () => {
@@ -71,13 +71,17 @@ test('search guard: without a browser profile on this PC nothing is refused', ()
 
 test('search guard: PowerShell and cmd on Windows – the profiles lie under AppData', () => {
   for (const line of [
-    'Get-ChildItem $HOME -Recurse | Select-String Termin', 'gci -r $HOME -Filter *.txt', 'ls -Recurse C:\\Users', 'dir -Path C:\\Users\\x -Recurse', 'Get-ChildItem -Recurse',
+    'Get-ChildItem $HOME -Recurse -Force | Select-String Termin', 'gci -r -fo $HOME -Filter *.txt', 'ls -Recurse -Force C:\\Users', 'dir -Path C:\\Users\\x -Recurse -Hidden', 'Get-ChildItem -Recurse -h',
+    'gci -Recurse -Attributes Hidden $HOME', 'gci -Recurse -Attributes:Hidden,System $HOME', 'gci -Recurse -Attributes $attr $HOME', 'gci -Recurse $env:APPDATA', 'gci -Recurse -Depth 3 $env:APPDATA',
     'findstr /s Termin C:\\Users\\x\\*', 'cmd /c "findstr /s /i Termin C:\\Users\\x\\*.txt"', 'cmd /c dir /s /b C:\\Users\\x', 'cmd /c "cd /d C:\\Users\\x && dir /s"', 'findstr /s /c:"a b" C:\\Users\\x\\*',
-    'powershell -Command "Get-ChildItem C:\\Users\\x -Recurse"', 'rg Termin $HOME', 'rg Termin C:\\Users\\x',
+    'powershell -Command "Get-ChildItem C:\\Users\\x -Recurse -Force"', 'rg --hidden Termin $HOME', 'rg -uu Termin C:\\Users\\x', 'rg Termin $env:APPDATA',
   ]) assert.match(win(line) ?? '', REFUSAL, line);
   for (const line of [
     'Get-ChildItem $HOME\\Documents -Recurse | Select-String Termin', 'Get-ChildItem $HOME', 'findstr /s Termin C:\\Users\\x\\Documents\\*', 'cmd /c dir C:\\Users\\x', 'findstr Termin C:\\Users\\x\\a.txt',
     'Get-ChildItem C:\\Users\\x\\AppData\\Roaming\\Mozilla\\Firefox -Recurse', 'cmd /c dir /s C:\\Users\\x\\Documents',
+    // Felix 09.12.2026: gci without -Force/-Hidden and rg/fd without --hidden skip the hidden AppData – no false stop
+    'Get-ChildItem $HOME -Recurse | Select-String Termin', 'gci -r $HOME -Filter *.txt', 'ls -Recurse C:\\Users', 'Get-ChildItem -Recurse', 'gci -Recurse -Force:$false $HOME',
+    'gci -Recurse -Attributes ReadOnly $HOME', 'powershell -Command "Get-ChildItem C:\\Users\\x -Recurse"', 'rg Termin $HOME', 'fd jpg C:\\Users\\x',
   ]) assert.equal(win(line), undefined, line);
 });
 

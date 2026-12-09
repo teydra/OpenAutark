@@ -158,8 +158,23 @@ function psParam(raw: string): { kind: 'recurse' | 'path' | 'literal' | 'filter'
       : prefix('path') ? 'path'
         : prefix('filter') || prefix('include', 2) ? 'filter'
           : prefix('whatif', 2) ? 'whatif'
-            : prefix('exclude', 2) || prefix('credential', 2) || prefix('stream', 2) || /^(ea|ev|wa|wv|infa|iv|ov|ob|pv|proga)$/.test(name) || prefix('erroraction', 6) || prefix('errorvariable', 6) || prefix('warningaction', 8) || prefix('warningvariable', 8) || prefix('informationaction', 12) || prefix('informationvariable', 12) || prefix('outvariable', 4) || prefix('outbuffer', 4) || prefix('pipelinevariable', 3) || prefix('progressaction', 3) ? 'value' : 'switch';
+            : prefix('exclude', 2) || prefix('attributes') || prefix('depth', 3) || prefix('credential', 2) || prefix('stream', 2) || /^(ea|ev|wa|wv|infa|iv|ov|ob|pv|proga)$/.test(name) || prefix('erroraction', 6) || prefix('errorvariable', 6) || prefix('warningaction', 8) || prefix('warningvariable', 8) || prefix('informationaction', 12) || prefix('informationvariable', 12) || prefix('outvariable', 4) || prefix('outbuffer', 4) || prefix('pipelinevariable', 3) || prefix('progressaction', 3) ? 'value' : 'switch';
   return { kind, ...(inline !== undefined ? { inline } : {}) };
+}
+
+/** Whether Get-ChildItem enters hidden items: -Force, -Hidden, or -Attributes naming Hidden (unique prefixes count, as PowerShell
+ *  takes them; a value the reading cannot know counts as Hidden). Without them it skips AppData (Felix, 09.12.2026). */
+function psSeesHidden(words: Word[], scope: ShellScope, state: State): boolean {
+  for (let i = 1; i < words.length; i++) {
+    const m = words[i].quoted ? null : /^-([A-Za-z]+)(?::(.*))?$/.exec(words[i].raw);
+    if (!m) continue;
+    const name = m[1].toLowerCase();
+    if ((name.length >= 2 && 'force'.startsWith(name)) || 'hidden'.startsWith(name)) { if (m[2] === undefined || !/^\$false$/i.test(m[2])) return true; continue; }
+    if (!'attributes'.startsWith(name)) continue;
+    const value = m[2] !== undefined ? m[2] : words[i + 1] ? textOf(words[i + 1], scope, state, 'ps') : undefined;
+    if (value === undefined || /hidden|(?:^|[^a-z])h(?:[^a-z]|$)/i.test(value)) return true;
+  }
+  return false;
 }
 
 interface PsArgs { recurse: boolean; whatIf: boolean; filtered: boolean; paths: Array<{ text: string | undefined; glob: boolean }>; slashS: boolean }
@@ -217,7 +232,8 @@ function powershellStatement(statement: Statement, scope: ShellScope, state: Sta
   if (POWERSHELL.has(name)) return nestedPowershell(values(), scope, state);
   if (LIST_CHILDREN.has(name)) {
     const listed = psArgs(words, scope, state);
-    if (listed.recurse || listed.slashS) for (const one of listed.paths.length ? listed.paths : [{ text: '.' }]) searchRoot(scope, state, one.text);
+    const hidden = psSeesHidden(words, scope, state);
+    if (listed.recurse || listed.slashS) for (const one of listed.paths.length ? listed.paths : [{ text: '.' }]) searchRoot(scope, state, one.text, hidden);
   } else searched(scope, state, name, values());
   if (REMOVE_ITEM.has(name)) {
     const args = psArgs(words, scope, state);

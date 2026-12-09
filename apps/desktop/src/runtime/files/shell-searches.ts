@@ -5,7 +5,7 @@
 // (`searchRoots`); `searchRefusal` stops the command when one of them holds a browser profile (browserProfiles() in
 // delete-zones.ts – their one home) and points to files.search, which never enters hidden folders or app data.
 // Recognized: sh grep/egrep/fgrep/zgrep -r|-R|--recursive, rg, ag, ack, fd, find (rg, ag, fd skip dot folders unless --hidden/-u); PowerShell Get-ChildItem|gci|ls|dir -Recurse
-// (read in shell-deletes.ts); cmd findstr /s, dir /s. A search that starts inside a profile is a deliberate look (the task is
+// (read in shell-deletes.ts; it skips AppData without -Force); cmd findstr /s, dir /s (strict: not known to skip hidden folders). A search that starts inside a profile is a deliberate look (the task is
 // about that browser) and passes, as does one in a folder that holds none (~/Documents, the workspace). Excludes are not parsed.
 // A layer, not a fence: a search through a variable the command computes, a script, xargs, python or `ls -R` is not seen.
 // Owns: the recognition of a search's start folders and the refusal text. Never: runs a command, reads file contents, throws.
@@ -17,7 +17,8 @@ import type { ShellScope } from './shell-deletes.ts';
 /** How a grep-like program takes its arguments: options with a value, the ones that bring the pattern, whether it is recursive
  *  without -r; `hidden`: it skips hidden (dot) folders by default, and these options make it enter them. */
 interface Tool { value: Set<string>; pattern: Set<string>; always: boolean; hidden?: { short: string; long: Set<string> } }
-/** A recursive search's start folder; `hidden` false when the program skips dot folders below it (rg, ag, fd without --hidden/-u). */
+/** A recursive search's start folder; `hidden` false when the program skips hidden folders below it (rg, ag, fd without --hidden/-u;
+ *  Get-ChildItem without -Force/-Hidden/-Attributes Hidden). */
 export interface SearchRoot { dir: string; hidden: boolean }
 const names = (list: string) => new Set(list.split(' '));
 const TOOLS: Record<string, Tool> = {
@@ -100,8 +101,10 @@ export function searchRefusal(roots: SearchRoot[], scope: Pick<ShellScope, 'plat
   const exists = scope.exists ?? existsSync;
   const m = pathOf(scope.platform);
   const profiles = browserProfiles(scope.platform, scope.home, scope.env).filter((zone) => exists(zone.dir));
-  // A search that skips dot folders reaches a profile only along a path without one (macOS Library, Windows AppData).
-  const reaches = (root: SearchRoot, dir: string) => within(scope.platform, root.dir, dir) && (root.hidden || !m.relative(root.dir, dir).split(m.sep).some((part) => part.startsWith('.')));
+  // A search that skips hidden folders reaches a profile only along a path without one: a dot folder, or Windows' hidden
+  // AppData (rg and fd skip hidden-attribute folders there too, gci without -Force does). macOS Library is not hidden to them.
+  const hiddenPart = (part: string) => part.startsWith('.') || (scope.platform === 'win32' && part.toLowerCase() === 'appdata');
+  const reaches = (root: SearchRoot, dir: string) => within(scope.platform, root.dir, dir) && (root.hidden || !m.relative(root.dir, dir).split(m.sep).some(hiddenPart));
   const held = new Set<string>();
   for (const root of roots) for (const zone of profiles) if (reaches(root, zone.dir)) held.add(zone.browser ?? zone.dir);
   return held.size
