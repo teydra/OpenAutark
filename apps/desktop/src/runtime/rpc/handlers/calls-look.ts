@@ -6,6 +6,7 @@
 import { WorkforceError } from '../../../shared/errors.ts';
 import { LOOK_FRAME_CHARS, LOOK_FRAMES_MAX, type LookFrame } from '../../../shared/model/call-share.ts';
 import { answerFrames } from '../../calls/call-look.ts';
+import { liveOf } from '../../calls/live/live-wiring.ts';
 import { callLogOf } from '../../calls/wiring.ts';
 import { input, num, oneOf, optBool, text } from '../params.ts';
 import type { HandlerTable } from '../table.ts';
@@ -37,7 +38,9 @@ export function register(table: HandlerTable): void {
     const kind = o['kind'] === undefined || o['kind'] === null ? null : oneOf(o, 'kind', KINDS);
     const log = callLogOf(ctx.services);
     if (!log) throw new WorkforceError('unavailable', 'Calls are not available in this runtime.');
-    log.share(text(o, 'callId', { max: 64 }), device.key, kind);
+    const callId = text(o, 'callId', { max: 64 });
+    log.share(callId, device.key, kind);
+    liveOf(ctx.services)?.shown(callId);
     return { device: device.key };
   });
   table.add('calls.lookFrame', { agent: 'open', params: {

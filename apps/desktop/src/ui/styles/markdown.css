@@ -55,6 +55,7 @@ a[data-path]:focus-visible { outline: none; border-color: var(--focus); }
   background: var(--sidebar); font: calc(12px * var(--ui-text, 1))/1.6 var(--mono); white-space: pre; tab-size: 2;
 }
 .md pre code { font: inherit; }
+.md .code-block pre { margin: 0; border: 0; background: none; } /* the frame is CodeBlock's, around it */
 .md img { max-width: 100%; height: auto; border-radius: var(--r-md); }
 /* remote images are click-to-load (no beacons); the alt text sits in a quiet box */
 .md img.md-remote-image {

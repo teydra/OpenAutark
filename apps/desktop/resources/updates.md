@@ -5,6 +5,15 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.41
+
+Calls: when the PC no longer holds the person's screen or camera share while they are still in the call, the share ends on their device too and a short note says so; they share again if they still want to.
+Models: a detected plan login that is signed out has Sign in on its own row (first setup and Settings › Models).
+Files and task notes: code blocks there have the same copy button as in chat; a refused clipboard says "Could not copy".
+Keyboard shortcuts: Ctrl/Cmd+K lists them under "Keyboard shortcuts" (read-only; not on a phone).
+Scheduled messages: Settings › Scheduled, a message's right-click menu (long press on a phone) has Duplicate…, which opens a copy as a new draft; nothing is scheduled until Schedule.
+Nothing from an older version has to be repaired.
+
 ## 0.3.40
 
 Several PCs: an agent with no home list is at home on all the person's own PCs and goes on on another one about a minute after its PC is gone (10 minutes during an update; quitting hands it over at once). The old stored lists are cleared once, after every own PC runs 0.3.40: I tell the person to update them all, and to name the PC again for an agent they had limited (agents.update homes).

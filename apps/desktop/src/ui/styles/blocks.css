@@ -13,6 +13,7 @@
 .code-lang { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); }
 .code-head .icon-button.small { width: 26px; height: 26px; color: var(--secondary); }
 .code-head .icon-button .icon { opacity: .55; }
+@media (pointer: coarse) { .code-head .icon-button.small { position: relative; } .code-head .icon-button.small::after { content: ''; position: absolute; inset: -9px; } } /* a finger's target */
 .code-head .icon-button:hover .icon, .code-head .icon-button:focus-visible .icon { opacity: 1; }
 .code-block pre { margin: 0; padding: 0 14px 14px; overflow-x: auto; color: var(--text); font: calc(12px * var(--ui-text, 1))/1.6 var(--mono); white-space: pre; tab-size: 2; }
 .code-block pre code { font: inherit; }

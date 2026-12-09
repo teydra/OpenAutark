@@ -61,6 +61,8 @@ export function toggleChatArea(conversationId: string): void {
 }
 
 export const paletteOpen = signal(false);
+/** The Keyboard shortcuts list (the palette opens it). */
+export const shortcutsOpen = signal(false);
 export const newChatOpen = signal<{ agentIds?: string[] } | null>(null);
 export const feedbackOpen = signal<{ view?: string; conversationId?: string } | null>(null);
 export const usageOpen = signal(false);
