@@ -1,6 +1,7 @@
 // Expanded native incoming call, also over the lock screen. Minimising changes only the presentation.
 package com.teydralab.autark.android;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.KeyguardManager;
 import android.app.PendingIntent;
@@ -104,6 +105,8 @@ public final class CallScreen extends Activity {
     }
 
     // Don't open the private app behind keyguard. Once unlocked, minimise leads to the card, not to an answer.
+    // API 33+ uses the OnBackInvokedDispatcher in onCreate; this callback covers Android 8–12.
+    @SuppressLint("GestureBackNavigation") @SuppressWarnings("deprecation")
     @Override public void onBackPressed() { minimise(); }
     private void minimise() {
         KeyguardManager keys = getSystemService(KeyguardManager.class);
