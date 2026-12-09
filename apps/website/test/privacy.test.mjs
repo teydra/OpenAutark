@@ -94,7 +94,7 @@ test('Google user data section: anchor, the Limited Use sentence with its link, 
   const text = section.replace(/<[^>]+>/g, '');
   assert.ok(text.includes("Autark's use and transfer of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements."), 'the exact Limited Use sentence');
   assert.match(section, /<a href="https:\/\/developers\.google\.com\/terms\/api-services-user-data-policy"[^>]*>Google API Services User Data Policy<\/a>/);
-  for (const term of ['What Autark accesses', 'How Autark uses it', 'Where it is stored', 'Sharing', 'Revoking and deleting', 'calendar.events.readonly', 'calendar.events.owned', 'calendar.app.created', 'never to train or improve AI models', 'AI provider you connected', 'keychain', 'myaccount.google.com/permissions', 'Settings &rsaquo; Calendar']) assert.ok(section.includes(term), term);
+  for (const term of ['What Autark accesses', 'How Autark uses it', 'Where it is stored', 'Sharing', 'Revoking and deleting', 'calendar.events.readonly', 'calendar.events.owned', 'calendar.app.created', 'never to train or improve AI models', 'AI provider you connected', 'Autark&rsquo;s calendar tool gives the agent only', 'not the entry&rsquo;s notes', 'titles only when you alone read that conversation', 'keychain', 'myaccount.google.com/permissions', 'Settings &rsaquo; Calendar']) assert.ok(section.includes(term), term);
   for (const term of ['no advertising', 'not sold', 'no one at Teydra Lab reads it']) assert.ok(text.includes(term), term);
 });
 
