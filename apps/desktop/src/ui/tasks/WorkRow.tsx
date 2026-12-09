@@ -61,18 +61,20 @@ function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): strin
   return focus.assigneeKind === 'team' ? 'Autark picks its owner' : focus === task ? 'open' : `${doerName(doerOf(focus))} has ${excerpt(focus.title, 60)}`;
 }
 
-/** Its parts done of all ("1 of 3 parts"), and of the work it speaks of its checklist ("☑ 1/3"), when it was made and – while it is stuck – since when. */
-function RowFacts(props: { row: Row; now: number }) {
+/** Its parts done of all ("1 of 3 parts"), and of the work it speaks of its checklist ("☑ 1/3"), when it was made and – while it is stuck – since when.
+ *  `noCreated` (Asked by you, Konrad 09.12.2026): no "Created on …" – the person reads the state line there. */
+function RowFacts(props: { row: Row; now: number; noCreated?: boolean }) {
   const task = focusOf(props.row);
   const parts = questProgress(props.row.parts);
   const { done, total } = planProgress(task.ledger?.plan);
   const age = task.status === 'done' || task.status === 'dropped' ? undefined : ageOf(task, props.now, dayZone.value);
-  if (!parts.total && !total && !age) return null;
+  const created = props.noCreated ? undefined : age?.created;
+  if (!parts.total && !total && !created && !age?.stuck) return null;
   return (
     <span class="ai-age">
       {parts.total > 0 && <span>{parts.done} of {parts.total} {parts.total === 1 ? 'part' : 'parts'}</span>}
       {total > 0 && <span>☑ {done}/{total}</span>}
-      {age && <span>{age.created}</span>}
+      {created && <span>{created}</span>}
       {age?.stuck && <span class="late">{age.stuck}</span>}
     </span>
   );
@@ -83,7 +85,7 @@ function noteLine(note: Schedule, now: number): string {
   return `${agentName(note.ownerId)} · next note${when ? ` ${when}` : ''}: ${note.payload.note ?? note.title}`;
 }
 
-export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now: number; selected: boolean }) {
+export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now: number; selected: boolean; noCreated?: boolean }) {
   const { row, now } = props;
   const { task } = row;
   const build = () => taskMenu(asView(task));
@@ -104,7 +106,7 @@ export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now
           {asking
             ? <AskLine taskId={focusOf(row).id} text={stateOf(row, props.index, now)} class="ai-state ai-ask" />
             : <span class="ai-state">{row.running && <span class="ai-live on" aria-hidden="true" />}{stateOf(row, props.index, now)}</span>}
-          <RowFacts row={row} now={now} />
+          <RowFacts row={row} now={now} noCreated={props.noCreated} />
           {row.note && <span class="work-note"><Icon name="bell" size={12} />{noteLine(row.note, now)}</span>}
         </span>
       </button>
