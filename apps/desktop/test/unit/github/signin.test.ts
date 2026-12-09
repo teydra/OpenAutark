@@ -1,16 +1,20 @@
 // Task 3.1.152: one GitHub sign-in (device flow, no pasted token) – the code from GitHub, polling with GitHub's interval
 // (slow_down adds 5 s), the token as the one catalog entry sec_github-signin with the login, sign-out removes it; the GitHub
-// connected app then uses that entry and the pasted token stored for it goes.
+// connected app then uses that entry and the token its header named goes.
 // Owns: these assertions only. Never: the network (fetch and timers are fakes).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { GitHubSignInService } from '../../../src/runtime/github/signin.ts';
-import { pastedTokenNote, useSignInForGitHubApps } from '../../../src/runtime/github/connected-app.ts';
+import { useSignInForGitHubApps } from '../../../src/runtime/github/connected-app.ts';
 import { GITHUB_CLIENT_ID, GITHUB_SCOPE, GITHUB_SECRET_ID } from '../../../src/shared/model/github.ts';
+import { mutateConnectors } from '../../../src/runtime/apps/connectors.ts';
 import { harness } from '../chat/harness.ts';
 
-type Saved = { id: string; label?: string; description?: string; value?: string; kind?: string };
+type Saved = { id: string; label?: string; description?: string; value?: string; kind?: string; createdBy?: string };
 
 function fakeSecrets(initial: Saved[] = []) {
   const entries = new Map(initial.map((entry) => [entry.id, entry]));
@@ -96,22 +100,29 @@ test('the person cancels on GitHub: signed out with a sentence, nothing stored',
   assert.equal(t.due.length, 0);
 });
 
-test('after the sign-in the GitHub connected app uses it; the pasted token stored for it goes, nothing else', () => {
+test('after the sign-in the GitHub connected app uses it; the token its header named goes, nothing with other work', (t) => {
+  const data = mkdtempSync(path.join(tmpdir(), 'gh-apps-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  mkdirSync(path.join(data, 'connectors'));
+  const server = (id: string, url = 'https://api.githubcopilot.com/mcp/') => ({ url, headers: { authorization: `Bearer secret://${id}` } });
+  writeFileSync(path.join(data, 'connectors', 'mcp.json'), JSON.stringify({ mcpServers: {
+    GitHub: server('sec_pasted'), 'GitHub 2': server('sec_agents'), 'GitHub 3': server('sec_shared'), Linear: server('sec_shared', 'https://mcp.linear.app/mcp'),
+  } }));
   const secrets = fakeSecrets([
     { id: GITHUB_SECRET_ID, value: 'gho_new' },
-    { id: 'sec_pasted', description: pastedTokenNote('GitHub'), value: 'ghp_old' },
-    { id: 'sec_other', description: pastedTokenNote('Linear'), value: 'lin' },
+    { id: 'sec_pasted', value: 'ghp_old' },
+    { id: 'sec_agents', createdBy: 'ag_dev', value: 'ghp_team' },
+    { id: 'sec_shared', value: 'ghp_shared' },
+    { id: 'sec_unnamed', value: 'x' },
   ]);
-  const mutations: unknown[] = [];
+  const mutations: Array<{ id: string; secretId: string }> = [];
+  const gh = (id: string, name: string) => ({ id, name, transport: 'http', address: 'api.githubcopilot.com' });
   const apps = {
-    list: () => [
-      { id: 'app_gh', name: 'GitHub', transport: 'http', address: 'api.githubcopilot.com' },
-      { id: 'app_lin', name: 'Linear', transport: 'http', address: 'mcp.linear.app' },
-    ],
-    mutate: (mutation: unknown) => { mutations.push(mutation); },
+    list: () => [gh('github', 'GitHub'), gh('github-2', 'GitHub 2'), gh('github-3', 'GitHub 3'), { id: 'linear', name: 'Linear', transport: 'http', address: 'mcp.linear.app' }],
+    mutate: (mutation: { id: string; secretId: string }) => { mutations.push(mutation); mutateConnectors(data, mutation as never); },
   };
-  const moved = useSignInForGitHubApps({ secrets, apps, log: { warn() {}, info() {} } } as never);
-  assert.equal(moved, 1);
-  assert.deepEqual(mutations, [{ kind: 'setToken', id: 'app_gh', name: 'GitHub', transport: 'http', secretId: GITHUB_SECRET_ID }]);
-  assert.deepEqual([...secrets.entries.keys()].sort(), [GITHUB_SECRET_ID, 'sec_other']);
+  const moved = useSignInForGitHubApps({ secrets, apps, paths: { data }, log: { warn() {}, info() {} } } as never);
+  assert.equal(moved, 3);
+  assert.deepEqual(mutations.map((m) => [m.id, m.secretId]), [['github', GITHUB_SECRET_ID], ['github-2', GITHUB_SECRET_ID], ['github-3', GITHUB_SECRET_ID]]);
+  assert.deepEqual([...secrets.entries.keys()].sort(), ['sec_agents', GITHUB_SECRET_ID, 'sec_shared', 'sec_unnamed'].sort());
 });

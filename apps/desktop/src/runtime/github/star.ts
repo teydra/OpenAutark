@@ -5,30 +5,31 @@
 // person's to-do – in the Manager's greeting at first setup (resources/prompts/onboarding.md), and for a company set up
 // before this version in the Manager's chat, posted by the Manager from the task from Autark
 // resources/tasks/2026-12-09-github-star.md (texts/tasks.ts gives it once, on the Manager's home PC, and never to a new
-// install). One reader for both: the first answered or removed to-do with that block id writes the record (kv 'github' /
-// 'star-consent'); only the option value "yes" is a yes (tasks/consent-answer.ts). Yes: starOpenAutark() stars
-// teydra/OpenAutark with the GitHub sign-in (github/signin.ts) – or, without a sign-in, the repository page opens in the
-// person's browser, where one click stars it. No, a decline, typed words or a removed to-do: recorded as no – nothing
-// happens, and a later block with that id changes nothing.
+// install). One reader for both, on the Manager's home PC only (to-dos sync; the record and the browser are one PC's own):
+// the first finished to-do with that block id writes the record (kv 'github' / 'star-consent'); only the option value "yes"
+// is a yes (tasks/consent-answer.ts). Yes: starOpenAutark() stars teydra/OpenAutark with the GitHub sign-in
+// (github/signin.ts) – or, without a sign-in, the repository page opens in the person's browser, where one click stars it.
+// No, a decline or typed words: recorded as no – nothing happens, and a later block with that id changes nothing. A removed
+// to-do leaves no record, and no record is no star.
 // Owns: the record, reading the answer and the ONE call that stars. Never: stars without a recorded yes, or unstars.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { STAR_BLOCK_ID, STAR_NO, STAR_REPO, STAR_REPO_URL, STAR_YES } from '../../shared/model/github.ts';
-import { isFinished, type Task, type TaskView } from '../../shared/model/tasks.ts';
+import { isFinished, type Task } from '../../shared/model/tasks.ts';
 import { toTask } from '../../shared/model/from-row.ts';
+import { managerAgent } from '../../shared/text/manager-chat.ts';
+import { homeElsewhere } from '../devices/sync/home.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { FetchLike } from '../apps/oauth/http.ts';
 import { followTodos, saidYes } from '../tasks/consent-answer.ts';
 import { apiHeaders, GITHUB_API, GITHUB_NS } from './signin.ts';
 
 const CONSENT_KEY = 'star-consent';
-/** Open star to-dos seen, so a removal (which carries only the id) can be read as a no. */
-const OPEN_KEY = 'star-open';
 
 /** The person's recorded answer: the one source every star reads. */
 export interface StarConsent { answer: typeof STAR_YES | typeof STAR_NO; at: number; taskId?: string; starredAt?: number; openedAt?: number }
 
-export type Services = Pick<RuntimeServices, 'db' | 'clock' | 'log'> & Partial<Pick<RuntimeServices, 'bus' | 'host'>>;
+export type Services = Pick<RuntimeServices, 'db' | 'clock' | 'log' | 'org'> & Partial<Pick<RuntimeServices, 'bus' | 'host'>>;
 
 export interface StarDeps {
   /** The sign-in's token for one call (github/signin.ts token()); undefined: not signed in. */
@@ -42,7 +43,6 @@ export const starConsent = (s: Pick<Services, 'db'>): StarConsent | undefined =>
   return value && (value.answer === STAR_YES || value.answer === STAR_NO) ? value : undefined;
 };
 const saveConsent = (s: Pick<Services, 'db' | 'clock'>, value: StarConsent) => kv(s).set(GITHUB_NS, CONSENT_KEY, value, s.clock.now());
-const openIds = (s: Pick<Services, 'db'>): string[] => kv(s).get<string[]>(GITHUB_NS, OPEN_KEY) ?? [];
 
 /** The person's to-do that asks the star question (any author: the answer is the person's either way). */
 export const isStarTodo = (task: Pick<Task, 'assigneeKind' | 'widget'>): boolean =>
@@ -74,13 +74,14 @@ export async function starOpenAutark(s: Pick<Services, 'db' | 'clock' | 'log'>, 
   return 'starred';
 }
 
-/** Records the answer of a finished star to-do (or a removed one: `todo` undefined) and acts on a yes. Never throws. */
-export async function answerStar(s: Services, deps: StarDeps, todo: Pick<Task, 'id' | 'status' | 'result'> | undefined, removedId?: string): Promise<void> {
+/** Records the answer of a finished star to-do and acts on a yes – only on the Manager's home PC. Never throws. */
+export async function answerStar(s: Services, deps: StarDeps, todo: Pick<Task, 'id' | 'status' | 'result'>): Promise<void> {
   try {
     if (starConsent(s)) return; // answered once: a later block changes nothing
-    const yes = todo?.status === 'done' && saidYes(todo.result?.answer, STAR_YES);
-    saveConsent(s, { answer: yes ? STAR_YES : STAR_NO, at: s.clock.now(), taskId: todo?.id ?? removedId });
-    kv(s).delete(GITHUB_NS, OPEN_KEY);
+    const manager = managerAgent(s.org.list().filter((agent) => agent.archivedAt === undefined));
+    if (!manager || homeElsewhere(s, manager.id)) return; // the Manager's own PC reads it, as it gives the task
+    const yes = todo.status === 'done' && saidYes(todo.result?.answer, STAR_YES);
+    saveConsent(s, { answer: yes ? STAR_YES : STAR_NO, at: s.clock.now(), taskId: todo.id });
     s.log.info(yes ? 'star: the person said yes' : 'star: the person said no; nothing more happens');
     if (!yes) return;
     if (await starOpenAutark(s, deps) === 'signed-out' && s.host?.openExternal) {
@@ -92,17 +93,6 @@ export async function answerStar(s: Services, deps: StarDeps, todo: Pick<Task, '
   }
 }
 
-/** One to-do change: a star to-do finished → its answer; open → remembered; a remembered one removed → no. */
-export function onStarChange(s: Services, deps: StarDeps, id: string, view?: Pick<TaskView, 'id' | 'status' | 'result' | 'assigneeKind' | 'widget'>): Promise<void> | undefined {
-  if (starConsent(s)) return undefined;
-  if (!view) return openIds(s).includes(id) ? answerStar(s, deps, undefined, id) : undefined;
-  if (!isStarTodo(view)) return undefined;
-  if (isFinished(view.status)) return answerStar(s, deps, view);
-  const open = openIds(s);
-  if (!open.includes(id)) kv(s).set(GITHUB_NS, OPEN_KEY, [...open, id].slice(-20), s.clock.now());
-  return undefined;
-}
-
 /** The star to-dos in the database, oldest first (at start: an answer given while this PC was off). */
 function starTodos(s: Pick<Services, 'db'>): Task[] {
   return s.db.all<Record<string, unknown>>(
@@ -111,17 +101,12 @@ function starTodos(s: Pick<Services, 'db'>): Task[] {
 
 /** main.ts: read what was answered while this PC was off, then follow new answers. Returns the stop. */
 export function startStar(s: Services, deps: StarDeps): () => void {
-  const off = followTodos(s, (id, view) => { void onStarChange(s, deps, id, view); });
+  const off = followTodos(s, (_id, view) => {
+    if (view && isStarTodo(view) && isFinished(view.status)) void answerStar(s, deps, view);
+  });
   try {
-    if (!starConsent(s)) {
-      const todos = starTodos(s);
-      const answered = todos.find((todo) => isFinished(todo.status));
-      if (answered) void answerStar(s, deps, answered);
-      else for (const todo of todos) void onStarChange(s, deps, todo.id, todo);
-      const present = new Set(todos.map((todo) => todo.id));
-      const gone = openIds(s).find((id) => !present.has(id));
-      if (!answered && gone) void answerStar(s, deps, undefined, gone);
-    }
+    const answered = starTodos(s).find((todo) => isFinished(todo.status));
+    if (answered) void answerStar(s, deps, answered);
   } catch (error) { s.log.warn('star: answers not read at start', { error: String(error) }); }
   return off;
 }

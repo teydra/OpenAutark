@@ -1,8 +1,8 @@
 // Task 3.1.152: a star for teydra/OpenAutark only after the person's own yes, in every mode (Konrad 09.12.2026). The one
 // call that stars makes no network call without a recorded yes; the greeting and the task from Autark carry the same block
 // (id "autark-star", "todo": true, values yes/no) in every language; the person's click on that to-do is read by code –
-// yes stars once (or opens the page without a sign-in), no / a removed to-do records no and nothing happens; a second
-// block changes nothing.
+// yes stars once (or opens the page without a sign-in), no records no and nothing happens, a removed to-do records
+// nothing; a second block changes nothing; only the Manager's home PC reads the answer.
 // Owns: these assertions only. Never: the network (fetch is a fake).
 
 import { test } from 'node:test';
@@ -18,6 +18,7 @@ import { renderTemplate } from '../../../src/runtime/context/templates.ts';
 import { BRIEF_MAX } from '../../../src/runtime/onboarding/brief.ts';
 import { agent, harness, tick } from '../chat/harness.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 
 const RESOURCES = path.join(import.meta.dirname, '../../../resources');
 
@@ -118,22 +119,48 @@ test('the person clicks yes on the greeting\'s block: one star, recorded; a late
   assert.equal(net.calls.length, 1, 'never a second star');
 });
 
-test('no, a decline, typed words or a removed to-do: recorded as no, no call, never asked into a star later', async (t) => {
-  const answers: Array<unknown> = [{ choice: 'no' }, { declined: true }, { text: 'yes please' }, 'removed'];
+test('no, a decline or typed words: recorded as no, no call, never asked into a star later', async (t) => {
+  const answers: Array<unknown> = [{ choice: 'no' }, { declined: true }, { text: 'yes please' }];
   for (const answer of answers) {
     const { h, s, deps, net, post } = setup();
     const stop = startStar(s, deps);
     t.after(stop);
     const todo = post(greeting()).find((item) => (item.widget as { id?: string } | undefined)?.id === STAR_BLOCK_ID)!;
     await tick();
-    if (answer === 'removed') h.tasks.remove(todo.id, HUMAN_ID);
-    else if ((answer as { declined?: boolean }).declined) h.tasks.answer({ taskId: todo.id, answer: {}, by: HUMAN_ID, decline: true });
+    if ((answer as { declined?: boolean }).declined) h.tasks.answer({ taskId: todo.id, answer: {}, by: HUMAN_ID, decline: true });
     else h.tasks.answer({ taskId: todo.id, answer, by: HUMAN_ID });
     await tick(); await tick();
     assert.equal(starConsent(h.services)?.answer, 'no', JSON.stringify(answer));
     assert.equal(net.calls.length, 0, JSON.stringify(answer));
     new KvRepo(h.db).set('github', 'star-consent', { ...starConsent(h.services)!, answer: 'no' }, 2);
     assert.equal(await starOpenAutark(h.services, deps), 'no-consent');
+  }
+});
+
+test('a removed to-do: nothing recorded, so nothing is starred', async (t) => {
+  const { h, s, deps, net, opened, post } = setup();
+  t.after(startStar(s, deps));
+  const todo = post(greeting()).find((item) => (item.widget as { id?: string } | undefined)?.id === STAR_BLOCK_ID)!;
+  h.tasks.remove(todo.id, HUMAN_ID);
+  await tick(); await tick();
+  assert.equal(starConsent(h.services), undefined);
+  assert.equal(await starOpenAutark(h.services, deps), 'no-consent');
+  assert.deepEqual([net.calls, opened], [[], []]);
+});
+
+test('a PC that is not the Manager\'s home: records nothing, stars nothing, opens no page – live and at start', async (t) => {
+  for (const token of ['gho_test', undefined]) {
+    const { h, s, deps, net, opened, post } = setup({ token });
+    new DevicesRepo(h.db).upsert({ id: 'dev_tower', name: 'Tower', kind: 'pc', role: 'home', fingerprint: 'fp_tower', addresses: [], caps: {}, status: 'online', self: false });
+    h.org.add(agent('ag_lena', 'Lena', { template: 'manager', deviceId: 'dev_tower' }));
+    t.after(startStar(s, deps));
+    const todo = post(greeting()).find((item) => (item.widget as { id?: string } | undefined)?.id === STAR_BLOCK_ID)!;
+    h.tasks.answer({ taskId: todo.id, answer: { choice: 'yes' }, by: HUMAN_ID });
+    await tick(); await tick();
+    t.after(startStar(s, deps));
+    await tick(); await tick();
+    assert.equal(starConsent(h.services), undefined);
+    assert.deepEqual([net.calls, opened], [[], []]);
   }
 });
 
