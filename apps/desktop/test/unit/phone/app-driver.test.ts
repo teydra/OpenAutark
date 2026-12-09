@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AppPhones, FIELD_MAX, PHONE_USE_OFF, RECORDING_OPEN, phoneGone, phoneLate, safeNode } from '../../../src/runtime/phone/app-driver.ts';
+import { AppPhones, FIELD_MAX, PHONE_USE_OFF, phoneGone, phoneLate, safeNode } from '../../../src/runtime/phone/app-driver.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -434,21 +434,19 @@ test('open with app sends the name; the phone\'s answer and its refusals come ba
   await assert.rejects(missing, (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && /Its apps: Chrome/.test(error.message));
 });
 
-// 09.12.2026: Emil's and Mia's recordings at 09:37 ended each other. One recording per phone: the second call is refused at once
-// (no step goes to the phone for it) and the first one runs on and ends with its own reason.
-test('record: a second recording while one is open is refused and the first is left alone', async () => {
+// 09.12.2026: Emil's and Mia's recordings at 09:37 ended each other. One recording per phone: the phone refuses the second at
+// once ('conflict', RecordSession.ALREADY_OPEN – the one home of that rule), the PC passes its words on, and the first runs on.
+test('record: the phone refuses a second recording and the first is left alone', async () => {
   const { phones, requests, reply } = rig();
   const id = 'dev_phone0000001';
+  const open = 'A recording is already open on this phone. The person finishes or cancels it first; I did not touch it, and nothing new was recorded.';
   const first = phones.record(undefined, { job: 'emil' });
   await tick();
-  assert.deepEqual(requests.map((request) => request.op), ['record']);
-  await assert.rejects(phones.record(undefined, { job: 'mia' }), (error: unknown) => error instanceof WorkforceError && error.code === 'conflict' && error.message === RECORDING_OPEN);
-  assert.equal(requests.length, 1, 'the refused call sent nothing to the phone');
+  const second = phones.record(undefined, { job: 'mia' });
+  await tick();
+  assert.deepEqual(requests.map((request) => request.op), ['record', 'record']);
+  reply(id, requests[1].id, { error: { code: 'conflict', message: open } });
+  await assert.rejects(second, (error: unknown) => error instanceof WorkforceError && error.code === 'conflict' && error.message === open);
   reply(id, requests[0].id, { error: { code: 'cancelled', message: 'The person tapped ✕. Nothing was recorded.' } });
   await assert.rejects(first, (error: unknown) => error instanceof WorkforceError && error.code === 'cancelled' && /tapped ✕/.test(error.message));
-  const again = phones.record(undefined, { job: 'mia' });
-  await tick();
-  assert.equal(requests.length, 2, 'the phone is free again once the first one ended');
-  reply(id, requests[1].id, { error: { code: 'timeout', message: 'No Start within 90 s. Nothing was recorded.' } });
-  await assert.rejects(again, /No Start within 90 s/);
 });

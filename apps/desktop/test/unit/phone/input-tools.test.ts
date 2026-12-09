@@ -13,7 +13,7 @@ import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { phoneInputTools, screenNodes } from '../../../src/runtime/phone/input-tools.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
-import { recordingOf, RECORDING_OPEN } from '../../../src/runtime/phone/app-driver.ts';
+import { recordingOf } from '../../../src/runtime/phone/app-driver.ts';
 import { parseInput, type RawRecording } from '../../../src/runtime/secrets/input-sequence.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { PhoneNode } from '../../../src/runtime/phone/uiautomator.ts';
@@ -218,7 +218,7 @@ test('record: every end says what it was – ✕, a stopped task, the link, a mi
     [() => { throw new WorkforceError('cancelled', 'Cancelled.'); }, /stopped by the task or the link, not by the person/],
     [() => { throw new WorkforceError('timeout', 'No Start within 90 s. Nothing was recorded.'); }, /No Start within 90 s/],
     [() => { throw new WorkforceError('timeout', 'No Stop within 90 s. Nothing was recorded.'); }, /No Stop within 90 s/],
-    [() => { throw new WorkforceError('conflict', RECORDING_OPEN); }, /already open on this phone/],
+    [() => { throw new WorkforceError('conflict', 'A recording is already open on this phone. The person finishes or cancels it first; I did not touch it, and nothing new was recorded.'); }, /already open on this phone/],
     [() => { throw new WorkforceError('unavailable', 'Android did not show the recording bar. Nothing was recorded.'); }, /did not show the recording bar/],
   ];
   const seen = new Set<string>();

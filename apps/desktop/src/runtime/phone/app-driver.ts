@@ -39,9 +39,6 @@ const GESTURE_MAX_MS = REPLAY_MAX_MS;
 /** The most of a field's text a type step brings back (the app cuts it to this too). */
 export const FIELD_MAX = 300;
 
-/** The refusal of a second recording on a phone that already has one open (the phone says the same). */
-export const RECORDING_OPEN = 'A recording is already open on this phone. The person finishes or cancels it first; I did not touch it, and nothing new was recorded.';
-
 /** What the phone says when phone use is not on yet (it shows the enable notification itself). */
 export const PHONE_USE_OFF = 'Phone use is off on this phone. The app showed the person a notification "Let the AI use this phone"; one tap opens Android\'s Accessibility settings (an app from outside the Play Store first needs Settings › Apps › Autark › ⋮ › Allow restricted settings). I try again once it is on.';
 
@@ -114,8 +111,6 @@ export class AppPhones implements PhoneDriver {
   private readonly idle = new Map<string, unknown>();
   /** How often a socket of each phone ended (task_fcse84jh): a step that sees the count change while it waits names the drop. */
   private readonly drops = new Map<string, number>();
-  /** Phones with a recording open right now (record()). */
-  private readonly recording = new Set<string>();
   private readonly offs: Array<() => void>;
 
   constructor(deps: AppPhonesDeps) {
@@ -254,18 +249,13 @@ export class AppPhones implements PhoneDriver {
    *  clickable boxes. The phone's 'cancelled' (✕) and 'timeout' come back as they are. Never logged. */
   async record(serial: string | undefined, step?: PhoneStepOptions): Promise<RawRecording & { serial: string }> {
     const device = this.pick(serial);
-    // One recording per phone (09.12.2026: two calls ended each other): a second one is refused and the first left alone.
-    if (this.recording.has(device)) throw new WorkforceError('conflict', RECORDING_OPEN);
-    this.recording.add(device);
-    try {
-      const raw = await this.ask(device, 'record', { seconds: RECORD_SECONDS }, step, APP_PHONE_RECORD_TIMEOUT_MS).catch((error: unknown) => {
-        if (error instanceof WorkforceError && /^Unknown step record\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was recorded.');
-        throw error;
-      }) as Record<string, unknown> | undefined;
-      return { serial: device, ...recordingOf(raw) };
-    } finally {
-      this.recording.delete(device);
-    }
+    // One recording per phone (09.12.2026: two calls ended each other): the phone holds the one open recording and refuses a
+    // second at once ('conflict', RecordSession.ALREADY_OPEN) – its answer is the rule, also for a second PC.
+    const raw = await this.ask(device, 'record', { seconds: RECORD_SECONDS }, step, APP_PHONE_RECORD_TIMEOUT_MS).catch((error: unknown) => {
+      if (error instanceof WorkforceError && /^Unknown step record\b/i.test(error.message)) throw new WorkforceError('unavailable', 'Input recordings need a newer Autark app on this phone (it updates itself). Nothing was recorded.');
+      throw error;
+    }) as Record<string, unknown> | undefined;
+    return { serial: device, ...recordingOf(raw) };
   }
 
   /** One replay of strokes: the phone checks `expect` first and touches nothing when it does not hold. */
