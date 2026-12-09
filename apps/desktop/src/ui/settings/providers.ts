@@ -31,7 +31,7 @@ export const STATE_LABELS: Record<Account['state'], string> = {
  * row turns "Connected" without a click.
  */
 export function unreachableHint(providerName: string): string {
-  return `${providerName} is not running on this PC. Open the ${providerName} app to start it. This row checks again by itself.`;
+  return `${providerName} is not running on this PC. Start ${providerName}, then this row turns Connected by itself.`;
 }
 
 /** A cooling without a used-up limit window is the short pause after an overloaded or unanswered provider. */

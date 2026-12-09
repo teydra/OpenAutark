@@ -70,7 +70,7 @@ test('Settings › Models: a stopped Ollama says "Not running" with one way out,
   await row.screenshot({ path: path.join(shots, 'ollama-not-running.png') });
 
   assert.equal((await row.locator('.state-chip').textContent())?.trim(), 'Not running');
-  assert.equal((await row.locator('.account-failing').textContent())?.trim(), 'Ollama is not running on this PC. Open the Ollama app to start it. This row checks again by itself.');
+  assert.equal((await row.locator('.account-failing').textContent())?.trim(), 'Ollama is not running on this PC. Start Ollama, then this row turns Connected by itself.');
   const text = (await row.textContent()) ?? '';
   assert.doesNotMatch(text, /Paused briefly|Available again/, 'not a pause');
   assert.doesNotMatch(text, /\d+ models?/, 'no model counted while the server is down');

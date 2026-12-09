@@ -68,7 +68,7 @@ test('Settings › Models: "Not running" with one way out – never "Paused brie
   assert.equal(isUsableState(down), false);
   const other = server({ id: 'acc_lm', provider: 'lmstudio', label: 'LM Studio', priority: 5 });
   assert.deepEqual(accountOrder([down, other], T0).map((one) => one.id), ['acc_lm', 'acc_ollama']);
-  assert.equal(unreachableHint('Ollama'), 'Ollama is not running on this PC. Open the Ollama app to start it. This row checks again by itself.');
+  assert.equal(unreachableHint('Ollama'), 'Ollama is not running on this PC. Start Ollama, then this row turns Connected by itself.');
 });
 
 test('the monitor\'s own queue finds the server again: unreachable → ok without a click, no second loop', async () => {
