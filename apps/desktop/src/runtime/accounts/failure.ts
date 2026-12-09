@@ -16,6 +16,8 @@
 //   06.12.2026 a provider refused the plan for a payment problem (engines/billing.ts, details.billing) → switched off with a
 //     'billing' hold and its words (AccountService.setHold), once a to-do for the person; the next turn that succeeds on it
 //     clears the hold (recordAccountSuccess – the person switches it on again after paying, or an agent with accounts.update);
+//   09.12.2026 a server on this PC that did not answer at all (Ollama stopped: details.unreachable, engines/http/common.ts noAnswer)
+//     → state 'unreachable', no cooling – Settings says "Not running", the monitor asks again (monitor.ts); the turn still fails over once;
 //   anything else unavailable (overload, connection, a CLI that could not start, a rejected or missing
 //     API key – 401/403 may concern one model only; B-059: a provider overloaded or unreachable,
 //     engines/provider-outage.ts) → a short cooling;
@@ -36,6 +38,7 @@ import type { AccountService, Clock, NotificationService } from '../contracts.ts
 import type { ReloginService } from '../contracts/relogin.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
 import { quotaOf } from '../engines/quota-wait.ts';
+import { localRuntime } from '../engines/provider-outage.ts';
 import { blockedUntil, engineFor, isHealthy, modelOnlyLimit } from './candidates.ts';
 import { isPaidLock } from './paid-lock.ts';
 
@@ -97,6 +100,10 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
     if (deps.accounts.setHold?.(account.id, { reason: 'billing', since: deps.clock.now(), ...(message ? { message } : {}) })) reportBilling(deps, account);
     else if (!deps.accounts.setHold) deps.accounts.markLimited(account.id, deps.clock.now() + BILLING_COOLDOWN_MS); // a service without holds: a long cooling
     return failure;
+  }
+  if (failure === 'overload' && result.error?.details?.unreachable === true && localRuntime(account)) { // 09.12.2026 (Sara 0.3.42): a server on this PC that does not answer is not running – its own state, no pause
+    deps.accounts.markUnavailable(account.id, 'unreachable');
+    return failure; // still an overload for the caller: one failover
   }
   const now = deps.clock.now();
   if (failure === 'limit') {

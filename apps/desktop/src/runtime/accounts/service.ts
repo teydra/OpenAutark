@@ -345,8 +345,8 @@ export class AccountServiceImpl implements AccountServiceContract {
     this.monitor.publish();
   }
 
-  /** A turn found the account signed out ('needs_login') or its CLI missing ('error'); true when that changed its state. */
-  markUnavailable(id: string, state: 'needs_login' | 'error'): boolean {
+  /** A turn found the account signed out ('needs_login'), its CLI missing ('error') or – 09.12.2026, the one place – its server on this PC not answering ('unreachable': no cooling to wait out, the monitor asks again); true when that changed its state. */
+  markUnavailable(id: string, state: 'needs_login' | 'error' | 'unreachable'): boolean {
     const account = this.repo.get(id);
     if (!account || !account.enabled || account.state === state) return false;
     // a stopping runtime (quit, update install) records no sign-out: its CLIs fail while the installer replaces files – on
@@ -354,7 +354,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (this.disposed) return false;
     if (state === 'needs_login' && this.retaking.has(id)) return false; // the newer login is in place; its check decides
     if (state === 'needs_login' && this.retake(account)) { this.retaking.add(id); void this.monitor.checkNow(id); return false; } // the default home's newer login
-    this.save({ ...account, state });
+    this.save({ ...account, state, ...(state === 'unreachable' ? { coolingUntil: undefined } : {}) });
     this.monitor.publish();
     return true;
   }

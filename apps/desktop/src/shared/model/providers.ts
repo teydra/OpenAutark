@@ -53,7 +53,8 @@ export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 /** 'env' (PR5): a provider key read from this PC's environment variable `Account.envVar`, never stored. */
 export type AccountAuth = 'cli' | 'api_key' | 'env' | 'local' | 'none';
 
-export type AccountState = 'ok' | 'needs_login' | 'cooling' | 'error' | 'disabled' | 'unknown';
+/** 'unreachable' (09.12.2026): a server on this PC (Ollama …) that does not answer at all – not running; no routing, no models, until a check finds it again. */
+export type AccountState = 'ok' | 'needs_login' | 'cooling' | 'error' | 'disabled' | 'unknown' | 'unreachable';
 
 /**
  * 08.12.2026 (Sara's student test; Vera: the runtime is the only clock): what account.sign_in_failed says when the
