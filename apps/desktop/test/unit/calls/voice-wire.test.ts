@@ -162,7 +162,7 @@ test('a live voice that cannot connect: the same call goes to the talker, and it
   s.voices.stop();
 });
 
-test('a socket voice that drops mid-call: the device hears why and the talker takes the same call', async () => {
+test('a socket voice that drops mid-call: the device hears the plain line and the talker takes the same call', async () => {
   let provider: VoiceEngineEvents | undefined;
   const engine: VoiceEngine = { id: 'fake', open: async (_config, sink) => { provider = sink; return { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, close: () => undefined }; } };
   const s: ReturnType<typeof setup> = setup({ socketEngine: () => engine, talker: (conversationId, callId) => s.voices.holdTalker(conversationId, callId) });
@@ -170,7 +170,7 @@ test('a socket voice that drops mid-call: the device hears why and the talker ta
   await s.voices.openSocket({ callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ava', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, { closed: (reason) => { heard.push(reason); } });
   provider!.closed?.('The connection was lost.');
   await settled();
-  assert.deepEqual(heard, ['The connection was lost.']);
+  assert.deepEqual(heard, ['The live voice ended – using the free voice.']);
   assert.equal(s.entry.state.voice?.engine, 'talker');
   s.voices.stop();
 });

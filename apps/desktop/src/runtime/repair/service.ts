@@ -40,7 +40,7 @@ const ONLY_REPAIR = 'This works only on the repair screen.';
 export interface RepairDeps {
   dataDir: string;
   version: string;
-  host: Pick<Host, 'restart' | 'openPath' | 'repairFresh' | 'repairDownloads' | 'repairRelaunch'> & Partial<Pick<Host, 'openExternal'>>;
+  host: Pick<Host, 'restart' | 'openPath' | 'repairFresh' | 'repairDownloads' | 'repairRelaunch'> & Partial<Pick<Host, 'openExternal' | 'app'>>;
   journal: BootJournal;
   /** The problem of this start: set in repair mode, absent on a normal runtime. */
   problem?: StartProblem;
@@ -217,7 +217,7 @@ export class RepairService {
 
   /** Writes the redacted diagnostics file and shows it in the file manager (best effort). */
   async diagnostics(): Promise<DiagnosticsExport> {
-    const result = writeDiagnostics({ dataDir: this.deps.dataDir, version: this.deps.version, state: this.state(), now: this.now() });
+    const result = writeDiagnostics({ dataDir: this.deps.dataDir, version: this.deps.version, state: this.state(), now: this.now(), sandboxOff: this.deps.host.app?.sandboxOff });
     try { await this.deps.host.openPath(result.path, true); } catch (error) { this.deps.log?.warn('diagnostics not shown', { error: String(error) }); }
     return result;
   }

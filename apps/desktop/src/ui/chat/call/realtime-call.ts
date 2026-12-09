@@ -22,6 +22,7 @@ import { effect, signal } from '@preact/signals';
 import type { RealtimeOut } from '../../../shared/model/call.ts';
 import { REALTIME_RATE } from '../../../shared/model/call.ts';
 import type { VoiceEngineId, VoiceEngineOffer } from '../../../shared/model/call-live.ts';
+import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import { openMicrophone } from '../../lib/microphone.ts';
 import type { Microphone, SampleListener } from '../../lib/microphone.ts';
 import { meterLevel, Pcm16Encoder, rms } from '../../lib/pcm.ts';
@@ -29,7 +30,6 @@ import { pcm16Samples } from '../../../shared/voice/wav.ts';
 import { bridge } from '../../lib/platform.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
-import { toastError } from '../../lib/toasts.ts';
 import { liveCalls } from './call-notices.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
@@ -121,8 +121,8 @@ export class RealtimeCall {
     let after = 0;
     while (!this.closed && this.sessionId) {
       let pull;
-      try { pull = await this.deps.call('calls.realtimePull', { sessionId: this.sessionId, after }); } catch (error) { // a lost connection rejects it
-        if (!this.closed) { this.stop(); onEnd((error as Error).message || 'Realtime voice stopped.'); }
+      try { pull = await this.deps.call('calls.realtimePull', { sessionId: this.sessionId, after }); } catch { // a lost connection rejects it
+        if (!this.closed) { this.stop(); onEnd(fallbackLine('ended', 'talker')); }
         return;
       }
       for (const event of pull.events) this.handle(event);
@@ -136,7 +136,7 @@ export class RealtimeCall {
     else if (event.type === 'speaking') { this.answerStarted = Math.max(this.output?.currentTime ?? 0, this.playAt); realtimePhase.value = 'speaking'; }
     else if (event.type === 'done') realtimePhase.value = 'listening'; // its audio may still play (the card reads playMeter)
     else if (event.type === 'interrupted') { this.interrupted(); realtimePhase.value = 'listening'; }
-    else if (event.type === 'error') toastError(new Error(event.message), 'Realtime voice');
+    // 'error' (a provider's own words) is never shown: the voice's end says its own line (voice-line.ts)
   }
 
   private play(pcm: Uint8Array): void {
@@ -201,8 +201,8 @@ export async function startRealtime(conversationId: string, onEnd: (reason?: str
   current?.stop();
   const call = new RealtimeCall(conversationId, deps, output, callId);
   current = call;
+  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
   realtimeChat.value = conversationId;
-  realtimePhase.value = 'connecting';
   setCallMuted(false);
   const ended = (reason?: string) => { if (current === call) { current = null; realtimeChat.value = null; setCallMuted(false); } onEnd(reason); };
   try {
@@ -253,7 +253,7 @@ export async function liveEngine(conversationId: string, call: typeof rpc.call =
 export function reportMiss(conversationId: string, miss: LiveMiss, callId?: string, call: typeof rpc.call = rpc.call): void {
   void call('calls.voiceMiss', { conversationId, engine: miss.engine, why: miss.why.replace(/\s+/g, ' ').slice(0, 300), ...(callId ? { callId } : {}) })
     .then(({ line }) => { liveMiss.value = { conversationId, line }; })
-    .catch(() => { liveMiss.value = { conversationId, line: miss.why }; }); // an older PC: the reason as it is
+    .catch(() => { liveMiss.value = { conversationId, line: fallbackLine(miss.engine, 'talker') }; }); // an older PC: the plain line
 }
 
 /** The browser's parts of a media leg; `output`: the audio context made in the tap (its analysers drive the meters). */
@@ -289,8 +289,8 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   let ended = false;
   const session = { stop: () => { if (ended) return; ended = true; stopMedia(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
   current = session;
+  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
   realtimeChat.value = conversationId;
-  realtimePhase.value = 'connecting';
   setCallMuted(false);
   const release = () => { if (current === session) { current = null; realtimeChat.value = null; setCallMuted(false); } };
   try {

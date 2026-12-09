@@ -28,7 +28,7 @@ import { logTime, time } from '../lib/format.ts';
 import { relayLimitText } from '../../shared/model/relay.ts';
 import { hostedLimit } from '../pwa/hosted.ts';
 import { platform } from '../lib/platform.ts';
-import { shownConversationId, cachedAt, loadError, loaded, systemInfo } from '../lib/store.ts';
+import { shownConversationId, cachedAt, loadError, loaded, systemInfo, updateState } from '../lib/store.ts';
 import { pushToast, unsent } from '../lib/toasts.ts';
 import { isPhoneApp, pairAgain } from '../pwa/native.ts';
 import { phoneCompanies, phoneStatus, type PhoneFloor } from '../pwa/phone-companies.ts';
@@ -76,6 +76,8 @@ export interface ConnectionFacts {
   limit?: number | null;
   /** Floor hint 0.3.29: why a PC gave the Android app no channel (its 'status' floor), or absent/null. */
   floor?: PhoneFloor | null;
+  /** The desktop installs a .deb: its engine is stopped on purpose while the window stays, and the update entry says so. */
+  installing?: boolean;
 }
 
 /** The floor hint's words: this app or that PC is too old for the other. */
@@ -90,7 +92,7 @@ export function awayText(facts: ConnectionFacts): string | null {
   // a PC too old for this interface (lib/pc-floor.ts) is a fact, not a blip: said at once, and nothing else
   if (!facts.desktop && facts.outdated && facts.status !== 'open') return `Update Autark on ${facts.outdated}`;
   if (!facts.desktop && facts.floor && facts.status !== 'open') return floorText(facts.floor);
-  if (facts.status === 'open' || !facts.down) return null;
+  if (facts.status === 'open' || !facts.down || facts.installing) return null;
   if (!facts.desktop && (facts.refused === 4401 || facts.refused === 4404)) return null; // it needs the person: connectionLine says it
   if (facts.desktop) return facts.loaded ? 'Autark’s engine is not answering · reconnecting by itself' : 'Autark’s engine is starting…';
   const asOf = facts.cachedAt ?? (facts.loaded ? facts.downSince : null);
@@ -128,7 +130,9 @@ function pcName(): string {
 export function connectionFacts(state: Pick<ConnectionFacts, 'status' | 'loaded' | 'loadError'>): ConnectionFacts {
   const desktop = platform === 'desktop';
   const now = Date.now();
+  const update = updateState.value;
   return {
+    installing: desktop && update?.status === 'installing' && !!update.needsPassword,
     limit: desktop ? null : phoneStatus.value?.limit ?? hostedLimit(now),
     floor: desktop ? null : phoneStatus.value?.floor ?? null,
     ...state, refused: desktop ? null : rpc.refused.value, down: down.value, downSince: downSince.value, cachedAt: cachedAt.value,

@@ -15,8 +15,8 @@
 // never worked here, marked untouched (R57: their folders stay).
 // Umzug 21.11.2026: `device` on another of the person's PCs moves the agent there with its record – refused while that PC
 // is out of reach, the result says what happens (agents/move.ts does it) – and `homes` names the PCs it is at home on
-// (names or ids of the person's own PCs, stored as ids with the PC it runs on; [] = none): only among them does it go on
-// by itself while its PC is off, and only from its complete record (devices/sync/home.ts goesOn).
+// (names or ids of the person's own PCs, stored as ids with the PC it runs on; [] = all of them, the default): only among
+// them does it go on by itself while its PC is off, and only from its complete record (devices/sync/home.ts goesOn).
 // B-078 (D15): SYSTEM.md is each agent's own – `instructions` are the calling agent's whole SYSTEM.md; for another
 // agent they are left out and the result says that I tell them in a chat (every other field stays open; the person
 // edits everything in the app).
@@ -32,7 +32,7 @@ import { resolveDevice } from '../registry.ts';
 import type { Agent, AgentPatch } from '../../../shared/model/org.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { paletteIndex } from '../../org/avatar.ts';
-import { homeElsewhere, isCeoPc, liveHomes, selfId } from '../../devices/sync/home.ts'; // Umzug 21.11.2026: where its turns run, the person's own PCs
+import { homeElsewhere, homesOf, isCeoPc, selfId } from '../../devices/sync/home.ts'; // Umzug 21.11.2026: where its turns run, the person's own PCs
 import { moveRefused, movingMyself } from '../../agents/move.ts';
 import { allActivity } from '../../chat/live.ts';
 import { presenceOf } from '../../idle/presence.ts';
@@ -123,7 +123,7 @@ const updateAgent = defineTool<UpdateArgs>({
       effort: { type: 'string', enum: ['auto', 'none', 'low', 'medium', 'high', 'xhigh', 'max'], description: "For all its turns; auto: each turn's work sets it. One hard step or task I raise with model.set." },
       model: { type: 'string', description: "The model it settles on – the smallest that does the hardest step of its work as well as the strongest would; it runs there from its next context (another model rereads the whole context) and stays on it until it, its lead or the person names another. '' = automatic: its kind settles it, leading on the frontier tier, executing on the strong one." },
       device: { type: 'integer', minimum: 1, description: "The number of the PC it works on: on one of the person's own PCs its turns run there too, with its record; elsewhere its computer, browser and phone tools use it. An idle PC takes load off a busy one." },
-      homes: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: 20, description: "The person's own PCs it is at home on, by number: while the one it runs on is off, another of them goes on with it from its complete record. A new colleague (agents.create) starts at home on all of them; [] it waits for its PC." },
+      homes: { type: 'array', items: { type: 'integer', minimum: 1 }, maxItems: 20, description: "The person's own PCs it is at home on, by number: while the one it runs on is off, another of them goes on with it from its complete record. [] (the default): all of them, one linked later too. Only the number of the PC it works on: it waits for that one." },
       managerId: { type: 'string', description: "'' = the person; this way I hand my team over." }, spaceId: { type: 'string' },
       avatar: {
         type: 'object', properties: { color: { type: 'integer', minimum: 0, maximum: 5 }, emoji: { type: 'string', maxLength: 16 }, fileId: { type: 'string', pattern: '^[a-f0-9]{64}$' } }, additionalProperties: false,
@@ -143,7 +143,7 @@ const updateAgent = defineTool<UpdateArgs>({
     const parts = [
       args.mode === undefined ? '' : `mode ${args.mode}`,
       args.device === undefined ? '' : `works on ${worksOnLabel(ctx, args.device)}`,
-      args.homes === undefined ? '' : args.homes.length ? `at home on ${args.homes.map((value) => worksOnLabel(ctx, value)).join(', ')}` : 'waits for its own PC',
+      args.homes === undefined ? '' : args.homes.length ? `at home on ${args.homes.map((value) => worksOnLabel(ctx, value)).join(', ')}` : 'at home on all of my PCs',
       args.managerId === undefined ? '' : `reports to ${ctx.services.org.get(args.managerId)?.name ?? args.managerId}`,
       args.spaceId === undefined ? '' : `moves to ${ctx.services.org.spaces().find((space) => space.id === args.spaceId)?.name ?? args.spaceId}`,
       home?.part ?? '',
@@ -223,7 +223,7 @@ const updateAgent = defineTool<UpdateArgs>({
       : `${updated.name} moves to ${deviceName(ctx, runsOn)}; a turn of ${updated.name} that runs now ends at its next step and goes on there with the record.`;
     return json({
       ok: true, agentId: updated.id, ...(args.device !== undefined ? { worksOn: deviceName(ctx, updated.deviceId) } : {}), ...(moved ? { moved } : {}),
-      ...(args.homes === undefined ? {} : { homes: liveHomes(ctx.services.db, updated.homes ?? []).map((id) => deviceName(ctx, id)) }),
+      ...(args.homes === undefined ? {} : { homes: homesOf(ctx.services.db, updated).map((id) => deviceName(ctx, id)) }),
       ...(pin?.pin ? { model: pin.pin } : {}), ...(pin?.note ? { note: pin.note } : {}), ...(notMine ? { instructions: `Left as it is. ${notMine}` } : {}),
       ...(args.home === undefined ? {} : applyHome(ctx, targetId, args.home)), ...(advice ? { advice } : {}),
     });

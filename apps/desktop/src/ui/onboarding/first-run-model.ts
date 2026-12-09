@@ -99,8 +99,21 @@ export function aboutDefaults(
   settings: Pick<Settings, 'onboarding' | 'security' | 'library'> | null | undefined,
   chats: readonly { lastMessageAt?: number }[],
 ): { mode: SecurityMode; share: boolean } {
-  const ranBefore = Boolean(settings?.onboarding?.completed) || chats.some((chat) => chat.lastMessageAt !== undefined);
-  return ranBefore ? { mode: securityOf(settings ?? undefined).mode, share: settings?.library?.publish !== false } : { mode: 'secure', share: false };
+  return ranBefore(settings, chats) ? { mode: securityOf(settings ?? undefined).mode, share: settings?.library?.publish !== false } : { mode: 'secure', share: false };
+}
+
+/** A company that ran before: its first run is completed, or some chat has a line (aboutDefaults). */
+export function ranBefore(settings: Pick<Settings, 'onboarding'> | null | undefined, chats: readonly { lastMessageAt?: number }[]): boolean {
+  return Boolean(settings?.onboarding?.completed) || chats.some((chat) => chat.lastMessageAt !== undefined);
+}
+
+/**
+ * 08.12.2026 (Stanislaus, task 3.4.14): Start with Secure preselected and the mode rows never touched says once what
+ * Secure means before it starts – someone who clicks straight through should know why the team asks and can't do
+ * everything alone. Only a company's first run (Secure is preselected only there); the card says it once.
+ */
+export function untouchedSecure(input: { firstRun: boolean; chosen: SecurityMode | undefined; mode: SecurityMode }): boolean {
+  return input.firstRun && input.chosen === undefined && input.mode === 'secure';
 }
 
 /**

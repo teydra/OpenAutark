@@ -72,7 +72,7 @@ import { WorkStopControl, type WorkStopRpc } from './work-stop.ts';
 import { ScreenCursor, electronCursorOverlays } from './screen-cursor.ts'; // B-081
 import { loadWindowState, saveWindowState } from './window-state.ts';
 import { startFloatBar } from './float-bar-window.ts'; // owner 18.11.2026: the floating to-do button
-import { bubbleLockAddress, holdBubbleLock, type BubbleLock } from './bubble-owner.ts'; // 26.11.2026: one bubble per person, the company with the lock
+import { bubbleLockAddress, holdBubbleLock, runsOnWayland, type BubbleLock } from './bubble-owner.ts'; // 26.11.2026: one bubble per person, the company with the lock; 08.12.: none on Wayland
 
 export interface DesktopOptions {
   background: boolean; // started at sign-in or by the launcher: tray + runtime, no window
@@ -89,7 +89,7 @@ const errorText = (error: unknown): string => (error instanceof Error ? error.me
 
 export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const testMode = options.testData !== null;
-  const platform = process.platform;
+  const platform = process.platform, wayland = runsOnWayland(platform, app.commandLine.getSwitchValue('ozone-platform'));
   const productName = app.getName();
   if (platform === 'win32') app.setAppUserModelId('com.teydralab.workforce');
   if (platform === 'darwin') Menu.setApplicationMenu(Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }]));
@@ -254,7 +254,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     modulePath: paths.runtime,
     env: runtimeEnv(process.env, paths.data, app.getPreferredSystemLanguages()[0]), // F07: the display language, not the regional format
     token: randomBytes(32).toString('hex'), personToken: personTokenOf(process.env), // FX1: a test profile's only
-    app: { ...appInfo({ version: app.getVersion(), packaged: app.isPackaged, paths, executable: process.execPath, companies }), ...(start ? { start } : {}), pid: process.pid }, // B-080: pid – install records
+    app: { ...appInfo({ version: app.getVersion(), packaged: app.isPackaged, paths, executable: process.execPath, companies, noSandbox: app.commandLine.hasSwitch('no-sandbox') }), ...(start ? { start } : {}), pid: process.pid }, // B-080: pid – install records
     handle: request => host.handle(request),
     onStatus: status => link.handleStatus(status),
     log: log.sink,
@@ -336,7 +336,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   const mainWindow = new MainWindow({
     paths,
     title: title(),
-    platform,
+    platform, noBubble: wayland, // no pill would show a call: a close while voice is live minimizes
     devTools: !app.isPackaged,
     renderer,
     state: await loadWindowState(paths.windowState),
@@ -399,7 +399,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
     clipboardWrite: text => clipboard.writeText(text),
     openExternal: url => shell.openExternal(url),
     titleBarLayout: layout => mainWindow.setTitleBarLayout(layout),
-    titleBarDim: dim => mainWindow.setTitleBarDim(dim), voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => floatBar?.bar.handle(step), bubbleState: () => ({ available: !!floatBar, out: !!floatBar?.bar.shown }), // 19.11.2026; 0.3.20: the rail icon
+    titleBarDim: dim => mainWindow.setTitleBarDim(dim), voiceLive: on => mainWindow.setVoiceLive(on), bubbleCall: call => floatBar?.bar.setCall(call), bubbleHandle: step => floatBar?.bar.handle(step), bubbleState: () => ({ available: !!floatBar, out: !!floatBar?.bar.shown, ...(wayland ? { wayland } : {}) }), // 19.11.2026; 0.3.20: the rail icon; Settings' Wayland line
     broker, log: line => log.line(line),
   }));
 
@@ -407,7 +407,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   powerMonitor.on('suspend', () => link.power('suspend')); powerMonitor.on('resume', () => { link.power('resume'); desktopUpdates.resumed(); });
   powerMonitor.on('lock-screen', () => link.power('lock')); powerMonitor.on('unlock-screen', () => link.power('unlock'));
   // B-044: the system ends the session (also with the window closed to the tray) – not an unexpected close.
-  watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, sessionEnded(runMarks, log), line => log.line(line)); // B-080 wave 3: and one main.log line at once
+  watchSessionEnd({ platform, app, powerMonitor, BaseWindow }, sessionEnded(runMarks, log, () => link.rpc.call('devices.bye', { reason: 'session-end' })), line => log.line(line)); // B-080 wave 3: and one main.log line at once
 
   // ---------------------------------------------------------------- graceful quit
   app.on('before-quit', beforeDesktopQuit({
@@ -431,7 +431,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
 
   let floatBar: ReturnType<typeof startFloatBar> | null = null; let bubbleLock: BubbleLock | null = null; // one per person on this PC: the first ready company that gets the lock (bubble-owner.ts; never a test profile: its global shortcut, one window); after the main page (background: at once); a later owner's page hears it through IPC.bubbleState
   function startFloat(): void { // no lock address (not Windows, Linux or macOS) or a macOS file system without locks: the first company alone as before (bubble-owner.ts)
-    if (testMode || bubbleLock) return;
+    if (testMode || bubbleLock || wayland) return; // Wayland: no bubble, no Ctrl+Alt+N, no tray entry (bubble-owner.ts runsOnWayland)
     const address = bubbleLockAddress({ platform, home: os.homedir(), product: productName, packaged: app.isPackaged });
     if (!address) { if (!company) openFloat(); return; }
     bubbleLock = holdBubbleLock({ address, onOwn: openFloat, onUnsupported: () => { if (!company) openFloat(); }, log: line => log.line(line) });

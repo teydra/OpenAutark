@@ -45,6 +45,7 @@ const open = (path: string) => void openPathHere(path);
 /** On the phone (no updater here): what the PC does with a waiting update – it installs by itself when idle with automatic download on. */
 function pcUpdateLine(state: UpdateState | null, autoDownload: boolean): string | undefined {
   if (!state || !['available', 'downloading', 'downloaded', 'error'].includes(state.status) || !autoDownloadApplies(state)) return undefined;
+  if (state.needsPassword) return 'Install it on your PC: it asks for the password there';
   return autoDownload ? 'Your PC installs it by itself when idle' : 'Turn on Download updates automatically in General and your PC installs it when idle';
 }
 
@@ -164,7 +165,7 @@ export function AboutPage() {
         )}
       </Row>
       {(updates ? autoDownloadApplies(update) : canEditOwnerSettings()) && (
-        <Row label="Download updates automatically" hint={updates ? 'Restarts only when you are idle' : 'On your PC: restarts only when you are idle'} disabled={blocked}>
+        <Row label="Download updates automatically" hint={update?.needsPassword ? 'Installing waits for your click and password' : updates ? 'Restarts only when you are idle' : 'On your PC: restarts only when you are idle'} disabled={blocked}>
           <Toggle label="Download updates automatically" checked={preferences.value.autoDownloadUpdates} disabled={blocked} onChange={(autoDownloadUpdates) => void act(() => updatePreferences({ autoDownloadUpdates }), 'Could not save')} />
         </Row>
       )}

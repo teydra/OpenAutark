@@ -1,6 +1,6 @@
 // The Tasks page's calls (src/ui/tasks/page-actions.ts; review R2.4–R2.8, R2.13): the input line's lines – one
-// one tasks.addLine (the one task door, Einfach-Runde 29.11.2026) with the raw text, the person's phrase choice,
-// whom it goes to ("Send to…"), "Only me" and the files, the titles that failed given back –, and the task's edits as one tasks.update each: a new title (with the
+// one tasks.addLine (the one task door, Einfach-Runde 29.11.2026) with the raw text, the person's phrase choice
+// and the files, the titles that failed given back –, and the task's edits as one tasks.update each: a new title (with the
 // rev, so a concurrent change is never overwritten), a time or none, into a quest or out of it, Important.
 // 04.12.2026: the field names no task to add a part to (a part is added in the task's chat).
 // Owns: these assertions only. Never: a real runtime (rpc.call is a fake) or rendering.
@@ -29,16 +29,17 @@ const { sendLine, moveToQuest, rename, setImportant, setTime } = await import('.
 const FILE = { fileId: 'f'.repeat(64), name: 'receipt.pdf', mime: 'application/pdf', size: 3 };
 const todo = { id: 'task_edit0001', rev: 7 } as Task;
 
-test('one tasks.addLine call for the whole text: raw text, the choice, the slot, whom it goes to, Only me, the files', async () => {
+test('one tasks.addLine call for the whole text: raw text, the choice, the slot, the files – nobody named', async () => {
   calls.length = 0;
   const choice = { picked: 'morgen', dropped: new Set(['freitag']) };
-  const sent = await sendLine('Milch kaufen\nAnna anrufen morgen', choice, { target: { kind: 'agent', id: 'ag_mira' }, private: false, files: [FILE] }, 5);
+  const sent = await sendLine('Milch kaufen\nAnna anrufen morgen', choice, [FILE], 5);
   assert.deepEqual(sent?.failed, []);
   assert.deepEqual(sent?.tasks.map((task) => task.title), ['Milch kaufen', 'Anna anrufen morgen'], 'the tasks that stand (the field names who got them)');
   assert.deepEqual(calls.map((call) => call.method), ['tasks.addLine']);
   const [only] = calls.map((call) => call.params);
-  assert.deepEqual([only.text, only.quest, only.target, only.private, only.attachments, only.slotAt, only.picked, only.dropped],
-    ['Milch kaufen\nAnna anrufen morgen', undefined, { kind: 'agent', id: 'ag_mira' }, false, [{ fileId: FILE.fileId, name: 'receipt.pdf' }], 5, 'morgen', ['freitag']]);
+  assert.deepEqual([only.text, only.quest, only.attachments, only.slotAt, only.picked, only.dropped],
+    ['Milch kaufen\nAnna anrufen morgen', undefined, [{ fileId: FILE.fileId, name: 'receipt.pdf' }], 5, 'morgen', ['freitag']]);
+  assert.equal('target' in only || 'private' in only, false, 'who gets it is the runtime\'s to say');
   assert.match(String(only.clientId), /^up_/, 'one idempotency key for the send');
 });
 
@@ -46,7 +47,6 @@ test('the titles that did not stand are given back; a call that failed whole giv
   calls.length = 0;
   nextFailed = ['Zwei'];
   assert.deepEqual((await sendLine('Eins\nZwei\nDrei', NO_CHOICE))?.failed, ['Zwei']);
-  assert.equal('private' in calls[0].params, false, 'Only me unsaid: the runtime\'s default');
   assert.equal('picked' in calls[0].params || 'dropped' in calls[0].params || 'slotAt' in calls[0].params, false, 'no choice, no slot: nothing sent');
   refuse = 'Hin';
   assert.equal(await sendLine('Hin', NO_CHOICE), undefined);

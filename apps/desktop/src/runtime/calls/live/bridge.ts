@@ -14,7 +14,7 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallDelta } from '../../../shared/model/call-live.ts';
 import type { CallShare } from '../../../shared/model/call-share.ts';
-import { FREE_VOICE_NAME } from '../../../shared/model/free-voice.ts';
+import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
@@ -44,8 +44,8 @@ const STEPS: ReadonlySet<string> = new Set(['tool_call', 'tool_result', 'reasoni
 interface Section { from: number; at: number; runId?: string; read?: true; relayed?: true }
 
 const ENGINE_LABEL: Record<string, string> = {
-  'codex-live': 'ChatGPT Live on the plan, unofficial', 'gpt-live': 'GPT-Live · API key', 'gpt-realtime': 'GPT Realtime · API key',
-  'gemini-live': 'Gemini Live · API key', talker: FREE_VOICE_NAME,
+  'codex-live': `${VOICE_NAME['codex-live']} on the plan, unofficial`, 'gpt-live': `${VOICE_NAME['gpt-live']} · API key`, 'gpt-realtime': `${VOICE_NAME['gpt-realtime']} · API key`,
+  'gemini-live': `${VOICE_NAME['gemini-live']} · API key`, talker: VOICE_NAME.talker,
 };
 
 export interface BridgeDeps {

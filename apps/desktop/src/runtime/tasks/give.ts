@@ -3,9 +3,9 @@
 //  - receiverOf: who a word names – "me", "team", an agent (id or name), the person (human, their name) or a colleague;
 //  - pickOwner ("team") – the task router (07.12.2026, owner: "eine Intelligenz, die alle möglichen Informationen über das
 //    System hat"): one decision with explain among the active agents and the colleagues the giver may give to (a
-//    colleague: only agents they work with), each as a card – role, "## My role", open work, chats, free or busy
-//    (router/context.ts) – with the similar open work and the company picture, under resources/prompts/router.md; the
-//    task's own pictures and documents go along (engines/lean-codex.ts reads them). A sure
+//    colleague: only agents they work with), each as a card – role, "## My role", open work, chats, free or busy, a PC
+//    its work would wait for (router/context.ts) – with the similar open work and the company picture, under
+//    resources/prompts/router.md; the task's own pictures and documents go along (engines/lean-codex.ts reads them). A sure
 //    pick carries its one-line why (Receiver.routed): it stands in the handoff line of the task's room, the pick in
 //    ledger.routed. The router's "none" (the decision hub's own option) → the lead of the task's space,
 //    else the personal manager (owners.ts responsibleManager), with what is unclear, the closest target and the rule in the
@@ -43,6 +43,7 @@ import { setTaskRoute, type NextRoute } from '../agents/next-route.ts';
 import { recordChange } from './changes.ts';
 import { agentTarget, personTarget, routeContext, ROUTE_CONTEXT_CHARS, uniqueLabels, type Target } from '../router/context.ts';
 import { readCompanyPicture } from '../router/picture.ts';
+import { awaitedPc } from '../devices/sync/home.ts';
 import '../contracts/people.ts';
 import { nameOf } from './names.ts';
 import '../contracts/open-fs.ts';
@@ -126,7 +127,7 @@ function candidates(t: TaskServiceImpl, by: string, team?: string, personalId?: 
   const load = loads(s);
   const busy = busyNow(s);
   return uniqueLabels([
-    ...agents.map((agent: Agent) => agentTarget(s, { agent, all, personalManagerId: personalId, open: load.get(agent.id) ?? 0, busy: busy.has(agent.id) })),
+    ...agents.map((agent: Agent) => agentTarget(s, { agent, all, personalManagerId: personalId, open: load.get(agent.id) ?? 0, busy: busy.has(agent.id), waitsOn: awaitedPc(s as RuntimeServices, agent.id)?.name })),
     ...people.map((person) => personTarget(s, person, load.get(person.id) ?? 0)),
   ]);
 }

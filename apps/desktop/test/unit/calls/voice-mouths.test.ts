@@ -86,7 +86,7 @@ test('M-1 hub: Stop cuts the shared voice and closes the mouth; the resume gives
   assert.ok(ben.said.includes('close') && !ben.said.includes('interrupt'), 'a mouth that must stop is closed, never cut');
   assert.deepEqual([...entry.voices.keys()], [SHARED_VOICE]);
   s.stops.resume(entry, 'button');
-  assert.match(shared.said.at(-1)!, /^redirect: I am the live voice of Ava and Ben \(several agents/);
+  assert.match(shared.said.at(-1)!, /^redirect: I am Ava, speaking live[\s\S]*This call has more agents: Ben/);
 });
 
 test('M-1 hub: one session that ends leaves the other – its agent falls back to the shared voice', async () => {

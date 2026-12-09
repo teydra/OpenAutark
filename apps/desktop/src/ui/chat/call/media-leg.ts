@@ -22,6 +22,7 @@ import { effect } from '@preact/signals';
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
 import { LAST_WORDS_MS, VOICE_ENDED, VOICE_RENEW } from '../../../shared/model/call-live.ts';
 import { MOUTH, OUTPUT_CUT } from '../../../shared/model/call-voice-keys.ts';
+import { fallbackLine } from '../../../shared/model/voice-line.ts';
 import type { LiveCall } from '../../../shared/model/call.ts';
 import { meterLevel, rms } from '../../lib/pcm.ts';
 import type { rpc } from '../../lib/rpc.ts';
@@ -300,7 +301,7 @@ export class MediaLeg {
       return;
     }
     // the runtime's voice ended while the call goes on: this leg is over, its owner goes on with the voice conversation
-    if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : 'The live voice ended – using the free voice'); return; }
+    if (one.type === VOICE_ENDED) { this.end(typeof one.reason === 'string' ? one.reason : fallbackLine('ended', 'talker')); return; }
     // the runtime found the shared voice mute: offer again (a mouth is never renewed – the runtime closes it)
     if (one.type === VOICE_RENEW) { if (!agentId) void this.renew(); return; }
     if (this.channel?.readyState === 'open') { try { this.channel.send(JSON.stringify(event)); } catch { /* closed */ } }
@@ -309,7 +310,7 @@ export class MediaLeg {
   private state(state: string): void {
     if (this.closed) return;
     if (state === 'connected') { this.connected = true; return; }
-    if (state === 'failed' || (state === 'closed' && this.connected)) this.end(this.connected ? 'The live voice connection was lost.' : 'The live voice did not connect.');
+    if (state === 'failed' || (state === 'closed' && this.connected)) this.end(fallbackLine('ended', 'talker'));
   }
 
   /** The call left calls.live (ended) or another device holds it. */

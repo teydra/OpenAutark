@@ -2,7 +2,7 @@
 // last – kept across a switch to the chats and back, and in the app's storage for the rest of that day; owner 23.11.2026;
 // the side pane's own), where the day line's arrows left it, Day | Week, Tasks | Calendar of a one-column page (kept the
 // same way), "Done today" open or closed, "Other" only, the one the route's ?owner= narrows the others' work to, the to-do
-// whose chat opens on its "Can't do" reason line, and each page's one field (its text, files and receiver survive a switch
+// whose chat opens on its "Can't do" reason line, and each page's one field (its text and files survive a switch
 // to another view; a calendar slot click reads it).
 // 04.12.2026: the field has no "task with parts" mode any more (the owner removed it; the receiver decides). An open task is
 // the route's alone (#/tasks/<id>, jump.ts openTask – its room's chat, also from the side pane); "Rename…" is a dialog.
@@ -10,7 +10,6 @@
 
 import { signal, type Signal } from '@preact/signals';
 import type { Attachment } from '../../shared/model/chat.ts';
-import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
 import { navigate, route } from '../lib/router.ts';
 import { restoreView, type KeptView } from './day-strip.ts';
 import { NO_CHOICE, type PhraseChoice } from '../../shared/model/task-line.ts';
@@ -104,33 +103,26 @@ export function clearOwner(): void {
 /** A signal's toggle (the folds). */
 export function toggle(flag: Signal<boolean>): void { flag.value = !flag.value; }
 
-/**
- * The one field of a page: its text, what the person did with its time phrases, its field, the files its + added for the
- * new task, and whom it goes to – the receiver chip (no mode: the receiver decides whether a line needs parts, 04.12.2026)
- * (undefined: the default – Autark picks, or "Only me" while the settings' "AI helps" is off; {kind: 'me'}:
- * "Only me"; else an agent, a branch, a team or a colleague).
- */
+/** The one field of a page: its text, what the person did with its time phrases, its field, the files its + added for the new task. */
 export interface Line {
   text: Signal<string>;
   choice: Signal<PhraseChoice>;
   field: { current: HTMLTextAreaElement | null };
   files: Signal<Attachment[]>;
-  receiver: Signal<QuickTaskTarget | undefined>;
 }
 
 const newLine = (): Line => ({
   text: signal(''), choice: signal(NO_CHOICE), field: { current: null },
-  files: signal([]), receiver: signal(undefined),
+  files: signal([]),
 });
 
 const lines: Record<PageScope, Line> = { main: newLine(), pane: newLine() };
 
 export function lineOf(scope: PageScope): Line { return lines[scope]; }
 
-/** After a line was added: empty again, its choices gone (the receiver back to the default). */
+/** After a line was added: empty again, its choices gone. */
 export function clearLine(line: Line): void {
   line.text.value = '';
   line.choice.value = NO_CHOICE;
   line.files.value = [];
-  line.receiver.value = undefined;
 }

@@ -6,6 +6,7 @@
 
 import type { StopSignal } from '../../../shared/flow/pending.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { PERSON_CAN_ACT } from '../../../shared/model/voice-line.ts';
 import type { LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents } from '../../../shared/model/call-live.ts';
 import { openLive, type LiveEngineDeps, type OpenedLive } from './codex-live.ts';
 import { GPT_LIVE_MODEL, LIVE_SESSIONS_URL, type LiveRoute } from './live-webrtc.ts';
@@ -29,6 +30,7 @@ export class GptLive implements LiveVoiceEngine {
     const route: LiveRoute = { engine: 'gpt-live', dialect: 'public', model: GPT_LIVE_MODEL, headers: { Authorization: `Bearer ${key}` }, secrets: [key] };
     const hangup = (callId: string) => { void this.deps.fetch(`${LIVE_SESSIONS_URL}/${encodeURIComponent(callId)}/hangup`, { method: 'POST', headers: route.headers, redirect: 'manual' }).catch(() => undefined); };
     return openLive(route, config, events, media.offer, this.deps, signal, (status, message) =>
-      new WorkforceError('unavailable', status === 401 || status === 403 ? 'The OpenAI API key was refused for GPT-Live.' : `GPT-Live didn't connect: ${message}`), hangup);
+      status === 401 || status === 403 ? new WorkforceError('unavailable', 'The OpenAI API key was refused for GPT-Live.', { details: PERSON_CAN_ACT })
+        : new WorkforceError('unavailable', `GPT-Live didn't connect: ${message}`), hangup);
   }
 }

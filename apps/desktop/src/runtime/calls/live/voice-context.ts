@@ -1,16 +1,16 @@
-// What a voice of a call is told (DESIGN calls §5.4): its standing rules and, per `in` agent, a context pack within
-// a fixed budget (≤ 3k tokens) – the agent's name and role (its SYSTEM.md "## My role", ≤ 1,500 characters), the person's
-// profile notes, the chat's last 16 lines (in the standing "Calls" chat only this call's, review 07.12.2026 P3-9), its top
-// 5 open tasks, its Digest line and the word list. Every engine gets the
-// same text: at open (LiveVoiceConfig.instructions / context, P4) and on a role change (session.redirect + inform).
-// Owns: these texts and their budget. Never: sends them itself (the hub's parts do), the talker's own prompt (talker-prompt.ts).
+// What a voice of a call is told (DESIGN calls §5.4): one text, built here and only here – who I am (the realtime brief with my
+// SYSTEM.md), the call's rules, the person's profile notes and word list, per `in` agent its role, top 5 open tasks and Digest
+// line, and the chat's last 16 lines (in the standing "Calls" chat only this call's, review 07.12.2026 P3-9). A voice opens
+// with it (voice-calls.ts), and a change of the roles or the end of a stop sends it again, rebuilt whole (live-wiring.ts;
+// 08.12.2026: a change of roles sent the rules alone). It comes in named sections, so the log can say what went out by name
+// and size without a word of it. Owns: that text and its budget. Never: sends it, the talker's own prompt (talker-prompt.ts).
 
 import { SHARED_VOICE } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
+import { realtimeInstructions, realtimeVocabulary } from '../realtime/setup.ts';
 import { quiet } from '../call-row.ts';
 import { isCallsChat } from './calls-chat.ts';
-import { estimateTokens } from './delta-render.ts';
 import type { Digest } from './digest.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
 
@@ -30,6 +30,7 @@ export const SEVERAL_VOICES_RULE = 'I am one voice of this call: only I speak fo
 export const PACK_TOKENS = 3_000;
 const ROLE_CHARS = 1_500;
 const CHAT_LINES = 16;
+const LINE_CHARS = 1_000;
 const TASKS = 5;
 
 /** "## My role" of an agent's SYSTEM.md (up to the next "## "), else its job title. */
@@ -41,44 +42,52 @@ export function roleOf(services: RuntimeServices, agentId: string): string {
   return plain.length > ROLE_CHARS ? `${plain.slice(0, ROLE_CHARS - 1)}…` : plain;
 }
 
-/** The standing instructions: who speaks now and the rules. */
-export function voiceInstructions(hub: CallLive, entry: LiveEntry, mouth?: string): string {
-  // an agent's own mouth (M-1) speaks for that agent only; the shared voice for every agent in without a mouth of its own
-  const ins = mouth ? [hub.nameOf(entry, mouth)] : hub.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId)).map((agent) => agent.name);
-  const person = hub.person();
-  const language = quiet(() => hub.services().settings.get().profile?.language?.trim(), undefined);
-  const rules = [...entry.voices.keys()].some((key) => key !== SHARED_VOICE) ? [SEVERAL_VOICES_RULE, ...VOICE_RULES.slice(1)] : VOICE_RULES;
-  return [
-    `I am the live voice of ${ins.length > 1 ? `${ins.join(' and ')} (several agents of the same team)` : ins[0] ?? 'the agent'} in a call with ${person}.`,
-    ...rules.map((rule, i) => `${i + 1}. ${rule}`),
-    language ? `${person}'s profile language is ${language}; I speak the language they speak.` : '',
-  ].filter(Boolean).join('\n');
-}
+export interface VoiceSection { name: 'self' | 'rules' | 'about' | 'agents' | 'chat'; text: string }
 
-/** The context pack of the call's `in` agents, within PACK_TOKENS (the chat's lines shrink first). */
-export function contextPack(hub: CallLive, entry: LiveEntry, digest?: Digest): string {
+/** The sections as the one text a voice gets. */
+export const briefText = (sections: ReadonlyArray<{ text: string }>): string => sections.map((section) => section.text).join('\n\n');
+
+/** For the log: which sections went out and how long each is – never a word of them. */
+export const sectionSizes = (sections: ReadonlyArray<{ name: string; text: string }>): string => sections.map((section) => `${section.name} ${section.text.length}`).join(', ');
+
+/** The standing text of one voice of the call, as of now: the shared voice (SHARED_VOICE) or an agent's own mouth (its id). */
+export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED_VOICE, digest?: Digest): VoiceSection[] {
   const s = hub.services();
-  const settings = quiet(() => s.settings.get(), undefined);
-  const notes = settings?.profile?.notes?.trim();
-  const words = quiet(() => (settings?.voice as { vocabulary?: string[] } | undefined)?.vocabulary ?? [], [] as string[]);
+  const mouth = key === SHARED_VOICE ? undefined : key;
+  // an agent's own mouth (M-1) speaks for that agent only; the shared voice for every agent in without a mouth of its own
+  const mine = mouth ? [] : hub.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
+  const self = mouth ?? (mine.find((agent) => agent.agentId === entry.state.lead) ?? mine[0])?.agentId ?? entry.state.lead ?? '';
+  const others = mine.filter((agent) => agent.agentId !== self).map((agent) => ({ name: agent.name, role: quiet(() => s.org.get(agent.agentId)?.role?.trim().slice(0, 120), undefined) }));
+  const several = mouth !== undefined || [...entry.voices.keys()].some((other) => other !== SHARED_VOICE);
+  const rules = several ? [SEVERAL_VOICES_RULE, ...VOICE_RULES.slice(1)] : VOICE_RULES;
+
+  const notes = quiet(() => s.settings.get().profile?.notes?.trim(), undefined);
+  const words = realtimeVocabulary(s);
+  const about = [notes ? `About ${hub.person()}: ${notes.slice(0, 1_200)}` : '', words ? `## Words and names to spell this way\n${words}` : ''].filter(Boolean).join('\n\n');
   const agents = hub.withRole(entry, 'in').map((agent) => {
     const tasks = quiet(() => s.tasks.list({ assigneeKind: 'agent', assigneeId: agent.agentId, status: ['open', 'waiting'], limit: TASKS }), []);
     return [
       `### ${agent.name}`,
-      roleOf(s, agent.agentId),
+      agent.agentId === self ? '' : roleOf(s, agent.agentId), // my own is in the first section
       tasks.length ? `Open tasks: ${tasks.map((task) => `"${task.title.slice(0, 100)}"${task.status === 'waiting' ? ' (waiting)' : ''}`).join('; ')}` : 'Open tasks: none.',
       `Now: ${digest?.line(agent.agentId, agent.name) ?? `${agent.name} is not working right now.`}`,
     ].filter(Boolean).join('\n');
-  });
-  const head = [
-    notes ? `About ${hub.person()}: ${notes.slice(0, 1_200)}` : '',
-    words.length ? `Words to know: ${words.slice(0, 40).join(', ')}` : '',
-    ...agents,
-  ].filter(Boolean).join('\n\n');
+  }).join('\n\n').slice(0, PACK_TOKENS * 2); // the chat keeps its room
+
+  // the facts' budget in bytes (what the provider counts): the chat's oldest lines go first
   const lines = chatLines(s, entry, hub);
-  let pack = `${head}\n\n### The chat's last lines\n${lines.join('\n')}`;
-  while (estimateTokens(pack) > PACK_TOKENS && lines.length) { lines.shift(); pack = `${head}\n\n### The chat's last lines\n${lines.join('\n')}`; }
-  return estimateTokens(pack) > PACK_TOKENS ? pack.slice(0, PACK_TOKENS * 4) : pack;
+  const chat = () => (lines.length ? `### The chat's last lines (oldest first)\n${lines.join('\n')}` : '');
+  const room = PACK_TOKENS * 4 - Buffer.byteLength(`${about}\n\n${agents}\n\n`);
+  while (lines.length && Buffer.byteLength(chat()) > room) lines.shift();
+
+  const sections: VoiceSection[] = [
+    { name: 'self', text: quiet(() => realtimeInstructions(s, self, entry.state.conversationId, others), `I am the live voice of ${hub.nameOf(entry, self)} in a call with ${hub.person()}.`) },
+    { name: 'rules', text: ['My rules in this call:', ...rules.map((rule, i) => `${i + 1}. ${rule}`)].join('\n') },
+    { name: 'about', text: about },
+    { name: 'agents', text: agents },
+    { name: 'chat', text: chat() },
+  ];
+  return sections.filter((section) => section.text);
 }
 
 function chatLines(s: RuntimeServices, entry: LiveEntry, hub: CallLive): string[] {
@@ -90,6 +99,6 @@ function chatLines(s: RuntimeServices, entry: LiveEntry, hub: CallLive): string[
   return messages.filter((message) => message.kind === 'text' && message.body.trim() && (!shared || ofThisCall(message))).slice(-CHAT_LINES).map((message) => {
     const name = message.authorKind === 'human' ? hub.person() : message.authorKind === 'agent' ? hub.nameOf(entry, message.authorId) : 'Autark';
     const body = message.body.replace(/\s+/g, ' ').trim();
-    return `${name}: ${body.length > 300 ? `${body.slice(0, 299)}…` : body}`;
+    return `${name}: ${body.length > LINE_CHARS ? `${body.slice(0, LINE_CHARS - 1)}…` : body}`;
   });
 }

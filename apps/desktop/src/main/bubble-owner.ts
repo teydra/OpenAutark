@@ -18,12 +18,25 @@
 // first company alone shows the bubble. Any other platform gets no address (null) and keeps that rule too.
 // Mixed versions: up to 0.3.23 macOS keeps the first-company-alone rule. Older versions do not know this lock, so beside a
 // company on an older version only the first company shows the bubble; the lock takes over once every company runs 0.3.24+.
-// Owns: the lock's address and the wait for it. Never: opens the bubble itself, reads a company's data, removes files.
+// 08.12.2026: no bubble at all on a Wayland session (runsOnWayland; no company then takes the lock). There Electron cannot
+// place the bubble, and GNOME counts it as the app's window, so after closing the main window a dock or app-grid click
+// only focused the bubble. It comes back once Electron can place it properly.
+// Owns: who shows the bubble – the lock, the wait for it, and where there is none. Never: opens the bubble itself, reads
+// a company's data, removes files.
 
 import { createHash } from 'node:crypto';
 import { closeSync, constants, mkdirSync, openSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+
+/**
+ * Electron draws this app's windows over Wayland itself (`ozone`: app.commandLine.getSwitchValue('ozone-platform')).
+ * It is how Electron really runs, not the session: before our code it writes the display server it took into that switch,
+ * and one given at start stays – so --ozone-platform=x11 (XWayland) on a Wayland session keeps the bubble.
+ */
+export function runsOnWayland(platform: string, ozone: string): boolean {
+  return platform === 'linux' && ozone === 'wayland';
+}
 
 /** The slow retry while another company holds the lock (the closing connection is the fast way). */
 export const BUBBLE_RETRY_MS = 15_000;

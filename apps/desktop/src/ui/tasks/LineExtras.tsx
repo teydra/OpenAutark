@@ -1,5 +1,4 @@
-// The one field's + (review R2.8/R2.4; rebuild tasks P5, 30.11.2026: whom a line goes to is the receiver chip now –
-// RecipientMenu.tsx): a click picks files – they go with the new task, on its first log line and its row. While a take
+// The one field's + (review R2.8/R2.4): a click picks files – they go with the new task, on its first log line and its row. While a take
 // records or is transcribed the + is the × that cancels it (chat/composer/PlusCancel.tsx). The picked files show as removable chips in the field's one chip row ("Uploading…" while one goes up).
 // 04.12.2026: the owner removed the field's "task with parts" mode (its mark went); the receiver decides whether a line needs parts.
 // Owns: the file pick and the file chips. Never: sends the line (TaskInput.tsx) or routes it.
