@@ -1449,17 +1449,14 @@ final class TodoButton {
         if (headLabel == null) return;
         headLabel.setText(BubbleChat.destination(german));
         headLabel.setContentDescription(BubbleChat.destination(german));
-        if (callIcon != null) callIcon.setContentDescription(headTitle == null || headGone
+        if (callIcon != null) callIcon.setContentDescription(headId == null || headGone
                 ? (german ? "Chat für Anruf wählen" : "Choose chat for call")
-                : (german ? "Anrufen: " : "Call: ") + headTitle);
+                : (german ? "Anrufen" : "Call") + (headTitle == null ? "" : ": " + headTitle));
     }
 
     /** Why a call cannot start in the selected chat yet. */
     private String headProblem() {
-        if (headId == null) return german ? "Noch kein Chat für den Anruf – wähle ihn hier." : "No chat for the call yet – pick it here.";
-        if (headGone) return german ? "Der Chat für den Anruf ist nicht mehr da – wähle einen anderen." : "The chat for the call is gone – pick another.";
-        if (headTitle == null) return german ? "Der Chat für den Anruf lädt noch – gleich noch mal." : "The chat for the call is still loading – try again in a moment.";
-        return null;
+        return BubbleTarget.callProblem(headId, headGone, german);
     }
 
     /** The call button's chat chooser; task sends never use it. */
