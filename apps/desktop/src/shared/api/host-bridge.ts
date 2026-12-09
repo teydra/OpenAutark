@@ -114,7 +114,12 @@ export interface HostOps {
    * (devices.ts UpdateAnswer) and downloads and installs only after that answer.
    */
   'app.update': { args: Record<string, never>; result: import('../model/devices.ts').UpdateAnswer };
+  /** 08.12.2026: an HTML page printed to PDF bytes (main/print-pdf.ts: no script, nothing loaded, no navigation – the page may still resolve a hostname it names; PDF_LIMITS) – A4 unless the page's own @page says otherwise. */
+  'pdf.print': { args: { html: string }; result: { data: Uint8Array } };
 }
+
+/** 08.12.2026: limits of `pdf.print` – the page's characters (files.write's own bound), one job's time, jobs waiting behind it, the PDF's bytes that may cross the bridge (09.12.2026). */
+export const PDF_LIMITS = { htmlChars: 20_000_000, jobMs: 30_000, waiting: 3, bytes: 50_000_000 } as const;
 
 /** MM4: limits of `media.analyze` – frames per call, longest image edge, one job's time, jobs waiting behind it. */
 export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, minEdge: 64, jobMs: 30_000, waiting: 3 } as const; // R41: `edge` may be asked smaller (minEdge…edge) – a poster frame for the Media list
@@ -169,6 +174,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'app.install', // B-080
   'app.update', // 19.11.2026
   'memory.info', 'memory.relieve', // 08.12.2026
+  'pdf.print', // 08.12.2026
 ];
 
 export interface AppInfo {

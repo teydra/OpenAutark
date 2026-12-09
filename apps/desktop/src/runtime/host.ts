@@ -76,6 +76,8 @@ export interface Host {
     info(): Promise<HostOps['memory.info']['result']>;
     relieve(): Promise<HostOps['memory.relieve']['result']>;
   };
+  /** 08.12.2026: an HTML page as PDF bytes (host op 'pdf.print'). Missing headless – files.write says so there. */
+  printPdf?(html: string): Promise<Uint8Array>;
   /** Seconds since last user input on this machine (human-presence for computer use). */
   idleSeconds(): Promise<number>;
   /** Keeps the system awake while long work runs; returns a release function. */

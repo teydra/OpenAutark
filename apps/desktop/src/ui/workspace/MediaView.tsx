@@ -1,6 +1,6 @@
 // Pane tab › Media: one stored file (a media library row or a chat file, by its id) or a file on this
 // PC (by its path, stored first) – an image fitted into the page area, a video or recording in a
-// player (streamed, never autoplayed; a phone app loads it over its link, blocks/ui/media-link.tsx), a PDF in Chromium's viewer on the desktop (issue #1, 07.12.2026; elsewhere its text head), a text or Markdown file as its text (17.11.2026), any other
+// player (streamed, never autoplayed; a phone app loads it over its link, blocks/ui/media-link.tsx), a PDF in Chromium's viewer on the desktop (issue #1, 07.12.2026; elsewhere its text head), a text or Markdown file as its text (17.11.2026), an HTML file as its page (08.12.2026), any other
 // file as its icon, name and the line saying how to open it. One
 // line under it: the name, its facts ("1280×720 · 0:42 · 3.2 MB") and Open on the PC. A right click
 // offers Open and Show in folder. B-076: a file of a linked PC (`device`) is stored there and its bytes
@@ -29,6 +29,7 @@ import { Icon, Spinner, type MenuSection } from '../lib/ui.tsx';
 import { overLimit } from '../lib/files.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { onPc } from './file-tabs.ts';
+import { HtmlPage } from './HtmlPage.tsx';
 import { mediaFacts, TEXT_VIEW_MAX, textKind, viewKind, type TextKind } from './media-facts.ts';
 import { cantSave } from './media-save.ts';
 import { nameTab } from './pages.ts';
@@ -61,9 +62,10 @@ function TextStage(props: { file: FileRef; kind: TextKind }) {
     }, (error: unknown) => { if (alive) setFailed(errorText(error)); });
     return () => { alive = false; };
   }, [file.id, large]);
-  if (large) return file.textPreview ? <pre class="pane-media-text">{file.textPreview}</pre> : <p class="pane-note">This file is too large to show here: {overLimit(file.size, TEXT_VIEW_MAX)}. {wayToIt(file)}</p>;
+  if (large) return file.textPreview && kind !== 'html' ? <pre class="pane-media-text">{file.textPreview}</pre> : <p class="pane-note">This file is too large to show here: {overLimit(file.size, TEXT_VIEW_MAX)}. {wayToIt(file)}</p>;
   if (failed) return <p class="pane-note">{failed}</p>;
   if (text === null) return <Spinner label="Loading file" />;
+  if (kind === 'html') return <HtmlPage html={text} title={file.name} />;
   return kind === 'markdown' ? <Markdown text={text} class="pane-media-doc" /> : <pre class="pane-media-text">{text}</pre>;
 }
 
@@ -120,7 +122,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
   else stage = <div class="workspace-start"><Icon name="file" size={24} /><p>{file.name}</p><p class="pane-note">Autark can't show this kind of file. {wayToIt(file)}</p></div>;
 
   return (
-    <div class={`pane-view pane-media kind-${text ? 'text' : pdfFrame ? 'pdf-frame' : kind}`} {...menu}>
+    <div class={`pane-view pane-media kind-${text === 'html' ? 'html' : text ? 'text' : pdfFrame ? 'pdf-frame' : kind}`} {...menu}>
       <div class="pane-stage" ref={stageRef}>{stage}</div>
       <div class="pane-foot">
         <span class="pane-foot-text" title={file?.name}>{file ? [file.name, mediaFacts(file)].filter(Boolean).join(' · ') : ''}</span>
