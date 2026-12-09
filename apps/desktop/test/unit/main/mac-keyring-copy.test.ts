@@ -1,4 +1,4 @@
-// 3.4.43 (09.12.2026): after the Mac key copy is refused or its deadline passes, the recovery box always ends the process,
+// 3.4.43 (09.12.2026): after the Mac key copy finishes unsuccessfully, the recovery box always ends the process,
 // and the next start runs the copy again on the untouched original item (src/main/mac-keyring-copy.ts, keyring-name.ts).
 // A signed Mac saw the old box stay open after its one button, and a folder holding only the marker went aside before the copy.
 import { after, test } from 'node:test';
@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { askInWindow, DENIED_BOX, deniedPage, keychainDenied, type DeniedStart, type DeniedWindow } from '../../../src/main/mac-keyring-copy.ts';
-import { KEYRING_MARKER, applyKeyringName, readMarker } from '../../../src/main/keyring-name.ts';
+import { askInWindow, awaitMacKeyringCopy, DENIED_BOX, deniedPage, keychainDenied, waitingPage, type CopyResult, type DeniedStart, type DeniedWindow } from '../../../src/main/mac-keyring-copy.ts';
+import { KEYRING_MARKER, finishKeyringCopy, mayCopyKeyring, readMarker } from '../../../src/main/keyring-name.ts';
 import { moveAsideOldProfile } from '../../../src/main/old-profile.ts';
 import { OLD_FOLDER, OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
 
@@ -81,9 +81,9 @@ test('a run state that cannot be written, a failing box or relaunch still ends t
   }
 });
 
-test('the box tells what to do: Try again, the Mac password twice, Allow, the time it has', () => {
-  assert.match(DENIED_BOX.detail, /Nothing was changed/);
-  assert.match(DENIED_BOX.detail, /Click Try again\. macOS then asks twice for your Mac password\. Type it and click Allow both times, within 2 minutes\./);
+test('the box tells what to do: Try again, the Mac password twice, Allow or Don’t Allow', () => {
+  assert.match(DENIED_BOX.detail, /original key were not changed/);
+  assert.match(DENIED_BOX.detail, /Click Try again.*may ask twice.*Don’t Allow to cancel/);
   assert.doesNotMatch(DENIED_BOX.detail, /Always Allow|Immer/, 'Allow, never Always Allow: the helper is not added to the item\'s trusted apps');
 });
 
@@ -122,7 +122,7 @@ test('the box is a page in an ordinary window (a native box made macOS refuse Do
   assert.ok(tryAgain.shown());
   const page = tryAgain.page();
   assert.match(page, /Autark could not get its storage key from Keychain\./);
-  assert.match(page, /within 2 minutes/);
+  assert.doesNotMatch(page, /within 2 minutes/);
   assert.equal(tryAgain.navigate('https://example.com/'), true, 'the page never leaves');
   assert.equal(tryAgain.navigate(pick(page, 'Try again')), true);
   assert.equal(await asked, DENIED_BOX.defaultId);
@@ -139,7 +139,74 @@ test('the box is a page in an ordinary window (a native box made macOS refuse Do
   assert.match(deniedPage(), /e\.key==='Escape'\)location\.href='[^']+1'/, 'Escape is Quit');
 });
 
-test('real profile: a timed-out copy changes nothing, and the next start copies the original key – no replacement', () => {
+function pendingCopy(acceptCopy = () => true) {
+  let resolve!: (result: CopyResult) => void;
+  const helper = new Promise<CopyResult>(done => { resolve = done; });
+  let quit!: () => void, reopen!: () => void, timer!: () => void;
+  const calls: string[] = [];
+  const settled = awaitMacKeyringCopy({
+    copy: () => { calls.push('copy'); return helper; },
+    explain: () => { calls.push('explain'); },
+    acceptCopy: () => { calls.push('commit'); return acceptCopy(); },
+    watch: (onQuit, onOpen) => { quit = onQuit; reopen = onOpen; return () => { calls.push('unwatch'); }; },
+    later: show => { timer = show; return () => { calls.push('cancel timer'); }; },
+  });
+  return { calls, resolve, settled, quit, reopen, timer };
+}
+
+test('a concurrent request has only Quit and cannot trigger Try again', async () => {
+  const box = fakeWindow();
+  const result = askInWindow(box.window, 'busy');
+  assert.match(deniedPage('busy'), /Another Autark window/);
+  assert.doesNotMatch(deniedPage('busy'), /Try again/);
+  box.navigate('https://autark.invalid/pick/0');
+  assert.equal(await result, DENIED_BOX.cancelId);
+});
+
+test('allow after the help timer: repeated opens only explain, then the original request completes', async () => {
+  const p = pendingCopy();
+  p.timer();
+  p.reopen();
+  p.reopen();
+  assert.deepEqual(p.calls, ['copy', 'explain', 'explain', 'explain']);
+  assert.doesNotMatch(waitingPage(), /Try again|<button/);
+  assert.match(waitingPage(), /click Allow to continue or Don’t Allow to cancel/);
+  p.resolve('copied');
+  assert.equal(await p.settled, 'migrated');
+  assert.deepEqual(p.calls, ['copy', 'explain', 'explain', 'explain', 'cancel timer', 'unwatch', 'commit']);
+});
+
+test('quit while the request is live waits for macOS; denial never commits the marker', async () => {
+  const p = pendingCopy();
+  p.quit();
+  p.quit();
+  assert.deepEqual(p.calls, ['copy', 'explain', 'explain']);
+  p.resolve('failed');
+  assert.equal(await p.settled, 'quit');
+  assert.deepEqual(p.calls, ['copy', 'explain', 'explain', 'cancel timer', 'unwatch']);
+});
+
+test('Allow after a quit request records the copy, but does not relaunch', async () => {
+  const p = pendingCopy();
+  p.quit();
+  p.resolve('copied');
+  assert.equal(await p.settled, 'quit');
+  assert.ok(p.calls.includes('commit'));
+});
+
+test('only a clean pre-read conflict permits startup under the legacy name', async () => {
+  for (const result of ['conflict', 'busy', 'failed'] as const) {
+    const p = pendingCopy();
+    p.resolve(result);
+    assert.equal(await p.settled, result);
+    assert.ok(!p.calls.includes('commit'));
+  }
+  const changedMarker = pendingCopy(() => false);
+  changedMarker.resolve('copied');
+  assert.equal(await changedMarker.settled, 'failed');
+});
+
+test('real profile: a refused copy changes nothing, and the next start copies the original key – no replacement', async () => {
   counter += 1;
   const parent = path.join(root, `real${counter}`);
   const data = path.join(parent, 'Autark');
@@ -151,23 +218,21 @@ test('real profile: a timed-out copy changes nothing, and the next start copies 
   const before = readdirSync(data).sort();
   const keys = new Map([[`${OLD_FOLDER} Safe Storage`, 'original-key']]);
 
-  // First start: the person does not answer in time.
+  // First start: the person cancels.
   assert.equal(moveAsideOldProfile({ dataDir: data, version: '0.3.44' }).kind, 'none');
-  const first = fakeApp(data);
-  assert.equal(applyKeyringName(first, 'darwin', () => 'denied'), 'denied');
-  assert.deepEqual(first.calls, [], 'no name set: nothing reads or makes a key');
+  assert.equal(mayCopyKeyring(fakeApp(data), 'darwin'), true);
+  const denied = pendingCopy(() => finishKeyringCopy(data));
+  denied.resolve('failed');
+  assert.equal(await denied.settled, 'failed');
   assert.deepEqual(readdirSync(data).sort(), before, 'nothing moved, nothing written');
   assert.deepEqual([...keys.keys()], [`${OLD_FOLDER} Safe Storage`], 'the original item alone, untouched');
 
   // Start again: the copy runs again and takes the very same bytes.
   assert.equal(moveAsideOldProfile({ dataDir: data, version: '0.3.44' }).kind, 'none');
-  let copies = 0;
-  applyKeyringName(fakeApp(data), 'darwin', () => {
-    copies += 1;
-    keys.set('Autark Safe Storage', keys.get(`${OLD_FOLDER} Safe Storage`)!);
-    return 'copied';
-  });
-  assert.equal(copies, 1);
+  const retry = pendingCopy(() => finishKeyringCopy(data));
+  keys.set('Autark Safe Storage', keys.get(`${OLD_FOLDER} Safe Storage`)!);
+  retry.resolve('copied');
+  assert.equal(await retry.settled, 'migrated');
   assert.equal(keys.get('Autark Safe Storage'), 'original-key');
   assert.equal(keys.get(`${OLD_FOLDER} Safe Storage`), 'original-key');
   assert.equal(readMarker(data), null);
@@ -194,9 +259,8 @@ test('marker-only test folder beside the old name\'s data: it stays where it is,
   assert.deepEqual(readdirSync(parent).sort(), ['Autark', OLD_FOLDER]);
   assert.equal(readMarker(data), OLD_FOLDER, 'the marker is still in place before the copy');
   assert.ok(existsSync(path.join(data, OLD_PROFILE_FILE)), 'the first run still says where the old data is');
-  let copied = false;
-  applyKeyringName(fakeApp(data), 'darwin', () => { copied = true; return 'copied'; });
-  assert.ok(copied, 'the copy ran instead of a fresh random key');
+  assert.ok(mayCopyKeyring(fakeApp(data), 'darwin'), 'the preserved marker selects the copy');
+  assert.ok(finishKeyringCopy(data));
 
   // A repair start's leftovers beside the marker still go aside, as before.
   counter += 1;

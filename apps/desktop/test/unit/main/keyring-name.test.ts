@@ -6,7 +6,7 @@ import { OLD_FOLDER } from '../../../src/shared/model/old-profile.ts';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { KEYRING_MARKER, applyKeyringName, readMarker } from '../../../src/main/keyring-name.ts';
+import { KEYRING_MARKER, applyKeyringName, finishKeyringCopy, mayCopyKeyring, readMarker } from '../../../src/main/keyring-name.ts';
 
 const root = mkdtempSync(path.join(os.tmpdir(), 'wf-keyring-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -72,30 +72,30 @@ test('Mac copy preserves a v10 fixture unchanged, then stops using the original 
     return Buffer.concat([cipher.update(blob.subarray(3)), cipher.final()]).toString('utf8');
   }
   assert.equal(openUnder(OLD_FOLDER), 'expected saved fixture');
-  applyKeyringName(app, 'darwin', () => {
-    keys.set('Autark', keys.get(OLD_FOLDER)!);
-    return 'copied';
-  });
+  assert.equal(mayCopyKeyring(app, 'darwin'), true);
+  applyKeyringName(app, 'darwin');
+  assert.deepEqual(app.calls, [`setName ${OLD_FOLDER}`, `setPath ${dir}`]);
+  keys.set('Autark', keys.get(OLD_FOLDER)!);
+  assert.equal(finishKeyringCopy(dir), true);
   assert.equal(readMarker(dir), null);
-  assert.deepEqual(app.calls, []);
   assert.equal(openUnder('Autark'), 'expected saved fixture');
   assert.equal(openUnder(OLD_FOLDER), 'expected saved fixture');
-  applyKeyringName(app, 'darwin', () => assert.fail('already migrated'));
+  assert.equal(mayCopyKeyring(fakeApp(dir), 'darwin'), false, 'already migrated');
 });
 
-test('Mac conflict keeps legacy name and marker; a denied prompt stops before starting storage', () => {
+test('Mac conflict keeps the legacy binding and the marker', () => {
   const dir = folder(OLD_FOLDER);
-  const denied = fakeApp(dir);
-  assert.equal(applyKeyringName(denied, 'darwin', () => 'denied'), 'denied');
-  assert.deepEqual(denied.calls, []);
-  assert.equal(readMarker(dir), OLD_FOLDER);
   const conflict = fakeApp(dir);
-  applyKeyringName(conflict, 'darwin', () => 'unavailable');
+  applyKeyringName(conflict, 'darwin');
   assert.deepEqual(conflict.calls, [`setName ${OLD_FOLDER}`, `setPath ${dir}`]);
   assert.equal(readMarker(dir), OLD_FOLDER);
 });
 
 test('does not try to copy unrecognized marker names or non-Mac keyrings', () => {
-  applyKeyringName(fakeApp(folder('Other Name')), 'darwin', () => assert.fail('not the original product'));
-  applyKeyringName(fakeApp(folder(OLD_FOLDER)), 'linux', () => assert.fail('Mac only'));
+  const dir = folder('Other Name');
+  assert.equal(mayCopyKeyring(fakeApp(dir), 'darwin'), false);
+  assert.equal(finishKeyringCopy(dir), false, 'a changed marker is not removed');
+  assert.equal(readMarker(dir), 'Other Name');
+  assert.equal(mayCopyKeyring(fakeApp(folder(OLD_FOLDER)), 'linux'), false);
+  assert.equal(mayCopyKeyring(fakeApp(folder(OLD_FOLDER), false), 'darwin'), false);
 });
