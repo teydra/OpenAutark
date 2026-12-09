@@ -155,3 +155,24 @@ test('the in-page script hears a text go (gone)', BOUNDED, async () => {
   const outcome = await wait(browser as never, 'ag_tom', { for: { gone: 'saving', timeoutMs: 2_000 } });
   assert.equal(outcome.met, true);
 });
+
+test('the in-page wait ends with the signal: observer and timer go at once, not at the wait\'s own time', BOUNDED, async () => {
+  const ends: string[] = [];
+  const page = {
+    document: { body: { innerText: 'Saving…' }, documentElement: {} },
+    MutationObserver: class { observe() {} disconnect() { ends.push('observer'); } },
+    setTimeout, clearTimeout: (timer: never) => { ends.push('timer'); clearTimeout(timer); }, Promise,
+  };
+  const { wait } = await import('../../../src/runtime/browser/inspect.ts');
+  const browser = {
+    tabOf: async () => ({ session: {}, page: { evaluate: async (expression: string) => runInNewContext(expression, page) as Promise<boolean> } }),
+    mark: () => undefined, review: async () => ({}),
+  };
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 30);
+  const started = Date.now();
+  const outcome = await wait(browser as never, 'ag_tom', { for: { text: 'never there', timeoutMs: 20_000 }, signal: stop.signal });
+  assert.equal(outcome.met, false);
+  assert.ok(Date.now() - started < 2_000, `${Date.now() - started}`);
+  assert.deepEqual(ends, ['observer', 'timer']);
+});

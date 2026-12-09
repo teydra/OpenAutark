@@ -1,7 +1,8 @@
 // The one way Autark waits (CEO 06.12.2026: a wait is a value any command can carry, not four loops): every `waitFor`
 // (step.ts) and the wait tools phone.wait, computer.wait and browser.wait end here. A probe only says whether it is
 // there – read again every `everyMs` (`check`), or heard of by itself (`until`).
-// Owns: the deadline, cancellation by the call's signal, a read that timed out (read again) and the answer line.
+// Owns: the deadline – one signal per wait, handed to every probe; an answer that comes after it is "not in time" –,
+// cancellation by the call's signal, a read that timed out (read again) and the answer line.
 // Never: reads a screen, a file or a chat itself, or acts.
 
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -26,7 +27,7 @@ const CLOCK: WaitClock = {
   deadline: (ms) => AbortSignal.timeout(ms),
 };
 
-/** A listener ends at its time and may then still look once (a page's snapshot): this much longer before it is cut off. */
+/** A listener is told at the deadline and may then still look once (a page's snapshot): a listener that ignores the signal is let go this much later. */
 const LISTEN_GRACE_MS = 15_000;
 
 /** A read that never returns ends with the signal. */
@@ -47,8 +48,9 @@ export async function waitUntil(probe: Probe | undefined, options: { timeoutMs: 
   const started = clock.now();
   const left = () => started + limit - clock.now();
   const result = (seen: Seen): Waited => ({ met: seen !== undefined, afterMs: Math.round(clock.now() - started), ...(seen ? { seen } : {}) });
-  const deadline = clock.deadline(probe && 'until' in probe ? limit + LISTEN_GRACE_MS : limit);
-  const signal = stop ? AbortSignal.any([stop, deadline]) : deadline;
+  const deadline = clock.deadline(limit);
+  const signal = stop ? AbortSignal.any([stop, deadline]) : deadline; // the one signal of this wait, for every probe
+  const letGo = probe && 'until' in probe ? (stop ? AbortSignal.any([stop, clock.deadline(limit + LISTEN_GRACE_MS)]) : clock.deadline(limit + LISTEN_GRACE_MS)) : signal;
   try {
     stop?.throwIfAborted();
     if (!probe) { await clock.sleep(limit, stop); return result(''); }
@@ -57,11 +59,11 @@ export async function waitUntil(probe: Probe | undefined, options: { timeoutMs: 
       const span = 'until' in probe ? Math.min(left(), probe.maxMs ?? Infinity) : left();
       const bounded = 'until' in probe && probe.maxMs !== undefined && span === probe.maxMs;
       try {
-        const seen = await within(signal, () => ('check' in probe ? probe.check(signal) : probe.until(AbortSignal.any([signal, clock.deadline(Math.ceil(span))]), Math.ceil(span))));
-        signal.throwIfAborted();
-        if (seen !== undefined && ('until' in probe || left() > 0)) return result(seen);
+        const seen = await within(letGo, () => ('check' in probe ? probe.check(signal) : probe.until(AbortSignal.any([signal, clock.deadline(Math.ceil(span))]), Math.ceil(span))));
+        stop?.throwIfAborted();
+        if (seen !== undefined && left() > 0) return result(seen); // an answer after the deadline is too late, whoever gave it
       } catch (error) {
-        signal.throwIfAborted();
+        signal.throwIfAborted(); // stopped or out of time: the outer catch tells which
         if (!(error instanceof WorkforceError && error.code === 'timeout')) throw error;
       }
       if ('check' in probe) { if (left() > 0) await clock.sleep(Math.min(left(), probe.everyMs), signal); }

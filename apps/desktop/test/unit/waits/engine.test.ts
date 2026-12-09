@@ -60,3 +60,17 @@ test('a listening probe: asked once with the time it has, and again only after a
   assert.equal((await waitUntil({ maxMs: 5_000, until: async () => { gaveUp++; return undefined; } }, { timeoutMs: 8_000 })).met, false);
   assert.equal(gaveUp, 1, 'one that gives up at once is not asked in a loop');
 });
+
+test('an answer after the deadline is too late: a listener that says yes at 200 ms of a 100 ms wait did not make it', BOUNDED, async () => {
+  let at = 0; // fake clock (Felix's case): the listener answers when the clock stands at 200 ms
+  const clock = { now: () => at, sleep: async () => {}, deadline: () => new AbortController().signal };
+  const waited = await waitUntil({ until: async () => { at = 200; return 'a line'; } }, { timeoutMs: 100, clock });
+  assert.deepEqual([waited.met, 'seen' in waited], [false, false]);
+  // and with the real clock: told at the deadline by the wait's one signal, a listener that still answers 30 ms later is late
+  const told: boolean[] = [];
+  const late = (signal: AbortSignal) => new Promise<string | undefined>((resolve) => signal.addEventListener('abort', () => { told.push(signal.aborted); setTimeout(() => resolve('late'), 30); }, { once: true }));
+  const started = Date.now();
+  assert.equal((await waitUntil({ until: late }, { timeoutMs: 100 })).met, false);
+  assert.deepEqual(told, [true]);
+  assert.ok(Date.now() - started < 1_000, `${Date.now() - started}`);
+});

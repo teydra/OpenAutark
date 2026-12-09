@@ -7,9 +7,10 @@
 import type { SurfaceWatch, ToolContext, ToolDef, ToolOutput } from '../tools/types.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
 import { lineTarget } from '../agents/chat-line.ts';
-import { conditionOf, WAIT_ARG, WAIT_FOR_PROPERTY, waitNeeds, type Condition, type WaitSurface } from './condition.ts';
+import { conditionOf, fileNeed, WAIT_ARG, WAIT_FOR_PROPERTY, waitNeeds, type Condition, type WaitSurface } from './condition.ts';
 import { waitLine, waitUntil, type Probe } from './engine.ts';
-import { fileProbe, processProbe, replyProbe } from './probes.ts';
+import { fileProbe, processProbe, replyProbe, type Verdict } from './probes.ts';
+import type { Need } from '../security/needs.ts';
 
 /** A tool with `waitsOn` takes `waitFor`, and passes the gate for what waiting reads; returns a copy. */
 export function withWaitArg(tool: ToolDef): ToolDef {
@@ -46,11 +47,11 @@ function chatsOf(value: string, args: Record<string, unknown>, ctx: ToolContext)
 interface Prepared { make(output: ToolOutput): Probe | undefined | Promise<Probe | undefined>; early?: Probe }
 
 /** The probe of a condition that must be there before the step (`early`), or the surface that makes it afterwards. */
-function prepared(condition: Condition, on: WaitSurface | 'none', args: Record<string, unknown>, ctx: ToolContext, watcher: (surface: WaitSurface) => SurfaceWatch | undefined): Prepared {
+function prepared(condition: Condition, on: WaitSurface | 'none', args: Record<string, unknown>, ctx: ToolContext, watcher: (surface: WaitSurface) => SurfaceWatch | undefined, verdict: (need: Need) => Verdict): Prepared {
   const { kind, value } = condition;
   if (!kind) return { make: () => undefined };
   if (kind === 'file' || kind === 'process' || kind === 'reply') {
-    const early = kind === 'file' ? fileProbe(value)
+    const early = kind === 'file' ? fileProbe(value, () => verdict(fileNeed(value)))
       : kind === 'process' ? processProbe(value) : replyProbe(ctx.services, ctx.agent.id, chatsOf(value, args, ctx));
     return { make: () => early, early };
   }
@@ -62,7 +63,7 @@ function prepared(condition: Condition, on: WaitSurface | 'none', args: Record<s
 }
 
 /** The call's `waitFor` made ready, undefined without one. `close` ends what the probe listens to. */
-export function prepareWait(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, watcher: (surface: WaitSurface) => SurfaceWatch | undefined): StepWait | undefined {
+export function prepareWait(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, watcher: (surface: WaitSurface) => SurfaceWatch | undefined, verdict: (need: Need) => Verdict): StepWait | undefined {
   const on = tool.waitsOn;
   if (!on || input[WAIT_ARG] === undefined) return undefined;
   const { [WAIT_ARG]: wanted, ...args } = input;
@@ -70,7 +71,7 @@ export function prepareWait(tool: ToolDef, input: Record<string, unknown>, ctx: 
   let ready: Prepared;
   try {
     condition = conditionOf(wanted as Record<string, unknown>, on, tool.name);
-    ready = prepared(condition, on, args, ctx, watcher);
+    ready = prepared(condition, on, args, ctx, watcher, verdict);
   } catch (error) {
     return { refused: `Nothing ran. ${toErrorData(error).message}` };
   }
@@ -79,8 +80,10 @@ export function prepareWait(tool: ToolDef, input: Record<string, unknown>, ctx: 
     args,
     close: () => probe?.close?.(),
     async after(output) {
-      // held: the step did not take effect (a line held back, a question without a ✓), so there is nothing to wait for.
-      if (output.isError || (output.structured as { held?: boolean } | undefined)?.held) return output;
+      // Nothing to wait for when the step did not take effect: it failed, was held back (a line, a question without a ✓)
+      // or ran only in part (a batch with done < total) – the one place that decides.
+      const { held, done, total } = (output.structured ?? {}) as { held?: boolean; done?: number; total?: number };
+      if (output.isError || held || (typeof done === 'number' && typeof total === 'number' && done < total)) return output;
       let line: string;
       try {
         ctx.status(condition.kind ? `waiting for ${condition.kind}` : 'waiting');

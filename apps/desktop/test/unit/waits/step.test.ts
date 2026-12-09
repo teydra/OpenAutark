@@ -4,14 +4,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { SurfaceWatch, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { WaitSurface } from '../../../src/runtime/waits/condition.ts';
-import { processProbe } from '../../../src/runtime/waits/probes.ts';
+import { fileProbe, processProbe } from '../../../src/runtime/waits/probes.ts';
 import { ctxFor, setup, tool } from '../tools/helpers.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 
@@ -220,4 +220,50 @@ test('a linked PC from before waitFor: said in plain words, and only for that re
   assert.equal(old.text, 'PC Tower runs an Autark without waitFor – nothing ran there. Run the step without it, then phone.wait / computer.wait / browser.wait.');
   message = 'Invalid arguments for far.press:\nwaitFor.timeoutMs: must be <= 120000';
   assert.equal((await r.call('far.press', { device: 3, waitFor: { text: 'x' } })).text, message);
+});
+
+test('waitFor.file: the gate is asked again at every look; a read error that is not "absent" ends the wait', BOUNDED, async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-wait-'));
+  t.after(() => { chmodSync(path.join(dir, 'locked'), 0o700); rmSync(dir, { recursive: true, force: true }); });
+  const file = path.join(dir, 'out.txt');
+  let verdict: 'open' | 'ask' | 'closed' = 'open';
+  const probe = fileProbe(file, () => verdict) as unknown as { check(): Promise<string | undefined> };
+  assert.equal(await probe.check(), undefined, 'absent: keeps waiting');
+  writeFileSync(file, 'x');
+  assert.match(String(await probe.check()), /is there/);
+  verdict = 'closed';
+  await assert.rejects(probe.check(), /no longer open/);
+  // ENOTDIR is absent too; EACCES is not
+  writeFileSync(path.join(dir, 'plain'), '');
+  assert.equal(await (fileProbe(path.join(dir, 'plain', 'x')) as unknown as { check(): Promise<undefined> }).check(), undefined);
+  if (process.getuid?.() === 0) return;
+  mkdirSync(path.join(dir, 'locked'));
+  chmodSync(path.join(dir, 'locked'), 0o000);
+  const r = rig();
+  const out = await r.call('line.send', { waitFor: { file: path.join(dir, 'locked', 'x'), timeoutMs: 5_000 } });
+  assert.match(out.text, /^Done\.\nThe step is done; waiting after it failed: EACCES/);
+  assert.ok(out.ms < 3_000, `${out.ms}`);
+});
+
+test('waitFor.file: the registry hands the probe the gate\'s own verdict for the file it was let read', BOUNDED, async (t) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'wf-wait-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'out.txt');
+  const r = rig();
+  let verdict: 'open' | 'closed' = 'open';
+  const seen: Array<string | undefined> = [];
+  r.h.services.security = { current: () => ({ mode: 'trust' }), gate: async () => ({ ok: true }), check: (req: { path?: string }) => { seen.push(req.path); return verdict; } } as never;
+  r.then(() => { verdict = 'closed'; writeFileSync(file, 'one'); });
+  const out = await r.call('line.send', { waitFor: { file, timeoutMs: 5_000 } });
+  assert.match(out.text, /waiting after it failed: Waiting for .*out\.txt stopped: reading it is no longer open\.$/);
+  assert.ok(seen.length >= 2 && seen.every((p) => p === file), `${seen}`);
+});
+
+test('a batch that ran only in part is not waited for: the one place that decides is the step\'s wait', BOUNDED, async () => {
+  const r = rig();
+  r.answers({ content: [{ type: 'text', text: 'Batch: 1 of 2 steps done.' }], structured: { done: 1, total: 2 } });
+  const part = await r.call('page.press', { waitFor: { text: 'Never', timeoutMs: 5_000 } });
+  assert.deepEqual([part.text, part.ms < 2_000, r.asked.length], ['Batch: 1 of 2 steps done.', true, 0]);
+  r.answers({ content: [{ type: 'text', text: 'Batch: 2 of 2 steps done.' }], structured: { done: 2, total: 2 } });
+  assert.match((await r.call('page.press', { waitFor: { text: 'Never', timeoutMs: 200 } })).text, LATE);
 });

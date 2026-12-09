@@ -172,6 +172,18 @@ test('wait: event-driven on text, address and change; times out with a sentence'
   assert.deepEqual([late.ok, late.error], [false, 'Waited 0.1 s – the page did not change.']);
 });
 
+test('wait cancel: ends this agent\'s waits on the tab at once, watching stops, another agent\'s wait goes on', async () => {
+  const { driver } = setup({ tree: checkoutTree(), text: 'Loading' });
+  const mine = driver.call({ action: 'wait', agent, wait: { text: 'Done', timeoutMs: 20_000 } });
+  const other = { id: 'ag_bob', name: 'Bob' };
+  const theirs = driver.call({ action: 'wait', agent: other, wait: { text: 'Never', timeoutMs: 300 } });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await driver.call({ action: 'wait', agent, wait: { cancel: true } })).ok, true);
+  assert.equal(await Promise.race([mine.then(() => 'mine'), theirs.then(() => 'theirs')]), 'mine');
+  assert.deepEqual([(await mine).ok, (await mine).error], [false, 'Stopped.']);
+  assert.match((await theirs).error!, /did not appear/);
+});
+
 test('console and network through the driver: buffers from attach, secrets hidden', async () => {
   const { driver, dbg } = setup();
   await driver.call({ action: 'tabs', agent });

@@ -1,26 +1,45 @@
 // The probes that need no screen: a file that appears or changes, a process that ends, an answer in a chat. The screen,
 // phone and page probes live with their domains (their wait tools' `watches`).
-// Owns: these three reads. Never: keeps time (engine.ts), or reads a chat the agent is no member of.
+// Owns: these three reads, and that a file is read only while the gate still lets it. Never: keeps time (engine.ts), or reads a chat the agent is no member of.
 
-import { statSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { memberName } from '../chat/titles.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { readPrograms } from '../system/memory-reading.ts';
 import type { Probe } from './engine.ts';
+import type { SecurityService } from '../security/service.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 
-const look = (file: string) => { try { return statSync(file); } catch { return undefined; } };
+/** What the gate says of a read now (security.check): open, would ask, closed. */
+export type Verdict = ReturnType<SecurityService['check']>;
+const RANK: Record<Verdict, number> = { open: 0, ask: 1, closed: 2 };
 
-/** Met once the file is there and is not what it was when the probe was made. */
-export function fileProbe(file: string): Probe {
-  const before = look(file);
+type Look = { stat: Stats } | { absent: true } | { error: Error };
+/** One look at the file, never blocking the loop: absent (ENOENT/ENOTDIR) is an answer, any other error is not. */
+const look = (file: string): Promise<Look> => stat(file).then((found) => ({ stat: found }), (error: NodeJS.ErrnoException) => (error.code === 'ENOENT' || error.code === 'ENOTDIR' ? { absent: true } : { error }));
+
+/**
+ * Met once the file is there and is not what it was when the probe was made. The call passed the gate for this file once;
+ * `verdict` (the registry's own gate decision for the same need) is asked again before every look and may not have got
+ * stricter (a link pointed elsewhere, a setting changed). A read that fails for another reason than "absent" ends the wait.
+ */
+export function fileProbe(file: string, verdict: () => Verdict = () => 'open'): Probe {
+  const allowed = RANK[verdict()];
+  const first = look(file);
   return {
     everyMs: 500,
     async check() {
-      const now = look(file);
-      if (!now || (before && now.size === before.size && now.mtimeMs === before.mtimeMs)) return undefined;
-      return `${file} ${before ? 'changed' : 'is there'} (${now.size} bytes)`;
+      if (RANK[verdict()] > allowed) throw new WorkforceError('forbidden', `Waiting for ${file} stopped: reading it is no longer open.`);
+      const now = await look(file);
+      if ('error' in now) throw new WorkforceError('unavailable', now.error.message);
+      if ('absent' in now) return undefined;
+      const was = await first;
+      const before = 'stat' in was ? was.stat : undefined;
+      if (before && now.stat.size === before.size && now.stat.mtimeMs === before.mtimeMs) return undefined;
+      return `${file} ${before ? 'changed' : 'is there'} (${now.stat.size} bytes)`;
     },
   };
 }

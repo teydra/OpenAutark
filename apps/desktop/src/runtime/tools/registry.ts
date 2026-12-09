@@ -46,7 +46,7 @@ import { noteLearned } from './learned.ts';
 import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
-import { gateToolCall } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
+import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
 import { prepareWait, withWaitArg } from '../waits/step.ts';
 import { WAIT_ARG } from '../waits/condition.ts';
@@ -322,7 +322,7 @@ export class Registry implements ToolRegistry {
     let output: ToolOutput;
     let thrown: unknown;
     try {
-      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, ctx);
+      output = company ? await forward(company, tool, input, ctx) : await this.execute(tool, input, ctx, action);
     } catch (error) {
       thrown = error;
       // A throw after an external call started may still have had an effect: never retry blindly.
@@ -338,10 +338,10 @@ export class Registry implements ToolRegistry {
     return finalOutput;
   }
 
-  private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutput> {
+  private async execute(tool: ToolDef, input: Record<string, unknown>, ctx: ToolContext, action: ActionDescription): Promise<ToolOutput> {
     const remote = ctx.deviceId !== undefined && tool.remote && ctx.deviceId !== safeSelfId(ctx.services);
     if (!remote) {
-      const wait = prepareWait(tool, input, ctx, (surface) => this.watcher(surface));
+      const wait = prepareWait(tool, input, ctx, (surface) => this.watcher(surface), (need) => verdictOf(ctx.services.security, tool, need, input, action, ctx));
       if (!wait) return normalizeOutput(await tool.run(input, ctx));
       if ('refused' in wait) return failure(wait.refused);
       try { return await wait.after(normalizeOutput(await tool.run(wait.args, ctx))); } finally { wait.close(); }

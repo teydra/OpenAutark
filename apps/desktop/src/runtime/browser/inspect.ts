@@ -70,14 +70,16 @@ export async function evaluate(browser: BrowserService, key: string, input: { ta
 
 export interface WaitFor { text?: string; gone?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number }
 
-/** In the page: resolves true when `text` shows or `gone` no longer does (without either, at the first DOM change), false after `ms`. A MutationObserver, no polling. */
+/** In the page: resolves true when `text` shows or `gone` no longer does (without either, at the first DOM change), false after `ms` or when `globalThis.__wfStop[arg.id]()` is called. A MutationObserver, no polling. */
 const OBSERVE = `(function (arg) {
   return new Promise(function (resolve) {
     var want = (arg.text || arg.gone || '').toLowerCase();
     var met = function () { return !!want && !!document.body && ((document.body.innerText || '').toLowerCase().indexOf(want) >= 0) !== !!arg.gone; };
     if (met()) { resolve(true); return; }
     var done = false;
-    var finish = function (value) { if (done) return; done = true; observer.disconnect(); clearTimeout(timer); resolve(value); };
+    var stops = globalThis.__wfStop = globalThis.__wfStop || {};
+    var finish = function (value) { if (done) return; done = true; observer.disconnect(); clearTimeout(timer); delete stops[arg.id]; resolve(value); };
+    stops[arg.id] = function () { finish(false); };
     var observer = new MutationObserver(function () { if (!want || met()) finish(true); });
     observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: !!want });
     var timer = setTimeout(function () { finish(false); }, arg.ms);
@@ -87,13 +89,23 @@ const OBSERVE = `(function (arg) {
 const destroyed = (error: unknown) => /Execution context was destroyed|navigat|Target closed|frame was detached/i.test(String(error));
 
 /** Waits for text in the page, its going or the first change; a navigation counts as a change and re-arms a text or gone wait on the new page. */
-async function observe(page: PageLike, { text, gone }: WaitFor, deadline: number): Promise<boolean> {
-  if (!page.evaluate) throw new WorkforceError('unavailable', 'This browser cannot wait for page changes.');
+async function observe(page: PageLike, { text, gone }: WaitFor, deadline: number, signal: AbortSignal): Promise<boolean> {
+  const evaluate = page.evaluate?.bind(page);
+  if (!evaluate) throw new WorkforceError('unavailable', 'This browser cannot wait for page changes.');
+  const id = ++observing;
+  // On abort the observer and timer in the page end now, not at their own time.
+  const stop = () => { void Promise.resolve(evaluate(`(globalThis.__wfStop || {})[${id}] && globalThis.__wfStop[${id}]()`)).catch(() => undefined); };
+  signal.addEventListener('abort', stop, { once: true });
+  try { return await lookUntil(page, evaluate, { text, gone }, deadline, signal, id); } finally { signal.removeEventListener('abort', stop); }
+}
+let observing = 0;
+
+async function lookUntil(page: PageLike, evaluate: NonNullable<PageLike['evaluate']>, { text, gone }: WaitFor, deadline: number, signal: AbortSignal, id: number): Promise<boolean> {
   for (;;) {
     const ms = deadline - Date.now();
-    if (ms <= 0) return false;
+    if (ms <= 0 || signal.aborted) return false;
     try {
-      return (await page.evaluate(`${OBSERVE}(${JSON.stringify({ text: text ?? '', gone, ms })})`)) === true;
+      return (await evaluate(`${OBSERVE}(${JSON.stringify({ text: text ?? '', gone, ms, id })})`)) === true;
     } catch (error) {
       if (!destroyed(error)) throw error;
       if (!text && !gone) return true; // the page navigated: that is a change
@@ -102,8 +114,16 @@ async function observe(page: PageLike, { text, gone }: WaitFor, deadline: number
   }
 }
 
+/** `work`'s answer, or false the moment `signal` aborts (Playwright's own wait runs out at its timeout, which is no later than the deadline). */
+function unlessStopped(signal: AbortSignal, work: Promise<boolean>): Promise<boolean> {
+  if (signal.aborted) return Promise.resolve(false);
+  let onAbort!: () => void;
+  const stopped = new Promise<boolean>((resolve) => { onAbort = () => resolve(false); signal.addEventListener('abort', onAbort, { once: true }); });
+  return Promise.race([work, stopped]).finally(() => signal.removeEventListener('abort', onAbort));
+}
+
 /** One condition, event-driven, for browser.wait and a page step's `waitFor` (the caller bounds the time); answers whether it came and the change list. */
-export async function wait(browser: BrowserService, key: string, input: { tab?: string; for: WaitFor; full?: boolean; use?: UseContext }): Promise<Reviewed & { met: boolean; waitedMs: number }> {
+export async function wait(browser: BrowserService, key: string, input: { tab?: string; for: WaitFor; full?: boolean; use?: UseContext; signal?: AbortSignal }): Promise<Reviewed & { met: boolean; waitedMs: number }> {
   const conditions = [input.for.text, input.for.gone, input.for.url, input.for.change, input.for.idle].filter((value) => value !== undefined && value !== false && value !== '');
   if (conditions.length !== 1) throw new WorkforceError('bad_request', 'Wait for exactly one of text, gone, url, change or idle.');
   const ms = Math.max(input.for.timeoutMs ?? 10_000, 100);
@@ -111,16 +131,17 @@ export async function wait(browser: BrowserService, key: string, input: { tab?: 
   const before = browser.mark(session, page);
   const started = Date.now();
   const deadline = started + ms;
+  const signal = input.signal ?? new AbortController().signal;
   let met: boolean;
   if (input.for.url) {
     const matches = urlMatcher(input.for.url);
     if (matches(page.url())) met = true;
     else if (!page.waitForURL) throw new WorkforceError('unavailable', 'This browser cannot wait for an address.');
-    else met = await page.waitForURL((url) => matches(url.href), { timeout: ms, waitUntil: 'commit' }).then(() => true, () => false);
+    else met = await unlessStopped(signal, page.waitForURL((url) => matches(url.href), { timeout: ms, waitUntil: 'commit' }).then(() => true, () => false));
   } else if (input.for.idle) {
-    met = await page.waitForLoadState('networkidle', { timeout: ms }).then(() => true, () => false);
+    met = await unlessStopped(signal, page.waitForLoadState('networkidle', { timeout: ms }).then(() => true, () => false));
   } else {
-    met = await observe(page, input.for, deadline);
+    met = await observe(page, input.for, deadline, signal);
   }
   const waitedMs = Date.now() - started;
   return { ...await browser.review(session, page, before, input.full), met, waitedMs };

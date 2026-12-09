@@ -13,7 +13,15 @@ import type { SideTab } from './tab.ts';
 const IDLE_MS = 500;
 const DEFAULT_MS = 10_000;
 
-export interface WaitDeps { now(): number }
+export interface WaitDeps { now(): number; agent?: string }
+
+/** The waits running on a tab, by the agent that waits: `cancelWaits` ends them when its call was stopped or ran out of time. */
+const running = new WeakMap<SideTab, Map<string, Set<() => void>>>();
+
+/** Ends this agent's waits on `tab` now: their observers and timers go, each answers "Stopped.". */
+export function cancelWaits(tab: SideTab, agent: string): void {
+  for (const end of [...(running.get(tab)?.get(agent) ?? [])]) end();
+}
 
 export async function waitFor(tab: SideTab, wait: NonNullable<SideBrowserCall['wait']>, deps: WaitDeps): Promise<{ ok: true; note: string } | { ok: false; error: string }> {
   const timeout = Math.min(SIDE_WAIT_MAX_MS, wait.timeoutMs ?? DEFAULT_MS);
@@ -51,9 +59,15 @@ export async function waitFor(tab: SideTab, wait: NonNullable<SideBrowserCall['w
     let checking = false;
     let again = false;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
+    const agents = running.get(tab) ?? new Map<string, Set<() => void>>();
+    const mine = agents.get(deps.agent ?? '') ?? new Set<() => void>();
+    running.set(tab, agents.set(deps.agent ?? '', mine));
+    const stop = () => finish({ ok: false, error: 'Stopped.' });
+    mine.add(stop);
     const finish = (result: { ok: true; note: string } | { ok: false; error: string }) => {
       if (done) return;
       done = true;
+      mine.delete(stop);
       offEvent(); offChange();
       clearTimeout(timer); clearTimeout(idleTimer);
       if (watched) void tab.watch(false);

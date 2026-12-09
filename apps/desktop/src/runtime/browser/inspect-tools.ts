@@ -29,12 +29,17 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
     let look: { met: boolean; error?: string; changed?: boolean; page: ReturnType<typeof sidePage>; body: string } | undefined;
     const probe: Probe = {
       ...(place === 'own' ? {} : { maxMs: SIDE_WAIT_MAX_MS }),
-      async until(_signal, ms) {
+      async until(signal, ms) {
         if (place === 'own') {
-          const outcome = await wait(browser, ctx.agent.id, { tab: on.tab, for: { ...condition, timeoutMs: ms }, full: on.full, use: useOf(ctx) });
+          const outcome = await wait(browser, ctx.agent.id, { tab: on.tab, for: { ...condition, timeoutMs: ms }, full: on.full, use: useOf(ctx), signal });
           look = { met: outcome.met, changed: outcome.changed, page: outcome, body: outcome.changes.text };
         } else {
-          const result = await sideCall(ctx, { action: 'wait', wait: { ...condition, timeoutMs: ms }, ...sideOn(ctx, place, on) }, 'any');
+          const where = sideOn(ctx, place, on);
+          // The person's browser cannot hear this signal: on abort it is told to end this agent's wait on that tab.
+          const cancel = () => { void sideCall(ctx, { action: 'wait', wait: { cancel: true }, ...where }, 'any').catch(() => undefined); };
+          signal.addEventListener('abort', cancel, { once: true });
+          let result: Awaited<ReturnType<typeof sideCall>>;
+          try { result = await sideCall(ctx, { action: 'wait', wait: { ...condition, timeoutMs: ms }, ...where }, 'any'); } finally { signal.removeEventListener('abort', cancel); }
           look = { met: result.ok, error: result.error, page: sidePage(result), body: result.changes ?? result.text ?? '' };
         }
         return look.met ? `\n${pageText(ctx, place, look.page, look.body)}` : undefined;
@@ -138,7 +143,8 @@ export function inspectTools(browser: BrowserService, places: Places): ToolDef[]
       const waited = await waitUntil(probe, { timeoutMs: args.timeoutMs ?? 10_000, signal: ctx.signal });
       const seen = look();
       if (!seen) return text(waitLine(waited));
-      const { page, met, changed } = seen;
+      const { page, changed } = seen;
+      const met = waited.met; // an answer after the deadline came too late (engine.ts)
       const more = place === 'own' ? ` · page ${changed ? 'changed' : 'did not change'}` : !met && seen.error ? ` (${seen.error.slice(0, 200)})` : '';
       return { ...text(pageText(ctx, place, page, seen.body, waitLine({ met, afterMs: waited.afterMs }, { more }))), structured: { url: page.url, tab: page.tab, met, ...(place === 'own' ? { changed } : {}) } };
     },

@@ -18,7 +18,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import type { ActionDescription, ToolContext, ToolDef } from '../tools/types.ts';
-import type { SecurityService } from './service.ts';
+import type { GateRequest, SecurityService } from './service.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { siteOfUrl } from '../../shared/model/security-settings.ts';
@@ -117,6 +117,20 @@ export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Nee
   return `${fingerprintOf(tool.name, effect)}:${need.capability}`;
 }
 
+/** What one need asks of the gate: the gate (gateToolCall) and a wait that looks again later (verdictOf) build it the same way. */
+function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): GateRequest {
+  return {
+    agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args),
+    ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}),
+    ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
+  };
+}
+
+/** The gate's answer to one need now, without asking anyone (a wait's later look at a file the call was let read: security.check, the gate's own decision). */
+export function verdictOf(security: SecurityService | undefined, tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): 'open' | 'ask' | 'closed' {
+  return security?.check(requestOf(tool, need, args, action, ctx)) ?? 'open';
+}
+
 /**
  * Passes the call through the gate: undefined when it may run, else my text why not (each need in turn). `ctx.agent` is
  * the calling agent (a stand-in for a linked PC's or another company's agent); this runtime's settings decide.
@@ -130,11 +144,7 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
   try { data = ctx.services.paths.data; } catch { data = undefined; }
   const needs = needsOf(tool, args, action, { agentId: ctx.agent.id, deviceId: ctx.deviceId, skill, data }, () => { try { return ctx.services.secrets.list(); } catch { return []; } });
   for (const need of needs) {
-    const result = await security.gate({
-      agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args),
-      ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}),
-      ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
-    });
+    const result = await security.gate(requestOf(tool, need, args, action, ctx));
     if (!result.ok) return result.text;
   }
   return undefined;

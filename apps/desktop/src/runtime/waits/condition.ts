@@ -50,12 +50,15 @@ export function conditionOf(wanted: Record<string, unknown>, on: WaitsOn, tool: 
   return { kind, value, timeoutMs };
 }
 
+/** The gate's need for reading the file a `waitFor.file` names – the one place it is made (the call's gate and the probe's looks). */
+export const fileNeed = (file: string): Need => ({ capability: 'read', path: file.trim() });
+
 /** What waiting reads beyond the step: a file it names, and the PC's screen unless the step is a computer step itself. */
 export function waitNeeds(args: Record<string, unknown>, gate: SecuritySwitch | undefined, on: WaitsOn): Need[] {
   const wanted = args[WAIT_ARG] as Record<string, unknown> | undefined;
   if (!wanted || typeof wanted !== 'object') return [];
   const needs: Need[] = [];
-  if (typeof wanted.file === 'string') needs.push({ capability: 'read', path: wanted.file.trim() });
+  if (typeof wanted.file === 'string') needs.push(fileNeed(wanted.file));
   const screen = (wanted.window !== undefined && on !== 'phone') || (on === 'screen' && (wanted.text !== undefined || wanted.gone !== undefined));
   if (screen && gate !== 'computer') needs.push({ capability: 'computer' });
   return needs;
