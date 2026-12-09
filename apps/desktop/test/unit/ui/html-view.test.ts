@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
-import { HTML_PAGE_CSP, pageDoc } from '../../../src/shared/files/html-page.ts';
+import { HTML_PAGE_CSP, PAGE_STRIP } from '../../../src/shared/files/html-page.ts';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
@@ -26,6 +26,7 @@ test('a click on an .html attachment opens the pane on the desktop too; both tab
   assert.match(read('src/ui/chat/Attachments.tsx'), /if \(desktop\) return .*\|\| textKind\(attachment\.mime, attachment\.name\) === 'html';/);
   const frame = read('src/ui/workspace/HtmlPage.tsx');
   assert.match(frame, /<iframe class="pane-html" sandbox="" srcdoc=\{pageDoc\(props\.html\)\}/);
+  assert.match(frame, /import \{ pageDoc \} from '\.\/page-doc\.ts'/);
   assert.doesNotMatch(frame.replace(/^\/\/.*$/gm, ''), /allow-/, 'no script, no origin');
   const media = read('src/ui/workspace/MediaView.tsx');
   assert.match(media, /if \(kind === 'html'\) return <HtmlPage /);
@@ -33,12 +34,14 @@ test('a click on an .html attachment opens the pane on the desktop too; both tab
   assert.match(read('src/ui/workspace/FileView.tsx'), /html \? <HtmlPage html=\{doc\.text\}/);
 });
 
-test('the frame\'s page starts with the page policy and loses a meta refresh; the policy is the printer\'s one', () => {
-  const letter = '<html><head><meta charset="utf-8"><META http-equiv="Refresh" content="0; url=https://example.com"></head><body><p>Hallo</p><script>x()</script></body></html>';
-  const doc = pageDoc(letter);
-  assert.ok(doc.startsWith(`<!doctype html><meta http-equiv="Content-Security-Policy" content="${HTML_PAGE_CSP}">`), 'the policy comes first, after the doctype that keeps standards mode');
-  assert.doesNotMatch(doc, /refresh/i);
-  assert.match(doc, /<p>Hallo<\/p>/, 'the letter is kept');
+test('the frame\'s page is parsed, not patched: PAGE_STRIP names every target and hint, the policy is the printer\'s one (window test: file-tab-window)', () => {
+  assert.deepEqual([...PAGE_STRIP.tags].sort(), ['base', 'link', 'meta'], 'a base, a resource hint or a refresh would move or feed the frame');
+  assert.deepEqual([...PAGE_STRIP.attrs].sort(), ['action', 'formaction', 'href', 'xlink:href'], 'every target a click or a submit could follow');
+  const doc = read('src/ui/workspace/page-doc.ts');
+  assert.match(doc, /purify\.sanitize\(html, \{ WHOLE_DOCUMENT: true, FORBID_TAGS: \[\.\.\.PAGE_STRIP\.tags\], FORBID_ATTR: \[\.\.\.PAGE_STRIP\.attrs\] \}\)/);
+  assert.match(doc, /DOMPurify\(window\)/, 'its own instance: the Markdown hooks sit on the shared one');
+  assert.match(doc, /return `<!doctype html><meta http-equiv="Content-Security-Policy" content="\$\{HTML_PAGE_CSP\}">\$\{page\}`/, 'the policy comes first, after the doctype that keeps standards mode');
+  assert.doesNotMatch(read('src/shared/files/html-page.ts'), /REFRESH|\.replace\(/, 'no regex on HTML');
   assert.match(HTML_PAGE_CSP, /^default-src 'none'; /, 'no script, nothing fetched');
   assert.match(read('src/main/print-pdf.ts'), /'Content-Security-Policy': HTML_PAGE_CSP/, 'one policy for the frame and the printed page');
 });

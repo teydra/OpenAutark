@@ -15,7 +15,7 @@ import type { HiddenWindow, Serve } from '../../../src/main/hidden-jobs.ts';
 import { HTML_PAGE_CSP } from '../../../src/shared/files/html-page.ts';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
 import { HostBridgeClient, createElectronHost } from '../../../src/runtime/host-electron.ts';
-import { parseRuntimeMessage, type HostRequest } from '../../../src/shared/api/host-bridge.ts';
+import { PDF_LIMITS, parseRuntimeMessage, type HostRequest } from '../../../src/shared/api/host-bridge.ts';
 
 function printer(load?: (serve: Serve, url: string) => Promise<void>) {
   const log: string[] = [];
@@ -29,6 +29,7 @@ function printer(load?: (serve: Serve, url: string) => Promise<void>) {
         load: load ? (url) => load(serve, url) : async (url) => {
           const answer = await serve(new Request(url));
           assert.equal(answer.headers.get('Content-Security-Policy'), HTML_PAGE_CSP);
+          assert.equal(answer.headers.get('X-DNS-Prefetch-Control'), 'off', 'the page may name a host, the engine is asked not to resolve it ahead');
           assert.equal((await serve(new Request(`${PRINT_ORIGIN}/job/999`))).status, 404, 'only the running job');
           page = await answer.text();
         },
@@ -47,7 +48,7 @@ test('print: the page is served to its own window, which is closed after the job
   assert.equal(new TextDecoder().decode(one), '%PDF-of <p>one</p>');
   assert.equal(new TextDecoder().decode(two), '%PDF-of <p>two</p>');
   assert.deepEqual(log, ['open', 'destroy', 'open', 'destroy']);
-  assert.match(HTML_PAGE_CSP, /^default-src 'none'; /, 'no script, nothing from the network');
+  assert.match(HTML_PAGE_CSP, /^default-src 'none'; /, 'no script, nothing loaded');
 });
 
 test('print: a page that never loads ends in a timeout and its window goes', async () => {
@@ -90,6 +91,14 @@ test('pdf.print crosses the host bridge: the runtime asks, main prints the HTML 
   assert.equal(new TextDecoder().decode(await asked), '%PDF-<p>x</p>');
   await assert.rejects(main.handle({ id: 2, type: 'host', op: 'pdf.print', args: { html: 7 } } as unknown as HostRequest), /Invalid html/);
   await assert.rejects(new HostServices({} as HostServicesDeps).handle(sent[0]!), /PDFs are not available/);
+});
+
+test('pdf.print: a PDF over the limit is refused with a clear error before it crosses the bridge; one at the limit goes', async () => {
+  const main = (bytes: number) => new HostServices({ pdf: async () => new Uint8Array(bytes) } as unknown as HostServicesDeps);
+  const ask = { id: 1, type: 'host', op: 'pdf.print', args: { html: '<p>x</p>' } } as HostRequest;
+  assert.equal(PDF_LIMITS.bytes, 50_000_000);
+  await assert.rejects(main(PDF_LIMITS.bytes + 1).handle(ask), /The PDF is too large \(51 MB; the limit is 50 MB\)\. Use fewer or smaller pictures/);
+  assert.equal(((await main(PDF_LIMITS.bytes).handle(ask)) as { data: Uint8Array }).data.length, PDF_LIMITS.bytes);
 });
 
 test('files.write to a .pdf path runs through the printer: a real PDF with its pages is on disk', async (t) => {

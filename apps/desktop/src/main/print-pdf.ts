@@ -1,6 +1,8 @@
 // 08.12.2026: HTML → PDF with nothing to install (host op 'pdf.print', behind files.write of a .pdf): one more queue of
-// hidden-window jobs (hidden-jobs.ts) whose window runs no script and reaches only the one page it prints
-// (wf-file://print/job/<n>, served with HTML_PAGE_CSP: inline styles and data: pictures and fonts only). A fresh window per job.
+// hidden-window jobs (hidden-jobs.ts) whose window runs no script, loads nothing but inline styles and data: pictures and
+// fonts (HTML_PAGE_CSP, a header), navigates nowhere and reaches only the one page it prints (wf-file://print/job/<n>).
+// A fresh window per job. What it does not stop: a link or form naming a host may still make the engine resolve that name
+// (DNS) – X-DNS-Prefetch-Control: off asks it not to; the page's author is our own agent, which has network tools anyway.
 // Owns: the print job, its route and its limits. Never: imports electron values (hidden-windows.ts injects the window),
 // serves anything but the running job's HTML, or writes a file (the runtime does).
 
@@ -19,7 +21,7 @@ export class PdfPrinter {
   constructor(deps: HiddenJobsDeps) {
     this.jobs = new HiddenJobs(deps, {
       serve: async (request) => (this.job && request.url === this.job.url
-        ? body(this.job.html, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_PAGE_CSP })
+        ? body(this.job.html, 'text/html; charset=utf-8', { 'Content-Security-Policy': HTML_PAGE_CSP, 'X-DNS-Prefetch-Control': 'off' })
         : status(404)),
       gone: () => this.job?.fail(new WorkforceError('internal', 'The page could not be printed: its window closed.')),
       openFailed: 'No PDF can be made: the print window did not open.',

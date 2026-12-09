@@ -175,7 +175,9 @@ export class HostServices {
         if (!this.deps.pdf) throw new WorkforceError('unavailable', 'PDFs are not available in this build of the app.');
         const { html } = args;
         if (typeof html !== 'string' || html.length > PDF_LIMITS.htmlChars) bad('Invalid html.');
-        return { data: ownBytes(await this.deps.pdf(html)) } satisfies Result<'pdf.print'>;
+        const pdf = await this.deps.pdf(html);
+        if (pdf.length > PDF_LIMITS.bytes) throw new WorkforceError('bad_request', `The PDF is too large (${Math.ceil(pdf.length / 1e6)} MB; the limit is ${PDF_LIMITS.bytes / 1e6} MB). Use fewer or smaller pictures and print again.`);
+        return { data: ownBytes(pdf) } satisfies Result<'pdf.print'>;
       }
       case 'sideBrowser': // B-055: main/side-driver answers when wired
         if (!this.deps.sideBrowser) throw new WorkforceError('unavailable', 'The side browser is not available in this window.');

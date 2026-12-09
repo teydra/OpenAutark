@@ -144,6 +144,26 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   assert.match(await field.inputValue(), /^<!doctype html>/, 'Edit shows the code to whoever wants it');
   await mode.getByRole('button', { name: 'Read' }).click();
 
+  // ---- 09.12.2026: nothing in the page can replace the preview's document (the sandbox alone lets a link do it)
+  const linked = path.join(elsewhere, 'links.html');
+  await writeFile(linked, '<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=about:blank"><base href="about:blank">'
+    + '<link rel="dns-prefetch" href="//example.invalid"><link rel="preload" href="x.css" as="style"><style>body{margin:32px}</style></head>'
+    + '<body><h1 id="t">Mit Links</h1><p style="color:rgb(255, 0, 0)"><a id="go" href="about:blank">weiter</a></p>'
+    + '<form id="f" action="about:blank"><button id="send" type="submit" formaction="about:blank">Senden</button></form></body></html>');
+  await openPath(linked);
+  const preview = page.frameLocator('.pane-file iframe.pane-html');
+  await preview.locator('h1').waitFor();
+  assert.equal(await preview.locator('base, link, meta[http-equiv="refresh"]').count(), 0, 'no base, resource hint or refresh in the frame');
+  assert.equal(await preview.locator('[href], [action], [formaction]').count(), 0, 'a link keeps its text, not its target');
+  assert.equal(await preview.locator('#go').textContent(), 'weiter');
+  assert.equal(await preview.locator('body').evaluate((el) => getComputedStyle(el).marginLeft), '32px', 'the page\'s <style> stays');
+  assert.equal(await preview.locator('p').evaluate((el) => getComputedStyle(el).color), 'rgb(255, 0, 0)', 'its style attributes stay');
+  await preview.locator('#go').click();
+  await preview.locator('#send').click();
+  await page.waitForTimeout(800);
+  assert.equal(await preview.locator('h1').textContent(), 'Mit Links', 'a click and a submit leave the preview\'s document in place');
+  assert.equal(await preview.locator('meta[http-equiv="Content-Security-Policy"]').count(), 1, 'and its policy with it');
+
   // ---- typing, the dot in its cell, Ctrl+S; nothing shifts
   const note = path.join(elsewhere, 'note.md');
   await writeFile(note, 'first line\r\nsecond line\r\n');
