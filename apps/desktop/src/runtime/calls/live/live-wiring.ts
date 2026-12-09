@@ -18,6 +18,7 @@ import { Digest } from './digest.ts';
 import { CallFloor } from '../floor/floor-of.ts';
 import { quiet } from '../call-row.ts';
 import { CallLive, type CallSource } from './hub.ts';
+import { readShown, watchShown } from './shown.ts';
 import { CallStops } from './stop.ts';
 import { briefText, voiceBrief } from './voice-context.ts';
 import { createChatOpener, type ChatOpener } from '../../decision/engine-runner.ts';
@@ -30,6 +31,8 @@ export interface Live {
   bridge: Bridge;
   stops: CallStops;
   digest: Digest;
+  /** A share was said or ended on a leg: the call's live state takes it (shown.ts). */
+  shown(callId: string): void;
   stop(): void;
 }
 
@@ -75,9 +78,11 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     toolCall: (entry, name, args) => voiceTool({ hub, bridge, stops, digest }, entry, name, args),
   };
   const untap = tapMessages(hub, () => services);
+  const unshown = watchShown(services, hub, log);
   return {
     hub, bridge, stops, digest,
-    stop: () => { untap(); digest.stop(); bridge.stop(); hub.stop(); },
+    shown: (callId) => readShown(hub, log, callId),
+    stop: () => { untap(); unshown(); digest.stop(); bridge.stop(); hub.stop(); },
   };
 }
 

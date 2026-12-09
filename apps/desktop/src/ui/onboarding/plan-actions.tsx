@@ -32,6 +32,8 @@ let flow: PlanFlow | null = null;
 let rescan: (() => void) | null = null;
 /** The scan the last flow read, for "Start again". */
 let lastReport: () => DetectionReport | null = () => null;
+/** The mounted setup's latest scan, shared by row sign-in. */
+let setupReport: () => DetectionReport | null = () => null;
 
 /**
  * The person opened the sign-in page again (Vera 08.12.2026): the runtime starts the sign-in's wait over and hands back
@@ -56,14 +58,22 @@ function startPlan(provider: PlanProvider, report: () => DetectionReport | null)
   });
 }
 
-/** Registers the mounted setup's scan for finished flows. */
-export function usePlanRescan(onFinished: () => void): void {
+export function signInPlan(provider: PlanProvider): void {
+  startPlan(provider, setupReport);
+}
+
+/** Registers the mounted setup's scan and report for plan flows. */
+export function usePlanRescan(onFinished: () => void, report: () => DetectionReport | null): void {
   const latest = useRef(onFinished);
   latest.current = onFinished;
+  const latestReport = useRef(report);
+  latestReport.current = report;
   useEffect(() => {
     const own = () => latest.current();
+    const ownReport = () => latestReport.current();
     rescan = own;
-    return () => { if (rescan === own) rescan = null; };
+    setupReport = ownReport;
+    return () => { if (rescan === own) rescan = null; if (setupReport === ownReport) setupReport = () => null; };
   }, []);
 }
 

@@ -41,11 +41,10 @@ export const installSteps = {
       <li>Close the window. Then double-click the file.</li>
     </ol>
     <p><strong>Nothing happens?</strong> Check that the box or switch from step 3 is on. Then double-click the file again.</p>
-    <p><strong>No window on Ubuntu?</strong> Click the ${app.name} icon in the top bar. Then choose: ${ui('Open')}</p>
     <p>Still nothing? <a href="${maker.contactUrl}">Get help with ${app.name} on Linux</a>. Tell us which Linux version you use.</p>
     <details class="more-ways">
       <summary>Other ways to install</summary>
-      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads ${app.name}, checks it, adds it to your app menu and starts it. It asks for your password only if a system package is missing.</p>
+      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads ${app.name}, checks it, adds it to your app menu and starts it. It may ask for your password: to add a missing system package and, on Ubuntu 24.04 and newer, to set up the browser sandbox.</p>
       <p><code>${linuxInstallLine}</code></p>
       <p><button class="btn btn--sm btn--ghost" type="button" data-copy="${linuxInstallLine}">Copy</button></p>
     </details>`,

@@ -31,7 +31,7 @@ import type { ConversationSummary, MessageLevel } from '../../shared/model/chat.
 import { Icon } from '../lib/ui.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { composerPlaceholder } from '../lib/chat-naming.ts';
-import { isMobile, preferences } from '../lib/store.ts';
+import { enterSendsHere, isMobile } from '../lib/store.ts';
 import { bridge } from '../lib/platform.ts';
 import { toAttachment, uploadFile } from '../lib/files.ts';
 import { COMPOSER_BUSY, composerFill, composerFillText } from '../lib/shell-state.ts';
@@ -256,7 +256,7 @@ export function Composer(props: { chat: ConversationSummary }) {
     if (event.key === 'Escape' && draft.peek().replyTo) { event.preventDefault(); setReply(chat.id, null); return; }
     if (event.key !== 'Enter' || event.isComposing) return;
     const mod = event.ctrlKey || event.metaKey;
-    const enterSends = preferences.value.enterSends && !isMobile.value;
+    const enterSends = enterSendsHere();
     if ((enterSends && !event.shiftKey && !mod) || (!enterSends && mod)) { event.preventDefault(); void (scheduling ? scheduleNow() : send()); }
   };
 

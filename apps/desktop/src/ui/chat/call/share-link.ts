@@ -1,7 +1,8 @@
 // Calls v3 point 4 (08.12.2026): the page's side of call.look. What call-view.ts shows is told to the PC that holds the
 // call (calls.share), a look it asks for (calls.look) is answered by this page only when it is the device named and still
 // shows on that call (calls.lookFrame), and the person sees who looked. The share outlives the chat view: it ends with
-// the person's Stop, with this device's talking there, or with the link to the PC (whose leg – and share – is gone then).
+// the person's Stop, with this device's talking there, with the link to the PC (whose leg – and share – is gone then), or
+// when the PC's live state names it no longer (CallLiveState.shares): "sharing" here is never more than call.look sees.
 // Mounted once per window by the call layer (calls/CallPill.tsx).
 // Owns: telling, answering, `lastLook` and when a share ends by itself. Never: takes a picture itself (call-view.ts) or
 // decides who may look (the runtime's tool).
@@ -11,7 +12,7 @@ import type { EventMap } from '../../../shared/api/events.ts';
 import '../../../shared/model/call-share.ts';
 import { liveInChat } from '../../calls/call-live-store.ts';
 import { rpc } from '../../lib/rpc.ts';
-import { toastError } from '../../lib/toasts.ts';
+import { pushToast, toastError } from '../../lib/toasts.ts';
 import { callLinkLost } from './call-link.ts';
 import { callShare, lookFrames, stopShare } from './call-view.ts';
 import { realtimeChat, talking } from './realtime-call.ts';
@@ -23,8 +24,8 @@ export const lastLook = signal<{ by: string; at: number } | null>(null);
 export const SHARE_GONE_MS = 3_000;
 
 type Share = NonNullable<typeof callShare.value>;
-/** What the PC was told. */
-interface Told { callId: string; stream: MediaStream; device?: string }
+/** What the PC was told. held: its live state has named this device's share since – only then can it be gone there. */
+interface Told { callId: string; stream: MediaStream; device?: string; held?: true }
 let told: Told | undefined;
 
 /** Tells the PC once per share and call: a change of voice keeps this device's leg there, and the share is on it. */
@@ -39,7 +40,7 @@ function tell(share: Share | null, callId: string | undefined): void {
   const mine: Told = { callId, stream: share.stream };
   told = mine;
   void rpc.call('calls.share', { callId, kind: share.kind }).then(
-    ({ device }) => { mine.device = device; },
+    ({ device }) => { mine.device = device; heedPc(); }, // its state may have come before this answer
     (error: unknown) => {
       if (told !== mine) return;
       toastError(error, 'Agents cannot look at this share');
@@ -47,6 +48,23 @@ function tell(share: Share | null, callId: string | undefined): void {
       if (realtimeChat.peek() === share.conversationId) stopShare(share.conversationId);
     },
   );
+}
+
+/**
+ * The PC held this share and holds it no longer – this device's leg ended and came in again without it: it ends here too,
+ * so the strip claims nothing nobody can look at and no picture goes on with the person's lines. They share again by a tap.
+ */
+function heedPc(): void {
+  const share = callShare.peek();
+  const mine = told;
+  if (!share || !mine?.device || mine.stream !== share.stream) return;
+  const state = liveInChat(share.conversationId);
+  if (state?.callId !== mine.callId) return;
+  if (state.shares?.some((one) => one.device === mine.device)) mine.held = true;
+  else if (mine.held) {
+    stopShare(share.conversationId);
+    pushToast({ title: `Your ${share.kind} is no longer shared`, body: 'Share it again if you still want to.', tone: 'info' });
+  }
 }
 
 async function answer(ask: EventMap['calls.look']): Promise<void> {
@@ -71,6 +89,18 @@ export function watchShare(): () => void {
     const callId = share ? liveInChat(share.conversationId)?.callId : undefined;
     untracked(() => tell(share, callId));
   });
+  // a phone app follows only the open chat: while it shows, this chat's call state has to arrive from any screen
+  const offFollow = effect(() => {
+    const here = callShare.value?.conversationId;
+    if (!here) return undefined;
+    untracked(() => rpc.subscribe([`chat:${here}`]));
+    return () => rpc.unsubscribe([`chat:${here}`]);
+  });
+  const offHeed = effect(() => {
+    const share = callShare.value;
+    if (share) liveInChat(share.conversationId); // each newer state of that call
+    untracked(heedPc);
+  });
   const offEnd = effect(() => {
     const share = callShare.value;
     if (!share) return undefined;
@@ -80,5 +110,5 @@ export function watchShare(): () => void {
     const timer = setTimeout(() => stopShare(here), SHARE_GONE_MS);
     return () => clearTimeout(timer);
   });
-  return () => { offLook(); offTell(); offEnd(); };
+  return () => { offLook(); offTell(); offFollow(); offHeed(); offEnd(); };
 }
