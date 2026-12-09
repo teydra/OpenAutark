@@ -63,4 +63,5 @@ export function startFirstAnswer(s: Services, then: () => void): () => void {
     try { postCards(s); } catch (error) { s.log.warn('first answer: cards not posted', { error: String(error) }); }
     then();
   });
+  return off;
 }
