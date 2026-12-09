@@ -35,14 +35,15 @@ function blockedLines(h: ReturnType<typeof setup>, chatId: string): string[] {
   return h.db.all<{ body: string; kind: string }>('SELECT body, kind FROM messages WHERE conversation_id = ?', [chatId]).filter((m) => m.kind === 'status' && m.body.startsWith('Blocked:')).map((m) => m.body);
 }
 
-test('Secure mode holds a step Trust AI would run: the reason, "Unless this chat already says so" and where to switch, on every hold', async () => {
+test('a request that waits: the reason once, and the way is the request itself with "Allow once" – never Settings', async () => {
   const h = setup('secure', { commands: 'ask' });
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   for (const req of [step({ chatId: chat.id }), step({ chatId: chat.id, summary: 'Run: npm test' }), step({ chatId: chat.id, capability: 'web', summary: 'Open example.org' })]) {
     const text = await textOf(h.sec, req);
-    assert.ok(text.endsWith(secureReasonText(req.capability as 'commands' | 'web', 'Mia')), text);
-    assert.match(text, /Unless this chat already says so/);
-    assert.ok(text.includes('Settings › Security'));
+    assert.ok(text.endsWith(secureReasonText(req.capability as 'commands' | 'web', 'Mia', true)), text);
+    assert.match(text, /Unless this chat already says so, my answer tells Mia once, in plain words, that Secure mode is why/);
+    assert.match(text, /I ask Mia to open that request under Tasks and tap "Allow once"/);
+    assert.doesNotMatch(text, /Settings/);
   }
 });
 
@@ -59,6 +60,7 @@ test('a step Secure mode refuses outright names Secure mode in the "Blocked" lin
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   const text = await textOf(h.sec, step({ chatId: chat.id, capability: 'money', summary: 'Pay 20 € at shop.example' }));
   assert.ok(text.includes(secureReasonText('money', 'Mia')), text);
+  assert.match(text, /with where to change it: Settings › Security/, 'a refused step has no request: Settings is the way');
   assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – "Pay 20 € at shop.example" did not run (Spending money is closed on this PC in Secure mode).']);
 });
 

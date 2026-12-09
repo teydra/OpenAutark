@@ -140,7 +140,7 @@ export class Security implements SecurityService {
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
     if (answer === 'waiting') {
-      const reason = this.bySecure(req, 'ask') ? ` ${secureReasonText(decision.capability, name)}` : '';
+      const reason = this.bySecure(req, 'ask') ? ` ${secureReasonText(decision.capability, name, true)}` : '';
       return { ok: false, text: `${waitingText(request, name, this.pcName())}${reason}` };
     }
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
@@ -319,9 +319,14 @@ export const BLOCKED = 'BLOCKED – not executed.';
 /** How strict a verdict is, to compare Secure mode with Trust AI (bySecure). */
 const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, ask: 1, closed: 2 };
 
-/** A step Secure mode holds: the reason, and – unless the chat already says so – that the person hears it once, with where to switch (the chat is the memory). */
-export function secureReasonText(capability: SecuritySwitch, name: string): string {
-  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it; in Trust AI mode the team does this kind of step alone, so it is not something I can't do. Unless this chat already says so, my answer tells ${name} once, in plain words, with where to change it: Settings › Security (Trust AI, or this one switch).`;
+/**
+ * A step Secure mode holds: the reason, and – unless the chat already says so – that the person hears it once (the chat is
+ * the memory). A refused step comes with where to switch; one whose request waits does not: the request itself is the
+ * way (waitingText; 09.12.2026 a first-day user was sent to Settings while the ask stood open).
+ */
+export function secureReasonText(capability: SecuritySwitch, name: string, asked = false): string {
+  const rest = asked ? 'that Secure mode is why' : 'with where to change it: Settings › Security (Trust AI, or this one switch)';
+  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it; in Trust AI mode the team does this kind of step alone, so it is not something I can't do. Unless this chat already says so, my answer tells ${name} once, in plain words, ${rest}.`;
 }
 
 /** What every refusal ends with: a step that did not run is never reported as done. */
@@ -336,7 +341,7 @@ export function declinedText(summary: string, name: string): string {
 
 /** The call gave up waiting; the request stays and the answer wakes me. */
 function waitingText(request: StoredRequest, name: string, pc: string): string {
-  return `${BLOCKED} ${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s to-dos; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I say it waits for ${name}'s answer – and I work on what is open.`;
+  return `${BLOCKED} ${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s to-dos; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I ask ${name} to open that request under Tasks and tap "${answerLabel(request, 'once')}" – and I work on what is open.`;
 }
 
 function folderExists(target: string): boolean {
