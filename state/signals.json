@@ -5,8 +5,8 @@
    "doc": "projects/autark-feedback-7/databases/(default)/documents/libshare/0a321b96-67d3-435f-88d3-022c1d42d620"
   },
   "libsig": {
-   "at": "2026-12-08T14:10:04.285Z",
-   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/17efa335-5ccc-4445-bcff-bba17aa1b0d7"
+   "at": "2026-12-09T09:14:53.766Z",
+   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/d25ec992-6767-42e5-8571-f6a47a0932fe"
   }
  },
  "ratings": {
@@ -24,6 +24,9 @@
   ],
   "openmotion-retro-print-poster": [
    "192bfae5fbf07abc"
+  ],
+  "write-video-ad-script": [
+   "6040927832034b44"
   ]
  },
  "hidden": {},
