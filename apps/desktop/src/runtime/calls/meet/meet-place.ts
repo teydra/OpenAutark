@@ -190,8 +190,8 @@ export async function joinMeet(services: object, options: JoinMeetOptions, deps:
       };
       const link = memoryWire({ frame: onFrame, audio: (pcm) => running.push(pcm), closed: () => { void shutdown(); } });
       end = link.end;
-      port.link(link.wire, agentId);
-      link.end.control({ t: 'attach', chatId, source: MEET_SOURCE, place: MEET_PLACE, quiet: true });
+      port.link(link.wire, { agentId, place: MEET_PLACE, quiet: true });
+      link.end.control({ t: 'attach', chatId, source: MEET_SOURCE });
       running.start((frame) => { if (frame.byteLength === AUDIO_PORT_FRAME_BYTES) link.end.audio(frame); });
       try {
         offBus = s.bus.on('calls.state', (state) => {

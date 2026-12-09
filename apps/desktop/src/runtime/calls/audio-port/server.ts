@@ -11,7 +11,8 @@
 // Who attached beats what it writes: a client that is an agent (?agent=&proof=, the proof its `wf` shows on /ws too,
 // security/agent-proof.ts) is never the person – its 'person' or unnamed audio is app:<its name>; a false proof: 403.
 // A place inside Autark (the Meet seat, F4) links in without a socket: `link(wire)` takes the same frames over an in-memory wire
-// (wire.ts), and only such a link may name its leg (`place`) and ask for a quiet voice. Its source is its own word, 'caller:…' –
+// (wire.ts), and only such a link names its leg (`place`) and asks for a quiet voice – as arguments of link(), never in a frame, so
+// no socket client can. Its source is its own word, 'caller:…' –
 // outside audio is never the person. The port's socket follows settings.calls.audioPort; links of places do not.
 // Owns: the port's socket, its checks and one link per client. Never: a token in a log or a frame, a non-loopback client.
 
@@ -36,6 +37,9 @@ import { RuntimeLeg } from './rtc-leg.ts';
 import type { PortWire } from './wire.ts';
 
 export const AUDIO_PORT_PATH = '/calls/audio';
+
+/** What only a place inside Autark gives its link (AudioPortServer.link). */
+export interface PlaceLink { agentId?: string; place?: string; quiet?: boolean }
 export const AUDIO_PORT_DEVICE: CallDevice = { key: AUDIO_PORT_LEG, name: 'Audio Port' };
 const MAX_BINARY = 64 * 1024;
 const SOCKET_CHUNK = 4_800; // 100 ms for the realtime session's send
@@ -96,9 +100,9 @@ export class AudioPortServer {
     return noCallerVoice(candidates);
   }
 
-  /** A place inside the runtime links in over `wire` (the same frames as a socket client); `agentId`: the agent it works for, as a proven socket client would. */
-  link(wire: PortWire, agentId?: string): void {
-    const link = new PortLink(wire, this.deps, () => this.links.delete(link), agentId, true);
+  /** A place inside the runtime links in over `wire` (the same frames as a socket client). `agentId`: the agent it works for, as a proven socket client would; `place`: the leg's name in the call row; `quiet`: the voice listens and speaks when addressed. */
+  link(wire: PortWire, options: PlaceLink = {}): void {
+    const link = new PortLink(wire, this.deps, () => this.links.delete(link), options.agentId, options);
     this.links.add(link);
   }
 
@@ -116,7 +120,7 @@ export class AudioPortServer {
     const wss = this.wss;
     if (!wss) { refuse(503, 'Service Unavailable'); return; }
     wss.handleUpgrade(request, socket, head, (ws) => {
-      const link = new PortLink(ws as unknown as PortWire, this.deps, () => this.links.delete(link), agentId, false);
+      const link = new PortLink(ws as unknown as PortWire, this.deps, () => this.links.delete(link), agentId, null);
       this.links.add(link);
     });
   }
@@ -168,8 +172,8 @@ class PortLink {
   private readonly framer = new Framer();
   /** A place inside Autark (linked over a wire), not a socket client. */
   readonly inside: boolean;
-  private device: CallDevice = AUDIO_PORT_DEVICE;
-  private quiet = false;
+  private readonly device: CallDevice = AUDIO_PORT_DEVICE;
+  private readonly quiet: boolean;
   private callId: string | null = null;
   private leg: PortLeg | null = null;
   private realtimeId: string | null = null;
@@ -182,9 +186,11 @@ class PortLink {
   private closed = false;
   private off: Array<() => void> = [];
 
-  constructor(ws: PortWire, deps: AudioPortDeps, gone: () => void, agentId: string | undefined, inside: boolean) {
+  constructor(ws: PortWire, deps: AudioPortDeps, gone: () => void, agentId: string | undefined, place: PlaceLink | null) {
     this.ws = ws;
-    this.inside = inside;
+    this.inside = place !== null;
+    if (place?.place) this.device = { key: AUDIO_PORT_LEG, name: place.place };
+    this.quiet = place?.quiet === true;
     this.agentId = agentId;
     this.deps = deps;
     this.gone = gone;
@@ -231,9 +237,6 @@ class PortLink {
 
   private async attach(frame: Extract<AudioPortClientFrame, { t: 'attach' }>): Promise<void> {
     const s = this.deps.services();
-    if (!this.inside && (frame.place !== undefined || frame.quiet !== undefined)) throw new WorkforceError('forbidden', 'place and quiet are for places inside Autark.');
-    if (frame.place) this.device = { key: AUDIO_PORT_LEG, name: frame.place };
-    this.quiet = frame.quiet === true;
     const named = frame.source ?? 'app:port';
     this.source = this.agentId && (personSource(named) || named === 'app:port') ? `app:${s.org.get(this.agentId)?.name ?? this.agentId}` : named;
     const voice = this.deps.voice();

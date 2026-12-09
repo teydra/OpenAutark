@@ -372,8 +372,8 @@ test('a place inside the runtime links over a wire like a socket client – with
   const link = memoryWire({ frame: (frame) => frames.push(frame), audio: (data) => audio.push(data.byteLength), closed: () => { closed = true; } });
   try {
     assert.equal(server.listening, false, 'no socket listens: places do not open the port to other apps');
-    server.link(link.wire);
-    link.end.control({ t: 'attach', chatId: chat.id, source: 'caller:Test place', place: 'Test place', quiet: true });
+    server.link(link.wire, { place: 'Test place', quiet: true });
+    link.end.control({ t: 'attach', chatId: chat.id, source: 'caller:Test place' });
     for (let i = 0; i < 200 && !frames.some((frame) => frame.t === 'attached'); i++) await new Promise((r) => setTimeout(r, 10));
     const attached = frames.find((frame) => frame.t === 'attached');
     assert.ok(attached && attached.t === 'attached', 'attached');
@@ -392,20 +392,16 @@ test('a place inside the runtime links over a wire like a socket client – with
   } finally { server.close(); voice.stop(); }
 });
 
-test('a socket client may not name its leg or ask for a quiet voice; place and quiet are read strictly', async () => {
-  const { chat, voice, server } = port();
+test('a socket client cannot name its leg or ask for a quiet voice: the frame has no such fields, extra keys are dropped', async () => {
+  const { h, chat, voice, server } = port();
   await server.listen(0);
   const c = client(server.url);
   try {
     await new Promise((resolve) => c.ws.once('open', resolve));
-    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id, source: 'app:OBS', place: 'Google Meet' }));
-    await c.until(() => c.frames.some((frame) => frame.t === 'error'), 'refused');
-    assert.match(String(c.frames.find((frame) => frame.t === 'error')!.message), /for places inside Autark/);
-    assert.equal(clientFrame(JSON.stringify({ t: 'attach', chatId: 'c1', place: 'a'.repeat(41) })), 'attach: place is a short name.');
-    assert.equal(clientFrame(JSON.stringify({ t: 'attach', chatId: 'c1', place: 'Bad<name>' })), 'attach: place is a short name.');
-    assert.equal(clientFrame(JSON.stringify({ t: 'attach', chatId: 'c1', quiet: 'yes' })), 'attach: quiet is true or left out.');
-    assert.deepEqual(clientFrame(JSON.stringify({ t: 'attach', chatId: 'c1', source: 'caller:Google Meet', place: 'Google Meet', quiet: true })), { t: 'attach', chatId: 'c1', source: 'caller:Google Meet', place: 'Google Meet', quiet: true });
-    assert.deepEqual(clientFrame(JSON.stringify({ t: 'attach', chatId: 'c1' })), { t: 'attach', chatId: 'c1', source: 'app:port' }, 'an old client\'s frame is unchanged');
+    assert.deepEqual(clientFrame(JSON.stringify({ t: 'attach', chatId: 'c1', source: 'app:OBS', place: 'Google Meet', quiet: true })), { t: 'attach', chatId: 'c1', source: 'app:OBS' });
+    c.ws.send(JSON.stringify({ t: 'attach', chatId: chat.id, source: 'app:OBS', place: 'Google Meet', quiet: true }));
+    await c.until(() => c.frames.some((frame) => frame.t === 'attached'), 'attached');
+    assert.ok(!h.chats.messages(chat.id, { limit: 50 }).some((message) => JSON.stringify(message).includes('Call from Google Meet')), 'the leg keeps the port\'s own name');
   } finally { server.close(); voice.stop(); }
 });
 

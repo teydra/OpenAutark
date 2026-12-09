@@ -7,7 +7,6 @@ import { AUDIO_PORT_FRAME_BYTES, type AudioPortClientFrame } from '../../../shar
 
 const SOURCE = /^(person|app:[\w .-]{1,40}|caller:[\w .+()-]{1,40})$/;
 const ID = /^[\w.:-]{1,128}$/;
-const PLACE = /^[\w .+()-]{1,40}$/;
 
 /** A client's text frame as a control frame, or a sentence why not. */
 export function clientFrame(text: string): AudioPortClientFrame | string {
@@ -26,11 +25,7 @@ export function clientFrame(text: string): AudioPortClientFrame | string {
   // audio counts as the person's only when the client says so (review 07.12.2026 P4-1): unnamed audio is another app's
   const source = frame.source === undefined ? 'app:port' : frame.source;
   if (typeof source !== 'string' || !SOURCE.test(source)) return 'attach: source is person, app:<name> or caller:<label>.';
-  // `place` names the leg in the call row, `quiet` keeps the voice silent until it is addressed: only places inside Autark send them (PortLink refuses them from a socket)
-  const place = frame.place === undefined ? undefined : typeof frame.place === 'string' && PLACE.test(frame.place) ? frame.place : null;
-  if (place === null) return 'attach: place is a short name.';
-  if (frame.quiet !== undefined && frame.quiet !== true) return 'attach: quiet is true or left out.';
-  return { t: 'attach', ...(chatId ? { chatId } : { callId }), source: source as Extract<AudioPortClientFrame, { t: 'attach' }>['source'], ...(place ? { place } : {}), ...(frame.quiet ? { quiet: true as const } : {}) };
+  return { t: 'attach', ...(chatId ? { chatId } : { callId }), source: source as Extract<AudioPortClientFrame, { t: 'attach' }>['source'] };
 }
 
 /** Cuts PCM into whole 960-byte frames; the rest waits for the next push. */
