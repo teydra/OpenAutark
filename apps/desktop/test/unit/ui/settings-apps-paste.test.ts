@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readConnectors } from '../../../src/runtime/apps/connectors.ts';
-import { holdsSecret, movedSecrets, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, withEntries } from '../../../src/ui/settings/apps-files.ts';
+import { addLine, holdsSecret, movedSecrets, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, UNENCRYPTED, withEntries } from '../../../src/ui/settings/apps-files.ts';
 
 function read(mcp: string) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'apps-paste-'));
@@ -109,4 +109,14 @@ test('review fixes: an empty url gives way to serverUrl, names for LAN and comma
   assert.equal(holdsSecret('GITHUB_TOKEN', '', false), true);
   assert.equal(holdsSecret('authorization', 'Bearer x', true), true);
   assert.equal(holdsSecret('X-Team', 'core', true), false);
+});
+
+test('3.1.138: one line before connecting a plain http:// home address – not encrypted, home network only; once in a paste', () => {
+  assert.equal(UNENCRYPTED, 'Not encrypted: for your home network only');
+  for (const home of ['http://192.168.1.5:8123/api/mcp', ' http://homeassistant.local:8123/api/mcp ']) assert.equal(addLine(home, 'Keys go into Secrets'), UNENCRYPTED, home);
+  for (const quiet of ['https://192.168.1.5:8123/api/mcp', 'http://127.0.0.1:3000/mcp', 'http://example.com/mcp', 'npx -y server', '']) {
+    assert.equal(addLine(quiet, 'Keys go into Secrets'), 'Keys go into Secrets', quiet);
+  }
+  const two = pastedServers('{"mcpServers": {"ha": {"url": "http://192.168.1.5:8123/api/mcp"}, "ha2": {"url": "http://10.0.0.2/mcp"}}}').servers;
+  assert.equal(pasteLine(two), `Adds ha, ha2 · ${UNENCRYPTED}`);
 });

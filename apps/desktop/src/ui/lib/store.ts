@@ -279,3 +279,6 @@ export const preferences = computed<Preferences>(() => settings.value?.preferenc
   theme: 'system', sidebarOpen: true, sidebarWidth: 288,
   workspaceOpen: false, workspaceWidth: 360, enterSends: true, openAtLogin: false, autoDownloadUpdates: false, keepPcAwake: true, memoryAwareTurns: true, navOrder: [],
 });
+
+/** Whether Enter itself sends here; Shift+Enter stays a line break. */
+export const enterSendsHere = (): boolean => preferences.value.enterSends && !isMobile.value;

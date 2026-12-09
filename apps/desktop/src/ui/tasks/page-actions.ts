@@ -1,12 +1,12 @@
 // The Tasks page's calls, each with its calm failure toast (Quests round 20.11.2026): the one field's tasks
 // (tasks.addLine – the one task door, Einfach-Runde 29.11.2026: the raw text goes there, the runtime makes each line stand
-// at once – rebuild tasks P5: placed by Autark by default, as whom the receiver chip names, or with "Only
-// me" as the person's own to-do –, at the time the line or a calendar slot gave, with the files
+// at once – the runtime places it, the field names nobody (08.12.2026) –, at the time the line or a calendar slot gave,
+// with the files
 // the field's + added), a tick, "Later", "Repeat", "Can't do",
 // "Send to team", "Only me", "Important", "Undo last change", removing one's own to-do, a new title, a new time, moving
 // a to-do into a quest, and moving a to-do on the calendar (calendar.move: its `at`). A fresh view goes into the store
 // and the task cache at once; the events follow anyway.
-// 04.12.2026: no call makes a task with parts from the field any more (the owner removed the mode; the receiver decides);
+// 04.12.2026: no call makes a task with parts from the field any more (the owner removed the mode; whoever gets it decides);
 // a card's answer is WaitingOnYou.tsx's own call (it swaps to a changed card – shared/model/waiting-cards.ts changedCard).
 // 04.12.2026: the field adds no part to an open task any more – a part is added in the task's chat ("+ › Task").
 // Owns: these calls. Never: decides what the page shows, renders, or retries a refused call.
@@ -14,7 +14,6 @@
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { CalendarEvent } from '../../shared/model/calendar.ts';
 import type { Attachment } from '../../shared/model/chat.ts';
-import type { QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { Task, TaskView, TodoRepeat } from '../../shared/model/tasks.ts';
 import { newId } from '../../shared/ids.ts';
 import { calendarWindow, withEvent } from '../lib/day-store.ts';
@@ -34,21 +33,16 @@ async function attempt<T>(call: () => Promise<T>, failed: string): Promise<T | u
   try { return await call(); } catch (error) { toastError(error, failed); return undefined; }
 }
 
-/** What goes with all of the line's tasks: whom they go to, "Only me", the files (on the first one). */
-export interface LineExtras { target?: QuickTaskTarget; private?: boolean; files?: readonly Attachment[] }
-
 /**
  * The one field: the raw text goes to the one task door (tasks.addLine – it makes one task per line, the used time phrase
- * leaving the title; see the header). Answers the tasks that stand and the titles of the lines that did not (none: all
+ * leaving the title, the files on the first one; see the header). Answers the tasks that stand and the titles of the lines that did not (none: all
  * stood), or undefined when the call failed whole (its toast is shown; nothing stood).
  */
-export async function sendLine(text: string, choice: PhraseChoice, extras: LineExtras = {}, slotAt?: number): Promise<{ tasks: TaskView[]; failed: string[] } | undefined> {
-  const files = extras.files?.length ? { attachments: extras.files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};
+export async function sendLine(text: string, choice: PhraseChoice, files: readonly Attachment[] = [], slotAt?: number): Promise<{ tasks: TaskView[]; failed: string[] } | undefined> {
+  const attached = files.length ? { attachments: files.map((file) => ({ fileId: file.fileId, ...(file.name ? { name: file.name } : {}) })) } : {};
   const result = await attempt(() => rpc.call('tasks.addLine', {
-    text, clientId: newId('up'), ...files, ...(slotAt !== undefined ? { slotAt } : {}),
+    text, clientId: newId('up'), ...attached, ...(slotAt !== undefined ? { slotAt } : {}),
     ...(choice.picked !== null ? { picked: choice.picked } : {}), ...(choice.dropped.size ? { dropped: [...choice.dropped] } : {}),
-    ...(extras.target ? { target: extras.target } : {}),
-    ...(extras.private !== undefined ? { private: extras.private } : {}),
   }), 'Could not add it');
   if (!result) return undefined;
   for (const task of result.tasks) applyTask(task);

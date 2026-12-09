@@ -22,9 +22,9 @@ import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
-import { PlanAgain, PlanButtons, reopenPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
+import { PlanAgain, PlanButtons, reopenPlan, signInPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
 import { planFlow } from '../onboarding/plan-status.ts';
-import { PLAN_LABELS, PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
+import { PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
 import { signInStarted } from './account-actions.ts';
 import { ConnectionForm } from './account-forms.tsx';
@@ -50,7 +50,7 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
   const [busy, run] = useBusy();
   const view = cliRowView(props.cli, accounts.value);
   const provider = props.cli.provider;
-  const covered = WITH_BUTTON.has(provider) && (view.action === 'install' || view.action === 'sign-in');
+  const covered = WITH_BUTTON.has(provider) && view.action === 'install';
   const action = props.scanned && !covered ? view.action : undefined;
   const add = (detected: boolean) => void run(async () => {
     const added = await rpc.call('accounts.add', { provider, ...(detected ? { detected: true } : {}) });
@@ -58,15 +58,13 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
     else pushToast({ title: `${view.name}: ${stateLabel(added)}` });
   });
   const need = action === 'install' ? ROW_INSTALLS.get(provider) : undefined;
-  // 08.12.2026: a signed-out plan with a button below names it – "Google Antigravity" signs in with "Google plan"
-  const below = covered && view.action === 'sign-in' ? `use ${PLAN_LABELS[provider as PlanProvider]} below` : undefined;
-  const extra = need ? (busy ? 'installing…' : need) : below;
+  const extra = need ? (busy ? 'installing…' : need) : undefined;
   const hint = !props.scanned ? 'Looking…' : extra ? `${view.hint} · ${extra}` : view.hint;
   return (
     <Row class="cli-row" label={view.name} hint={hint} reserve>
       <span class="account-slot">
         {need && <ActionButton label="Install" busy={busy} onClick={() => add(false)} />}
-        {(action === 'sign-in' || action === 'add') && <ActionButton label="Sign in" busy={busy} onClick={() => add(false)} />}
+        {(action === 'sign-in' || action === 'add') && <ActionButton label="Sign in" busy={busy} onClick={() => action === 'sign-in' && WITH_BUTTON.has(provider) ? signInPlan(provider as PlanProvider) : add(false)} />}
         {action === 'add-again' && <ActionButton label="Add again" busy={busy} onClick={() => add(true)} />}
         {action === 'check' && <ActionButton label="Check again" busy={busy} onClick={props.onChanged} />}
       </span>
@@ -155,7 +153,7 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
   const declined = JSON.stringify(settings.value?.preferences.declinedLogins ?? []);
   const rows = accounts.value.map((account) => account.id).sort().join();
   useEffect(() => { void scan(); }, [declined, rows]);
-  usePlanRescan(() => void scan(true));
+  usePlanRescan(() => void scan(true), () => report);
   const toggle = (next: 'api' | 'local') => { setAgain(null); setForm(form === next ? null : next); };
   const enterAgain = (start: FormStart) => { setAgain(start); setForm(start.kind); };
   const view = planFlow.value.view;

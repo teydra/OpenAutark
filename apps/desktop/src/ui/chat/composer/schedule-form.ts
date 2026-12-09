@@ -1,7 +1,7 @@
 // The composer's schedule mode, pure: the settings block's fields (Once: a date and a time; Repeat: every N
 // minutes/hours/days/weeks, or on chosen weekdays at a time, or a cron rule; an optional start and end) become the
 // ScheduleSpec messages.schedule takes – the same shapes the agents' `when` builds (runtime/schedules/when.ts) – and an
-// existing spec becomes the form again (Edit). Also the quick picks and every error text.
+// existing spec becomes the form again (Edit; Duplicate only when nothing would change). Also the quick picks and every error text.
 // Owns: the form model, its defaults, the form → spec and spec → form translation. Never: RPC, DOM or the clock (`now`
 // is passed in) – the rule in words is schedule-rule.ts.
 
@@ -179,6 +179,24 @@ export function formFromSpec(spec: ScheduleSpec, now: number, fallbackTz: string
   if (spec.at === undefined) return undefined;
   const { date, minutes } = wallOf(spec.at, tz);
   return { ...form, kind: 'once', date, time: hhmm(minutes) };
+}
+
+/**
+ * The form of a copy ("Duplicate…"): undefined when Schedule on this form would write another rule than the stored one –
+ * then the person chooses a new rule. A past one-off or a passed end date stays in its field, where scheduleSpec refuses
+ * it until a valid one is chosen. A running interval starts at its next run, so the copy keeps its beat.
+ */
+export function formForCopy(spec: ScheduleSpec, now: number, fallbackTz: string): ScheduleForm | undefined {
+  const form = formFromSpec(spec, now, fallbackTz);
+  if (!form) return undefined;
+  if ((spec.catchUp ?? 'once') !== 'once') return undefined; // the form always writes "one late run"
+  if (spec.days && !spec.times) return undefined; // the form has weekdays only with a clock time
+  if (spec.everyMs !== undefined && spec.everyMs % MIN !== 0) return undefined;
+  if (spec.until !== undefined && (form.kind === 'once' || wallOf(spec.until, form.tz).minutes !== 24 * 60 - 1)) return undefined; // the form's end is a whole day
+  if (spec.everyMs !== undefined && spec.at !== undefined && spec.at <= now) {
+    return { ...form, start: localInput(spec.at + Math.ceil((now + MIN - spec.at) / spec.everyMs) * spec.everyMs, form.tz) };
+  }
+  return form;
 }
 
 /** Only the person's own scheduled message can be changed from the composer, and only a rule the form can show. */

@@ -52,13 +52,9 @@ export function pictureText(answer: string, asOf: string): string {
   return `${head}${body}`;
 }
 
-const writesHere = (s: DigestDeps): boolean => {
-  try { return companyHere(s); } catch { return true; }
-};
-
 /** One run. Throws when the model gives nothing; the stored picture then stays. */
 export async function writeCompanyPicture(s: DigestDeps, ask: PictureAsk, signal: AbortSignal = new AbortController().signal): Promise<PictureRun> {
-  if (!writesHere(s)) return 'skipped';
+  if (!companyHere(s)) return 'skipped';
   const now = s.clock.now();
   const stored = loadPicture(s.paths.data);
   const previous = stored && now - stored.through <= PICTURE_STALE_MS ? stored : undefined;

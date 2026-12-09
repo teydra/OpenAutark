@@ -6,6 +6,7 @@
 
 import type { StopSignal } from '../flow/pending.ts'; // the part of an AbortSignal shared code may name (an AbortSignal fits)
 import type { FloorSettings, FloorState } from './call-floor.ts';
+import type { CallShare } from './call-share.ts';
 import type { CallRing, CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
 
@@ -154,6 +155,8 @@ export interface CallLiveState {
   media: CallMediaState;
   /** Who wants to speak and who is next; only while the call has an agent besides the lead (call-floor.ts). */
   floor?: FloorState;
+  /** Who shows a screen or camera now, as call.look reads it (live/shown.ts): a device ends a share named here no longer. */
+  shares?: CallShare[];
   /** Grows with every change (screens drop older states). */
   seq: number;
 }
@@ -292,6 +295,8 @@ export interface CallLiveHub {
   setPeople(callId: string, people: CallPersonState[]): void;
   /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
+  /** The standing text a voice of the call gets now (the shared one, or `agentId`'s mouth), in named sections; undefined: no such live call. */
+  brief(callId: string, agentId?: string): Array<{ name: string; text: string }> | undefined;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
   /** The voice finished an answer as this agent (answerDone) – the listener pass's second moment (call-floor.ts, F2). */
   onAnswerDone(listener: (callId: string, agentId: string) => void): () => void;

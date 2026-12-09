@@ -6,13 +6,15 @@
 // No metadata anywhere: the app has no MCP sign-in (OAuthUnsupported → the token prompt). A candidate address that
 // answers 4xx, 5xx, no JSON or no object is "not here" (the next one is tried; a 5xx is reported only when none
 // answers). Every address the server names must pass endpointUrl with the app's `local` (an app not on this PC never
-// leads to this PC or a private address). Also: the scope choice and the token endpoint's client authentication methods.
+// leads to this PC or a private address). Also: the scope choice, the token endpoint's client authentication methods
+// and whether the server accepts a Client ID Metadata Document (CIMD) address as client_id.
 // Owns: discovery, its checks and scope selection. Never: trusts a server's text beyond these fields, or follows an
-// address that is not HTTPS (plain HTTP only on this PC).
+// address that is not HTTPS (plain HTTP only on this PC, or on the typed home origin – 3.1.138).
 
 import { WorkforceError } from '../../../shared/errors.ts';
+import { homeOrigin } from '../../../shared/home-address.ts';
 import { OAuthUnsupported } from '../types.ts';
-import { callJson, endpointUrl, isLocalUrl, OAuthHttpError, record, strings, UnreadableAnswer, type FetchLike } from './http.ts';
+import { callJson, endpointUrl, isLocalUrl, OAuthHttpError, record, strings, UnreadableAnswer, type FetchLike, type Reach } from './http.ts';
 
 export interface AuthServer {
   issuer: string;
@@ -26,6 +28,8 @@ export interface AuthServer {
   authMethodsSupported?: string[];
   /** RFC 9207: the server sends `iss` with every authorization answer (so a missing one is refused). */
   issParameter: boolean;
+  /** The server accepts a Client ID Metadata Document address as client_id (client_id_metadata_document_supported). */
+  clientIdMetadataDocument: boolean;
 }
 
 export interface Discovery {
@@ -40,8 +44,8 @@ const WHAT = "The app's sign-in server";
 const unsafe = () => new WorkforceError('forbidden', "The app's sign-in server does not use a secure address.");
 
 /** The app's address as an RFC 8707 resource: no fragment, no trailing slash. */
-export function canonicalResource(resourceUrl: string): string {
-  const url = endpointUrl(resourceUrl.split('#')[0]);
+export function canonicalResource(resourceUrl: string, local: Reach = true): string {
+  const url = endpointUrl(resourceUrl.split('#')[0], local);
   if (!url) throw unsafe();
   const path = url.pathname.replace(/\/+$/, '');
   return `${url.origin}${path}${url.search}`;
@@ -51,8 +55,9 @@ const slashed = (path: string) => (path.endsWith('/') ? path : `${path}/`);
 
 /** RFC 9728 §3.3 as MCP clients apply it: the metadata's resource is the app's origin and a prefix of its path. */
 export function resourceCovers(metadataResource: string, resourceUrl: string): boolean {
-  const meta = endpointUrl(metadataResource);
-  const app = endpointUrl(resourceUrl);
+  const local = homeOrigin(resourceUrl) ?? true; // a home app compares on its own origin (a comparison: nothing is fetched)
+  const meta = endpointUrl(metadataResource, local);
+  const app = endpointUrl(resourceUrl, local);
   if (!meta || !app || meta.origin !== app.origin) return false;
   return slashed(app.pathname).startsWith(slashed(meta.pathname));
 }
@@ -64,13 +69,13 @@ export function appIsLocal(resourceUrl: string): boolean {
 }
 
 /** The well-known addresses of the protected resource metadata (path-aware first). */
-export function resourceMetadataCandidates(resourceUrl: string, header?: string, local = appIsLocal(resourceUrl)): string[] {
+export function resourceMetadataCandidates(resourceUrl: string, header?: string, local: Reach = appIsLocal(resourceUrl)): string[] {
   if (header) {
     const url = endpointUrl(header, local);
     if (!url) throw unsafe();
     return [url.href];
   }
-  const app = endpointUrl(resourceUrl);
+  const app = endpointUrl(resourceUrl, typeof local === 'string' ? local : true);
   if (!app) throw unsafe();
   const path = app.pathname.replace(/\/+$/, '');
   const root = `${app.origin}/.well-known/oauth-protected-resource`;
@@ -78,7 +83,7 @@ export function resourceMetadataCandidates(resourceUrl: string, header?: string,
 }
 
 /** The metadata addresses of an issuer (RFC 8414 §3.1 and OIDC discovery, path-aware). */
-export function serverMetadataCandidates(issuer: string, local = true): string[] {
+export function serverMetadataCandidates(issuer: string, local: Reach = true): string[] {
   const url = endpointUrl(issuer, local);
   if (!url) throw unsafe();
   const path = url.pathname.replace(/\/+$/, '');
@@ -91,7 +96,7 @@ export function serverMetadataCandidates(issuer: string, local = true): string[]
 }
 
 /** The first candidate that answers with a JSON object; 4xx, 5xx, no JSON or no object mean "not here". */
-async function firstDocument(fetchFn: FetchLike, candidates: string[], local: boolean): Promise<Record<string, unknown> | undefined> {
+async function firstDocument(fetchFn: FetchLike, candidates: string[], local: Reach): Promise<Record<string, unknown> | undefined> {
   let failed: OAuthHttpError | undefined;
   for (const candidate of candidates) {
     try {
@@ -108,7 +113,7 @@ async function firstDocument(fetchFn: FetchLike, candidates: string[], local: bo
 }
 
 /** The checked metadata of `issuer`, or undefined when it publishes none. */
-export async function serverMetadata(fetchFn: FetchLike, issuer: string, local = true): Promise<AuthServer | undefined> {
+export async function serverMetadata(fetchFn: FetchLike, issuer: string, local: Reach = true): Promise<AuthServer | undefined> {
   const document = await firstDocument(fetchFn, serverMetadataCandidates(issuer, local), local);
   if (!document) return undefined;
   if (document.issuer !== issuer) throw new WorkforceError('forbidden', "The app's sign-in server did not identify itself correctly.");
@@ -134,13 +139,15 @@ export async function serverMetadata(fetchFn: FetchLike, issuer: string, local =
     ...(grantTypes ? { grantTypesSupported: grantTypes } : {}),
     ...(strings(document.token_endpoint_auth_methods_supported) ? { authMethodsSupported: strings(document.token_endpoint_auth_methods_supported) } : {}),
     issParameter: document.authorization_response_iss_parameter_supported === true,
+    clientIdMetadataDocument: document.client_id_metadata_document_supported === true,
   };
 }
 
-/** Discovery for the app at `resourceUrl` that answered with a 401/403 (`resourceMetadata` from its header). */
-export async function discover(fetchFn: FetchLike, resourceUrl: string, resourceMetadata?: string): Promise<Discovery> {
-  const canonical = canonicalResource(resourceUrl);
-  const local = appIsLocal(canonical);
+/** Discovery for the app at `resourceUrl` that answered with a 401/403 (`resourceMetadata` from its header); `home`:
+ *  the app's home origin when the person typed that address – then every address stays on it. */
+export async function discover(fetchFn: FetchLike, resourceUrl: string, resourceMetadata?: string, home?: string): Promise<Discovery> {
+  const canonical = canonicalResource(resourceUrl, home ?? true);
+  const local: Reach = home ?? appIsLocal(canonical);
   const metadata = await firstDocument(fetchFn, resourceMetadataCandidates(resourceUrl, resourceMetadata, local), local);
   let resource = canonical;
   let issuers = [new URL(canonical).origin];

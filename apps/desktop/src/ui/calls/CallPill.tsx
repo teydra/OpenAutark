@@ -2,7 +2,8 @@
 // every window. While this device talks in a call whose live state is known: on the phone the in-call screen (InCall.tsx)
 // fills the screen over the stack; ▾ or the phone's Back shrinks it to a green pill ("● 3:12 Ava") that every screen shows –
 // in its own row under the top row (CallPillRow, placed by MobileShell.tsx), so it covers none of the row's cells. On a PC
-// it is the global call bar (calls v3): the in-call panel, or shrunk the pill with Mute and End. A tap on the pill brings
+// it is the global call bar (calls v3): the in-call panel, or shrunk the pill with Mute and End (a red screen or camera dot
+// while this device shows one; this layer also answers the agents' looks at it, chat/call/share-link.ts). A tap on the pill brings
 // the screen back; a call that starts opens it once by itself. Of two conversations the bar shows the one that listens.
 // A ring accepted in the Android app's own call screen arrives as #/chat/<id>?answer=<callId>&autoAudio=1 and is answered
 // here – only after the app confirms that Accept and while the call still rings (accepted-call.ts).
@@ -19,6 +20,8 @@ import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
 import { answerRequest, navigate, type AnswerRequest } from '../lib/router.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { realtimeChat } from '../chat/call/realtime-call.ts';
+import { callShare } from '../chat/call/call-view.ts';
+import { watchShare } from '../chat/call/share-link.ts';
 import { demo, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
 import { mayAnswer } from './accepted-call.ts';
 import { InCall, useNow } from './InCall.tsx';
@@ -36,6 +39,7 @@ const seen = new Set<string>();
 /** The call layer: the full in-call screen or panel, or the pill. */
 export function CallLayer() {
   useEffect(() => watchLive(), []); // the live states, for every screen of this window
+  useEffect(() => watchShare(), []); // what this window shows in its call, wherever the person looks meanwhile
   const ask = answerRequest.value;
   useEffect(() => { if (ask) { answerRequest.value = null; takeAnswer(ask); } }, [ask]);
   const state = myCall();
@@ -95,10 +99,12 @@ export function CallPill(props: { state: CallLiveState; onOpen(): void }) {
   const stopped = !!props.state.stop;
   const muted = callMuted.value;
   const chat = conversationMap.value.get(props.state.conversationId);
+  const shown = callShare.value?.conversationId === props.state.conversationId ? callShare.value.kind : undefined;
   return (
-    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the call${stopped ? ' (work stopped)' : ''}`} onClick={props.onOpen}>
+    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the call${stopped ? ' (work stopped)' : ''}${shown ? ` (sharing your ${shown})` : ''}`} onClick={props.onOpen}>
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
+      {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'screen' ? 'monitor' : 'camera'} size={12} /></span>}
       {chat?.settings.room && !!chat.unread && <span>{chat.unread} unread</span>}
       {stopped && <><Icon name="stop" size={12} /><span>Stopped</span></>}
     </button>

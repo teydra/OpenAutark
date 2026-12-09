@@ -1,6 +1,7 @@
 // Sicher-Runde 19.11.2026 (D2): devices.bye (src/runtime/rpc/handlers/devices.ts) answers main's own link only – it says
 // goodbye through the mesh, writes <data>/wake.json fresh when an own PC is linked and a meeting server is set (the helper
-// may start after the person's quit) and removes it otherwise; devices.wake goes to the mesh's wake.
+// may start after the person's quit) and removes it otherwise; devices.wake goes to the mesh's wake. 08.12.2026: before the
+// goodbye of a quit, the agents that run here move to another home that is online (agents/move.ts handOverAtQuit).
 // Owns: these assertions only. Never: network or a real helper.
 
 import { test } from 'node:test';
@@ -12,6 +13,11 @@ import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { b64url, fingerprintOf, generateEd25519, rawPublic } from '../../../src/runtime/devices/keys.ts';
 import { parseWakeFile, WAKE_FILE } from '../../../src/runtime/devices/wake-sign.ts';
 import { OWNER, TestClient, rpcFixture } from './s1-helpers.ts';
+import { Org } from '../../../src/runtime/org/service.ts';
+import { AgentRepo } from '../../../src/runtime/store/agents.ts';
+import { startMoves } from '../../../src/runtime/agents/move.ts';
+import { agent, FakeTimers } from '../chat/harness.ts';
+import { RESOURCES } from '../store/helpers.ts';
 
 test("devices.bye: main's link only; goodbye, then the helper's file – written with an own PC linked, removed without", async (t) => {
   const f = rpcFixture({ table: createHandlerTable() });
@@ -45,4 +51,32 @@ test("devices.bye: main's link only; goodbye, then the helper's file – written
   assert.equal(bad.error?.code, 'bad_request');
   assert.deepEqual(await new TestClient(f.server, OWNER).call('devices.wake', { id: 'dev_tower0000001' }), { ok: true });
   assert.deepEqual(woken, ['dev_tower0000001']);
+});
+
+test('devices.bye on a quit moves the agents that run here to another home that is online, and waits for that before the goodbye – not for an update, not with none online', async (t) => {
+  const f = rpcFixture({ table: createHandlerTable() });
+  t.after(f.cleanup);
+  const s = f.services;
+  const repo = new DevicesRepo(s.db);
+  for (const [id, self] of [['dev_a', true], ['dev_b', false]] as const) {
+    repo.upsert({ id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self });
+  }
+  const online = new Set<string>();
+  s.devices = { self: () => repo.self()!, list: () => repo.list(), online: (id: string) => online.has(id), call: async () => undefined } as unknown as typeof s.devices;
+  s.org = new Org({ db: s.db, bus: f.bus, clock: f.clock, templatesDir: path.join(RESOURCES, 'agents') });
+  const left: string[] = [];
+  s.dispatcher.leave = async (agentId: string) => { await new Promise((resolve) => setTimeout(resolve, 20)); left.push(agentId); return true; };
+  new AgentRepo(s.db).save(agent('ag_mara', 'Mara'));
+  t.after(startMoves(s, { timers: new FakeTimers() }));
+  const atBye: Array<[string | undefined, number]> = [];
+  (f.extras as { mesh: unknown }).mesh = { ...f.extras.mesh, bye: async () => { atBye.push([s.org.get('ag_mara')?.deviceId, left.length]); } };
+  const main = new TestClient(f.server, { kind: 'owner', main: true });
+
+  await main.call('devices.bye', { reason: 'quit' });
+  online.add('dev_b');
+  await main.call('devices.bye', { reason: 'update' });
+  assert.equal(s.org.get('ag_mara')?.deviceId, undefined, 'no other home online, then an update: she stays');
+  await main.call('devices.bye', { reason: 'session-end' });
+  assert.equal(s.org.get('ag_mara')?.deviceId, 'dev_b');
+  assert.deepEqual(atBye, [[undefined, 0], [undefined, 0], ['dev_b', 1]], 'moved and gone from here when the goodbye goes');
 });

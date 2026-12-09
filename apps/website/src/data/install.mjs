@@ -11,6 +11,10 @@ const quarantine = `xattr -dr com.apple.quarantine "/Applications/${app.macBundl
 /** The one-line Linux install (scripts/install-linux.sh in the app's repository). */
 const linuxInstallLine = 'wget -qO- https://raw.githubusercontent.com/teydra/OpenAutark/main/scripts/install-linux.sh | bash';
 
+// A word the person has to find on their own screen: the English label, then the German one. translate="no" keeps a
+// browser's page translation from inventing other words for it.
+const ui = (en, de) => `<strong class="ui-label" translate="no">${en}${de ? ` / <span lang="de">${de}</span>` : ''}</strong>`;
+
 export const installSteps = {
   windows: () => `
     <ol>
@@ -26,18 +30,21 @@ export const installSteps = {
       <li><strong>Open the app</strong> from Applications. If macOS blocks it, stop and contact us rather than disabling security checks.</li>
     </ol>
     <p>The DMG and ZIP contain the same app, notarized by Apple. If macOS blocks it, stop and contact us.</p>`,
-  // Mouse first, the terminal closed. The file manager labels are read from GNOME Files and Nemo source, not tried on a desktop.
+  // Mouse first, the terminal closed. Labels: Linux Mint Cinnamon read from a German system; Ubuntu/Fedora (GNOME Files)
+  // and KDE read from their translation files, not tried on a desktop. Keep inline elements away from sentence starts and
+  // word joins: page translation glued "Close" and "Properties" together.
   linux: () => `
     <ol>
-      <li>Download ${app.name}. Open your <strong>Downloads</strong> folder.</li>
-      <li>Right-click <strong>${files.linux}</strong> and choose <strong>Properties</strong>.</li>
-      <li><strong>Ubuntu or Fedora:</strong> Turn on <strong>Executable as Program</strong>.<br><strong>Linux Mint Cinnamon:</strong> Open <strong>Permissions</strong> and tick <strong>Allow executing file as program</strong>.</li>
-      <li>Close <strong>Properties</strong>. Double-click the file.</li>
+      <li>Download ${app.name}. Then open this folder: ${ui('Downloads')}</li>
+      <li>Right-click this file: ${ui(files.linux)}<br>Then choose: ${ui('Properties', 'Eigenschaften')}</li>
+      <li>Allow the file to run.<br><strong>Linux Mint:</strong> Open the tab ${ui('Permissions', 'Zugriffsrechte')}<br>Then tick the box ${ui('Allow executing file as program', 'Der Datei erlauben sie als Programm auszuführen')}<br><strong>Ubuntu or Fedora:</strong> Turn on the switch ${ui('Executable as Program', 'Als Programm ausführbar')}<br><span class="step-aside">KDE: Open the tab ${ui('Permissions', 'Berechtigungen')} and tick ${ui('Allow executing file as program', 'Die Ausführung als Programm erlauben')}</span></li>
+      <li>Close the window. Then double-click the file.</li>
     </ol>
-    <p><strong>Nothing opens?</strong> <a href="${maker.contactUrl}">Get help with ${app.name} on Linux</a>. Tell us which Linux version you use.</p>
+    <p><strong>Nothing happens?</strong> Check that the box or switch from step 3 is on. Then double-click the file again.</p>
+    <p>Still nothing? <a href="${maker.contactUrl}">Get help with ${app.name} on Linux</a>. Tell us which Linux version you use.</p>
     <details class="more-ways">
       <summary>Other ways to install</summary>
-      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads ${app.name}, checks it, adds it to your app menu and starts it. It asks for your password only if a system package is missing.</p>
+      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads ${app.name}, checks it, adds it to your app menu and starts it. It may ask for your password: to add a missing system package and, on Ubuntu 24.04 and newer, to set up the browser sandbox.</p>
       <p><code>${linuxInstallLine}</code></p>
       <p><button class="btn btn--sm btn--ghost" type="button" data-copy="${linuxInstallLine}">Copy</button></p>
     </details>`,

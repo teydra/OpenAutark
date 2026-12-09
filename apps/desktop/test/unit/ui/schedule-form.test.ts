@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  defaultForm, editableSchedule, formFromSpec, formKey, localInput, quickPicks, scheduleSpec, splitEvery, todayIn,
+  defaultForm, editableSchedule, formForCopy, formFromSpec, formKey, localInput, quickPicks, scheduleSpec, splitEvery, todayIn,
 } from '../../../src/ui/chat/composer/schedule-form.ts';
 import type { ScheduleForm } from '../../../src/ui/chat/composer/schedule-form.ts';
 import { validateSpec } from '../../../src/runtime/schedules/spec.ts';
@@ -134,4 +134,48 @@ test('only the person\'s own scheduled message can be edited, and only with a ru
   assert.equal(editableSchedule({ ...base, ownerId: 'agent_1' }, NOW, TZ), false, 'an agent changes its own');
   assert.equal(editableSchedule({ ...base, kind: 'reminder' }, NOW, TZ), false, 'a reminder is an agent\'s own note');
   assert.equal(editableSchedule({ ...base, spec: { times: ['09:00', '18:00'] } }, NOW, TZ), false);
+});
+
+test('a copy keeps a rule the form can say exactly', () => {
+  for (const patch of [
+    { kind: 'repeat', repeat: 'days', clock: '09:00', days: [1, 5] },
+    { kind: 'repeat', repeat: 'cron', cron: '0 9 1 * *', end: '2026-12-31' },
+    { kind: 'repeat', repeat: 'every', every: '2', unit: 'hours' },
+    { kind: 'once', date: '2026-11-02', time: '08:15' },
+  ] as Array<Partial<ScheduleForm>>) {
+    const spec = specOf(patch);
+    const copy = formForCopy(spec, NOW, TZ);
+    assert.ok(copy, JSON.stringify(spec));
+    const again = scheduleSpec(copy, NOW);
+    assert.ok('spec' in again);
+    assert.deepEqual(again.spec, spec);
+  }
+});
+
+test('a copy of a running interval starts at its next run', () => {
+  const spec = { everyMs: 2 * H, at: NOW - 5 * H + 15_000, tz: TZ }; // 08:31 in Berlin, then every 2 hours
+  const copy = formForCopy(spec, NOW, TZ);
+  assert.equal(copy?.start, '2026-10-31T14:31');
+});
+
+test('a copy of a passed one-off or a passed end date asks for a new time', () => {
+  for (const spec of [{ at: NOW - H, tz: TZ }, { times: ['09:00'], tz: TZ, until: Date.UTC(2026, 9, 1, 21, 59, 59, 999) }]) {
+    const copy = formForCopy(spec, NOW, TZ);
+    assert.ok(copy);
+    assert.ok('error' in scheduleSpec(copy, NOW), JSON.stringify(spec));
+  }
+});
+
+test('a copy never turns a rule into another one: no form, the person chooses', () => {
+  for (const spec of [
+    { times: ['09:00', '17:00'] },
+    { times: ['09:00'], maxRuns: 3 },
+    { times: ['09:00'], except: ['2026-12-24'] },
+    { everyMs: H, window: { from: '08:00', to: '18:00' } },
+    { everyMs: H, days: [1] },
+    { cron: '0 9 * * *', days: [1] },
+    { everyMs: 90_000 },
+    { times: ['09:00'], catchUp: 'skip' as const },
+    { times: ['09:00'], until: Date.UTC(2026, 11, 1, 11) },
+  ]) assert.equal(formForCopy({ tz: TZ, ...spec }, NOW, TZ), undefined, JSON.stringify(spec));
 });

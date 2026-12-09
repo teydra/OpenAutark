@@ -6,7 +6,7 @@
 // call (agent + fingerprint), kept a day.
 // Owns: the pending list, the waiters and the once grants. Never: decides, asks, writes settings or wakes (service.ts).
 
-import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
+import type { ApprovalAnswer, SecuritySwitch } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 
 /** How long a call waits in place for the person's answer. */
@@ -25,6 +25,10 @@ export interface StoredRequest extends ApprovalRequest {
   taskId?: string;
   /** The person's to-do for it (tasks/approval-todo.ts). */
   todoId?: string;
+  /** Secure mode itself held the step (Trust AI would not): the to-do says so (service.ts bySecure). */
+  bySecure?: boolean;
+  /** The step as the gate decided it, so a later settings change can look at it again (service.ts releaseOpened); absent on requests made before 0.3.42. */
+  step?: { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab' };
 }
 
 /** What the kv table needs to offer. */

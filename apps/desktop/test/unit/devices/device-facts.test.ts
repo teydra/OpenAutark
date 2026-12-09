@@ -109,9 +109,13 @@ test('devices.list: each PC\'s agents (they run there), the agents at home there
   assert.deepEqual(by.get('Tower')!.agents, [`${n(manager.id)} Manager`], 'the Manager runs here: no device in its row');
   assert.deepEqual(by.get('Tower')!.homeFor, [`${n(manager.id)} Manager`, `${n(lukas.id)} Lukas`]);
   assert.deepEqual(by.get('Notebook')!.agents, [`${n(lukas.id)} Lukas`], 'Notebook holds Lukas\'s lease');
-  assert.deepEqual(by.get('Notebook')!.homeFor, [`${n(lukas.id)} Lukas`]);
+  assert.deepEqual(by.get('Notebook')!.homeFor, [`${n(manager.id)} Manager`, `${n(lukas.id)} Lukas`], 'the Manager names no homes: all of the person\'s PCs');
+  assert.deepEqual(by.get('Attic')!.homeFor, [`${n(manager.id)} Manager`]);
   assert.equal('agents' in by.get('Attic')!, false);
-  assert.equal(out.oneHome, `${n(manager.id)} Manager is at home on one PC only: while it is off, it waits – agents.update homes adds a second home (or I ask the person).`);
+  assert.equal(out.oneHome, undefined);
+  org.update(manager.id, { homes: ['dev_t'] });
+  const named = (await devicesList().run({}, ctxOf(services, manager.id))).structured as { oneHome?: string };
+  assert.equal(named.oneHome, `${n(manager.id)} Manager is at home on one PC only: while it is off, it waits – agents.update homes [] puts one at home on all of the person's PCs (or I ask the person).`);
   assert.deepEqual(out.phones?.map((phone) => [phone.n, phone.commOnly]), [[5, true]]);
   assert.match(devicesList().description, /agents running there, homeFor \(at home there\), commOnly \(no tools or agents\)/);
 

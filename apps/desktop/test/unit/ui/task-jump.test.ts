@@ -16,7 +16,7 @@ import { parseRoute } from '../../../src/ui/lib/router.ts';
 import { focusMessage } from '../../../src/ui/lib/shell-state.ts';
 import { conversations, route } from '../../../src/ui/lib/store.ts';
 import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
-import { canOpenChat, closeTask, jumpToMessage, openTask } from '../../../src/ui/tasks/jump.ts';
+import { canOpenChat, closeTask, jumpToMessage, openAskedIn, openTask } from '../../../src/ui/tasks/jump.ts';
 import { declining, showDay, shownDay } from '../../../src/ui/tasks/page-state.ts';
 import { autarkBack } from '../../../src/ui/pwa/back.ts';
 
@@ -185,4 +185,31 @@ test('the day: shown in the route (today drops it); the side pane keeps its own 
   showDay('pane', '2026-11-23');
   assert.equal(shownDay('pane'), '2026-11-23');
   assert.equal(location.hash, '#/tasks', 'the main zone does not move');
+});
+
+test('openAskedIn: an answered permission ask opens the room that asked; every other to-do stays where it is', () => {
+  conversations.value = [chat('ch_lea'), chat('ch_inbox', 'inbox')];
+  const permission = (askedIn?: string) => view(A, { assigneeKind: 'human', assigneeId: undefined, createdBy: 'system', ledger: askedIn ? { askedIn } : {} });
+
+  putTask(permission('ch_lea'));
+  startAt(`#/tasks/${A}`);
+  openAskedIn(A);
+  assert.equal(location.hash, '#/chat/ch_lea', 'from the task to the chat where the answer arrives');
+  openAskedIn(A);
+  assert.equal(entries.length, 2, 'already there: no second entry');
+
+  putTask(view(B));
+  putTask(permission(B));
+  startAt(`#/tasks/${A}`);
+  openAskedIn(A);
+  assert.equal(open(), B, 'asked from a task: that task opens');
+
+  for (const askedIn of [undefined, 'ch_inbox', 'ch_gone']) {
+    putTask(permission(askedIn));
+    startAt(`#/tasks/${A}`);
+    openAskedIn(A);
+    assert.equal(location.hash, `#/tasks/${A}`, `stays for ${askedIn}`);
+  }
+  dropTask(A);
+  dropTask(B);
 });

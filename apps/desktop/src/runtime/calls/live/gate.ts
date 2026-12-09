@@ -190,7 +190,7 @@ export class Gate {
     if (!state) return undefined;
     const candidates = this.toBringIn(callId, state);
     const present = state.agents.filter((agent) => agent.role !== 'out');
-    if (candidates.length === 0 && present.length < 2) return undefined; // a 1:1: no Gate
+    if (candidates.length === 0 && present.length < 2) return this.unasked(callId, number, 'not asked'); // a 1:1: no Gate
     // 1. a name said
     const named = namedAgents(text, present.map((agent) => ({ id: agent.agentId, name: agent.name })));
     if (named.length > 0) {
@@ -199,10 +199,10 @@ export class Gate {
       const brought = addressed.filter((agentId) => !isIn(agentId));
       for (const agentId of brought) hub.setRole(callId, agentId, 'in', 'gate', 'named in the call');
       this.miss(callId, named, started);
-      return this.settle(callId, { pick: brought, live: true, why: '', by: 'name', ms: clock.now() - started, addressed }, true);
+      return this.settle(callId, number, { pick: brought, live: true, why: '', by: 'name', ms: clock.now() - started, addressed }, true);
     }
-    if (candidates.length === 0) return undefined; // a pick call, or everyone already in: no model to ask
-    if (addressesEveryone(text)) return this.settle(callId, { pick: [], live: true, why: '', by: 'name', ms: clock.now() - started }, true);
+    if (candidates.length === 0) return this.unasked(callId, number, 'not asked'); // a pick call, or everyone already in: no model to ask
+    if (addressesEveryone(text)) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'name', ms: clock.now() - started }, true);
     // 2. the listener pass, on the call as it is when its turn comes. Fast talk: a sentence that waited and is no longer
     // the newest is not decided on its own (the caption keeps it for the next)
     return this.queue(callId, () => this.newest.get(callId)?.sentence === number, async () => {
@@ -236,22 +236,22 @@ export class Gate {
     // the person said more while Luna thought: that sentence has its own decision, this answer has no effect
     if ((this.newest.get(callId)?.sentence ?? 0) > number) {
       hub.setGate(callId, { pending: false });
-      return undefined;
+      return this.unasked(callId, number, 'overtaken');
     }
     const read = answer === undefined ? undefined : readListenerAnswer(answer, candidates);
     const ms = clock.now() - started;
-    if (!read) return this.settle(callId, { pick: [], live: true, why: '', by: 'fallback', ms }, sentence);
+    if (!read) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'fallback', ms }, sentence);
     const now = hub.state(callId);
     const bids = read.bids.filter(({ agentId }) => now?.agents.find((agent) => agent.agentId === agentId)?.role === 'listening' && !this.deps.mayJoin(now, agentId));
     const why = read.bids[0]?.about ?? '';
     if (now?.floor && this.deps.bids) {
       if (bids.length > 0) this.deps.bids(callId, bids, heard);
-      return this.settle(callId, { pick: [], live: read.live, why, by: 'luna', ms, bids }, sentence);
+      return this.settle(callId, number, { pick: [], live: read.live, why, by: 'luna', ms, bids }, sentence);
     }
-    if (!sentence) return this.settle(callId, { pick: [], live: true, why: '', by: 'luna', ms }, false); // the floor went meanwhile
+    if (!sentence) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'luna', ms }, false); // the floor went meanwhile
     // no floor: a bid brings its agent in – today's pick
     for (const { agentId } of bids) hub.setRole(callId, agentId, 'in', 'gate', why || 'picked by the switchboard');
-    return this.settle(callId, { pick: bids.map((bid) => bid.agentId), live: read.live, why, by: 'luna', ms }, true);
+    return this.settle(callId, number, { pick: bids.map((bid) => bid.agentId), live: read.live, why, by: 'luna', ms }, true);
   }
 
   /** Luna's answer, or undefined after the timeout or an error (logged). */
@@ -271,15 +271,22 @@ export class Gate {
     }
   }
 
+  /** A moment that gets no decision, for the log. */
+  private unasked(callId: string, turn: number, outcome: 'not asked' | 'overtaken'): undefined {
+    this.deps.log.info('gate', { callId, turn, outcome });
+    return undefined;
+  }
+
   /** The decision's effects on the voice (a sentence's live only) and the screens' "Luna is listening…"; logged. */
-  private settle(callId: string, decision: GateDecision, sentence: boolean): GateDecision {
+  private settle(callId: string, turn: number, decision: GateDecision, sentence: boolean): GateDecision {
     const { hub, log } = this.deps;
     if (sentence) hub.setVoiceMode(callId, decision.live ? 'live' : 'quiet');
     hub.setGate(callId, { pending: false });
     const picked = decision.pick.length > 0 ? decision.pick : (decision.bids ?? []).map((bid) => bid.agentId);
     if (decision.by === 'luna' && picked.length > 0) this.picked.set(callId, { at: this.deps.clock.now(), pick: picked });
+    const outcome = decision.by === 'fallback' ? 'error' : decision.pick.length ? 'joins' : decision.bids?.length ? 'asks to speak' : 'nobody';
     log.info('gate', {
-      callId, by: decision.by, pick: decision.pick, live: decision.live, ms: decision.ms, ...(sentence ? {} : { after: 'answer' }),
+      callId, turn, outcome, by: decision.by, pick: decision.pick, live: decision.live, ms: decision.ms, ...(sentence ? {} : { after: 'answer' }),
       ...(decision.bids ? { bids: decision.bids.map((bid) => bid.agentId) } : {}), ...(decision.addressed ? { addressed: decision.addressed } : {}),
     });
     return decision;

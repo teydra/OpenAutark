@@ -10,7 +10,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readConnectors } from '../../../src/runtime/apps/connectors.ts';
-import { APP_CATALOG, catalogConnected, searchCatalog } from '../../../src/ui/settings/apps-catalog.ts';
+import { APP_CATALOG, searchCatalog } from '../../../src/shared/model/apps-catalog.ts';
+import { catalogConnected } from '../../../src/ui/settings/apps-catalog.ts';
 import { appAction, appLine, freeKey, mailEntry, nameFromAddress, patchedEntry, splitCommand, tokenHeaders, withEntry, withToken } from '../../../src/ui/settings/apps-files.ts';
 import { lastRestoreText, reportsHint } from '../../../src/ui/settings/feedback-text.ts';
 import {
@@ -92,6 +93,16 @@ test('catalog: search and what is connected already', () => {
   assert.equal(catalogConnected({ url: 'https://mcp.notion.com/mcp' }, ['mcp.notion.com']), true);
   assert.equal(catalogConnected({ url: 'https://mcp.notion.com/mcp' }, ['mcp.linear.app']), false);
   for (const entry of APP_CATALOG) if (entry.auth === 'token') assert.ok(entry.tokenHint, `${entry.name} says where its token comes from`);
+});
+
+test('catalog: unique names and addresses; Connect keeps the exact server URL', () => {
+  assert.equal(new Set(APP_CATALOG.map((entry) => entry.name.toLowerCase())).size, APP_CATALOG.length);
+  assert.equal(new Set(APP_CATALOG.map((entry) => entry.url)).size, APP_CATALOG.length);
+  for (const entry of APP_CATALOG) {
+    const added = read(withEntry('mcp.json', '', entry.name, { url: entry.url }));
+    assert.deepEqual(added.problems, [], entry.name);
+    assert.equal(added.connectors[0].url, entry.url, entry.name);
+  }
 });
 
 test('an app row: its line and its one action', () => {

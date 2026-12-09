@@ -170,6 +170,15 @@ test('Gate: none in a 1:1; without listening agents no model is asked and only a
   assert.equal((await g.gate.utterance('call_1', 'Carla, bitte', 'person'))?.by, 'name', 'a port leg the person marked as their own voice');
 });
 
+test('Gate: the log has each turn\'s number and outcome – who joins, nobody, error – and never the sentence', async () => {
+  const answers: unknown[] = [{ live: true, bids: [] }, { live: true, bids: [{ agentId: 'Carla', about: 'the posts' }] }, new Error('lane down')];
+  const g = gateSetup({ answer: (_input, index) => { const answer = answers[index]; if (answer instanceof Error) throw answer; return answer; } });
+  for (const sentence of ['Hmm, schwierig', 'Wie stehen unsere Beitraege?', 'Und der Kompost?']) await g.gate.utterance('call_1', sentence, 'person-mic');
+  const decisions = g.logs.filter((line) => line.message === 'gate').map((line) => [line.data?.turn, line.data?.outcome, line.data?.pick]);
+  assert.deepEqual(decisions, [[1, 'nobody', []], [2, 'joins', ['ag_carla']], [3, 'error', []]]);
+  assert.doesNotMatch(JSON.stringify(g.logs), /schwierig|Beitraege|Kompost|the posts/);
+});
+
 test('Gate: a voice left quiet speaks again once nobody is left to bring in', async () => {
   const g = gateSetup({ agents: [TEAM[0]] });
   const state = g.hub.state('call_1')!;

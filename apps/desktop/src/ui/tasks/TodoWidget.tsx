@@ -11,6 +11,7 @@
 // also sees a recording made at the ask's line in the room.
 // 04.12.2026 (a task opens as the normal chat): it stands under the task's start message (chat/TaskStart.tsx), or in the
 // task's details (TaskFacts.tsx) when an ask's line is the start; one menu for a task wherever it is drawn (menuOfTask).
+// 09.12.2026: this is the ask's own view, so an answer here opens the room that asked (openAskedIn); lists never jump.
 // Owns: the tool's body, the reason line, the take guard, the menu's handlers and which menu a task gets. Never: the
 // frame around it or an ask.
 
@@ -28,7 +29,7 @@ import { Button, confirm } from '../lib/ui.tsx';
 import { AppTodoBody } from './AppTodo.tsx';
 import { BrowserTodo, BrowserTodoNote, handBackQuietly, useBrowserTodo } from './BrowserTodo.tsx';
 import type { MenuSection } from '../lib/popover.tsx';
-import { openTask } from './jump.ts';
+import { openAskedIn, openTask } from './jump.ts';
 import { applyTask, decline, removeOwn } from './page-actions.ts';
 import { taskIndex } from './page-data.ts';
 import { isMine, questChoices } from './page-model.ts';
@@ -145,7 +146,7 @@ export function TodoWidget(props: { task: TaskView; now: number }) {
       {browser ? <BrowserTodo task={task} target={browser} /> : <BrowserTodoNote task={task} />}
       {app ? <AppTodoBody task={task} widget={app} />
         : task.widget
-          ? <AskBlock block={shownBlock(withoutRepeat(task.widget, label), { question: label, context: task.notes })} target={askTargetOf(task)} authorId={task.createdBy} onAnswered={() => handBackQuietly(task.id)} />
+          ? <AskBlock block={shownBlock(withoutRepeat(task.widget, label), { question: label, context: task.notes })} target={askTargetOf(task)} authorId={task.createdBy} onAnswered={() => { handBackQuietly(task.id); openAskedIn(task.id); }} />
           : <PlainDone task={task} />}
     </div>
   );

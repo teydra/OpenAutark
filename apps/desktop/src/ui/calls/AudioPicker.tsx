@@ -5,9 +5,10 @@
 // is not running remembers it for the next). Picking "CABLE Input" as the speaker and "CABLE Output" as another
 // app's microphone connects the call to that app with no code. Where a page cannot pick its speaker (phones) only the
 // microphone is offered – and in the Android app, where the call sounds: phone, speaker or Bluetooth (phone-route.ts).
+// In a running call (`share`) its first rows show this device's screen or camera there (chat/call/call-view.ts), or stop it.
 // "Connect another app…" shows the Audio Port's address when it is on (calls.audioPort), else
 // where to turn it on.
-// Owns: the picker and the Audio Port hint. Never: stores the choice, opens or routes audio itself.
+// Owns: the picker and the Audio Port hint. Never: stores the choice, opens or routes audio or video itself.
 
 import { useRef, useState } from 'preact/hooks';
 import { Menu, Popover, type MenuSection } from '../lib/popover.tsx';
@@ -16,6 +17,7 @@ import { go } from '../lib/router.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { audioChoice, canPickOutput, devices as listDevices, type AudioChoice } from '../chat/call/audio-devices.ts';
+import { callShare, canShare, toggleShare } from '../chat/call/call-view.ts';
 import { setInput, setOutput } from '../chat/call/media-leg.ts';
 import { runtimeNote } from './call-live-store.ts';
 import { askPhoneRoutes, phoneRoutes, routeLabel, setPhoneRoute } from './phone-route.ts';
@@ -24,8 +26,8 @@ type Devices = Awaited<ReturnType<typeof listDevices>>;
 
 const nameOf = (list: readonly MediaDeviceInfo[], id: string | undefined) => (id && list.find((device) => device.deviceId === id)?.label) || 'Default';
 
-/** "Speaker: Default · Mic: Default ▾" and its menu. */
-export function AudioPicker(props: { compact?: boolean }) {
+/** "Speaker: Default · Mic: Default ▾" and its menu; `share`: the chat of the running call this device may show something in. */
+export function AudioPicker(props: { compact?: boolean; share?: string }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [port, setPort] = useState(false);
@@ -51,7 +53,14 @@ export function AudioPicker(props: { compact?: boolean }) {
     title: 'Sound from',
     items: routes.routes.map((route) => ({ label: routeLabel(route), checked: route === routes.current, onSelect: () => { setPhoneRoute(route); setOpen(false); } })),
   } : undefined;
+  const room = props.share;
+  const shown = callShare.value?.conversationId === room ? callShare.value?.kind : undefined;
+  const showItems = room ? (['screen', 'camera'] as const).filter(canShare).map((kind) => ({
+    label: kind === 'screen' ? 'Show my screen' : 'Show camera', icon: kind === 'screen' ? 'monitor' as const : 'camera' as const,
+    checked: shown === kind, onSelect: () => { void toggleShare(room, kind); },
+  })) : [];
   const sections: MenuSection[] = [
+    ...(showItems.length ? [{ title: 'Show in the call', items: showItems }] : []),
     ...(routeSection ? [routeSection] : output ? [section('Speaker', 'output')] : []),
     section('Microphone', 'input'),
     { items: [{ label: 'Connect another app…', icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },

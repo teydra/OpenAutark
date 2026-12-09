@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { AgentRepo } from '../../../src/runtime/store/agents.ts';
 import { fromEmployer } from '../../../src/runtime/devices/sync/employee.ts';
-import { homeElsewhere } from '../../../src/runtime/devices/sync/home.ts';
+import { homeElsewhere, homesOf } from '../../../src/runtime/devices/sync/home.ts';
 import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { link, makePc, Net, settle, unitsIn } from './sync-net.ts';
 
@@ -44,6 +44,7 @@ test('every company agent reaches the employee\'s PC without its setup; their pe
   assert.equal(row(e, 'ag_mira')?.device_id, 'dev_a', 'it runs on the company PC');
   assert.equal(row(e, 'ag_leo')?.person_manager_id, 'human', 'Lena\'s personal manager is hers there');
   assert.equal(fromEmployer(e.h.db, 'ag_mira'), true);
+  assert.deepEqual(homesOf(e.h.db, { id: 'ag_mira' }), [], 'a company agent without a list is not at home on the seat\'s own PCs');
 });
 
 test('a link that already has a cursor gets every agent once', async () => {

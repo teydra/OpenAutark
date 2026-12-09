@@ -86,7 +86,8 @@ test('F3 1: Ben speaks in his own voice – one mouth asked at Ava\'s answerDone
 
   const ben = m.open(BEN);
   const rules = m.shared.said.findLast((line) => line.startsWith('redirect:'))!;
-  assert.match(rules, /^redirect: I am the live voice of Ava in a call with/, 'the shared voice no longer speaks for Ben');
+  assert.match(rules, /^redirect: I am Ava, speaking live in a voice call/);
+  assert.doesNotMatch(rules, /This call has more agents/, 'the shared voice no longer speaks for Ben');
   assert.ok(rules.includes(SEVERAL_VOICES_RULE));
   await m.post(BEN, 'Laut Mail ist es der 22.');
   assert.equal(m.told(ben.session, 'der 22.'), 1);

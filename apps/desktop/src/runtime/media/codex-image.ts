@@ -77,7 +77,7 @@ function codexModel(s: Pick<RuntimeServices, 'catalog'>, account: Account): Mode
 }
 
 /** The size asked for, as words the image tool understands. */
-function sizeLine(size: string | undefined): string {
+export function sizeLine(size: string | undefined): string {
   if (!size || size === 'auto') return '';
   const [w, h] = size.split('x').map(Number);
   if (!w || !h) return '';

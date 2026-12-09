@@ -21,13 +21,13 @@
 // float-bar-window.ts), keeps a shot after the post, runs the call (the app's page does) or decides who does the task.
 
 import { randomUUID } from 'node:crypto';
-import type { BubbleCall, NavigateRequest } from '../shared/api/desktop.ts';
+import { FLOAT_KEYS, type BubbleCall, type NavigateRequest } from '../shared/api/desktop.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../shared/api/methods.ts';
 import { HeldAudio, KEPT_NOTE } from './float-held.ts';
 import { DOT, dotFromTab, dotOfPanel, inside, panelAt, sizeOf, tabAt, type FloatLook, type Rect } from './float-bar-place.ts';
 
 export const MAX_SHOTS = 6;
-export const FLOAT_KEYS = 'CommandOrControl+Alt+N';
+export { FLOAT_KEYS };
 /** How long the pill says "Calling…" before the page reports the call; a call that never starts drops it then. */
 export const CALL_START_MS = 45_000;
 

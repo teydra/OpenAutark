@@ -3,7 +3,9 @@
 // (a message's words or a reminder's note), the level of a message and the rule in the composer's own block
 // (chat/composer/ScheduleBar.tsx, schedule-form.ts: one way to say a time). New = messages.schedule, as the composer's
 // "Schedule…" sends it; a change = schedules.update with only what changed (tasks/schedule-edit.ts). A stored rule the form
-// cannot show (several times a day, a window, a run limit) stays as it is until "New rule".
+// cannot show (several times a day, a window, a run limit) stays as it is until "New rule". A copy ("Duplicate…") is a new
+// message with the fields filled from one of the person's own: nothing is written before Schedule, the original is never
+// touched, and a rule the form cannot repeat exactly asks for a new one.
 // Owns: that dialog's fields and its two calls. Never: the list (ScheduledPage.tsx), builds specs itself.
 
 import { useState } from 'preact/hooks';
@@ -12,7 +14,7 @@ import type { Schedule } from '../../shared/model/tasks.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { chatSection } from '../../shared/text/chat-sections.ts';
 import { ScheduleBar } from '../chat/composer/ScheduleBar.tsx';
-import { defaultForm, formFromSpec, formKey, scheduleSpec, type ScheduleForm } from '../chat/composer/schedule-form.ts';
+import { defaultForm, formForCopy, formFromSpec, formKey, scheduleSpec, type ScheduleForm } from '../chat/composer/schedule-form.ts';
 import { localZone } from '../chat/composer/schedule-mode.ts';
 import { useNextRun } from '../chat/composer/schedule-next.ts';
 import { ruleLine } from '../chat/composer/schedule-rule.ts';
@@ -26,7 +28,7 @@ import { Button } from '../lib/ui.tsx';
 import { editParams, levelOf, scheduleText } from '../tasks/schedule-edit.ts';
 import { Segmented, Select, type Option } from './controls.tsx';
 
-export type ScheduleTarget = Schedule | 'new';
+export type ScheduleTarget = Schedule | 'new' | { copyOf: Schedule };
 
 const LEVELS: Array<Option<MessageLevel>> = [{ value: 'normal', label: 'Normal' }, { value: 'important', label: 'Important' }, { value: 'silent', label: 'Silent' }];
 
@@ -45,16 +47,20 @@ function chatOptions(schedule: Schedule | undefined): Array<Option<string>> {
 }
 
 function Editor(props: { target: ScheduleTarget; onClose: () => void }) {
-  const schedule = props.target === 'new' ? undefined : props.target;
+  const { target } = props;
+  const copied = target !== 'new' && 'copyOf' in target ? target.copyOf : undefined;
+  const schedule = target === 'new' || 'copyOf' in target ? undefined : target; // the one being edited
+  const source = schedule ?? copied; // what the fields start from
   const reminder = schedule?.kind === 'reminder';
   const [opened] = useState(() => {
-    const form = schedule ? formFromSpec(schedule.spec, Date.now(), localZone()) : defaultForm(Date.now(), localZone());
+    const read = copied ? formForCopy : formFromSpec;
+    const form = source ? read(source.spec, Date.now(), localZone()) : defaultForm(Date.now(), localZone());
     return { form, key: form && schedule ? formKey(form) : '' };
   });
-  const options = chatOptions(schedule);
-  const [chatId, setChatId] = useState(schedule?.conversationId ?? options[0]?.value ?? '');
-  const [body, setBody] = useState(schedule ? scheduleText(schedule) : '');
-  const [level, setLevel] = useState<MessageLevel>(schedule ? levelOf(schedule) : 'normal');
+  const options = chatOptions(source);
+  const [chatId, setChatId] = useState(source?.conversationId ?? options[0]?.value ?? '');
+  const [body, setBody] = useState(source ? scheduleText(source) : '');
+  const [level, setLevel] = useState<MessageLevel>(source ? levelOf(source) : 'normal');
   const [form, setForm] = useState<ScheduleForm | undefined>(opened.form);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState('');
@@ -62,7 +68,7 @@ function Editor(props: { target: ScheduleTarget; onClose: () => void }) {
   const spec = built && 'spec' in built ? built.spec : undefined;
   const next = useNextRun(spec ?? null);
   const ruleChanged = !!form && formKey(form) !== opened.key;
-  const ready = !!body.trim() && (reminder || !!chatId) && (form ? !!spec && !next.error : true);
+  const ready = !!body.trim() && (reminder || !!chatId) && (form ? !!spec && !next.error : !!schedule); // only an edit keeps a rule
 
   const save = async () => {
     const chat = conversations.value.find((entry) => entry.id === chatId);
@@ -70,7 +76,7 @@ function Editor(props: { target: ScheduleTarget; onClose: () => void }) {
     setBusy(true);
     try {
       if (!schedule) {
-        await rpc.call('messages.schedule', { conversationId: chatId, body: body.trim(), spec: spec!, mentions, ...(level !== 'normal' ? { priority: level } : {}) });
+        await rpc.call('messages.schedule', { conversationId: chatId, body: body.trim(), spec: spec!, mentions, ...(level !== 'normal' ? { priority: level } : {}), ...(copied?.payload.ultra ? { ultra: true } : {}) });
         pushToast({ title: 'Message scheduled', tone: 'info' }, 3000);
       } else {
         const params = editParams(schedule, { body, level, conversationId: chatId || undefined, spec: ruleChanged ? spec : undefined, mentions });
@@ -101,7 +107,7 @@ function Editor(props: { target: ScheduleTarget; onClose: () => void }) {
         {form
           ? <ScheduleBar form={form} editing={!!schedule} next={next} onChange={(patch) => setForm({ ...form, ...patch })} />
           : <div class="schedule-row">
-            <p class="schedule-line scheduled-kept">{`${ruleLine(schedule!.spec, { tz: schedule!.spec.tz || localZone() })} – kept as it is`}</p>
+            <p class="schedule-line scheduled-kept">{`${ruleLine(source!.spec, { tz: source!.spec.tz || localZone() })} – ${copied ? 'cannot be copied exactly, choose a new rule' : 'kept as it is'}`}</p>
             <button type="button" class="chip" onClick={() => setForm(defaultForm(Date.now(), localZone()))}>New rule</button>
           </div>}
       </div>
@@ -115,10 +121,13 @@ function Editor(props: { target: ScheduleTarget; onClose: () => void }) {
 
 export function ScheduleDialog(props: { target: ScheduleTarget | null; onClose: () => void }) {
   const { target } = props;
-  const title = target === 'new' ? 'New scheduled message' : target?.kind === 'reminder' ? 'Edit reminder' : 'Edit scheduled message';
+  const copy = target && target !== 'new' && 'copyOf' in target ? target.copyOf : undefined;
+  const edited = target && target !== 'new' && !('copyOf' in target) ? target : undefined;
+  const title = target === 'new' ? 'New scheduled message' : copy ? 'Duplicate scheduled message'
+    : edited?.kind === 'reminder' ? 'Edit reminder' : 'Edit scheduled message';
   return (
     <Dialog open={target !== null} onClose={props.onClose} title={title} width={560} class="anchored">
-      {target && <Editor key={target === 'new' ? 'new' : target.id} target={target} onClose={props.onClose} />}
+      {target && <Editor key={copy ? `copy-${copy.id}` : edited?.id ?? 'new'} target={target} onClose={props.onClose} />}
     </Dialog>
   );
 }

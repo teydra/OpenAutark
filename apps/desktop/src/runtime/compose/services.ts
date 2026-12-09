@@ -56,6 +56,8 @@ import { Texts } from '../texts/service.ts';
 import { giveFeedTasks } from '../texts/tasks.ts';
 import { reviewTexts } from '../context/prompt-updates.ts';
 import '../contracts/texts.ts';
+import '../contracts/github.ts';
+import { GitHubSignInService } from '../github/signin.ts';
 import { RootMaps } from '../root/readme.ts';
 import { StatusMap } from '../root/status.ts';
 import { systemMdValues } from '../org/hire.ts';
@@ -67,6 +69,7 @@ import { AccountServiceImpl } from '../accounts/service.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { ExecutableFinder } from '../accounts/executables.ts';
 import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
+import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
 import { Priors } from '../models/priors.ts';
@@ -186,6 +189,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // the company's lists and re-stamps what it made before any other unit travels (devices/sync/switch.ts).
   s.numbers = createNumbers({ db, clock, log, bus, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: true });
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest
+  s.security.follow?.(); // a settings change that opens a held step ends its request and to-do (security/service.ts releaseOpened)
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.
   watchTheme({ dataDir: paths.data, root: s.rootWatcher, bus, log });
   watchPages({ dataDir: paths.data, root: s.rootWatcher, bus }); // <data>/pages: custom tabs of the side pane (root/pages.ts)
@@ -211,9 +215,12 @@ export async function createCore(options: CoreOptions): Promise<Core> {
 
   const supervisor = new Supervisor({ log });
   const finder = new ExecutableFinder();
+  s.agy = agyCli({ supervisor, finder, temp: paths.temp, log, redact: (text) => secrets.redact(text) });
   // KI-Texte 02.12.2026: every AI text's standard – the app's own, or a newer one from the feed on GitHub (texts/service.ts).
   const texts = new Texts({ resources: paths.resources, data: paths.data, app: host.app.version, kv: new KvRepo(db), now: () => clock.now(), log });
   s.texts = texts;
+  // Task 3.1.152: one GitHub sign-in for the whole app – its token is the catalog entry sec_github-signin (github/signin.ts).
+  s.github = new GitHubSignInService(s);
   // One prompt set for the runtime – the standards and the person's own versions in <data>/prompts (any prompt).
   const prompts = new PromptTemplates(() => path.join(paths.resources, 'prompts'), () => log, { data: () => paths.data, standard: (rel) => texts.standard(rel)?.text });
   if (s.rootWatcher) prompts.watch(s.rootWatcher);

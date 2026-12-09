@@ -26,10 +26,13 @@ import { recoveryRuns } from './splits/reconcile.ts'; // B-057
 import { reviewTexts } from './context/prompt-updates.ts';
 import { giveFeedTasks } from './texts/tasks.ts';
 import { startOldData } from './old-data/consent.ts';
+import { startStar } from './github/star.ts';
+import { useSignInForGitHubApps } from './github/connected-app.ts';
 import { loginsFolder } from './root/companies.ts';
 import { startSync } from './devices/sync/service.ts';
 import { wakeWhenBack } from './devices/back-wake.ts';
 import { startMoves } from './agents/move.ts'; // Umzug 21.11.2026
+import { clearStoredHomes } from './bridge/homes-follow.ts';
 import { endCallsLeftOpen } from './calls/wiring.ts';
 import { ensurePwsh } from './accounts/install.ts'; // B-080 wave 3
 import { startPosixShellProbe } from './engines/posix-shell.ts'; // task_ss5jx8n6
@@ -115,12 +118,17 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // of its own (a later start without the flag still seeds an empty company).
   if (options.host.app.start !== 'join') s.org.ensureSeed();
   const offDirects = keepOwnerDirects(s);
+  const offHomes = clearStoredHomes(s, sync.engine); // bridge 0.3.40: once every PC of mine runs it – no stored list means all of my PCs now
   reviewTexts(s); // KI-Texte: an untouched copy follows its standard (release or feed); an edited one gets one review with the changed lines
   s.prompts?.invalidate();
   giveFeedTasks(s); // a task from Autark the feed brought earlier and not yet given (the Manager was not here)
   // 07.12.2026: after a start that set old data aside, what still means the same is taken over (once, in the background) and
   // the person is asked whether their AI should try to bring back the rest (old-data/consent.ts).
   const offOldData = startOldData(s);
+  // Task 3.1.152: the person's answer to "star OpenAutark?" (greeting or task from Autark) – read by code, a star only on
+  // their yes (github/star.ts); after a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
+  const offStar = startStar(s, { token: async () => s.github?.token() });
+  const offGitHub = s.github?.observe((view) => { if (view.state === 'signed-in') useSignInForGitHubApps(s); });
   // 07.12.2026: every few hours a cheap model writes who is on what into <data>/company-picture.md, for the task router and
   // the team (router/digest.ts); not in the offline demo.
   const offPicture = options.fakeEngine ? undefined : startCompanyPicture(s, core.scheduler, pictureModel(s));
@@ -184,11 +192,15 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offCliUpdate();
       s.texts?.stop();
       offDirects();
+      offHomes();
       offPeerOpened();
       sync.stop();
       offBackWake();
       offMoves();
       offOldData();
+      offStar();
+      offGitHub?.();
+      s.github?.cancel();
       offPicture?.();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });

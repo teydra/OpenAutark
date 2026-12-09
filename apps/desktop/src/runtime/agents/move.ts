@@ -5,7 +5,7 @@
 //   cut (review M5), except the agent's own agents.update device call, whose turn ends right after it returns – with a
 //   continue-wake, and its parts stop (dispatcher.leave); then its record goes to my other PCs (devices/sync/ledger.ts
 //   flushLedger), and only then its wakes go to its new PC – sync/wakes.ts handOver holds them while the agent is `leaving`.
-//   Part 2: an agent that is at home on several PCs (Agent.homes) keeps this PC as one of them (stayHome), and its
+//   Part 2: an agent whose row names its homes keeps this PC as one of them (stayHome), and its
 //   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/kinds/homes.ts homesNow).
 // - It came here: its native sessions here are stale (the next turn rebuilds them from the record), and it reads one line – the move line, or, when the PC it came from
 //   is out of reach (a takeover), the takeover line only (review L5). When the PC it came from is one of mine and online,
@@ -19,9 +19,11 @@
 // - noteMove: the one line an agent reads at the start of its next turn here about where it runs – a repair note of its
 //   main thread, read by that turn whatever woke it; a newer line replaces the older one of its kind (arrival, back,
 //   branch – different kinds stand together); never a wake of its own.
+// - handOverAtQuit: before this PC stops for the person or the system, what runs here moves to its next home at once
+//   (devices.bye), so nobody waits out the takeover.
 // - moveRefused: the one reason a move is refused (the tool and the app): that PC of mine cannot be reached now.
-// Owns: these reactions, the hand-over request and answer, and the move line. Never: decides where an agent runs (its
-// row does), dials a PC that is not online or logs record text.
+// Owns: these reactions, the hand-over request and answer, the quit's moves and the move line. Never: otherwise decides
+// where an agent runs (its row does), dials a PC that is not online or logs record text.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
@@ -31,7 +33,7 @@ import { clockText, profileZone } from '../context/time.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import type { PeerHandler } from '../devices/rpc-peer.ts';
 import type { LinkKind } from '../devices/mesh.ts';
-import { homeElsewhere, isCeoPc, linkOf, liveHomes, selfId } from '../devices/sync/home.ts';
+import { homeElsewhere, isCeoPc, linkOf, liveHomes, nextHome, selfId } from '../devices/sync/home.ts';
 import { fetchOriginals, flushLedger } from '../devices/sync/ledger.ts';
 import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
@@ -55,6 +57,8 @@ export const LEAVE_WAIT_MS = 30_000;
 export const HANDOVER_METHOD = 'agents.handover';
 /** How long the new PC waits for the hand-over's answer before it goes on with what is here (a dead link). */
 export const HANDOVER_MS = 60_000;
+/** The longest a quit waits for the agents it hands over to have left (main's goodbye step waits longer: main/shutdown.ts BYE_STEP_MS). */
+export const QUIT_HANDOVER_MS = 5_000;
 /** The continue-wake's note of a turn a move stopped. */
 export const CUT_NOTE = 'My last turn was stopped when I moved to another PC – a call in flight may have been cut; I check what it did and go on.';
 /** At most this many waiting notes travel in a hand-over answer, each at most NOTE_CHARS long. */
@@ -134,7 +138,7 @@ const within = <T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> => 
   promise.then(resolve, () => resolve(fallback)).finally(() => clearTimeout(timer));
 });
 
-/** An agent with homes that left this PC keeps it as one of them: the set of PCs it is at home on stays the same. */
+/** An agent whose row names homes keeps the PC it left as one of them; one that names none is at home there anyway. */
 function stayHome(s: RuntimeServices, agentId: string): void {
   try {
     const agent = s.org.get(agentId);
@@ -168,6 +172,29 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
   leaves.set(agentId, done);
   void done.finally(() => { if (leaves.get(agentId) === done) leaves.delete(agentId); });
   return done;
+}
+
+/**
+ * Before this PC stops for the person or the system (devices.bye; never for an update – it is back in seconds): every
+ * agent that runs here moves to the home that would take it over (devices/sync/home.ts nextHome), now instead of after
+ * TAKEOVER_MS; the move itself is the usual one (leaveHere). With no other home online an agent stays. Waits at most
+ * QUIT_HANDOVER_MS; never throws.
+ */
+export async function handOverAtQuit(s: RuntimeServices): Promise<void> {
+  try {
+    const self = selfId(s.db);
+    for (const agent of s.org.list()) {
+      try {
+        const to = homeElsewhere(s, agent.id) ? undefined : nextHome(s, agent.id, self);
+        if (to) s.org.update(agent.id, { deviceId: to }, { by: 'system', reason: 'quit' });
+      } catch (error) {
+        s.log.warn('agent not handed over', { agentId: agent.id, error: String(error) });
+      }
+    }
+    await within(Promise.all(stateOf(s).leaves.values()), QUIT_HANDOVER_MS, []);
+  } catch (error) {
+    s.log.warn('agents not handed over', { error: String(error) });
+  }
 }
 
 /** The notes of a hand-over answer that may be kept: strings, at most NOTES of NOTE_CHARS each. */

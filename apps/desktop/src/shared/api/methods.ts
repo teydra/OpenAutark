@@ -29,6 +29,7 @@ import './methods-app.ts';
 import './methods-media.ts';
 import './methods-bridges.ts';
 import './methods-browser.ts';
+import './methods-github.ts';
 
 type Page<T> = { items: T[]; next?: string };
 

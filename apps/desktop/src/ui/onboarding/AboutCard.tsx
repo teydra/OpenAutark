@@ -23,10 +23,12 @@
 // it writes only profile.language, the team's internal language stays in Settings › AI.
 // 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
 // answers with – routing.preview, no turn and nothing spent. No answer, no line; Start never waits; a Start error takes it.
+// 08.12.2026 (Stanislaus, task 3.4.14): Start with Secure preselected and untouched says once, in one line above the
+// buttons, what Secure means for the team, with a one-tap switch to Trust AI; Start then starts with Secure.
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company, language), security and library.publish, or
 // draws the tour.
 
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
 import { modelShortName } from '../lib/model-name.ts';
 import { useRoutePreview } from '../lib/route-preview.ts';
@@ -38,14 +40,14 @@ import { USAGE_LINE } from '../settings/usage-count.ts';
 import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
-import { aboutDefaults, hasCompany, libraryPatch, previousStep, profilePatch } from './first-run-model.ts';
+import { aboutDefaults, hasCompany, libraryPatch, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** What the person typed and chose outlives a remount (the window switching between desktop and phone shell) until Start. */
-const draft: { name?: string; company?: string; language?: WelcomeLanguage; mode?: SecurityMode; share?: boolean } = {};
+const draft: { name?: string; company?: string; language?: WelcomeLanguage; mode?: SecurityMode; share?: boolean; noted?: boolean } = {};
 
 /** The mode choice's heading (the website's words) and where it can be changed later. */
 export const MODE_QUESTION = 'How far may your team go?';
@@ -54,6 +56,11 @@ export const MODE_LATER = 'You can change this later in Settings › Security.';
 /** The tick's text (the README's "The public library" says the same in full). */
 export const SHARE_TITLE = 'Public library';
 export const SHARE_TEXT = 'Let agents share skills and notes anyone can reuse. Autark checks for private details first.';
+
+/** Said once when Start is pressed with Secure preselected and untouched (untouchedSecure). */
+export const SECURE_NOTE = 'Secure: your team asks you before many steps and can\'t do everything on its own. You can switch any time in Settings › Security.';
+export const SECURE_SWITCH = 'Start with Trust AI';
+export const SECURE_START = 'Start with Secure';
 
 export function AboutCard() {
   const profile = settings.value?.profile;
@@ -70,20 +77,29 @@ export function AboutCard() {
   const [chosenShare, setShareState] = useState<boolean | undefined>(draft.share);
   const share = chosenShare ?? defaults.share;
   const setShare = (next: boolean) => { draft.share = next; setShareState(next); };
+  const [noted, setNotedState] = useState(draft.noted ?? false); // in the draft too: a resize to the phone layout remounts the card
+  const setNoted = (next: boolean) => { draft.noted = next; setNotedState(next); };
+  const firstRun = !ranBefore(settings.value, conversations.value);
+  const untouched = untouchedSecure({ firstRun, chosen: chosenMode, mode });
+  const secureNote = noted && untouched; // shown once said, until the person picks a row
+  const noteLine = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (secureNote) noteLine.current?.scrollIntoView({ block: 'nearest' }); }, [secureNote]); // once, not on every keystroke
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const route = useRoutePreview(managerAgent(agents.value)?.id, undefined, [models.value], false); // asked anew when the catalog changes
   const model = modelShortName(route?.modelId);
 
   const canStart = busy === null && hasCompany(company);
-  const start = async () => {
+  const start = async (pick?: SecurityMode) => {
     if (!canStart) return;
+    if (!pick && untouched && !noted) { setNoted(true); return; }
+    if (pick) setMode(pick);
     setBusy('start');
     setError(undefined);
     try {
       const patch = profilePatch(settings.value?.profile, name, company, language);
       const library = libraryPatch(settings.value?.library, share);
-      const security = firstRunSecurity(settings.value?.security, mode);
+      const security = firstRunSecurity(settings.value?.security, pick ?? mode);
       if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
       await finishFirstRun();
       delete draft.name; delete draft.company; delete draft.language; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
@@ -100,7 +116,7 @@ export function AboutCard() {
   return (
     <Card id="first-run-about" title="About you" status={<StatusLine text={error ?? (model && `Your Manager answers with ${model}.`)} tone={error ? 'error' : undefined} />} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
-      <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>Start</Button>
+      <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>{secureNote ? SECURE_START : 'Start'}</Button>
     </>}>
       <fieldset class="first-run-access first-run-mode">
         <legend class="field-label">{MODE_QUESTION} <span class="first-run-access-note">{MODE_LATER}</span></legend>
@@ -133,6 +149,12 @@ export function AboutCard() {
         </label>
       </div>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
+      {secureNote && (
+        <p class="first-run-note first-run-secure-note" role="status" ref={noteLine}>
+          <span>{SECURE_NOTE}</span>
+          <Button variant="secondary" disabled={busy !== null} onClick={() => void start('trust')}>{SECURE_SWITCH}</Button>
+        </p>
+      )}
     </Card>
   );
 }

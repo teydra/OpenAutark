@@ -89,6 +89,7 @@ export class PageConversation {
       },
       publish: (mic, error, chats) => this.published(mic, error, chats),
       speak: (micId, text) => { meter.spoken(); deps.speech.speak(text, () => this.sessions.spokenDone(micId)); },
+      ahead: (text) => deps.speech.ahead?.(text),
       silence: () => deps.speech.cancel(),
       newId: deps.newId,
       after: deps.after,
@@ -107,11 +108,14 @@ export class PageConversation {
   /** Talks in `conversationId` (call from the tap: the first chat opens the microphone); a running chat listens now; `callId` takes that call. */
   async start(conversationId: string, callId?: string): Promise<VoiceSessionView> {
     const stops = this.stops;
-    if (!this.capture) this.opening = this.openCapture().finally(() => { this.opening = null; });
+    const first = !this.capture;
+    if (first) this.opening = this.openCapture().finally(() => { this.opening = null; });
     if (this.opening) await this.opening;
     if (stops !== this.stops) throw new ConversationCancelled();
     try {
-      return await this.sessions.start(conversationId, callId);
+      const view = await this.sessions.start(conversationId, callId);
+      if (first) this.deps.speech.warm?.(); // the first answer does not wait for the voice to load
+      return view;
     } catch (error) {
       if (!this.sessions.active) this.teardown();
       throw stops !== this.stops ? new ConversationCancelled() : error;

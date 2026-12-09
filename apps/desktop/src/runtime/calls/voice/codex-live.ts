@@ -9,6 +9,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import type { StopSignal } from '../../../shared/flow/pending.ts';
 import type { LiveVoiceConfig, LiveVoiceEngine, LiveVoiceEvents, LiveVoiceSession } from '../../../shared/model/call-live.ts';
 import type { Account } from '../../../shared/model/providers.ts';
+import { PERSON_CAN_ACT } from '../../../shared/model/voice-line.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { CODEX_LIVE_MODEL, codexHeaders, createLiveCall, LiveCallError, liveInstructions, liveSession, LiveSideband, type LiveFetch, type LiveRoute } from './live-webrtc.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, type LoginToken } from './login-token.ts';
@@ -59,8 +60,8 @@ export class CodexLive implements LiveVoiceEngine {
     const login = this.readToken(this.account); // now, never kept beyond this call
     const route: LiveRoute = { engine: 'codex-live', dialect: 'codex', model: CODEX_LIVE_MODEL, headers: codexHeaders(login.token, login.accountId), secrets: [login.token, login.accountId] };
     return openLive(route, config, events, media.offer, this.deps, signal, (status, message) =>
-      status === 401 || status === 403 ? new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN)
-        : status === 429 ? new WorkforceError('unavailable', 'The ChatGPT plan has no voice time left right now.')
+      status === 401 || status === 403 ? new WorkforceError('unavailable', LOGIN_NEEDS_SIGN_IN, { details: PERSON_CAN_ACT })
+        : status === 429 ? new WorkforceError('unavailable', 'The ChatGPT plan has no voice time left right now.', { details: PERSON_CAN_ACT })
           : new WorkforceError('unavailable', `ChatGPT Live didn't connect: ${message}`));
   }
 }

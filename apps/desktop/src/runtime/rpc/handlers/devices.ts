@@ -18,6 +18,7 @@ import type { Handler, HandlerContext, HandlerTable } from '../table.ts';
 import { stillHere } from '../actor.ts';
 import type { MeshApi } from '../extras.ts';
 import { AWAY_REASONS } from '../../devices/away.ts';
+import { handOverAtQuit } from '../../agents/move.ts';
 import type { DeviceMesh } from '../../devices/mesh.ts';
 import { wakeSafeCaps, writeWakeFile } from '../../devices/wake.ts';
 import { currentWakeFile } from '../../devices/wake-keeper.ts';
@@ -60,14 +61,15 @@ export const pushHandlers = {
 /** The mesh behind extras.mesh (compose/network.ts passes core.mesh): its goodbye and wake. */
 const meshOf = (ctx: HandlerContext) => ctx.extras.mesh as MeshApi & Partial<Pick<DeviceMesh, 'bye' | 'wake'>>;
 
-/** devices.bye: the goodbye to every live link, then the wake helper's file (written fresh, or removed when nobody could wake this PC). */
+/** devices.bye: the agents that run here move on (not for an update), the goodbye to every live link, then the wake helper's file (written fresh, or removed when nobody could wake this PC). */
 async function bye(params: unknown, ctx: HandlerContext): Promise<{ ok: true; sleeper: boolean }> {
   if (!fromMain(ctx.scope)) throw new WorkforceError('forbidden', "devices.bye is the desktop app's own step right before it stops.");
   const o = input(params);
   onlyKeys(o, ['reason']);
   const reason = optOneOf(o, 'reason', AWAY_REASONS) ?? bad('reason', 'quit, update or session-end');
-  await meshOf(ctx).bye?.(reason);
   const s = ctx.services;
+  if (reason !== 'update') await handOverAtQuit(s); // they go on on another of my PCs now, while the links still stand
+  await meshOf(ctx).bye?.(reason);
   const written = writeWakeFile(s.paths.data, currentWakeFile(s)); // W: my phones wake it too; 0.3.19: none while "Wake while closed" is off
   return { ok: true, sleeper: reason === 'quit' && written };
 }
@@ -121,7 +123,7 @@ export function register(table: HandlerTable): void {
   });
   table.add('devices.bye', { agent: 'setup', secure: true, params: {
     type: 'object',
-    description: 'Sicher-Runde 19.11.2026: main\'s own link only, right before a deliberate stop – this PC tells its linked PCs why it goes (device.bye) and, on the person\'s quit, writes the wake helper\'s file; `sleeper`: main starts the helper after the sto…',
+    description: 'Sicher-Runde 19.11.2026: main\'s own link only, right before a deliberate stop – its agents move to another of my PCs that is online (not for an update), this PC tells its linked PCs why it goes (device.bye) and, on the person\'s quit, writes the wake helper\'s file; `sleeper`: main starts the helper after the sto…',
     properties: { reason: { type: ['string', 'null'] } },
   } }, (params, ctx) => bye(params, ctx));
   table.add('devices.wake', { agent: 'setup', secure: true, params: {
