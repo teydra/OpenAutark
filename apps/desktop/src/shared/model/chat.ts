@@ -127,6 +127,8 @@ export interface MessageMeta {
   via?: 'voice' | 'schedule' | 'bridge' | 'mini-app' | 'phone';
   scheduleId?: string;
   error?: string; // short safe failure text for failed/stopped messages
+  modelContextRequired?: number; // estimated minimum model context for a failed answer, including room for the answer
+  modelContextRejected?: string; // catalog id of the model that reported this limit
   status?: StatusLine; // for kind 'status'
   answer?: { blockKey: string; taskId?: string; summary: string; question?: string }; // for kind 'answer'; question: what the block asked (B-076)
   [key: string]: unknown;

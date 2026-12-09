@@ -10,14 +10,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import type { CalendarEvent, CalendarSource, FreeBusy, MeetingInfo, MeetingInput, MeetingReply } from '../../../src/shared/model/calendar.ts';
+import { isOnlineUrl, type CalendarEvent, type CalendarSource, type FreeBusy, type MeetingInfo, type MeetingInput, type MeetingReply } from '../../../src/shared/model/calendar.ts';
 import type { CalendarSources } from '../../../src/runtime/contracts/calendar.ts';
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
 import { UNTRUSTED } from '../../../src/runtime/calendar/agent-view.ts';
 import { at, DAY, MIN, world } from './fixture.ts';
 
-const MS: CalendarSource = { id: 'cal_ms', ownerId: HUMAN_ID, kind: 'microsoft', label: 'Outlook', visible: true, writable: true, status: 'ok' };
+const MS: CalendarSource = { id: 'cal_ms', ownerId: HUMAN_ID, kind: 'microsoft', label: 'Outlook', visible: true, writable: true, status: 'ok', meetingKinds: ['teams'] };
+const GOOGLE: CalendarSource = { id: 'cal_g', ownerId: HUMAN_ID, kind: 'google', label: 'Google Calendar', visible: true, writable: true, status: 'ok', meetingKinds: ['meet'] };
 const READ_ONLY_REFUSAL = 'This calendar is read only (added by link). Connect Google or Microsoft first: calendar.connect with google or microsoft.';
 const LINK: CalendarSource = { id: 'cal_ics', ownerId: HUMAN_ID, kind: 'ics', label: 'Feiertage', visible: true, writable: false, status: 'ok' };
 
@@ -26,27 +27,28 @@ function copy(id: string, startAt: number, endAt: number, meeting?: MeetingInfo,
   return { id, ownerId: HUMAN_ID, kind: 'event', title: 'Planning', startAt, endAt, sourceId: 'cal_ms', externalId: `x_${id}`, setBy: 'sync', state: 'planned', createdBy: HUMAN_ID, rev: 1, createdAt: 1, updatedAt: 1, ...(meeting ? { meeting } : {}), ...extra };
 }
 
-interface Options { sources?: CalendarSource[]; rows?: CalendarEvent[]; writer?: { reason: string }; freeBusy?: (addresses: readonly string[]) => FreeBusy[]; put?: Partial<CalendarEvent>; reply?: 'gone' }
+interface Options { rows?: CalendarEvent[]; writer?: { reason: string }; calendars?: CalendarSource[]; freeBusy?: (addresses: readonly string[]) => FreeBusy[]; put?: Partial<CalendarEvent>; reply?: 'gone' }
 
 function setup(options: Options = {}) {
   const w = world({ now: '08:00' });
   const chat = w.chat();
   const rows = options.rows ?? [];
-  const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
+  const calendars = options.calendars ?? [MS, LINK];
+  const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], reasons: [] as Array<string | undefined>, replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
   const sources = {
-    list: () => options.sources ?? [MS, LINK],
+    list: () => calendars,
     google: () => ({ configured: false, connected: false }),
     microsoft: () => ({ configured: true, connected: true, sourceId: 'cal_ms' }),
     connectMicrosoft: async () => { log.signIns++; return { authUrl: 'https://login.microsoftonline.com/x' }; },
     addCaldav: async (input: unknown) => { log.caldav.push(input); return { ...MS, id: 'cal_dav', kind: 'caldav', label: 'iCloud' }; },
     addIcs: async (input: unknown) => { log.ics.push(input); return LINK; },
     row: (id: string) => rows.find((row) => row.id === id),
-    writer: () => (options.writer ? options.writer : { source: MS }),
+    writer: (_owner: string, sourceId?: string) => (options.writer ? options.writer : { source: calendars.find((source) => (sourceId ? source.id === sourceId : true) && source.kind !== 'ics') ?? MS }),
     putMeeting: async (_owner: string, input: MeetingInput, put?: { rowId?: string; sourceId?: string }) => {
       log.put.push({ input, options: put });
-      return copy(put?.rowId ?? 'cev_new', input.startAt, input.endAt, { ...(input.attendees ? { attendees: input.attendees } : {}), response: 'organizer', ...(input.online ? { joinUrl: 'https://teams.microsoft.com/l/meetup-join/abc' } : {}) }, { title: input.title, ...options.put });
+      return copy(put?.rowId ?? 'cev_new', input.startAt, input.endAt, { ...(input.attendees ? { attendees: input.attendees } : {}), response: 'organizer', ...(input.online ? { joinUrl: isOnlineUrl(input.online) ? input.online : 'https://teams.microsoft.com/l/meetup-join/abc' } : {}) }, { title: input.title, ...options.put });
     },
-    removeMeeting: async (id: string) => { log.removed.push(id); },
+    removeMeeting: async (id: string, reason?: string) => { log.removed.push(id); log.reasons.push(reason); },
     replyMeeting: async (id: string, answer: MeetingReply, comment?: string) => { log.replied.push({ id, answer, comment }); return options.reply === 'gone' ? undefined : copy(id, at('10:00'), at('11:00'), { response: answer }); },
     freeBusy: async (_owner: string, addresses: readonly string[]) => { log.freeBusy.push([...addresses]); return options.freeBusy ? options.freeBusy(addresses) : addresses.map((address) => ({ address, unknown: 'No calendar tells.' })); },
   } as unknown as CalendarSources;
@@ -70,10 +72,10 @@ test('calendar.meeting create: the writer\'s reason is a failure with the way ou
   assert.match(refused.text, /^No connected calendar can write\. calendar\.connect connects Outlook, Google or iCloud; for the person's own work block use tasks\.add\.$/);
 
   const w = setup();
-  const out = await w.call('calendar.meeting', { action: 'create', title: ' Kickoff ', start: '2026-10-27T14:00', minutes: 45, where: 'Room 2', notes: 'Agenda', with: ['Bob@Example.com', 'bob@example.com', 'carol@example.org'], online: true });
+  const out = await w.call('calendar.meeting', { action: 'create', title: ' Kickoff ', start: '2026-10-27T14:00', minutes: 45, where: 'Room 2', notes: 'Agenda', with: ['Bob@Example.com', 'bob@example.com', 'carol@example.org'], online: 'any' });
   assert.equal(out.error, false, out.text);
   assert.deepEqual(w.log.put, [{
-    input: { title: 'Kickoff', startAt: at('14:00'), endAt: at('14:45'), notes: 'Agenda', location: 'Room 2', attendees: ['bob@example.com', 'carol@example.org'], online: true },
+    input: { title: 'Kickoff', startAt: at('14:00'), endAt: at('14:45'), notes: 'Agenda', location: 'Room 2', attendees: ['bob@example.com', 'carol@example.org'], online: 'any' },
     options: { sourceId: 'cal_ms' },
   }]);
   const entry = out.data!.entry as Record<string, unknown>;
@@ -87,8 +89,8 @@ test('calendar.meeting create: the writer\'s reason is a failure with the way ou
   assert.equal(plain.data!.invited, undefined);
   assert.equal(plain.data!.note, undefined);
   const noLink = setup({ put: { meeting: { response: 'organizer' } } });
-  const asked = await noLink.call('calendar.meeting', { action: 'create', title: 'Call', start: '2026-10-27T09:00', online: true });
-  assert.equal(asked.data!.note, 'This calendar made no meeting link.');
+  const asked = await noLink.call('calendar.meeting', { action: 'create', title: 'Call', start: '2026-10-27T09:00', online: 'any' });
+  assert.match(String(asked.data!.note), /^This calendar made no meeting link\. Take a join URL .* pass it as online \(action change\)\.$/);
   const day = await w.call('calendar.meeting', { action: 'create', title: 'Holiday', start: '2026-10-28', allDay: true });
   assert.equal(day.error, false, day.text);
   assert.deepEqual([w.log.put[2].input.startAt, w.log.put[2].input.endAt, (w.log.put[2].input as MeetingInput).allDay], [at('00:00', '2026-10-28'), at('00:00', '2026-10-29'), true]);
@@ -112,7 +114,7 @@ test('calendar.meeting create: title and start are required; the people must be 
   assert.equal(tool.describe!({ action: 'cancel' } as never, {} as never).reversible, false);
 });
 
-test('calendar.meeting change: merges what is not given; only start moves it with its length; with replaces the list', async () => {
+test('calendar.meeting change: merges what is not given; only start moves it with its length; with invites more', async () => {
   const row = copy('cev_1', at('10:00'), at('11:30'), { location: 'Room 1', organizer: 'me@example.com', attendees: ['bob@example.com'], response: 'organizer' }, { notes: 'Old' });
   const w = setup({ rows: [row] });
   const moved = await w.call('calendar.meeting', { action: 'change', id: 'cev_1', start: '2026-10-27T13:00' });
@@ -121,13 +123,136 @@ test('calendar.meeting change: merges what is not given; only start moves it wit
     input: { title: 'Planning', startAt: at('13:00'), endAt: at('14:30'), notes: 'Old', location: 'Room 1', attendees: ['bob@example.com'] },
     options: { rowId: 'cev_1' },
   });
-  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', title: 'Review', minutes: 20, where: 'Room 9', with: ['carol@example.org'], online: true });
-  assert.deepEqual(w.log.put[1].input, { title: 'Review', startAt: at('10:00'), endAt: at('10:20'), notes: 'Old', location: 'Room 9', attendees: ['carol@example.org'], online: true });
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', title: 'Review', minutes: 20, where: 'Room 9', with: ['carol@example.org'], online: 'any' });
+  assert.deepEqual(w.log.put[1].input, { title: 'Review', startAt: at('10:00'), endAt: at('10:20'), notes: 'Old', location: 'Room 9', attendees: ['bob@example.com', 'carol@example.org'], online: 'any' });
   await w.call('calendar.meeting', { action: 'change', id: 'cev_1', end: '2026-10-27T12:00' });
   assert.deepEqual([w.log.put[2].input.startAt, w.log.put[2].input.endAt], [at('10:00'), at('12:00')]);
   const none = await w.call('calendar.meeting', { action: 'change', id: 'cev_1' });
   assert.equal(none.error, false);
   assert.deepEqual([w.log.put[3].input.startAt, w.log.put[3].input.endAt], [at('10:00'), at('11:30')], 'nothing given changes nothing');
+});
+
+const DAV: CalendarSource = { id: 'cal_dav', ownerId: HUMAN_ID, kind: 'caldav', label: 'iCloud', visible: true, writable: true, status: 'ok' };
+
+test('calendar.meeting online: one string – any, meet, teams or a join URL; the calendar that makes the link is found by its meetingKinds, and one that cannot is refused before anything is written', async () => {
+  const tool = calendarTools.find((item) => item.name === 'calendar.meeting')!;
+  const props = (tool.inputSchema as { properties: Record<string, { type?: string; maxLength?: number }> }).properties;
+  assert.deepEqual([props.online.type, props.online.maxLength], ['string', 1000]);
+  assert.deepEqual(['with', 'without'].map((name) => name in props), [true, true]);
+  assert.deepEqual(['link', 'addWith', 'removeWith'].filter((name) => name in props), [], 'one link field, two people fields');
+  const start = { action: 'create', title: 'Sync', start: '2026-10-27T14:00' };
+
+  const w = setup();
+  const zoom = 'https://us02web.zoom.us/j/12345?pwd=hidden';
+  for (const bad of ['true', 'zoom', 'http://zoom.us/j/1', 'https://example.com/zoom.us/j/1', 'zoom.us/j/1', 'javascript:alert(1)', `${zoom}&x=${'a'.repeat(1000)}`]) {
+    const out = await w.call('calendar.meeting', { ...start, online: bad });
+    assert.equal(out.error, true, bad.slice(0, 40));
+    assert.match(out.text, /^online is "any", "meet", "teams" or the https join URL of a meeting/);
+  }
+  assert.equal(w.log.put.length, 0, 'nothing was written');
+
+  const outlook = setup();
+  const noGoogle = await outlook.call('calendar.meeting', { ...start, online: 'meet' });
+  assert.equal(noGoogle.error, true);
+  assert.match(noGoogle.text, /^None of the connected calendars that can write can make a Meet link\. Put a link instead: online "<URL>" .*calendar\.connect adds a Google or Microsoft calendar\.$/);
+  assert.equal(outlook.log.put.length, 0, 'nothing was written');
+  for (const online of ['any', 'teams']) {
+    const ok = await outlook.call('calendar.meeting', { ...start, online });
+    assert.equal(ok.error, false, ok.text);
+  }
+  assert.deepEqual(outlook.log.put.map((one) => [one.options?.sourceId, one.input.online]), [['cal_ms', 'any'], ['cal_ms', 'teams']]);
+
+  const both = setup({ calendars: [MS, GOOGLE, LINK] });
+  await both.call('calendar.meeting', { ...start, online: 'meet' });
+  await both.call('calendar.meeting', { ...start, online: 'any' });
+  await both.call('calendar.meeting', { ...start, online: 'meet', calendar: 'cal_g' });
+  assert.deepEqual(both.log.put.map((one) => [one.options?.sourceId, one.input.online]), [['cal_g', 'meet'], ['cal_ms', 'any'], ['cal_g', 'meet']]);
+  assert.match((await both.call('calendar.meeting', { ...start, online: 'meet', calendar: 'cal_ms' })).text, /^This calendar cannot make a Meet link\. Put a link instead/);
+  const off = setup({ calendars: [{ ...GOOGLE, writable: false }, MS, LINK] });
+  (off.s as { calendarSources: CalendarSources }).calendarSources.writer = (_owner, id) => (id === 'cal_g' ? { reason: 'Google sign-in expired. Connect again.' } : { source: MS });
+  assert.equal((await off.call('calendar.meeting', { ...start, online: 'meet' })).error, true, 'a Google calendar that cannot write now does not count');
+
+  const row = copy('cev_1', at('10:00'), at('11:00'), { response: 'organizer' });
+  const change = setup({ rows: [row] });
+  assert.match((await change.call('calendar.meeting', { action: 'change', id: 'cev_1', online: 'meet' })).text, /^This calendar cannot make a Meet link/);
+  assert.equal(change.log.put.length, 0);
+  assert.equal((await change.call('calendar.meeting', { action: 'change', id: 'cev_1', online: 'teams' })).error, false);
+  assert.equal(change.log.put.length, 1);
+});
+
+test('calendar.meeting online on a CalDAV calendar: refused before anything is written – no invitations go out – with the way out; a join URL is fine there', async () => {
+  const w = setup({ calendars: [DAV, LINK] });
+  const start = { action: 'create', title: 'Call', start: '2026-10-27T09:00', with: ['bob@example.com'] };
+  for (const online of ['any', 'meet', 'teams']) {
+    for (const calendar of [undefined, 'cal_dav']) {
+      const out = await w.call('calendar.meeting', { ...start, online, ...(calendar ? { calendar } : {}) });
+      assert.equal(out.error, true, `${online} ${calendar ?? ''}`);
+      assert.match(out.text, /Put a link instead: online "<URL>" \(a Zoom, Webex or Jitsi link/);
+    }
+  }
+  assert.equal((await w.call('calendar.meeting', { ...start, online: 'any', calendar: 'cal_dav' })).text, `This calendar cannot make an online meeting. Put a link instead: online "<URL>" (a Zoom, Webex or Jitsi link from the person's connected app or personal meeting link).`);
+  assert.equal(w.log.put.length, 0, 'no write, so no invitation');
+  const zoom = 'https://us02web.zoom.us/j/12345?pwd=hidden';
+  const ok = await w.call('calendar.meeting', { ...start, online: zoom });
+  assert.equal(ok.error, false, ok.text);
+  assert.deepEqual([w.log.put.length, w.log.put[0].input.online, w.log.put[0].options], [1, zoom, { sourceId: 'cal_dav' }]);
+  assert.equal((ok.data!.entry as Record<string, unknown>).join, zoom);
+  assert.equal(ok.data!.note, undefined, 'a link that came with the call is no "no link" case');
+
+  const row = copy('cev_d', at('10:00'), at('11:00'), { response: 'organizer', attendees: ['bob@example.com'] }, { sourceId: 'cal_dav' });
+  const change = setup({ calendars: [DAV, LINK], rows: [row] });
+  const refused = await change.call('calendar.meeting', { action: 'change', id: 'cev_d', online: 'any', with: ['carol@example.org'] });
+  assert.equal(refused.error, true);
+  assert.match(refused.text, /^This calendar cannot make an online meeting\. Put a link instead/);
+  assert.equal(change.log.put.length, 0, 'a change is refused before the write too');
+});
+
+test('calendar.meeting change: a new online URL replaces the link, a new place keeps it; the old link does not stay behind', async () => {
+  const old = 'https://us02web.zoom.us/j/111?pwd=old';
+  const next = 'https://acme.webex.com/meet/robin';
+  const row = copy('cev_1', at('10:00'), at('11:00'), { response: 'organizer', location: `Room 1 · ${old}`, joinUrl: old });
+  const w = setup({ rows: [row] });
+  const out = await w.call('calendar.meeting', { action: 'change', id: 'cev_1', online: next });
+  assert.equal(out.error, false, out.text);
+  assert.deepEqual([w.log.put[0].input.online, w.log.put[0].input.location], [next, `Room 1 · ${old}`], 'the place goes on as read; the calendar source puts the new link into it, replacing the old (ics.test.ts, the providers)');
+  assert.equal((out.data!.entry as Record<string, unknown>).join, next, 'what comes back reads the new link');
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', where: 'Room 9' });
+  assert.deepEqual([w.log.put[1].input.online, w.log.put[1].input.location], [old, 'Room 9'], 'a new place keeps the join link the old one held');
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', where: 'Room 9', online: next });
+  assert.deepEqual([w.log.put[2].input.online, w.log.put[2].input.location], [next, 'Room 9']);
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', title: 'Renamed' });
+  assert.equal(w.log.put[3].input.online, undefined, 'nothing about the link given: it is left as it is');
+});
+
+test('calendar.meeting people: with invites (on change: more), without takes off; a new entry takes no without; removing everyone sends an empty list', async () => {
+  const row = copy('cev_1', at('10:00'), at('11:00'), { attendees: ['Bob@Example.com', 'carol@example.org'], response: 'organizer' });
+  const w = setup({ rows: [row] });
+  const added = await w.call('calendar.meeting', { action: 'change', id: 'cev_1', with: ['Dan@Example.com', 'bob@example.com'] });
+  assert.equal(added.error, false, added.text);
+  assert.deepEqual(w.log.put[0].input.attendees, ['bob@example.com', 'carol@example.org', 'dan@example.com']);
+  assert.equal(added.data!.invited, 2);
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', without: ['CAROL@example.org', 'nobody@example.org'] });
+  assert.deepEqual(w.log.put[1].input.attendees, ['bob@example.com']);
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', with: ['eve@example.com'], without: ['bob@example.com'] });
+  assert.deepEqual(w.log.put[2].input.attendees, ['carol@example.org', 'eve@example.com']);
+  await w.call('calendar.meeting', { action: 'change', id: 'cev_1', without: ['bob@example.com', 'carol@example.org'] });
+  assert.deepEqual(w.log.put[3].input.attendees, [], 'an empty list goes to the calendar: it takes everyone off');
+  const bad = await w.call('calendar.meeting', { action: 'change', id: 'cev_1', with: ['Dan'] });
+  assert.match(bad.text, /"Dan" is no e-mail address/);
+  const create = await w.call('calendar.meeting', { action: 'create', title: 'x', start: '2026-10-27T14:00', without: ['b@example.com'] });
+  assert.match(create.text, /^without takes people off an existing entry/);
+  assert.equal(w.log.put.length, 4, 'the refusals wrote nothing');
+  const nothing = await w.call('calendar.meeting', { action: 'change', id: 'cev_1' });
+  assert.equal(nothing.error, false);
+  assert.deepEqual(w.log.put[4].input.attendees, ['Bob@Example.com', 'carol@example.org'], 'nothing given: the list is kept as the calendar has it');
+});
+
+test('calendar.meeting cancel: the comment goes along as the reason; without one nothing does', async () => {
+  const rows = [copy('cev_a', at('09:00'), at('10:00'), { response: 'organizer' }), copy('cev_b', at('11:00'), at('12:00'), { response: 'organizer' })];
+  const w = setup({ rows });
+  assert.deepEqual((await w.call('calendar.meeting', { action: 'cancel', id: 'cev_a', comment: ' Sorry, I am ill ' })).data, { ok: true });
+  assert.deepEqual((await w.call('calendar.meeting', { action: 'cancel', id: 'cev_b' })).data, { ok: true });
+  assert.deepEqual([w.log.removed, w.log.reasons], [['cev_a', 'cev_b'], ['Sorry, I am ill', undefined]]);
 });
 
 test('calendar.meeting refuses: no id, an unknown id, the app\'s own calendar, a calendar by link, someone else\'s meeting', async () => {
@@ -266,7 +391,7 @@ test('calendar.connect add_ics: a secret:// handle is resolved for the service o
 });
 test('calendar.meeting create with only link calendars (or none): one line that names calendar.connect google or microsoft – no link, no .ics', async () => {
   for (const sources of [[LINK], []]) {
-    const w = setup({ sources, writer: { reason: sources.length ? 'Feiertage is read only (added by link).' : 'No calendar is connected yet.' } });
+    const w = setup({ calendars: sources, writer: { reason: sources.length ? 'Feiertage is read only (added by link).' : 'No calendar is connected yet.' } });
     const out = await w.call('calendar.meeting', { action: 'create', title: 'Sync', start: '2026-10-27T14:00', with: ['bob@example.com'] });
     assert.equal(out.error, true);
     assert.equal(out.text, READ_ONLY_REFUSAL.replace('This calendar is read only (added by link).', sources.length ? 'Your calendars are read only (added by link).' : 'No calendar can take appointments yet.'));

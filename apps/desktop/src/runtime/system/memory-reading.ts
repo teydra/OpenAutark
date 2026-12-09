@@ -10,12 +10,14 @@
 // - macOS: the kernel's pressure level (kern.memorystatus_vm_pressure_level; 4 = critical).
 // Each reading is cached and refreshed in the background, so the gate's synchronous check never waits on a process.
 // heavyApps lists the biggest programs on this PC for the person's and the agents' one line – read only while turns wait long.
+// readPrograms, below it, is the one read of the process list (waits/probes.ts asks it whether a program still runs).
 // Owns: those readings and their parsing. Never: closes, signals or changes another program.
 
 import { readFileSync } from 'node:fs';
 import { freemem } from 'node:os';
 import path from 'node:path';
 import { execFile, execFileSync } from '../../host/child-process.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 
 const MIB = 1024 ** 2;
 /** A reading is taken again after this long (the gate re-checks every 3 s while a turn waits). */
@@ -175,7 +177,7 @@ export function parseTasklist(text: string): HeavyApp[] {
     const cells = [...line.matchAll(/"([^"]*)"/g)].map((match) => match[1] ?? '');
     if (cells.length < 5) continue;
     const kb = Number((cells[cells.length - 1] ?? '').replace(/[^\d]/g, ''));
-    if (!cells[0] || !Number.isFinite(kb) || kb <= 0) continue;
+    if (!cells[0] || !Number.isFinite(kb)) continue;
     out.push({ name: cells[0].replace(/\.exe$/i, ''), bytes: kb * 1024 });
   }
   return out;
@@ -202,16 +204,22 @@ export function biggest(apps: HeavyApp[], max = 3): HeavyApp[] {
   return [...sums].map(([name, bytes]) => ({ name, bytes })).filter((app) => app.bytes >= 200 * MIB).sort((a, b) => b.bytes - a.bytes).slice(0, max);
 }
 
-/** Reads the process list once (tasklist on Windows, ps elsewhere); [] on any failure. */
-export function readHeavyApps(platform: NodeJS.Platform = process.platform): Promise<HeavyApp[]> {
+/** Every process, read once (tasklist on Windows, ps elsewhere). */
+export function readPrograms(platform: NodeJS.Platform = process.platform): Promise<HeavyApp[]> {
   const [command, args, parse] = platform === 'win32'
     ? ['tasklist.exe', ['/fo', 'csv', '/nh'], parseTasklist] as const
     : ['ps', ['-axo', 'rss=,comm='], parsePs] as const;
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     execFile(command, [...args], { encoding: 'utf8', timeout: 10_000, windowsHide: true, maxBuffer: 4 * MIB }, (error, stdout) => {
-      resolve(error ? [] : biggest(parse(String(stdout))));
+      if (error) reject(new WorkforceError('unavailable', 'The process list could not be read.'));
+      else resolve(parse(String(stdout)));
     });
   });
+}
+
+/** The heaviest other programs; [] on any failure. */
+export function readHeavyApps(platform: NodeJS.Platform = process.platform): Promise<HeavyApp[]> {
+  return readPrograms(platform).then((apps) => biggest(apps), () => []);
 }
 
 /** The biggest other apps, read in the background at most every `everyMs` (only asked while turns wait long). */

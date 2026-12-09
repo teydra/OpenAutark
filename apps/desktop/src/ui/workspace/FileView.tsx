@@ -14,7 +14,8 @@
 // text set as a document (Markdown, markdown.css; `file-read`, file-tab.css) – and Edit / Read in one fixed cell of
 // the line switches it to the field and back; the choice stays with the tab while the app runs. 24.11.2026 (owner,
 // B249F927: "diese Tabellenvorschau"): a CSV or TSV file opens the same way as a table to read (csv-table.ts: header,
-// at most 2,000 rows and 60 columns, a line above it says what was left out; number columns right-aligned).
+// at most 2,000 rows and 60 columns, a line above it says what was left out; number columns right-aligned). 08.12.2026: an
+// HTML file opens the same way as the page it is (HtmlPage.tsx) – a click on one in a chat never shows its code; Edit does.
 // Owns: the field, the read page and the line. Never: saves or decides anything itself (file-doc.ts, file-tabs.ts).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -28,6 +29,7 @@ import { fileStatus, readable } from './file-doc.ts';
 import { lookAgain } from './look-again.ts';
 import { docFor, openFolderTab, openWithSystem, pathMenu, releaseDoc, saveHere, saveHereWords, savesHere, showable, showInMedia } from './file-tabs.ts';
 import { writeArea } from './NotesView.tsx';
+import { HtmlPage } from './HtmlPage.tsx';
 import { textKind } from './media-facts.ts';
 import { PathMissing } from './PathMissing.tsx';
 import { TABLE_MAX_COLUMNS, isTable, parseTable } from './csv-table.ts';
@@ -46,7 +48,7 @@ function SaveHere(props: { path: string; device?: string; class: string; disable
   return <button type="button" class={props.class} title={words.hint} disabled={saving || props.disabled} onClick={save}>{words.label}</button>;
 }
 
-/** Per tab: a Markdown or CSV file shows its read page (true, the start) or its field (false). */
+/** Per tab: a Markdown, HTML or CSV file shows its read page (true, the start) or its field (false). */
 const reading = new Map<string, boolean>();
 
 /** A CSV file's read page: the table with its header held at the top while the rows scroll. */
@@ -88,9 +90,10 @@ export function FileView(props: { id: string; path: string; device?: string }) {
   const state = doc.state.value;
   const area = useRef<HTMLTextAreaElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  const markdown = textKind('', path) === 'markdown';
+  const kind = textKind('', path);
   const table = isTable(path);
-  const readable_ = markdown || table;
+  const html = kind === 'html';
+  const readable_ = kind === 'markdown' || html || table;
   const [read, setRead] = useState(() => readable_ && reading.get(id) !== false);
   const toggle = () => { reading.set(id, !read); setRead(!read); };
   const menu = useContextMenu(() => pathMenu(path, device));
@@ -118,7 +121,7 @@ export function FileView(props: { id: string; path: string; device?: string }) {
   return (
     <div class="pane-view pane-file" onKeyDown={onKeyDown}>
       {state.phase === 'text' && read
-        ? <div ref={page} class={`file-read${table ? ' is-table' : ''}`} tabIndex={0} aria-label={table ? 'Table' : 'File text'}>{table ? <TableRead text={doc.text} path={path} /> : <Markdown text={readable(doc.text)} class="file-doc" />}</div>
+        ? <div ref={page} class={`file-read${table ? ' is-table' : html ? ' is-html' : ''}`} tabIndex={0} aria-label={table ? 'Table' : html ? 'Page' : 'File text'}>{table ? <TableRead text={doc.text} path={path} /> : html ? <HtmlPage html={doc.text} title={path} /> : <Markdown text={readable(doc.text)} class="file-doc" />}</div>
         : state.phase === 'text'
         ? <textarea ref={area} class="pane-notes-field file-field" aria-label="File text" wrap="soft" spellcheck={false} autocomplete="off" onInput={(event) => doc.edit(event.currentTarget.value)} />
         : <div class="pane-stage">{state.phase === 'failed' ? <p class="pane-note">{state.error}</p> : <Spinner label="Loading file" />}</div>}

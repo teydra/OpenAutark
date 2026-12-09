@@ -420,8 +420,11 @@ test('a paused agent\'s voice knows the work is paused (r2-2 finding 7); a team 
 
 test('the start of the call opens its voice\'s session; a call that left this PC another way only closes it (r2-2 finding 9)', async () => {
   const h = setup(() => 'Ok.');
+  let warmed = 0;
+  Object.assign(h.services, { stt: { warm: () => { warmed++; } } });
   h.talker.started(h.solo.id, CALL);
   assert.equal(h.fake.opens.length, 1, 'opened at the start, before any line');
+  assert.equal(warmed, 1, '09.12.2026: the speech-to-text model loads at the start, not with the first line');
   assert.equal(h.fake.started, 1);
   h.say('Hallo?');
   await settled();
@@ -564,6 +567,8 @@ test('the end ask is about this call\'s lines only and wants the summary in the 
   assert.match(ask, /Both come from what was said in this call and nothing else/);
   // The stored profile language is `en` on every PC until changed, so it says nothing about what was spoken.
   assert.match(ask, /written in the language the call's lines were spoken in/);
+  // 09.12.2026: "Hallo." alone fits German and English – the answers spoken in the call decide then
+  assert.match(ask, /where the person's own words are too few to tell \(a "Hallo" alone\), the language the answers in the call were spoken in/);
   assert.equal(/profile language/.test(ask), false);
   assert.match(ask, /an answer I wrote that is not among them was never heard/, 'the card claims nothing that was not said');
   assert.match(ask, /What was said in it, in order:\nGerd: Hallo$/);

@@ -17,7 +17,7 @@ test('every kind names itself; a removal says what stays untouched', () => {
 });
 
 test('the Microsoft row is honest while no app is known, and shows the failure', () => {
-  assert.equal(microsoftHint(googleView(undefined)), "Needs a Microsoft app for Autark (not in this build) or your own below – or add Outlook's published ICS link above.");
+  assert.equal(microsoftHint(googleView(undefined)), "No Microsoft app in this build – add your own under Advanced, or add Outlook's published ICS link above.");
   assert.equal(microsoftHint(googleView({ configured: true, waiting: true })), 'Finish signing in in your browser');
   assert.equal(microsoftHint(googleView({ configured: true, error: 'Sign-in was cancelled.' })), 'Sign-in was cancelled.');
 });

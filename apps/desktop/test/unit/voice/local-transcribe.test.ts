@@ -403,3 +403,26 @@ test('B-080: voice.dictation is gone – an old settings.json with "dictation": 
   assert.equal(SECTIONS.find((section) => section.key === 'voice')!.keys.some((key) => key.key === 'dictation'), false);
 });
 
+
+test('a call start warms this PC\'s speech-to-text model, so the first line is not heard by a model still loading (09.12.2026: ~8 s cold)', async () => {
+  const t = setup();
+  try {
+    assert.equal(t.fake.state.recognizers.length, 0, 'nothing loaded before');
+    t.transcriber.warm();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(t.fake.state.recognizers.length, 1, 'loaded at the call start');
+    await t.transcriber.transcribe({ fileId: FILE_ID, language: 'de-DE' });
+    assert.equal(t.fake.state.recognizers.length, 1, 'the first take uses the loaded model');
+  } finally { t.data.done(); }
+  const off = setup({ stt: 'off' });
+  try {
+    off.transcriber.warm();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(off.fake.state.recognizers.length, 0, 'hearing off: nothing loads');
+  } finally { off.data.done(); }
+  const none = setup({ installed: false });
+  try {
+    assert.doesNotThrow(() => none.transcriber.warm(), 'a model that is not there: nothing, and no throw');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } finally { none.data.done(); }
+});

@@ -9,10 +9,12 @@
 
 import type { RepairState, StartProblem, UpgradeBackupInfo } from '../../shared/model/repair.ts';
 
-export interface ProblemText { title: string; body: string[] }
+export interface ProblemText { title: string; body: string[]; more?: readonly string[] }
 
 /** The small Help link of the keyring screen: the README says how to get an unlocked keyring on Linux. */
 export const KEYRING_HELP_URL = 'https://github.com/teydra/OpenAutark#installing';
+
+const KEYRING_MORE = ['If you’ve used Autark before, unlock the same keyring you used with it. For a new setup, enable GNOME Keyring or KWallet in your desktop session.'];
 
 export function problemText(problem: StartProblem, backups: readonly UpgradeBackupInfo[], linux = false): ProblemText {
   const kept = backups.length > 0;
@@ -52,17 +54,18 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
       };
     case 'keyring_unavailable':
       return {
-        title: 'Autark needs an unlocked system keyring',
-        body: [
-          // What happened, in the check's own line (host-services storageProblem), then the one thing to do.
-          `${problem.detail ? `${problem.detail} ` : ''}Your data was not opened.`,
-          'If you already use Autark, unlock the same keyring used for this profile. On a new setup, enable GNOME Keyring or KWallet in your desktop session.',
-        ],
+        title: 'Autark can’t open your computer’s password store',
+        more: KEYRING_MORE,
+        body: ['Choose Try again. If it still doesn’t work, choose Help for setup steps.', 'Autark hasn’t opened your data.'],
       };
     case 'keyring_locked':
       return {
-        title: 'Autark is waiting for your system keyring',
-        body: ['Answer the password window on this PC: enter your keyring password, or choose one for a new keyring.', 'Autark then starts by itself. Window gone? Try again brings it back.'],
+        title: 'Autark is waiting for your password',
+        more: KEYRING_MORE,
+        body: [
+          'Follow the instructions in your computer’s password window. If you don’t see it, choose Try again.',
+          'Autark opens on its own once your password store is ready.',
+        ],
       };
     case 'crash_loop':
     default:

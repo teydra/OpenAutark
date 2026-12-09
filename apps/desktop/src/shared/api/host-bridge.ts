@@ -61,6 +61,8 @@ export interface HostOps {
   setBadge: { args: { count: number }; result: { ok: true } };
   /** MM7: main answers, then stops this runtime and starts it again at once (e.g. to apply a staged restore). Answered by RuntimeHost. */
   'repair.fresh': { args: { schema?: number }; result: { ok: true } };
+  /** The old-data to-do's "Bring back all my old data" (bridge, main/old-profile.ts stageBringBack): main answers, stages the token, quits and opens this company again. */
+  'repair.bringBack': { args: { appSchema: number }; result: { ok: true } };
   /** Repair only: main answers, then quits and opens this company again. */
   'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
   'repair.downloads': { args: Record<string, never>; result: { path: string } };
@@ -112,7 +114,12 @@ export interface HostOps {
    * (devices.ts UpdateAnswer) and downloads and installs only after that answer.
    */
   'app.update': { args: Record<string, never>; result: import('../model/devices.ts').UpdateAnswer };
+  /** 08.12.2026: an HTML page printed to PDF bytes (main/print-pdf.ts: no script, nothing loaded, no navigation – the page may still resolve a hostname it names; PDF_LIMITS) – A4 unless the page's own @page says otherwise. */
+  'pdf.print': { args: { html: string }; result: { data: Uint8Array } };
 }
+
+/** 08.12.2026: limits of `pdf.print` – the page's characters (files.write's own bound), one job's time, jobs waiting behind it, the PDF's bytes that may cross the bridge (09.12.2026). */
+export const PDF_LIMITS = { htmlChars: 20_000_000, jobMs: 30_000, waiting: 3, bytes: 50_000_000 } as const;
 
 /** MM4: limits of `media.analyze` – frames per call, longest image edge, one job's time, jobs waiting behind it. */
 export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, minEdge: 64, jobMs: 30_000, waiting: 3 } as const; // R41: `edge` may be asked smaller (minEdge…edge) – a poster frame for the Media list
@@ -156,7 +163,7 @@ export type HostOp = keyof HostOps;
 export const HOST_OPS: readonly HostOp[] = [
   'storage.ready', 'encrypt', 'decrypt', 'notify', 'openExternal', 'openPath', 'screenshot', 'displays', 'idleSeconds',
   'keepAwake', 'releaseAwake', 'setBadge',
-  'repair.fresh', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
+  'repair.fresh', 'repair.bringBack', 'repair.relaunch', 'repair.downloads', 'runtime.restart', 'runtime.booting', // MM7
   'media.analyze', // MM4
   'sideBrowser', // B-055
   'media.audio', 'media.image', // B-058
@@ -167,6 +174,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'app.install', // B-080
   'app.update', // 19.11.2026
   'memory.info', 'memory.relieve', // 08.12.2026
+  'pdf.print', // 08.12.2026
 ];
 
 export interface AppInfo {

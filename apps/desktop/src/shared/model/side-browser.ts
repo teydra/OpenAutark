@@ -80,7 +80,8 @@ export interface SideBrowserCall {
   limit?: number;
   /** network: the response body of this request. */
   requestId?: string;
-  wait?: { text?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number };
+  /** `cancel`: ends this agent's waits on the tab now (its call was stopped or ran out of time). */
+  wait?: { text?: string; gone?: string; url?: string; change?: boolean; idle?: boolean; timeoutMs?: number; cancel?: boolean };
   region?: { x: number; y: number; width: number; height: number };
   maxEdge?: number;
   motion?: MotionStyle;

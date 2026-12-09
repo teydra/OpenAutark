@@ -49,7 +49,8 @@ export function AudioPicker(props: { compact?: boolean; share?: string }) {
       .map((device) => ({ label: device.label, checked: (choice[key] ?? '') === device.id, onSelect: () => pick(key, device.id) })),
   });
   // the Android app routes the call's sound itself: its routes stand in for the speaker list the web view cannot pick
-  const routeSection: MenuSection | undefined = routes?.routes.length ? {
+  // (the in-call screen has the sound button for it – one tap, InCall.tsx –, so its compact menu keeps to microphone and sharing)
+  const routeSection: MenuSection | undefined = routes?.routes.length && !props.compact ? {
     title: 'Sound from',
     items: routes.routes.map((route) => ({ label: routeLabel(route), checked: route === routes.current, onSelect: () => { setPhoneRoute(route); setOpen(false); } })),
   } : undefined;
@@ -61,7 +62,7 @@ export function AudioPicker(props: { compact?: boolean; share?: string }) {
   })) : [];
   const sections: MenuSection[] = [
     ...(showItems.length ? [{ title: 'Show in the call', items: showItems }] : []),
-    ...(routeSection ? [routeSection] : output ? [section('Speaker', 'output')] : []),
+    ...(routeSection ? [routeSection] : output && !(props.compact && routes?.routes.length) ? [section('Speaker', 'output')] : []),
     section('Microphone', 'input'),
     { items: [{ label: 'Connect another app…', icon: 'plugs', onSelect: () => { setOpen(false); setPort(true); } }] },
   ];

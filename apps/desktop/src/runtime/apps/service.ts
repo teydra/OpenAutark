@@ -68,7 +68,7 @@ export class Apps implements AppsService {
       onToolsChanged: (id) => this.relist(id),
       onNewMail: (id, info) => this.mail.notice(id, info),
       mark: { get: (id) => deps.kv.get<MailMark>(`mailmark:${id}`), set: (id, mark) => deps.kv.set(`mailmark:${id}`, { validity: mark.validity, next: mark.next }) },
-      timers: this.timers, idleMs: deps.idleMs, env: deps.env ?? process.env, platform: deps.platform ?? process.platform, log: deps.services.log,
+      timers: this.timers, idleMs: deps.idleMs, env: deps.env ?? process.env, platform: deps.platform ?? process.platform, workspace: deps.workspace, log: deps.services.log,
     });
     this.mail = new MailUpkeep({
       timers: this.timers, connections: this.connections, stopped: () => this.stopped, connected: (id) => this.connected(id),

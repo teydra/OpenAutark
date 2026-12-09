@@ -27,6 +27,8 @@ export interface SpeechToText {
   hearFile(fileId: string, options: HearOptions): Promise<Hearing>;
   /** B-047 D14 (voice/local/service.ts): this PC's local speech models and whether the engine runs here. */
   localModels(): LocalSpeechModels;
+  /** 09.12.2026: a call starts here – the local speech-to-text model loads now when it hears first, so the first line does not wait for it. Never throws. */
+  warm?(): void;
   /** B-047 D14: downloads a local speech model and chooses it unless `choose` says no (progress: bus 'voice.pull'). */
   pullLocal(id: string, options?: { choose?: () => boolean }): Promise<{ ok: true }>;
   /** B-047 D14: one line spoken by the chosen local voice. B-058: `signal` – the caller gave up (stop, deadline); no further sentence is spoken. */

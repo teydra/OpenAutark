@@ -60,6 +60,7 @@ export function createApps(services: RuntimeServices, deps: CreateAppsDeps = {})
   apps = new Apps({
     services,
     dataDir: services.paths.data,
+    workspace: services.paths.workspace,
     kv,
     oauth: createAppOAuth({ secrets: services.secrets, kv, clientName: OAUTH_CLIENT_NAME, clientMetadataUrl: OAUTH_CLIENT_METADATA_URL }),
     connect: (target, opts) => connectMcp(target, spawn ? { ...opts, spawn } : opts),

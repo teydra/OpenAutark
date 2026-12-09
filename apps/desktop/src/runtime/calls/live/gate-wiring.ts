@@ -7,7 +7,8 @@
 // per call, opened at the first ask that needs it, anew every GATE_SESSION_ASKS asks (each ask is whole by itself and a
 // kept one grows with every ask), closed with the call. Measured 08.12.2026 on gpt-6-luna, 120 asks each, same moments:
 // kept conversation p95 3.7 s, 9 % over 2.5 s (every ask on a new thread among them: 2.5–6.2 s);
-// direct request p95 2.1 s, max 2.8 s, on 500 input tokens instead of 2,700–5,000.
+// direct request p95 2.1 s, max 2.8 s, on 500 input tokens instead of 2,700–5,000. The direct request's own slow tail (p99 3.6–4.0 s,
+// 09.12.2026) is cut by asking once more when the first answer is still missing after GATE_HEDGE_MS (lean-codex.ts `hedged`).
 // The agents the person named hear it at once: the Bridge relays to their running turn or wakes them (P2's addressed,
 // not while the call is stopped); with a call floor they are also its `named` input (calls/floor, F1). With a floor the
 // Gate's listener pass also runs when the voice finished an answer (hub.onAnswerDone), and its bids go to the floor
@@ -21,7 +22,7 @@ import { LEAN_DECISIONS, leanCodex, leanDecides, type LeanDeps } from '../../eng
 import { realTimers } from '../../flow/timers.ts';
 import type { CallParts } from '../wiring.ts';
 import { isCallsChat, joinCallsChat, mayJoin } from './calls-chat.ts';
-import { Gate, GATE_TIMEOUT_MS, type GateAsk } from './gate.ts';
+import { Gate, GATE_HEDGE_MS, GATE_TIMEOUT_MS, type GateAsk } from './gate.ts';
 import { GATE_SCHEMA, GATE_SYSTEM, gateLine } from './gate-prompt.ts';
 import { callHub } from './hub-of.ts';
 import { floorOf, liveOf } from './live-wiring.ts';
@@ -40,10 +41,10 @@ export const GATE_SESSION_ASKS = 20;
 export type DirectAsk = (line: string, signal: AbortSignal) => Promise<string | undefined>;
 
 /** The direct way: one request on the ChatGPT plan, when the lean call's own rule lets the gate take it (leanDecides). */
-export function directLuna(services: RuntimeServices, deps: LeanDeps = {}): DirectAsk {
+export function directLuna(services: RuntimeServices, deps: LeanDeps = {}, hedgeMs: number = GATE_HEDGE_MS): DirectAsk {
   return async (line, signal) => {
     if (!leanDecides(services, GATE_PURPOSE)) return undefined;
-    const answer = await leanCodex(services, { system: GATE_SYSTEM, input: line, schema: GATE_SCHEMA, tier: LEAN_DECISIONS.get(GATE_PURPOSE), effort: 'low', purpose: GATE_PURPOSE, signal }, deps);
+    const answer = await leanCodex(services, { system: GATE_SYSTEM, input: line, schema: GATE_SCHEMA, tier: LEAN_DECISIONS.get(GATE_PURPOSE), effort: 'low', purpose: GATE_PURPOSE, signal, hedgeMs }, deps);
     return answer?.text;
   };
 }
@@ -71,13 +72,13 @@ export function lunaAsk(opener: () => ChatOpener, chats: Map<string, KeptChat>, 
 }
 
 /** Starts the Gate for this runtime; options for tests. */
-export function wireGate(services: object, calls: CallParts, options: { opener?: ChatOpener; lean?: LeanDeps } = {}): void {
+export function wireGate(services: object, calls: CallParts, options: { opener?: ChatOpener; lean?: LeanDeps; hedgeMs?: number } = {}): void {
   const s = services as RuntimeServices;
   const hub = callHub(services);
   if (!hub || wired.has(services)) return;
   const chats = new Map<string, KeptChat>();
   let opener = options.opener;
-  const direct = directLuna(s, options.lean);
+  const direct = directLuna(s, options.lean, options.hedgeMs);
   const gate = new Gate({
     hub,
     ask: (callId) => lunaAsk(() => opener ??= createChatOpener(s), chats, callId, direct),
