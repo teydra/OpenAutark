@@ -58,8 +58,9 @@ class Node {
   parentNode: Node | null = null;
   childNodes: Node[] = [];
   attributes: Record<string, string> = {};
-  listeners: Record<string, (event: unknown) => void> = {};
+  listeners: Record<string, (this: Node, event: unknown) => void> = {};
   namespaceURI = 'http://www.w3.org/1999/xhtml';
+  onclick = null; // Preact only names a handler "click" when the element has an onclick property
   localName: string;
   data: string;
   nodeType: number;
@@ -89,7 +90,9 @@ const state = { conversationId: 'c1', callId: 'k1', startedAt: 0, agents: [], le
 function screen(routes: { routes: string[]; current?: string } | null) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), { body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data), addEventListener() {}, removeEventListener() {} });
-  const context: Record<string, any> = { document, console, setTimeout, clearTimeout, queueMicrotask, setInterval, clearInterval, requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout };
+  // the screen's clock ticks every second; its timers must not keep this test process alive
+  const later = (run: () => void, ms?: number) => setTimeout(run, ms).unref();
+  const context: Record<string, any> = { document, console, setTimeout: later, clearTimeout, queueMicrotask, setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(), clearInterval, requestAnimationFrame: (run: () => void) => later(run, 0), cancelAnimationFrame: clearTimeout };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   context.page.phoneRoutes.value = routes;
@@ -102,8 +105,8 @@ function screen(routes: { routes: string[]; current?: string } | null) {
     text: root.textContent,
     tap(): Array<Record<string, unknown>> {
       context.sent = [];
-      button!.listeners.click!({ type: 'click' });
-      return context.sent;
+      button!.listeners.click!.call(button, { type: 'click' }); // Preact's handler reads its own element as this
+      return JSON.parse(JSON.stringify(context.sent)); // made in the page's own realm: plain objects for deepEqual
     },
   };
 }
