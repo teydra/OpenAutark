@@ -27,7 +27,7 @@ import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { newEntryId } from './entry-id.ts';
 import { MAX_FIELD_VALUE } from './groups.ts';
-import { MAX_SKIP_REPORT, parseExport, type ImportedCard, type ImportedLogin, type ImportedMeta } from './import-parse.ts';
+import { MAX_SKIP_REPORT, parseExport, type ImportedCard, type ImportedLogin, type ImportedMeta, type ParsedExport } from './import-parse.ts';
 import { hostOf, registrableDomain } from './service.ts';
 
 /** What one import did (shared/model/security.ts SecretImportSummary): counts and names only – never a value. */
@@ -104,7 +104,14 @@ function entryOf(item: ImportedLogin | ImportedCard, format: string, date: strin
 
 /** Stores the items of an export (see the header); `createdBy`: the agent importing (absent: the person). */
 export async function importSecrets(vault: Vault, text: string, options: { fileName?: string; now: number; createdBy?: string }): Promise<SecretImportResult> {
-  const parsed = parseExport(text, options.fileName);
+  return importParsed(vault, parseExport(text, options.fileName), options);
+}
+
+/**
+ * Stores already parsed items – the one write path: a file's text comes here through importSecrets, a browser's own logins
+ * (secrets/browser-read.ts, 09.12.2026) without being turned into CSV text first. `parsed.format` names the source.
+ */
+export async function importParsed(vault: Vault, parsed: ParsedExport, options: { fileName?: string; now: number; createdBy?: string }): Promise<SecretImportResult> {
   const date = new Date(options.now).toISOString().slice(0, 10);
   const result: SecretImportResult = { format: parsed.format, added: 0, cards: 0, keys: 0, unchanged: 0, differing: 0, skipped: parsed.skipped, failed: 0, tag: `imported from ${parsed.format} ${date}` };
   const notImported: NonNullable<SecretImportResult['notImported']> = parsed.skippedEntries.map((entry) => ({ ...entry, outcome: 'skipped' as const }));

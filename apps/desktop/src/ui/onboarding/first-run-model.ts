@@ -1,8 +1,9 @@
 // The first-run layer's pure rules (FirstRun.tsx and its cards, tested in test/unit/ui/first-run.test.ts):
 // when the layer shows (settings.onboarding.step not 'done', on the owner's window, never in a hidden
 // preview), the step order – B-085: the choice card first on a new install (ChoiceCard.tsx: set up my team or
-// connect to an existing one; stored step id 'tour' kept, no "Step n of 2"), then two cards: AI (AiCard.tsx, Back to the
-// choice) and About you (AboutCard.tsx) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
+// connect to an existing one; stored step id 'tour' kept, no "Step n of 3"), then three cards: AI (AiCard.tsx, Back to the
+// choice), About you (AboutCard.tsx) and – 09.12.2026, after the safety choice, skippable – "Bring in your saved passwords?"
+// (BrowsersCard.tsx, the browser import panel) –, whether any model can answer (the AI card's Continue, the Tasks page's "No AI" notice),
 // whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
 // what the About card preselects (aboutDefaults) and
@@ -17,7 +18,7 @@ import { securityOf, type OnboardingStep, type Settings } from '../../shared/mod
 import { isChatModel } from '../lib/model-fit.ts';
 
 /** The cards in order ('done' ends the layer; the choice before them is no numbered card). */
-export const CARDS = ['ai', 'about'] as const satisfies readonly OnboardingStep[];
+export const CARDS = ['ai', 'about', 'browsers'] as const satisfies readonly OnboardingStep[];
 /** The choice card's step (B-085; the id is the former feedback-tour step's, so stored settings need no migration). */
 export const TOUR_STEP: OnboardingStep = 'tour';
 /** The layer's title: the computer's header row and the phone's top row. */

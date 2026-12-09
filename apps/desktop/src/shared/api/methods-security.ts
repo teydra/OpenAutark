@@ -1,6 +1,7 @@
 // RPC contract part: money (spend journal) and secrets. Handlers: runtime/rpc/handlers/security.ts.
 // Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
 
+import type { BrowserSource, GuidedOutcome } from '../model/browser-export.ts';
 import type { SecretExportSummary, SecretFolder, SecretImportSummary, SecretInfo, SecretInputLog, SpendEntry } from '../model/security.ts';
 
 declare module '../api/methods.ts' {
@@ -16,6 +17,13 @@ declare module '../api/methods.ts' {
     'secrets.import': { params: { text: string; fileName?: string }; result: SecretImportSummary };
     /** Owner 04.11.2026, PC only: writes the entries `ids` names (a single secret, a login or card; all when absent) with their values into one CSV (~/Downloads/autark-secrets-<date>.csv, mode 0600) that secrets.import reads back. Returns the path and counts, never a value. */
     'secrets.export': { params: { ids?: string[] } | void; result: SecretExportSummary };
+    /** 09.12.2026, the person's click ("Find browser passwords"): the browsers and profiles on this PC – direct ones with their login count, guided ones with their export page. Never a value. */
+    'secrets.browserSources': { params: void; result: BrowserSource[] };
+    /** The direct sources `ids` names into the catalog, one import (and one summary) per source. Never a value. */
+    'secrets.browserImport': { params: { ids: string[] }; result: { results: SecretImportSummary[] } };
+    /** One browser's guided export: opens its export page, takes the CSV that appears in Downloads, imports and deletes it; ends when done, cancelled or after 10 minutes. */
+    'secrets.browserExport': { params: { id: string }; result: { outcome: GuidedOutcome; result?: SecretImportSummary } };
+    'secrets.browserCancel': { params: void; result: { ok: true } };
     /** B-044, 'permissions': the metadata files without a stored value ("value missing") and the files' quiet notices. */
     'secrets.folder': { params: void; result: SecretFolder };
     /** owner 06.12.2026: an input recording's status and who recorded or replayed it when, on which device, with what result. */

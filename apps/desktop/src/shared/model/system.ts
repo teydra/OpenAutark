@@ -109,8 +109,8 @@ export interface RoutingSettings {
  * you; 'done' once it is through. A stored 'team'
  * or 'voice' (older cards) reads as 'about'. "Set up team again" starts at 'ai'.
  */
-export type OnboardingStep = 'tour' | 'ai' | 'about' | 'done';
-export const ONBOARDING_STEPS: readonly OnboardingStep[] = ['tour', 'ai', 'about', 'done'];
+export type OnboardingStep = 'tour' | 'ai' | 'about' | 'browsers' | 'done';
+export const ONBOARDING_STEPS: readonly OnboardingStep[] = ['tour', 'ai', 'about', 'browsers', 'done'];
 
 export interface Settings {
   profile: Profile;

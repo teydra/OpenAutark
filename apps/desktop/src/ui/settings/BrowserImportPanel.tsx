@@ -1,0 +1,110 @@
+// "Find browser passwords" (owner 09.12.2026: one button that finds the saved passwords of the browsers on this PC and takes
+// them into the catalog, "so my agents can sign in without asking me"): the list of browsers (secrets.browserSources) – a
+// browser Autark can read here with a tick and its login count, one that exports a file (every browser on Windows,
+// Firefox everywhere) with an Export… button – and Take all / Take selected / Cancel. One component for Settings › Secrets
+// (SecretRows.tsx, in the band's slot) and the first-run card (onboarding/BrowsersCard.tsx), so the list and its words exist once.
+// Export…: the browser's own export page opens, the panel says in one line what to click there, then Autark takes the file
+// from Downloads itself (secrets.browserExport) and deletes it – the person never chooses a file. The results are the existing
+// import summary lines (secret-groups.ts importLine), one per source, as after several files.
+// Owns: this panel's state and calls. Never: sees a password – the runtime reads, stores and answers with counts.
+
+import { useEffect, useState } from 'preact/hooks';
+import { exportInstruction, type BrowserSource } from '../../shared/model/browser-export.ts';
+import { errorText, rpc } from '../lib/rpc.ts';
+import { Button } from '../lib/ui.tsx';
+import { directSources, sourceText, startTicks, takeIds, takenLines } from './browser-import.ts';
+import { importLine } from './secret-groups.ts';
+
+interface Line { text: string; tone: 'muted' | 'error' | 'ok' }
+
+export const FIND_TITLE = 'Browser passwords found on this PC';
+export const NONE_FOUND = 'No browser with saved passwords was found on this PC. If you have an export file, close this and use Choose file….';
+export const MERGE_NOTE = 'Duplicates with what you already have are merged automatically';
+
+export function BrowserImportPanel(props: {
+  /** Cancel (Settings): leaves the panel. Absent: no Cancel button (the first-run card has its own "Skip for now"). */
+  onCancel?: () => void;
+  /** Something was stored: the catalog list below reloads. */
+  onImported: () => void;
+}) {
+  const [sources, setSources] = useState<BrowserSource[] | undefined>(undefined);
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState<string | undefined>(undefined); // the guided export that waits for its file
+  const [exported, setExported] = useState<Set<string>>(() => new Set());
+  const [lines, setLines] = useState<Line[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    rpc.call('secrets.browserSources').then(
+      (found) => { if (live) { setSources(found); setTicked(startTicks(found)); } },
+      (error: unknown) => { if (live) { setSources([]); setLines([{ text: errorText(error), tone: 'error' }]); } },
+    );
+    return () => { live = false; };
+  }, []);
+
+  const direct = directSources(sources ?? []);
+  const take = async (all: boolean) => {
+    const ids = takeIds(sources ?? [], ticked, all);
+    if (!ids.length || busy) return;
+    setBusy(true);
+    setLines([{ text: 'Importing…', tone: 'muted' }]);
+    try {
+      const { results } = await rpc.call('secrets.browserImport', { ids });
+      setLines(takenLines(results).map((text) => ({ text, tone: 'ok' as const })));
+      props.onImported();
+    } catch (error) { setLines([{ text: errorText(error), tone: 'error' }]); } finally { setBusy(false); }
+  };
+  const exportFrom = async (source: BrowserSource) => {
+    if (busy) return;
+    setBusy(true);
+    setWaiting(source.id);
+    setLines([{ text: exportInstruction(source.browser), tone: 'muted' }]);
+    try {
+      const { outcome, result } = await rpc.call('secrets.browserExport', { id: source.id });
+      if (outcome === 'imported' && result) {
+        setExported((now) => new Set(now).add(source.id));
+        setLines([{ text: importLine(result, 'exported'), tone: 'ok' }]);
+        props.onImported();
+      } else if (outcome === 'timeout') setLines([{ text: `No export file from ${source.label} arrived. Click Export… to try again.`, tone: 'error' }]);
+      else setLines([]);
+    } catch (error) { setLines([{ text: errorText(error), tone: 'error' }]); } finally { setBusy(false); setWaiting(undefined); }
+  };
+  const flip = (id: string) => setTicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
+  const cancel = () => {
+    if (waiting) void rpc.call('secrets.browserCancel').catch(() => undefined); // the waiting call answers 'cancelled'
+    else props.onCancel?.();
+  };
+
+  return (
+    <div class="browser-panel" role="group" aria-label={FIND_TITLE}>
+      <p class="browser-title">{sources && !sources.length ? NONE_FOUND : FIND_TITLE}</p>
+      <ul class="browser-list">
+        {(sources ?? []).map((source) => (
+          <li key={source.id} class="browser-row">
+            {source.method === 'direct'
+              ? <label class="secret-pick"><input type="checkbox" checked={ticked.has(source.id)} disabled={busy} onChange={() => flip(source.id)} /> {sourceText(source)}</label>
+              : (
+                <>
+                  <span class="browser-name">{sourceText(source)}{exported.has(source.id) ? ' · imported just now' : ''}</span>
+                  <Button class="small" busy={waiting === source.id} disabled={busy} onClick={() => void exportFrom(source)}>Export…</Button>
+                </>
+              )}
+          </li>
+        ))}
+      </ul>
+      {sources === undefined && <p class="browser-line muted" role="status">Looking…</p>}
+      {Boolean(sources?.length) && <p class="browser-note">{MERGE_NOTE}</p>}
+      <div class="browser-lines" role="status">
+        {lines.map((line, at) => <p key={at} class={`browser-line ${line.tone}`}>{line.text}</p>)}
+      </div>
+      {(Boolean(direct.length) || props.onCancel || waiting) && (
+        <div class="browser-actions">
+          {Boolean(direct.length) && <Button variant="primary" class="small" disabled={busy} onClick={() => void take(true)}>Take all</Button>}
+          {Boolean(direct.length) && <Button class="small" disabled={busy || !takeIds(sources ?? [], ticked, false).length} onClick={() => void take(false)}>Take selected</Button>}
+          {(props.onCancel || waiting) && <Button variant="ghost" class="small" disabled={busy && !waiting} onClick={cancel}>Cancel</Button>}
+        </div>
+      )}
+    </div>
+  );
+}

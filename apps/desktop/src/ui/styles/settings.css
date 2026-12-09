@@ -303,3 +303,16 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
 /* Settings › Secrets: an input recording's log (SecretForm InputRecordingLog). */
 .secret-input-log { display: grid; gap: 6px; }
 .secret-input-entries { margin: 0; padding-left: 18px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); max-height: 160px; overflow: auto; }
+/* 09.12.2026: Find browser passwords (settings/BrowserImportPanel.tsx; also the first-run card) */
+.browser-panel { display: grid; gap: 10px; min-width: 0; padding: 4px 0; }
+.browser-title, .browser-note { margin: 0; color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); }
+.browser-note { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
+.browser-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.browser-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.browser-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.browser-lines { display: grid; gap: 4px; min-width: 0; }
+.browser-line { margin: 0; font-size: calc(12px * var(--ui-text, 1)); overflow-wrap: anywhere; }
+.browser-line.muted { color: var(--muted); }
+.browser-line.ok { color: var(--success, var(--secondary)); }
+.browser-line.error { color: var(--danger, var(--warn)); }
+.browser-actions { display: flex; flex-wrap: wrap; gap: 8px; }
