@@ -65,7 +65,7 @@ export function GitHubGroup() {
   if (view.state === 'waiting') {
     return (
       <Group title="GitHub" id="settings-github">
-        <Row label={<>Enter <strong class="mono">{view.userCode}</strong> on GitHub</>} hint="The code is copied. Waiting for GitHub…" reserve
+        <Row label={<>Enter <strong class="mono">{view.userCode}</strong> on GitHub</>} hint="The code is copied – waiting for GitHub…" reserve
           {...(allowed ? { menu: () => [{ items: [{ label: 'Cancel', onSelect: signOut }] }] } : {})}>
           <span class="account-slot"><ActionButton label="Open GitHub" onClick={() => { copy(view.userCode); openExternal(view.verificationUri); }} /></span>
         </Row>
