@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.45
+
+Mac: when the one-time Keychain copy at the first start after the rename was refused or not answered within 2 minutes, the box now offers Try again (Autark starts anew and macOS asks again) and Quit Autark, and both really close Autark – also Quit from the menu or the Dock. Nothing is changed before that: the data stays where it is and the original key stays untouched, so no new key is made. A data folder that holds only the key-name note is no longer set aside before the copy. Nothing on a PC needs repairing.
+
 ## 0.3.43
 
 Phone: a big video, recording or picture from a chat now plays on the phone (it loads when the person taps "Load video", and shows how far it is), and Save to phone / Download saves a big file instead of showing a bare icon: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). A file that cannot be played, shown or saved says why in plain words and how to get it. Nothing is read or sent until the person taps.

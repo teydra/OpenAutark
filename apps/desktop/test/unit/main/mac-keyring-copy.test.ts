@@ -1,0 +1,161 @@
+// 3.4.43 (09.12.2026): after the Mac key copy is refused or its deadline passes, the recovery box always ends the process,
+// and the next start runs the copy again on the untouched original item (src/main/mac-keyring-copy.ts, keyring-name.ts).
+// A signed Mac saw the old box stay open after its one button, and a folder holding only the marker went aside before the copy.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { DENIED_BOX, keychainDenied, type DeniedStart } from '../../../src/main/mac-keyring-copy.ts';
+import { KEYRING_MARKER, applyKeyringName, readMarker } from '../../../src/main/keyring-name.ts';
+import { moveAsideOldProfile } from '../../../src/main/old-profile.ts';
+import { OLD_FOLDER, OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
+
+const root = mkdtempSync(path.join(os.tmpdir(), 'wf-mac-copy-'));
+after(() => rmSync(root, { recursive: true, force: true }));
+let counter = 0;
+
+function fakeStart(answer: Promise<number> | number, overrides: Partial<DeniedStart> = {}) {
+  const calls: string[] = [];
+  let quitListener: (() => void) | undefined;
+  const start: DeniedStart = {
+    whenReady: async () => { calls.push('ready'); },
+    ask: async () => { calls.push('ask'); return answer; },
+    markQuit: () => { calls.push('mark'); },
+    relaunch: () => { calls.push('relaunch'); },
+    exit: (code) => { calls.push(`exit ${code}`); },
+    onQuit: (listener) => { quitListener = listener; },
+    ...overrides,
+  };
+  return { start, calls, quit: () => quitListener?.() };
+}
+
+/** A fake Electron app on a folder; `keys` stands for the login keychain (service name → key bytes). */
+function fakeApp(dir: string) {
+  const calls: string[] = [];
+  return {
+    calls, isPackaged: true, whenReady: () => new Promise<void>(() => {}),
+    getName: () => 'Autark',
+    setName: (name: string) => { calls.push(`setName ${name}`); },
+    getPath: (_name: 'userData') => dir,
+    setPath: (_name: 'userData', value: string) => { calls.push(`setPath ${value}`); },
+  };
+}
+
+test('Quit Autark ends the process at once and marks the quit; it never starts the app again', async () => {
+  const { start, calls } = fakeStart(1);
+  assert.equal(await keychainDenied(start), 'quit');
+  assert.deepEqual(calls, ['ready', 'ask', 'mark', 'exit 0']);
+});
+
+test('Try again (the default button) starts the app anew, then ends this process', async () => {
+  const { start, calls } = fakeStart(DENIED_BOX.defaultId);
+  assert.equal(await keychainDenied(start), 'again');
+  assert.deepEqual(calls, ['ready', 'ask', 'mark', 'relaunch', 'exit 0']);
+  assert.equal(DENIED_BOX.buttons[DENIED_BOX.defaultId], 'Try again');
+  assert.equal(DENIED_BOX.buttons[DENIED_BOX.cancelId], 'Quit Autark', 'Escape quits');
+});
+
+test('a quit from the menu or the Dock while the box shows ends the process too, once', async () => {
+  let answer: (index: number) => void = () => {};
+  const { start, calls, quit } = fakeStart(new Promise<number>((resolve) => { answer = resolve; }));
+  const result = keychainDenied(start);
+  await new Promise((resolve) => setImmediate(resolve));
+  quit();
+  assert.deepEqual(calls, ['ready', 'ask', 'mark', 'exit 0']);
+  answer(0); // a late click after the quit changes nothing
+  assert.equal(await result, 'quit');
+  assert.deepEqual(calls, ['ready', 'ask', 'mark', 'exit 0']);
+});
+
+test('a run state that cannot be written, a failing box or relaunch still ends the process', async () => {
+  for (const overrides of [
+    { markQuit: () => { throw new Error('ENOSPC'); } },
+    { ask: async () => { throw new Error('no display'); } },
+    { relaunch: () => { throw new Error('no bundle'); } },
+  ] satisfies Partial<DeniedStart>[]) {
+    const { start, calls } = fakeStart(0, overrides);
+    await keychainDenied(start);
+    assert.equal(calls.at(-1), 'exit 0');
+  }
+});
+
+test('the box tells what to do: Try again, the Mac password twice, Allow, the time it has', () => {
+  assert.match(DENIED_BOX.detail, /Nothing was changed/);
+  assert.match(DENIED_BOX.detail, /Click Try again\. macOS then asks twice for your Mac password\. Type it and click Allow both times, within 2 minutes\./);
+  assert.doesNotMatch(DENIED_BOX.detail, /Always Allow|Immer/, 'Allow, never Always Allow: the helper is not added to the item\'s trusted apps');
+});
+
+test('real profile: a timed-out copy changes nothing, and the next start copies the original key – no replacement', () => {
+  counter += 1;
+  const parent = path.join(root, `real${counter}`);
+  const data = path.join(parent, 'Autark');
+  mkdirSync(data, { recursive: true });
+  const db = new DatabaseSync(path.join(data, 'workforce.db'));
+  db.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('schema', '200');`);
+  db.close();
+  writeFileSync(path.join(data, KEYRING_MARKER), OLD_FOLDER);
+  const before = readdirSync(data).sort();
+  const keys = new Map([[`${OLD_FOLDER} Safe Storage`, 'original-key']]);
+
+  // First start: the person does not answer in time.
+  assert.equal(moveAsideOldProfile({ dataDir: data, version: '0.3.44' }).kind, 'none');
+  const first = fakeApp(data);
+  assert.equal(applyKeyringName(first, 'darwin', () => 'denied'), 'denied');
+  assert.deepEqual(first.calls, [], 'no name set: nothing reads or makes a key');
+  assert.deepEqual(readdirSync(data).sort(), before, 'nothing moved, nothing written');
+  assert.deepEqual([...keys.keys()], [`${OLD_FOLDER} Safe Storage`], 'the original item alone, untouched');
+
+  // Start again: the copy runs again and takes the very same bytes.
+  assert.equal(moveAsideOldProfile({ dataDir: data, version: '0.3.44' }).kind, 'none');
+  let copies = 0;
+  applyKeyringName(fakeApp(data), 'darwin', () => {
+    copies += 1;
+    keys.set('Autark Safe Storage', keys.get(`${OLD_FOLDER} Safe Storage`)!);
+    return 'copied';
+  });
+  assert.equal(copies, 1);
+  assert.equal(keys.get('Autark Safe Storage'), 'original-key');
+  assert.equal(keys.get(`${OLD_FOLDER} Safe Storage`), 'original-key');
+  assert.equal(readMarker(data), null);
+  assert.ok(existsSync(path.join(data, 'workforce.db')));
+});
+
+test('marker-only test folder beside the old name\'s data: it stays where it is, so the copy still runs on it', () => {
+  counter += 1;
+  const parent = path.join(root, `marker${counter}`);
+  const old = path.join(parent, OLD_FOLDER);
+  mkdirSync(old, { recursive: true });
+  const db = new DatabaseSync(path.join(old, 'workforce.db'));
+  db.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('schema', '89');`);
+  db.close();
+  const data = path.join(parent, 'Autark');
+  mkdirSync(data);
+  writeFileSync(path.join(data, KEYRING_MARKER), OLD_FOLDER);
+  writeFileSync(path.join(data, 'Local State'), '{}'); // Electron's own entries stay with their keyring too
+
+  const moved = moveAsideOldProfile({ dataDir: data, version: '0.3.44' });
+  assert.equal(moved.kind, 'moved');
+  assert.equal(moved.kind === 'moved' && moved.aside, undefined, 'no "Autark-old-…" folder');
+  assert.deepEqual(readdirSync(parent).sort(), ['Autark', OLD_FOLDER]);
+  assert.equal(readMarker(data), OLD_FOLDER, 'the marker is still in place before the copy');
+  assert.ok(existsSync(path.join(data, OLD_PROFILE_FILE)), 'the first run still says where the old data is');
+  let copied = false;
+  applyKeyringName(fakeApp(data), 'darwin', () => { copied = true; return 'copied'; });
+  assert.ok(copied, 'the copy ran instead of a fresh random key');
+
+  // A repair start's leftovers beside the marker still go aside, as before.
+  counter += 1;
+  const parent2 = path.join(root, `marker${counter}`);
+  mkdirSync(path.join(parent2, OLD_FOLDER), { recursive: true });
+  const db2 = new DatabaseSync(path.join(parent2, OLD_FOLDER, 'workforce.db'));
+  db2.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL); INSERT INTO meta VALUES ('schema', '89');`);
+  db2.close();
+  const data2 = path.join(parent2, 'Autark');
+  mkdirSync(data2);
+  writeFileSync(path.join(data2, KEYRING_MARKER), OLD_FOLDER);
+  writeFileSync(path.join(data2, 'boot.json'), '{}');
+  const moved2 = moveAsideOldProfile({ dataDir: data2, version: '0.3.44' });
+  assert.ok(moved2.kind === 'moved' && moved2.aside);
+});

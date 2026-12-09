@@ -24,7 +24,7 @@ import { launchFlags } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
-import { copyMacKeyring } from './mac-keyring-copy.ts';
+import { copyMacKeyring, DENIED_BOX, keychainDenied } from './mac-keyring-copy.ts';
 import { applyKeyringName } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
@@ -122,16 +122,14 @@ if (!launch) {
 } else if (applyKeyringName(app, process.platform, !flags.background && !flags.launcher && !testData
   ? () => copyMacKeyring(app.getAppPath(), process.execPath)
   : undefined) === 'denied') {
-  void app.whenReady().then(async () => {
-    await dialog.showMessageBox({
-      type: 'warning',
-      title: 'Autark needs Keychain access',
-      message: 'Autark could not read its existing storage key.',
-      detail: 'Your data and original key were not changed. Open Autark again. When macOS asks for Keychain access, enter your Mac password and click Allow. Use the official Autark download. Do not delete anything from Keychain.',
-      buttons: ['Quit Autark'],
-    });
-    new RunStateMarks(app.getPath('userData')).quit('person');
-    app.quit();
+  // 3.4.43: the box's buttons and any quit end the process; Try again starts anew and the copy runs again (mac-keyring-copy.ts).
+  void keychainDenied({
+    whenReady: () => app.whenReady(),
+    ask: async () => (await dialog.showMessageBox({ type: 'warning', ...DENIED_BOX, buttons: [...DENIED_BOX.buttons] })).response,
+    markQuit: () => new RunStateMarks(app.getPath('userData')).quit('person'),
+    relaunch: () => app.relaunch(),
+    exit: (code) => app.exit(code),
+    onQuit: (listener) => { app.on('before-quit', listener); },
   });
 } else {
   // 3.1.81: before 'ready', so the system keyring is asked also on a desktop Chromium does not know (linux-keyring.ts).
