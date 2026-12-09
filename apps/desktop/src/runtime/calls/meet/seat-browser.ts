@@ -57,6 +57,9 @@ export function seatArgs(profile: string, lang = 'en-US'): string[] {
     `--window-position=${OFF_SCREEN.left},${OFF_SCREEN.top}`, `--window-size=${WINDOW_SIZE.width},${WINDOW_SIZE.height}`,
     '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling',
     '--disable-features=CalculateNativeWinOcclusion',
+    // Chrome reports `navigator.webdriver = true` for a browser with a DevTools PIPE (a port leaves it false); Google Meet then refuses the visit
+    // at page load, before the name field – measured live 09.12.2026 (pipe: refused 3 of 3; port or this flag: the join page). This flag sets it to false again.
+    '--disable-blink-features=AutomationControlled',
     '--mute-audio', // the meeting is heard through the page's own tap (seat-page.ts), never out of the PC's speakers
     `--lang=${lang}`,
     'about:blank',

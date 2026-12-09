@@ -115,6 +115,7 @@ test('leftover seat profiles are cleared at start, other profiles stay', () => {
   clearStaleSeats(path.join(dataDir, 'nothing')); // no folder: no error
   assert.throws(() => seatProfileDir(dataDir, '../x'), /Invalid call id/);
   assert.ok(seatArgs('/p').every((arg) => typeof arg === 'string'));
+  assert.ok(seatArgs('/p').includes('--remote-debugging-pipe') && seatArgs('/p').includes('--disable-blink-features=AutomationControlled'), 'a pipe browser reports webdriver=true and Meet refuses it: the flag stays with the pipe');
 });
 
 test('PCM helpers: 24 kHz → float → 24 kHz is the same; a 1 kHz tone at 48 kHz → 24 kHz keeps its frequency and level (±1 dB)', () => {
