@@ -94,7 +94,7 @@ export function PlanButtons(props: { report: () => DetectionReport | null; disab
 /** A plan's "Sign in" on its own row (the first run): the same flow as its button, busy while that flow runs. */
 export function PlanSignIn(props: { provider: PlanProvider; disabled?: boolean }) {
   return (
-    <Button variant="ghost" class="small model-setup-plan" busy={planFlow.value.running === props.provider} disabled={props.disabled}
+    <Button variant="secondary" class="small model-setup-plan" busy={planFlow.value.running === props.provider} disabled={props.disabled}
       onClick={() => signInPlan(props.provider)}>Sign in</Button>
   );
 }
