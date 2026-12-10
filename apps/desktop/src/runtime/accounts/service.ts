@@ -331,8 +331,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 
   test(input: EndpointTestInput): Promise<EndpointTestResult> {
-    const { secrets, demo, settings, chatModel } = this.deps;
-    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets, now: () => this.now(), demo, settings, chatModel });
+    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo, settings: this.deps.settings, chatModel: this.deps.chatModel });
   }
 
   candidates(engine: EngineId, model?: string): Account[] {
