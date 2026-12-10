@@ -54,7 +54,7 @@ export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type AccountAuth = 'cli' | 'api_key' | 'env' | 'local' | 'none';
 
 /** 'unreachable' (09.12.2026): a server on this PC (Ollama …) that does not answer at all – not running; no routing, no models, until a check finds it again. */
-export type AccountState = 'ok' | 'needs_login' | 'cooling' | 'error' | 'disabled' | 'unknown' | 'unreachable';
+export type AccountState = 'ok' | 'needs_login' | 'cooling' | 'error' | 'disabled' | 'unknown' | 'unreachable' | 'key_refused';
 
 /** 10.12.2026 (task 24.4.82): `Account.checkMessage` of a key that is not there any more (catalog entry or variable gone) – then 'needs_login' means missing, not refused. */
 export const KEY_GONE = 'The saved key is gone.';
@@ -63,7 +63,7 @@ export const KEY_MISSING = 'Add an API key for this connection.';
 
 /** The provider refused this connection's key: nothing helps but a new one (routing, the waiting banner and Settings say it). */
 export function keyRefused(account: { auth: string; state: string; checkMessage?: string }): boolean {
-  return account.state === 'needs_login' && account.auth !== 'cli' && account.checkMessage !== KEY_GONE && account.checkMessage !== KEY_MISSING;
+  return account.state === 'key_refused' && (account.auth === 'api_key' || account.auth === 'env');
 }
 
 /**

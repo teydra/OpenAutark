@@ -206,7 +206,7 @@ export abstract class HttpEngine implements Engine {
       const data = error instanceof HttpEngineError ? error.data : undefined;
       if (data?.code === 'rate_limited') return { state: 'cooling', message: data.message };
       if (data?.details?.unreachable === true && localRuntime(account)) return { state: 'unreachable' }; // 09.12.2026: nothing listens on this PC – its own state, not a pause
-      if (data?.message === statusError(401).message) return { state: 'needs_login', message: data.message };
+      if (data?.details?.keyRefused === true && (account.auth === 'api_key' || account.auth === 'env')) return { state: 'key_refused', message: data.message };
       return { state: 'error', message: data?.message ?? (error instanceof Error ? error.message : 'The connection check failed.') };
     }
   }

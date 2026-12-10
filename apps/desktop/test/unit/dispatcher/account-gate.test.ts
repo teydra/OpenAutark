@@ -400,12 +400,12 @@ test('prepaid fallback does not claim work until a fresh account-wide exhaustion
 test('24.4.82: held on a refused key – the gate names the account, so the window offers a new key and promises no retry', async () => {
   const h = rig();
   h.state.models = [model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5', { available: false })];
-  h.state.accounts = [account('acc_key', 'anthropic', { label: 'Anthropic', auth: 'api_key', state: 'needs_login' })];
+  h.state.accounts = [account('acc_key', 'anthropic', { label: 'Anthropic', auth: 'api_key', state: 'key_refused' })];
   h.dispatcher.start();
   h.wakes.wake({ agentId: h.ids[0], reason: 'schedule', note: 'Morning round' });
   await flush();
   const held = h.dispatcher.heldWork(h.ids[0]);
-  assert.deepEqual(held?.keyRefused, { accountId: 'acc_key', name: 'Anthropic' });
+  assert.deepEqual(held?.keyRefused, { accountId: 'acc_key', name: 'Anthropic', auth: 'api_key' });
   assert.equal(held?.until, undefined);
   assert.equal(held?.busy, undefined);
   assert.match(held!.why, /Anthropic key refused/);

@@ -144,7 +144,7 @@ export class AccountGate {
     const stopped = !paid && !connected.length ? read.accounts.find((account) => account.enabled && account.state === 'unreachable') : undefined;
     // 10.12.2026 (task 24.4.82): nothing frees an account by itself and a provider refused a key – the line says so and offers a new one
     const refused = !paid && until === undefined ? read.accounts.find((account) => account.enabled && keyRefused(account) && engineFor(account.provider)) : undefined;
-    return { why, taskIds, ...(refused ? { keyRefused: { accountId: refused.id, name: refused.label?.trim() || refused.provider } } : {}), ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}), ...(busy ? { busy: true as const } : {}), ...(stopped ? { notRunning: stopped.label?.trim() || stopped.provider } : {}) };
+    return { why, taskIds, ...(refused ? { keyRefused: { accountId: refused.id, name: refused.label?.trim() || refused.provider, auth: refused.auth as 'api_key' | 'env' } } : {}), ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}), ...(busy ? { busy: true as const } : {}), ...(stopped ? { notRunning: stopped.label?.trim() || stopped.provider } : {}) };
   }
 
   /** Says it once, after the caller is through; not after stop(). */

@@ -104,9 +104,9 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   if (isPaidLock(result.error)) return failure; // 30.11.2026 (feedback 3EF84743): the person's setting refused – nothing about the account changed
   // Only Codex/Claude Code plans have a sign-in to repeat (Settings › Sign in), so only they get needs_login.
   const signIn = failure === 'signed_out' && account.auth === 'cli' && isPlanProvider(account.provider);
-  const refusedKey = failure === 'signed_out' && account.auth !== 'cli' && result.error?.details?.keyRefused === true;
+  const refusedKey = failure === 'signed_out' && (account.auth === 'api_key' || account.auth === 'env') && result.error?.details?.keyRefused === true;
   if (signIn || refusedKey || failure === 'missing') {
-    const changed = deps.accounts.markUnavailable(account.id, signIn || refusedKey ? 'needs_login' : 'error');
+    const changed = deps.accounts.markUnavailable(account.id, signIn ? 'needs_login' : refusedKey ? 'key_refused' : 'error');
     if (changed && signIn) reportSignedOut(deps, account);
     return failure;
   }

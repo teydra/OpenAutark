@@ -16,7 +16,7 @@ export const SERVER_NOT_ANSWERING = 'Not answering – check the server';
 
 /** The one line of a connection whose check failed; undefined while it works, waits, is checked or is switched off. */
 export function connectionProblem(account: Pick<Account, 'enabled' | 'state' | 'auth' | 'checkMessage'>): string | undefined {
-  if (!account.enabled || (account.state !== 'needs_login' && account.state !== 'error' && account.state !== 'unreachable')) return undefined;
+  if (!account.enabled || (account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'unreachable')) return undefined;
   if (account.auth === 'api_key' && keyRefused(account)) return KEY_WAS_REFUSED;
   return account.auth === 'local' || account.auth === 'none' ? SERVER_NOT_ANSWERING : KEY_NOT_ANSWERING;
 }

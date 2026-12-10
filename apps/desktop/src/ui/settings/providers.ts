@@ -23,7 +23,7 @@ export function providerGroup(provider: ProviderId): ProviderGroup {
 
 /** 'unknown': not checked yet – the runtime checks a new or switched-on account at once (accounts/service.ts), so it reads as under way. */
 export const STATE_LABELS: Record<Account['state'], string> = {
-  ok: 'Connected', needs_login: 'Sign-in needed', cooling: 'Limit reached', error: 'Error', disabled: 'Switched off', unknown: 'Checking…', unreachable: 'Not running',
+  ok: 'Connected', key_refused: 'Key refused', needs_login: 'Sign-in needed', cooling: 'Limit reached', error: 'Error', disabled: 'Switched off', unknown: 'Checking…', unreachable: 'Not running',
 };
 
 /**
@@ -57,7 +57,7 @@ export const KEY_REFUSED_LABEL = 'Key refused';
 
 /** The one line under a key connection that needs a new key; undefined while its key works. */
 export function keyHint(account: Pick<Account, 'enabled' | 'auth' | 'state' | 'checkMessage'>): string | undefined {
-  if (!account.enabled || account.auth !== 'api_key' || account.state !== 'needs_login') return undefined;
+  if (!account.enabled || account.auth !== 'api_key' || account.state !== 'needs_login' && account.state !== 'key_refused') return undefined;
   return keyRefused(account) ? 'The provider refused this key. Replace it to use this connection again.' : 'The saved key is gone. Replace it to use this connection again.';
 }
 

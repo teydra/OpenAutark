@@ -30,7 +30,7 @@ async function connected() {
 test('a refused key waits for a new one: no pause, no retry by time, and the reason says it was refused', async () => {
   const h = await connected();
   h.refuse();
-  assert.equal(h.get().state, 'needs_login');
+  assert.equal(h.get().state, 'key_refused');
   assert.equal(h.get().coolingUntil, undefined, 'nothing to wait out');
   h.clock.advance(60 * 60_000);
   assert.deepEqual(h.service.candidates('anthropic'), [], 'not tried again by itself');
@@ -66,7 +66,7 @@ test('the banner says the key was refused and offers a new one – no promise of
   const replaced: string[] = [];
   const input: AiNoticeInput = {
     onboarding: { completed: true, step: 'done' }, tasks: true, loaded: true, readable: true, models: [], accounts: [],
-    held: { why: 'Anthropic key refused', taskIds: [], keyRefused: { accountId: 'acc_1', name: 'Anthropic' } },
+    held: { why: 'Anthropic key refused', taskIds: [], keyRefused: { accountId: 'acc_1', name: 'Anthropic', auth: 'api_key' } },
   };
   const notice = aiNotice(input, () => assert.fail('not the model setup'), 0, () => undefined, (id) => replaced.push(id));
   assert.equal(notice?.text, 'The API key of Anthropic was refused – your work waits for a new one.');
@@ -74,4 +74,22 @@ test('the banner says the key was refused and offers a new one – no promise of
   assert.deepEqual(notice?.actions?.map((action) => action.label), ['Replace key']);
   notice?.actions?.[0].run();
   assert.deepEqual(replaced, ['acc_1']);
+});
+
+
+test('only the current typed 401 state is a refusal, never old check text', async () => {
+  const { keyRefused } = await import('../../../src/shared/model/providers.ts');
+  for (const auth of ['api_key', 'env']) {
+    assert.equal(keyRefused({ auth, state: 'key_refused' }), true);
+    assert.equal(keyRefused({ auth, state: 'needs_login', checkMessage: 'The provider did not accept this API key.' }), false);
+    assert.equal(keyRefused({ auth, state: 'error' }), false);
+  }
+  assert.equal(keyRefused({ auth: 'cli', state: 'key_refused' }), false);
+});
+
+test('environment-key refusal tells where to fix it, without a replace action', () => {
+  const input: AiNoticeInput = { onboarding: { completed: true, step: 'done' }, tasks: true, loaded: true, readable: true, models: [], accounts: [], held: { why: 'refused', taskIds: [], keyRefused: { accountId: 'env', name: 'Provider', auth: 'env' } } };
+  const notice = aiNotice(input, () => {}, 0, () => {}, () => assert.fail('environment keys are not stored'));
+  assert.match(notice!.text, /environment variable/);
+  assert.equal(notice!.actions, undefined);
 });

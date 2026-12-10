@@ -33,7 +33,7 @@ export const NO_REALTIME_ACCOUNT = 'Realtime voice needs a connected OpenAI or G
 export interface RealtimeChoice { account: Account; model: string }
 
 const usable = (account: Account) => account.enabled && adapterFor(account) !== undefined
-  && (account.auth === 'api_key' || account.auth === 'env') && account.state !== 'needs_login' && account.state !== 'error' && account.state !== 'disabled';
+  && (account.auth === 'api_key' || account.auth === 'env') && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'disabled';
 
 /** The Voice use's model '<provider>:<model>' (or an older '<accountId>:<model>'), or undefined ('auto'). */
 export function chosenRealtime(value: unknown): { owner: string; model: string } | undefined {

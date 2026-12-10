@@ -188,7 +188,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   // 3.1.96 (Sara): Sign out stands in view beside Remove – Remove never signs out, and a menu-only Sign out was not found
   const canSignOut = cli && SIGN_OUT.has(account.provider) && account.state !== 'needs_login';
   const newKey = keyHint(account); // 24.4.82: its own line and button
-  const repair = account.state === 'needs_login' && !signIn && !newKey ? repairText(account) : undefined;
+  const repair = (account.state === 'needs_login' || account.state === 'key_refused') && !signIn && !newKey ? repairText(account) : undefined;
   const title = props.planNames && account.auth === 'cli' ? planTitle(account.provider, account.label) ?? account.label : account.label;
   const hint = hintOf(account, title, repair, listed.length);
   const signedIn = account.state !== 'needs_login'; // a signed-out plan row shows its sign-in line, nothing about quota or paid extra

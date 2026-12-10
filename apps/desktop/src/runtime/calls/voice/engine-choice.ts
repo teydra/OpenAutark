@@ -43,7 +43,7 @@ export interface ChoiceInput {
   held?(account: Account): string | undefined;
 }
 
-const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'error' && account.state !== 'unreachable' && account.state !== 'disabled';
+const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'unreachable' && account.state !== 'disabled';
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';
 
 /** Every engine in Auto's order, each available or with its reason. */

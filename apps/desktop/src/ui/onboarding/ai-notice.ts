@@ -69,6 +69,7 @@ export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.n
   if (input.held) {
     const { why, until, paid, busy, notRunning, keyRefused } = input.held;
     if (notRunning) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${notRunningText(notRunning)} – your work goes on by itself.`, detail: why }; // 09.12.2026: the same words as Settings; nothing to set up, it goes on once the server answers
+    if (keyRefused?.auth === 'env') return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `The API key of ${keyRefused.name} was refused. Update its environment variable in your configuration.`, detail: why };
     if (keyRefused) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: keyRefusedText(keyRefused.name), detail: why, actions: [{ label: 'Replace key', run: () => replace(keyRefused.accountId) }] };
     if (busy) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${HELD_BUSY_TEXT}${until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : ''}`, detail: why };
     const next = until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : paid ? '' : ' It starts by itself when one can.';

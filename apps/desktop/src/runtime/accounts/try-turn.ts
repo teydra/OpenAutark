@@ -91,7 +91,7 @@ const signedOutText = (account: Account) => (account.auth === 'cli' ? 'Sign-in n
 
 /** The check without a turn, for one that would cost money: the account's models are listed, which providers do not bill. */
 async function freeCheck(deps: Pick<TryDeps, 'engines'>, account: Account, label: string, engine: EngineId): Promise<AccountTry> {
-  if (account.state === 'needs_login') return fail('signed_out', signedOutText(account)); // 08.12.2026: signing in comes before any question of cost
+  if ((account.state === 'needs_login' || account.state === 'key_refused')) return fail('signed_out', signedOutText(account)); // 08.12.2026: signing in comes before any question of cost
   const found = await deps.engines.get(engine).listModels(account).then(
     (models) => `Checked for free: ${models.length} models listed.`,
     (error: unknown) => `The free check failed: ${firstLine(error instanceof Error ? error.message : undefined) || 'no model list'}.`);
