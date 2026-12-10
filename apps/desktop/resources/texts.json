@@ -22,8 +22,8 @@
    "minApp": "0.3.36"
   },
   "prompts/onboarding.md": {
-   "v": 8,
-   "sha256": "26614396808c40d77788e599f7f1e49a223a06645a06bab26d3218ade9995f3c",
+   "v": 9,
+   "sha256": "327d48e7fef1ddf910be064af2526e19711b44f384170034a3f0b1374ee050b2",
    "minApp": "0.3.42"
   },
   "prompts/router.md": {
@@ -37,9 +37,9 @@
    "minApp": "0.3.34"
   },
   "prompts/standard.md": {
-   "v": 35,
-   "sha256": "b3617d9060a846662b6ed05bef35b44e40e33e510b3f7decf041e7fcbe6cc0f6",
-   "minApp": "0.3.45"
+   "v": 37,
+   "sha256": "ed0c5b91ffb41a4da0255ba72ec32a64746a3813a303926b43acf8e0ccfc6ef2",
+   "minApp": "0.3.46"
   },
   "prompts/subconscious.md": {
    "v": 3,
@@ -202,9 +202,9 @@
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
-   "v": 4,
-   "sha256": "9f6b904180d61d365f69eab3ee3d23115b548e1f38f4ec57604cc67367d60c24",
-   "minApp": "0.3.39"
+   "v": 6,
+   "sha256": "e1cc7a5ad2f6974fd0b73aa30199169acf0f2e9dafc4bec3b423be8d6f2e1995",
+   "minApp": "0.3.46"
   },
   "skills/competing-attempts/SKILL.md": {
    "v": 2,
@@ -397,9 +397,9 @@
    "minApp": "0.3.27"
   },
   "skills/writing-style/SKILL.md": {
-   "v": 5,
-   "sha256": "da2b51f449a2dc29b4b84b1f43d526c183d8d85e2d31bfca5787470ed90615b2",
-   "minApp": "0.3.38"
+   "v": 6,
+   "sha256": "9d6238c3764593669934aca13f1b8c82d93ac64dd55e8cc71a64494a0383db28",
+   "minApp": "0.3.43"
   },
   "skills/youtube-publishing/SKILL.md": {
    "v": 1,

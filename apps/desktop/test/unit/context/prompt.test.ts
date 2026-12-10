@@ -219,7 +219,7 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
   // where facts are searched, a home-wide search runs through files.search; "I found nothing" only after the photos and scans:
   // Felix's review: also when a wide search lands in one, not with a shell grep -r: 19,573 / 23,012.
   // 10.12.2026, Vera and Konrad (users' top complaint: a correction is forgotten): a lasting correction of how I work is
-  // written into SYSTEM.md in the same turn: 19,849 / 23,288.
+  // written into SYSTEM.md in the same turn: 19,815 / 23,254.
   assert.ok(HOW.length <= 19_900, `How I work (an agent): ${HOW.length} characters`);
   assert.ok(LEAD.length <= 23_300, `How I work (one who leads): ${LEAD.length} characters`);
   // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
@@ -242,7 +242,7 @@ test('both standards, identity, subconscious and every mode text: first person, 
     texts[`mode ${mode}`] = shipped(`modes/${mode}.md`).replace(/^---[\s\S]*?---/, '').replace('`human`', '');
   }
   for (const [name, text] of Object.entries(texts)) {
-    assert.doesNotMatch(text, voice, name);
+    assert.doesNotMatch(text.replace('as "you"', ''), voice, name); // 09.12.2026: the closing words are written to the person as "you"
     assert.doesNotMatch(text, /\bthe (human|owner|user)\b/i, `${name}: the person by name or "the person"`);
   }
   assert.doesNotMatch(shipped('prompts/onboarding.md'), /\bmay\b|allowed|allows|only if|\bmust\b|\bnever\b/i, 'onboarding');

@@ -172,6 +172,22 @@ test('every shipped language has the optional list; other languages get English;
   assert.match(setupLines(h.services).answer, /^Hi, I'm your Manager/, 'no name leaves no gap');
 });
 
+// b2 (10.12.2026, tool benchmark): a new person learns from the first greeting that they can just speak (the composer's mic).
+const SPEAK: Record<string, RegExp> = {
+  de: /\*\*Oder gib mir einfach eine kleine erste Aufgabe\*\*[^\n]*Mikrofon[^\n]*\n/,
+  fr: /\*\*Ou donne-moi simplement une petite première tâche\*\*[^\n]*\bmicro\b[^\n]*\n/,
+  es: /\*\*O simplemente dame una pequeña primera tarea\*\*[^\n]*micrófono[^\n]*\n/,
+  en: /\*\*Or just give me one small job to start\*\*[^\n]*microphone[^\n]*\n/,
+};
+
+test('every shipped language says the small job can be spoken: the start line of the list names the microphone', () => {
+  const h = withServices(harness());
+  for (const [code, expected] of Object.entries(SPEAK)) {
+    h.settings.update({ profile: { language: code } });
+    assert.match(setupLines(h.services).answer, expected, code);
+  }
+});
+
 test('the fallback is one short line, not a second copy of the shipped text; an own prompt replaces them and is cut when far too long', () => {
   const h = withServices(harness());
   h.settings.update({ profile: { language: 'en' } });

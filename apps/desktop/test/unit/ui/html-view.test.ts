@@ -1,6 +1,7 @@
 // 08.12.2026: a letter written as .html showed its code when clicked in the chat. An HTML file is its own text kind
 // (media-facts.ts textKind) and shows as the page it is – in the Media tab (an attachment) and in the file tab (a path),
 // in one sandboxed frame (HtmlPage.tsx). The one rule for which format a document comes in stands in writing-style.
+// 09.12.2026 (22.4.6): a page's Print makes its PDF for a stored file and for a file at a path (the buttons: the window test).
 // Owns: these assertions only. Never: renders (test/ui/file-tab-window.test.mjs does).
 
 import { test } from 'node:test';
@@ -9,6 +10,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 import { HTML_PAGE_CSP, PAGE_STRIP } from '../../../src/shared/files/html-page.ts';
+import { rpc } from '../../../src/ui/lib/rpc.ts';
+import { openAsPdf } from '../../../src/ui/workspace/file-tabs.ts';
+import { tabsOf } from '../../../src/ui/workspace/pages.ts';
 
 const root = path.resolve(import.meta.dirname, '../../..');
 const read = (file: string) => readFileSync(path.join(root, file), 'utf8');
@@ -58,4 +62,22 @@ test('one rule, one home: writing-style says which format a document comes in', 
   assert.ok(shipped.length > 20, `${shipped.length} shipped texts`);
   const homes = shipped.filter((file) => read(file).includes('## Files the person uses'));
   assert.deepEqual(homes, [path.join('resources', 'skills', 'writing-style', 'SKILL.md')]);
+});
+
+test('one Print for both views: a stored page (the Media tab) and a file at a path (the file tab) – files.print makes the PDF, a Media tab shows it', async (t) => {
+  const calls: Array<[string, unknown]> = [];
+  const real = rpc.call;
+  t.after(() => { Object.assign(rpc, { call: real }); });
+  const pdf = { id: 'f'.repeat(64), name: 'Brief.pdf', mime: 'application/pdf', size: 3 };
+  Object.assign(rpc, { call: async (method: string, params: unknown) => { calls.push([method, params]); return method === 'files.uploadPath' ? { ...pdf, id: 'a'.repeat(64), name: 'Brief.html' } : pdf; } });
+  await openAsPdf({ id: 'b'.repeat(64) }, 'print-space');
+  assert.deepEqual(calls, [['files.print', { id: 'b'.repeat(64) }]], 'a stored file is printed by its id');
+  calls.length = 0;
+  await openAsPdf({ path: '/home/a/Brief.html' }, 'print-space');
+  assert.deepEqual(calls, [['files.uploadPath', { path: '/home/a/Brief.html' }], ['files.print', { id: 'a'.repeat(64) }]], 'a path is stored first, then printed by id');
+  calls.length = 0;
+  await openAsPdf({ path: 'C:\\Brief.html', device: 'dev_other' }, 'print-space');
+  assert.deepEqual(calls[0], ['files.uploadPath', { path: 'C:\\Brief.html', device: 'dev_other' }], 'a linked PC stores its own file');
+  const tab = tabsOf('print-space').at(-1) as { kind: string; fileId?: string };
+  assert.deepEqual([tab.kind, tab.fileId], ['media', 'f'.repeat(64)]);
 });
