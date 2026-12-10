@@ -43,7 +43,7 @@ export function EngineLine(props: { engines: readonly VoiceEngineOffer[]; chosen
  * 08:38") – then this call's details. A pick is the one voice setting (pickEngine → settings.voice.engine), never a copy;
  * the voice of a running call stays until its next start, and the list says so when the pick differs.
  */
-export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceState | undefined; ranMs: number; perMinuteUsd?: number; conversation?: boolean; connecting?: boolean }) {
+export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceState | undefined; ranMs: number; perMinuteUsd?: number; conversation?: boolean }) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [offers, setOffers] = useState<{ engines: VoiceEngineOffer[]; auto?: VoiceEngineId; note?: string } | undefined>(undefined);
@@ -57,7 +57,7 @@ export function VoiceSwitch(props: { conversationId: string; voice: CallVoiceSta
     <>
       <button ref={anchor} type="button" class="call-engine-badge" data-paid={voice?.paid} data-unofficial={voice?.unofficial ? '' : undefined} aria-expanded={open}
         aria-haspopup="dialog" title="Voice" onClick={() => setOpen(!open)}>
-        {props.connecting && !voice ? 'Voice' : engineBadge(voice, props.conversation)}<Icon name="caret-down" size={12} />{/* the title says Connecting…: not twice */}
+        {engineBadge(voice, props.conversation)}<Icon name="caret-down" size={12} />
       </button>
       <Popover anchor={anchor.current} open={open} onClose={() => setOpen(false)} placement="bottom-end" label="Voice of this call" width={300} class="call-engine-details">
         <div class="call-voice-list" role="radiogroup" aria-label="Voice">

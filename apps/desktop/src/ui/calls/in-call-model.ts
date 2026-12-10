@@ -67,12 +67,15 @@ export function resumeWordFor(own: readonly string[] | undefined, language: stri
   return (language ?? '').toLowerCase().startsWith('de') ? 'weiter' : 'continue';
 }
 
+/** The word for a call nobody hears yet: the in-call title, the voice details and the call card (call-card-model.ts). */
+export const CONNECTING = 'Connecting…';
+
 /**
  * "Leadership · 3:12"; "Connecting… · Leadership" (no clock) while this device's voice is not yet connected – the state
  * first, so a long chat name cannot cut it off.
  */
 export function titleLine(title: string, startedAt: number, now: number, connecting = false): string {
-  return connecting ? `Connecting… · ${title}` : `${title} · ${callLength(now - startedAt)}`;
+  return connecting ? `${CONNECTING} · ${title}` : `${title} · ${callLength(now - startedAt)}`;
 }
 
 /** One caption line as the screen draws it: who, the heard part and (cut by barge-in) the unheard rest; partial = greyed. */
@@ -98,9 +101,10 @@ export function gateLine(state: Pick<CallLiveState, 'gate'>): string | undefined
 /**
  * The badge in the title row: the engine's short name ("ChatGPT Live"), "Quiet" added while the voice only listens. The
  * runtime names no voice for the chat's plain voice conversation: while this device runs it, the badge says "Voice chat".
+ * With no voice named yet it says just "Voice": the title already says Connecting….
  */
 export function engineBadge(voice: Pick<CallVoiceState, 'engine' | 'mode'> | undefined, conversation = false): string {
-  if (!voice) return conversation ? 'Voice chat' : 'Connecting…';
+  if (!voice) return conversation ? 'Voice chat' : 'Voice';
   return `${VOICE_NAME[voice.engine]}${voice.mode === 'quiet' ? ' · quiet' : ''}`;
 }
 
@@ -116,7 +120,7 @@ export function costLine(voice: Pick<CallVoiceState, 'paid' | 'unofficial' | 'co
 
 /** The engine badge's details, row by row (label, value). */
 export function engineDetails(voice: CallVoiceState | undefined, ranMs: number, perMinuteUsd?: number, conversation = false): Array<[string, string]> {
-  if (!voice) return [['Voice', conversation ? 'Voice chat on this device' : 'Connecting…']];
+  if (!voice) return [['Voice', conversation ? 'Voice chat on this device' : CONNECTING]];
   const rows: Array<[string, string]> = [
     ['Voice', VOICE_NAME[voice.engine]],
     ['Model', voice.model],

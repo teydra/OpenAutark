@@ -56,7 +56,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const caption = captionView(state.caption, state.stop ? 2 : 3);
   const muted = callMuted.value;
   const stopped = !!state.stop;
-  const connecting = legConnecting(state.conversationId); // nobody hears the person yet: the title says so, not a clock
+  const conversation = voiceSessions.value.some((session) => session.conversationId === state.conversationId); // the chat's plain voice conversation runs here
+  const connecting = legConnecting(state.conversationId) || (!state.voice && !conversation); // nobody hears the person yet: the title says so, not a clock
   // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
   const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
@@ -67,7 +68,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       <header class="in-call-head">
         {props.onMinimize && <button type="button" class="icon-button small" aria-label="Shrink the call" title="Shrink the call" onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
         <span class="in-call-title tabular">{titleLine(title, state.startedAt, now, connecting)}</span>
-        <VoiceSwitch conversationId={state.conversationId} voice={state.voice} ranMs={now - state.startedAt} conversation={voiceSessions.value.some((chat) => chat.conversationId === state.conversationId)} connecting={connecting} />
+        <VoiceSwitch conversationId={state.conversationId} voice={state.voice} ranMs={now - state.startedAt} conversation={conversation} />
         <button ref={addAnchor} type="button" class="icon-button small" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
           <Icon name="plus" size={18} />
         </button>
@@ -82,7 +83,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       </div>
       <div class="in-call-caption" aria-live="polite">
         {stopped && <StopBanner state={state} />}
-        {cannotSpeak.value && voiceSessions.value.some((chat) => chat.conversationId === state.conversationId) && <p class="in-call-notice">{voiceLoadingLine(Object.values(speechPulls.value)) ?? CANNOT_SPEAK}</p>}
+        {cannotSpeak.value && conversation && <p class="in-call-notice">{voiceLoadingLine(Object.values(speechPulls.value)) ?? CANNOT_SPEAK}</p>}
         {caption.map((line) => (
           <p key={line.key} class={`in-call-line${line.partial ? ' partial' : ''}`} data-side={line.side}>
             <strong>{line.name}:</strong> “{line.heard}{line.unheard && <span class="unheard">{line.unheard}</span>}”

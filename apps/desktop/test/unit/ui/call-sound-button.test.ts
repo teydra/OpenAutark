@@ -18,7 +18,7 @@ const part = (name: string) => `export const ${name} = () => null;`;
 /** The modules replaced, by their path under src/ui. */
 const STUBS: Record<string, string> = {
   'lib/chat-naming.ts': 'export const chatTitle = (chat) => chat.title;',
-  'lib/shell-state.ts': `import { signal } from '@preact/signals'; export const voiceSessions = signal([]);`,
+  'lib/shell-state.ts': `import { signal } from '@preact/signals'; export const voiceSessions = signal(globalThis.voiceChats ?? []);`,
   'lib/store.ts': `import { signal } from '@preact/signals'; export const conversationMap = signal(new Map());`,
   'lib/ui.tsx': `export const Icon = (props) => 'icon-' + props.name + ' ';`,
   'chat/call/mute.ts': `import { signal } from '@preact/signals'; export const callMuted = signal(false); export const setCallMuted = () => {};`,
@@ -86,18 +86,18 @@ class Node {
 
 const state = { conversationId: 'c1', callId: 'k1', startedAt: 0, agents: [], lead: '', caption: [], voice: undefined };
 
-/** The in-call screen drawn while the app says `routes`; `tap` presses the sound button and returns what the page sent the app. */
-function screen(routes: { routes: string[]; current?: string } | null, legIsConnecting = false) {
+/** The in-call screen drawn while the app says `routes`; `tap` presses the sound button and returns what the page sent the app. `call`: how far the voice is. */
+function screen(routes: { routes: string[]; current?: string } | null, call: { voice?: object; legIsConnecting?: boolean; voiceChats?: object[] } = {}) {
   const body = new Node('body');
   const document = Object.assign(new Node('#document'), { body, createElement: (name: string) => new Node(name), createElementNS: (_: string, name: string) => new Node(name), createTextNode: (data: string) => new Node('#text', data), addEventListener() {}, removeEventListener() {} });
   // the screen's clock ticks every second; its timers must not keep this test process alive
   const later = (run: () => void, ms?: number) => setTimeout(run, ms).unref();
-  const context: Record<string, any> = { document, console, setTimeout: later, clearTimeout, queueMicrotask, setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(), clearInterval, requestAnimationFrame: (run: () => void) => later(run, 0), cancelAnimationFrame: clearTimeout, legIsConnecting };
+  const context: Record<string, any> = { document, console, setTimeout: later, clearTimeout, queueMicrotask, setInterval: (run: () => void, ms?: number) => setInterval(run, ms).unref(), clearInterval, requestAnimationFrame: (run: () => void) => later(run, 0), cancelAnimationFrame: clearTimeout, legIsConnecting: call.legIsConnecting, voiceChats: call.voiceChats };
   context.window = context.self = context;
   vm.runInNewContext(`${bundle.outputFiles[0]!.text}\nglobalThis.page = page;`, context);
   context.page.phoneRoutes.value = routes;
   const root = body.appendChild(new Node('div'));
-  context.page.render(context.page.h(context.page.InCall, { state, layout: 'phone', onHangUp() {} }), root);
+  context.page.render(context.page.h(context.page.InCall, { state: { ...state, voice: call.voice }, layout: 'phone', onHangUp() {} }), root);
   const button = root.all().find((node) => (node.attributes.class ?? '').split(' ').includes('sound'));
   return {
     button,
@@ -136,9 +136,15 @@ test('without the app\'s routes (a PC, an older app) or with one route there is 
   assert.equal(screen({ routes: ['speaker'], current: 'speaker' }).button, undefined);
 });
 
-test('the title says Connecting… instead of a clock while this device\'s voice is not connected yet', () => {
-  assert.match(screen(null, true).text, /Connecting… · Call/);
-  const connected = screen(null).text;
-  assert.doesNotMatch(connected, /Connecting…/);
-  assert.match(connected, /Call · \d+:\d\d/);
+test('the title says Connecting… instead of a clock until someone can hear the person', () => {
+  const title = (call: Parameters<typeof screen>[1]) => screen(null, call).text;
+  const voice = { engine: 'codex-live', mode: 'live', transport: 'webrtc' };
+  const clock = /Call · \d+:\d\d/;
+  assert.match(title({}), /Connecting… · Call/, 'no voice named yet');
+  assert.match(title({ voice, legIsConnecting: true }), /Connecting… · Call/, 'a voice is named, this device is not connected yet');
+  assert.doesNotMatch(title({ voice, legIsConnecting: true }), clock);
+  for (const heard of [{ voice }, { voiceChats: [{ conversationId: 'c1' }] }]) { // connected; the chat's plain voice conversation names no voice
+    assert.match(title(heard), clock);
+    assert.doesNotMatch(title(heard), /Connecting…/);
+  }
 });
