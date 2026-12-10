@@ -150,11 +150,12 @@ export interface Account {
 
 /**
  * 10.12.2026: why a provider refused a plan – the words of every place that names it (engines/billing.ts, the to-do,
- * app.status, Settings). `name` heads the to-do and the chip, `state` the status line, `reason` and `fix` the sentences.
+ * app.status, Settings). `name` heads the to-do, `chip` is Settings' short word, `state` the status line, `reason` completes
+ * "refused … for", `fix` is the whole sentence that says what the person does.
  */
 export const PLAN_REFUSALS = {
-  payment: { name: 'Payment problem', state: 'payment problem (billing)', reason: 'a payment problem', fix: 'the payment' },
-  licence: { name: 'No valid licence', state: 'no valid licence for this product', reason: 'lack of a valid licence for this product', fix: 'the licence' },
+  payment: { name: 'Payment problem', chip: 'payment problem', state: 'payment problem (billing)', reason: 'a payment problem', fix: 'Fix the payment with the provider, then switch it on again in Settings › Models.' },
+  licence: { name: 'No valid licence', chip: 'no licence', state: 'no valid licence for this account', reason: 'lack of a valid licence for this account', fix: 'Sign in with an account that has a licence, or ask whoever manages it, then switch it on again in Settings › Models.' },
 } as const;
 export type PlanRefusal = keyof typeof PLAN_REFUSALS;
 

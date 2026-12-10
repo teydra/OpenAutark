@@ -105,11 +105,11 @@ test('a CLI notice of a missing licence holds the plan: no cooling, one to-do na
   assert.deepEqual([held.hold?.reason, held.hold?.why, h.repo.get('acc_acp')!.hold?.why], ['billing', 'licence', 'licence']);
   assert.match(held.hold!.message!, /^You do not have a valid license of this product\..+\(#3501\)$/);
   assert.deepEqual(notes.map((note) => note.title), ['No valid licence: Antigravity is switched off']);
-  assert.match(notes[0]!.body!, /for lack of a valid licence for this product.+fixing the licence/);
-  assert.match(holdState(held, NOW)!, /^switched off: no valid licence for this product since /, 'app.status');
-  assert.match(orderText([held], {}, NOW), /switched off: no valid licence for this product/, 'accounts.update');
-  assert.equal(stateLabel(held, NOW), 'Off: no valid licence', 'the Settings chip');
-  assert.match(billingHint(held)!, /refused this plan for lack of a valid licence.+The provider said: .+Fix the licence/);
+  assert.match(notes[0]!.body!, /for lack of a valid licence for this account.+ Sign in with an account that has a licence, or ask whoever manages it, then switch it on again in Settings › Models\./);
+  assert.match(holdState(held, NOW)!, /^switched off: no valid licence for this account since /, 'app.status');
+  assert.match(orderText([held], {}, NOW), /switched off: no valid licence for this account/, 'accounts.update');
+  assert.equal(stateLabel(held, NOW), 'Off: no licence', 'the Settings chip');
+  assert.match(billingHint(held)!, /refused this plan for lack of a valid licence.+The provider said: .+\. Sign in with an account that has a licence/);
 });
 
 test('a switch-off by the person is no hold: setHold never clears or marks a plan it did not hold', () => {

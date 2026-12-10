@@ -14,7 +14,7 @@
 // first (09.11.2026, accounts/candidates.ts); the order decides the rest. 06.12.2026: the rows stand in that order
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
 // switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused says
-// why ("Off: payment problem", "Off: no valid licence") with a line of what the provider said (providers.ts billingHint).
+// why ("Off: payment problem", "Off: no licence") with a line of what the provider said (providers.ts billingHint).
 // 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, on
 // by default since 09.12.2026, the person can turn it off; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
 // first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.

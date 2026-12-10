@@ -168,7 +168,7 @@ function reportBilling(deps: Pick<FailureDeps, 'notifications'>, account: Accoun
   const { name, reason, fix } = holdRefusal(hold);
   deps.notifications?.notify({
     kind: 'todo', title: `${name}: ${account.label} is switched off`,
-    body: `The provider refused ${account.label} for ${reason}, so agents no longer use it. After fixing ${fix} with the provider, switch it on again in Settings › Models.`,
+    body: `The provider refused ${account.label} for ${reason}, so agents no longer use it. ${fix}`,
   });
 }
 

@@ -26,7 +26,7 @@ export function cleanLabel(label: string, email?: string): string {
 /**
  * What holds a switched-on account back from `model`: "at its limit until 12 Nov 07:00" (a used-up window) or "cooling until
  * 10:05" (only a cooling after a provider error), or for a plan the provider refused "switched off: payment problem
- * (billing) since 6 Dec 20:40";undefined when it runs now or the person switched it off. `zone`: the person's time
+ * (billing) since 6 Dec 20:40"; undefined when it runs now or the person switched it off. `zone`: the person's time
  * zone (context/time.ts), else this PC's.
  */
 export function holdState(account: Account, now: number, zone?: string, model?: string): string | undefined {

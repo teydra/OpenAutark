@@ -57,12 +57,12 @@ export function billingHint(account: Account): string | undefined {
   if (account.enabled || account.hold?.reason !== 'billing') return undefined;
   const { reason, fix } = holdRefusal(account.hold);
   const said = account.hold.message ? ` The provider said: "${account.hold.message}".` : '';
-  return `Switched off by itself: the provider refused this plan for ${reason}.${said} Fix ${fix} with the provider, then switch it on.`;
+  return `Switched off by itself: the provider refused this plan for ${reason}.${said} ${fix}`;
 }
 
 /** A signed-in account can be out of included quota without changing its auth state. */
 export function stateLabel(account: Account, now = Date.now()): string {
-  if (!account.enabled) return account.hold?.reason === 'billing' ? `Off: ${holdRefusal(account.hold).name.toLowerCase()}` : STATE_LABELS.disabled; // 06.12.2026: switched off reads as that, never as a quota or "Connected"
+  if (!account.enabled) return account.hold?.reason === 'billing' ? `Off: ${holdRefusal(account.hold).chip}` : STATE_LABELS.disabled; // 06.12.2026: switched off reads as that, never as a quota or "Connected"
   if (claudeFreePlan(account)) return FREE_PLAN_LABEL;
   const quota = isUsableState(account) ? quotaLabel(account.limits, now, extraUsageAllowed(account)) : undefined;
   if (quota) return quota;

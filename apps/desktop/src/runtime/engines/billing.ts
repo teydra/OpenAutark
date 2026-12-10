@@ -27,7 +27,7 @@ export function billingError(who: string, said?: string, why: PlanRefusal = 'pay
   const { reason, fix } = PLAN_REFUSALS[why];
   return {
     code: 'unavailable',
-    message: `${who} refused this plan for ${reason}${why === 'payment' ? ' (billing)' : ''}${line ? `: "${line}"` : ''}. It is switched off until ${fix} is fixed.`,
+    message: `${who} refused this plan for ${reason}${why === 'payment' ? ' (billing)' : ''}${line ? `: "${line}"` : ''}. It is switched off. ${fix}`,
     details: { billing: true, ...(why === 'payment' ? {} : { why }), ...(line ? { said: line } : {}) },
   };
 }
