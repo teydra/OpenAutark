@@ -1,6 +1,6 @@
 // Pane tab › Media: one stored file (a media library row or a chat file, by its id) or a file on this
 // PC (by its path, stored first) – an image fitted into the page area, a video or recording in a
-// player (streamed, never autoplayed; a phone app loads it over its link, blocks/ui/media-link.tsx), a PDF in Chromium's viewer on the desktop (issue #1, 07.12.2026; elsewhere its text head), a text or Markdown file as its text (17.11.2026), an HTML file as its page (08.12.2026), any other
+// player (streamed, never autoplayed; a phone app loads it over its link, blocks/ui/media-link.tsx), a PDF in Chromium's viewer on the desktop (issue #1, 07.12.2026; elsewhere its text head), a text or Markdown file as its text (17.11.2026), an HTML file as its page (08.12.2026, with Print from 09.12.2026: PrintButton.tsx), any other
 // file as its icon, name and the line saying how to open it. One
 // line under it: the name, its facts ("1280×720 · 0:42 · 3.2 MB") and Open on the PC. A right click
 // offers Open and Show in folder. B-076: a file of a linked PC (`device`) is stored there and its bytes
@@ -34,6 +34,7 @@ import { mediaFacts, TEXT_VIEW_MAX, textKind, viewKind, type TextKind } from './
 import { cantSave } from './media-save.ts';
 import { nameTab } from './pages.ts';
 import { PathMissing } from './PathMissing.tsx';
+import { PrintButton } from './PrintButton.tsx';
 import { SaveButton } from './SaveButton.tsx';
 import { useSpace } from './space.ts';
 import { useTimePosition } from './view-sync.ts';
@@ -126,6 +127,7 @@ export function MediaView(props: { id: string; fileId?: string; path?: string; d
       <div class="pane-stage" ref={stageRef}>{stage}</div>
       <div class="pane-foot">
         <span class="pane-foot-text" title={file?.name}>{file ? [file.name, mediaFacts(file)].filter(Boolean).join(' · ') : ''}</span>
+        {desktop && file && text === 'html' && <PrintButton source={{ id: file.id }} disabled={file.size > TEXT_VIEW_MAX} />}
         {canOpen && <button type="button" class="button secondary pane-foot-button" disabled={!file} onClick={() => open(false)}>Open</button>}
         {canOpen && !local && <button type="button" class="button secondary pane-foot-button" disabled={!file} onClick={() => open(true)}>Save</button>}
         {!desktop && <SaveButton file={file} class="pane-foot-button" />}

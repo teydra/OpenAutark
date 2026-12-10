@@ -48,6 +48,23 @@ export function isAuthError(error: unknown): boolean {
   return error instanceof AcpRpcError && error.kind === 'remote' && (error.rpcCode === AUTH_REQUIRED || AUTH_TEXT.test(error.message));
 }
 
+/**
+ * 10.12.2026: an agent CLI's own notice in place of an answer. Antigravity (Gemini 4 Hydrogen) ends a turn normally
+ * (end_turn) with only "⚠ Individual quota reached. … Resets in 139h14m29s." or "⚠ You do not have a valid license of
+ * this product. … (#3501)" as its text, so the turn counted as answered: the notice was posted as the agent's line and
+ * the account stayed "ok" for routing. Only a text whose every line is such a ⚠ notice counts – never an answer that
+ * mentions a quota.
+ */
+const NOTICE_LINE = /^\u26A0\uFE0F?\s/;
+const LICENSE_TEXT = /valid licen[cs]e|not entitled|subscription (?:has )?expired/i;
+export function noticeKind(text: string): 'limit' | 'auth' | undefined {
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
+  if (!lines.length || text.length > 1500 || !lines.every((line) => NOTICE_LINE.test(line))) return undefined;
+  if (lines.some((line) => LIMIT_TEXT.test(line))) return 'limit';
+  if (lines.some((line) => AUTH_TEXT.test(line) || LICENSE_TEXT.test(line))) return 'auth';
+  return undefined;
+}
+
 /** The agent reports a used-up plan or a rate limit. */
 export function isLimitError(error: unknown): boolean {
   return error instanceof AcpRpcError && error.kind === 'remote' && LIMIT_TEXT.test(error.message);
