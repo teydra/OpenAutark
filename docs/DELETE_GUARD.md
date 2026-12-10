@@ -30,7 +30,13 @@ the call sets `dataCopy: true` for a throwaway copy inside the temp folder or a 
 
 - `path` or `paths` (up to 20) takes literal absolute paths as JSON strings. No shell is in between, so spaces need no
   quotes. Relative paths, wildcards and leading or trailing spaces are refused.
-- `dryRun: true` answers `WOULD DELETE <path> – N files in M folders, size, K links removed as links` and deletes nothing.
+- Two equal ways, the agent picks (owner, 10.12.2026): `to: 'bin'` moves into the Recycle Bin or Trash (`host.trash`),
+  `to: 'gone'` deletes for good and frees the space. A call without `to` takes the bin, the way that can be undone. Where
+  the bin cannot take something (a host without the app, a network drive, a refusal, a name ending in a dot or space)
+  nothing is deleted, and the line says why and names `to: 'gone'`. A link passed as the path goes as the link alone,
+  either way. Every check below holds for both.
+- `dryRun: true` answers `WOULD DELETE <path> – N files in M folders, size, K links removed as links; into the Recycle
+  Bin` (or `; for good`) and deletes nothing.
 - Links: a link inside the target (a junction or symlink) is removed as the link alone and is never entered. A target
   that is itself a link loses only the link, even when it points to a kept folder. A path that passes a link on its way is refused, so the agent has to name
   the real path. Links above the home folder, temp, the workspace or the data folder are allowed, such as macOS `/var`.
@@ -38,7 +44,8 @@ the call sets `dataCopy: true` for a throwaway copy inside the temp folder or a 
   (a test's `workforce.db`, a copied browser profile). The refusal and the dry run name the switch. It never lifts a kept
   folder, a subfolder of one, the app, a real browser profile, or anything outside temp and the workspaces.
 - A `\\?\` or `\\.\` prefix is taken off first: the same file, no wildcard.
-- Each path gets its own result line: `DELETED`, `WOULD DELETE`, `REFUSED <why>` or `FAILED`. The call is an error when
+- Each path gets its own result line: `MOVED TO THE RECYCLE BIN` (or `TRASH`), `DELETED FOR GOOD`, `NOT DELETED <why>`,
+  `DELETED … – the link alone`, `WOULD DELETE`, `REFUSED <why>`, `STOPPED` or `FAILED`. The call is an error when
   any path did not go.
 - Category `delete`. Secure mode asks the `write` switch for each path (security/tool-gate.ts).
 - Agents learn about it in three places: the More tools line (its description), tools.find keywords, and one fact line

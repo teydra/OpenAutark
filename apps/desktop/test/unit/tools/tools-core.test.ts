@@ -130,13 +130,13 @@ test('tools reachable through tools.call count as offered; the prompt lists the 
   assert.ok(!/\d+ tools/.test(section), 'no counts in the stable part');
 });
 
-test('the default shortlist hides the 15 on-demand tools and only deduplicates known native web search', () => {
+test('the default shortlist hides the 13 on-demand tools and only deduplicates known native web search', () => {
   const onDemand = [
-    'vector.search', 'vector.embed', 'library.find', 'library.open', 'library.publish', 'library.rate',
+    'vector.search', 'vector.embed', 'library.publish', 'library.rate',
     'patterns.find', 'patterns.load', 'decide', 'telegram.connect', 'media.segments', 'media.describe',
     'spaces.list', 'spaces.save', 'browser.save_secret',
   ];
-  const tools = [...onDemand, 'chat.call', 'people.list', 'web.search', 'web.fetch'].map((name) => ({
+  const tools = [...onDemand, 'library.find', 'chat.call', 'people.list', 'web.search', 'web.fetch'].map((name) => ({
     name, description: 'Does something useful.', inputSchema: {},
   }));
   const viaCall = new Set([CALL_TOOL, FIND_TOOL]);
@@ -145,6 +145,7 @@ test('the default shortlist hides the 15 on-demand tools and only deduplicates k
     for (const name of onDemand) assert.ok(!list.includes(`${name} –`), name);
     assert.match(list, /^I can find other tools .* with tools\.find\.$/m);
     assert.match(list, /^chat\.call –/m, 'live calls stay visible');
+    assert.match(list, /^library\.find –/m, 'the Skills text sends agents to library.find: it stands in the list');
     assert.match(list, /^people\.list –/m, 'the once-used tool stays visible');
     assert.match(list, /web\.fetch –/);
     assert.equal(list.includes('web.search –'), engine !== 'codex' && engine !== 'claude', engine);

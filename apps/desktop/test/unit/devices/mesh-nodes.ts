@@ -1,8 +1,8 @@
 // The rig of the device-mesh tests (mesh.test.ts, mesh-b087.test.ts): PCs with a DeviceMesh each, joined by in-process
 // socket pairs and manual backoff timers – no network, no real timers (nothing is left scheduled that a test does not
 // fire itself; `fire(ms)` fires only those armed for at most ms, so two PCs' timers one close armed fire in their real
-// order). A PC can be switched off (`down`), hold its dials (`hold`), lose its dialed link the way sleep does
-// (`cut`), have its keepalive cut that link (`silence`, close code 4008), and play a PC from before the version floor (`old`).
+// order). A PC can be switched off (`down`), hold its dials (`hold`), give up a handshake right behind its
+// welcome (`givesUp`), lose its dialed link the way sleep does (`cut`), have its keepalive cut that link (`silence`, close code 4008), and play a PC from before the version floor (`old`).
 // Owns: this rig only. Never: asserts anything.
 
 import { DeviceIdentity } from '../../../src/runtime/devices/identity.ts';
@@ -29,6 +29,8 @@ export interface Node {
   down: boolean;
   /** Holds this PC's dials until it resolves (a slow network). */
   hold?: Promise<void>;
+  /** Closes the next dial to this PC right behind its welcome: it timed out while the dialer stalled. */
+  givesUp?: boolean;
   /** Drops this PC's last dialed link the way sleep does: the other end closes, this end never hears. */
   cut?: () => void;
   /** This PC's keepalive cuts its last dialed link (http/keepalive.ts): this end hears 4008, the other end a close. */
@@ -103,7 +105,10 @@ export async function makeNode(name: string, address: string, log: Logger = sile
       if (!remote || remote.down) throw new Error('unreachable');
       const [plain, open] = socketPair();
       const raw = asSentBy(() => nodes.get(address), plain);
-      const theirs = asSentBy(() => remote, open);
+      const sent = asSentBy(() => remote, open);
+      const gives = remote.givesUp;
+      remote.givesUp = false;
+      const theirs: SocketLike = gives ? { ...sent, send: (data) => { sent.send(data); queueMicrotask(() => sent.close()); } } : sent;
       let cut = false;
       const hearing: Array<(code?: number) => void> = [];
       self.cut = () => { cut = true; theirs.close(); };

@@ -188,7 +188,7 @@ export function register(table: HandlerTable): void {
   const TOPICS = { type: 'object', description: 'The topics to hear (subscribe) or stop hearing (unsubscribe); a caller keeps only those it may hear.', properties: { topics: { type: ['array', 'null'] } } };
   table.add('events.subscribe', { agent: 'open', person: 'member', external: true, params: TOPICS }, (params, ctx) => subscribe(params, ctx));
   table.add('events.unsubscribe', { agent: 'open', person: 'member', external: true, params: TOPICS }, (params, ctx) => {
-    for (const topic of topicsOf(params, topicLimit(ctx))) ctx.topics.delete(topic);
+    for (const topic of topicsOf(params, MAX_TOPICS)) ctx.topics.delete(topic); // releasing is free: an older phone drops all its page topics in one call
     return { ok: true };
   });
 

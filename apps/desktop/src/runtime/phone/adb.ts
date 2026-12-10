@@ -27,6 +27,7 @@ import { connectPhone, disconnectPhone, discoverPhones, pairPhone, type AdbRun }
 import { inputText, keycode, sdkCandidates, shQuote } from './adb-args.ts';
 import { parseAdbState } from './adb-state.ts';
 import { lockLine } from './wait.ts';
+import { phoneLink } from './link.ts';
 import { maintain, type CheckPhone, type Maintenance } from './maintenance.ts';
 import { SdkTools, type EmulatorArgs } from './sdk-tools.ts';
 import type { PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
@@ -210,12 +211,11 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     const device = await this.pick(serial);
     if (target.app && !target.url && !target.package) throw new WorkforceError('bad_request', OPEN_BY_NAME_ADB);
     if (target.url) {
-      let url: URL;
-      try { url = new URL(target.url); } catch { throw new WorkforceError('bad_request', 'Give a valid URL.'); }
-      if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new WorkforceError('bad_request', 'Only http and https links can be opened on the phone.');
+      const url = phoneLink(target.url);
+      const action = url.startsWith('tel:') ? 'android.intent.action.DIAL' : 'android.intent.action.VIEW'; // never CALL
       const before = await this.beforeOpen(device, step);
-      await this.input(device, ['am', 'start', '-a', 'android.intent.action.VIEW', '-d', shQuote(url.href)], step);
-      return this.afterOpen(device, url.href, !before, step);
+      await this.input(device, ['am', 'start', '-a', action, '-d', shQuote(url)], step);
+      return this.afterOpen(device, url, !before, step);
     }
     const pkg = target.package?.trim() ?? '';
     if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg)) throw new WorkforceError('bad_request', 'Give a URL or an app package name like com.whatsapp.');

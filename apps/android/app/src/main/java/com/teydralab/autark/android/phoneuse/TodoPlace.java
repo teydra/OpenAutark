@@ -23,6 +23,11 @@ final class TodoPlace {
      *  below it; whole on the screen first. */
     static int below(int y, int size, int floor, int room) { return clamp(Math.max(y, floor), size, room); }
 
+    /** The panel's y after a part above its head changed its height from `before` to `after`: the head stays where it was
+     *  while the panel fits there, else below `floor` and whole on the screen (so a part taller than the room above stops
+     *  at the top, and closing it again ends lower than it began). */
+    static int grown(int y, int before, int after, int floor, int room) { return below(Math.max(0, y - (after - before)), after, floor, room); }
+
     /** Returned by clearOf when the dot has no room below the bubble: it hides while the bubble stands. */
     static final int HIDDEN = -1;
 

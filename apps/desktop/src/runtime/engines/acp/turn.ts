@@ -16,6 +16,7 @@ import { AcpRpcError, isAuthError, isLimitError, noticeKind } from './protocol.t
 import { nextConfigRequest } from './config.ts';
 import { applyUpdate, hubToolName, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, stopFor } from './updates.ts';
 import { ERR, isRecord, str } from '../shared.ts';
+import { billingError } from '../billing.ts';
 import { limitFromText } from '../quota-wait.ts';
 import { acpDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import type { SecurityService } from '../../security/service.ts';
@@ -161,7 +162,11 @@ export async function runAcpTurn(args: {
     const end = stopFor(isRecord(answer) ? answer.stopReason : undefined);
     const notice = end.stop === 'done' ? noticeKind(result.text) : undefined; // the CLI's own ⚠ notice is a failure, not an answer
     if (notice === 'limit') return { ...result, text: '', stop: 'limit', error: limitFromText(result.text) };
-    if (notice === 'auth') return { ...result, text: '', stop: 'error', error: ERR.unavailable(`${name} refused this account: ${result.text.replace(/^\u26A0\uFE0F?\s*/, '').slice(0, 200)}`) };
+    if (notice) {
+      const said = result.text.replace(/^\u26A0\uFE0F?\s*/, '');
+      const error = notice === 'auth' ? ERR.unavailable(`${name} refused this account: ${said.slice(0, 200)}`) : billingError(name, said, notice);
+      return { ...result, text: '', stop: 'error', error };
+    }
     return { ...result, ...end };
   } finally {
     input.signal.removeEventListener('abort', onAbort);
