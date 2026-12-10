@@ -3,7 +3,8 @@
 // can install – not on macOS without self-update, not on a Linux PC that cannot install a .deb). Pure: no DOM, no bridge.
 //   available   → download arrow: "Update", or "Download" where the app cannot install by itself
 //                 (the click downloads the new .dmg for the person to open, or the .deb for a terminal)
-//   downloading → progress ring · downloaded → check ("Restart to update"; a .deb: "Install update") · installing → spinner with
+//   downloading → progress ring · downloaded → check ("Restart to update"; a .deb: "Install update") · after the person
+//                 closed the password window again "Update", whose click asks again (cancelled) · installing → spinner with
 //                 "Autark is installing 0.x and opens again by itself in about a minute" (installingText; a .deb first
 //                 asks for the password and says so)
 //   error       → retry arrow only for a failed download/open of a verified available update;
@@ -43,7 +44,9 @@ export function updateControl(state: UpdateState | null, platform?: string): Upd
   switch (state.status) {
     case 'available': return { glyph: 'download', label: state.automaticInstall ? 'Update' : 'Download', action: 'apply', percent };
     case 'downloading': return { glyph: 'progress', label: `Downloading (${percent} %)`, action: null, percent };
-    case 'downloaded': return { glyph: 'ready', label: state.needsPassword ? 'Install update' : 'Restart to update', action: 'menu', percent };
+    case 'downloaded': return state.cancelled
+      ? { glyph: 'download', label: 'Update', action: 'apply', percent } // no check: nothing is done
+      : { glyph: 'ready', label: state.needsPassword ? 'Install update' : 'Restart to update', action: 'menu', percent };
     case 'installing': return { glyph: 'restarting', label: installingText(state, platform), action: null, percent };
     case 'error': return state.availableVersion && (state.failure === 'download' || state.failure === 'open')
       ? { glyph: 'retry', label: state.message ?? RETRY_LABEL, action: 'apply', percent }
@@ -56,10 +59,12 @@ export interface AboutUpdateAction {
   label: string;
   primary: boolean;
   hint?: string;
+  /** The button asks the feed right away (check()); every other one calls apply(). */
+  check?: true;
 }
 
 /**
- * The button next to the update status in Settings › About (all of them call apply()). F25 (16.11.2026): when this
+ * The button next to the update status in Settings › About. F25 (16.11.2026): when this
  * start's notice says the last install did not land (SystemInfo.notice `failed`), that text is the hint – the reason
  * stays readable after its status line was dismissed.
  */
@@ -70,7 +75,7 @@ export function aboutUpdateAction(state: UpdateState | null, notice?: { text: st
   const deb = state.downloadURL?.endsWith('.deb');
   switch (state.status) {
     case 'downloaded': return password
-      ? { label: 'Install update', primary: true, hint: state.message ?? failed ?? 'Asks for your password, then restarts' }
+      ? { label: state.cancelled ? 'Update' : 'Install update', primary: true, hint: state.message ?? failed ?? 'Asks for your password, then restarts' }
       : { label: 'Restart to update', primary: true, ...(failed ? { hint: failed } : {}) };
     case 'available': return state.automaticInstall
       ? { label: 'Update', primary: true, hint: failed ?? (password ? 'Downloads the update, asks for your password and restarts' : 'Downloads the update and restarts') }
@@ -78,6 +83,9 @@ export function aboutUpdateAction(state: UpdateState | null, notice?: { text: st
         ? state.message ?? `Downloads the new package. Then quit Autark and run in a terminal: ${DEB_BY_HAND}`
         : 'Downloads the new version – quit Autark, then open the file to install it.' };
     case 'error': return { label: 'Try again', primary: false, ...(failed ? { hint: failed } : {}) };
+    case 'idle':
+    case 'checking':
+    case 'current': return { label: 'Check for updates', primary: false, check: true };
     default: return null;
   }
 }

@@ -5,6 +5,14 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.49
+Updates on Linux (.deb): Settings › About has a "Check for updates" button. It asks for a new version right away instead of waiting for the next automatic check.
+Updates on Linux (.deb): the password window now says "Autark needs your password to install its update" and names the version, instead of a long system command. Before anything is installed, the system itself checks with the published Autark release on GitHub that the package is exactly that release and newer than the Autark you have; any other package is not installed. This check needs the internet: without it, Autark says the update could not be checked and offers the download with the terminal command.
+Updates on Linux (.deb): when you close the password window, nothing changes and nothing counts as failed: the button shows "Update" again (no check mark) and one line says "Update cancelled". The next click asks again.
+These three work from 0.3.48 on: the update from 0.3.47 to 0.3.48 still shows the old password window once.
+Nothing from an older version has to be repaired.
+
+
 ## 0.3.48
 
 Phone: the phone bubble's "Chat for call" list now shows names (a chat with one AI goes by the AI's name, as in the app) instead of chat numbers, and a line under the call button says whom a tap rings, for example "Call Lukas". After you pick a chat while typing, the bubble stays above the keyboard (Android app 0.3.47). The names come from your PC, so it needs 0.3.47 too: with an older Autark on the PC the list shows a chat's own title, or "Chat".
