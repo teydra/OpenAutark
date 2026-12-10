@@ -23,6 +23,19 @@ final class TodoPlace {
      *  below it; whole on the screen first. */
     static int below(int y, int size, int floor, int room) { return clamp(Math.max(y, floor), size, room); }
 
+    /** Returned by clearOf when the dot has no room below the bubble: it hides while the bubble stands. */
+    static final int HIDDEN = -1;
+
+    /**
+     * Where the resting dot (`size` square, at `y`) lies while the AI's bubble stack occupies `top` … `bottom`: where it is
+     * when it does not touch the stack, else just below it – and HIDDEN when it would no longer fit on the screen there. The
+     * dot never sits under a bubble (S9 check 09.12.2026: it peeked out behind the AI's question). `bottom` 0 (or less) = no bubble.
+     */
+    static int clearOf(int y, int size, int top, int bottom, int room) {
+        if (bottom <= 0 || y + size <= top || y >= bottom) return y;
+        return bottom + size <= room ? bottom : HIDDEN;
+    }
+
     /** The finger let go within `edge` px of the left or right side: the dot becomes the tab there. */
     static boolean droppedAtEdge(float fingerX, int screenWidth, int edge) { return fingerX <= edge || fingerX >= screenWidth - edge; }
 

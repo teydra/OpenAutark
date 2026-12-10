@@ -103,6 +103,32 @@ test('agent editor: avatars, role and instructions, the title menu, duplicate, a
   for (const label of ['Name', 'Role', 'Instructions']) assert.equal(await editor.getByLabel(label, { exact: true }).count(), 1, label);
   await shot('agent-editor-01-open-light');
 
+  // 3.4.24: "Make a new portrait" asks the agent itself through agents.newPortrait (the runtime's one face-task maker) – one task for it; the editor stays as it is.
+  await editor.getByRole('button', { name: 'Make a new portrait' }).click();
+  await page.getByText('Lena is making a new portrait').first().waitFor({ timeout: 10_000 }); // the status line says so
+  const asked = (await rpc.call('tasks.list', {})).filter((task) => task.title === 'Make a new portrait' && task.assigneeId === lena.id);
+  assert.equal(asked.length, 1, 'one task for Lena');
+  assert.match(asked[0].notes, /^Open the skill agent-portrait and follow it\./, 'the skill holds the steps');
+  assert.equal(await editor.getByRole('button', { name: 'Save' }).isDisabled(), true, 'asking changes nothing in the form');
+  await shot('agent-editor-01b-new-portrait');
+
+  // 3.4.24 PR B: the Voice row – current voice, a list from the catalog (no "Automatic"), a play button; picking one saves agents.update voice.
+  const voiceRow = editor.locator('.agent-voice');
+  assert.equal(await voiceRow.count(), 1, 'one Voice row');
+  assert.equal(await voiceRow.getByRole('button', { name: 'Play this voice' }).isDisabled(), true, 'nothing to play before a voice is chosen');
+  await voiceRow.getByRole('combobox', { name: 'Voice' }).click();
+  const voices = await page.getByRole('listbox', { name: 'Voice' }).getByRole('option').allTextContents();
+  assert.ok(voices.length >= 8, 'the company\'s list');
+  assert.ok(!voices.some((text) => /automatic|auto\b/i.test(text)), 'no Automatic entry');
+  await shot('agent-editor-01c-voice-list');
+  await page.getByRole('listbox', { name: 'Voice' }).getByRole('option', { name: /^Cedar/ }).click();
+  assert.equal(await voiceRow.getByRole('button', { name: 'Play this voice' }).isEnabled(), true, 'a chosen voice can be played');
+  assert.equal(await editor.getByRole('button', { name: 'Save' }).isEnabled(), true, 'a changed voice can be saved');
+  await shot('agent-editor-01d-voice-row');
+  await save();
+  assert.deepEqual((await get(lena.id)).voice, { name: 'cedar' }, 'saved as the plain name');
+  await openEditor(lena.id);
+
   // Emoji avatar with a palette color.
   await editor.getByRole('radio', { name: 'Emoji', exact: true }).click();
   await editor.locator('.avatar-emoji-pick', { hasText: '🎬' }).click();

@@ -4,7 +4,8 @@
 //   1. The person is in an Autark call now → the agent knocks in that call (a chip there, the voice asks) – no ring.
 //   2. Another agent's ring for the person runs → this agent joins it ("Ava + Ben call"; two agents in one ring); a ring
 //      that already carries two agents → this one is queued and rings when that ring ends.
-//   3. Limits: one ring per agent per 30 min unless urgent; at most 3 rings per hour for the person, urgent or not.
+//   3. One ring at a time per agent: an agent whose ring runs gets that ring's answer, not a second ring. No other limit
+//      (Stanislaus 09.12.2026: "Nein, natürlich nicht nur drei" – the 3-per-hour and 30-minute caps are gone).
 //   4. Devices: the agent's list (ids, names or numbers from devices.list), else 'auto' = every phone + every PC the person
 //      used in the last 5 minutes (presence.ts); nobody at a PC and no phone → every PC.
 //   5. Loudness per device: the agent's alert, capped by the device's setting (Settings → Calls: sound / display / never),
@@ -18,10 +19,6 @@ import type { CallSettings, RingAlert, RingDevice, RingPlan } from '../../../sha
 import { inQuietHours } from '../../notify/service.ts';
 import type { RingTarget } from './presence.ts';
 
-/** One ring per agent this often at most (unless urgent). */
-export const RING_AGENT_GAP_MS = 30 * 60_000;
-/** Rings per hour for the person at most. */
-export const RINGS_PER_HOUR = 3;
 /** Agents one ring carries at most; a further one is queued. */
 export const RING_AGENTS = 2;
 /** The night when the person set no quiet hours. */
@@ -47,8 +44,6 @@ export interface RingWorld {
   personCall?: { callId: string };
   /** A ring for the person that runs now: its call, its agents (the caller first). */
   ringing?: { callId: string; agents: readonly string[] };
-  /** Rings of the last hour: who rang when. */
-  recent: ReadonlyArray<{ by: string; at: number }>;
 }
 
 /** Night for the person: their quiet hours, else 22:00–07:00, in their time zone. */
@@ -91,32 +86,17 @@ function named(wanted: readonly string[], targets: readonly RingTarget[]): { fou
   return { found, unknown };
 }
 
-/**
- * The limits for one person's rings (step 3): why this agent may not ring them now, or undefined. `recent` holds that
- * person's rings; `urgentHelps` false where the caller has no `urgent` to offer (a colleague).
- */
-export function ringLimit(agentId: string, recent: RingWorld['recent'], now: number, urgent: boolean, urgentHelps = true): string | undefined {
-  const hour = recent.filter((ring) => ring.at > now - 60 * 60_000);
-  if (hour.length >= RINGS_PER_HOUR) return `They were rung ${hour.length} times in the last hour (at most ${RINGS_PER_HOUR}). I write in the chat instead.`;
-  const mine = hour.filter((ring) => ring.by === agentId && ring.at > now - RING_AGENT_GAP_MS).sort((a, b) => b.at - a.at)[0];
-  if (!mine || urgent) return undefined;
-  const minutes = Math.ceil((mine.at + RING_AGENT_GAP_MS - now) / 60_000);
-  return `I rang them less than 30 minutes ago; I may ring again in ${minutes} min${urgentHelps ? ', or now with urgent: true when it cannot wait' : ''}.`;
-}
-
 /** The decision for one ring (DESIGN §5.7). */
 export function planRing(ask: RingAsk, world: RingWorld): RingPlan {
   const none = { devices: [] as RingDevice[], skipped: [] as RingPlan['skipped'] };
   // 1. the person is in a call: knock there
   if (world.personCall) return { outcome: 'knock', ...none, callId: world.personCall.callId, why: 'They are in a call right now; I knock there and they let me in or not.' };
-  // 2. another agent's ring runs: join it, or wait for it
-  if (world.ringing && !world.ringing.agents.includes(ask.agentId)) {
+  // 2. another agent's ring runs: join it, or wait for it; 3. my own ring runs: its answer comes, not a second ring
+  if (world.ringing?.agents.includes(ask.agentId)) return { outcome: 'refused', ...none, callId: world.ringing.callId, why: 'My ring for them is still running; its answer (picked up, declined or not answered) comes as my result.' };
+  if (world.ringing) {
     if (world.ringing.agents.length < RING_AGENTS) return { outcome: 'join-ring', ...none, callId: world.ringing.callId, why: 'Another agent is ringing them now; I ring with it, and when they pick up we are both in.' };
     return { outcome: 'queued', ...none, callId: world.ringing.callId, why: 'Two agents are ringing them now; my ring starts when that ring ends.' };
   }
-  // 3. limits
-  const limit = ringLimit(ask.agentId, world.recent, world.now, ask.urgent);
-  if (limit) return { outcome: 'refused', ...none, why: limit };
   // 4. devices
   const skipped: RingPlan['skipped'] = [];
   let chosen: RingTarget[];

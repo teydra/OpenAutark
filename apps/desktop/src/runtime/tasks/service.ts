@@ -16,7 +16,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Message, StatusLine } from '../../shared/model/chat.ts';
-import { isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TodoRepeat } from '../../shared/model/tasks.ts';
+import { giverOf, isFinished, isPaused, type CreateTaskInput, type Task, type TaskFilter, type TaskResult, type TaskView, type TaskWait, type TodoRepeat } from '../../shared/model/tasks.ts';
 import type { RuntimeServices, TaskService } from '../contracts.ts';
 import { ActivityTracker } from '../chat/activity.ts';
 import { chatTitleFor } from '../chat/titles.ts';
@@ -146,7 +146,7 @@ export class TaskServiceImpl implements TaskService {
   async placed(id: string, route?: GiveInput['route'], by?: string): Promise<TaskView | undefined> {
     try { await this.s.ownership?.place?.(id); } catch (error) { this.s.log?.warn('placing a task failed', { taskId: id, error: String(error) }); }
     const task = this.repo.get(id);
-    if (task && route && task.assigneeKind === 'agent' && task.assigneeId) setTaskRoute(this.s.db, task.assigneeId, id, { ...route, reason: `given by ${nameOf(this.s, by ?? task.assignedBy ?? task.createdBy)}`, at: this.s.clock.now() });
+    if (task && route && task.assigneeKind === 'agent' && task.assigneeId) setTaskRoute(this.s.db, task.assigneeId, id, { ...route, reason: `given by ${nameOf(this.s, by ?? giverOf(task))}`, at: this.s.clock.now() });
     return task ? this.views([task])[0] : undefined;
   }
 

@@ -6,6 +6,7 @@ import { HandlerTable } from '../table.ts';
 import type { HandlerModule } from '../table.ts';
 import { register as system } from './system.ts';
 import { register as org } from './org.ts';
+import { register as orgVoice } from './org-voice.ts'; // 3.4.24: agents.voices, agents.voiceSample
 import { register as chats } from './chats.ts';
 import { register as tasks } from './tasks.ts';
 import { register as knowledge } from './knowledge.ts';
@@ -61,7 +62,7 @@ import { register as session } from './session.ts';
  * then the rest (portability.ts also registers agents.export/derive and system.backup/restore),
  * then session.ts (session.info reads the finished table at call time).
  */
-export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, receipts, texts, github, rpcMethods, session];
+export const HANDLER_MODULES: readonly HandlerModule[] = [system, org, orgVoice, chats, tasks, knowledge, files, filesPath, providers, security, devices, app, media, portability, bridges, browser, sideView, pane, work, remote, relay, taskCenter, references, calls, callsLive, callsLook, callsRing, callsVoice, repair, people, providerHistory, notes, agentCore, calendar, chatFiles, connectedApps, feedbackInbox, splits, abilities, pages, companies, sideTabs, phoneUse, uiFiles, securityMode, securityApprovals, voicePlan, receipts, texts, github, rpcMethods, session];
 
 export function createHandlerTable(): HandlerTable {
   const table = new HandlerTable();

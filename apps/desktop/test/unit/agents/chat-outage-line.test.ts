@@ -14,6 +14,7 @@ import { isRestartNote, RESTART_MAX } from '../../../src/runtime/agents/restart-
 import { healsItself } from '../../../src/runtime/agents/outages.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { Account } from '../../../src/shared/model/providers.ts';
+import { STALL_IDLE_MS, stallError } from '../../../src/runtime/agents/stall-watch.ts';
 import { Journal } from '../../../src/runtime/runs/journal.ts';
 import { setup, type Script } from './fixture.ts';
 
@@ -125,4 +126,17 @@ test('a task turn\'s outage goes back too, its restart line names the task, and 
   assert.equal(outcome.status, 'interrupted');
   assert.match(outcome.wait?.note ?? '', /^My last turn on "Cut the intro" stopped: /);
   assert.deepEqual(h.statusLines(), []);
+});
+
+test('09.12.2026 (task 3.4.32): a turn cut for silence is the one outage the person is told – one plain line, no cooling, its wake still goes back', async () => {
+  const h = rig();
+  h.chats.send({ conversationId: h.chat.id, authorId: 'human', body: 'Summarize the report' });
+  const cut = await h.turn({ text: '', stop: 'error', error: stallError(STALL_IDLE_MS) });
+  assert.equal(cut.status, 'failed');
+  assert.ok(cut.messageId, 'a line, not a silent retry loop');
+  const bubble = h.chats.message(cut.messageId!)!;
+  assert.equal(bubble.state, 'failed');
+  assert.equal(bubble.meta.error, 'The model stopped answering (nothing for 10 minutes).');
+  assert.ok(cut.wait, 'the wake goes back (with the doubling pause), as for any engine error that heals itself');
+  assert.match(cut.wait!.note, /^My last turn stopped: .+ gave no output for 10 minutes/);
 });

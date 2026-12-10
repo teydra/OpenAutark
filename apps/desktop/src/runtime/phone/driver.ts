@@ -20,13 +20,16 @@ export interface PhoneStepOptions {
   job?: string;
   /** The agent acting: the app's bubble names it (feedback 16.11.2026 F16). */
   by?: string;
+  /** The person's 1:1 with that agent: what they type into the app's bubble goes there. */
+  chat?: string;
   /** See and reach Autark's own overlays, to check them (the Autark app, which hides them from the AI otherwise):
    *  screenshot and uiTree include its bubble and to-do button, tap lands on the to-do button. ADB hides nothing. */
   bubble?: boolean;
 }
 
 /** What phone.say brought back: the person's answer when it asked. */
-export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer }
+/** `wrote`: no answer – the person typed into the bubble instead, and that line reaches the agent through the chat. */
+export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer; wrote?: true }
 
 export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number } }
 export interface PhoneTree { serial: string; text: string; count: number; truncated: boolean; nodes: PhoneNode[]; screen?: { width: number; height: number } }
@@ -37,6 +40,8 @@ export interface PhoneState {
   locked: boolean;
   biometric: boolean;
   front?: { pkg: string; title?: string };
+  /** A line the person typed into the app's bubble reached Autark since my last step (told once). */
+  wrote?: true;
 }
 
 export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean };

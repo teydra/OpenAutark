@@ -52,6 +52,8 @@ export interface OrgDeps {
   systemMd?: (values: Readonly<Record<string, string>>, kind: StandardKind) => string | undefined;
   /** The person's company name (settings.json profile.company) – the company space's name; absent: "Company". */
   companyName?: () => string | undefined;
+  /** 3.4.24: a new agent was saved (a hire: first setup, agents.create, duplicate) – it gets its own face task (org/own-face.ts). */
+  hired?: (agent: Agent) => void;
 }
 
 const MAX_AGENTS = 300;
@@ -182,6 +184,7 @@ export class Org implements OrgService {
     const saved = this.require(agent.id);
     if (this.coreFiles) this.coreFiles.created(saved, instructions, home); else this.texts.set(saved.id, instructions);
     this.deps.bus.emit('agent.upserted', saved);
+    try { this.deps.hired?.(saved); } catch { /* a face task that fails never undoes a hire (own-face.ts logs it) */ }
     return saved;
   }
 

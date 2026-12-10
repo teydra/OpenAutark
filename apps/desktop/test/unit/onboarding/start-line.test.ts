@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { Onboarding } from '../../../src/runtime/onboarding/service.ts';
-import { BRIEF_MAX, setupLines, welcomeLanguage } from '../../../src/runtime/onboarding/brief.ts';
+import { BRIEF_MAX, cardsText, setupLines, welcomeLanguage } from '../../../src/runtime/onboarding/brief.ts';
 import { unansweredMessages } from '../../../src/runtime/chat/delivery-recovery.ts';
 import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { PromptTemplates } from '../../../src/runtime/context/templates.ts';
@@ -137,7 +137,8 @@ test('all four greetings ask for explicit permission to import browser passwords
   for (const [language, [question, yes, no]] of Object.entries(PASSWORD_IMPORT)) {
     for (const mode of ['secure', 'trust'] as const) {
       h.settings.update({ profile: { language }, security: { mode } });
-      const { answer } = setupLines(h.services);
+      assert.equal(parseMessage(setupLines(h.services).answer).some((part) => part.kind === 'ui'), false, language + ': the greeting asks nothing before the first useful answer');
+      const answer = cardsText(h.services);
       const choices = parseMessage(answer).flatMap((part) => part.kind === 'ui' && part.result.ok && part.result.block.type === 'choice' ? [part.result.block] : []);
       const blocks = choices.filter((block) => (block as { id?: unknown }).id !== 'autark-star'); // the star question is its own block (task 3.1.152, test/unit/github/star.test.ts)
       assert.equal(choices.length - blocks.length, 1, language + ': the star question is asked once, in the same greeting');

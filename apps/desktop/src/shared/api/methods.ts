@@ -83,9 +83,15 @@ export interface Methods {
   'agents.templates': { params: void; result: AgentTemplate[] };
   'agents.create': { params: { name?: string; template?: string; role?: string; managerId?: string; spaceId?: string; instructions?: string; mode?: string; home?: string }; result: Agent };
   'agents.update': { params: { id: string; patch: Partial<Pick<Agent, 'name' | 'role' | 'avatar' | 'mode' | 'skills' | 'modelPolicy' | 'spaceId' | 'team' | 'deviceId' | 'voice'>> & { /** The whole new SYSTEM.md. */ instructions?: string; /** null: no manager (the top of the org). */ managerId?: string | null; /** Pause ('paused') or Resume ('idle') – the runtime's own statuses are refused. */ status?: 'paused' | 'idle' }; /** Wave 3: the instructions an editor started from – changed meanwhile (SYSTEM.md, another edit) = 'conflict'. */ base?: { instructions: string } }; result: Agent };
+  /** 3.4.24: asks the agent for a new portrait – one task for it (the agent-portrait skill), made now, a fresh one at every call. */
+  'agents.newPortrait': { params: { id: string }; result: { taskId: string } };
   'agents.archive': { params: { id: string }; result: { ok: true } };
   /** O6: brings an archived agent back (under its old manager while active, else the person). */
   'agents.restore': { params: { id: string }; result: Agent };
+  /** 3.4.24: the voices this company's calls can speak (shared/model/voice-catalog.ts), each with the names of the agents that have it now. */
+  'agents.voices': { params: void; result: Array<{ id: string; label: string; tone: 'low' | 'high'; provider: 'openai' | 'google'; takenBy: string[] }> };
+  /** 3.4.24: one short English line in the voice (base64 audio) – the play button of the agent editor's Voice row. */
+  'agents.voiceSample': { params: { voice: string }; result: { audio: string; mime: string } };
   'agents.activity': { params: void; result: AgentActivity[] };
   'agents.runs': { params: { id: string; limit?: number }; result: Run[] };
   /** Added by R4 contracts: an agent (+ optionally its knowledge) as a portable file in the blob store. Owner scope. */

@@ -5,6 +5,7 @@
 // touched, and a replay after which the window looks the same marks it "check needed" until the person allows one more try
 // in Settings › Secrets. Owns: these assertions only. Never: a real helper, a real recorder or a real window.
 
+import { RECORD_SECONDS } from '../../../src/runtime/secrets/input-sequence.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -150,7 +151,7 @@ test('record: the recorder runs over the window, screenshots wait meanwhile, and
   const [command, ...args] = f.spawned[0];
   assert.equal(command, 'powershell.exe');
   assert.deepEqual(args.slice(-4), ['-File', 'C:\\app\\resources\\computer\\windows-record.ps1', '-Request', args[args.length - 1]]);
-  assert.deepEqual(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8')), { seconds: 60, rect: [WX, WY, WW, WH], german: false });
+  assert.deepEqual(JSON.parse(Buffer.from(args[args.length - 1], 'base64').toString('utf8')), { seconds: RECORD_SECONDS, rect: [WX, WY, WW, WH], german: false });
   const value = await stored(f, id);
   assert.equal(value.surface, 'windows');
   assert.equal(value.device, 'dev_desk');

@@ -181,11 +181,17 @@ li.tasks-sec.later { margin-top: 6px; list-style: none; }
 .ai-title { overflow-wrap: anywhere; }
 .ai-title .task-dot { margin-right: 6px; vertical-align: 1px; }
 .work-row.done .ai-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
+/* Asked by you keeps today's done asks (still the person's answer to read), faded so the open ones lead */
+.asked-rows .work-row.done { opacity: .62; }
+.asked-rows .work-row.done:hover, .asked-rows .work-row.done.on { opacity: 1; }
 .work-note { display: flex; align-items: flex-start; gap: 5px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 .work-note .icon { flex: none; margin-top: 2px; }
 .ai-state { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .ai-state .ai-live { width: 6px; height: 6px; }
 .ai-state { min-width: 0; overflow-wrap: anywhere; }
+/* a work task whose agent waits for the person's click on a permission card: the warning tone, one tap goes to the card (asks.ts) */
+.ai-state.ai-ask { color: var(--warn); font-weight: 600; cursor: pointer; }
+.ai-state.ai-ask:hover { text-decoration: underline; }
 /* checklist, created, stuck: one quiet line under the state; its parts wrap whole, "Stuck since" in the warning tone */
 .ai-age { display: flex; flex-wrap: wrap; gap: 0 8px; color: var(--muted); font-size: calc(11.5px * var(--ui-text, 1)); }
 .ai-age > .late { color: var(--warn); }

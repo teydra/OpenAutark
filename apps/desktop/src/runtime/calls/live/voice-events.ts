@@ -90,7 +90,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
     said: (text, heard) => {
       if (!live() || refused || !text.trim()) return;
       if (heard.unasked) return; // spoken filler ("one moment…"): said aloud, kept nowhere – the one place that decides what is stored
-      const agentId = speaking();
+      const agentId = heard.by ?? speaking(); // the talker stores its row under its author (team call: <as name>), the label is that agent
       const name = hub.nameOf(entry, agentId);
       store(hub, entry, (id, model) => ({ body: text.trim(), authorId: agentId, authorKind: 'agent', silent: true, meta: { via: 'voice', model, call: { id, participant: `agent:${agentId}`, name, spoken: true, voice: 'realtime' } } }));
       hub.addLine(entry, { at: hub.nowMs(), who: 'voice', name, agentId, text: text.trim(), words: heard.words || wordCount(text), heard: heardOf(text, heard.heardChars) });

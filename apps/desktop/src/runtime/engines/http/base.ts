@@ -23,6 +23,7 @@ import type { ToolOutput } from '../../tools/types.ts';
 import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.ts';
 import { localRuntime } from '../provider-outage.ts';
+import { streamFetch } from './stream-fetch.ts';
 import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
 
 /** A call the model chose before a steered message arrived is not started; the model re-checks it with the message. */
@@ -102,7 +103,7 @@ export abstract class HttpEngine implements Engine {
 
   constructor(deps: HttpEngineDeps) {
     this.deps = deps;
-    this.fetchFn = deps.fetch ?? ((url, init) => fetch(url, init));
+    this.fetchFn = deps.fetch ?? streamFetch; // 09.12.2026: not the global fetch – its 5-minute timers cut a slow local model (stream-fetch.ts)
   }
 
   protected abstract authHeaders(key: string | undefined): Record<string, string>;
