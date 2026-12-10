@@ -1475,7 +1475,7 @@ final class TodoButton {
         if (next == null || !next.equals(headId)) { headId = next; headTitle = null; headGone = false; }
         if (headId != null && headTitle == null && headId.equals(phone)) {
             headTitle = place.getString(nameKey, null);
-            // Added 2026-12-10: apps before 0.3.47 kept a nameless chat's id as its name. Remove once 0.3.49 ships.
+            // Added 2026-12-10: apps before 0.3.48 kept a nameless chat's id as its name. Remove once 0.3.50 ships.
             if (headId.equals(headTitle)) headTitle = null;
         }
         renderHead();
