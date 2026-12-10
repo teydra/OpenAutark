@@ -57,7 +57,7 @@ test('the form says nothing about "added" before the answer', () => {
 });
 
 test('a failed connection says one plain line; a working, checked or switched-off one says none', () => {
-  assert.equal(connectionProblem(account({ state: 'needs_login' })), KEY_WAS_REFUSED, 'the provider refused it (24.4.82)');
+  assert.equal(connectionProblem(account({ state: 'key_refused' })), KEY_WAS_REFUSED, 'the provider refused it (24.4.82): the typed key_refused state');
   assert.equal(connectionProblem(account({ state: 'needs_login', checkMessage: 'Add an API key for this connection.' })), KEY_NOT_ANSWERING, 'a missing key was not refused');
   assert.equal(connectionProblem(account({ state: 'error' })), KEY_NOT_ANSWERING);
   assert.equal(connectionProblem(account({ state: 'error', auth: 'local', provider: 'ollama' })), SERVER_NOT_ANSWERING);

@@ -219,7 +219,7 @@ test('a refused key (401) waits for a new one: the turn goes on another account,
   const outcome = await h.run();
   assert.equal(outcome.status, 'done');
   assert.deepEqual(h.calls, ['acc_1', 'acc_2']);
-  assert.equal(h.service.get('acc_1')!.state, 'needs_login');
+  assert.equal(h.service.get('acc_1')!.state, 'key_refused', 'the typed refusal (statusError 401) is key_refused, not needs_login');
   assert.equal(h.service.get('acc_1')!.coolingUntil, undefined);
   assert.equal(h.todos().length, 0, 'no sign-in to-do: the banner and Settings › Models say it');
   h.clock.advance(60 * MINUTE);
