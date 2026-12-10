@@ -10,24 +10,18 @@ Updates on Linux (.deb): Settings › About has a "Check for updates" button. It
 Updates on Linux (.deb): the password window now says "Autark needs your password to install its update" and names the version, instead of a long system command. Before anything is installed, the system itself checks with the published Autark release on GitHub that the package is exactly that release and newer than the Autark you have; any other package is not installed. This check needs the internet: without it, Autark says the update could not be checked and offers the download with the terminal command.
 Updates on Linux (.deb): when you close the password window, nothing changes and nothing counts as failed: the button shows "Update" again (no check mark) and one line says "Update cancelled". The next click asks again.
 These three work from 0.3.48 on: the update from 0.3.47 to 0.3.48 still shows the old password window once.
-Nothing from an older version has to be repaired.
 Calls show Connecting, Listening, or Speaking to match what the call is actually doing.
 With a Claude API key, an answer the AI wrote right before it used a tool could stay hidden as a thought; the AI is now told and writes it again, so it reaches the chat.
-Nothing from an older version has to be repaired.
 Tasks › "Asked by you" keeps tasks you asked for even after an agent passes them on.
-Nothing from an older version has to be repaired.
 Models: Test on an API key or a model server now sends one tiny chat message, with the model your chat would use, instead of only reading the list of models. A key that lists its models but is refused a message (for example a promo key) turns red at once, with the provider's reason and what to do. With a key billed per use, your click on Test sends that one message also while paid use is off.
-Nothing from an older version has to be repaired.
 Calendar: before an AI reads your calendar, connected calendars older than 2 minutes are read again (it waits 8 seconds at most and otherwise says from when the entries are). Google refusals and a lost network during the sign-in now say their cause.
 Easier to read after the first start: the chat list shows a question's own words instead of "[choice]"; a task you asked for that is finished is no longer struck through and says "Answer ready" with the time (struck through now means dropped only); and your Waiting list no longer shows the team's own setup chore (for example "Give yourself a face and a voice").
-Nothing from an older version has to be repaired.
 Chat: when a small or slow model writes a broken message block (code-like text such as "<chat> <id>…") instead of an answer, you now see the short line "nothing ran – press Retry or pick a model that can use tools" instead of the raw text. Nothing from an older version has to be repaired.
 Local models: Autark skips the helper when it would run alongside your turn on a local model. If the helper starts before your turn and takes too long, Autark stops it so your turn can start.
 Offers: Autark's own offers (take over the passwords saved in your browser, give OpenAutark a star) no longer stand under an answer. They come one at a time, at most one a day, when you open the app or a new chat and nothing else is going on.
-Nothing from an older version has to be repaired.
 Permissions: when an AI asks before it does something, the ask now starts with one plain sentence in your language; the exact command is under Details.
-Nothing from an older version has to be repaired.
 Publish: say "put this online" and your AI puts the files on a public link, on your own free Cloudflare account – also before you have one: then the link works for 60 minutes until you claim it. No new setting.
+Watch: an AI can now wake up when something changes, not only at a time. Its reminder takes one more thing to look at: a web page or a price on it (read every 15 minutes), a folder (a new or changed file), mail with certain words in the sender or subject (bills from no-reply addresses too), or a link that another program calls on this PC. It wakes with its note and what changed, every time, until it cancels the watch. No new screen or setting; the AI lists and cancels watches like its other reminders. Nothing to check or fix on older PCs.
 Nothing from an older version has to be repaired.
 
 ## 0.3.48

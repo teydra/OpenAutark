@@ -28,6 +28,7 @@ export function anchoredSpec(spec: ScheduleSpec, now: number): ScheduleSpec {
 
 export function validateSpec(spec: ScheduleSpec, options: { minEveryMs?: number } = {}): string | undefined {
   const kinds = [spec.cron !== undefined, spec.everyMs !== undefined, spec.times !== undefined].filter(Boolean).length;
+  if (spec.watch !== undefined) return kinds || spec.at !== undefined ? 'A watch has no time of its own.' : undefined; // 3.4.53
   if (spec.at === undefined && !kinds) return 'A schedule needs "at", "cron", "everyMs" or "times".';
   if (kinds > 1) return 'Use only one of "cron", "everyMs" and "times".';
   if (spec.everyMs !== undefined && (!Number.isFinite(spec.everyMs) || spec.everyMs < (options.minEveryMs ?? 60_000))) {
