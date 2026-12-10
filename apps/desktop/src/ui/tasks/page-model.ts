@@ -21,7 +21,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { isLater, needsYou, onForYouList } from '../../shared/model/todo-later.ts';
-import { askedBy, isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
+import { askedBy, giverOf, isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
 import { cardAsks, type WaitingCard } from '../../shared/model/waiting-cards.ts';
 import { doneText, momentText } from './when-text.ts';
 
