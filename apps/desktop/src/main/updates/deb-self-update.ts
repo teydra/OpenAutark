@@ -3,19 +3,24 @@
 // an escaped path (`pkexec /bin/bash -c '…'`), installs the file in ~/.cache that any program of this person can swap
 // after the check, blocks the main process while the prompt waits, comes back through app.relaunch() (no new privileges:
 // app-relaunch.ts) and mends a failed dpkg with `apt-get install -f -y`, which may remove packages.
-// Here pkexec runs the fixed script below with two values as arguments, the size and the release's sha512; the package's
-// bytes arrive on stdin, so root opens no path a user names. Root writes them into a new folder only root can write,
-// checks that copy against the checksum and installs that same copy: nothing a user can change lies between check and
-// install. The script then waits: the password is asked while Autark still works, and only after a yes does the app drain
-// and send `install`. A closed stdin (drain failed, app gone) installs nothing; a started install finishes.
+// Here pkexec runs the fixed script resources/linux/autark-update with the version as its argument; the release's size and
+// sha512 and the package's bytes arrive on stdin, so root opens no path a user names. Root writes them into a new folder
+// only root can write, checks that copy against the checksum and the version and installs that same copy: nothing a user
+// can change lies between check and install. The script then waits: the password is asked while Autark still works, and
+// only after a yes does the app drain and send `install`. A closed stdin (drain failed, app gone) installs nothing; a
+// started install finishes.
+// The password window: the .deb installs the script as /usr/lib/autark/update with a polkit action for that path, so it
+// reads "Autark needs your password to install its update: /usr/lib/autark/update 0.3.x" (pkexec fills no field but the
+// command line). Without those two root-owned files the app's own copy runs with `/bin/sh -c`, under the generic words.
 // The checksum is the one in the release's latest-linux.yml: it guards the download and the file on this PC, not a
 // release someone else published.
 // Where this cannot work (no setuid pkexec, no new privileges, a copy dpkg does not own) the updater stays as it is and
 // UpdateService offers the new .deb as a download with the terminal command.
-// Owns: that script, its exit codes and their words, and the relaunch after it. Never: downloads, decides when to install
-// (update-service.ts) or drains the app (updates-wiring.ts).
+// Owns: running that script, its exit codes and their words, and the relaunch after it. Never: downloads, decides when to
+// install (update-service.ts) or drains the app (updates-wiring.ts).
 
 import { createReadStream, closeSync, fstatSync, openSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { spawn as spawnProcess } from '../../host/child-process.ts';
 import { RELAUNCH_SCRIPT } from '../app-relaunch.ts';
 import { installedPackageVersion } from '../linux-package.ts';
@@ -25,49 +30,29 @@ import { companyArg, spawnHelper, type HelperEvents, type HelperLaunch } from '.
 import { InstallRefused, type AuthorizedInstall, type Updater } from './update-service.ts';
 
 export const PKEXEC = '/usr/bin/pkexec';
+/** Where the .deb puts resources/linux/autark-update and its polkit action (package.json build.deb.fpm). */
+export const DEB_HELPER = '/usr/lib/autark/update';
+export const DEB_POLICY = '/usr/share/polkit-1/actions/com.teydralab.workforce.update.policy';
 const READY = 'autark-update ready';
 const INSTALLED = 'autark-update installed';
 
-/**
- * Run as root: `pkexec /bin/sh -c SCRIPT autark-update <size> <sha512 hex>`, the package on stdin (pkexec sets its own
- * PATH). Exit codes: 10 bad values · 11 the copy failed · 12 checksum differs · 13 not Autark's package · 14 dpkg busy ·
- * 15 apt failed. `head -c` takes exactly the package, so the `install` line that follows stays for `read`.
- * The password window quotes the first 38 characters of the command line: `/bin/sh -c ` and the 27 of the first line,
- * which is therefore what the person reads there.
- */
-export const DEB_INSTALL_SCRIPT = `# Install the Autark update
-export LC_ALL=C
-umask 022
-size=$1 want=$2
-case $size in ''|*[!0-9]*) exit 10 ;; esac
-[ \${#want} = 128 ] || exit 10
-dir=$(mktemp -d /var/tmp/autark-update.XXXXXXXX) || exit 11
-trap 'rm -rf "$dir"' EXIT
-trap 'exit 1' HUP INT PIPE TERM
-chmod 755 "$dir" || exit 11
-head -c "$size" >"$dir/autark.deb" || exit 11
-sum=$(sha512sum <"$dir/autark.deb") || exit 11
-[ "\${sum%% *}" = "$want" ] || exit 12
-[ "$(dpkg-deb -f "$dir/autark.deb" Package)" = autark ] || exit 13
-echo '${READY}'
-IFS= read -r go || exit 0
-[ "$go" = install ] || exit 0
-trap '' HUP INT PIPE TERM
-if DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y --no-remove "$dir/autark.deb" </dev/null >"$dir/apt.log" 2>&1; then
-  echo '${INSTALLED}'
-  exit 0
-fi
-tail -n 20 "$dir/apt.log" >&2
-grep -q -e 'Could not get lock' -e 'Unable to acquire the dpkg' "$dir/apt.log" && exit 14
-exit 15
-`;
+type Reads = { statSync(file: string): { uid: number; mode: number }; readFileSync(file: string, encoding: 'utf8'): string };
+
+/** What pkexec runs: the installed helper where its polkit action is there too, else the same lines through /bin/sh. */
+export function debCommand(script: string, fs: Pick<Reads, 'statSync'> = { statSync }): string[] {
+  try {
+    if (fs.statSync(DEB_HELPER).uid === 0 && fs.statSync(DEB_POLICY).uid === 0) return [DEB_HELPER];
+  } catch { /* one of the two is not there */ }
+  // `autark-update` is the script's $0; without the shebang the password window starts with "# Install the Autark update".
+  return ['/bin/sh', '-c', script.replace(/^#!.*\n/, ''), 'autark-update'];
+}
 
 const byHand = (why: string) => new InstallRefused(`${why} Download the update, then run in a terminal: ${DEB_BY_HAND}`, 'manual');
 const redownload = () => new InstallRefused('Not installed: the downloaded file does not match this release. Click to download it again.', 'redownload');
 
 /** The words for the script's or pkexec's exit code (126: the prompt was closed · 127: no prompt, or not allowed). */
 export function refusal(code: number | null): InstallRefused {
-  if (code === 126) return new InstallRefused('Not installed: the password window was closed. Click to try again.', 'retry', true);
+  if (code === 126) return new InstallRefused('Update cancelled', 'retry', true);
   if (code === 127) return byHand('Not installed: no password window could open here, or the password was not accepted.');
   if (code === 12) return redownload();
   if (code === 14) return new InstallRefused('Not installed: another program is installing software right now. Try again in a few minutes.', 'retry');
@@ -75,10 +60,11 @@ export function refusal(code: number | null): InstallRefused {
 }
 
 /**
- * Asks for the password and has root copy and check `file`. Resolves when root holds a checked copy and waits; rejects
- * with InstallRefused. `sha512` is the release's, as latest-linux.yml writes it (base64).
+ * Asks for the password and has root copy and check `release.file`. Resolves when root holds a checked copy and waits;
+ * rejects with InstallRefused. `sha512` is the release's, as latest-linux.yml writes it (base64); `command`: debCommand().
  */
-export function authorizeDebInstall(file: string, sha512: string, spawn: typeof spawnProcess = spawnProcess, log?: (line: string) => void): Promise<AuthorizedInstall> {
+export function authorizeDebInstall(release: { file: string; sha512: string; version: string; command: string[] }, spawn: typeof spawnProcess = spawnProcess, log?: (line: string) => void): Promise<AuthorizedInstall> {
+  const { file, sha512, version, command } = release;
   return new Promise((resolve, reject) => {
     const want = Buffer.from(sha512, 'base64').toString('hex');
     let fd: number | undefined;
@@ -93,7 +79,7 @@ export function authorizeDebInstall(file: string, sha512: string, spawn: typeof 
     }
     if (want.length !== 128 || size === 0) { closeSync(fd); reject(redownload()); return; }
     const source = createReadStream(file, { fd, end: size - 1 }); // the open file, not whatever the name means later
-    const child = spawn(PKEXEC, ['--disable-internal-agent', '/bin/sh', '-c', DEB_INSTALL_SCRIPT, 'autark-update', String(size), want], { cwd: '/', stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(PKEXEC, ['--disable-internal-agent', ...command, version], { cwd: '/', stdio: ['pipe', 'pipe', 'pipe'] });
     let said = '';
     let errors = '';
     let over: { code: number | null } | undefined;
@@ -124,11 +110,10 @@ export function authorizeDebInstall(file: string, sha512: string, spawn: typeof 
     child.on('error', () => finish(127)); // pkexec is gone
     child.on('close', finish);
     source.on('error', () => child.stdin!.end()); // a short copy fails the checksum
+    child.stdin!.write(`${size} ${want}\n`);
     source.pipe(child.stdin!, { end: false });
   });
 }
-
-type Reads = { statSync(file: string): { uid: number; mode: number }; readFileSync(file: string, encoding: 'utf8'): string };
 
 /** Whether this PC can do it: a setuid-root pkexec, a process that may use it, and dpkg owning the running program. */
 export function canInstallDeb(exe: string, fs: Reads = { statSync, readFileSync }): boolean {
@@ -145,6 +130,8 @@ export function canInstallDeb(exe: string, fs: Reads = { statSync, readFileSync 
 export interface DebUpdateDeps {
   pid: number;
   exe: string;
+  /** debCommand() – read at each click, so a package installed meanwhile counts. */
+  command(): string[];
   args?: readonly string[];
   /** The version dpkg has installed now, if any. */
   installedVersion(): string | undefined;
@@ -170,8 +157,8 @@ export function debSelfUpdate(updater: Updater, deps: DebUpdateDeps): void {
     try {
       const file = helper?.file;
       const sha512 = helper?.downloadedFileInfo?.sha512;
-      if (!file || !sha512) throw redownload();
-      return await authorizeDebInstall(file, sha512, deps.spawn, deps.log);
+      if (!file || !sha512 || !version) throw redownload();
+      return await authorizeDebInstall({ file, sha512, version, command: deps.command() }, deps.spawn, deps.log);
     } catch (error) {
       if (error instanceof InstallRefused && error.next === 'redownload') await helper?.clear?.().catch(() => {});
       throw error;
@@ -195,12 +182,14 @@ export function debSelfUpdate(updater: Updater, deps: DebUpdateDeps): void {
 }
 
 /** The packaged .deb app's own: its process, program and logs folder. Where this PC cannot do it, the updater stays as it is. */
-export function useDebSelfUpdate(updater: Updater, app: { logs: string; args?: readonly string[]; quit(launch: HelperLaunch): void; log?(line: string): void }): void {
+export function useDebSelfUpdate(updater: Updater, app: { root: string; logs: string; args?: readonly string[]; quit(launch: HelperLaunch): void; log?(line: string): void }): void {
   if (!canInstallDeb(process.execPath)) {
     app.log?.('this .deb install cannot install packages itself; a new version is offered as a download');
     return;
   }
+  const script = readFileSync(path.join(app.root, 'resources', 'linux', 'autark-update'), 'utf8');
   debSelfUpdate(updater, {
+    command: () => debCommand(script),
     pid: process.pid,
     exe: process.execPath,
     args: app.args,

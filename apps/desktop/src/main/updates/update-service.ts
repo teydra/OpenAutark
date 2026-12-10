@@ -269,7 +269,7 @@ export class UpdateService {
     this.busy = true;
     this.timers.clear('restart');
     const message = password ? `Type your password in the system window to install ${version ?? 'the update'}.` : undefined;
-    this.emit({ status: 'installing', percent: 100, message, failure: undefined, restartAt: undefined });
+    this.emit({ status: 'installing', percent: 100, message, cancelled: undefined, failure: undefined, restartAt: undefined });
     let authorized: AuthorizedInstall | undefined;
     try {
       if (password) {
@@ -304,7 +304,7 @@ export class UpdateService {
     this.options.log?.(`update not installed (${refusal.next})`);
     if (refusal.next === 'redownload') this.emit({ status: 'error', failure: 'download', message: refusal.message });
     else if (refusal.next === 'manual') this.emit({ status: 'available', automaticInstall: false, needsPassword: undefined, failure: undefined, message: refusal.message });
-    else this.emit({ status: 'downloaded', failure: 'restart', message: refusal.message });
+    else this.emit({ status: 'downloaded', message: refusal.message, ...(refusal.quiet ? { cancelled: true, failure: undefined } : { failure: 'restart' }) });
   }
 
   /**

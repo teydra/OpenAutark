@@ -8,12 +8,12 @@ import assert from 'node:assert/strict';
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
-import { authorizeDebInstall, canInstallDeb, debSelfUpdate, DEB_INSTALL_SCRIPT, PKEXEC, refusal } from '../../../src/main/updates/deb-self-update.ts';
+import { authorizeDebInstall, canInstallDeb, DEB_HELPER, DEB_POLICY, debCommand, debSelfUpdate, PKEXEC, refusal } from '../../../src/main/updates/deb-self-update.ts';
 import type { HelperLaunch } from '../../../src/main/updates/install-helper.ts';
 import { InstallRefused, type Updater } from '../../../src/main/updates/update-service.ts';
 import { DesktopUpdates, updateFromElsewhere } from '../../../src/main/updates-wiring.ts';
@@ -24,16 +24,25 @@ import { desktopDeps, fakeUpdater, settle } from './update-fakes.ts';
 const linux = { skip: process.platform !== 'linux' && 'the root script runs in /bin/sh with coreutils' };
 const sha512 = (text: string) => createHash('sha512').update(text).digest('base64');
 
+const root = path.resolve(import.meta.dirname, '..', '..', '..');
+const helperFile = path.join(root, 'resources', 'linux', 'autark-update');
+const script = readFileSync(helperFile, 'utf8');
+/** The two commands pkexec runs: the same lines through /bin/sh, and the installed helper (here: the repo's file). */
+const BY_SH = debCommand(script, { statSync: () => { throw new Error('ENOENT'); } });
+const BY_HELPER = [DEB_HELPER];
+const release = (here: { deb: string; body: string }, change: { file?: string; sha512?: string; command?: string[] } = {}) =>
+  ({ file: here.deb, sha512: sha512(here.body), version: '9.9.9', command: BY_SH, ...change });
+
 /** A folder with stand-ins: apt-get records what it was given; `spawn` runs what pkexec would run, as this user. */
-function pc(options: { name?: string; apt?: string; pkexec?: number } = {}) {
+function pc(options: { name?: string; version?: string; apt?: string; pkexec?: number } = {}) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'autark-debup-'));
   const tool = (name: string, body: string) => { writeFileSync(path.join(dir, name), `#!/bin/sh\n${body}\n`); chmodSync(path.join(dir, name), 0o755); };
-  tool('dpkg-deb', `echo ${options.name ?? 'autark'}`);
+  tool('dpkg-deb', `case $3 in Version) echo ${options.version ?? '9.9.9'} ;; *) echo ${options.name ?? 'autark'} ;; esac`);
   tool('apt-get', `for last; do :; done; echo "$last" > '${dir}/installed'; cat "$last" > '${dir}/content'\n${options.apt ?? 'exit 0'}`);
   const seen: string[][] = [];
   const spawn = ((command: string, args: string[], spawnOptions: object) => {
     seen.push([command, ...args]);
-    const run = options.pkexec === undefined ? args.slice(1) : ['/bin/sh', '-c', `exit ${options.pkexec}`];
+    const run = options.pkexec === undefined ? args.slice(1).map((arg) => (arg === DEB_HELPER ? helperFile : arg)) : ['/bin/sh', '-c', `exit ${options.pkexec}`];
     return nodeSpawn(run[0]!, run.slice(1), { ...spawnOptions, env: { PATH: `${dir}:/usr/bin:/bin` } });
   }) as unknown as typeof nodeSpawn;
   const deb = path.join(dir, 'autark linux $(x) \'.deb');
@@ -46,33 +55,36 @@ function pc(options: { name?: string; apt?: string; pkexec?: number } = {}) {
 const refused = (next: InstallRefused['next']) => (error: unknown) => error instanceof InstallRefused && error.next === next;
 
 test('root installs its own checked copy: a file swapped after the password changes nothing', linux, async () => {
-  const here = pc();
-  try {
-    const authorized = await authorizeDebInstall(here.deb, sha512(here.body), here.spawn);
-    assert.deepEqual(here.seen[0]!.slice(0, 6), [PKEXEC, '--disable-internal-agent', '/bin/sh', '-c', DEB_INSTALL_SCRIPT, 'autark-update']);
-    assert.ok(DEB_INSTALL_SCRIPT.startsWith('# Install the Autark update\n'), 'the line the password window shows');
-    assert.ok(!here.seen[0]!.includes(here.deb), 'no path of the user reaches root');
-    assert.equal(here.installed(), null, 'nothing is installed before the app says so');
-    writeFileSync(here.deb, 'something else');
-    await authorized.run();
-    assert.match(here.installed()!, /^\/var\/tmp\/autark-update\.[^/]+\/autark\.deb$/);
-    assert.equal(here.content(), here.body);
-    assert.ok(!existsSync(path.dirname(here.installed()!)), 'the copy is gone afterwards');
-  } finally { here.end(); }
+  for (const command of [BY_HELPER, BY_SH]) {
+    const here = pc();
+    try {
+      const authorized = await authorizeDebInstall(release(here, { command }), here.spawn);
+      assert.deepEqual(here.seen[0], [PKEXEC, '--disable-internal-agent', ...command, '9.9.9'], 'no path of the user reaches root');
+      assert.equal(here.installed(), null, 'nothing is installed before the app says so');
+      writeFileSync(here.deb, 'something else');
+      await authorized.run();
+      assert.match(here.installed()!, /^\/var\/tmp\/autark-update\.[^/]+\/autark\.deb$/);
+      assert.equal(here.content(), here.body);
+      assert.ok(!existsSync(path.dirname(here.installed()!)), 'the copy is gone afterwards');
+    } finally { here.end(); }
+  }
 });
 
-test('an abort, a wrong checksum or another package installs nothing', linux, async () => {
+test('an abort, a wrong checksum, another package or another version installs nothing', linux, async () => {
   const here = pc();
   const other = pc({ name: 'evil' });
+  const older = pc({ version: '0.0.1' });
   try {
-    (await authorizeDebInstall(here.deb, sha512(here.body), here.spawn)).abort();
-    await assert.rejects(authorizeDebInstall(here.deb, sha512('the release'), here.spawn), refused('redownload'));
-    await assert.rejects(authorizeDebInstall(other.deb, sha512(other.body), other.spawn), refused('manual'));
-    await assert.rejects(authorizeDebInstall(path.join(here.dir, 'gone.deb'), sha512(here.body), here.spawn), refused('redownload'));
+    (await authorizeDebInstall(release(here), here.spawn)).abort();
+    await assert.rejects(authorizeDebInstall(release(here, { sha512: sha512('the release') }), here.spawn), refused('redownload'));
+    await assert.rejects(authorizeDebInstall(release(other), other.spawn), refused('manual'));
+    await assert.rejects(authorizeDebInstall(release(older), older.spawn), refused('manual')); // the password window named 9.9.9
+    await assert.rejects(authorizeDebInstall(release(here, { file: path.join(here.dir, 'gone.deb') }), here.spawn), refused('redownload'));
     await settle();
     assert.equal(here.installed(), null);
     assert.equal(other.installed(), null);
-  } finally { here.end(); other.end(); }
+    assert.equal(older.installed(), null);
+  } finally { here.end(); other.end(); older.end(); }
 });
 
 test('a closed prompt, a busy package manager and a failing apt each say their own', linux, async () => {
@@ -80,10 +92,29 @@ test('a closed prompt, a busy package manager and a failing apt each say their o
   const busy = pc({ apt: 'echo "E: Could not get lock /var/lib/dpkg/lock-frontend"; exit 100' });
   const broken = pc({ apt: 'echo "E: broken"; exit 100' });
   try {
-    await assert.rejects(authorizeDebInstall(cancelled.deb, sha512(cancelled.body), cancelled.spawn), (error) => refused('retry')(error) && (error as InstallRefused).quiet);
-    await assert.rejects((await authorizeDebInstall(busy.deb, sha512(busy.body), busy.spawn)).run(), /another program is installing/);
-    await assert.rejects((await authorizeDebInstall(broken.deb, sha512(broken.body), broken.spawn)).run(), refused('manual'));
+    await assert.rejects(authorizeDebInstall(release(cancelled), cancelled.spawn), (error) => refused('retry')(error) && (error as InstallRefused).quiet);
+    await assert.rejects((await authorizeDebInstall(release(busy), busy.spawn)).run(), /another program is installing/);
+    await assert.rejects((await authorizeDebInstall(release(broken), broken.spawn)).run(), refused('manual'));
   } finally { cancelled.end(); busy.end(); broken.end(); }
+});
+
+test('the password window names Autark: the installed helper with its polkit action, else the same lines through /bin/sh', () => {
+  const files = (present: string[], uid = 0) => ({ statSync: (file: string) => { if (!present.includes(file)) throw new Error('ENOENT'); return { uid, mode: 0o100755 }; } });
+  assert.deepEqual(debCommand(script, files([DEB_HELPER, DEB_POLICY])), [DEB_HELPER]);
+  for (const fs of [files([DEB_HELPER]), files([DEB_POLICY]), files([DEB_HELPER, DEB_POLICY], 1000)]) {
+    const command = debCommand(script, fs);
+    assert.deepEqual([command[0], command[1], command[3]], ['/bin/sh', '-c', 'autark-update']);
+    assert.ok(command[2]!.startsWith('# Install the Autark update\n'), 'the line the generic password window shows');
+  }
+  const policy = readFileSync(path.join(root, 'resources', 'linux', 'com.teydralab.workforce.update.policy'), 'utf8');
+  assert.match(policy, /<message>Autark needs your password to install its update: \$\(command_line\)<\/message>/);
+  assert.ok(policy.includes(`<annotate key="org.freedesktop.policykit.exec.path">${DEB_HELPER}</annotate>`));
+  assert.doesNotMatch(policy, /auth_admin_keep|>yes</, 'every install asks');
+  const fpm: string[] = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')).build.deb.fpm;
+  assert.ok(fpm.includes(`resources/linux/autark-update=${DEB_HELPER}`));
+  assert.ok(fpm.includes(`resources/linux/com.teydralab.workforce.update.policy=${DEB_POLICY}`));
+  assert.ok(script.startsWith('#!/bin/sh\n'));
+  if (process.platform === 'linux') assert.ok(statSync(helperFile).mode & 0o100, 'the .deb keeps the file mode: runnable');
 });
 
 test('the exit codes: no prompt and any other failure end with the terminal command', () => {
@@ -110,7 +141,7 @@ test('a package installed meanwhile needs no password, only the restart – of t
   const launches: HelperLaunch[] = [];
   const quits: HelperLaunch[] = [];
   debSelfUpdate(updater, {
-    pid: 42, exe: '/opt/Autark/autark', args: ['--company=company-2'], installedVersion: () => '0.3.0',
+    pid: 42, exe: '/opt/Autark/autark', command: () => BY_SH, args: ['--company=company-2'], installedVersion: () => '0.3.0',
     spawnHelper: (launch, events) => { launches.push(launch); events.started(); },
     quit: (launch) => { quits.push(launch); },
     spawn: (() => assert.fail('no pkexec')) as unknown as typeof nodeSpawn,
@@ -137,9 +168,9 @@ test('the real electron-updater keeps the checked file and its sha512 where the 
       setImmediate(() => child.emit('close', 126)); // the password window, closed
       return child;
     }) as unknown as typeof nodeSpawn;
-    debSelfUpdate(updater, { pid: 1, exe: '/opt/Autark/autark', installedVersion: () => undefined, spawnHelper: () => {}, quit: () => {}, spawn });
+    debSelfUpdate(updater, { pid: 1, exe: '/opt/Autark/autark', command: () => BY_SH, installedVersion: () => undefined, spawnHelper: () => {}, quit: () => {}, spawn });
     await assert.rejects(updater.authorizeInstall('9.9.9'), refused('retry'));
-    assert.deepEqual(asked.slice(-2), [String(here.body.length), createHash('sha512').update(here.body).digest('hex')]);
+    assert.deepEqual(asked.slice(-2), ['autark-update', '9.9.9'], 'the version the password window names');
     assert.equal(typeof helper.clear, 'function');
   } finally { here.end(); }
 });
@@ -185,13 +216,16 @@ test('.deb: one click asks for the password, then drains, installs and restarts'
   updates.dispose();
 });
 
-test('.deb: a closed prompt stops nothing, and the next click asks again', async () => {
+test('.deb: a closed prompt stops nothing, offers "Update" again with one line, and the next click asks again', async () => {
   const { prompt, order, updates } = await service([refusal(126), 'yes']);
   await updates.apply();
-  assert.equal(updates.state().status, 'downloaded');
-  assert.match(updates.state().message!, /password window was closed/);
+  const state = updates.state();
+  assert.deepEqual([state.status, state.cancelled, state.message, state.failure], ['downloaded', true, 'Update cancelled', undefined]);
+  assert.deepEqual(updateControl(state, 'linux'), { glyph: 'download', label: 'Update', action: 'apply', percent: 100 }); // no check mark
+  assert.deepEqual(aboutUpdateAction(state), { label: 'Update', primary: true, hint: 'Update cancelled' });
   assert.deepEqual(order, [], 'no drain, no restart of the runtime');
   await updates.apply();
+  assert.equal(updates.state().cancelled, undefined);
   assert.deepEqual(prompt.order, ['prompt', 'prompt', 'apt', 'restart']);
   updates.dispose();
 });

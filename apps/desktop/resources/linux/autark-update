@@ -1,0 +1,36 @@
+#!/bin/sh
+# Install the Autark update
+# The one thing Autark runs as root on a Linux .deb install (src/main/updates/deb-self-update.ts starts it with pkexec).
+# The .deb puts this file at /usr/lib/autark/update, so the password window can name Autark and the version
+# (com.teydralab.workforce.update.policy); without that policy the app runs the same lines with `pkexec /bin/sh -c`.
+# Argument: the version. Stdin: a line "<size> <sha512 hex>", the package's bytes, then "install" once the app has drained.
+# Root writes the package into a folder only root can write, checks that copy and installs that same copy.
+# Exit codes: 10 bad values, 11 the copy failed, 12 checksum differs, 13 not this Autark package, 14 dpkg busy,
+# 15 apt failed. `head -c` takes exactly the package, so the `install` line that follows stays for `read`.
+export LC_ALL=C
+umask 022
+version=$1
+case $version in ''|*[!0-9A-Za-z.+~-]*) exit 10 ;; esac
+IFS=' ' read -r size want || exit 10
+case $size in ''|*[!0-9]*) exit 10 ;; esac
+[ ${#want} = 128 ] || exit 10
+dir=$(mktemp -d /var/tmp/autark-update.XXXXXXXX) || exit 11
+trap 'rm -rf "$dir"' EXIT
+trap 'exit 1' HUP INT PIPE TERM
+chmod 755 "$dir" || exit 11
+head -c "$size" >"$dir/autark.deb" || exit 11
+sum=$(sha512sum <"$dir/autark.deb") || exit 11
+[ "${sum%% *}" = "$want" ] || exit 12
+[ "$(dpkg-deb -f "$dir/autark.deb" Package)" = autark ] || exit 13
+[ "$(dpkg-deb -f "$dir/autark.deb" Version)" = "$version" ] || exit 13 # the password window named this version
+echo 'autark-update ready'
+IFS= read -r go || exit 0
+[ "$go" = install ] || exit 0
+trap '' HUP INT PIPE TERM
+if DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=60 install -y --no-remove "$dir/autark.deb" </dev/null >"$dir/apt.log" 2>&1; then
+  echo 'autark-update installed'
+  exit 0
+fi
+tail -n 20 "$dir/apt.log" >&2
+grep -q -e 'Could not get lock' -e 'Unable to acquire the dpkg' "$dir/apt.log" && exit 14
+exit 15

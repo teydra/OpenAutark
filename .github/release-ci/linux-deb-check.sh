@@ -37,6 +37,13 @@ grep -qx 'Exec=/opt/Autark/autark %U' "$entry"
 grep -qx 'StartupWMClass=autark' "$entry" # the window's class: else the dock shows a second, plain icon
 test -f /usr/share/metainfo/com.teydralab.workforce.metainfo.xml
 test -f /usr/share/icons/hicolor/512x512/apps/autark.png # hicolor lists no 1024x1024 folder: that icon alone shows nowhere
+# the update's root helper and its polkit action (src/main/updates/deb-self-update.ts): root's own, runnable, named
+test "$(stat -c '%U:%G %a' /usr/lib/autark/update)" = 'root:root 755'
+cmp /usr/lib/autark/update resources/linux/autark-update
+policy=/usr/share/polkit-1/actions/com.teydralab.workforce.update.policy
+test "$(stat -c '%U:%G %a' "$policy")" = 'root:root 644'
+cmp "$policy" resources/linux/com.teydralab.workforce.update.policy
+python3 -c 'import sys, xml.etree.ElementTree as xml; xml.parse(sys.argv[1])' "$policy"
 ls -l /opt/Autark/chrome-sandbox
 sysctl kernel.apparmor_restrict_unprivileged_userns || true
 ls -l /etc/apparmor.d/autark || true
@@ -72,7 +79,7 @@ AUTARK_LINUX_APP=/opt/Autark/autark AUTARK_NATIVE_RESULTS=test-results/deb xvfb-
 
 echo '== remove'
 sudo apt-get remove -y autark
-for left in /opt/Autark/autark /usr/bin/autark "$entry" /etc/apparmor.d/autark; do
+for left in /opt/Autark/autark /usr/bin/autark "$entry" /etc/apparmor.d/autark /usr/lib/autark/update "$policy"; do
   if [ -e "$left" ]; then echo "still there after removal: $left" >&2; exit 1; fi
 done
 rm -rf "$work"

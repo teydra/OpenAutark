@@ -182,7 +182,9 @@
       ],
       "fpm": [
         "resources/linux/com.teydralab.workforce.metainfo.xml=/usr/share/metainfo/com.teydralab.workforce.metainfo.xml",
-        "assets/linux-icon-512.png=/usr/share/icons/hicolor/512x512/apps/autark.png"
+        "assets/linux-icon-512.png=/usr/share/icons/hicolor/512x512/apps/autark.png",
+        "resources/linux/autark-update=/usr/lib/autark/update",
+        "resources/linux/com.teydralab.workforce.update.policy=/usr/share/polkit-1/actions/com.teydralab.workforce.update.policy"
       ]
     }
   }

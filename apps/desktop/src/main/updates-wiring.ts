@@ -80,7 +80,10 @@ export async function loadUpdater(quit: (launch: HelperLaunch) => void, log?: (l
   if (!updater) throw new Error('The updater is not available.');
   if (process.platform === 'win32') allowInstallerRetry(updater);
   if (process.platform === 'darwin') return selfUpdatingMac(updater, log, args);
-  if (process.platform === 'linux' && installedFromDeb()) useDebSelfUpdate(updater, { logs: path.join((await electronMain()).app.getPath('userData'), 'logs'), args, quit, log }); // pkexec installs it
+  if (process.platform === 'linux' && installedFromDeb()) { // pkexec installs it
+    const { app } = await electronMain();
+    useDebSelfUpdate(updater, { root: app.getAppPath(), logs: path.join(app.getPath('userData'), 'logs'), args, quit, log });
+  }
   else if (process.platform === 'win32' || process.platform === 'linux') await relaunchingHelper(updater, quit, log, args);
   return updater;
 }
@@ -104,7 +107,7 @@ async function relaunchingHelper(updater: Updater, quit: (launch: HelperLaunch) 
 
 /** What this needs of electron's main module (its exports sit on the namespace or the default export, as for shell below). */
 interface ElectronMain {
-  app: { getVersion(): string; getPath(name: 'userData'): string; quit(): void };
+  app: { getVersion(): string; getAppPath(): string; getPath(name: 'userData'): string; quit(): void };
   net: { fetch(url: string): Promise<Response> };
   shell: { trashItem(target: string): Promise<void> };
 }
@@ -279,6 +282,7 @@ export class DesktopUpdates {
 
   state(): UpdateState { return this.service.state; }
   apply(): Promise<UpdateState> { return this.service.apply(); }
+  check(): Promise<UpdateState> { return this.service.check(); }
   /**
    * 19.11.2026 (host op app.update): the Update button pressed from another own PC. Answers with the first state after a fresh
    * check that says what happens (at most ANSWER_WAIT_MS); after the check, and ANSWER_FIRST_MS later, it downloads and
