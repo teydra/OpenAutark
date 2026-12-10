@@ -51,7 +51,7 @@ import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { StopKind, TurnControl, TurnOutcome, TurnRequest } from './turn-types.ts';
 import type { LiveRoute } from './turn-attempt.ts'; // B-083: TurnRoute with the temperature
-import { notesOf, wakeIds, type WakeGroup } from './dispatch-groups.ts';
+import { notesOf, personWaits, wakeIds, type WakeGroup } from './dispatch-groups.ts';
 import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
@@ -104,6 +104,8 @@ export interface RunEntry {
   ridden?: boolean;
   /** 04.12.2026: every wake of its group was a check-in and none rode along (runtime/idle counts such turns). */
   checkIn?: boolean;
+  /** A person waits on this turn (dispatch-groups.ts personWaits): the turn gate lets it go first. */
+  person?: boolean;
   /** 04.12.2026: how its executor ended (a crash: 'failed' with the error) – the check-in's table reads it in finish. */
   outcome?: IdleOutcome;
   /** B-054: the most claims any of its wakes had (WakeQueue.claim counts them) – the retry's backoff. */
@@ -210,6 +212,7 @@ export class RunningTurns {
       ...(riders.length ? { riderWakeIds: wakeIds(riders) } : {}),
     });
     if (!riders.length && group.wakes.length && group.wakes.every(isCheckInWake)) entry.checkIn = true;
+    if (personWaits(services.chats, agent.id, group)) entry.person = true;
     this.launch(services, entry, {
       runId: entry.runId, agentId: agent.id, conversationId: group.conversationId, taskId: group.taskId,
       reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}),
@@ -241,11 +244,12 @@ export class RunningTurns {
     try {
       if (!request.signal.aborted && this.deps.memoryGate) {
         let queued = false;
-        entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, signal: request.signal }, (note) => {
+        entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, person: entry.person, signal: request.signal }, (note) => {
           if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
           queued = true;
-          services.log.info('turn waiting for memory headroom', { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
-          this.onStatus(entry, 'Waiting for available memory');
+          const busy = note.short === 'busy';
+          services.log.info(busy ? 'turn waiting – autark is busy' : 'turn waiting for memory headroom', { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
+          this.onStatus(entry, busy ? 'Waiting – Autark is busy' : 'Waiting for available memory');
         });
         if (queued && !request.signal.aborted) this.onStatus(entry, 'Starting turn');
       }

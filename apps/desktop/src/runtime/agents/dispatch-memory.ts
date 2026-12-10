@@ -11,7 +11,11 @@
 // - a waiting turn starts by itself as soon as memory is back (re-check every RECHECK_MS, never a timeout that drops it);
 //   past LONG_WAIT_MS its live line says so in plain words with the biggest apps, and the log's warn puts a Memory line
 //   into STATUS.md, which every agent's prompt shows.
-// Owns: deciding when the next dispatched turn may start based on available memory, and asking for relief.
+// 10.12.2026 (3.4.56: 40 turns at work, the runtime's one thread so far behind that engines timed out connecting to
+// Autark's tools): the same queue also holds a further turn while Autark itself is behind ('busy': BUSY_FLOOR turns at
+// work and the event loop late, system/loop-lag.ts) – never a person's turn, and none longer than BUSY_MAX_MS.
+// A turn a person waits on goes before the others, whatever holds the queue.
+// Owns: deciding when the next dispatched turn may start (this PC's memory, Autark's own lateness), and asking for relief.
 // Never: selects engines, caps engine memory, stops a running turn or closes another program.
 import { totalmem } from 'node:os';
 import { MemoryReadings, appText, type HeavyApp } from '../system/memory-reading.ts';
@@ -24,6 +28,14 @@ const START_COST = 420 * MIB;
 const RAM_START_COST = 350 * MIB;
 const START_WINDOW_MS = 5000;
 const RECHECK_MS = 3000;
+
+/** Autark is behind: this many turns at work or more, and its event loop this late … */
+export const BUSY_FLOOR = 8;
+export const BUSY_LAG_MS = 300;
+/** … counting this much lateness still to come for each start of the last START_WINDOW_MS. */
+const BUSY_START_MS = 30;
+/** A turn held because Autark is busy starts after this long anyway, one per recheck. */
+export const BUSY_MAX_MS = 4 * 60_000;
 
 export function startHeadroom(totalBytes: number): number {
   return Math.max(1536 * MIB, Math.ceil(totalBytes * 0.15));
@@ -59,6 +71,8 @@ export interface MemoryDeps {
   commitUsed?: () => number | undefined;
   /** Linux/macOS: the system already reclaims hard (PSI, macOS critical level). */
   pressured?: () => boolean;
+  /** How late the runtime's event loop is in milliseconds (system/loop-lag.ts); undefined while unknown. */
+  lag?: () => number | undefined;
   /**
    * Autark frees its own memory (idle engine processes, hidden browser tabs) – before any turn waits, at most every RELIEF_MS.
    * Resolves with what it freed in words ("2 idle engine processes"), or undefined when nothing went.
@@ -76,6 +90,7 @@ export interface SystemTurnMemoryOptions {
   relieve?: MemoryDeps['relieve'];
   longWait?: MemoryDeps['longWait'];
   apps?: MemoryDeps['apps'];
+  lag?: MemoryDeps['lag'];
 }
 
 export function systemTurnMemory(enabled: MemoryDeps['enabled'], waitingForSplit: MemoryDeps['waitingForSplit'], options: SystemTurnMemoryOptions = {}): MemoryDeps {
@@ -100,12 +115,14 @@ export function systemTurnMemory(enabled: MemoryDeps['enabled'], waitingForSplit
   };
 }
 
-/** Why a turn may not start now: available RAM, Windows' commit, or the system's own pressure signal (Linux/macOS). */
-export type MemoryShort = 'ram' | 'commit' | 'pressure';
+/** Why a turn may not start now: available RAM, Windows' commit, the system's own pressure signal (Linux/macOS), or Autark itself being behind. */
+export type MemoryShort = 'ram' | 'commit' | 'pressure' | 'busy';
 
 interface Admission {
   runId: string;
   split?: { splitId: string; parentRunId: string };
+  /** A person waits on this turn: first in the queue, and never held because Autark is busy. */
+  person?: boolean;
   signal: AbortSignal;
 }
 
@@ -120,6 +137,9 @@ export interface WaitNote {
   pressured?: true;
   /** Which limit holds the turn (short()); the texts and thresholds read it from here. */
   short?: MemoryShort;
+  /** 'busy': the event loop's lateness and the turns at work. */
+  lagMs?: number;
+  atWork?: number;
   /** Set on the later reports of a long wait (LONG_WAIT_MS steps). */
   waitedMs?: number;
   /** What Autark's relief freed during this wait, when it freed anything. */
@@ -159,7 +179,9 @@ interface Reading { free: number; commit?: number; commitLimit?: number; pressur
 
 export class TurnMemoryGate {
   private readonly queue = new Set<Waiter>();
-  private readonly active = new Map<string, { startedAt: number; split: boolean }>();
+  private readonly active = new Map<string, { startedAt: number; split: boolean; person: boolean }>();
+  /** When a turn last started only because it had waited BUSY_MAX_MS. */
+  private overdueAt?: number;
   private stopCheck?: () => void;
   private reliefAt?: number;
   private longTold = false;
@@ -231,6 +253,28 @@ export class TurnMemoryGate {
     return reading.pressured ? 'pressure' : undefined;
   }
 
+  private lag(): number | undefined {
+    try { return this.deps.lag?.(); } catch { return undefined; }
+  }
+
+  /** Autark is behind: many turns at work and its one thread late, counting what the newest `starts` do not show yet. */
+  private busy(starts: number): boolean {
+    if (this.active.size < BUSY_FLOOR) return false;
+    const lag = this.lag();
+    return lag !== undefined && lag + starts * BUSY_START_MS >= BUSY_LAG_MS;
+  }
+
+  /** The turn's own person, or the one its awaiting parent works for. */
+  private forPerson({ person, split }: Admission): boolean {
+    return person === true || Boolean(split && this.active.get(split.parentRunId)?.person && this.deps.waitingForSplit(split.splitId));
+  }
+
+  /** The oldest turn a person waits on, else the oldest. */
+  private head(): Waiter | undefined {
+    for (const waiter of this.queue) if (this.forPerson(waiter.turn)) return waiter;
+    return this.queue.values().next().value;
+  }
+
   /** Autark frees its own memory first (at most every RELIEF_MS); the queue is checked again as soon as it is done. */
   private relieve(now: number): void {
     if (!this.deps.relieve || (this.reliefAt !== undefined && now - this.reliefAt < RELIEF_MS && now >= this.reliefAt)) return;
@@ -252,38 +296,49 @@ export class TurnMemoryGate {
     const reading = enabled ? this.read() : undefined;
     const cost = reading?.commit !== undefined ? START_COST : RAM_START_COST;
     let reserved = 0;
+    let starts = 0;
     let splitActive = false;
     for (const active of this.active.values()) {
-      if (now - active.startedAt < START_WINDOW_MS) reserved += cost;
+      if (now - active.startedAt < START_WINDOW_MS) { reserved += cost; starts += 1; }
       splitActive ||= active.split;
     }
     if (reading && this.short(reading, reserved)) this.relieve(now);
     while (this.queue.size) {
-      let next = this.queue.values().next().value;
-      if (reading && this.active.size && this.short(reading, reserved)) {
+      let next = this.head();
+      if (!next) break;
+      let held = Boolean(reading && this.active.size && this.short(reading, reserved));
+      let overdue = false;
+      if (reading && !held && !this.forPerson(next.turn) && this.busy(starts)) {
+        // Waited long enough: it starts anyway, one per recheck so they do not all arrive at once.
+        overdue = now - next.at >= BUSY_MAX_MS && (this.overdueAt === undefined || now - this.overdueAt >= RECHECK_MS);
+        held = !overdue;
+      }
+      if (held) {
         // Skip unrelated waiters only for a dependency of a live parent. A held part must
         // never be the reason its parent cannot finish and give somebody else a turn.
         next = splitActive ? undefined : [...this.queue].find(({ turn: { split } }) =>
           split && this.active.has(split.parentRunId) && this.deps.waitingForSplit(split.splitId));
         if (!next) break;
       }
-      if (!next) break;
       const { turn, cancel, resolve } = next;
       this.queue.delete(next);
       turn.signal.removeEventListener('abort', cancel);
-      this.active.set(turn.runId, { startedAt: now, split: Boolean(turn.split) });
+      this.active.set(turn.runId, { startedAt: now, split: Boolean(turn.split), person: this.forPerson(turn) });
+      if (overdue) this.overdueAt = now;
       reserved += cost;
+      starts += 1;
       splitActive ||= Boolean(turn.split);
       resolve(() => { if (this.active.delete(turn.runId)) this.drain(); });
     }
     if (!this.queue.size) { this.longTold = false; this.lastShort = undefined; return; }
     this.stopCheck = this.deps.schedule(() => this.drain());
-    this.lastShort = reading ? this.short(reading, reserved) : undefined;
+    this.lastShort = reading ? this.short(reading, reserved) ?? (this.busy(starts) ? 'busy' : undefined) : undefined;
     const note: WaitNote = {
       freeMiB: Math.round((reading?.free ?? 0) / MIB), reservedMiB: reserved / MIB, targetMiB: Math.round(this.deps.headroom / MIB),
       ...(reading?.commit !== undefined ? { commitFreeMiB: Math.round(reading.commit / MIB) } : {}),
       ...(reading?.pressured ? { pressured: true as const } : {}),
       ...(this.lastShort ? { short: this.lastShort } : {}),
+      ...(this.lastShort === 'busy' ? { lagMs: this.lag(), atWork: this.active.size } : {}),
     };
     this.tellLong(now, note);
     return note;
@@ -313,6 +368,7 @@ export class TurnMemoryGate {
  */
 export function longWaitLine(note: WaitNote): string {
   const minutes = Math.max(1, Math.round((note.waitedMs ?? 0) / 60_000));
+  if (note.short === 'busy') return `Waiting ${minutes} min – Autark is busy with many turns on this PC. It starts by itself.`;
   const freeMiB = note.short === 'commit' && note.commitFreeMiB !== undefined ? note.commitFreeMiB : note.freeMiB;
   const free = note.short === 'pressure' ? '' : ` (${(Math.max(0, freeMiB) / 1024).toFixed(1)} GB free)`;
   const relieved = note.relieved ? ` Autark closed ${note.relieved}.` : '';
