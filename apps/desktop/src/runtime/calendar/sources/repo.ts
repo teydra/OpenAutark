@@ -36,6 +36,8 @@ export interface SourceRecord {
 
 /** kv state of one source (no column for it in 068). */
 export interface SourceState {
+  /** Google: the account the source reads (the main calendar's name): what linked PCs compare (google-mirror.ts). */
+  account?: string;
   /** Google: the end of the window the stored rows cover (a full sync renews it). */
   horizon?: number;
   /** Google: the OAuth client the refresh token belongs to. */

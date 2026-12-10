@@ -38,6 +38,7 @@ function setup(options: Options = {}) {
   const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], reasons: [] as Array<string | undefined>, replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
   const sources = {
     list: () => calendars,
+    freshen: async () => undefined,
     google: () => ({ configured: false, connected: false }),
     microsoft: () => ({ configured: true, connected: true, sourceId: 'cal_ms' }),
     connectMicrosoft: async () => { log.signIns++; return { authUrl: 'https://login.microsoftonline.com/x' }; },

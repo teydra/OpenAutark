@@ -12,6 +12,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { MEETING_LIMITS, WRITABLE_CALENDARS, type CalendarEvent, type CalendarSource, type CalendarSourceKind, type FreeBusy, type MeetingInput, type MeetingReply } from '../../../shared/model/calendar.ts';
 import type { Logger } from '../../contracts.ts';
 import type { SourceOccurrence, SourceRows } from './apply.ts';
+import { googleFailureText } from './google-api.ts';
 import { HttpFailure } from './http.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
 import type { Provider } from './provider.ts';
@@ -35,7 +36,7 @@ export const signInExpired = (kind: string): string => `${kind === 'microsoft' ?
 /** A user-safe sentence for a failed sync or write (never a URL, a token or a response body). */
 export function failureText(error: unknown, kind: string, doing: 'read' | 'written'): string {
   if (error instanceof WorkforceError) return error.message;
-  if (error instanceof HttpFailure) return `${nameOf(kind)} answered with HTTP ${error.status}.`;
+  if (error instanceof HttpFailure) return kind === 'google' ? googleFailureText(error) : `${nameOf(kind)} answered with HTTP ${error.status}.`;
   return `${nameOf(kind)} could not be ${doing}.`;
 }
 

@@ -64,6 +64,7 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   }
   if (p.op !== 'busy' && p.op !== 'list') throw new WorkforceError('bad_request', 'Unknown calendar request.');
   if (!time(p.from) || !time(p.to) || p.to <= p.from || p.to - p.from > MAX_WINDOW) throw new WorkforceError('bad_request', 'Give from and to (at most 31 days).');
+  await s.calendarSources?.freshen([HUMAN_ID]); // the asking PC plans with this answer
   const local = localAvailability(s, HUMAN_ID, p.from, p.to);
   const answer = facts(s, p.from, p.to, local);
   if (p.op === 'busy' || link.kind === 'employee') return answer; // an employee's PC sees the company's free/busy only

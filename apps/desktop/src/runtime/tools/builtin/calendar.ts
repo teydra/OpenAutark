@@ -22,7 +22,7 @@ import '../../contracts/calendar.ts';
 import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
 import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
-import { profileZone } from '../../context/time.ts';
+import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
 import { firstMeetingUrl, isMeetingUrl } from '../../calendar/sources/ics.ts';
 import { MICROSOFT_ICS_WAY } from '../../calendar/sources/microsoft/index.ts';
@@ -102,12 +102,14 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     if (typeof range === 'string') return failure(range);
     const members = membersOf(ctx, args.who);
     if (isOutput(members)) return members;
+    const behind = await ctx.services.calendarSources?.freshen(members.flatMap((member) => (member.where === 'here' ? [member.ownerId] : [])));
+    const stale = behind ? { stale: staleText(behind.since, ctx.services.clock.now(), tz) } : {};
     const gaps = args.minutes ? await gapsOf(ctx, members, range, args.minutes, tz) : {};
     const span = { tz, from: new Date(range.from).toISOString(), to: new Date(range.to).toISOString() };
     const only = members.length === 1 ? members[0] : undefined;
     if (!only || only.where !== 'here' || only.ownerId !== turnPerson(ctx.services.db, readChat(ctx))) {
       const busy = await membersBusy(ctx.services, members, range.from, range.to, tz, ctx.signal);
-      return json({ ...span, members: busy, ...gaps, note: 'Busy times: I read titles only of the person whose calendar it is, in a turn only they read.' });
+      return json({ ...span, members: busy, ...gaps, note: 'Busy times: I read titles only of the person whose calendar it is, in a turn only they read.', ...stale });
     }
     const list = calendar.list(only.ownerId, range.from, range.to);
     const entries = list.events.map((row) => {
@@ -116,9 +118,16 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     });
     const untrusted = entries.some((entry) => entry.source === 'connected');
     return json({ ...span, tz: list.tz, entries, ...gaps, ...(untrusted ? { note: UNTRUSTED_NOTE } : {}),
-      ...(list.staleSources.length ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}) });
+      ...(list.staleSources.length ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
   },
 });
+
+/** Said when a connected calendar could not be read just now (calendar.list). */
+function staleText(since: number | undefined, now: number, tz: string): string {
+  if (since === undefined) return 'A connected calendar was not read yet; its appointments may be missing (calendar.connect list says why).';
+  const at = wallOf(since, tz).date === wallOf(now, tz).date ? clockText(since, tz) : fullDateTime(since, tz);
+  return `A connected calendar could not be read just now: its entries may be from ${at} (calendar.connect list says why).`;
+}
 
 /**
  * The person's connected calendars (ICS addresses, Google, Microsoft, CalDAV), set up by the agent: list them, add an ICS
@@ -340,6 +349,7 @@ const meeting = defineTool<MeetingArgs>({
       }
       const id = args.id?.trim();
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
+      await sources.freshen([HUMAN_ID]); // a change sends the whole entry: start from the one the calendar has now
       const row = sources.row(id);
       if (!row) return failure('No calendar entry with this id (calendar.list shows them).');
       if (row.sourceId === LOCAL_SOURCE_ID) return failure("This entry is in Autark's own calendar: a to-do with a time moves with tasks.update, an appointment on the Tasks page.");

@@ -63,11 +63,14 @@ function tokenError(error: unknown, preset: OAuthPreset): Error {
   return error instanceof Error ? error : new WorkforceError('internal', `${preset.name} sign-in failed.`);
 }
 
-async function tokenCall(fetchFn: FetchFn, preset: OAuthPreset, fields: Record<string, string | undefined>): Promise<TokenAnswer> {
+async function tokenCall(fetchFn: FetchFn, preset: OAuthPreset, fields: Record<string, string | undefined>, unreachable = `${preset.name} could not be reached. Check this PC's internet connection.`): Promise<TokenAnswer> {
   const scope = preset.scopeInTokenCalls ? preset.scopes.join(' ') : undefined;
   try {
     return await callJson<TokenAnswer>(fetchFn, preset.tokenUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: formBody({ ...fields, scope }) }, `${preset.name} sign-in`);
-  } catch (error) { throw tokenError(error, preset); }
+  } catch (error) {
+    if (error instanceof WorkforceError && (error.details as { network?: boolean } | undefined)?.network) throw new WorkforceError(error.code, unreachable);
+    throw tokenError(error, preset);
+  }
 }
 
 /** The consent's code → tokens (a refresh token is required: the consent asks for offline access). */
@@ -76,7 +79,7 @@ export async function exchangeCode(fetchFn: FetchFn, preset: OAuthPreset, client
   const answer = await tokenCall(fetchFn, preset, {
     code: consent.code, client_id: client.clientId, client_secret: client.clientSecret, redirect_uri: consent.redirectUri, grant_type: 'authorization_code',
     code_verifier: consent.verifier,
-  });
+  }, `${preset.name} could not be reached to finish the sign-in. Check this PC's internet connection and connect again.`);
   if (!answer.access_token || !answer.refresh_token) throw new WorkforceError('unavailable', `${preset.name} did not grant offline access. Try again.`);
   return { accessToken: answer.access_token, expiresAt: now + Math.max(60, answer.expires_in ?? 3600) * 1000, refreshToken: answer.refresh_token, scope: answer.scope ?? '' };
 }
@@ -195,11 +198,14 @@ export class AccountConsent {
     const authUrl = consent.address(preset.authUrl, { client_id: clientId, response_type: 'code', scope: preset.scopes.join(' '), ...preset.params });
     this.consent = consent;
     this.waiting = true;
-    void consent.answer.then((answer) => this.complete(ownerId, clientId, answer))
+    let consented = false;
+    void consent.answer.then((answer) => { consented = true; return this.complete(ownerId, clientId, answer); })
       .catch((error: unknown) => {
         if (this.consent !== consent) return; // replaced by a newer consent
         const said = error instanceof WorkforceError ? error.message : `${preset.label} was not connected.`; // user-safe sentences only
-        this.lastError = preset.ownAppHint && this.c.builtIn?.(clientId) ? `${said} ${preset.ownAppHint}` : said;
+        // an own app is the way out only where the app is the problem: the consent page, or a refused client
+        const appRefused = !consented || (error instanceof WorkforceError && error.code === 'bad_request');
+        this.lastError = preset.ownAppHint && appRefused && this.c.builtIn?.(clientId) ? `${said} ${preset.ownAppHint}` : said;
         d.s.log?.info('calendar consent ended without a connection', { kind: preset.kind, reason: error instanceof WorkforceError ? error.code : 'error' });
       })
       .finally(() => {

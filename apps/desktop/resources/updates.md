@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.48
+
+Calendar: before an AI reads your calendar, connected calendars older than 2 minutes are read again (it waits 8 seconds at most and otherwise says from when the entries are). Google refusals and a lost network during the sign-in now say their cause. With two linked PCs on the same Google account only one writes your to-dos into Google.
+From an older version: two linked PCs on one Google account may each have made their own "Workforce" calendar with the same to-dos. After both PCs are updated one of them takes its entries out at its next sync; the empty second "Workforce" calendar can be deleted in Google Calendar (check that it holds no entries).
+
 ## 0.3.47
 
 Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.
