@@ -171,7 +171,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal((await settings()).onboarding.step, 'tour', "the AI card's Back returns to the choice");
   await toAi();
 
-  // AI card: the model setup – rows, the four buttons, the reserved link cell and the status line; the scan fills the
+  // AI card: the model setup – rows, their buttons, the reserved link cell and the status line; the scan fills the
   // rows without moving anything.
   const ai = page.locator('.first-run-card[data-card="first-run-ai"]');
   await ai.waitFor({ timeout: 15_000 });
@@ -182,7 +182,13 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   // 09.12.2026 (Sara): a plan row is titled as its button; the program's name is the grey hint
   for (const label of ['Claude plan', 'ChatGPT plan']) assert.equal(await ai.locator('.cli-row .set-row-label', { hasText: label }).count(), 1, label);
   const buttons = ai.locator('.model-setup-buttons');
-  for (const label of ['Claude plan', 'ChatGPT plan', 'API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label, exact: true }).count(), 1, label);
+  for (const label of ['API key', 'Local server']) assert.equal(await buttons.getByRole('button', { name: label, exact: true }).count(), 1, label);
+  // 10.12.2026 (Sara): each plan once – its Sign in is on its row, no second button below
+  const planRow = (label) => ai.locator('.cli-row', { has: page.locator('.set-row-label', { hasText: label }) });
+  for (const label of ['Claude plan', 'ChatGPT plan', 'Google plan']) {
+    assert.equal(await planRow(label).getByRole('button', { name: 'Sign in', exact: true }).count(), 1, `${label}: Sign in on its row`);
+    assert.equal(await buttons.getByRole('button', { name: label, exact: true }).count(), 0, `${label} is listed once`);
+  }
   assert.equal(await buttons.locator('.first-run-link.inert').count(), 1, 'the link cell is reserved before any sign-in');
   const continueButton = ai.getByRole('button', { name: 'Continue' });
   await ai.locator('.first-run-actions button.primary:enabled').waitFor({ timeout: 10_000 }); // the demo model answers
@@ -234,9 +240,9 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const waitHeld = (method) => page.waitForFunction((m) => Boolean(window.__planFake.held[m]), method, { timeout: 10_000 });
   const status = ai.locator('.model-setup-status');
   const waitStatus = (pattern) => page.waitForFunction((source) => new RegExp(source).test(document.querySelector('.first-run-card .model-setup-status')?.textContent ?? ''), pattern.source, { timeout: 10_000 });
-  const plansFrame = [...frame, '.first-run-card .model-setup-plan', '.first-run-card .model-setup-plan + .model-setup-plan', '.first-run-card .model-setup-buttons .first-run-link', '.first-run-actions button.primary'];
-  const codex = buttons.locator('button.model-setup-plan', { hasText: 'ChatGPT plan' });
-  const claude = buttons.locator('button.model-setup-plan', { hasText: 'Claude plan' });
+  const plansFrame = [...frame, '.first-run-card .model-setup-plan', '.first-run-card .model-setup-buttons .first-run-link', '.first-run-actions button.primary'];
+  const codex = planRow('ChatGPT plan').locator('button.model-setup-plan');
+  const claude = planRow('Claude plan').locator('button.model-setup-plan');
   await expectStable(page, plansFrame, async () => { await codex.click(); await waitStatus(/^Installing the ChatGPT connection… \(1–2 min\)$/); });
   assert.equal(await codex.getAttribute('aria-busy'), 'true', 'busy on the pressed button');
   assert.equal(await claude.getAttribute('aria-busy'), null, 'and on that one only');
@@ -291,19 +297,9 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   }
   await size(1280, 820);
   await page.waitForTimeout(300);
-  // A second click with a working account must start another account's sign-in, with no answer test or re-login.
-  await expectStable(page, plansFrame, async () => { await codex.click(); await waitHeld('accounts.add'); await waitStatus(/^Finish signing in in your browser…$/); });
-  assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), []);
-  const secondAccount = { ...fakeAccount, id: 'acc_fake_codex_2', label: 'Codex 2' };
-  await release('accounts.add', { result: { ...secondAccount, signInUrl: 'https://auth.openai.com/oauth/authorize?test=2' } });
-  await ai.locator('button.first-run-link').waitFor({ timeout: 5_000 });
-  await pushEvent('account.upserted', { ...fakeAccount, state: 'ok' });
-  assert.equal(await status.textContent(), 'Finish signing in in your browser…', 'the existing account cannot finish the new sign-in');
-  await page.evaluate((list) => { window.__planFake.accounts = list; }, [{ ...fakeAccount, state: 'ok' }, { ...secondAccount, state: 'ok' }]);
-  await pushEvent('account.upserted', { ...secondAccount, state: 'ok' });
-  await waitStatus(/^ChatGPT account signed in$/);
-  assert.equal(await ai.locator('.account-row.plan.provider-codex').count(), 2, 'both accounts remain connected');
-  assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'neither sign-in sent a model turn or replaced an account');
+  // The connected plan is its account row: nothing offers "ChatGPT plan" again (Settings › Models adds a second account).
+  assert.equal(await codex.count(), 0, 'no second ChatGPT plan on the card');
+  assert.deepEqual(await page.evaluate(() => window.__planFake.calls.filter((method) => method === 'accounts.try' || method === 'accounts.login')), [], 'the sign-in sent no model turn');
   // Claude plan: a failed install says why in the same line, red; nothing moves.
   await expectStable(page, plansFrame, async () => { await claude.click(); await waitStatus(/^Installing the Claude connection… \(1–2 min\)$/); });
   await waitHeld('accounts.install');
@@ -471,7 +467,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await page.locator('.main-slot .tasks-page').waitFor({ timeout: 10_000 });
   const demoAccounts = await rpc.call('accounts.list');
   const demoModels = await rpc.call('models.list');
-  await page.evaluate(([list]) => { for (const account of list) window.__planFake.event('account.removed', { id: account.id }); window.__planFake.event('models.updated', []); }, [[...demoAccounts, fakeAccount, secondAccount]]); // the faked plans too
+  await page.evaluate(([list]) => { for (const account of list) window.__planFake.event('account.removed', { id: account.id }); window.__planFake.event('models.updated', []); }, [[...demoAccounts, fakeAccount]]); // the faked plan too
   const band = page.locator('[data-notice="no-ai"]');
   await band.waitFor({ timeout: 5_000 });
   assert.match(await band.textContent(), /No AI is connected yet – your team can't start\./);

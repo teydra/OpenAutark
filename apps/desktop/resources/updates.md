@@ -56,6 +56,7 @@ A refused API key says so now: the banner and Settings › Models name it and of
 First setup: Start no longer stays grey until a company is typed – the company is optional (name it later in Settings › General). The language field now reads "Your team's language" with "Menus stay in English.", so choosing Deutsch no longer looks as if the app should switch. Nothing from an older version has to be repaired.
 API keys: a key whose start names its maker (sk-ant- Anthropic, sk-proj- OpenAI, AIza Google, sk-or- OpenRouter, gsk_ Groq, xai- xAI, sk_ ElevenLabs) is never sent to another provider. Pasted into the key form, it switches the Provider to its maker; Test and Add refuse it for another named provider with one line, before anything is sent. Nothing for me to put right on a PC.
 Nothing from an older version has to be repaired.
+First setup: each AI plan is listed once, with "Sign in" on its own line; the buttons below are only "API key" and "Local server". Nothing for me to put right on a PC.
 
 ## 0.3.47
 

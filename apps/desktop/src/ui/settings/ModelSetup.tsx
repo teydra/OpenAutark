@@ -14,6 +14,9 @@
 // its state or why it does not answer (ConnectionRow.tsx); Settings shows those as its own rows (`children`).
 // 09.12.2026 (Sara's student run): on the first run's card (`connections`) a plan row is titled as its button – "ChatGPT plan", not
 // "Codex" – with the program's name as the grey hint (providers.ts planTitle); Settings keeps the program's name.
+// 10.12.2026 (Sara's older-user run): the first run lists each plan once. A plan row there has its own Sign in (the plan
+// button's flow) and the buttons below are API key and Local server only. Settings keeps the plan buttons: there they add
+// another account to a plan that already has one.
 // Owns: this layout and its PC scan (accounts.detect, again after a plan flow). Never: a flow's steps (plan-setup.ts).
 
 import type { ComponentChildren } from 'preact';
@@ -24,7 +27,7 @@ import { rpc } from '../lib/rpc.ts';
 import { accounts, loadModels, settings } from '../lib/store.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
-import { PlanAgain, PlanButtons, reopenPlan, signInPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
+import { PlanAgain, PlanButtons, PlanSignIn, reopenPlan, signInPlan, usePlanRescan } from '../onboarding/plan-actions.tsx';
 import { planFlow } from '../onboarding/plan-status.ts';
 import { PLAN_PROVIDERS, type PlanProvider } from '../onboarding/plan-setup.ts';
 import { SignInLink } from '../onboarding/sign-in-link.tsx';
@@ -47,13 +50,22 @@ const WITH_BUTTON: ReadonlySet<string> = new Set<string>(PLAN_PROVIDERS);
 /** The plans without a button that Autark installs from their row, and what a person needs to have for them. */
 const ROW_INSTALLS: ReadonlyMap<string, string> = new Map([['grok-cli', 'for SuperGrok or X Premium+'], ['kimi-cli', 'for a Kimi membership']]);
 
-/** A plan CLI without a connected account: its state, and the one action the buttons do not cover. */
+/**
+ * A plan CLI without a connected account: its state and its one action. On the first run's card (`planNames`) a plan has
+ * this row only, so its Sign in is here (install if needed, then sign in) and a missing program is not called
+ * "Not installed"; Settings has the plan buttons below for that.
+ */
 function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void; planNames?: boolean }) {
   const [busy, run] = useBusy();
   const view = cliRowView(props.cli, accounts.value);
   const provider = props.cli.provider;
   const covered = WITH_BUTTON.has(provider) && view.action === 'install';
-  const action = props.scanned && !covered ? view.action : undefined;
+  const title = props.planNames ? planTitle(provider) : undefined;
+  const plan = title ? provider as PlanProvider : undefined;
+  const { running, view: flow } = planFlow.value;
+  const signing = plan !== undefined && running === plan;
+  const own = !plan || view.action === 'add-again' || view.action === 'check'; // else the plan row's action is PlanSignIn
+  const action = props.scanned && !covered && own ? view.action : undefined;
   const add = (detected: boolean) => void run(async () => {
     const added = await rpc.call('accounts.add', { provider, ...(detected ? { detected: true } : {}) });
     if (needsSignIn(added)) signInStarted(added.id, added.provider, added);
@@ -61,16 +73,18 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void; plan
   });
   const need = action === 'install' ? ROW_INSTALLS.get(provider) : undefined;
   const extra = need ? (busy ? 'installing…' : need) : undefined;
-  const title = props.planNames ? planTitle(provider) : undefined;
   const engine = title ? PROVIDER_NAMES[provider] : undefined; // 09.12.2026: the row says "ChatGPT plan"; the program (Codex) is the grey hint
-  const hint = !props.scanned ? 'Looking…' : [engine, extra ? `${view.hint} · ${extra}` : view.hint].filter(Boolean).join(' · ');
+  const state = signing ? (flow?.step === 'install' ? 'installing…' : 'signing in…')
+    : plan && !props.cli.path ? undefined : extra ? `${view.hint} · ${extra}` : view.hint;
+  const hint = !props.scanned ? 'Looking…' : [engine, state].filter(Boolean).join(' · ');
   return (
     <Row class="cli-row" label={title ?? view.name} hint={hint} reserve>
-      <span class="account-slot">
+      <span class={plan ? 'found-actions' : 'account-slot'}>
         {need && <ActionButton label="Install" busy={busy} onClick={() => add(false)} />}
         {(action === 'sign-in' || action === 'add') && <ActionButton label="Sign in" busy={busy} onClick={() => action === 'sign-in' && WITH_BUTTON.has(provider) ? signInPlan(provider as PlanProvider) : add(false)} />}
         {action === 'add-again' && <ActionButton label="Add again" busy={busy} onClick={() => add(true)} />}
         {action === 'check' && <ActionButton label="Check again" busy={busy} onClick={props.onChanged} />}
+        {plan && <PlanSignIn provider={plan} disabled={!props.scanned && !signing} />}
       </span>
     </Row>
   );
@@ -80,7 +94,7 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void; plan
  * A plan login on offer (accounts.detect → found): no account yet – nothing uses it and no PC of the company gets it –
  * until Use; Not here keeps it out of this company (it stays on the PC). A declined one of another company can still be used.
  */
-function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: () => void }) {
+function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: () => void; signIn?: PlanProvider }) {
   const { found } = props;
   const [busy, run] = useBusy();
   const text = foundText(found, props.cli);
@@ -117,6 +131,7 @@ function FoundRow(props: { found: FoundLogin; cli: Cli | undefined; onChanged: (
       <span class="found-actions">
         <ActionButton variant={found.declined ? 'secondary' : 'primary'} label="Use" busy={busy} onClick={() => void use()} />
         {!found.declined && <ActionButton label="Not here" disabled={busy} onClick={decline} />}
+        {props.signIn && <PlanSignIn provider={props.signIn} />}
       </span>
     </Row>
   );
@@ -168,8 +183,10 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
       {PC_CLIS.flatMap((provider) => {
         const list = groupAccounts(accounts.value.filter((account) => account.provider === provider && account.auth === 'cli'))[0]?.accounts ?? [];
         const cli = report?.clis.find((entry) => entry.provider === provider);
-        const offers = (report?.found ?? []).filter((found) => found.provider === provider)
-          .map((found) => <FoundRow key={found.key} found={found} cli={cli} onChanged={() => void scan()} />);
+        const found = (report?.found ?? []).filter((entry) => entry.provider === provider);
+        // The first run with every offer declined: the plan still needs its Sign in (another login), on the first of those rows.
+        const signIn = props.connections && !list.length && WITH_BUTTON.has(provider) && found.every((entry) => entry.declined) ? provider as PlanProvider : undefined;
+        const offers = found.map((entry, index) => <FoundRow key={entry.key} found={entry} cli={cli} signIn={index === 0 ? signIn : undefined} onChanged={() => void scan()} />);
         if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} planNames={props.connections} />), ...offers];
         if (offers.length) return offers; // the offer says what the plan row would: signed in on this PC, not used here yet
         return WITH_BUTTON.has(provider) || cli?.path || (props.everyPlan && ROW_INSTALLS.has(provider)) ?[<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} planNames={props.connections} />] : [];
@@ -179,7 +196,7 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
         .map((account) => <ConnectionRow key={account.id} account={account} onAgain={enterAgain} />)}
       {report?.envKeys.map((name) => <EnvKeyRow key={name} name={name} />)}
       <div class="model-setup-buttons">
-        <PlanButtons report={() => report} />
+        {!props.connections && <PlanButtons report={() => report} />}
         <Button variant="secondary" class="small" aria-pressed={form === 'api'} onClick={() => toggle('api')}>API key</Button>
         <Button variant="secondary" class="small" aria-pressed={form === 'local'} onClick={() => toggle('local')}>Local server</Button>
         <SignInLink url={view?.url} onOpen={reopenPlan} />
