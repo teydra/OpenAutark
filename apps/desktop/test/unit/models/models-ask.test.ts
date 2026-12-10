@@ -26,7 +26,7 @@ after(() => TEMP.cleanup());
 const PRIORS = Priors.parse({
   version: 'test', categories: {},
   models: [
-    { match: 'x-ai/grok-4.2*', name: 'Grok 4.2', tier: 'frontier', priceInputPerM: 3, priceOutputPerM: 15, caps: { vision: true, tools: true }, strengths: { chat: 0.6 } },
+    { match: 'x-ai/grok-4.2*', name: 'Grok 4.2', tier: 'frontier', relCost: 0.5, caps: { vision: true, tools: true }, strengths: { chat: 0.6 } },
     { match: 'x-ai/grok-3-mini*', name: 'Grok 3 Mini', tier: 'small', relCost: 0.05, caps: { tools: true }, strengths: { chat: 0.3 } },
     { match: 'google/gemini-3.8-flash*', name: 'Gemini 3.8 Flash', tier: 'strong', relCost: 0.1, caps: { vision: true, tools: true }, strengths: { chat: 0.5 } },
     { match: 'gpt-6-luna*', name: 'GPT-6 Luna', tier: 'small', relCost: 0.03, caps: { tools: true }, strengths: { chat: 0.4 } },
@@ -172,6 +172,11 @@ test('models.ask: a billed blank answer and a billed failure are booked; a failu
   assert.deepEqual(blank.spent.map((entry) => [entry.agentId, entry.amount, entry.ref]), [['ag_asker', 0.004, 'models:ask:run_ask:openrouter:x-ai/grok-4.2']]);
 
   const cut = await harness();
+  const get = cut.h.services.catalog.get.bind(cut.h.services.catalog); // the daily list's price for Grok 4.2
+  Object.assign(cut.h.services.catalog, { get: (...args: Parameters<typeof get>) => {
+    const model = get(...args);
+    return model?.id === 'openrouter:x-ai/grok-4.2' ? { ...model, price: { inputPerM: 3, outputPerM: 15, source: 'feed' as const } } : model;
+  } });
   cut.answers({ text: 'Half an ans', stop: 'error', error: { code: 'internal', message: 'The answer was cut off.' } as never, usage: { inputTokens: 1000, outputTokens: 200 } });
   const billed = await cut.run({ model: 'grok', question: 'Hello?' });
   assert.equal(billed.isError, true);
