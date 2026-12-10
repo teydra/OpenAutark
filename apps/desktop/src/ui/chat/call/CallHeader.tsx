@@ -14,7 +14,7 @@
 // Team-Call 21.11.2026: while another person's call runs in the chat (LiveCall.others) the cell is Join – it joins them.
 // Calls rebuilt (DESIGN 07.12.2026 §2.1): while no call runs or rings here, a tap in a 1:1 opens the call sheet
 // (calls/CallSheet.tsx) and its main button starts the call (a call of this chat starts as before; a pick or the whole
-// system opens through calls.start with its scope first); a chat with a room (calls-list-model.ts hasRoom) is joined
+// system opens through calls.start with its scope first); a chat with a room (calls-list-model.ts joinsDirectly) is joined
 // directly. hangUp is the in-call screen's Hang up.
 // Owns: the cell's states and what a tap starts. Never: how the talking starts (call-start.ts).
 
@@ -23,17 +23,18 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
 import type { HeaderCell } from '../../lib/header.tsx';
 import { cellClass } from '../../lib/header-model.ts';
-import { callRequest } from '../../lib/router.ts';
+import { callRequest, navigate } from '../../lib/router.ts';
 import { voiceSessions } from '../../lib/shell-state.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, stopVoice } from '../composer/voice.ts';
 import { CallCard } from './CallCard.tsx';
 import { joinCall, startCall } from './call-start.ts';
-import { hasRoom } from '../../calls/calls-list-model.ts';
+import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
 import { joinRoomPath } from '../../calls/join-room.ts';
-import { demo, dropLive, liveInChat, setTalkIn, startScoped } from '../../calls/call-live-store.ts';
+import { conversationMap } from '../../lib/store.ts';
+import { demo, demoHere, demoSeat, dropLive, liveInChat, setTalkIn, startScoped } from '../../calls/call-live-store.ts';
 import { liveCalls } from './call-notices.ts';
 import { stopShare } from './call-view.ts';
 import { realtimeChat, stopRealtime, talking } from './realtime-call.ts';
@@ -69,13 +70,19 @@ setTalkIn((conversationId, callId) => startCall(conversationId, callId)); // Cal
 /** Calls rebuilt: Hang up on the in-call screen and the pill's screen – this device leaves the call (the demo's call is forgotten). */
 export function hangUp(conversationId: string, callId?: string): void {
   stopShare(conversationId); // what this device shows ends with its call at the tap
-  if (demo) { if (callId) dropLive(callId); return; }
+  if (demo) {
+    if (!callId) return;
+    if (conversationMap.value.get(conversationId)?.settings.room) demoSeat(callId, false); // a room's meeting goes on for the others
+    else dropLive(callId);
+    return;
+  }
   endCall(conversationId);
 }
 
 /** This device is in the chat's call – it talks there, or the demo shows a call in it. */
 function inCallHere(conversationId: string): boolean {
-  return talking(conversationId) || (!!demo && !!liveInChat(conversationId));
+  const shown = demo ? liveInChat(conversationId) : undefined;
+  return talking(conversationId) || (!!shown && demoHere(shown));
 }
 
 const LEAVE_CLASS = cellClass({ id: CALL_CELL, icon: 'phone-disconnect', label: 'End voice', tone: 'danger', class: 'call-cell call-leave' });
@@ -99,12 +106,13 @@ function CallStart(props: { chat: ConversationSummary }) {
 function CallLeave(props: { chat: ConversationSummary }) {
   const button = useRef<HTMLButtonElement>(null);
   const end = () => hangUp(props.chat.id, liveInChat(props.chat.id)?.callId);
+  const endLabel = props.chat.settings.room ? 'Leave meeting' : 'End voice';
   return (
     <>
-      <button ref={button} type="button" class={`icon-button ${LEAVE_CLASS}`} aria-label="End voice" title="End voice" onClick={end}>
+      <button ref={button} type="button" class={`icon-button ${LEAVE_CLASS}`} aria-label={endLabel} title={endLabel} onClick={end}>
         <Icon name="phone-disconnect" size={18} />
       </button>
-      <CallCard chat={props.chat} anchor={button} onHangUp={end} />
+      {!props.chat.settings.room && <CallCard chat={props.chat} anchor={button} onHangUp={end} />} {/* 3.1.184: a room's meeting has its screen and bar */}
     </>
   );
 }
@@ -125,10 +133,12 @@ export function useCallCell(chat: ConversationSummary): HeaderCell {
   if (inCallHere(chat.id)) return { id: CALL_CELL, slot: <CallLeave chat={chat} /> };
   const live = liveCalls.value.find((call) => call.conversationId === chat.id && (call.state === 'running' || (call.until ?? 0) > Date.now()));
   // A chat with a standing voice room is joined directly, without opening the ringing call sheet.
-  const group = hasRoom(chat);
+  const group = joinsDirectly(chat);
   if (!live && !busy && !group) return { id: CALL_CELL, slot: <CallStart chat={chat} /> };
   const start = () => {
     setBusy(true);
+    // 3.1.184: a room's call is a meeting – joining it goes to its own screen (meeting/MeetingView.tsx)
+    if (chat.settings.room && live?.state !== 'ringing') navigate({ view: 'meeting', chat: chat.id });
     const started = live?.state === 'ringing' ? answerCall(chat.id, live.callId) : joinRoom(chat.id, live?.callId);
     void started.catch((error: unknown) => toastError(error)).finally(() => setBusy(false));
   };

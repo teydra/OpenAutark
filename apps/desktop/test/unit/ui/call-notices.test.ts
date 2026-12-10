@@ -65,3 +65,9 @@ test('Team-Call: another person\'s call says who is in and offers Join only (pri
   await notice.actions![0].run();
   assert.deepEqual(done, ['open ch_b', 'join ch_b call_o']);
 });
+
+test('3.1.184: a running call of the meeting on screen has no Join notice; another one still has', () => {
+  const elsewhere = callNotices([running], { now: NOW, open: null, talking: () => false, meeting: 'ch_b' }, actions().actions);
+  assert.deepEqual(elsewhere, [], 'the meeting screen already shows it');
+  assert.equal(callNotices([running], { now: NOW, open: null, talking: () => false, meeting: 'ch_other' }, actions().actions).length, 1);
+});
