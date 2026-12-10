@@ -137,9 +137,9 @@
    "minApp": "0.3.27"
   },
   "skills/agent-duplicate/SKILL.md": {
-   "v": 3,
-   "sha256": "c6f17c2ac78c6ae953b0ba9547f44630c932716cbb07059f7fc10c920696246c",
-   "minApp": "0.3.44"
+   "v": 4,
+   "sha256": "3fd0bfd72e836b8f7ec138146e7d0594aaf49ced9a129c9bf3018f22eb50904b",
+   "minApp": "0.3.46"
   },
   "skills/agent-from-folder/SKILL.md": {
    "v": 2,
@@ -152,9 +152,9 @@
    "minApp": "0.3.44"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 2,
-   "sha256": "c4be4565c6559ce89dce3ac4cfa6ddab35d2a1ac240fdf236bfc8214d581600f",
-   "minApp": "0.3.39"
+   "v": 3,
+   "sha256": "42d41378d7ff3482605c7018e9496b3e1eb68843729e03cc893a6fb2e7a12f17",
+   "minApp": "0.3.46"
   },
   "skills/app-data-model/SKILL.md": {
    "v": 2,
@@ -172,9 +172,9 @@
    "minApp": "0.3.27"
   },
   "skills/app-settings/SKILL.md": {
-   "v": 4,
-   "sha256": "cb2326853f60a0a8628286dcdc5c96554952c1fec5b99fc20418626e8f14f531",
-   "minApp": "0.3.36"
+   "v": 5,
+   "sha256": "b19af356239f2b484f95731fd6aad343e96680fcb248efe4ce00a3e912087050",
+   "minApp": "0.3.46"
   },
   "skills/bookkeeping-basics/SKILL.md": {
    "v": 1,
@@ -217,9 +217,9 @@
    "minApp": "0.3.43"
   },
   "skills/connect-apps/SKILL.md": {
-   "v": 10,
-   "sha256": "8fb76f9f3fcb6c9ccac64da55b36bedf2cacc0a57ee64e26d0a3afa6f13688ba",
-   "minApp": "0.3.43"
+   "v": 11,
+   "sha256": "64a20c036ba470d5e6cc52f3f33b617be22269eb4a76bbc468331c14bd4d1372",
+   "minApp": "0.3.46"
   },
   "skills/counter-role/SKILL.md": {
    "v": 1,
@@ -352,9 +352,9 @@
    "minApp": "0.3.36"
   },
   "skills/system-doctor/SKILL.md": {
-   "v": 2,
-   "sha256": "3bb5a313f469615b596adb89a1e48089d1a652d58b6412d2594926d3fcf6dd21",
-   "minApp": "0.3.34"
+   "v": 3,
+   "sha256": "ffddf026bab0b27312fdf1ec838eb8e9da78e69ce6c03e02498365ab31822281",
+   "minApp": "0.3.46"
   },
   "skills/system-prompt/SKILL.md": {
    "v": 3,
