@@ -13,11 +13,13 @@ export function phoneLink(value: string): string {
   return url.href;
 }
 
-/** `#` may come raw or as %23 and leaves as %23 – in a URL a raw # would cut the code off. */
+/** `#` may come raw or as %23 and leaves as %23 – in a URL a raw # would cut the code off. A + only leads: the dialer
+ *  drops one inside a code without a word (S9, 10.12.2026: *31#+43… filled as *31#43…), which would be a wrong number. */
 function dialLink(rest: string): string {
   let number = '';
   try { number = decodeURIComponent(rest).replace(/[\s().-]/g, ''); } catch { /* a broken % escape: refused below */ }
   // The refusal does not repeat the value: it may come from a stored secret.
   if (!/^[0-9+*#,;]+$/.test(number) || !/[0-9]/.test(number)) throw refuse('A tel: link holds a phone number or code: digits, + * # , ; and nothing else.');
+  if (number.includes('+', 1)) throw refuse('A + works only at the start of a tel: link; the dialer drops it inside a code. Write the prefix as 00 there, like tel:**61*00431234567#.');
   return `tel:${encodeURIComponent(number).replace(/%2B/g, '+')}`;
 }

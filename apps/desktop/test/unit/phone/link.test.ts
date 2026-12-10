@@ -5,10 +5,14 @@ import { phoneLink } from '../../../src/runtime/phone/link.ts';
 import { fakeAdb } from './fakes.ts';
 
 test('a tel: link keeps its code: # raw or as %23 leaves as %23, separators go', () => {
-  for (const given of ['tel:**61*+431234567**30#', 'tel:**61*+431234567**30%23', 'TEL:**61*+43 123-45.67**30%23']) assert.equal(phoneLink(given), 'tel:**61*+431234567**30%23', given);
+  for (const given of ['tel:**61*00431234567**30#', 'tel:**61*00431234567**30%23', 'TEL:**61*0043 123-45.67**30%23']) assert.equal(phoneLink(given), 'tel:**61*00431234567**30%23', given);
   assert.equal(phoneLink('tel:*%2361%23'), 'tel:*%2361%23');
   assert.equal(phoneLink('tel:+43 (1) 234567,12;3'), 'tel:+431234567%2C12%3B3');
   assert.equal(phoneLink('https://example.com/x?y=1'), 'https://example.com/x?y=1');
+});
+
+test('a + inside a code is refused with the way to write it: the dialer would drop it', () => {
+  for (const given of ['tel:**61*+431234567**30#', 'tel:*31#+431234567', 'tel:++431234567']) assert.throws(() => phoneLink(given), /Write the prefix as 00/, given);
 });
 
 test('anything else in a tel: link is refused without echoing it, as are other schemes', () => {
