@@ -108,7 +108,7 @@ function platformPage(p, rel) {
   const slug = `download/${p.id}`;
   const v = p.id === 'linux' ? rel.linuxDeb : rel[p.id]; // Linux: the facts of the first button
   const description = p.file
-    ? `${f.title}${v ? ` ${v.version}` : ''}: ${p.detail}${v?.sizeMb ? `, about ${v.sizeMb} MB` : ''}. Free, no account. The install steps you will see, what you need, and how to check the file.`
+    ? `${f.title}${v ? ` ${v.version}` : ''}: ${p.detail}${v?.sizeMb && p.id !== 'linux' ? `, about ${v.sizeMb} MB` : ''}. Free, no account. The install steps you will see, what you need, and how to check the file.`
     : `${site.name} on iPhone without the App Store: a web app on the Home Screen that joins your company with your My ID or the Company ID and shows your company’s own screens. What works, how to add it, and what iOS does not allow.`;
   const ld = [{
     '@type': 'HowTo', name: p.file ? `How to install ${site.name} on ${p.os}` : `How to use ${site.name} on an iPhone`, totalTime: 'PT5M',

@@ -97,7 +97,7 @@ console.log('app', `${appUrl}/`, '→', appDir);
 // /get/<id> (and the old /download/checksums) answer with the newest file: vercel.json redirects them
 // on Vercel; these small pages do the same on any other host.
 // 24.11.2026: on openautark.com the Cloudflare worker (worker/worker.mjs) answers /get/<id> with a redirect to the newest file, and the\n// platform pages' buttons point there. These pages are what any other static host serves: /get/<id> leads to that platform's page.
-const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/get/checksums` : `${site.url}/download/${d.id === 'mac-zip' ? 'mac' : d.id}/`);
+const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/get/checksums` : `${site.url}/download/${d.page || d.id}/`);
 const fileRedirect = (d) => {
   const target = fileTarget(d);
   return `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Downloading ${site.name} · ${d.os}</title><meta http-equiv="refresh" content="0;url=${target}"><link rel="canonical" href="${site.url}/download/"><p>Taking you to the page for it. If not, <a href="${target}">click here</a>.</p><script>location.replace(${JSON.stringify(target)})</script>`;

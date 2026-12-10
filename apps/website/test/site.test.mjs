@@ -292,9 +292,22 @@ test('no page links to an installer file; the buttons lead to a page here or to 
   assert.ok(home(rel).includes(`href="${site.url}/get/windows" data-dl="windows"`), 'the home button starts the Windows download in one click (/get/windows)');
   assert.ok(!home(rel).includes('/download/windows/" data-dl="windows"'), 'the home button no longer goes through the Windows page first');
   for (const d of downloads) {
-    const target = d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.id === 'mac-zip' ? 'mac' : d.id}/`;
+    const target = d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.page || d.id}/`;
     assert.doesNotMatch(target, /\.(?:exe|apk|dmg|AppImage|zip|msi)$/i, d.id);
   }
+});
+
+test('every download page the built files and facts name is a page that was built', () => {
+  const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
+  const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
+  const ids = new Set();
+  for (const d of Object.values(facts.downloads)) if (d.page.startsWith(`${site.url}/download/`)) ids.add(d.page.slice(site.url.length));
+  for (const f of [join(siteDir, 'llms.txt'), join(siteDir, 'llms-full.txt'), join(siteDir, 'facts.json'), join(root, 'dist', 'vercel.json')]) {
+    for (const m of readFileSync(f, 'utf8').matchAll(/\/download\/([a-z0-9-]+)\//g)) ids.add(`/download/${m[1]}/`);
+  }
+  assert.ok(ids.size >= 3, 'found the download pages');
+  for (const path of ids) assert.ok(existsSync(join(siteDir, path, 'index.html')), `${path} is built`);
+  assert.ok(!/download\/linux-deb\/|download\/mac-zip\//.test(readFileSync(join(siteDir, 'llms-full.txt'), 'utf8')), 'no link to a page that does not exist');
 });
 
 test('Android never asks to disable Play Protect and Windows explains how to verify the signer', () => {
