@@ -1,17 +1,17 @@
 [
   {
-    "tag": "v0.3.43",
-    "version": "0.3.43",
-    "date": "2026-12-09",
-    "title": "Version 0.3.43",
-    "summary": "<p>Autark 0.3.43 for Windows, macOS, Linux and Android – one-click Google and Microsoft calendars, calendar meetings with Zoom links, ChatGPT live voice on by default, big files on the phone, and a clearer Linux password-store message.</p><p>Changes</p><ul><li>Calendars: connect Google Calendar and Outlook / Microsoft 365 with one click in Settings › Calendar. While Autark's Google app is in testing, only approved test accounts can connect. (#464)</li><li>Calendar meetings: agents can add a Zoom, Webex or other meeting link, add or remove people, and give a reason when they cancel. (#456)</li><li>Calls: the ChatGPT plan's live voice is on by default (an off stays off), and a call you join in a group uses it like a 1:1. (#462, #461)</li><li>Calls: the call screen says Connected as soon as the agent talks, and the live voice's filler words stay out of the chat. (#459, #454)</li><li>Calls on the phone: louder call volume, and one tap switches the speaker. (#457)</li><li>Free voice: you hear the first line without waiting for the model to load, and the end summary follows the call's language. (#471)</li><li>Calls: the Luna gate asks once more when its answer is still missing after 2 seconds. (#477)</li><li>Phone: a big video, recording or picture from a chat now plays, and a big file can be saved: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). (#460)</li><li>Linux: when Autark cannot open your computer's password store, it explains in plain English what to do next. (#463)</li><li>Linux: screen tools get real window positions also when Autark was started outside the graphical login. (#466)</li><li>Tasks: when an Ollama model is too small for a task, the task says why and offers Choose model. (#465)</li><li>Models: a model that writes its tool call as text gives one plain line, and a stopped local server says \"Not running\". (#474, #475)</li><li>Pictures with the Google Antigravity login are paused until its file limit is checked; transcription with it keeps working. (#447)</li><li>Secure mode: a held request without a stored step is skipped, not guessed. (#452)</li><li>Old data: a profile set aside by 0.3.29–0.3.38 can be brought back with \"Bring back all my old data\" in Settings. (#429)</li><li>Files: Autark can make a letter as a PDF itself, and an .html file shows as a page, not as code. (#455)</li><li>Mail: a contact-stop list can be a path inside the workspace, so the same list works on every PC. (#473)</li><li>Privacy page: the Google user data section has the Limited Use sentence. (#458)</li><li>Behind the scenes: one shared wait engine for the tools that wait (#408), and a log of which engine answered each model try (#450).</li></ul><p>Coming from 0.3.39 or older? Please also read the notes of 0.3.40 (several PCs; an installed .deb has to be updated by hand one last time).</p><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb (not on the download page yet).</li><li>Android: full and lite APK (version code 46).</li><li>Not yet tried on real devices: the Mac app, this version's .deb on a real desktop, and this version's Android app on a phone.</li></ul>",
+    "tag": "v0.3.44",
+    "version": "0.3.44",
+    "date": "2026-12-10",
+    "title": "Version 0.3.44",
+    "summary": "<p>Autark 0.3.44 makes your own tasks easier to find and lets you type to an AI from the Android bubble while it uses your phone.</p><ul><li>Tasks: “Asked by you” shows what you handed off, who has it, and where it stands. Tasks waiting for your permission now say so and take you straight to the question.</li><li>Android: with the 0.3.44 app, type to the AI from its bubble. If a message cannot be sent, your words return to the input. The call button no longer waits for the chat name and can start with your last chat if none is chosen.</li><li>Android: when recording a code or pattern for the AI, you choose when recording starts and stops. Existing unlock recordings still work.</li><li>Calls: hourly and per-AI cooldown limits are gone. One ring per AI at a time, Display only, and quiet hours still apply.</li><li>Setup: plan options are clearer, and the first extra prompts wait until an AI has answered.</li><li>Calendar: calendars added by link are marked read-only, with an explanation of how to connect a calendar that can add appointments.</li><li>Faces and voices: agents missing a portrait or voice get a quiet task to make or choose one. Your own choices stay in place.</li><li>macOS: some older installs show two Keychain prompts once while Autark moves its saved key to its own name. Choose Allow for both.</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.43-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.44-mac-universal-notarized.dmg · 306 MB",
         "href": "/get/mac"
       },
       {
@@ -33,6 +33,46 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.44",
+      "link": "https://openautark.com/changelog/#v0.3.44",
+      "published": "2026-12-10T07:23:00Z",
+      "description": "Autark 0.3.44 makes your own tasks easier to find and lets you type to an AI from the Android bubble while it uses your phone. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-10",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.43",
+    "version": "0.3.43",
+    "date": "2026-12-09",
+    "title": "Version 0.3.43",
+    "summary": "<p>Autark 0.3.43 for Windows, macOS, Linux and Android – one-click Google and Microsoft calendars, calendar meetings with Zoom links, ChatGPT live voice on by default, big files on the phone, and a clearer Linux password-store message.</p><p>Changes</p><ul><li>Calendars: connect Google Calendar and Outlook / Microsoft 365 with one click in Settings › Calendar. While Autark's Google app is in testing, only approved test accounts can connect. (#464)</li><li>Calendar meetings: agents can add a Zoom, Webex or other meeting link, add or remove people, and give a reason when they cancel. (#456)</li><li>Calls: the ChatGPT plan's live voice is on by default (an off stays off), and a call you join in a group uses it like a 1:1. (#462, #461)</li><li>Calls: the call screen says Connected as soon as the agent talks, and the live voice's filler words stay out of the chat. (#459, #454)</li><li>Calls on the phone: louder call volume, and one tap switches the speaker. (#457)</li><li>Free voice: you hear the first line without waiting for the model to load, and the end summary follows the call's language. (#471)</li><li>Calls: the Luna gate asks once more when its answer is still missing after 2 seconds. (#477)</li><li>Phone: a big video, recording or picture from a chat now plays, and a big file can be saved: up to 100 MB in the Android app 0.3.43 (an older app still saves up to 25 MB and says so). (#460)</li><li>Linux: when Autark cannot open your computer's password store, it explains in plain English what to do next. (#463)</li><li>Linux: screen tools get real window positions also when Autark was started outside the graphical login. (#466)</li><li>Tasks: when an Ollama model is too small for a task, the task says why and offers Choose model. (#465)</li><li>Models: a model that writes its tool call as text gives one plain line, and a stopped local server says \"Not running\". (#474, #475)</li><li>Pictures with the Google Antigravity login are paused until its file limit is checked; transcription with it keeps working. (#447)</li><li>Secure mode: a held request without a stored step is skipped, not guessed. (#452)</li><li>Old data: a profile set aside by 0.3.29–0.3.38 can be brought back with \"Bring back all my old data\" in Settings. (#429)</li><li>Files: Autark can make a letter as a PDF itself, and an .html file shows as a page, not as code. (#455)</li><li>Mail: a contact-stop list can be a path inside the workspace, so the same list works on every PC. (#473)</li><li>Privacy page: the Google user data section has the Limited Use sentence. (#458)</li><li>Behind the scenes: one shared wait engine for the tools that wait (#408), and a log of which engine answered each model try (#450).</li></ul><p>Coming from 0.3.39 or older? Please also read the notes of 0.3.40 (several PCs; an installed .deb has to be updated by hand one last time).</p><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb (not on the download page yet).</li><li>Android: full and lite APK (version code 46).</li><li>Not yet tried on real devices: the Mac app, this version's .deb on a real desktop, and this version's Android app on a phone.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.43-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {
