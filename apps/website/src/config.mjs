@@ -126,7 +126,7 @@ export const platformKinds = [{ id: 'pc', label: 'PC' }, { id: 'phone', label: '
 // search results keep working. The older /download/<id> addresses keep working too: windows, mac, linux
 // and android are the platform pages now, checksums still redirects to the file.
 export const downloads = [
-  ...platforms.filter((p) => p.file).map(({ id, os, detail, file }) => ({ id, os, detail, file, path: `get/${id}` })),
+  ...platforms.filter((p) => p.file).map(({ id, os, detail, file }) => ({ id, os, detail: id === 'linux' ? 'x64 · AppImage' : detail, file, path: `get/${id}` })),
   { id: 'mac-zip', os: 'macOS (ZIP)', detail: 'Universal · Apple silicon + Intel · ZIP', file: NAMES.files.macZip, path: 'get/mac-zip' },
   // Ubuntu and Linux Mint get the .deb (first button on the Linux page); /get/linux stays the AppImage.
   { id: 'linux-deb', os: 'Linux (.deb)', detail: 'Ubuntu and Linux Mint · x64 · .deb', file: NAMES.files.linuxDeb, path: 'get/linux-deb' },
