@@ -9,9 +9,11 @@
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
@@ -58,6 +60,17 @@ public final class RecordRule {
         float[] from = points.get(0);
         for (float[] point : points) if (Math.hypot(point[0] - from[0], point[1] - from[1]) > reach) return true;
         return false;
+    }
+
+    /** What keypads write on the key that sends a typed code. */
+    private static final List<String> CONFIRM = Arrays.asList("ok", "enter", "eingabe", "eingabetaste", "bestätigen", "confirm", "✓", "✔");
+
+    /** Whether a row is the keypad's confirm key: Android's lock screen names it key_enter, other keypads write OK, Enter or ✓. */
+    static boolean confirmKey(List<Map<String, Object>> rows, int index) {
+        Object id = rows.get(index).get("id");
+        if (id instanceof String && ((String) id).endsWith(":id/key_enter")) return true;
+        String label = label(rows, index);
+        return label != null && CONFIRM.contains(label.toLowerCase(Locale.ROOT));
     }
 
     /** The index of the smallest clickable row holding (x, y), or -1. */

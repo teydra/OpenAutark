@@ -930,8 +930,8 @@ public final class UseService extends AccessibilityService {
      * phone.record_input: the small bar (RecordOverlay) until the person's Start – the phone works as always meanwhile and
      * nothing is seen –, then the recording state until Stop; each stroke between them is read – the element under each
      * point, from the window in front before the app got the touch – and then passed on to that app as it was made, so the
-     * screen reacts as if the layer were not there. "Try again" goes back to Start. On the lock screen only the last drawing,
-     * or the last run of taps, is kept (RecordSession.startsOver), with the screen it was made on. Answers the screen, the app, the strokes with
+     * screen reacts as if the layer were not there. "Try again" goes back to Start. On the lock screen only the last try – a
+     * drawing, or a run of taps up to the confirm key – is kept (RecordSession.startsOver), with the screen it was made on. Answers the screen, the app, the strokes with
      * their elements, the clickable boxes of that screen (else of the one at Start) and whether the screen changed. ✕ answers "cancelled", the time limit
      * "timeout"; neither keeps anything. A recording the app got more of than the recorder (RecordRule.incomplete) answers
      * "conflict" and keeps nothing either. One recording per phone: a second call is refused and the first left alone.
@@ -984,7 +984,9 @@ public final class UseService extends AccessibilityService {
                     List<Map<String, Object>> rows = rows(); // the window as the touch found it: the app has not had it yet
                     RecordScreen screen = seen.get();
                     if (screen == null) return; // "Try again" meanwhile: back at Start, nothing to add to
-                    if (session.startsOver(screen.locked && locked(), RecordRule.drawn(points, screen.size))) {
+                    boolean drawn = RecordRule.drawn(points, screen.size);
+                    int tapped = drawn ? -1 : RecordRule.hit(rows, points.get(0)[0], points.get(0)[1]);
+                    if (session.startsOver(screen.locked && locked(), drawn, tapped >= 0 && RecordRule.confirmKey(rows, tapped))) {
                         now.elements.clear();
                         now.known.clear();
                         now.firstDown = -1;
@@ -1061,7 +1063,11 @@ public final class UseService extends AccessibilityService {
             if (failed != null) { overlay.say(false); throw failed; }
             switch (session.phase()) {
                 case CANCELLED: throw new UseError("cancelled", "The person tapped ✕. Nothing was recorded.");
-                case TIMEOUT: overlay.say(true); throw new UseError("timeout", (seen.get() == null ? "No Start within " : "No Stop within ") + seconds + " s. Nothing was recorded.");
+                case TIMEOUT:
+                    overlay.say(true);
+                    String waited = (seen.get() == null ? "No Start within " : "No Stop within ")
+                            + (session.capped() ? 2 * seconds + " s in all." : seconds + " s.");
+                    throw new UseError("timeout", waited + " Nothing was recorded.");
                 default: break;
             }
             RecordTake last = take.get();

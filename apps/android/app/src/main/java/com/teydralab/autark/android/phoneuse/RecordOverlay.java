@@ -207,8 +207,9 @@ final class RecordOverlay {
     /** The words and buttons of the look the recording is in. */
     private void fillBar(boolean recording) {
         bar.removeAllViews();
-        addWords(recording ? "Enter your code or pattern, then tap Stop."
-                : again ? "Go back to the screen where you enter it, then tap Start."
+        // No "Try again" is the lock screen: a keypad that checks a PIN by itself shows no end of a wrong try (RecordSession.startsOver).
+        addWords(recording ? "Enter your code or pattern, then tap Stop." + (listener.redoAllowed() ? "" : " Typed a wrong number? Tap ✕ and start again.")
+                : again ? "Go back to the screen where you enter it, then tap Start. " + session.secondsLeftInAll(System.nanoTime()) + " s left in all."
                 : "To record your unlock, lock the phone first. Tap Start when the screen where you enter it is open.");
         List<TextView> buttons = new ArrayList<>();
         String cancelWord = "Cancel";

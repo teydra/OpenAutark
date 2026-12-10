@@ -43,6 +43,16 @@ public final class RecordRuleTest {
         check("FrameLayout".equals(element.get("cls")) && "1".equals(element.get("label")) && element.get("b") != null, "the element keeps class, bounds and label");
         check(RecordRule.clickables(rows).size() == 3, "every clickable box is in the fingerprint");
 
+        // the keypad's confirm key ends a try (RecordSession.startsOver)
+        check(RecordRule.confirmKey(rows, 3), "a key that says OK");
+        check(!RecordRule.confirmKey(rows, 1), "a digit is no confirm key");
+        Map<String, Object> enter = row(-1, "ViewGroup", null, true, 700, 1000, 900, 1200);
+        enter.put("id", "com.android.systemui:id/key_enter"); // the lock screen's own key, in any language
+        check(RecordRule.confirmKey(Arrays.asList(enter), 0), "Android's key_enter");
+        Map<String, Object> arrow = row(-1, "ImageButton", null, true, 700, 1000, 900, 1200);
+        arrow.put("desc", "Enter");
+        check(RecordRule.confirmKey(Arrays.asList(arrow), 0), "an unnamed key described as Enter");
+
         int[] screen = { 1080, 2316 };
         check(!RecordRule.drawn(Arrays.asList(new float[] { 300, 1500, 0 }, new float[] { 330, 1520, 90 }), screen), "a tap that wobbles is a tap");
         check(RecordRule.drawn(Arrays.asList(new float[] { 270, 1300, 0 }, new float[] { 540, 1300, 200 }), screen), "from one pattern dot to the next is a drawing");
