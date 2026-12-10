@@ -67,9 +67,12 @@ export function resumeWordFor(own: readonly string[] | undefined, language: stri
   return (language ?? '').toLowerCase().startsWith('de') ? 'weiter' : 'continue';
 }
 
-/** "Leadership · 3:12". */
-export function titleLine(title: string, startedAt: number, now: number): string {
-  return `${title} · ${callLength(now - startedAt)}`;
+/**
+ * "Leadership · 3:12"; "Connecting… · Leadership" (no clock) while this device's voice is not yet connected – the state
+ * first, so a long chat name cannot cut it off.
+ */
+export function titleLine(title: string, startedAt: number, now: number, connecting = false): string {
+  return connecting ? `Connecting… · ${title}` : `${title} · ${callLength(now - startedAt)}`;
 }
 
 /** One caption line as the screen draws it: who, the heard part and (cut by barge-in) the unheard rest; partial = greyed. */

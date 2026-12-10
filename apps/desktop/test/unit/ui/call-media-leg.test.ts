@@ -14,7 +14,9 @@ import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts
 import { MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
-import { LiveFailed, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
+import { phaseOf, statusLine } from '../../../src/ui/chat/call/call-card-model.ts';
+import { titleLine } from '../../../src/ui/calls/in-call-model.ts';
 
 const CHAT = 'ch_medialeg001';
 const CALL = 'call_leg_1';
@@ -105,7 +107,14 @@ test('media leg: the offer goes to the runtime, the answer is set, the voice pla
   assert.equal(h.audio.srcObject, remote);
   assert.equal(h.audio.autoplay, true);
   assert.equal(h.audio.played, 1);
+  assert.deepEqual(e.phases, [], 'the answer is set, but the connection is not up: nothing is listening yet');
+  h.peer.state('connecting');
+  assert.deepEqual(e.phases, []);
+  h.peer.state('connected');
   assert.deepEqual(e.phases, ['listening']);
+  h.peer.state('disconnected');
+  h.peer.state('connected');
+  assert.deepEqual(e.phases, ['listening'], 'said once');
   assert.ok(!h.calls.some((one) => one.method === 'calls.voiceEvents'), 'the runtime holds the sideband – nothing is relayed');
   leg.stop();
   assert.equal(h.peer.closed, true);
@@ -220,6 +229,7 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   await startLive(CHAT, (reason) => { ended.push(reason); }, null, undefined, h.deps);
   assert.deepEqual(h.calls[0], { method: 'calls.start', params: { conversationId: CHAT } });
   assert.equal(realtimeChat.peek(), CHAT);
+  h.peer.state('connected');
   assert.equal(realtimePhase.peek(), 'listening');
   stopRealtime();
   assert.equal(realtimeChat.peek(), null);
@@ -242,6 +252,35 @@ test('startLive: the call card shows the live call, End ends it; a voice that ca
   assert.equal(realtimeChat.peek(), null);
   assert.ok(!failing.calls.some((one) => one.method === 'calls.end'), 'the fallback takes the call, it does not end');
   assert.equal(failing.mics[0].stream.tracks[0].stopped, true);
+});
+
+test('startLive: the card and the call bar say Connecting… until the connection is up, then Listening; a connect that fails ends the leg with why', async () => {
+  const said = () => statusLine(phaseOf(realtimeChat.peek() ? realtimePhase.peek() : undefined, undefined), 1_000, 4_000);
+  {
+    const h = harness();
+    await startLive(CHAT, () => undefined, null, undefined, h.deps);
+    assert.equal(said(), 'Connecting…');
+    assert.equal(legConnecting(CHAT), true);
+    assert.equal(legConnecting('ch_other'), false, 'only this call');
+    assert.equal(titleLine('Team', 1_000, 4_000, legConnecting(CHAT)), 'Connecting… · Team', 'no clock before anyone hears; the state first, never cut off');
+    h.peer.state('connected');
+    assert.equal(said(), 'Listening · 0:03');
+    assert.equal(legConnecting(CHAT), false);
+    assert.equal(titleLine('Team', 1_000, 4_000, legConnecting(CHAT)), 'Team · 0:03');
+    stopRealtime();
+  }
+  {
+    const h = harness();
+    const ended: Array<string | undefined> = [];
+    await startLive(CHAT, (reason) => { ended.push(reason); }, null, undefined, h.deps);
+    h.peer.state('connecting');
+    h.peer.state('failed');
+    assert.deepEqual(ended, ['The live voice ended – using the free voice.']);
+    assert.equal(realtimeChat.peek(), null);
+    assert.equal(legConnecting(CHAT), false);
+    assert.equal(h.peer.closed, true);
+    assert.equal(h.mics[0].stream.tracks[0].stopped, true);
+  }
 });
 
 test('media leg: a mute voice (autark.voice_renew) – a fresh connection on the same mic offers again, takes over, the old one closes without ending the leg', async () => {
@@ -428,6 +467,7 @@ test('mouth: a refused offer or a lost connection drops the mouth quietly and te
   let refuse = false;
   const m = await withMouths({ answer: async () => { if (refuse) throw new Error('No plan voice can open another session.'); return { sdp: 'v=0\r\no=- answer' }; } });
   m.voiceOn(0);
+  m.peers[0].state('connected');
   refuse = true;
   await m.mouth(AVA);
   assert.equal(m.peers[1].closed, true);

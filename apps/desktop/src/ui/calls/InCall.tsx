@@ -23,7 +23,7 @@ import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
 import { speechPulls } from '../settings/speech-models.ts';
 import { voiceLoadingLine } from '../settings/speech-models-text.ts';
-import { liveMiss } from '../chat/call/realtime-call.ts';
+import { legConnecting, liveMiss } from '../chat/call/realtime-call.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
@@ -56,6 +56,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const caption = captionView(state.caption, state.stop ? 2 : 3);
   const muted = callMuted.value;
   const stopped = !!state.stop;
+  const connecting = legConnecting(state.conversationId); // nobody hears the person yet: the title says so, not a clock
   // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
   const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
@@ -65,8 +66,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
     <section class={`in-call ${props.layout}${stopped ? ' stopped' : ''}${state.voice?.mode === 'quiet' ? ' quiet' : ''}`} aria-label={`Call in ${title}`} data-call={state.callId}>
       <header class="in-call-head">
         {props.onMinimize && <button type="button" class="icon-button small" aria-label="Shrink the call" title="Shrink the call" onClick={props.onMinimize}><Icon name="caret-down" size={18} /></button>}
-        <span class="in-call-title tabular">{titleLine(title, state.startedAt, now)}</span>
-        <VoiceSwitch conversationId={state.conversationId} voice={state.voice} ranMs={now - state.startedAt} conversation={voiceSessions.value.some((chat) => chat.conversationId === state.conversationId)} />
+        <span class="in-call-title tabular">{titleLine(title, state.startedAt, now, connecting)}</span>
+        <VoiceSwitch conversationId={state.conversationId} voice={state.voice} ranMs={now - state.startedAt} conversation={voiceSessions.value.some((chat) => chat.conversationId === state.conversationId)} connecting={connecting} />
         <button ref={addAnchor} type="button" class="icon-button small" aria-label="Add to the call" title="Add to the call" onClick={() => setAdding(!adding)}>
           <Icon name="plus" size={18} />
         </button>

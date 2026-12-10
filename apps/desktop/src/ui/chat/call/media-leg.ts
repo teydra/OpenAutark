@@ -10,7 +10,8 @@
 // F3 mouths: 'autark.mouth' opens or closes an agent's own voice beside this one (mouth-leg.ts); a stop never mutes a mouth,
 // the runtime closes it. This connection stays the call's one ear.
 // Mute (mute.ts) disables the microphone track; the call card's meters (levels.ts) read the microphone and the voice
-// through analysers on the output made in the tap; realtimePhase follows the voice's level.
+// through analysers on the output made in the tap; realtimePhase turns 'listening' once the connection is up (an answer set
+// is not yet a connection) and then follows the voice's level.
 // The leg ends when its connection fails, when the call is gone from calls.live (ended elsewhere), or when another device
 // holds it (TAKEN_OVER, no fallback).
 // Decision: no trickle – the offer goes out once gathering is complete or after GATHER_MS with the candidates it has
@@ -157,7 +158,6 @@ export class MediaLeg {
       d.every(METER_MS, () => this.measure()),
       d.watchCalls(() => this.watch()),
     );
-    this.events.phase('listening');
   }
 
   /** Another microphone during the call (remembered for the next one too). */
@@ -309,7 +309,8 @@ export class MediaLeg {
 
   private state(state: string): void {
     if (this.closed) return;
-    if (state === 'connected') { this.connected = true; return; }
+    // nobody hears the person before this: only now is the call "listening" (until then the screens say "Connecting…")
+    if (state === 'connected') { if (!this.connected && !this.speaking) this.events.phase('listening'); this.connected = true; return; }
     if (state === 'failed' || (state === 'closed' && this.connected)) this.end(fallbackLine('ended', 'talker'));
   }
 
