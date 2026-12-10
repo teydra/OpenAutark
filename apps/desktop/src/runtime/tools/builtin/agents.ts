@@ -1,6 +1,6 @@
 // Org tools: who is in the company and editing agents (hiring, templates and archiving: agents-org.ts; giving work to a
 // colleague is tasks.add / tasks.update for).
-// Owns: agents.list (each agent with its avatar kind and palette colour, B-044, and its status: paused, working while it
+// Owns: agents.voices (org/voices.ts); agents.list (each agent with its avatar kind and palette colour, B-044, and its status: paused, working while it
 // has a running run – chat/live.ts allActivity –, open while it is not running but has work left, else idle – 04.12.2026:
 // idle/presence.ts presenceOf, with `open` (tasks), `nextLook` and `stuck`),
 // agents.update (including the PC an agent works on, `device`, B-044 its home project – `home`, agent-home.ts –, who a report reports to, its space,
@@ -37,6 +37,7 @@ import { moveRefused, movingMyself } from '../../agents/move.ts';
 import { allActivity } from '../../chat/live.ts';
 import { presenceOf } from '../../idle/presence.ts';
 import { profileZone, stampText } from '../../context/time.ts';
+import { voiceList } from '../../org/voices.ts';
 
 /** Review L3: what agents.update says when a part of my work tries to change my own PC. */
 export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from a part of my work – this part goes on where it is.';
@@ -291,4 +292,16 @@ function worksOnLabel(ctx: ToolContext, value: number): string {
   return 'error' in pc ? `PC ${value}` : pc.name;
 }
 
-export const agentTools: ToolDef[] = [listAgents, updateAgent];
+const listVoices = defineTool<Record<string, never>>({
+  name: 'agents.voices',
+  description: 'Lists the voices this company\'s calls can speak: id, tone (low or high) and takenBy, the agents who have it. agents.update voice: { name } takes one of these ids.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  category: 'read',
+  needs: {},
+  describe: () => internal('List voices'),
+  async run(_args, ctx) {
+    return json(voiceList(ctx.services));
+  },
+});
+
+export const agentTools: ToolDef[] = [listAgents, updateAgent, listVoices];
