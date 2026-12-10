@@ -46,6 +46,17 @@ test('files.print stores the printed page under its name: a chat attachment by i
   assert.equal(printed.length, 2);
 });
 
+test('files.print: an .html file is HTML by its type, also as a fragment without doctype or <html> – never read as Markdown', async (t) => {
+  const printed: string[] = [];
+  const f = setup(async (html) => { printed.push(html); return new TextEncoder().encode('%PDF-1.4 fake'); });
+  t.after(f.cleanup);
+  const fragment = '<h1>Brief</h1>\n\n    <p>eingerückt</p>\n\nZwei **Sterne** bleiben.';
+  const stored = await upload(f, 'Brief.html', fragment, 'text/html');
+  await f.owner.call<FileRef>('files.print', { id: stored.id });
+  assert.ok(printed[0]!.includes(`<body>${fragment}</body>`), 'the fragment goes into the page as it is');
+  assert.match(printed[0]!, /^<!doctype html><html><head><meta charset="utf-8"><title>Brief<\/title><style>@page \{ size: A4/);
+});
+
 test('files.print: a file that is no page, a page too large, no printer and a stranger\'s id – each says so', async (t) => {
   const f = setup(async () => new Uint8Array([1]));
   t.after(f.cleanup);

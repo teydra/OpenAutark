@@ -24,7 +24,7 @@ import { personUpload } from '../../people/uploads.ts';
 import { ChunkUploads, base64Length, decodeBase64, safeFileName } from '../uploads.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { onDevice, TEXT_MAX_BYTES } from './files-path.ts';
-import { printPage } from '../../files/print-page.ts';
+import { htmlPage } from '../../files/print-page.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { needBlob } from '../../devices/sync/blobs.ts';
 import { filePath } from '../../security/rpc-needs.ts';
@@ -288,7 +288,7 @@ export function register(table: HandlerTable): void {
     if (!ctx.services.host.printPdf) throw new WorkforceError('unavailable', 'This PC cannot print pages: it runs without its window.');
     const name = path.basename(file.name).replace(/\.[^.]*$/, '') || 'page';
     const page = new TextDecoder('utf-8').decode(await ctx.services.files.read(file.id));
-    return ctx.services.files.put(await ctx.services.host.printPdf(printPage(page, name)), `${name}.pdf`, 'application/pdf');
+    return ctx.services.files.put(await ctx.services.host.printPdf(htmlPage(page, name)), `${name}.pdf`, 'application/pdf');
   });
 
   table.add('files.openPath', { agent: filePath('read'), secure: true, params: {

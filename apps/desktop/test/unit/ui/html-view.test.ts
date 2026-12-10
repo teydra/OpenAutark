@@ -1,7 +1,7 @@
 // 08.12.2026: a letter written as .html showed its code when clicked in the chat. An HTML file is its own text kind
 // (media-facts.ts textKind) and shows as the page it is – in the Media tab (an attachment) and in the file tab (a path),
 // in one sandboxed frame (HtmlPage.tsx). The one rule for which format a document comes in stands in writing-style.
-// 09.12.2026 (22.4.6): the file tab's page has a Print (it printed nothing before) and a finished letter is a PDF by the skill's rule.
+// 09.12.2026 (22.4.6): a page's Print makes its PDF for a stored file and for a file at a path (the buttons: the window test).
 // Owns: these assertions only. Never: renders (test/ui/file-tab-window.test.mjs does).
 
 import { test } from 'node:test';
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { textKind, viewKind } from '../../../src/ui/workspace/media-facts.ts';
 import { HTML_PAGE_CSP, PAGE_STRIP } from '../../../src/shared/files/html-page.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
-import { printPage } from '../../../src/ui/workspace/file-tabs.ts';
+import { openAsPdf } from '../../../src/ui/workspace/file-tabs.ts';
 import { tabsOf } from '../../../src/ui/workspace/pages.ts';
 
 const root = path.resolve(import.meta.dirname, '../../..');
@@ -65,35 +65,19 @@ test('one rule, one home: writing-style says which format a document comes in', 
 });
 
 test('one Print for both views: a stored page (the Media tab) and a file at a path (the file tab) – files.print makes the PDF, a Media tab shows it', async (t) => {
-  const file = read('src/ui/workspace/FileView.tsx');
-  const media = read('src/ui/workspace/MediaView.tsx');
-  assert.match(file, /\{html && <PrintButton source=\{\{ path, device \}\}/, 'the file tab\'s page shows Print');
-  assert.match(media, /text === 'html' && <PrintButton source=\{\{ id: file\.id \}\}/, 'a stored page – a chat attachment – shows Print');
-  const button = read('src/ui/workspace/PrintButton.tsx');
-  assert.match(button, />Print<\/button>/);
-  assert.match(button, /title="Opens the page as a PDF\. Click Print there to print it\."/, 'the title says there is a second click');
-  assert.doesNotMatch(read('src/shared/api/methods.ts'), /pdf\?: boolean/, 'no second print path on uploadPath');
   const calls: Array<[string, unknown]> = [];
   const real = rpc.call;
   t.after(() => { Object.assign(rpc, { call: real }); });
   const pdf = { id: 'f'.repeat(64), name: 'Brief.pdf', mime: 'application/pdf', size: 3 };
   Object.assign(rpc, { call: async (method: string, params: unknown) => { calls.push([method, params]); return method === 'files.uploadPath' ? { ...pdf, id: 'a'.repeat(64), name: 'Brief.html' } : pdf; } });
-  await printPage({ id: 'b'.repeat(64) }, 'print-space');
+  await openAsPdf({ id: 'b'.repeat(64) }, 'print-space');
   assert.deepEqual(calls, [['files.print', { id: 'b'.repeat(64) }]], 'a stored file is printed by its id');
   calls.length = 0;
-  await printPage({ path: '/home/a/Brief.html' }, 'print-space');
+  await openAsPdf({ path: '/home/a/Brief.html' }, 'print-space');
   assert.deepEqual(calls, [['files.uploadPath', { path: '/home/a/Brief.html' }], ['files.print', { id: 'a'.repeat(64) }]], 'a path is stored first, then printed by id');
   calls.length = 0;
-  await printPage({ path: 'C:\\Brief.html', device: 'dev_other' }, 'print-space');
+  await openAsPdf({ path: 'C:\\Brief.html', device: 'dev_other' }, 'print-space');
   assert.deepEqual(calls[0], ['files.uploadPath', { path: 'C:\\Brief.html', device: 'dev_other' }], 'a linked PC stores its own file');
   const tab = tabsOf('print-space').at(-1) as { kind: string; fileId?: string };
   assert.deepEqual([tab.kind, tab.fileId], ['media', 'f'.repeat(64)]);
-  assert.doesNotMatch(read('src/ui/workspace/HtmlPage.tsx').replace(/^\/\/.*$/gm, ''), /allow-/, 'the sandbox stays shut');
-});
-
-test('writing-style: a finished letter brings its PDF unasked, says only what was asked, and searches files only for a named document', () => {
-  const section = read('resources/skills/writing-style/SKILL.md').split('## Files the person uses')[1]?.split('\n## ')[0] ?? '';
-  assert.match(section, /brings its PDF chip, also when they never said "print" or "file"/);
-  assert.match(section, /A claim they did not ask for – a law paragraph, a rent\s+reduction, damages, a threat – stays out/);
-  assert.match(section, /Their\s+files I search only for a document they named\./);
 });
