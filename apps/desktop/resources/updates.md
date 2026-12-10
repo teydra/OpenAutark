@@ -5,9 +5,15 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
-## 0.3.47
+## 0.3.48
 
 API keys: a key whose start names its maker (sk-ant- Anthropic, sk-proj- OpenAI, AIza Google, sk-or- OpenRouter, gsk_ Groq, xai- xAI, sk_ ElevenLabs) is never sent to another provider. Pasted into the key form, it switches the Provider to its maker; Test and Add refuse it for another named provider with one line, before anything is sent. Nothing for me to put right on a PC.
+Nothing from an older version has to be repaired.
+
+## 0.3.47
+
+Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.
+Nothing from an older version has to be repaired.
 
 ## 0.3.46
 
