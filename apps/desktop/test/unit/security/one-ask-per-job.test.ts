@@ -284,3 +284,22 @@ test('phone.status storage: free space and the biggest kinds and apps from disks
   });
   assert.equal(parseStorage('nothing here'), undefined);
 });
+
+
+test('late job yes authorizes nothing; the resumed step asks once, then runs', async () => {
+  const h = setup('en');
+  const controller = new AbortController();
+  const registry = new Registry({ services: () => h.services });
+  for (const tool of tools(false)) registry.register(tool);
+  const ctx: ToolContext = { agent: h.org.require('ag_clara'), runId: 'run_old', conversationId: h.chat.id, mode: 'general', services: h.services, signal: controller.signal, status: () => {} };
+  const first = registry.call('phone.tap', { x: 1, y: 1 }, ctx, 'first');
+  while (!h.sec.requests().length) await new Promise((resolve) => setTimeout(resolve, 2));
+  const id = h.sec.requests()[0].id;
+  controller.abort();
+  const stopped = await first;
+  assert.ok(!JSON.stringify(stopped).includes('ran'));
+  h.sec.answer(id, 'once');
+  const { asks, results } = await replay(h, tools(false), [['phone.tap', { x: 1, y: 1 }], ['phone.tap', { x: 2, y: 2 }]], 'run_new');
+  assert.equal(asks.length, 1);
+  assert.ok(results.every((result) => result.includes('ran')));
+});

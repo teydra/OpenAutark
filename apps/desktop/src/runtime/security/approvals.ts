@@ -25,6 +25,8 @@ const NS = 'security.approvals';
 /** A request with what the runtime needs besides what the person sees. */
 export interface StoredRequest extends ApprovalRequest {
   fingerprint: string;
+  /** Job step with unknown scope: a late answer cannot be reused. */
+  noLateGrant?: boolean;
   /** The agent's task when it asked (its wake goes there). */
   taskId?: string;
   /** Secure mode itself held the step (Trust AI would not): the to-do says so (service.ts bySecure). */
@@ -81,8 +83,8 @@ export class Approvals {
   }
 
   /** The request this agent already has for the same step. */
-  find(agentId: string, fingerprint: string): StoredRequest | undefined {
-    for (const request of this.pending.values()) if (request.agentId === agentId && request.fingerprint === fingerprint) return request;
+  find(agentId: string, fingerprint: string, runId?: string): StoredRequest | undefined {
+    for (const request of this.pending.values()) if (request.agentId === agentId && request.fingerprint === fingerprint && request.runId === runId) return request;
     return undefined;
   }
 

@@ -157,6 +157,7 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
   for (const declaredNeed of needs) {
     const need = await scoped(security, tool, declaredNeed, args, action, ctx);
     const request = requestOf(tool, need, args, action, ctx);
+    if (declaredNeed.job && !need.job) request.noLateGrant = true;
     const result = await security.gate(request);
     if (!result.ok) return { refused: result.text };
     // A yes for one app never becomes a step in another: the app may have changed while the call waited for the answer

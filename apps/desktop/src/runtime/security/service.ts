@@ -67,6 +67,7 @@ export interface GateRequest {
   scope?: JobScope;
   /** Same tool + same arguments → same fingerprint ("once" lets one later identical call through). */
   fingerprint: string;
+  noLateGrant?: boolean;
   chatId?: string;
   /** The agent's task, when the call belongs to one (the wake after a late answer goes there). */
   taskId?: string;
@@ -159,9 +160,9 @@ export class Security implements SecurityService {
     }
     const store = this.approvals();
     if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true }; // allowed for this job already
-    if (store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
+    if (!req.noLateGrant && !req.job && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
-    const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability, secure, stepOf(req));
+    const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), this.lang(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
@@ -190,7 +191,7 @@ export class Security implements SecurityService {
 
   requests(): ApprovalRequest[] {
     const lang = this.lang();
-    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, scope: _p, ...shown }) => ({
+    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, scope: _p, noLateGrant: _n, ...shown }) => ({
       ...shown,
       // a request kept from before it had them (the kv table survives an update)
       sentence: shown.sentence || plainSentence({ capability: shown.capability }, lang), detail: shown.detail || shown.summary,
@@ -210,10 +211,11 @@ export class Security implements SecurityService {
       const patch = { security: opened(securityOf(s.settings.get()), request.capability, answer === 'place' ? request.place : undefined) } as Parameters<typeof s.settings.update>[0];
       actingAs({ kind: 'person', name: this.personName() }, patch, () => s.settings.update(patch)); // the change log names the person
     }
-    if (answer === 'once' && request.job && request.runId) store.allowJob(request.runId, request.agentId, request.capability, request.job, request.scope?.id); // before the waiting calls go on
     const settled = store.settle(id, answer);
     if (!settled) return;
-    if (answer === 'once' && !settled.waited && !request.job) store.grant(request.agentId, request.fingerprint);
+    // Only the still-waiting step can authorize a job. A late yes must not authorize a resumed run.
+    if (answer === 'once' && settled.waited && request.job && request.runId) store.allowJob(request.runId, request.agentId, request.capability, request.job, request.scope?.id);
+    if (answer === 'once' && !settled.waited && !request.job && !request.noLateGrant) store.grant(request.agentId, request.fingerprint);
     if (answer !== 'decline' && request.capability === 'computer' && request.place?.kind === 'app') this.onceApps.set(request.place.value, s.clock.now());
     const lang = this.lang();
     if (request.todoId) closeApprovalTodo(s, request.todoId, answer, answerWords(request, answer, lang));
@@ -307,7 +309,7 @@ export class Security implements SecurityService {
       sentence: this.sentence(req, capability, this.lang(), isFolder, place),
       detail: this.redact(detailOf(req.ask, summary)),
       ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
-      ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}), ...(req.scope ? { scope: req.scope } : {}),
+      ...(req.noLateGrant ? { noLateGrant: true } : {}), ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}), ...(req.scope ? { scope: req.scope } : {}),
     };
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');
