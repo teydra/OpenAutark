@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.45
 
 Models: the owner can approve a direct Anthropic API key for prepaid credits on this PC after checking that its Anthropic account has a credit balance, no payment method, and no auto-reload. With paid fallback off, Autark uses the approved key only when all eligible plans report their included quota is exhausted. If the key changes or its credits run out, Autark waits for the owner to check and confirm it again. Other API keys stay blocked.
+Mac: when the one-time Keychain copy at the first start after the rename was refused or not answered within 2 minutes, the box now offers Try again (Autark starts anew and macOS asks again) and Quit Autark, and both really close Autark – also Quit from the menu or the Dock. Nothing is changed before that: the data stays where it is and the original key stays untouched, so no new key is made. A data folder that holds only the key-name note is no longer set aside before the copy. Nothing on a PC needs repairing.
 
 ## 0.3.44
 
