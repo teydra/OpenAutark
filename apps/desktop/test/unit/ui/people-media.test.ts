@@ -78,9 +78,10 @@ function pair() {
     const local = left.channel!;
     const remote = new FakeChannel(local.label);
     local.other = remote; remote.other = local;
-    right.ondatachannel?.({ channel: remote });
+    // Chromium can dispatch datachannel at the answerer with readyState already open.
     local.readyState = remote.readyState = 'open';
-    local.onopen?.(); remote.onopen?.();
+    right.ondatachannel?.({ channel: remote });
+    local.onopen?.();
   };
   const close = async () => { alex.close(); sam.close(); await settle(); };
   return { a, b, alex, sam, connect, close };
@@ -151,8 +152,11 @@ test('the agents\' voice goes on its own slot, is heard apart from the person, i
   await settle();
   assert.deepEqual([(t.a.mic as unknown as { enabled: boolean }).enabled, (voice as unknown as { enabled: boolean }).enabled], [false, true]);
 
+  // Chromium can keep the remote voice track unmuted after replaceTrack(null).
+  from.slots[1].changed = undefined;
   t.alex.setVoice(null);
   await settle();
+  assert.equal(t.b.media.at(-1)!.voice, undefined);
   assert.equal(t.b.media.at(-1)!.voiced, false);
   assert.deepEqual([...peerVoiced.value], []);
   await t.close();
@@ -281,5 +285,13 @@ test('media control starts off, ignores invalid data and clears on close without
   assert.equal(h.b.media.at(-1)?.video, undefined);
   assert.equal(sender.offers, 1);
   assert.equal(receiver.offers, 0);
+  await h.close();
+});
+
+test('an already-open answerer channel publishes its current video state without waiting for open', async () => {
+  const h = pair();
+  h.sam.setVideo({ kind: 'screen', track: track('video') });
+  await h.connect();
+  assert.equal(h.a.media.at(-1)?.video?.kind, 'screen');
   await h.close();
 });

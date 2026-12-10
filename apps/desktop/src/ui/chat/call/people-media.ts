@@ -53,6 +53,7 @@ export class PeerSlots {
   private sent: { voice: MediaStreamTrack | null; camera: MediaStreamTrack | null; screen: MediaStreamTrack | null } = { voice: null, camera: null, screen: null };
   private out: Outgoing = { voice: null, video: null };
   private queue: Promise<void> = Promise.resolve();
+  private voiceOn = false;
   private selected: 'camera' | 'screen' | 'off' = 'off';
   private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
@@ -127,11 +128,15 @@ export class PeerSlots {
   /** A remote slot; tracks report their current activity through mute/unmute. */
   got(role: 'voice' | 'camera' | 'screen', stream: MediaStream): void { this.heard[role] = stream; }
 
-  select(value: 'camera' | 'screen' | 'off'): void { this.selected = value; }
+  select(value: 'camera' | 'screen' | 'off', voiceOn: boolean): void {
+    this.selected = value;
+    this.voiceOn = voiceOn;
+  }
 
   media(): PeerMedia {
     const active = (stream?: MediaStream): boolean => !!stream?.getTracks().some((track) => !track.muted && track.readyState !== 'ended');
-    const { voice, camera, screen } = this.heard;
+    const { camera, screen } = this.heard;
+    const voice = this.voiceOn ? this.heard.voice : undefined;
     const kind = this.selected === 'off' ? null : this.selected;
     const video = kind === 'screen' ? screen : camera;
     return {

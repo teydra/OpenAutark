@@ -30,6 +30,8 @@ export const RETRIES = 3;
 
 interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
 const MEDIA_CHANNEL = 'autark-media-state-v1';
+type VideoState = NonNullable<Outgoing['video']>['kind'] | 'off';
+type MediaState = `${'0' | '1'}:${VideoState}`;
 
 /** The part of RTCPeerConnection this file uses (the browser's, or a test's fake). */
 export interface PeerLike extends SlotPeer {
@@ -66,7 +68,7 @@ export interface PeopleAudioDeps {
   wait?(ms: number): Promise<void>;
 }
 
-interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; channel?: MediaChannel }
+interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; channel?: MediaChannel; published?: MediaState }
 
 /** The SDP as it goes out: its Opus line asks the far side for mono, FEC, DTX and at most AUDIO_MAX_BPS. */
 export function tunedOpus(sdp: string): string {
@@ -150,7 +152,10 @@ export class PeopleAudio {
   private change(next: Outgoing): void {
     this.sending = next;
     if (this.closed) return;
-    for (const link of this.links.values()) { this.publish(link); void link.slots.send(next); }
+    for (const link of this.links.values()) {
+      this.publish(link);
+      void link.slots.send(next);
+    }
   }
 
   private greet(id: string): void {
@@ -170,20 +175,23 @@ export class PeopleAudio {
     const link: Link = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? []) };
     this.links.set(id, link);
     const bind = (channel: MediaChannel) => {
-      if (channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
+      if (this.links.get(id) !== link || channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
       link.channel = channel;
       channel.onopen = () => { if (this.links.get(id) === link) this.publish(link); };
       channel.onmessage = (event) => {
         if (this.links.get(id) !== link || link.channel !== channel) return;
-        if (event.data !== 'off' && event.data !== 'camera' && event.data !== 'screen') return;
-        link.slots.select(event.data);
+        const state = typeof event.data === 'string' ? /^([01]):(off|camera|screen)$/.exec(event.data) : null;
+        if (!state || state[0] !== event.data) return;
+        link.slots.select(state[2] as VideoState, state[1] === '1');
         this.deps.media?.(id, link.slots.media());
       };
       channel.onclose = () => {
         if (this.links.get(id) !== link || link.channel !== channel) return;
-        link.slots.select('off');
+        link.slots.select('off', false);
         this.deps.media?.(id, link.slots.media());
       };
+      // The receiver may see an already-open channel in datachannel. Keep the initial state even in that order.
+      this.publish(link);
     };
     if (offerer && pc.createDataChannel) bind(pc.createDataChannel(MEDIA_CHANNEL, { ordered: true }));
     if (!offerer) pc.ondatachannel = (event) => bind(event.channel);
@@ -203,8 +211,10 @@ export class PeopleAudio {
     const stream = await this.microphone();
     if (this.links.get(id) !== link) return undefined;
     const track = stream?.getAudioTracks()[0];
-    if (!track || !stream) pc.addTransceiver('audio', { direction: 'recvonly' });
-    else {
+    if (!track || !stream) {
+      // The incoming offer already creates the answerer's receive-only mic slot. Adding another leaves an unnegotiated one.
+      if (offerer) pc.addTransceiver('audio', { direction: 'recvonly' });
+    } else {
       const sender = pc.addTrack(track, stream);
       const parameters = sender.getParameters?.();
       if (parameters && sender.setParameters) {
@@ -263,9 +273,12 @@ export class PeopleAudio {
   }
 
   private publish(link: Link): void {
-    if (link.channel?.readyState === 'open') {
-      try { link.channel.send(this.sending.video?.kind ?? 'off'); } catch { /* closing */ }
-    }
+    const state: MediaState = `${this.sending.voice ? '1' : '0'}:${this.sending.video?.kind ?? 'off'}`;
+    if (state === link.published || link.channel?.readyState !== 'open') return;
+    try {
+      link.channel.send(state);
+      link.published = state;
+    } catch { /* closing */ }
   }
 
   private drop(id: string): void {
