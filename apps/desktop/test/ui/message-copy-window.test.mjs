@@ -141,9 +141,10 @@ test('a long press on a message selects text natively; the menu is the More butt
   await shot('copy-390-more-menu-light');
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
-  // The mouse: its right click on marked text offers Copy selection.
+  // The mouse: its right click on marked text offers Copy selection (on the marked words – a click beside them drops the selection).
   await mark();
-  await message.locator('.message-content').click({ button: 'right', position: { x: 20, y: 10 } });
+  const words = await page.evaluate(() => { const box = getSelection().getRangeAt(0).getClientRects()[0]; return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; });
+  await page.mouse.click(words.x, words.y, { button: 'right' });
   await menu.waitFor({ timeout: 5_000 });
   assert.ok((await entries()).includes('Copy selection'), 'a mouse keeps Copy selection');
   await closeMenu();
