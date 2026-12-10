@@ -15,6 +15,7 @@
 // are still one device). The days never leave the PC, and a day on which no count got through is not among them. Always on since 02.12.2026 (owner: no switch; settings.usage.count
 // is still accepted in an old settings file but ignored, a stored false too). A build that is not packaged
 // (a developer's, a test, headless) never reaches Google: only a loopback receiver of a test is answered.
+// AUTARK_NO_COUNT (any non-empty value, 10.12.2026) switches the count off: nothing is read, sent or written.
 // A failed count is dropped: no retry in the same hour, no queue, never awaited by the app, nothing logged.
 // Owns: when a count is due, the state file and the request. Never: blocks a turn or a send, retries, or reads what it sends.
 
@@ -58,6 +59,7 @@ export class UsageCount {
   }
 
   private count(): void {
+    if (process.env.AUTARK_NO_COUNT) return; // a test setup, or a PC that is not to be counted
     const s = this.services();
     const hour = hourKey(s.clock.now());
     if (hour === this.tried) return;

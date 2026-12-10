@@ -95,6 +95,7 @@ import { DispatcherImpl } from '../agents/dispatcher.ts';
 import { TurnMemoryGate, systemTurnMemory } from '../agents/dispatch-memory.ts';
 import { relieveMemory } from '../agents/memory-relief.ts'; // 08.12.2026
 import { HeavyApps, MemoryReadings } from '../system/memory-reading.ts'; // 08.12.2026
+import { watchLoopLag } from '../system/loop-lag.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
 import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
@@ -380,6 +381,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     (splitId) => s.splits?.waitingForSplit?.(splitId) === true,
     {
       readings,
+      lag: watchLoopLag().ms,
       relieve: () => relieveMemory(s),
       longWait: () => log.warn('turns wait long for memory – see the Memory line'),
       apps: () => heavyApps.list(),

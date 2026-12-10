@@ -99,7 +99,8 @@ const closesTag = (text: string, before: number): boolean => {
 const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=/.test(match[1] ?? '') && text[(match.index ?? 0) - 1] !== '`';
 
 /**
- * The complete blocks in `text`, in order, and `rest` – the text outside them. `final`: `text` is a whole text (a
+ * The complete blocks in `text`, in order, `rest` – the text outside them – and `around`, that text piece by piece:
+ * before each block and after the last (blocks.length + 1, for a reader that needs the order). `final`: `text` is a whole text (a
  * commentary segment or the final text) – an open block ends where the next opener begins, or at the end of the text.
  * Otherwise (a stream buffer) the last open block stays out of `blocks` (`open` is true), and an opener left open before
  * the next one is skipped: its own whole text posts it, it never takes a later block's closing tag.
@@ -108,7 +109,7 @@ const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=
  * stream buffer is always read from its start (`from`: only openers at or after it count) – a cut-off remainder would not know
  * whether its first line begins inside a fence or a code span – and `through` is where the last real closing tag ends.
  */
-export function chatBlocks(text: string, options: { final?: boolean; from?: number; seen?: InlineSeen } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean; through: number; waiting: boolean } {
+export function chatBlocks(text: string, options: { final?: boolean; from?: number; seen?: InlineSeen } = {}): { blocks: ChatBlock[]; rest: string; around: string[]; open: boolean; idle: boolean; through: number; waiting: boolean } {
   const blocks: ChatBlock[] = [];
   const outside: string[] = [];
   const first = options.from ?? 0;
@@ -145,7 +146,8 @@ export function chatBlocks(text: string, options: { final?: boolean; from?: numb
   outside.push(markedAt(text, marks, at, text.length));
   const rest = tidy(outside.join('')).text;
   const last = closes.at(-1);
-  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), open, idle: options.final === true && marks.length > 0, through: Math.max(at, last ? last.at + last.length : 0), waiting };
+  const around = outside.map((piece) => tidy(piece).text);
+  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), around, open, idle: options.final === true && marks.length > 0, through: Math.max(at, last ? last.at + last.length : 0), waiting };
 }
 
 /** The repair note of a block to a chat I am no member of (the agent's next turn reads it). */

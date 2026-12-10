@@ -117,7 +117,7 @@ export function GeneralPage() {
           </Row>
         )}
         {(bridge || remote) && (
-          <Row label="Wait when memory is low" hint={onPc('Wait before starting more agent turns when memory is low. Running turns are not stopped.')}>
+          <Row label="Wait when memory is low" hint={onPc('Wait before starting more agent turns when memory is low or Autark is falling behind. Running turns are not stopped.')}>
             <Toggle label="Wait when memory is low" checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
           </Row>
         )}

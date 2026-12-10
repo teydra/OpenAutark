@@ -1,7 +1,7 @@
 // The chat side of tasks (rebuild tasks P6, 30.11.2026): a task id in a line is a spot for its live chip (src/ui/tasks/
 // task-refs.ts – bare or alone in a code span, never in a link's label or inside a word, a path's code span stays the path's),
-// the chip says the state the person sees (task-state.ts), an older task card is the chip too, "Start thread" became "New
-// task from this message" through the one task door, and the toast names who got it (message-task.ts receiverName).
+// the chip says the state the person sees (task-state.ts), an older task card is the chip too, a message's menu has no
+// task or thread entry, and the "/todo" toast names who got the task (receiver-name.ts).
 // Owns: these assertions only. Never: a DOM, a PC or real rendering.
 
 import { test } from 'node:test';
@@ -11,7 +11,7 @@ import { Marked } from 'marked';
 import { pathExtension, pathRenderer, pathTokenizer } from '../../../src/ui/workspace/path-links.ts';
 import { taskRefExtension, taskRefRenderer } from '../../../src/ui/tasks/task-refs.ts';
 import { TASK_STATE_WORDS, taskState } from '../../../src/ui/tasks/task-state.ts';
-import { receiverName } from '../../../src/ui/chat/message-task.ts';
+import { receiverName } from '../../../src/ui/chat/receiver-name.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 
 const marked = new Marked({ gfm: true, breaks: false, async: false }, { renderer: pathRenderer, tokenizer: pathTokenizer, extensions: [pathExtension] });
@@ -54,14 +54,12 @@ test('the toast names who got the task: its agent owner, "Auto" while it is bein
   assert.equal(receiverName({ tasks: [view({ assigneeKind: 'human', assigneeId: undefined })] }, name), 'You');
 });
 
-test('wiring: an older task card is the chip, a rendered text draws its spots, the menu offers "New task from this message" through tasks.addLine', () => {
+test('wiring: an older task card is the chip, a rendered text draws its spots, a message\'s menu offers no task or thread entry', () => {
   const src = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
   assert.match(src('chat/MessageItem.tsx'), /<TaskChip id=\{message\.taskId\} text=\{message\.body\} card \/>/);
   assert.doesNotMatch(src('chat/MessageItem.tsx'), /ThreadLink|threadsByAnchor/, 'no reply line under a message');
   assert.match(src('blocks/markdown.tsx'), /useTaskChips\(root, html\)/);
   assert.match(src('blocks/markdown.tsx'), /ADD_ATTR: \[[^\]]*'data-task'/, 'the sanitizer keeps the spot');
-  assert.match(src('chat/MessageActions.tsx'), /label: 'New task from this message', onSelect: \(\) => void newTaskFrom\(message\)/);
-  assert.doesNotMatch(src('chat/MessageActions.tsx'), /Start thread|Open thread/);
-  assert.match(src('chat/message-task.ts'), /rpc\.call\('tasks\.addLine', \{ text: '', clientId: `msg-\$\{message\.id\}`, from: \{ message: message\.id \} \}\)/);
+  assert.doesNotMatch(src('chat/MessageActions.tsx'), /New task from this message|Start thread|Open thread/);
   assert.match(src('lib/shell-state.ts'), /export type ChatPanel = 'details';/, 'no thread panel');
 });

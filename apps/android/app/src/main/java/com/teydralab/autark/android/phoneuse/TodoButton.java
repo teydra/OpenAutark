@@ -310,6 +310,8 @@ final class TodoButton {
     private LinearLayout pick;
     private int pickRound;
     private View callIcon;
+    /** The line under the call button that says whom it rings; gone while no name is known. */
+    private TextView callLine;
     private volatile int draftEpoch; // invalidated by Forget and service close
     /** The quick area above the panel (BubbleQuick): its view, its arrow, the first question and what it shows now. */
     private static final String QUICK_OPEN = "quick_open";
@@ -643,6 +645,9 @@ final class TodoButton {
         dot.setVisibility(next == Look.DOT ? View.VISIBLE : View.GONE);
         tab.setVisibility(next == Look.TAB ? View.VISIBLE : View.GONE);
         panel.setVisibility(next == Look.PANEL ? View.VISIBLE : View.GONE);
+        // before the panel is measured: the line under Call is part of its height
+        spotHeight = -1;
+        if (next == Look.PANEL) refreshHead(); // task_244tjyzf: update the separate call target
         int[] screen = screen();
         if (next == Look.TAB) {
             boolean left = tabLeft(screen);
@@ -666,7 +671,6 @@ final class TodoButton {
         if (next != Look.PANEL) endTyping();
         if (next != Look.PANEL) showMenu(false);
         if (next != Look.PANEL) { quick.setVisibility(View.GONE); ask.setVisibility(View.GONE); pick.setVisibility(View.GONE); }
-        if (next == Look.PANEL) refreshHead(); // task_244tjyzf: update the separate call target
         yBeforeKeyboard = -1;
         update();
         spotHeight = -1; // the panel starts standing; keepSend measures it now and every change after that moves its top
@@ -725,8 +729,21 @@ final class TodoButton {
                 update();
             }
         }
+        boolean resized = spotHeight >= 0 && height - below != spotHeight - spotBelow;
         spotHeight = height;
         spotBelow = below;
+        if (typing && resized) keepAboveKeyboard();
+    }
+
+    /** The panel above the keyboard while the person types: at typing's start and after each change of its height (S9,
+     *  10.12.2026: it was placed once, and after a pick in the chat chooser it lay over the number row and Q–P). The status
+     *  line below the send row is not counted: one that comes while typing moves no button. */
+    private void keepAboveKeyboard() {
+        int y = TodoPlace.aboveKeyboard(params.y, panelHeight() - belowSend() + panel.getPaddingBottom(), screen()[1]);
+        if (y == params.y) return;
+        if (yBeforeKeyboard < 0) yBeforeKeyboard = params.y;
+        params.y = y;
+        update();
     }
 
     /** The person tapped into the field at text offset `at`: the panel moves above the keyboard and the words come through
@@ -736,8 +753,7 @@ final class TodoButton {
     private void typeHere(int at) {
         if (look != Look.PANEL || params == null) return;
         if (typing) { BubbleTyping.caret(at); return; }
-        int y = TodoPlace.aboveKeyboard(params.y, panel.getHeight(), screen()[1]);
-        if (y != params.y) { if (yBeforeKeyboard < 0) yBeforeKeyboard = params.y; params.y = y; update(); }
+        keepAboveKeyboard();
         typing = true;
         String now = field.getText().toString();
         BubbleTyping.begin(service, now, BubbleCaret.at(at, now.length()), new BubbleTyping.Field() {
@@ -1262,6 +1278,15 @@ final class TodoButton {
         head.addView(callIcon);
         head.addView(icon(R.drawable.ic_todo_close, german ? "Zuklappen" : "Collapse", this::collapse));
         view.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        // under it, ending below the call button: whom a tap on it rings (the head's "To:" is for what is typed)
+        callLine = new TextView(service);
+        callLine.setTextColor(Color.argb(200, 255, 255, 255));
+        callLine.setTextSize(12);
+        callLine.setSingleLine(true);
+        callLine.setEllipsize(TextUtils.TruncateAt.END);
+        callLine.setGravity(Gravity.END);
+        callLine.setPadding(dp(4), 0, dp(ICON_DP), dp(4));
+        view.addView(callLine, new LinearLayout.LayoutParams(-1, -2));
         // FCMWUW6A 30.11.2026: the open panel moves too – a finger on its head or any free spot of it drags it (buttons and the field keep their touches)
         View.OnTouchListener drag = panelDrag();
         head.setOnTouchListener(drag);
@@ -1394,11 +1419,11 @@ final class TodoButton {
     private void moveBy(int before) {
         if (look != Look.PANEL || params == null) return;
         int after = panelHeight();
-        int y = Math.max(0, params.y - (after - before));
-        params.y = TodoPlace.below(y, after, agentFloor(), screen()[1]);
+        params.y = TodoPlace.grown(params.y, before, after, agentFloor(), screen()[1]);
         if (yBeforeKeyboard >= 0) yBeforeKeyboard = Math.max(0, yBeforeKeyboard - (after - before));
         update();
         spotHeight = after; spotBelow = belowSend(); // the send row did not move: this is the new standing place
+        if (typing) keepAboveKeyboard(); // a clamp at the top above would else leave the panel over the keyboard
     }
 
     /** The arrow: up while the area is closed, down while it is open. */
@@ -1448,7 +1473,11 @@ final class TodoButton {
         String phone = phoneTarget(device);
         String next = BubbleTarget.head(headId, draftEmpty(), phone, null);
         if (next == null || !next.equals(headId)) { headId = next; headTitle = null; headGone = false; }
-        if (headId != null && headTitle == null && headId.equals(phone)) headTitle = place.getString(nameKey, null);
+        if (headId != null && headTitle == null && headId.equals(phone)) {
+            headTitle = place.getString(nameKey, null);
+            // Added 2026-12-10: apps before 0.3.48 kept a nameless chat's id as its name. Remove once 0.3.50 ships.
+            if (headId.equals(headTitle)) headTitle = null;
+        }
         renderHead();
         if (link == null || idKey == null) return;
         boolean seed = headId == null && BubbleTarget.needsSeed(phone);
@@ -1462,16 +1491,17 @@ final class TodoButton {
                     if (chat == null) return;
                     Object summary = link.request("chats.get", Json.map("id", chat), QUICK_MS);
                     boolean usable = BubbleTarget.sendTo(chat, summary) != null;
-                    String title = BubbleTarget.title(summary);
+                    String title = BubbleTarget.name(summary);
                     if (seed) { // kept on the phone: the PC's later chats never move it (the listener shows it)
                         if (usable && phoneTarget(device) == null) place.edit().putString(idKey, chat).putString(nameKey, title).apply();
                         return;
                     }
                     main.post(() -> {
+                        // kept even when the panel moved on: the app drops the name when a chat is opened, and offline it is all there is
+                        if (title != null && !closed && chat.equals(phoneTarget(device))) place.edit().putString(nameKey, title).apply();
                         if (round != headRound || closed || !chat.equals(headId)) return;
-                        headTitle = title;
+                        if (title != null) headTitle = title; // a name already shown stays when none comes
                         headGone = !usable;
-                        if (title != null && chat.equals(phoneTarget(device))) place.edit().putString(nameKey, title).apply();
                         renderHead();
                     });
                 } catch (UseLink.Refused refused) {
@@ -1489,9 +1519,14 @@ final class TodoButton {
         if (headLabel == null) return;
         headLabel.setText(BubbleChat.destination(german));
         headLabel.setContentDescription(BubbleChat.destination(german));
-        if (callIcon != null) callIcon.setContentDescription(headId == null || headGone
-                ? (german ? "Chat für Anruf wählen" : "Choose chat for call")
-                : (german ? "Anrufen" : "Call") + (headTitle == null ? "" : ": " + headTitle));
+        String calls = BubbleTarget.calls(headId, headGone, headTitle);
+        if (callIcon != null) callIcon.setContentDescription(calls);
+        if (callLine != null) {
+            String rings = BubbleTarget.callLine(headId, headGone, headTitle);
+            callLine.setText(rings);
+            callLine.setVisibility(rings == null ? View.GONE : View.VISIBLE);
+            keepSend(); // the line comes and goes above the send row
+        }
     }
 
     /** Why a call cannot start in the selected chat yet. */
@@ -1543,8 +1578,8 @@ final class TodoButton {
         else if (rows == null) pick.addView(quickRow(german ? "Lädt …" : "Loading …", null, false));
         else if (rows.isEmpty()) pick.addView(quickRow(german ? "Kein Chat mit einem Agenten." : "No chat with an agent.", null, false));
         else for (String[] row : rows) {
-            String id = row[0], title = row[1];
-            pick.addView(quickRow((id.equals(headId) ? "✓ " : "") + title, () -> choose(id, title), true));
+            String id = row[0], title = row[1]; // title null: not known yet – never the id
+            pick.addView(quickRow((id.equals(headId) ? "✓ " : "") + (title == null ? "Chat" : title), () -> choose(id, title), true));
         }
         if (before >= 0) moveBy(before);
     }
@@ -2613,7 +2648,7 @@ final class TodoButton {
                     last = BubbleChat.lastChatId(link.request("ui.state", Json.map(), QUICK_MS));
                     if (last != null) {
                         Object summary = link.request("chats.get", Json.map("id", last), QUICK_MS);
-                        if (BubbleTarget.sendTo(last, summary) == null) last = null; else lastName = BubbleTarget.title(summary);
+                        if (BubbleTarget.sendTo(last, summary) == null) last = null; else lastName = BubbleTarget.name(summary);
                     }
                 } catch (UseLink.Refused refused) {
                     last = null;

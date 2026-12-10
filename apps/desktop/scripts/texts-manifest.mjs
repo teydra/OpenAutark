@@ -3,7 +3,8 @@
 // text feed reads from GitHub main (src/runtime/texts/manifest.ts). A changed text gets `minApp` = this package's version
 // (it may lean on what this version brings, so an older app keeps its own) unless the text's first HTML comment names its
 // own window with lines "minApp: 0.3.21" / "maxApp: 0.3.40". A task (tasks/YYYY-MM-DD-name.md) carries its day from its name,
-// and from a line "needs: trust, feedback" in that comment what must hold on a device for it to be given.
+// and from a line "needs: trust, feedback" in that comment what must hold on a device for it to be given (`feedback` also
+// makes the task ask for its outcome in one report – texts/tasks.ts).
 //   node scripts/texts-manifest.mjs           write the manifest
 //   node scripts/texts-manifest.mjs --check   exit 1 when it is not current (the unit test and CI run this)
 // Owns: the manifest's content. Never: changes a text.

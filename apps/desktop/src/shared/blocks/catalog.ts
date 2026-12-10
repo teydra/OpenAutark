@@ -3,7 +3,7 @@
 // agent prompt fragment (prompt.ts) and every renderer (desktop, PWA, phone) derive from it.
 // Never: allows raw HTML outside the sandboxed ```app fence.
 // 04.12.2026 (A3 rule 3): askProblem – the one rule what an ask must say (question and context), read by tasks.add {ask}
-// and, for a chat block that would become a to-do, by parse.ts repairNotesOf and tasks/human.ts ingestBlocks.
+// and, for a chat block that would become a to-do, by runtime/agents/repair-notes.ts and tasks/human.ts ingestBlocks.
 //
 // Agents write normal Markdown. Inside it:
 //   ```mermaid  → diagram (rendered once on the PC, cached as SVG)

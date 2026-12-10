@@ -32,7 +32,7 @@ import sys
 import time
 
 from linux_atspi import (APP, MAX_DEPTH, SESSION, Atspi, Fail, center, do_action, extents, foreground, gi, has, node, resolve,
-                         role_of, states, tree, walk, window_by_id, windows_list, windows_raw, mapped_rect, window_transform)
+                         role_of, states, tree, walk, window_by_id, windows_list, windows_raw, mapped_rect, window_transform, remember_bus)
 from linux_guard import guard_element, guard_keyboard, guard_point, idle_ms, pointer_now, pointer_zone
 import linux_path
 
@@ -330,6 +330,7 @@ def main():
     out = sys.stdout
     out.write(json.dumps({'ready': True, 'protocol': PROTOCOL, 'pid': os.getpid(), 'dpiAware': True, 'session': SESSION}, ensure_ascii=True) + '\n')
     out.flush()
+    remember_bus()
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -339,9 +340,11 @@ def main():
             rid, op, args = request.get('id'), request.get('op'), request.get('args') or {}
         except Exception:  # noqa: BLE001
             continue
+        stale = False
         try:
             answer = {'id': rid, 'ok': True, 'result': handle(op, args)}
         except Fail as failure:
+            stale = failure.stale
             error = {'code': failure.code, 'message': failure.message}
             if failure.app is not None:
                 error['app'] = failure.app
@@ -352,6 +355,8 @@ def main():
             answer = {'id': rid, 'ok': False, 'error': {'code': 'internal', 'message': 'AT-SPI failed: %s' % str(error)[:200]}}
         out.write(json.dumps(answer, ensure_ascii=True) + '\n')
         out.flush()
+        if stale:
+            return  # libatspi stays on the old bus for good: the next call starts a fresh helper
 
 
 if __name__ == '__main__':

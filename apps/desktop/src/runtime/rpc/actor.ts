@@ -10,6 +10,7 @@
 // itself (people/access.ts, people/events.ts, people/perspective.ts decide; this file asks them).
 
 import type { Topic } from '../../shared/api/protocol.ts';
+import { TOPICS_PER_CALL } from '../../shared/api/protocol.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Conversation, ConversationSummary, Member, Message } from '../../shared/model/chat.ts';
@@ -23,7 +24,7 @@ import { externalChat, externalMessage, maySubscribe } from './scopes.ts';
 import type { HandlerContext } from './table.ts';
 
 /** Topics one subscribe call may name: a person's app, a connector, everyone else. */
-const TOPIC_LIMITS = { person: 40, external: 8, other: 64 } as const;
+const TOPIC_LIMITS = { person: TOPICS_PER_CALL, external: 8, other: 64 } as const;
 
 /** How many topics one events.subscribe / unsubscribe call of this caller may name. */
 export function topicLimit(ctx: Pick<HandlerContext, 'scope'>): number {
