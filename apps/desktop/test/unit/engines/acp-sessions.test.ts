@@ -96,6 +96,25 @@ test('acp: legacy models field uses session/set_model; no offer gives one defaul
   await plain.engine.dispose();
 });
 
+test('acp: an exact turn (models.ask) on a model the agent did not offer, or would not switch to, sends no prompt', async () => {
+  const offered = { models: { availableModels: [{ modelId: 'm-1', name: 'M1' }, { modelId: 'm-2', name: 'M2' }], currentModelId: 'm-1' } };
+  const missing = setup({ session: offered });
+  const loose = await missing.engine.run(turnInput({ model: 'm-9' }).input);
+  assert.equal(loose.stop, 'done', 'an agent turn keeps the agent\'s current model as before');
+  const exact = await missing.engine.run(turnInput({ model: 'm-9', exactModel: true }).input);
+  assert.equal(exact.stop, 'error');
+  assert.match(String(exact.error?.message), /did not confirm the model m-9\. Nothing was sent\./);
+  assert.equal(missing.requests('session/prompt').length, 1, 'only the loose turn prompted');
+  const switched = await missing.engine.run(turnInput({ model: 'm-2', exactModel: true }).input);
+  assert.equal(switched.stop, 'done', 'an offered model it switched to runs');
+  assert.equal(missing.requests('session/prompt').length, 2);
+  await missing.engine.dispose();
+  const plain = setup(); // no offer: the agent's default model is not a confirmed one
+  assert.equal((await plain.engine.run(turnInput({ model: 'default', exactModel: true }).input)).stop, 'error');
+  assert.equal(plain.requests('session/prompt').length, 0);
+  await plain.engine.dispose();
+});
+
 test('acp: images become image blocks only when the agent accepts them; files become resource links', async () => {
   const items = [{ type: 'text', text: 'look' }, { type: 'image', path: '/work/shot.png', mime: 'image/png' }, { type: 'file', path: '/work/notes.pdf', name: 'notes.pdf', mime: 'application/pdf' }];
   const withImages = setup();

@@ -179,6 +179,8 @@ export interface EngineTurnInput {
   signal: AbortSignal;
   /** A turn that changes nothing (helpers): Codex opens a read-only sandbox, ACP rejects permission requests. */
   readOnly?: boolean;
+  /** models.ask (#570): only this model – an engine that cannot confirm it is selected (acp/turn.ts) sends nothing. */
+  exactModel?: true;
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one
    * line at a time for as long as the call runs (decision/engine-runner.ts createChatOpener). The engine answers with its

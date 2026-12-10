@@ -142,7 +142,7 @@ function asNow(deps: { accounts?: Partial<Pick<AccountService, 'get'>> }, accoun
 /** One tool-less engine turn on a routed account and model – session-less, or on the kept session of a call's voice (`session`, `keep`). */
 export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts?: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'list'>> }, engine: EngineId, target: { account: Account; model: string; effort: Effort },
   turn: { system: string; input: TurnInputItem[]; schema?: Record<string, unknown>; signal: AbortSignal; onEvent?: (event: EngineEvent) => void; temperature?: number;
-    session?: { ref: string; generation: number }; keep?: true }): Promise<EngineTurnResult> {
+    session?: { ref: string; generation: number }; keep?: true; exact?: true }): Promise<EngineTurnResult> {
   const cwd = path.join(deps.paths.temp, HELPER_DIR);
   await mkdir(cwd, { recursive: true, mode: 0o700 }); // temp is scratch: the folder may be gone
   const held = new AbortController(); // 30.11.2026: the cost lock's stop of a turn that went onto paid extra usage
@@ -176,6 +176,7 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
     signal: AbortSignal.any([turn.signal, held.signal]),
     ...(turn.session ? { session: turn.session } : {}),
     ...(turn.keep ? { keep: turn.keep } : {}),
+    ...(turn.exact ? { exactModel: true as const } : {}), // models.ask: an engine that cannot confirm the model sends nothing
     ...temperatureOf(turn.temperature), // B-078 D14: an engine that takes a temperature reads it, the others ignore the field
   });
   return refused && result.stop !== 'done' ? { ...result, stop: 'error', error: refused.toData() } : result;
@@ -196,12 +197,13 @@ export interface RanOn {
 /**
  * 3.4.63: one tool-less turn on a route its caller chose (media.listen's listener.ts, models.ask) – nothing but `system` and
  * `input` goes out. A pay-per-use account is refused before anything is sent unless `allowPaid` (the cost lock's words,
- * `only` says what would cost); runOnce checks the lock once more right before the turn. Fails with a user-safe
- * WorkforceError whose details hold { modelId, paid, billed, costUsd? } – billed: the provider reported tokens.
+ * `only` says what would cost); runOnce checks the lock once more right before the turn; `exact`: only this model, never
+ * another (no failover here). Fails with a user-safe WorkforceError whose details hold { modelId, paid, billed, usage?,
+ * costUsd? } – billed: the provider reported tokens; 'unknown': it reported no usage (never counted as 0).
  */
 export async function runOn(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock' | 'catalog' | 'timeoutMs'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'list'>> },
   route: Pick<RouteDecision, 'accountId' | 'modelId' | 'engine' | 'effort'>,
-  turn: { system: string; input: TurnInputItem[]; allowPaid: boolean; purpose: string; only: string; failed: string; engine?: EngineId; signal?: AbortSignal }): Promise<RanOn> {
+  turn: { system: string; input: TurnInputItem[]; allowPaid: boolean; purpose: string; only: string; failed: string; engine?: EngineId; signal?: AbortSignal; exact?: true }): Promise<RanOn> {
   const account = deps.accounts.get(route.accountId);
   const model = deps.catalog.get(route.modelId);
   if (!account || !model) throw new WorkforceError('unavailable', `${model?.name ?? route.modelId} has no usable account right now.`);
@@ -211,14 +213,14 @@ export async function runOn(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | '
     throw new WorkforceError(refused.code, refused.message, { details: { ...refused.details, modelId: model.id, paid: false, billed: false } });
   }
   const result = await runOnce(deps, turn.engine ?? route.engine, { account, model: model.model, effort: route.effort }, {
-    system: turn.system, input: turn.input, signal: callSignal(deps, turn.signal),
+    system: turn.system, input: turn.input, signal: callSignal(deps, turn.signal), ...(turn.exact ? { exact: turn.exact } : {}),
   });
   const costUsd = result.usage?.costUsd;
   if (result.stop !== 'done') {
-    const billed = (result.usage?.inputTokens ?? 0) + (result.usage?.outputTokens ?? 0) > 0;
+    const billed = result.usage ? result.usage.inputTokens + result.usage.outputTokens > 0 : 'unknown';
     const code = result.stop === 'interrupted' ? 'cancelled' : result.error?.code ?? 'internal';
     throw new WorkforceError(code, result.error?.message ?? turn.failed, {
-      retryAfterMs: result.error?.retryAfterMs, details: { ...result.error?.details, modelId: model.id, paid, billed, ...(costUsd !== undefined ? { costUsd } : {}) },
+      retryAfterMs: result.error?.retryAfterMs, details: { ...result.error?.details, modelId: model.id, paid, billed, ...(result.usage ? { usage: result.usage } : {}), ...(costUsd !== undefined ? { costUsd } : {}) },
     });
   }
   return { text: result.text, modelId: model.id, account, paid, ...(result.usage ? { usage: result.usage } : {}), ...(costUsd !== undefined ? { costUsd } : {}) };

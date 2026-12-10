@@ -1,23 +1,21 @@
 // 3.4.63 – asking another AI (tools/builtin/models-ask.ts) over the real catalog and router: a family word ("grok",
 // "gemini") names that family's best model through the one lookup (routing/pins.ts modelMatches) and nothing when the
-// catalog has none; a model the router would not run is answered with the router's own reason and nothing is sent; with
-// paid use off a pay-per-use key is refused before dispatch; images and recordings reach the engine as image and audio
-// parts; only one neutral system line, the files and the question go out – never the agent's prompt, memory or profile;
-// a paid turn is booked and named.
+// catalog has none; only one neutral system line and the question go out – never files, the agent's prompt, memory or
+// profile. #570 review guards: `files` is refused before anything is routed; exactly the named model answers (a route to
+// another model or provider sends nothing, the turn runs exactModel, a failed turn is not tried elsewhere); with paid use
+// off a pay-per-use key is refused before dispatch; a paid turn – answered, blank or failed after billing – is booked
+// through agents/turn-cost.ts, and one without reported usage is flagged unknown, never booked as 0.
 // Owns: these assertions only. Never: real engines, network or the person's files.
 
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
-import path from 'node:path';
 import { account, agent, setup } from './harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import { asListed, modelMatches, resolvePin } from '../../../src/runtime/routing/pins.ts';
 import { catalogModel } from '../../../src/runtime/agents/next-route.ts';
 import { modelTools } from '../../../src/runtime/tools/builtin/models.ts';
-import { ASK_SYSTEM } from '../../../src/runtime/tools/builtin/models-ask.ts';
-import type { EngineTurnInput } from '../../../src/runtime/engines/types.ts';
+import { ASK_SYSTEM, NO_FILES } from '../../../src/runtime/tools/builtin/models-ask.ts';
+import type { EngineTurnInput, EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
 import { tempDir } from '../store/helpers.ts';
@@ -28,7 +26,7 @@ after(() => TEMP.cleanup());
 const PRIORS = Priors.parse({
   version: 'test', categories: {},
   models: [
-    { match: 'x-ai/grok-4.2*', name: 'Grok 4.2', tier: 'frontier', relCost: 0.5, caps: { vision: true, tools: true }, strengths: { chat: 0.6 } },
+    { match: 'x-ai/grok-4.2*', name: 'Grok 4.2', tier: 'frontier', priceInputPerM: 3, priceOutputPerM: 15, caps: { vision: true, tools: true }, strengths: { chat: 0.6 } },
     { match: 'x-ai/grok-3-mini*', name: 'Grok 3 Mini', tier: 'small', relCost: 0.05, caps: { tools: true }, strengths: { chat: 0.3 } },
     { match: 'google/gemini-3.8-flash*', name: 'Gemini 3.8 Flash', tier: 'strong', relCost: 0.1, caps: { vision: true, tools: true }, strengths: { chat: 0.5 } },
     { match: 'gpt-6-luna*', name: 'GPT-6 Luna', tier: 'small', relCost: 0.03, caps: { tools: true }, strengths: { chat: 0.4 } },
@@ -49,31 +47,22 @@ async function harness(options: { paid?: boolean; openrouter?: string[] } = {}) 
   h.settings.update({ routing: { allowPaidFallback: options.paid ?? true } } as never);
   await h.catalog.refresh({ force: true });
   const runs: EngineTurnInput[] = [];
+  let answer: EngineTurnResult = { text: 'Here is my view.', stop: 'done', usage: { inputTokens: 1000, outputTokens: 200, costUsd: 0.0123 } };
   for (const id of ['compatible', 'codex'] as const) {
-    Object.assign(h.engine(id), { run: async (input: EngineTurnInput) => { runs.push(input); return { text: 'Here is my view.', stop: 'done', usage: { inputTokens: 1000, outputTokens: 200, costUsd: 0.0123 } }; } });
+    Object.assign(h.engine(id), { run: async (input: EngineTurnInput) => { runs.push(input); return answer; } });
   }
   const spent: Array<{ agentId: string; amount: number; ref: string }> = [];
-  const stored = new Map<string, { path: string; name: string; mime: string }>();
-  const MIME: Record<string, string> = { '.png': 'image/png', '.mp3': 'audio/mpeg', '.txt': 'text/plain' };
+  const warned: string[] = [];
   Object.assign(h.services, {
     paths: { temp: TEMP.dir, workspace: TEMP.dir },
     spend: { record: (entry: { agentId: string; amount: number; ref: string }) => { spent.push(entry); } },
-    files: {
-      putPath: async (file: string) => {
-        const id = createHash('sha256').update(file).digest('hex');
-        const ref = { id, name: path.basename(file), mime: MIME[path.extname(file)] ?? 'application/octet-stream', size: 1, createdAt: 0 };
-        stored.set(id, { path: file, name: ref.name, mime: ref.mime });
-        h.db.run('INSERT OR IGNORE INTO files (id, name, mime, size, created_at) VALUES (?, ?, ?, ?, ?)', [id, ref.name, ref.mime, 1, 0]); // as FileStore.putPath
-        return ref;
-      },
-      local: async (id: string) => stored.get(id)!.path,
-      text: async (id: string) => `text of ${stored.get(id)!.name}`,
-    },
+    log: { ...h.services.log, warn: (message: string) => { warned.push(message); } },
   });
   const who: Agent = agent('ag_asker', { role: PRIVATE });
   h.agents.set(who.id, who);
   const ctx: ToolContext = { agent: who, runId: 'run_ask', mode: 'general', services: h.services, signal: new AbortController().signal, status: () => {} };
-  return { h, runs, spent, ctx, run: (args: Record<string, unknown>, context: ToolContext = ctx) => ask.run(args, context) };
+  const answers = (next: EngineTurnResult) => { answer = next; };
+  return { h, runs, spent, warned, ctx, answers, run: (args: Record<string, unknown>, context: ToolContext = ctx) => ask.run(args, context) };
 }
 
 const textOf = (out: ToolOutput) => out.content.map((part) => ('text' in part ? part.text : '')).join('\n');
@@ -94,7 +83,7 @@ test('"grok" and "gemini" name the best model of that family; no such family in 
   assert.match(String(catalogModel(none.h.catalog, 'grok', asListed)), /^Unknown model "grok"/);
 });
 
-test('models.ask: only a neutral system line, the files and the question reach the other AI; the answer names it', async () => {
+test('models.ask: only a neutral system line and the question reach the other AI; the answer names it', async () => {
   const { runs, run } = await harness();
   const out = await run({ model: 'grok', question: 'What is new on X about solar panels today?' });
   assert.equal(out.isError, undefined, textOf(out));
@@ -107,28 +96,23 @@ test('models.ask: only a neutral system line, the files and the question reach t
   assert.deepEqual(sent.system, { stable: ASK_SYSTEM, volatile: '' });
   assert.deepEqual(sent.tools, []);
   assert.deepEqual(sent.input, [{ type: 'text', text: 'Question: What is new on X about solar panels today?' }]);
+  assert.equal(sent.exactModel, true, 'the engine runs this model or sends nothing');
   assert.ok(!JSON.stringify(sent).includes(PRIVATE), 'nothing of the agent\'s own prompt or profile goes out');
 });
 
-test('models.ask: images and recordings reach the engine as image and audio parts; the output says which AI got them', async () => {
-  const { runs, run } = await harness();
-  const image = path.join(TEMP.dir, 'chart.png');
-  const song = path.join(TEMP.dir, 'song.mp3');
-  const notes = path.join(TEMP.dir, 'notes.txt');
-  for (const file of [image, song, notes]) writeFileSync(file, 'x');
-  const out = await run({ model: 'gemini', question: 'What do you see and hear?', files: [image, song, notes] });
-  assert.equal(out.isError, undefined, textOf(out));
-  const input = runs[0].input;
-  assert.deepEqual(input.find((item) => item.type === 'image'), { type: 'image', path: image, mime: 'image/png' });
-  assert.deepEqual(input.find((item) => item.type === 'audio'), { type: 'audio', path: song, name: 'song.mp3', mime: 'audio/mpeg' });
-  assert.deepEqual(input.find((item) => item.type === 'file'), { type: 'file', path: notes, name: 'notes.txt', mime: 'text/plain', text: 'text of notes.txt' });
-  assert.deepEqual(input.at(-1), { type: 'text', text: 'Question: What do you see and hear?' });
-  assert.match(JSON.parse(textOf(out)).filesSentTo, /^chart\.png, song\.mp3, notes\.txt went to Gemini 3\.8 Flash/);
-
-  const deaf = await run({ model: 'openrouter:x-ai/grok-3-mini', question: 'What plays?', files: [song] });
-  assert.equal(deaf.isError, true);
-  assert.match(textOf(deaf), /cannot hear recordings/);
-  assert.equal(runs.length, 1, 'nothing sent to a model that cannot hear it');
+test('models.ask: files are refused before anything is routed or sent – no file, picture, recording or video leaves the PC', async () => {
+  const { h, runs, run } = await harness();
+  let routed = 0;
+  const route = h.services.router.route.bind(h.services.router);
+  Object.assign(h.services.router, { route: (...args: Parameters<typeof route>) => { routed++; return route(...args); } });
+  for (const files of [['C:/clips/talk.mp4'], ['chart.png', 'song.mp3'], []]) {
+    const out = await run({ model: 'gemini', question: 'What do you see?', files });
+    assert.equal(out.isError, true);
+    assert.equal(textOf(out), NO_FILES);
+  }
+  assert.equal(routed, 0);
+  assert.equal(runs.length, 0);
+  assert.equal((ask.inputSchema as { properties: Record<string, unknown> }).properties.files, undefined, 'the schema offers no files');
 });
 
 test('models.ask: a model the router will not run is answered with the router\'s reason, and nothing is sent', async () => {
@@ -158,4 +142,51 @@ test('models.ask: with paid use off a pay-per-use key is refused before dispatch
   assert.equal(paid.costUsd, 0.0123, 'the provider\'s own price');
   assert.match(paid.paid, /pay-per-use account of openrouter/);
   assert.deepEqual(on.spent.map((entry) => [entry.agentId, entry.amount]), [['ag_asker', 0.0123]]);
+});
+
+test('models.ask: no fallback – a route to another model or provider sends nothing; a failed turn is not tried elsewhere', async () => {
+  const { h, runs, run } = await harness();
+  const luna = await h.services.router.route({ agent: agent('ag_other'), mode: { id: 'general' } as never, boundary: true,
+    previous: { modelId: 'codex:gpt-6-luna', effort: 'low', explicit: true, asked: 'model' } });
+  assert.equal(luna.modelId, 'codex:gpt-6-luna');
+  Object.assign(h.services.router, { route: async () => ({ ...luna, reason: 'asked for Grok 4.2 – it cannot run now · fell back' }) });
+  const other = await run({ model: 'grok', question: 'Hello?' });
+  assert.equal(textOf(other), 'Asked for Grok 4.2 – it cannot run now. Nothing was sent.');
+  assert.equal(runs.length, 0, 'the plan model of another provider was not asked in its place');
+
+  const fresh = await harness();
+  fresh.answers({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The provider is down.' } as never });
+  const failed = await fresh.run({ model: 'grok', question: 'Hello?' });
+  assert.equal(failed.isError, true);
+  assert.match(textOf(failed), /^The provider is down\./);
+  assert.equal(fresh.runs.length, 1, 'one attempt on the named model, no failover');
+  assert.equal(fresh.runs[0].model, 'x-ai/grok-4.2');
+});
+
+test('models.ask: a billed blank answer and a billed failure are booked; a failure without usage is unknown, never 0', async () => {
+  const blank = await harness();
+  blank.answers({ text: '  ', stop: 'done', usage: { inputTokens: 1000, outputTokens: 0, costUsd: 0.004 } });
+  const empty = await blank.run({ model: 'grok', question: 'Hello?' });
+  assert.equal(empty.isError, true);
+  assert.match(textOf(empty), /gave no answer\..* The provider charged about \$0\.0040\.$/);
+  assert.deepEqual(blank.spent.map((entry) => [entry.agentId, entry.amount, entry.ref]), [['ag_asker', 0.004, 'models:ask:run_ask:openrouter:x-ai/grok-4.2']]);
+
+  const cut = await harness();
+  cut.answers({ text: 'Half an ans', stop: 'error', error: { code: 'internal', message: 'The answer was cut off.' } as never, usage: { inputTokens: 1000, outputTokens: 200 } });
+  const billed = await cut.run({ model: 'grok', question: 'Hello?' });
+  assert.equal(billed.isError, true);
+  assert.deepEqual(cut.spent.map((entry) => entry.amount), [0.006], 'priced from the list price (1000 in x $3/M + 200 out x $15/M)');
+  assert.match(textOf(billed), /^The answer was cut off\. The provider charged about \$0\.0060\.$/);
+
+  const silent = await harness();
+  silent.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The connection broke.' } as never });
+  const unknown = await silent.run({ model: 'grok', question: 'Hello?' });
+  assert.match(textOf(unknown), /^The connection broke\. The provider reported no usage, so what it charged is unknown \(not booked\)\.$/);
+  assert.deepEqual(silent.spent, [], 'no 0 entry');
+  assert.deepEqual(silent.warned, ['models.ask usage unknown']);
+
+  const plan = await harness({ paid: false }); // a plan's failure costs nothing extra: neither booked nor flagged
+  plan.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The connection broke.' } as never });
+  assert.equal(textOf(await plan.run({ model: 'GPT-6 Luna', question: 'Hello?' })), 'The connection broke.');
+  assert.deepEqual([plan.spent, plan.warned], [[], []]);
 });

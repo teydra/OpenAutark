@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.50
+
+Agents: an AI can now ask another AI you have a login or key for – Grok, Gemini, GPT or a cheap or local model – one question. Only the question is sent: no files, never its instructions, memory or your profile. Only the model it names answers: when that model cannot run now, nothing is sent and the answer gives the reason the model list shows – no other model or provider steps in. With paid use off no pay-per-use key is used. A paid answer counts as the agent's model cost, also a blank or failed one the provider charged; when the provider reports no usage, the cost shows as unknown, never as 0. When an agent names a model, a family word such as "grok" or "gemini" now finds the best model of that family.
+Nothing from an older version has to be repaired.
+
 ## 0.3.48
 
 Phone: the phone bubble's "Chat for call" list now shows names (a chat with one AI goes by the AI's name, as in the app) instead of chat numbers, and a line under the call button says whom a tap rings, for example "Call Lukas". After you pick a chat while typing, the bubble stays above the keyboard (Android app 0.3.47). The names come from your PC, so it needs 0.3.47 too: with an older Autark on the PC the list shows a chat's own title, or "Chat".
