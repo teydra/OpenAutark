@@ -7,7 +7,7 @@
 // Owns: the chat's picture and the second line a header shows. Never: stores or derives stored titles (the runtime does).
 
 import type { ConversationSummary } from '../../shared/model/chat.ts';
-import { askFor } from '../tasks/asks.ts';
+import { askFor, waitsForYou } from '../tasks/asks.ts';
 import { roomLine } from '../tasks/waiting.ts';
 import { AgentAvatar, Avatar } from './avatar.tsx';
 import { chatPartner, chatTitle, chatSubtitle as membersLine } from './chat-naming.ts';
@@ -29,7 +29,7 @@ export function chatSubtitle(chat: ConversationSummary): string {
     const limit = modelLimitLine(task, messagesFor(chat.id).value.findLast((message) => message.kind === 'text' && !message.silent), asking);
     if (limit) return limit;
   }
-  return task ? roomLine(task, agentName, Date.now(), dayZone.value, heldTask(task), asking) : membersLine(chat);
+  return task ? roomLine(task, agentName, Date.now(), dayZone.value, heldTask(task), asking && waitsForYou()) : membersLine(chat);
 }
 
 /** The chat's picture: custom image or emoji, else its partner's avatar, else its title's initials; with `onClick` a button. */

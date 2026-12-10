@@ -11,6 +11,7 @@ import {
   type ApprovalAnswer, type PcUse, type SecurityMode, type SecuritySettings, type SecuritySwitch, type SecurityTopic,
 } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
+import { answerWords, type PermissionLang } from '../../shared/text/permission-words.ts';
 import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { isStamp } from '../../shared/stamp.ts';
 
@@ -212,14 +213,14 @@ export function addTo(list: readonly string[], entry: string): string[] | null {
 
 export interface AnswerOption { answer: ApprovalAnswer; label: string; title?: string }
 
-/** The answers a waiting request offers, in the to-do's order and words. */
-export function answerOptions(request: Pick<ApprovalRequest, 'capability' | 'place'>): AnswerOption[] {
+/** The answers a waiting request offers, in the to-do's order and words – in the person's language (3.4.26, shared/text/permission-words.ts). */
+export function answerOptions(request: Pick<ApprovalRequest, 'capability' | 'place'>, lang: PermissionLang = 'en'): AnswerOption[] {
   const options: AnswerOption[] = [
-    { answer: 'once', label: 'Allow once' },
-    { answer: 'setting', label: `Always: ${SECURITY_LABELS[request.capability]}` },
+    { answer: 'once', label: answerWords(request, 'once', lang) },
+    { answer: 'setting', label: answerWords(request, 'setting', lang) },
   ];
-  if (request.place) options.push({ answer: 'place', label: `Always: ${placeName(request.place)}`, title: request.place.value });
-  options.push({ answer: 'decline', label: 'Decline' });
+  if (request.place) options.push({ answer: 'place', label: answerWords(request, 'place', lang, placeName(request.place)), title: request.place.value });
+  options.push({ answer: 'decline', label: answerWords(request, 'decline', lang) });
   return options;
 }
 

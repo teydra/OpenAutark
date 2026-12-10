@@ -1,0 +1,182 @@
+// The words of a permission ask, in German and English (10.12.2026, task 3.4.26: an older user in Secure mode saw
+// "Run: cd … for b in google-chrome…" with English buttons while the agent spoke German). Every ask leads with one plain
+// sentence – what the agent wants to do, in the first person – and keeps the exact step behind "Details". The sentence is
+// the agent's own purpose when it gave one in the person's language, else the app's own by the switch that holds the step.
+// One home for both sides: the runtime writes the to-do, its push and the "Blocked" line (runtime/security/service.ts,
+// runtime/tasks/approval-todo.ts), the UI the waiting line, Settings › Security and the Secure-mode notice.
+// Owns: these words and which language they come in. Never: reads settings, decides a step or asks anything.
+// The rest of the app is English; only what a person must understand to say yes or no follows their language.
+
+import { SECURITY_LABELS, type ApprovalAnswer, type ApprovalPlace, type SecuritySwitch } from '../model/security-settings.ts';
+import { welcomeLanguage } from './welcome-languages.ts';
+
+export type PermissionLang = 'de' | 'en';
+
+/** settings.json profile.language → the language of an ask ('de-AT' → German; anything else English). */
+export const permissionLang = (code: string | undefined): PermissionLang => (welcomeLanguage(code) === 'de' ? 'de' : 'en');
+
+/** What a step is about besides its switch: said by the tool or the engine that asks. */
+export interface AskAbout {
+  verb?: 'delete' | 'search';
+  /** What the sentence names: the words searched for, the PC a call comes from. */
+  text?: string;
+  /** Further files of the same step. */
+  more?: number;
+  /** The agent's own one sentence of purpose (shell.exec `why`, Claude Code's `description`, Codex's `reason`). */
+  why?: string;
+  /** The exact step, whole (a command with its line breaks) – shown behind "Details". */
+  detail?: string;
+}
+
+export interface AskStep extends AskAbout {
+  capability: SecuritySwitch;
+  /** The file or folder the step reaches, by its last name. */
+  name?: string;
+  folder?: boolean;
+  app?: string;
+  site?: string;
+  /** web: a search, or a step in a tab that is open. */
+  web?: 'search' | 'tab';
+  /** web 'chosen': the site is new to this PC's list (the ask offers "Always: <site>"). */
+  newSite?: boolean;
+}
+
+const WHY_MAX = 200;
+/** The agent's sentence is taken only when it is one the person can read: first person, in their language. */
+const FIRST_PERSON: Readonly<Record<PermissionLang, RegExp>> = { de: /^Ich\s/, en: /^I(\s|['’])/ };
+
+/** The agent's purpose as one line, or undefined when it is not the sentence asked for (then the app's own stands). */
+export function agentPurpose(why: string | undefined, lang: PermissionLang): string | undefined {
+  const line = (why ?? '').replace(/[`*_#<>[\]|]+/g, '').replace(/\s+/g, ' ').trim();
+  if (!FIRST_PERSON[lang].test(line)) return undefined;
+  const cut = line.length > WHY_MAX ? `${line.slice(0, WHY_MAX - 1).trimEnd()}…` : line;
+  return /[.!?…]$/.test(cut) ? cut : `${cut}.`;
+}
+
+const short = (text: string | undefined): string => {
+  const line = (text ?? '').replace(/\s+/g, ' ').trim();
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line;
+};
+
+type Say = (step: AskStep, name: string, text: string) => string;
+
+/** The app's own sentence per switch. `name`: the file, folder, app or site; `text`: AskAbout.text. */
+const SAY: Readonly<Record<PermissionLang, Record<SecuritySwitch, Say>>> = {
+  en: {
+    read: (s, name, text) => s.verb === 'search' ? (text ? `I want to search your files for “${text}”.` : 'I want to search your files.')
+      : !name ? 'I want to read files on this PC.' : s.folder ? `I want to look into the folder “${name}”.` : `I want to read the file “${name}”.`,
+    write: (s, name) => s.verb === 'delete' ? (!name ? 'I want to delete files.' : s.more ? `I want to delete “${name}” and ${s.more} more.` : `I want to delete “${name}”.`)
+      : !name ? 'I want to change files on this PC.' : s.folder ? `I want to change files in the folder “${name}”.` : `I want to change the file “${name}”.`,
+    commands: () => 'I want to run a command on this PC.',
+    web: (s, name, text) => s.web === 'search' ? (text ? `I want to search the web for “${text}”.` : 'I want to search the web.')
+      : name ? `I want to open the website ${name}${s.newSite ? ' for the first time' : ''}.` : 'I want to use a website.',
+    computer: (_s, name) => name ? `I want to use the app ${name} on this PC.` : 'I want to use an app on this PC.',
+    phone: () => 'I want to use your phone.',
+    message: (_s, name) => name ? `I want to send a message to someone on ${name}.` : 'I want to send a message to someone.',
+    publish: (_s, name) => name ? `I want to publish something on ${name}.` : 'I want to publish something.',
+    accounts: () => 'I want to use one of your sign-ins or passwords.',
+    setup: () => 'I want to change a setting of Autark.',
+    team: () => 'I want to add or change an agent in your team.',
+    money: (_s, name) => name ? `I want to pay for something on ${name}.` : 'I want to pay for something.',
+    otherPcs: (_s, _name, text) => text ? `I want to do something on this PC, asked from ${text}.` : 'I want to do something on this PC, asked from another PC.',
+    feedback: () => 'I want to send a report to the maker of Autark.',
+  },
+  de: {
+    read: (s, name, text) => s.verb === 'search' ? (text ? `Ich möchte deine Dateien nach „${text}“ durchsuchen.` : 'Ich möchte deine Dateien durchsuchen.')
+      : !name ? 'Ich möchte Dateien auf diesem PC lesen.' : s.folder ? `Ich möchte in den Ordner „${name}“ schauen.` : `Ich möchte die Datei „${name}“ lesen.`,
+    write: (s, name) => s.verb === 'delete' ? (!name ? 'Ich möchte Dateien löschen.' : s.more ? `Ich möchte „${name}“ und ${s.more} weitere löschen.` : `Ich möchte „${name}“ löschen.`)
+      : !name ? 'Ich möchte Dateien auf diesem PC ändern.' : s.folder ? `Ich möchte Dateien im Ordner „${name}“ ändern.` : `Ich möchte die Datei „${name}“ ändern.`,
+    commands: () => 'Ich möchte einen Befehl auf diesem PC ausführen.',
+    web: (s, name, text) => s.web === 'search' ? (text ? `Ich möchte im Internet nach „${text}“ suchen.` : 'Ich möchte im Internet suchen.')
+      : name ? `Ich möchte die Website ${name}${s.newSite ? ' zum ersten Mal' : ''} öffnen.` : 'Ich möchte eine Website benutzen.',
+    computer: (_s, name) => name ? `Ich möchte die App ${name} auf diesem PC benutzen.` : 'Ich möchte eine App auf diesem PC benutzen.',
+    phone: () => 'Ich möchte dein Handy benutzen.',
+    message: (_s, name) => name ? `Ich möchte jemandem auf ${name} eine Nachricht schicken.` : 'Ich möchte jemandem eine Nachricht schicken.',
+    publish: (_s, name) => name ? `Ich möchte etwas auf ${name} veröffentlichen.` : 'Ich möchte etwas veröffentlichen.',
+    accounts: () => 'Ich möchte eine deiner Anmeldungen oder Passwörter benutzen.',
+    setup: () => 'Ich möchte eine Einstellung von Autark ändern.',
+    team: () => 'Ich möchte einen Agenten in deinem Team einstellen oder ändern.',
+    money: (_s, name) => name ? `Ich möchte auf ${name} etwas bezahlen.` : 'Ich möchte etwas bezahlen.',
+    otherPcs: (_s, _name, text) => text ? `Ich möchte auf diesem PC etwas tun, das von ${text} kommt.` : 'Ich möchte auf diesem PC etwas tun, das von einem anderen PC kommt.',
+    feedback: () => 'Ich möchte einen Bericht an den Hersteller von Autark schicken.',
+  },
+};
+
+/** What the gate knows of a step, as the sentence reads it: the file or folder by its last name, the app, the site (a new one says so). */
+export function askStep(req: { ask?: AskAbout; path?: string; app?: string; site?: string; web?: 'search' | 'tab' }, capability: SecuritySwitch, folder: boolean, place?: ApprovalPlace): AskStep {
+  const name = req.path ? req.path.split(/[\\/]/).filter(Boolean).pop() : undefined;
+  const site = place?.kind === 'site' ? place.value : req.site;
+  return {
+    ...req.ask, capability, ...(name ? { name, folder } : {}), ...(capability === 'computer' && req.app ? { app: req.app } : {}),
+    ...(site ? { site } : {}), ...(req.web ? { web: req.web } : {}), ...(place?.kind === 'site' ? { newSite: true } : {}),
+  };
+}
+
+/** The exact step behind "Details": the step's own whole text (a command with its line breaks), else its one-line summary; kept to 4,000 characters. */
+export const detailOf = (ask: AskAbout | undefined, summary: string): string => (ask?.detail ?? '').trim().slice(0, 4_000) || summary;
+
+/** The one sentence an ask leads with: the agent's own purpose, else the app's by the step's switch. */
+export function plainSentence(step: AskStep, lang: PermissionLang): string {
+  const own = agentPurpose(step.why, lang);
+  if (own) return own;
+  const name = step.capability === 'read' || step.capability === 'write' ? short(step.name) : step.app ?? step.site ?? '';
+  return SAY[lang][step.capability](step, name, short(step.text));
+}
+
+const GERMAN_LABELS: Readonly<Record<SecuritySwitch, string>> = {
+  read: 'Dateien lesen', write: 'Dateien ändern und löschen', commands: 'Befehle ausführen', web: 'Internet',
+  computer: 'Apps auf diesem PC bedienen', phone: 'Dein Handy bedienen', message: 'Nachrichten an andere', publish: 'Veröffentlichen',
+  accounts: 'Konten, Anmeldungen und Passwörter', setup: 'Einstellungen von Autark', team: 'Agenten einstellen und ändern',
+  money: 'Geld ausgeben', otherPcs: 'Anfragen von anderen PCs', feedback: 'Berichte an den Hersteller',
+};
+
+/** A switch by its name in an ask (English: the same words as Settings › Security). */
+export const switchLabel = (capability: SecuritySwitch, lang: PermissionLang): string => (lang === 'de' ? GERMAN_LABELS[capability] : SECURITY_LABELS[capability]);
+
+/** An answer as its button says it, and as the to-do and the agent's wake quote it. */
+export function answerWords(request: { capability: SecuritySwitch; place?: ApprovalPlace }, answer: ApprovalAnswer, lang: PermissionLang, placeName?: string): string {
+  const de = lang === 'de';
+  const always = de ? 'Immer' : 'Always';
+  switch (answer) {
+    case 'once': return de ? 'Einmal erlauben' : 'Allow once';
+    case 'setting': return `${always}: ${switchLabel(request.capability, lang)}`;
+    case 'place': return `${always}: ${placeName ?? request.place?.value ?? switchLabel(request.capability, lang)}`;
+    case 'decline': return de ? 'Nein' : 'No';
+  }
+}
+
+/** The to-do's own reason when Secure mode holds the step (the app's names stay as Settings shows them). */
+export function secureWords(pc: string, lang: PermissionLang): string {
+  return lang === 'de'
+    ? `Secure mode ist auf ${pc} an, darum fragt Autark dich zuerst. Im Modus Trust AI macht das Team so etwas allein – ändern unter [Settings › Security](#/settings/security).`
+    : `Secure mode is on for ${pc}, so Autark asks you first. In Trust AI mode the team does this alone – change it in [Settings › Security](#/settings/security).`;
+}
+
+/** The to-do's reason when only a switch holds the step. */
+export function closedWords(capability: SecuritySwitch, pc: string, lang: PermissionLang): string {
+  return lang === 'de' ? `„${switchLabel(capability, lang)}“ ist auf ${pc} gesperrt, bis du antwortest.` : `${switchLabel(capability, lang)} is closed on ${pc} until you answer.`;
+}
+
+/** Why a step did not run, in the chat line below. */
+export function blockedWhy(why: { declined: string } | { closed: SecuritySwitch; pc: string; secure: boolean }, lang: PermissionLang): string {
+  const de = lang === 'de';
+  if ('declined' in why) return de ? 'du hast Nein gesagt' : `${why.declined} declined it`;
+  const mode = why.secure ? (de ? ' im Secure mode' : ' in Secure mode') : '';
+  return de ? `„${switchLabel(why.closed, lang)}“ ist auf ${why.pc} gesperrt${mode}` : `${switchLabel(why.closed, lang)} is closed on ${why.pc}${mode}`;
+}
+
+/** The quiet line a refused step leaves in the chat it was asked from. */
+export function blockedWords(who: string, sentence: string, why: string, lang: PermissionLang): string {
+  return lang === 'de' ? `Blockiert: ${who} – „${sentence}“ Das ist nicht passiert (${why}).` : `Blocked: ${who} – “${sentence}” This did not run (${why}).`;
+}
+
+/** What a work task, its header and the live bar say while a step waits for the person's click. */
+export const waitsForYouWords = (lang: PermissionLang): string => (lang === 'de' ? 'Wartet auf dich: Schritt erlauben' : 'Waits for you: allow a step');
+
+/** "Details", the link under an ask that opens the exact step. */
+export const DETAILS_WORD = 'Details';
+
+/** The quiet Secure-mode line on the Tasks page. */
+export const secureNoticeWords = (lang: PermissionLang): { text: string; action: string } => (lang === 'de'
+  ? { text: 'Secure mode: Die App fragt dich, bevor das Team mehr tut, als du freigegeben hast.', action: 'Sicherheits-Einstellungen' }
+  : { text: 'Secure mode: the app asks you before the team goes beyond what you opened.', action: 'Security settings' });

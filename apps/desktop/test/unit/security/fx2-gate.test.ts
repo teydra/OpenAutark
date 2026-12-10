@@ -69,7 +69,7 @@ test('Approvals: grants are keyed by agent and fingerprint; "decline" reaches ev
   store.grant('ag_a', 'fp');
   assert.equal(store.take('ag_b', 'fp'), false);
   assert.equal(store.take('ag_a', 'fp'), true);
-  store.add({ id: 'apr_1', agentId: 'ag_a', agentName: 'A', at: 1, capability: 'commands', summary: 'x', fingerprint: 'fp' });
+  store.add({ id: 'apr_1', agentId: 'ag_a', agentName: 'A', at: 1, capability: 'commands', summary: 'x', sentence: 'I want to run a command on this PC.', detail: 'x', fingerprint: 'fp' });
   const waits = [store.wait('apr_1', 5_000), store.wait('apr_1', 5_000)];
   store.settle('apr_1', 'decline');
   assert.deepEqual(await Promise.all(waits), ['decline', 'decline']);

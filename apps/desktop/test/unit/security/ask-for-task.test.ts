@@ -34,8 +34,8 @@ test('the to-do of an ask made inside a work task names that task; an ask outsid
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
   const inTask = h.sec.gate(req({ chatId: chat, taskId: 'task_work000001' }));
   const noTask = h.sec.gate(req({ fingerprint: 'fp_2', summary: 'Run: ls /tmp', chatId: chat }));
-  const found = Object.fromEntries(h.tasks.todos(50).map((todo) => [todo.title, todo.ledger.askedFor]));
-  assert.deepEqual(found, { 'Tom asks: Run: ls ~': 'task_work000001', 'Tom asks: Run: ls /tmp': undefined });
+  const found = Object.fromEntries(h.tasks.todos(50).map((todo) => [todo.ledger.askDetail, todo.ledger.askedFor]));
+  assert.deepEqual(found, { 'Run: ls ~': 'task_work000001', 'Run: ls /tmp': undefined });
   for (const request of h.sec.requests()) h.sec.answer(request.id, 'decline');
   await Promise.all([inTask, noTask]);
 });

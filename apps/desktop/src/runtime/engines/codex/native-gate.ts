@@ -11,6 +11,7 @@
 
 import { createHash } from 'node:crypto';
 import type { SecuritySwitch } from '../../../shared/model/security-settings.ts';
+import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import type { GateResult, SecurityService } from '../../security/service.ts';
 import { isRecord } from '../shared.ts';
 
@@ -36,7 +37,7 @@ export function securityMode(lookup: SecurityLookup | undefined): string {
 /** Arguments that say what a step does. */
 const EFFECT_KEYS: readonly string[] = ['command', 'cmd', 'cwd', 'file_path', 'notebook_path', 'path', 'paths', 'locations', 'url', 'query', 'pattern', 'glob', 'app'];
 /** Free text and knobs that never change what a step does. */
-const FREE_TEXT: ReadonlySet<string> = new Set(['description', 'title', 'explanation', 'reason', 'justification', 'summary', 'timeout', 'run_in_background', 'prompt']);
+const FREE_TEXT: ReadonlySet<string> = new Set(['description', 'title', 'explanation', 'reason', 'why', 'justification', 'summary', 'timeout', 'run_in_background', 'prompt']);
 
 /** What a step does, out of its arguments: the effect keys when it has any, else everything but free text. */
 export function effectOf(args: unknown): unknown {
@@ -66,6 +67,8 @@ export interface NativeStep extends NativeTurn {
   /** web (25.11.2026): the site the step reaches (a host), or 'search' for a web search – policy.ts CheckInput. */
   site?: string;
   web?: 'search';
+  /** The words of the permission ask: the engine's own purpose line, the exact command. */
+  ask?: AskAbout;
   fingerprint: string;
   signal?: AbortSignal;
 }
@@ -89,7 +92,7 @@ export async function gateNative(security: SecurityService, step: NativeStep): P
     }
     return await security.gate({
       agentId: step.agentId, capability: step.capability, summary: step.summary.slice(0, 300), fingerprint: step.fingerprint,
-      ...(path ? { path } : {}), ...(step.site ? { site: step.site } : {}), ...(step.web ? { web: step.web } : {}),
+      ...(path ? { path } : {}), ...(step.site ? { site: step.site } : {}), ...(step.web ? { web: step.web } : {}), ...(step.ask ? { ask: step.ask } : {}),
       ...(step.runId ? { runId: step.runId } : {}), ...(step.signal ? { signal: step.signal } : {}),
     });
   } catch {

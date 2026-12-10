@@ -21,6 +21,7 @@ import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { extraUsageAllowed, quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { resetClock } from '../lib/limits.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
+import { permissionLang, secureNoticeWords } from '../../shared/text/permission-words.ts';
 import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { accounts, loaded, models, route, settings, updateSettings } from '../lib/store.ts';
@@ -38,8 +39,8 @@ const HELD_TEXT = 'Work is waiting: no AI model can run it.';
 const HELD_BUSY_TEXT = 'The model is slow or busy – work starts again by itself.';
 const HELD_PAID_TEXT = 'Work is waiting: only paid use could run it, and paid use is off.';
 export const SECURE_NOTICE_ID = 'secure-mode';
-export const SECURE_NOTICE_TEXT = 'Secure mode: the app asks you before the team goes beyond what you opened.';
-export const SECURE_NOTICE_ACTION = 'Security settings';
+export const SECURE_NOTICE_TEXT = secureNoticeWords('en').text;
+export const SECURE_NOTICE_ACTION = secureNoticeWords('en').action;
 /** Below every other line: a standing state, never pushing a to-do or a status out of the three shown. */
 export const SECURE_NOTICE_PRIORITY = 10;
 
@@ -108,7 +109,7 @@ function firstQuotaReset(accounts: readonly Account[], now: number): number | un
 }
 
 export interface SecureNoticeInput {
-  settings: Pick<Settings, 'onboarding' | 'security'> | null | undefined;
+  settings: (Pick<Settings, 'onboarding' | 'security'> & { profile?: Pick<Settings['profile'], 'language'> }) | null | undefined;
   loaded: boolean;
   /** This connection may write the settings. */
   writable: boolean;
@@ -122,8 +123,9 @@ export function secureNotice(input: SecureNoticeInput, open: () => unknown): Not
   if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || securityOf(s).mode !== 'secure' || input.chat) return null;
   return {
     id: SECURE_NOTICE_ID, tone: 'info', priority: SECURE_NOTICE_PRIORITY,
-    text: SECURE_NOTICE_TEXT,
-    actions: [{ label: SECURE_NOTICE_ACTION, run: open }],
+    // 3.4.26: in the person's language, like the asks it announces
+    text: secureNoticeWords(permissionLang(s.profile?.language)).text,
+    actions: [{ label: secureNoticeWords(permissionLang(s.profile?.language)).action, run: open }],
   };
 }
 
