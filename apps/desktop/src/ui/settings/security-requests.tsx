@@ -4,7 +4,8 @@
 // Always: <switch>, Always: <place>, Decline) sent to security.answer. Each request is also a to-do on the Tasks page; the list
 // loads again on the to-do and settings events and after a reconnect (never on a timer), so an answer given there
 // leaves here too.
-// Owns: this group. Never: decides a request (the runtime does), or posts a chat line.
+// Owns: this group and the window's one waiting-request list (useRequests; the ask card's trust-switch.tsx reads it
+// too). Never: decides a request (the runtime does), or posts a chat line.
 
 import { useState } from 'preact/hooks';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
@@ -22,7 +23,7 @@ import { answerOptions } from './security-model.ts';
 const requestList = liveList<'security.requests', ApprovalRequest>({ method: 'security.requests', reread: ['task.upserted', 'task.removed', 'settings.updated'] });
 
 /** The waiting requests, or null where this session may not read them (undefined until the first answer). */
-function useRequests(): [ApprovalRequest[] | null | undefined, () => void] {
+export function useRequests(): [ApprovalRequest[] | null | undefined, () => void] {
   const list = requestList.use();
   const shown = !can('security.requests') ? null : requestList.loaded.value ? list : requestList.error.value ? null : undefined;
   return [shown, requestList.reload];

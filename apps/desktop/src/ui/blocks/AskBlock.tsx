@@ -4,12 +4,14 @@
 // 04.12.2026 (A3 rule 4): no `bare` variant – an ask away from its message is drawn by AskCard.tsx (who asks, the whole
 // question, its context), which hands this shell the block without what the card already says and words its own receipt.
 // Owns: submit flow (busy, error toast, receipt), the answered state per block, Snooze only
-// where a to-do stands behind the widget (blocks/snooze.ts).
+// where a to-do stands behind the widget (blocks/snooze.ts), and beside a permission ask's answers "Switch to Trust
+// AI" (settings/trust-switch.tsx draws it, only where Secure mode alone holds the step).
 // Never: more than one subtle surface.
 
 import { useState } from 'preact/hooks';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import { Icon } from '../lib/ui.tsx';
+import { TrustSwitch } from '../settings/trust-switch.tsx';
 import { toastError } from '../lib/toasts.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { time } from '../lib/format.ts';
@@ -93,7 +95,10 @@ export function AskBlock(props: AskBlockProps) {
         </header>
       )}
       {whyOpen && block.why && <p class="ask-why">{block.why}</p>}
-      <Widget block={block} draftKey={key} submit={submit} busy={busy} snooze={canSnooze(block, target) ? snooze : undefined} authorId={props.authorId} />
+      <div class="ask-answers">
+        <Widget block={block} draftKey={key} submit={submit} busy={busy} snooze={canSnooze(block, target) ? snooze : undefined} authorId={props.authorId} />
+        {block.type === 'choice' && target.kind === 'task' && <TrustSwitch taskId={target.taskId} />}
+      </div>
     </section>
   );
 }

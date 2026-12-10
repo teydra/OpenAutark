@@ -28,6 +28,16 @@
 .ask-block .input { background: var(--surface); font-size: calc(13px * var(--ui-text, 1)); }
 .ask-block textarea.input { min-height: 72px; resize: vertical; line-height: 1.5; }
 
+/* beside a permission ask's answers: "Switch to Trust AI", under them where the row is full (settings/trust-switch.tsx);
+   its confirm line takes a row of its own, with the button after the words, never where the first click was */
+.ask-answers { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 16px; min-width: 0; }
+.ask-answers > * { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.ask-answers > :only-child { flex: 1 1 100%; }
+.trust-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.trust-switch .button.sec-lock { min-height: 36px; }
+.trust-switch.sec-confirming { flex: 1 1 100%; justify-content: flex-start; }
+.trust-switch-ask { color: var(--danger); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.5; }
+
 /* ---------------------------------------------------------------- choice */
 .w-choice { min-width: 0; }
 .w-options { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -48,6 +58,7 @@
 @container (max-width: 420px) {
   .w-options { flex-direction: column; align-items: stretch; }
   .w-option { width: 100%; }
+  .ask-answers > * { flex: 1 1 100%; } /* the stacked answers keep the card's width */
 }
 
 /* ---------------------------------------------------------------- form */
