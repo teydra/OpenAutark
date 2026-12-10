@@ -283,14 +283,11 @@ export class Security implements SecurityService {
   }
 
   /** The language the person reads their asks in. */
-  private lang(): PermissionLang {
-    try { return permissionLang(this.services().settings.get().profile.language); } catch { return 'en'; }
-  }
+  private lang(): PermissionLang { try { return permissionLang(this.services().settings.get().profile.language); } catch { return 'en'; } }
 
   /** The one sentence the person reads about a step (shared/text/permission-words.ts askStep). */
   private sentence(req: GateRequest, capability: SecuritySwitch, lang: PermissionLang, isFolder?: boolean, place?: ApprovalPlace): string {
-    const folder = isFolder ?? (req.path ? folderExists(path.resolve(this.services().paths.workspace, req.path)) : false);
-    return this.redact(plainSentence(askStep(req, capability, folder, place), lang));
+    return this.redact(plainSentence(askStep(req, capability, isFolder ?? (req.path ? folderExists(path.resolve(this.services().paths.workspace, req.path)) : false), place), lang));
   }
 
   /** Whether Secure mode itself holds this step: in Trust AI mode the same switches would let it through, or only ask where Secure refuses. */
@@ -352,8 +349,7 @@ export class Security implements SecurityService {
 
   /**
    * A refused step as a quiet line in the chat it was asked from (Andrea Griffiths' test 25.11.2026: a declined command
-   * must be seen as blocked, not hidden behind the agent's "done"): "Blocked: <agent> – “<sentence>” This did not run
-   * (<why>)." in the person's language. Nothing without a chat or a chat service; never throws.
+   * must be seen as blocked, not hidden behind the agent's "done"): "Blocked: <agent> – “<sentence>” This did not run (<why>)." in the person's language. Nothing without a chat or a chat service; never throws.
    */
   private blockedLine(chatId: string | undefined, agentId: string, sentence: string, why: string, agentName?: string): void {
     if (!chatId) return;
