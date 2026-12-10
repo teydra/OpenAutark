@@ -41,3 +41,15 @@ test('the backlog reaches every listener of the same run, in order and before ne
   assert.deepEqual(late, [{ n: 3 }], 'a later listener gets only newer messages');
   server.close();
 });
+
+test('a close listener added after the link ended still hears it', async () => {
+  const [pc, phone] = await Promise.all([identity('Desk'), identity('Phone')]);
+  const [a, b] = socketPair();
+  const [server, client] = await Promise.all([acceptSecure(a, pc, () => phone.deviceId), connectSecure(b, phone, pc.fingerprint)]);
+  client.close();
+  await until(() => server.closed);
+  const heard: Array<number | undefined> = [];
+  server.onClose((code) => heard.push(code));
+  await until(() => heard.length === 1);
+  assert.deepEqual(heard, [1000]);
+});
