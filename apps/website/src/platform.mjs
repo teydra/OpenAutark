@@ -33,10 +33,10 @@ const facts = {
   linux: {
     title: `Download ${site.name} for Linux`,
     h1: `${site.name} for <em>Linux.</em>`,
-    lead: 'One AppImage for x64. Free, no account, nothing to install system-wide.',
-    needs: ['Linux x64, a working Chromium sandbox and a running system keyring. Needs libnss3 and libasound2, no libfuse2 needed. glibc 2.32 or newer. Without a keyring, secrets cannot be stored; there is no plain-text fallback.', 'Browser sandbox on Ubuntu 24.04 and newer: it walls websites in Autark’s browser off from your PC. The terminal line under “Other ways to install” sets it up. If you downloaded the file yourself, a double-click in Files starts it with the sandbox. Started another way, for example from a terminal, it runs without the sandbox until you run one command once. Autark shows that command under Settings › General.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Computer control runs over AT-SPI; mouse and keyboard input work on X11 only.'],
-    check: `sha256sum ${files.linux}`,
-    update: 'One click on the small update icon replaces the AppImage and starts it again.',
+    lead: 'A .deb package for Ubuntu and Linux Mint, an AppImage for other distributions. x64. Free, no account.',
+    needs: ['The .deb is for Ubuntu and Linux Mint; we tried it on Ubuntu 24.04 and Linux Mint 22.2.', 'Linux x64, a working Chromium sandbox and a running system keyring. Needs libnss3 and libasound2, no libfuse2 needed. glibc 2.32 or newer. Without a keyring, secrets cannot be stored; there is no plain-text fallback.', 'Browser sandbox on Ubuntu 24.04 and newer, with the AppImage: it walls websites in Autark’s browser off from your PC. The terminal line under “Other ways to install” sets it up. If you downloaded the file yourself, a double-click in Files starts it with the sandbox. Started another way, for example from a terminal, it runs without the sandbox until you run one command once. Autark shows that command under Settings › General.', 'At least one AI: a ChatGPT plan, a paid Claude plan, an API key or a local model.', 'Computer control runs over AT-SPI; mouse and keyboard input work on X11 only.'],
+    check: `sha256sum ${files.linuxDeb}`,
+    update: `One click on the small update icon installs the new version and starts ${site.name} again. With the .deb, your system asks for your password.`,
   },
   android: {
     title: `${site.name} for Android`,
@@ -61,20 +61,36 @@ const facts = {
 // Describe the Chrome and Android prompts before visitors download the APK.
 const androidLite = () => `<p class="small plat-hero__alt" data-chrome-note style="flex-basis:100%;max-width:38em;margin:10px 0 0">Autark for Android: chat with your team, tasks, voice and calls, connected to your PC. Chrome will ask whether to keep the file: tap <em>Download anyway</em>. Android may recommend a scan: tap <em>Scan app</em>, wait about a minute, then tap <em>Install</em>.</p><p class="small muted plat-hero__alt" style="flex-basis:100%;max-width:38em;margin:6px 0 0"><strong>Phone control</strong> is not part of this download. Developers can install the full version with adb: <a href="${site.url}/get/android-full" data-dl="android-full">/get/android-full</a>.</p>`;
 
-// Linux: a downloaded AppImage needs one permission switch before a double-click starts it, so the click steps stand right
-// under the button. They are the page's only install steps (#steps).
+// Linux: two files, the .deb first. The click steps for both stand right under the buttons (a downloaded AppImage needs one
+// permission switch before a double-click starts it). They are the page's only install steps (#steps).
 const linuxStart = () => `<div class="prose linux-start" id="steps"><h2>Open ${site.name} without a terminal</h2>${installSteps.linux()}</div>`;
 
+const linuxButtons = (rel) => `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/linux-deb" data-dl="linux-deb">${icon('linux')}<span>Download for Ubuntu &amp; Mint</span><span class="btn__meta">v${esc(rel.linuxDeb.version)} · .deb · ${rel.linuxDeb.sizeMb} MB</span></a><a class="btn btn--ghost btn--lg" href="${site.url}/get/linux" data-dl="linux">AppImage for other Linux</a>${linuxStart()}`;
+
 function bigButton(p, rel) {
+  if (p.id === 'linux') return linuxButtons(rel);
   if (!p.file) return `<a class="btn btn--ink btn--lg" href="${appUrl}/" data-app-link>${icon('phone')}<span>Open the iPhone app</span></a><a class="btn btn--ghost btn--lg" href="#steps">${icon('arrowDown')}<span>How to add it</span></a>`;
   const v = rel[p.id];
   const meta = v ? `<span class="btn__meta"${p.id === 'windows' ? ' data-rel="windows-meta"' : ''}>v${esc(v.version)} · ${v.sizeMb} MB</span>` : '';
-  return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}${p.id === 'linux' ? linuxStart() : ''}`;
+  return `<a class="btn btn--ink btn--lg plat-hero__btn" href="${site.url}/get/${p.id}" data-dl="${p.id}">${icon(p.icon)}<span>Download for ${p.short || p.os}</span>${meta}</a>${p.alt ? `<a class="btn btn--ghost btn--lg" href="${site.url}/get/${p.id}-zip">${p.alt.label}</a>` : ''}${p.id === 'android' ? androidLite() : ''}`;
+}
+
+// Two files on Linux: size, name and hash of each.
+function linuxFacts(rel) {
+  const both = [[files.linuxDeb, rel.linuxDeb, '.deb'], [files.linux, rel.linux, 'AppImage']];
+  return `<dl class="plat-facts" data-reveal style="--d:3">
+    <div><dt>Version</dt><dd>${esc(rel.linux.version)}</dd></div>
+    <div><dt>Released</dt><dd>${esc(rel.linux.date)}</dd></div>
+    <div><dt>Size</dt><dd>${both.map(([, v, kind]) => `${kind}: about ${v.sizeMb} MB`).join('<br>')}</dd></div>
+    <div><dt>Files</dt><dd>${both.map(([file]) => `<code>${esc(file)}</code>`).join('<br>')}</dd></div>
+    ${rel.sums ? `<div><dt>SHA-256</dt><dd>${both.map(([file, , kind]) => `${kind} <code class="plat-hash">${esc(rel.sums[file] || '')}</code>`).join('<br>')}</dd></div>` : ''}
+  </dl>`;
 }
 
 function fileFacts(p, rel) {
   if (!p.file) return '';
   const v = rel[p.id] || {};
+  if (p.id === 'linux') return linuxFacts(rel);
   return `<dl class="plat-facts" data-reveal style="--d:3">
     <div><dt>Version</dt><dd>${esc(v.version || 'latest')}${p.versionLabel ? ` (${esc(p.versionLabel)})` : ''}</dd></div>
     <div><dt>Released</dt><dd>${esc(v.date || '–')}</dd></div>
@@ -83,20 +99,20 @@ function fileFacts(p, rel) {
     ${rel.sums?.[p.file] ? `<div><dt>SHA-256</dt><dd><code class="plat-hash">${esc(rel.sums[p.file])}</code></dd></div>` : ''}
   </dl>
   ${p.versionNote ? `<p class="small" style="margin:12px 0 0"><strong>${esc(p.versionNote)}</strong></p>` : ''}
-  ${p.id === 'linux' ? '' : `<p class="small muted" style="margin:14px 0 0">The button downloads <code>${esc(p.file)}</code>${p.id === 'mac' ? (p.file === p.alt.file ? '. A DMG of the same app comes back later.' : `; the ZIP button downloads ${rel.macZip && rel.macZip.version !== v.version ? `version ${esc(rel.macZip.version)} (the DMG above is version ${esc(v.version)})` : 'the same app'} as <code>${esc(p.alt.file)}</code>. Both files are listed in <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>.`) : ` ${p.id === 'windows' ? 'directly ' : ''}from this site.${rel.sums?.[p.file] ? ' Compare it with the SHA-256 above.' : ''}`}</p>`}`;
+  ${`<p class="small muted" style="margin:14px 0 0">The button downloads <code>${esc(p.file)}</code>${p.id === 'mac' ? (p.file === p.alt.file ? '. A DMG of the same app comes back later.' : `; the ZIP button downloads ${rel.macZip && rel.macZip.version !== v.version ? `version ${esc(rel.macZip.version)} (the DMG above is version ${esc(v.version)})` : 'the same app'} as <code>${esc(p.alt.file)}</code>. Both files are listed in <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>.`) : ` ${p.id === 'windows' ? 'directly ' : ''}from this site.${rel.sums?.[p.file] ? ' Compare it with the SHA-256 above.' : ''}`}</p>`}`;
 }
 
 function platformPage(p, rel) {
   const f = facts[p.id];
   const steps = installSteps[p.id]();
   const slug = `download/${p.id}`;
-  const v = rel[p.id];
+  const v = p.id === 'linux' ? rel.linuxDeb : rel[p.id]; // Linux: the facts of the first button
   const description = p.file
     ? `${f.title}${v ? ` ${v.version}` : ''}: ${p.detail}${v?.sizeMb ? `, about ${v.sizeMb} MB` : ''}. Free, no account. The install steps you will see, what you need, and how to check the file.`
     : `${site.name} on iPhone without the App Store: a web app on the Home Screen that joins your company with your My ID or the Company ID and shows your company’s own screens. What works, how to add it, and what iOS does not allow.`;
   const ld = [{
     '@type': 'HowTo', name: p.file ? `How to install ${site.name} on ${p.os}` : `How to use ${site.name} on an iPhone`, totalTime: 'PT5M',
-    step: stepTexts(steps).map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })),
+    step: stepTexts(steps.split('</ol>')[0]).map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })),
   }];
   if (p.file) ld.push({ '@type': 'SoftwareApplication', '@id': `${site.url}/${slug}/#app`, name: `${site.name} for ${p.os}`, operatingSystem: p.os, applicationCategory: 'BusinessApplication', downloadUrl: `${site.url}/${slug}/`, ...(v ? { softwareVersion: v.version, fileSize: `${v.sizeMb} MB` } : {}), isAccessibleForFree: true, offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR' }, isPartOf: { '@id': `${site.url}/#software` } });
 
@@ -130,7 +146,7 @@ ${p.id === 'windows' ? `<aside class="wrap" aria-labelledby="next-h" style="marg
         <p>${f.after}</p>` : ''}
         ${f.note ? `<div class="callout">${icon('spark')}<div>${f.note}</div></div>` : ''}
         ${f.check ? `<h2 id="verify">Check the file</h2>
-        <p>Every release publishes <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>. The hash of your download must match the line for <code>${esc(p.file)}</code>:</p>
+        <p>Every release publishes <a href="${site.url}/get/checksums" rel="nofollow">SHA256SUMS.txt</a>. The hash of your download must match the line for <code>${esc(p.id === 'linux' ? files.linuxDeb : p.file)}</code>${p.id === 'linux' ? ` (for the AppImage, use <code>${esc(files.linux)}</code> here and in the command)` : ''}:</p>
         <p><code>${p.id === 'windows' ? esc(f.check).replaceAll('\\', '\\<wbr>').replaceAll('&quot;', '"') : esc(f.check)}</code> <button class="btn btn--sm btn--ghost" type="button" data-copy="${esc(f.check)}" style="margin-left:8px;vertical-align:middle">Copy</button></p>` : ''}
         <h2 id="updates">Updates</h2>
         <p>${f.update}</p>

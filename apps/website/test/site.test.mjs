@@ -395,7 +395,7 @@ test('macOS page names the local-network prompt and its Allow button; /access (i
 // Task 3.1.102: Linux opens with the mouse; the terminal line is a closed extra and no page asks for chmod.
 test('Linux: click steps under the download button, the terminal line closed under "Other ways to install", no chmod', () => {
   const linux = platformPages(rel).find((p) => p.slug === 'download/linux').html;
-  const order = ['data-dl="linux"', 'without a terminal</h2>', 'Zugriffsrechte', 'Der Datei erlauben sie als Programm auszuführen', 'Als Programm ausführbar', 'Nothing happens?', 'step 3', '<details class="more-ways">', 'install-linux.sh', '</details>', 'id="needs"'];
+  const order = ['data-dl="linux-deb"', 'data-dl="linux"', 'without a terminal</h2>', 'the .deb</h3>', 'autark-linux-x64.deb', 'Paket installieren', 'still says', 'the AppImage</h3>', 'Zugriffsrechte', 'Der Datei erlauben sie als Programm auszuführen', 'Als Programm ausführbar', 'Nothing happens?', 'step 3', '<details class="more-ways">', 'install-linux.sh', '</details>', 'id="needs"'];
   const from = linux.indexOf(order[0]); // the labels also stand in the HowTo data in <head>
   const at = order.map((s) => linux.indexOf(s, from));
   assert.ok(at.every((n, i) => n > (i ? at[i - 1] : -1)), `in this order: ${at}`);

@@ -32,7 +32,7 @@ const NAMES = {
   // The full APK is linked separately. Both variants use the same package name.
   repo: 'teydra/OpenAutark',
   app: 'Autark',
-  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.44-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
+  files: { windows: 'autark-windows-x64.exe', macDmg: 'Autark-0.3.44-mac-universal-notarized.dmg', macZip: 'autark-mac-universal-notarized.zip', linux: 'autark-linux-x64.AppImage', linuxDeb: 'autark-linux-x64.deb', android: 'autark-android-lite.apk', androidFull: 'autark-android.apk' },
 };
 
 // What /get/mac serves: 'zip' or 'dmg'. 'dmg' only after the published DMG of that release passed its check on macOS.
@@ -94,6 +94,11 @@ export const release = {
       "date": "2026-12-10",
       "sizeMb": 154
     },
+    "linuxDeb": {
+      "version": "0.3.44",
+      "date": "2026-12-10",
+      "sizeMb": 130
+    },
     "android": {
       "version": "0.3.44",
       "date": "2026-12-10",
@@ -110,7 +115,7 @@ export const platforms = [
   { id: 'mac', kind: 'pc', os: 'macOS', short: 'Mac', icon: 'apple', detail: `Universal · Apple silicon + Intel · ${macDownload.label}`, file: macDownload.file, alt: { label: 'ZIP', file: NAMES.files.macZip },
     // The preview label belongs to the macOS platform, not to a particular release.
     versionLabel: 'macOS preview', versionNote: 'Apple notarized the app in both the DMG and ZIP.' },
-  { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · AppImage', file: NAMES.files.linux },
+  { id: 'linux', kind: 'pc', os: 'Linux', icon: 'linux', detail: 'x64 · .deb or AppImage', file: NAMES.files.linux },
   { id: 'android', kind: 'phone', os: 'Android', icon: 'android', detail: 'Android 8 or newer · APK', file: NAMES.files.android },
   { id: 'iphone', kind: 'phone', os: 'iPhone', icon: 'phone', detail: 'Web app · Home Screen · iOS 17 or newer', file: null },
 ];
@@ -123,6 +128,8 @@ export const platformKinds = [{ id: 'pc', label: 'PC' }, { id: 'phone', label: '
 export const downloads = [
   ...platforms.filter((p) => p.file).map(({ id, os, detail, file }) => ({ id, os, detail, file, path: `get/${id}` })),
   { id: 'mac-zip', os: 'macOS (ZIP)', detail: 'Universal · Apple silicon + Intel · ZIP', file: NAMES.files.macZip, path: 'get/mac-zip' },
+  // Ubuntu and Linux Mint get the .deb (first button on the Linux page); /get/linux stays the AppImage.
+  { id: 'linux-deb', os: 'Linux (.deb)', detail: 'Ubuntu and Linux Mint · x64 · .deb', file: NAMES.files.linuxDeb, path: 'get/linux-deb' },
   { id: 'checksums', os: 'Checksums', detail: 'SHA-256 of every file', file: 'SHA256SUMS.txt', path: 'get/checksums' },
 ];
 // Old file addresses that still answer with the file itself (the platform ids became pages).
