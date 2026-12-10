@@ -11,7 +11,7 @@
 import { createServer } from 'node:net';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { LiveVoiceConfig } from '../../shared/model/call-live.ts';
-import { E164, ROUTE_ID, SECRET_HANDLE, TWILIO_ACCOUNT_SID, type PhoneAnswerSettings, type PhoneLanguage } from '../../shared/model/phone-answer.ts';
+import { E164, HTTPS_ORIGIN, ROUTE_ID, SECRET_HANDLE, TWILIO_ACCOUNT_SID, type PhoneAnswerSettings, type PhoneLanguage } from '../../shared/model/phone-answer.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { RuntimeLeg } from './audio-port/rtc-leg.ts';
@@ -26,9 +26,9 @@ import { attachTwilioStream } from './phone/twilio-stream.ts';
 import { TRANSPORT } from './voice/engine-choice.ts';
 import { engineFor } from './voice/voice-engines.ts';
 import { voiceCallsOf } from './voice/wiring.ts';
-import { wsConnect } from './wiring.ts';
+import type { SocketFactory } from './realtime/engine.ts';
 
-interface Phone { services: RuntimeServices; route: TwilioRoute; ingress: LocalIngress | null; port?: number; starting: Promise<void> | null; off: () => void; stats: PhoneStats; error?: string }
+interface Phone { services: RuntimeServices; connect: SocketFactory; route: TwilioRoute; ingress: LocalIngress | null; port?: number; starting: Promise<void> | null; off: () => void; stats: PhoneStats; error?: string }
 
 const phones = new WeakMap<object, Phone>();
 
@@ -46,7 +46,7 @@ export function routeConfig(s: RuntimeServices, set = phoneSettings(s)): TwilioR
     ...(set.receivingNumber && E164.test(set.receivingNumber) ? [] : ['receivingNumber']),
     ...(set.accountSid && TWILIO_ACCOUNT_SID.test(set.accountSid) ? [] : ['accountSid']),
     ...(set.authTokenRef && SECRET_HANDLE.test(set.authTokenRef) && tokenKnown(s, set.authTokenRef) ? [] : ['authTokenRef']),
-    ...(set.publicUrl && /^https:\/\/[^/?#\s]+$/.test(set.publicUrl) ? [] : ['publicUrl']),
+    ...(set.publicUrl && HTTPS_ORIGIN.test(set.publicUrl) ? [] : ['publicUrl']),
     ...(set.routeId && ROUTE_ID.test(set.routeId) ? [] : ['routeId']),
   ];
   if (missing.length) return { missing };
@@ -54,7 +54,7 @@ export function routeConfig(s: RuntimeServices, set = phoneSettings(s)): TwilioR
 }
 
 const secretId = (handle: string) => handle.slice('secret://'.length);
-function tokenKnown(s: RuntimeServices, handle: string): boolean {
+export function tokenKnown(s: RuntimeServices, handle: string): boolean {
   try { return s.secrets.list().some((secret) => secret.id === secretId(handle)); } catch { return false; }
 }
 
@@ -68,7 +68,7 @@ export function admitNow(s: RuntimeServices, set = phoneSettings(s)): Admission 
   const now = new Date(s.clock.now());
   const agent = set.agentId ? s.org.get(set.agentId) : undefined;
   return admit({
-    on: set.on, hours: set.hours, localMinute: now.getHours() * 60 + now.getMinutes(),
+    answer: set.answer, hours: set.hours, localMinute: now.getHours() * 60 + now.getMinutes(),
     agent: agent ? { id: agent.id, archived: !!agent.archivedAt } : undefined,
     providerReady: !('missing' in routeConfig(s, set)), voiceReady: !!webrtcCandidate(s),
   });
@@ -108,7 +108,7 @@ function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwi
     language: phoneLanguage(s, set),
     leg: (onAudio, onClosed) => new RuntimeLeg({ onAudio, onClosed, raw: { maxQueuedMs: PHONE_QUEUE_MS } }),
     openVoice: async ({ instructions, offer, events, cut }) => {
-      const engine = engineFor(candidate, { services: () => s, fetch: (url, init) => fetch(url, init as RequestInit) as never, connect: wsConnect }, { callId: session.key, conversationId: '', cut });
+      const engine = engineFor(candidate, { services: () => s, fetch: (url, init) => fetch(url, init as RequestInit) as never, connect: phone.connect }, { callId: session.key, conversationId: '', cut });
       const config: LiveVoiceConfig = { engine: candidate.offer.id, model: candidate.model, voice: agent.voice?.name, speed: agent.voice?.speed, instructions, context: '', history: [], tools: false, language: phoneLanguage(s, set) === 'de' ? 'German' : 'English' };
       const opened = await engine.open(config, events, { offer, source: PHONE_SOURCE });
       if (!opened.answer) { opened.session.close(); throw new Error('The voice gave no answer SDP.'); }
@@ -139,7 +139,7 @@ function follow(phone: Phone): void {
   }).finally(() => { phone.starting = null; });
 }
 
-export function wirePhone(services: object): void {
+export function wirePhone(services: object, connect: SocketFactory): void {
   const s = services as RuntimeServices;
   const stats = emptyStats();
   const route = new TwilioRoute({
@@ -149,7 +149,7 @@ export function wirePhone(services: object): void {
     now: () => s.clock.now(),
     stats,
   });
-  const phone: Phone = { services: s, route, ingress: null, starting: null, off: () => undefined, stats };
+  const phone: Phone = { services: s, connect, route, ingress: null, starting: null, off: () => undefined, stats };
   phones.set(services, phone);
   try { phone.off = s.bus.on('settings.updated', () => follow(phone)); } catch { /* no bus in tests */ }
   follow(phone);

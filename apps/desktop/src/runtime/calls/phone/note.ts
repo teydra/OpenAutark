@@ -43,10 +43,11 @@ export function parseNote(request: string): { name: string | null; message: stri
   return { name, message, urgent: /^(yes|ja|true|urgent|dringend)\b/i.test(part('urgent')) };
 }
 
-const YES = /^(ja|jawohl|jo|genau|richtig|stimmt|korrekt|passt|gerne|bitte|ok|okay|yes|yeah|yep|correct|right|sure|that'?s right|please do)\b/i;
-const NO = /\b(nein|nicht|kein|keine|no|not|don'?t|nope|falsch|wrong|stop)\b/i;
+const YES = /^(ja|jawohl|jo|genau|richtig|stimmt|korrekt|passt|gerne|ok|okay|yes|yeah|yep|correct|right|sure|that'?s right|please do)\b|^bitte[\s.!]*$/i;
+/** A no only leads ("Ja, aber nicht dringend" is a yes: a no-word later in the line is part of the answer). */
+const NO = /^(nein|no|nope|falsch|wrong|stop)\b/i;
 
-/** The caller's line confirms a read-back: it starts with a yes and holds no no. */
+/** The caller's line confirms a read-back: it starts with a yes, not a no. */
 export function confirms(line: string | undefined): boolean {
   const text = (line ?? '').trim().replace(/^[^\p{L}]+/u, '');
   return YES.test(text) && !NO.test(text);
@@ -85,11 +86,6 @@ export class NoteSlot {
     this.note = Object.freeze({ ...parsed, callerNumber: this.callerNumber, callKey: this.key, at: this.now() });
     return 'kept';
   }
-
-  /** The caller withdrew: the kept note is dropped. */
-  decline(): void { this.note = undefined; }
-
-  get kept(): boolean { return !!this.note; }
 
   /** The call ended: the one note goes out, or nothing. 'posted' | 'none' | 'failed'; a second end does nothing. */
   async end(): Promise<'posted' | 'none' | 'failed' | 'again'> {

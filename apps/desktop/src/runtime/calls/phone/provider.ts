@@ -2,7 +2,7 @@
 // authenticated incoming call: an opaque key, the caller number the network reported (metadata, never authentication),
 // raw μ-law 8 kHz both ways, playback clear and the end. Twilio is the shipped adapter (twilio-route.ts, twilio-stream.ts);
 // Telnyx, Vonage, Plivo or a SIP trunk can present the same seam later without touching hours, agent choice or the note.
-// No outbound dial or DTMF here.
+// Outbound calls ("call the doctor for me") will come as the same PhoneSession from the adapter, on the same line; no DTMF here.
 // Owns: that seam. Never: a provider's authentication or framing.
 
 /** One authenticated incoming call, as the core sees it. */

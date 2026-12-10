@@ -1,5 +1,5 @@
 // 3.1.161: the AI answers the person's phone calls (workspace PHONE-ANSWER-DESIGN.md, Konrad 10.12.2026: no settings
-// screen – an agent tool, call.answer_phone, sets it up). The one checked-in shape of settings.json `calls.phone`, the
+// screen – an agent tool, call.phone, sets it up). The one checked-in shape of settings.json `calls.phone`, the
 // fields the setup skill reads (answer-my-phone), the generated ones it never asks for, and the carrier codes that send
 // the person's missed calls to the receiving number. A door into this PC: it never travels to another PC
 // (devices/sync/settings.ts LOCAL_KEYS) – the PC where it is set is the one that answers.
@@ -15,8 +15,8 @@ export type PhoneLanguage = typeof PHONE_LANGUAGES[number];
 
 /** settings.json calls.phone. Off by default; every field optional in the file. */
 export interface PhoneAnswerSettings {
-  /** Answering on. Off (default): every call gets the fixed unavailable announcement. */
-  on?: boolean;
+  /** Incoming calls: the AI answers. Off (default): every call gets the fixed unavailable announcement. */
+  answer?: boolean;
   /** The one agent whose voice answers; no substitute when it is gone. */
   agentId?: string;
   /** Allowed hours on this PC's clock, start inclusive, end exclusive, overnight wraps; absent: all day. */
@@ -39,13 +39,15 @@ export interface PhoneAnswerSettings {
 }
 
 /** The fields the person's setup gives (the skill fills these), and the ones Autark makes. */
-export const PHONE_INPUT_FIELDS = ['provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl', 'agentId', 'hours', 'language', 'on'] as const;
+export const PHONE_INPUT_FIELDS = ['provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl', 'agentId', 'hours', 'language', 'answer'] as const;
 export const PHONE_GENERATED_FIELDS = ['routeId', 'port'] as const;
 
 export const E164 = /^\+[1-9]\d{6,14}$/;
 export const TWILIO_ACCOUNT_SID = /^AC[0-9a-fA-F]{32}$/;
 export const ROUTE_ID = /^[A-Za-z0-9_-]{22}$/;
 export const SECRET_HANDLE = /^secret:\/\/[A-Za-z0-9_.:-]{1,120}$/;
+/** The public origin in front of the phone port: https, a host, no path. */
+export const HTTPS_ORIGIN = /^https:\/\/[^/?#\s]+$/;
 export const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** The webhook path Twilio posts a call to, and the stream path prefix of one call. */

@@ -58,7 +58,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireGate(services, parts);
   wireVoice(services, parts);
   wireAudioPort(services, parts);
-  wirePhone(services); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
+  wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
   return parts;
 }
 

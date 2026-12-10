@@ -6,7 +6,7 @@
 // Owns: these gates. Never: reads settings, a clock or a device itself (all injected).
 
 export interface AdmitInput {
-  on: unknown;
+  answer: unknown;
   hours: unknown;
   /** Minutes since local midnight on the answering PC (0..1439). */
   localMinute: number;
@@ -36,7 +36,7 @@ export function hoursAllow(hours: unknown, minute: number): boolean | 'bad' {
 }
 
 export function admit(input: AdmitInput): Admission {
-  if (input.on !== true) return { ok: false, reason: 'off' };
+  if (input.answer !== true) return { ok: false, reason: 'off' };
   const open = hoursAllow(input.hours, input.localMinute);
   if (open === 'bad') return { ok: false, reason: 'bad-hours' };
   if (!open) return { ok: false, reason: 'closed-hours' };

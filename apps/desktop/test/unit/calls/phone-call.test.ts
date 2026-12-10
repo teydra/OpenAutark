@@ -136,7 +136,12 @@ test('caller words become plain text: no markup, mention, control or bidi charac
   assert.equal(parseNote('NOTE | name: A | urgent: no | message:   '), undefined);
   assert.equal(confirms('Ja, genau.'), true);
   assert.equal(confirms('yes'), true);
-  assert.equal(confirms('Yes, but not the last part'), false);
+  assert.equal(confirms('No, not the last part'), false);
+  // a no only leads: a no-word later belongs to the answer (Vera 10.12.2026); "bitte" alone is a yes, not a request
+  assert.equal(confirms('Ja, aber nicht dringend'), true);
+  assert.equal(confirms('Yes, that is not urgent'), true);
+  assert.equal(confirms('Bitte ändern Sie den Namen'), false);
+  assert.equal(confirms('Bitte.'), true);
   assert.equal(confirms('Nein'), false);
   assert.equal(confirms(undefined), false);
 });
