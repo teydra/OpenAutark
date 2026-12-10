@@ -135,3 +135,27 @@ test('a page that holds many chats is subscribed to every one of them, also afte
   await flush();
   assert.deepEqual(taken(second.told('events.unsubscribe'), 'person'), many, 'and released again');
 });
+
+// A refused subscribe used to vanish: the page dropped the PC's error and heard nothing of those topics, with no trace.
+test('a topic slice the PC refuses is logged', async (t) => {
+  const { rpc, open } = await page(t);
+  const socket = await open();
+  const warn = t.mock.method(console, 'warn', () => undefined);
+  rpc.subscribe([chat('ch_a')]);
+  await flush();
+  const frame = socket.sent.find((sent) => sent.method === 'events.subscribe' && sent.params?.topics?.[0] === 'chat:ch_a')!;
+  socket.onmessage!({ data: JSON.stringify({ id: frame.id, error: { code: 'conflict', message: 'Too many subscriptions on this connection.' } }) });
+  await flush();
+  assert.equal(warn.mock.callCount(), 1);
+  assert.match(String(warn.mock.calls[0].arguments[0]), /events\.subscribe of 1 topics refused/);
+});
+
+// An older phone releases all its page topics in one call (PageLink.detach): the PC takes any release up to its cap.
+test('the PC takes a release of more topics than one subscribe may name', async () => {
+  const { createHandlerTable } = await import('../../../src/runtime/rpc/handlers/index.ts');
+  const many = Array.from({ length: 200 }, (_, i) => `chat:ch_${i}`);
+  const topics = new Set<string>(many);
+  const entry = createHandlerTable().get('events.unsubscribe')!;
+  await entry.handler({ topics: many } as never, { topics, scope: { kind: 'device' } } as never);
+  assert.equal(topics.size, 0);
+});

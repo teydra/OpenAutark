@@ -145,11 +145,18 @@ function handleFrame(raw: unknown): void {
 /** A topic list in the slices one call may carry: a PC refuses a longer list whole, and the page then hears none of it. */
 const slices = (list: Topic[]): Topic[][] => Array.from({ length: Math.ceil(list.length / TOPICS_PER_CALL) }, (_, i) => list.slice(i * TOPICS_PER_CALL, (i + 1) * TOPICS_PER_CALL));
 
+/** Tells the PC about held or released topics, slice by slice; a refused slice is logged, since the page then hears none of it. */
+function tell(method: 'events.subscribe' | 'events.unsubscribe', list: Topic[]): void {
+  for (const part of slices(list)) void call(method, { topics: part }).catch((error) => {
+    if ((error as RpcError).code !== 'unavailable') console.warn(`[rpc] ${method} of ${part.length} topics refused`, error);
+  });
+}
+
 function onOpen(next: Transport): void {
   transport = next;
   status.value = 'open';
   everOpen = true;
-  for (const part of slices([...topics.keys()])) next.send({ id: nextId++, method: 'events.subscribe', params: { topics: part } });
+  tell('events.subscribe', [...topics.keys()]);
   for (const request of queue.take()) { next.send(request); watchAnswer(request.id); }
   emitLocal('rpc.open');
 }
@@ -412,7 +419,7 @@ function subscribe(next: Topic[]): void {
     topics.set(topic, held + 1);
     if (!held) fresh.push(topic);
   }
-  if (transport && status.value === 'open') for (const part of slices(fresh)) void call('events.subscribe', { topics: part }).catch(() => undefined);
+  if (transport && status.value === 'open') tell('events.subscribe', fresh);
 }
 
 /** Releases one hold of each topic; the PC hears only about topics the last holder released. */
@@ -424,7 +431,7 @@ function unsubscribe(next: Topic[]): void {
     if (held > 1) topics.set(topic, held - 1);
     else { topics.delete(topic); gone.push(topic); }
   }
-  if (transport && status.value === 'open') for (const part of slices(gone)) void call('events.unsubscribe', { topics: part }).catch(() => undefined);
+  if (transport && status.value === 'open') tell('events.unsubscribe', gone);
 }
 
 /** Starts the connection once (idempotent). Reconnects when the network or the page comes back. */
