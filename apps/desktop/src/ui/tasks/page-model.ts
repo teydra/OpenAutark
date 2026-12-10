@@ -18,7 +18,7 @@
 
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isLater, needsYou, onForYouList } from '../../shared/model/todo-later.ts';
-import { giverOf, isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
+import { askedBy, isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
 import { cardAsks, type WaitingCard } from '../../shared/model/waiting-cards.ts';
 
 /** How many quest colours there are (tokens.css --wf-c1 … --wf-c8, the mockup's eight). */
@@ -157,7 +157,7 @@ export function stillShown(done: PageLists['done'], news: (taskId: string) => bo
 }
 
 /**
- * "Asked by you": the tasks the person gave (giverOf = 'human') that someone else does – at any level, a to-do inside an
+ * "Asked by you": the tasks the person asked for (made or gave – askedBy) that someone else does, also after an agent passed them on, – at any level, a to-do inside an
  * agent's quest as its own row, but never both a quest and its to-do. Unfinished ones, and done ones of today (faded by the
  * row's `done`; a dropped one is gone). Order: running, then waiting on the person, then the unfinished newest first, then
  * the done ones. `cards`: the ids a Needs you card already answers – they show there. ?owner= narrows it like Working.
@@ -169,7 +169,7 @@ function askedByYou(index: ReadonlyMap<string, Task>, input: ListsInput, makeRow
   const all = new Map<string, Task>(index);
   for (const task of input.finished) if (!all.has(task.id)) all.set(task.id, task);
   const given = (task: Task) =>
-    giverOf(task) === HUMAN_ID && !isMine(task) && (isOpen(task) || (task.status === 'done' && (task.completedAt ?? 0) >= input.dayStart));
+    askedBy(task, HUMAN_ID) && !isMine(task) && (isOpen(task) || (task.status === 'done' && (task.completedAt ?? 0) >= input.dayStart));
   const underAsk = (task: Task) => {
     for (let id = task.parentId, hops = 0; id && hops < PARENT_HOPS; hops++) {
       const parent = all.get(id);

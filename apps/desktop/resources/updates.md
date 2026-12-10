@@ -14,6 +14,8 @@ Nothing from an older version has to be repaired.
 Calls show Connecting, Listening, or Speaking to match what the call is actually doing.
 With a Claude API key, an answer the AI wrote right before it used a tool could stay hidden as a thought; the AI is now told and writes it again, so it reaches the chat.
 Nothing from an older version has to be repaired.
+Tasks › "Asked by you" keeps tasks you asked for even after an agent passes them on.
+Nothing from an older version has to be repaired.
 
 
 ## 0.3.48
