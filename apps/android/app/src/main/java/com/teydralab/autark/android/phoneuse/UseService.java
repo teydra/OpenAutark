@@ -726,8 +726,12 @@ public final class UseService extends AccessibilityService {
             if (intent == null) throw new UseError("not_found", pkg + " is not installed on this phone; phone.open with app opens an app by the name under its icon.");
         } else if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
             intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        } else if (url != null && url.startsWith("tel:")) {
+            // The dialer only fills the number or code in: the person's tap on Call is the one confirm, so never ACTION_CALL.
+            // fromParts keeps a # (in a parsed URI it would cut the code off).
+            intent = new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", Uri.decode(url.substring(4)), null));
         } else {
-            throw new UseError("bad_request", "Give an http(s) link, a package name or an app's name.");
+            throw new UseError("bad_request", "Give an http(s) or tel: link, a package name or an app's name.");
         }
         if (locked()) throw new UseError("conflict", "Nothing was opened. The phone is locked; the person unlocks it on the phone.");
         if (!interactive()) throw new UseError("conflict", "Nothing was opened. The screen is off; the person turns it on.");
