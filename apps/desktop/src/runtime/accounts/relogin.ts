@@ -13,8 +13,17 @@
 // to-do as the system (verified by the account state); the account removed or switched off cancels it.
 // 0.3.20 (Konrad #830): a new account is on all the person's PCs, so a sign-out is found on one of them – both the task and the
 // to-do name the PC (the notes; the title stays the same, so the other PCs' checks still find the one open work).
+// 3.1.167 (09.12.2026): after this PC starts, wakes or is online again, a sign-out it finds waits for the login sync of the
+// linked PCs that share the plan – up to SYNC_WAIT_MS, or until each of them sent its claim (devices/sync/apply.ts: all it
+// had is here, its newer login among it). A linked PC that refreshed the plan while this one slept brings the login within
+// a minute or two; before, each plan got its task and woke an agent for nothing. Then the account is checked once more
+// (after the check the login's write queued) and the work is created only while it is still signed out. Without a linked
+// PC sharing the plan, and outside that window, the work comes at once as before. The wait is in memory: a restart is a start.
+// A linked PC that looks offline still counts for the whole wait (Vera 09.12.2026): right after a wake, offline cannot be told
+// from not linked again yet, so filtering by online would end the wait exactly when the login is still on its way.
 // State: kv namespace 'relogin', per account { taskId, times } (the open work and the creation times of the day).
-// Owns: choosing who does the sign-in, creating and closing that work, the cap. Never: types a password, reads
+// Owns: choosing who does the sign-in, creating and closing that work, the cap, its wait for the login sync after a start or
+// wake. Never: types a password, reads
 // tokens or CLI homes, starts a sign-in itself (accounts.sign_in does, on the agent's call), creates a second
 // open task for the same account (also none beside one a linked CEO PC made – B-091: each PC's check finds the
 // sign-out), creates a chat for the work, or throws into the turn that found the sign-out.
@@ -31,11 +40,16 @@ import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { attachRelogin, turnAccounts } from './failure.ts';
 import { cleanLabel } from '../context/setup-facts.ts';
 import { KvRepo } from '../store/kv.ts';
+import { DueTimer } from '../people/due-timer.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
+import { planLink, planPeers } from '../devices/sync/plan-peers.ts';
 
 export const RELOGIN_NS = 'relogin';
 /** Sign-in tasks for one account within DAY_MS before the person gets the to-do instead. */
 export const MAX_PER_DAY = 3;
 const DAY_MS = 24 * 3600_000;
+/** 3.1.167: how long after a start, a wake or the net coming back a sign-out waits for the login sync of the linked PCs. */
+export const SYNC_WAIT_MS = 3 * 60_000;
 const OPEN: ReadonlySet<TaskView['status']> = new Set(['open', 'waiting']);
 /** Why the sign-in work exists (both the agent's task and the person's to-do). */
 export const RELOGIN_ORIGIN: Origin = { source: ORIGINS.system.source, label: 'Account signed out' };
@@ -79,14 +93,68 @@ function pcName(s: RuntimeServices): string | undefined {
 
 export class Relogin implements ReloginService {
   private readonly services: () => RuntimeServices;
+  /** 3.1.167: when this PC last started, woke or came online; the linked PCs whose claim arrived since; the sign-outs waiting for them. */
+  private backAt = 0;
+  private readonly claims = new Set<string>();
+  private readonly held = new Set<string>();
+  private readonly timer: DueTimer;
 
-  constructor(deps: { services: () => RuntimeServices }) {
+  constructor(deps: { services: () => RuntimeServices; timers?: Timers }) {
     this.services = deps.services;
+    this.timer = new DueTimer(deps.timers ?? realTimers, () => this.services().clock.now(), () => this.release());
   }
 
   signedOut(account: Account): void {
     const s = this.services();
-    try { this.create(s, account); } catch (error) {
+    try {
+      if (this.waits(s, account)) {
+        if (!this.held.has(account.id)) s.log.info('sign-in work waits for the login sync', { accountId: account.id });
+        this.held.add(account.id);
+        this.timer.arm(this.backAt + SYNC_WAIT_MS);
+        return;
+      }
+      this.create(s, account);
+    } catch (error) {
+      s.log.warn('sign-in work not created', { accountId: account.id, error: String(error) });
+    }
+  }
+
+  /** 3.1.167: the linked PC `peer` sent its claim – all it had is here (main.ts, from the sync engine's claims). */
+  claimed(peer: string): void {
+    this.claims.add(peer);
+    if (this.held.size) this.release();
+  }
+
+  /** 3.1.167: this PC started, woke or is online again – a sign-out found now waits for the linked PCs' login sync. */
+  private back(): void {
+    this.backAt = this.services().clock.now();
+    this.claims.clear();
+    if (this.held.size) this.timer.arm(this.backAt + SYNC_WAIT_MS);
+  }
+
+  /** Whether a sign-out of `account` found now waits: within SYNC_WAIT_MS of the start or wake, a linked PC sharing the plan has not sent its claim yet. */
+  private waits(s: RuntimeServices, account: Account): boolean {
+    if (s.clock.now() >= this.backAt + SYNC_WAIT_MS) return false;
+    let peers: string[] = [];
+    try { peers = planPeers(s.db).filter((peer) => planLink(s.db, peer, account)); } catch { /* no device table: no linked PC */ }
+    return peers.some((peer) => !this.claims.has(peer));
+  }
+
+  /** The held sign-outs whose wait ended: checked once more (after the check a login that arrived queued), then the work while still signed out. */
+  private release(): void {
+    const s = this.services();
+    for (const id of [...this.held]) {
+      const account = s.accounts.get(id);
+      if (account && this.waits(s, account)) continue;
+      this.held.delete(id);
+      if (account) void this.recheck(s, account);
+    }
+    if (this.held.size) this.timer.arm(this.backAt + SYNC_WAIT_MS); else this.timer.stop();
+  }
+
+  private async recheck(s: RuntimeServices, account: Account): Promise<void> {
+    try { await s.accounts.checkNow?.(account.id); } catch { /* the check's own failure: the state as it stands decides */ }
+    try { this.create(s, s.accounts.get(account.id) ?? account); } catch (error) {
       s.log.warn('sign-in work not created', { accountId: account.id, error: String(error) });
     }
   }
@@ -98,10 +166,16 @@ export class Relogin implements ReloginService {
    */
   watch(): () => void {
     const s = this.services();
+    this.backAt = s.clock.now(); // the start: what the linked PCs refreshed meanwhile is on its way
     const offs = [
       s.bus.on('account.upserted', (account) => this.settle(account)),
-      s.bus.on('account.removed', ({ id }) => this.cancel(id, 'The account was removed.')),
+      s.bus.on('account.removed', ({ id }) => { this.held.delete(id); this.cancel(id, 'The account was removed.'); }),
     ];
+    try {
+      const off = s.host?.onPower((event) => { if (event === 'resume' || event === 'online') this.back(); });
+      if (off) offs.push(off);
+    } catch { /* a host without power events */ }
+    offs.push(() => this.timer.stop());
     if (s.accounts && typeof s.accounts === 'object') offs.push(attachRelogin(s.accounts, this));
     return () => { for (const off of offs.splice(0)) off(); };
   }
@@ -153,10 +227,11 @@ export class Relogin implements ReloginService {
   private settle(account: Account): void {
     const s = this.services();
     try {
-      if (account.enabled === false) { this.cancel(account.id, 'The account was switched off.'); return; }
+      if (account.enabled === false) { this.held.delete(account.id); this.cancel(account.id, 'The account was switched off.'); return; }
       // signed in again closes the work – also while that plan is at its limit (before: only once it had quota left, so the
       // to-do of a plan signed in again but at its weekly limit stayed open for days)
       if (!isUsableState(account)) return;
+      this.held.delete(account.id); // signed in again while it waited for the sync: no work
       const task = this.openWork(account.id);
       if (!task) return;
       s.tasks.finish(task.id, {

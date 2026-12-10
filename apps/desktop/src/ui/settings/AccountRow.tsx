@@ -20,6 +20,7 @@
 // first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
 // 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
 // person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
+// #504: direct Anthropic credits require their owner's explicit confirmation in Settings.
 // AF-024 (Autark-Plus): why an agent's own sign-in was refused (until it works), and a used-up daily quota with its reset.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
@@ -51,6 +52,8 @@ const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli',
 /** B-083: the "Plan credits" switch's hint – routing spends them like a plan and before any paying key (accounts/candidates.ts,
  *  routing/pool.ts), not before a plan with quota left. */
 const CREDITS_HINT = 'Prepaid credits from a plan – used like a plan, before paying keys; they expire monthly';
+/** 3.4.47: the switch under Plan credits – the key's organisation cannot pay more than the credits it holds. */
+export const PREPAID_LABEL = 'Credit-only approval', PREPAID_HINT = 'This is your confirmation, not a spending limit enforced by Anthropic';
 /** 24.11.2026: a compatible key's plan credits are a subscription such as Alibaba's Qwen Token Plan, which runs here only as an agent tool – shown only for a DashScope address (dashscope-host.ts). */
 const COMPATIBLE_CREDITS_NOTE = 'Alibaba Qwen Token Plan covers agent tools such as Autark; direct API calls are excluded from its Personal plan';
 
@@ -207,7 +210,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
     return [{ items: order }, { items: actions }, { items: danger }];
   };
   const now = Date.now();
-  const stateClass = !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
+  const stateClass = account.prepaidCreditHeld ? 'error' : !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
   const running = runningLabel(props.running);
   const billing = billingHint(account);
   const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
@@ -216,7 +219,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
-      label={<><span>{title}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{stateLabel(account, now)}</span>}</>}
+      label={<><span>{title}</span> {running ? <span class="state-chip running">{running}</span> : <span class={`state-chip ${stateClass}`}>{account.prepaidCreditHeld ? 'Credits paused' : stateLabel(account, now)}</span>}</>}
       hint={<>
         {account.email && <div class="account-login">Login: {account.email}</div>}
         <div class="account-hint" title={hint}>{hint}</div>
@@ -224,7 +227,28 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
         {refused && <div class="account-billing-hint account-refused">{refused}</div>}
         {failing && <div class="account-billing-hint account-failing">{failing}</div>}
         {!plan && dailyLines(account.limits, now).map((line) => <div key={line} class="account-credits-hint account-quota">{line}</div>)}
-        {credits && <div class="account-credits-hint">{CREDITS_HINT}</div>}
+        {credits && account.prepaidOnly !== true && <div class="account-credits-hint">{CREDITS_HINT}</div>}
+        {account.provider === 'anthropic' && account.auth === 'api_key' && account.credits === true &&
+          (!account.baseUrl || account.baseUrl === 'https://api.anthropic.com/v1') && (
+          <div class="account-prepaid">
+            {account.prepaidCreditHeld ? <div class="account-billing-hint account-failing">Paused: Anthropic reported no credits left.</div> :
+              account.prepaidOnly ? <div class="account-share-hint">Credit-only approved on this PC.</div> : null}
+            <ActionButton disabled={busy} label={account.prepaidCreditHeld ? 'Confirm new balance' : account.prepaidOnly ? 'Remove approval' : 'Confirm credit-only use'} onClick={() => void run(async () => {
+              if (account.prepaidOnly && !account.prepaidCreditHeld) {
+                await rpc.call('accounts.creditApproval', { id: account.id, action: 'revoke' });
+                return;
+              }
+              const { confirmation } = await rpc.call('accounts.creditApproval', { id: account.id, action: 'prepare' });
+              if (confirmation && await confirm({
+                title: `Confirm Anthropic credits for ${account.label}`,
+                body: 'In Anthropic Console, check that this exact API key belongs to the verified organization, has credits available, and has no payment method or automatic reload.',
+                note: PREPAID_HINT,
+                confirmLabel: 'I verified this key and balance',
+                careful: true,
+              })) await rpc.call('accounts.creditApproval', { id: account.id, action: 'confirm', confirmation });
+            })} />
+          </div>
+        )}
         {credits && account.provider === 'compatible' && isDashScopeBaseUrl(account.baseUrl) && <div class="account-credits-hint">{COMPATIBLE_CREDITS_NOTE}</div>}
         {plan && signedIn && <LimitBars account={account} />}
         {showModels && listed.length > 0 && <div class="account-models">{listed.map((model) => shortModelName(model.name) || model.model).join(' · ')}</div>}

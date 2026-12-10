@@ -168,6 +168,9 @@ test('after an update the companies that were running start again in the backgro
   assert.deepEqual(again, [['--background'], ['--company=company-5', '--background']], 'the first company starts without a flag');
   writeFileSync(path.join(first, 'run-state.json'), JSON.stringify({ state: 'quit', by: 'person', at: 2 }));
   assert.deepEqual(wakeCompanies({ first, dir }, 'company-5', () => undefined), ['company-2'], 'a first company the person quit stays off');
+  // 25.4.26 (09.12.2026): the installer closed the first company while the install ran – its quit is the update's (launcher.ts quitBy): it starts again
+  writeFileSync(path.join(first, 'run-state.json'), JSON.stringify({ state: 'quit', by: 'update', at: 3 }));
+  assert.deepEqual(wakeCompanies({ first, dir }, 'company-5', () => undefined), [null, 'company-2'], 'a company the install ended starts again');
 });
 
 test('16.11.2026 a removed company is never opened, woken or started; a plain start with the first one removed opens the next', () => {

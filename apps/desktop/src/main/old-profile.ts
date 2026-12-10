@@ -23,6 +23,7 @@ import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirS
 import os from 'node:os';
 import path from 'node:path';
 import { DATABASE, openableAside, readSchema } from '../host/aside-profile.ts';
+import { isElectronProfileEntry } from '../shared/model/electron-profile.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_FOLDER, OLD_PROFILE_FILE, parseOldProfileNote, type OldProfileNote, type OldProfileReason } from '../shared/model/old-profile.ts';
 
 const JOURNAL = 'boot.json';
@@ -157,8 +158,14 @@ function writeNote(dataDir: string, note: OldProfileNote): boolean {
   } catch { return false; }
 }
 
-function hasEntries(dir: string): boolean {
-  try { return readdirSync(dir).length > 0; } catch { return false; }
+/**
+ * Something of Autark's own lies in the folder (a repair start's journal, logs). Electron's own entries – the keyring
+ * marker among them – are not: they belong with the keyring this folder uses, so a folder holding only them stays where it
+ * is and the Mac key copy (keyring-name.ts) still runs on it (3.4.43: a marker-only folder went aside before the copy and
+ * the start made a new random key).
+ */
+function hasOwnEntries(dir: string): boolean {
+  try { return readdirSync(dir).some((name) => !isElectronProfileEntry(name)); } catch { return false; }
 }
 
 /** The top of main/index.ts: sets an old profile aside when this version cannot open it; never throws. */
@@ -169,8 +176,8 @@ export function moveAsideOldProfile(input: MoveAsideInput): MoveAside {
   try { verdict = oldProfileVerdict(dataDir, input.version); } catch { return { kind: 'none' }; }
   if (!verdict) return { kind: 'none' };
   if (heldByRunningApp(dataDir, input.platform)) return { kind: 'held' };
-  // The old name's folder stays where it is; "Autark" goes aside only when something lies in it (a repair start's journal).
-  const move = verdict.reason !== 'old_folder' || hasEntries(dataDir);
+  // The old name's folder stays where it is; "Autark" goes aside only when something of its own lies in it (a repair start's journal).
+  const move = verdict.reason !== 'old_folder' || hasOwnEntries(dataDir);
   const aside = move ? asideName(dataDir, now) : undefined;
   if (aside) {
     const code = renameWithRetry(dataDir, aside, input);
@@ -195,6 +202,11 @@ export function moveAsideOldProfile(input: MoveAsideInput): MoveAside {
 // Explicit Start fresh: only the next process carrying this one-use token may act. No path
 // is taken from argv or from the request file; the selected company's userData is the target.
 export const FRESH_FLAG = '--repair-fresh=';
+
+/** A restart after startup must not replay the one-use repair request. Electron takes arguments without the executable. */
+export function afterFreshStartArgs(argv: readonly string[]): string[] {
+  return argv.slice(1).filter(arg => !arg.startsWith(FRESH_FLAG));
+}
 const TOKEN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const requestFile = (dir: string, token: string) => path.join(dir, `.repair-fresh-${token}.json`);
 

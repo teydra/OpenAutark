@@ -17,6 +17,7 @@ import { cp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { forgetCreditApproval } from './machine-bound.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { REMOVED_FILE, RUNTIME_FILE } from '../../shared/model/companies.ts';
 import { isElectronProfileEntry } from '../../shared/model/electron-profile.ts';
@@ -155,6 +156,7 @@ export async function createBackup(input: BackupInput): Promise<{ path: string; 
     const copy = new DatabaseSync(dbFile);
     let schemaVersion = 0;
     try {
+      forgetCreditApproval(copy);
       copy.exec('PRAGMA journal_mode = DELETE'); // one self-contained file
       schemaVersion = Number((copy.prepare(`SELECT value FROM meta WHERE key = 'schema'`).get() as { value: string } | undefined)?.value ?? 0);
     } finally {
