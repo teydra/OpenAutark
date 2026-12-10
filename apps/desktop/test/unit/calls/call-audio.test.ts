@@ -14,7 +14,7 @@ import { CallLog } from '../../../src/runtime/calls/call-log.ts';
 import { callPeers, servePeer } from '../../../src/runtime/calls/call-peer.ts';
 import { ownerPersonId, personOfPc } from '../../../src/runtime/calls/call-row.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
-import { addUser } from '../../../src/runtime/numbers/index.ts';
+import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const AVA = { key: 'pc', name: 'office', personId: 'user:1' };
@@ -32,8 +32,8 @@ function setup(options: { room?: boolean } = { room: true }) {
   const chat = h.chats.create({ agentIds: ['ag_cleo'], createdBy: HUMAN_ID, lead: 'ag_cleo', ...(options.room ? { settings: { room: true as const } } : {}) });
   h.db.run("INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES (?, 'per_ben', 'human', 1)", [chat.id]);
   const repo = new DevicesRepo(h.db);
-  addUser(h.db, { ref: 'per_ben', kind: 'human', addedAt: 1 }); // Ben is a user of the company: his PC's record carries his user number
   repo.upsert(pcRecord('dev_ava', { self: true }));
+  giveUser(h.db, 'per_ben', 'human', 1); // Ben is a user of the company: his PC's record carries his user number
   repo.upsert(pcRecord('dev_ben', { personId: 'per_ben' }));
   Object.assign(h.services, {
     settings: { get: () => ({ profile: { name: 'Ava' } }) },
@@ -159,7 +159,7 @@ test('MUST 2: the person id a PC\'s note gets is the one that PC\'s own calls us
   const callId = h.log.start(h.chat.id, AVA);
   const ben = harness();
   const there = new DevicesRepo(ben.db);
-  addUser(ben.db, { ref: 'per_ben', kind: 'human', addedAt: 1 });
+  giveUser(ben.db, 'per_ben', 'human', 1);
   there.upsert(pcRecord('dev_ben', { self: true, personId: 'per_ben' }));
   const named = ownerPersonId(ben.services as RuntimeServices);
   assert.match(named, /^user:\d+$/, 'what Ben\'s own PC names him');
@@ -202,7 +202,7 @@ test('MUST 2: a note carries no person – a PC\'s note naming the holder\'s per
   const forged = { ...BEN_MOBILE, personId: 'user:1', person: 'Ava' };
   h.ben(callId, forged, { from: 'dev_ava/device:pc' }); // an explicit handoff, as if it were Ava's
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile'], 'Ava\'s sound stayed on her office PC; the leg is Ben\'s first, with his own');
-  assert.equal(h.record(callId).joined?.find((one) => one.participant === 'device:mobile')?.personId, new DevicesRepo(h.db).get('dev_ben')?.user === undefined ? undefined : `user:${new DevicesRepo(h.db).get('dev_ben')?.user}`, 'the person comes from that PC\'s record, never from the note');
+  assert.equal(h.record(callId).joined?.find((one) => one.participant === 'device:mobile')?.personId, personOfPc(new DevicesRepo(h.db).get('dev_ben')!), 'the person comes from that PC\'s record, never from the note');
 });
 
 test('MUST 3: a handoff is checked against the leg that had this person\'s sound – another person joining or leaving meanwhile does not decline it', () => {
@@ -211,7 +211,7 @@ test('MUST 3: a handoff is checked against the leg that had this person\'s sound
   h.ben(callId, BEN_PC);
   h.ben(callId, BEN_MOBILE);
   const e = audioEpoch(h.record(callId)); // Ben's handset asks while the laptop has it: the row is at epoch e
-  h.log.attach(h.chat.id, callId, AVA_PHONE); // Ava moves her own sound meanwhile: the row's epoch moves, Ben's sound does not
+  h.log.attach(h.chat.id, callId, AVA_PHONE, { handoff: true }); // Ava moves her own sound meanwhile (her explicit Join): the row's epoch moves, Ben's sound does not
   assert.ok(audioEpoch(h.record(callId)) > e);
   h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' }); // his note arrives
   assert.deepEqual(h.sound(callId), ['dev_ava/device:phone', 'dev_ben/device:mobile'], 'Ben has it on the handset');

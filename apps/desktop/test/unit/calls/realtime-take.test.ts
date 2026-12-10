@@ -95,11 +95,11 @@ test('a take by calls.start first, then the voice: the new holder opens it, and 
   const h = setup();
   const phone = { key: 'dev_phone', name: 'Pixel', personId: 'user:1' };
   const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
-  h.log.attach(h.chat.id, 'call_ring', phone);
+  h.log.attach(h.chat.id, 'call_ring', phone, { handoff: true }); // the call button's Join
   assert.equal((await h.realtime.pull(first.sessionId, 'pc', 0)).closed, TAKEN_OVER);
   const second = await h.realtime.open(h.chat.id, phone, undefined, 'call_ring');
   assert.equal(h.opened[1].closed, false);
-  h.log.attach(h.chat.id, 'call_ring', PC);
+  h.log.attach(h.chat.id, 'call_ring', PC, { handoff: true });
   assert.equal((await h.realtime.pull(second.sessionId, 'dev_phone', 0)).closed, TAKEN_OVER, 'it does not run on beside the new holder');
 });
 
