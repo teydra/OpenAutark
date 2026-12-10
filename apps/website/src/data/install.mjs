@@ -40,7 +40,7 @@ export const installSteps = {
     <ol>
       <li>Download the .deb file. Then open this folder: ${ui('Downloads')}</li>
       <li>Double-click this file: ${ui(files.linuxDeb)}</li>
-      <li>Install it. Type your password when asked.<br><strong>Ubuntu:</strong> In App Center, click ${ui('Install', 'Installieren')} and confirm with ${ui('Install', 'Installieren')}. It warns that the package is potentially unsafe, because it does not come from its own store.<br><strong>Linux Mint:</strong> Click ${ui('Install Package', 'Paket installieren')}</li>
+      <li>Install it. Type your password when asked.<br><strong>Ubuntu:</strong> In App Center, click ${ui('Install', 'Installieren')} and confirm with ${ui('Install', 'Installieren')}. App Center says “Potentially unsafe” about packages from outside its own store, also about this one.<br><strong>Linux Mint:</strong> Click ${ui('Install Package', 'Paket installieren')}</li>
       <li>Open your apps and click ${app.name}.<br><strong>Ubuntu:</strong> ${ui('Show Apps', 'Anwendungen anzeigen')}<br><strong>Linux Mint:</strong> ${ui('Menu', 'Menü')}</li>
     </ol>
     <p><strong>Ubuntu still says “Installing” after a few minutes?</strong> Click ${ui('Cancel', 'Abbrechen')}, then click ${ui('Install', 'Installieren')} again.</p>
