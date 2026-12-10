@@ -9,7 +9,7 @@ here before it ships (the release check looks for it).
 
 Chat: when a small or slow model writes a broken message block (code-like text such as "<chat> <id>…") instead of an answer, you now see the short line "nothing ran – press Retry or pick a model that can use tools" instead of the raw text. Nothing from an older version has to be repaired.
 
-Local models: on a PC that runs only a local model (Ollama, LM Studio and others), the small background helper no longer runs beside your turn. Before, it shared the same processor, slowed your answer down by minutes and was then cut off with nothing kept. Now it waits until your turn is done.
+Local models: Autark skips the helper when it would run alongside your turn on a local model. If the helper starts before your turn and takes too long, Autark stops it so your turn can start.
 
 ## 0.3.47
 
