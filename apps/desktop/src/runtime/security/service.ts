@@ -21,13 +21,19 @@
 // 09.12.2026 (a tester's real-engine run: 0 of 4 held answers named Secure mode): the request's own to-do says it too
 // (tasks/approval-todo.ts), the refusal text makes the model name "Secure mode" with the English labels, and a settings change
 // that opens a held step ends its request and to-do (follow, releaseOpened) – the person's mode switch is the answer.
+// 10.12.2026 (Sara's scout round 2 on 0.3.44: eleven asks, 22 clicks, for one read-only phone question; old asks still
+// under "Needs you" after a restart): the person is asked once per job, not per step. A step of a job kind (needs.ts job:
+// a phone step that only looks, or one that navigates) asks one plain question for the run, and "once" allows that kind
+// for the rest of the run (approvals.ts allowJob); a step a hard rule forbids is refused before the gate (tools/types.ts
+// refusedNow). A request lives as long as its run: when the run ends, or the app starts again, nobody waits for it, so
+// its to-do ends quietly ("No longer needed – the job has ended") and the agent, whose turn is over, is not woken.
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
-import type { Allow, ApprovalAnswer, ApprovalPlace, SecurityMode, SecuritySettings, SecuritySwitch, WebScope } from '../../shared/model/security-settings.ts';
+import type { Allow, ApprovalAnswer, ApprovalPlace, JobKind, SecurityMode, SecuritySettings, SecuritySwitch, WebScope } from '../../shared/model/security-settings.ts';
 import { effective, SECURITY_LABELS, webDomainsOf } from '../../shared/model/security-settings.ts';
-import { answerWords, askStep, blockedWhy, blockedWords, detailOf, permissionLang, plainSentence, type AskAbout, type PermissionLang } from '../../shared/text/permission-words.ts';
+import { answerWords, askEndedWords, askStep, blockedWhy, blockedWords, detailOf, permissionLang, plainSentence, type AskAbout, type PermissionLang } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -55,6 +61,8 @@ export interface GateRequest {
   /** web: the site the step reaches, or what it is when it reaches none (policy.ts CheckInput). */
   site?: string;
   web?: 'search' | 'tab';
+  /** A step of a kind the person allows once for the whole run (needs.ts job); its fingerprint names the kind, not the step. */
+  job?: JobKind;
   /** Same tool + same arguments → same fingerprint ("once" lets one later identical call through). */
   fingerprint: string;
   chatId?: string;
@@ -64,7 +72,7 @@ export interface GateRequest {
   runId?: string;
   /** The agent's name where it is not in this company's org (a call from a linked PC or another company). */
   agentName?: string;
-  /** The turn ends or is cancelled → stop waiting (the request stays). */
+  /** The turn ends or is cancelled → stop waiting (the request stays while its run does). */
   signal?: AbortSignal;
 }
 /** `note` (ok): a step that was held for the person's permission and let through says so – first person, for the agent (tools/registry.ts puts it first in the step's result). */
@@ -97,8 +105,10 @@ export interface SecurityService {
   fileScope(agentId: string): FileScope;
   requests(): ApprovalRequest[];
   answer(id: string, answer: ApprovalAnswer): void;
-  /** Looks at the held steps after every settings change (compose/services.ts); returns the function that stops it. */
+  /** Looks at the held steps after every settings change and ends a run's requests with the run (compose/services.ts); returns the function that stops it. */
   follow?(): () => void;
+  /** After a start: no call waits for a request kept from before, so each ends with its to-do (runtime/main.ts); how many ended. */
+  reconcile?(): number;
   /** Apps a "once" opened for the computer helper's guard a moment (computer/service.ts). */
   openApps?(): string[];
   /** `text` as a model may see it: every value the vault knows as its handle (engines/redacted.ts, before each model call). */
@@ -146,12 +156,14 @@ export class Security implements SecurityService {
       return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
     const store = this.approvals();
+    if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job)) return { ok: true }; // allowed for this job already
     if (store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
     const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), this.lang(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
+    if (answer === 'spent' && req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job)) return { ok: true }; // a job's "once" is for every step of it
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
     return { ok: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer, this.lang())}"`) };
   }
@@ -196,9 +208,10 @@ export class Security implements SecurityService {
       const patch = { security: opened(securityOf(s.settings.get()), request.capability, answer === 'place' ? request.place : undefined) } as Parameters<typeof s.settings.update>[0];
       actingAs({ kind: 'person', name: this.personName() }, patch, () => s.settings.update(patch)); // the change log names the person
     }
+    if (answer === 'once' && request.job && request.runId) store.allowJob(request.runId, request.agentId, request.capability, request.job); // before the waiting calls go on
     const settled = store.settle(id, answer);
     if (!settled) return;
-    if (answer === 'once' && !settled.waited) store.grant(request.agentId, request.fingerprint);
+    if (answer === 'once' && !settled.waited && !request.job) store.grant(request.agentId, request.fingerprint);
     if (answer !== 'decline' && request.capability === 'computer' && request.place?.kind === 'app') this.onceApps.set(request.place.value, s.clock.now());
     const lang = this.lang();
     if (request.todoId) closeApprovalTodo(s, request.todoId, answer, answerWords(request, answer, lang));
@@ -214,9 +227,33 @@ export class Security implements SecurityService {
   follow(): () => void {
     const s = this.services();
     if (!s.bus) return () => undefined;
-    return s.bus.on('settings.updated', () => queueMicrotask(() => {
+    const offSettings = s.bus.on('settings.updated', () => queueMicrotask(() => {
       try { this.releaseOpened(); } catch (error) { s.log.warn('held security requests not looked at', { error: String(error) }); }
     }));
+    const offRuns = s.bus.on('run.upserted', (run) => {
+      if (!run?.id || !RUN_ENDED.has(run.status)) return;
+      try { this.endAsks(this.approvals().endRun(run.id)); } catch (error) { s.log.warn('ended run\'s security requests not closed', { runId: run.id, error: String(error) }); }
+    });
+    return () => { offSettings(); offRuns(); };
+  }
+
+  reconcile(): number {
+    const live = (runId: string | undefined): boolean => {
+      if (!runId) return false;
+      try { const status = this.services().runs?.get(runId)?.status; return status === 'running' || status === 'queued'; } catch { return false; }
+    };
+    const ended = this.approvals().drop((request) => !live(request.runId));
+    this.endAsks(ended);
+    return ended.length;
+  }
+
+  /** Requests whose job ended unanswered: their to-dos end quietly – nobody is woken, no "Blocked" line (the turn is over). */
+  private endAsks(requests: readonly StoredRequest[]): void {
+    if (!requests.length) return;
+    const s = this.services();
+    const label = askEndedWords(this.lang());
+    for (const request of requests) if (request.todoId) closeApprovalTodo(s, request.todoId, 'ended', label);
+    s.log.info('security requests ended with their job', { count: requests.length });
   }
 
   /**
@@ -268,7 +305,7 @@ export class Security implements SecurityService {
       sentence: this.sentence(req, capability, this.lang(), isFolder, place),
       detail: this.redact(detailOf(req.ask, summary)),
       ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
-      ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}),
+      ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}),
     };
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');
@@ -399,6 +436,9 @@ export class Security implements SecurityService {
  */
 export const BLOCKED = 'BLOCKED – not executed.';
 
+/** A run in one of these states has ended: no call of it waits for an answer any more. */
+const RUN_ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'interrupted', 'unknown']);
+
 /** How strict a verdict is, to compare Secure mode with Trust AI (bySecure). */
 const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, ask: 1, closed: 2 };
 
@@ -434,9 +474,12 @@ export function declinedText(summary: string, name: string): string {
   return `${BLOCKED} ${name} declined "${summary}". ${neverReportDone(name)} Then I go on with what is still open, without working around it.`;
 }
 
-/** The call gave up waiting; the request stays and the answer wakes me. */
+/**
+ * The call gave up waiting. The request stays only while this turn runs (an answer meanwhile wakes me and the step goes
+ * through); when my turn ends it ends too (10.12.2026: old asks no longer wait under "Needs you" for a job that is over).
+ */
 function waitingText(request: StoredRequest, name: string, pc: string, lang: PermissionLang, secureReason?: string): string {
-  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s to-dos; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I ask ${name} to open that request under Tasks and tap "${answerWords(request, 'once', lang)}" – and I work on what is open.`;
+  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. The request stays in ${name}'s to-dos while I keep working in this turn – if they tap "${answerWords(request, 'once', lang)}" meanwhile, I'm woken and the same step goes through – and it ends with my turn. This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and that I do it when ${name} says yes (the app then asks once more).`;
 }
 
 function folderExists(target: string): boolean {

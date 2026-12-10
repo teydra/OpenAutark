@@ -26,8 +26,8 @@ export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
     : failure('ADB maintenance is not set up on this PC.');
   return [
     defineTool<Args<'status'>>({
-      ...adb, name: 'phone.status',
-      description: 'Shows a phone’s connection, display, battery, Android version and model. Over ADB it adds power state and can wait for it to come online; over the Autark link (an app phone with Phone use on) it adds charging, screen lock, network, free storage and the app version.',
+      ...adb, name: 'phone.status', needs: { gate: 'phone', job: 'look' },
+      description: 'Shows a phone’s connection, display, battery, Android version and model. Over ADB it adds power state, free storage with what takes the most space (kinds and the biggest apps), and can wait for it to come online; over the Autark link (an app phone with Phone use on) it adds charging, screen lock, network, free storage and the app version.',
       inputSchema: schema({ serial, waitS: { type: 'integer', minimum: 0, maximum: 60, description: 'Seconds to wait for ADB online; default 0.' } }),
       describe: (args, ctx) => action('Read Android status ' + label(args.serial), ctx, true),
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'status', ...args }, ctx),
@@ -46,7 +46,7 @@ export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
       },
     }),
     defineTool<Args<'setting'>>({
-      ...adb, name: 'phone.setting',
+      ...adb, name: 'phone.setting', needs: { gate: 'phone', job: (args) => (args.action === 'get' && args.value === undefined ? 'look' : undefined) },
       description: 'Reads or writes one system, secure or global Android setting on a phone over ADB (not yet over the Autark link).',
       hideArgs: ['value'],
       inputSchema: schema({ serial, action: enumOf('get', 'put'), namespace: enumOf(...SETTING_SPACES), key: string(128), value: string(2048, 'Required for put; omitted for get.') }, ['action', 'namespace', 'key']),
@@ -54,14 +54,14 @@ export function maintenanceTools(driver: MaintenancePhone): ToolDef[] {
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'setting', ...args }, ctx),
     }),
     defineTool<Args<'apps'>>({
-      ...adb, name: 'phone.apps',
+      ...adb, name: 'phone.apps', needs: { gate: 'phone', job: (args) => (args.action === 'list' ? 'look' : undefined) }, // uninstall, clear …: their own ask
       description: 'Lists apps or enables, disables, force-stops, uninstalls or clears one Android package on a phone over ADB (not yet over the Autark link). Uninstall and clear cannot be undone: first confirm the serial (its model shows in phone.status) and the exact package name.',
       inputSchema: schema({ serial, action: enumOf(...APP_ACTIONS), package: string(255, 'Required except for list.'), filter: string(255, 'Case-insensitive package search, for list only.'), thirdParty: { type: 'boolean', description: 'For list only: omit system apps.' } }, ['action']),
       describe: (args, ctx) => action('Android apps: ' + label(args.action) + ' ' + label(args.package) + ' on ' + (label(args.serial) || 'the ADB phone'), ctx, ['list', 'enable', 'disable'].includes(args.action)),
       run: ({ serial, ...args }, ctx) => run(serial, { kind: 'apps', ...args }, ctx),
     }),
     defineTool<Args<'logcat'>>({
-      ...adb, name: 'phone.logcat',
+      ...adb, name: 'phone.logcat', needs: { gate: 'phone', job: 'look' },
       description: 'Reads a capped tail of recent Android logs from a phone over ADB, optionally filtered by tag, priority, running main app process or time. Over the Autark link (an app phone with Phone use on) it reads Autark’s own log only, redacted, with no package filter.',
       inputSchema: schema({
         serial, count: { type: 'integer', minimum: 1, maximum: LOG_LINES_MAX, description: 'Default 100; large results are also capped by size.' },

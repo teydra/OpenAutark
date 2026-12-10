@@ -10,12 +10,12 @@
 // changes things.
 // Owns: the declaration's shape, the need it yields and the default. Never: reads arguments (tool-gate.ts) or decides (policy.ts).
 
-import type { SecuritySwitch } from '../../shared/model/security-settings.ts';
+import type { JobKind, SecuritySwitch } from '../../shared/model/security-settings.ts';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
 import type { ActionCategory } from '../tools/types.ts';
 
 /** One switch a call needs, with what it is about (web: its site, or what it is when it reaches none – policy.ts CheckInput). */
-export interface Need { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab' }
+export interface Need { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab'; job?: JobKind }
 
 /** What the gate knows of the caller: its agent, the PC it runs on, the skill a skills.save would write over and the data folder. */
 export interface NeedContext { agentId: string; deviceId?: string; skill?: (name: string) => SkillInfo | undefined; data?: string }
@@ -44,6 +44,12 @@ export interface ToolNeeds {
   app?: true;
   /** The arguments that are the step itself, for its fingerprint (absent: its file, app or URL, else every argument but free text). */
   effect?: readonly string[];
+  /**
+   * The switch's need is of a kind the person allows once for the whole job (JobKind; a function: by the call's arguments,
+   * undefined where this call is no such kind). Only for steps whose one sentence the person can judge for a whole run –
+   * never for a step that types, installs, removes, changes a setting or copies files.
+   */
+  job?: JobKind | ((args: Record<string, unknown>) => JobKind | undefined);
   /** In Secure mode the step is the person's own: my refusal, with their name. */
   personal?(person: string): string;
   /** Needs that depend on the call itself, after the switch's own. */

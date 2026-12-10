@@ -64,7 +64,7 @@ test('no answer in time: the call ends with my text, the request stays; the late
   const h = setup({}, 20);
   const result = await h.sec.gate(req({ taskId: undefined }));
   assert.equal(result.ok, false);
-  assert.match((result as { text: string }).text, /request stays in Mia's to-dos; when they answer, I'm woken and the same step goes through/);
+  assert.match((result as { text: string }).text, /request stays in Mia's to-dos while I keep working in this turn – if they tap "Allow once" meanwhile, I'm woken and the same step goes through – and it ends with my turn/);
   const [request] = h.sec.requests();
   assert.ok(request, 'the request stays');
   h.sec.answer(request.id, 'once');

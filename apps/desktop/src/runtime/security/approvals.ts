@@ -4,9 +4,13 @@
 // stops waiting when its turn ends (signal); the request stays. "Once" goes to exactly one call: the first waiting one
 // (the others waiting on the same request hear 'spent'), or, while nobody waits, a grant for that agent's next identical
 // call (agent + fingerprint), kept a day.
-// Owns: the pending list, the waiters and the once grants. Never: decides, asks, writes settings or wakes (service.ts).
+// 10.12.2026 (Sara's scout round 2, S11 and S10): a request of a job kind (JobKind: a phone step that only looks, or one that
+// navigates) is answered for the whole run that asked – "once" becomes a job grant for that agent and run, in memory only,
+// ended with the run –, and a request lives only as long as its run: when the run ends (or the app restarts) nobody waits
+// for it any more, so it leaves the person's to-dos (endRun, service.ts).
+// Owns: the pending list, the waiters, the once grants and the job grants. Never: decides, asks, writes settings or wakes (service.ts).
 
-import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
+import { jobCovers, type ApprovalAnswer, type JobKind } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 
 /** How long a call waits in place for the person's answer. */
@@ -25,6 +29,8 @@ export interface StoredRequest extends ApprovalRequest {
   taskId?: string;
   /** Secure mode itself held the step (Trust AI would not): the to-do says so (service.ts bySecure). */
   bySecure?: boolean;
+  /** The run whose call asked (a request ends with it, and a job grant holds for it). */
+  runId?: string;
   /** What the step reached besides its switch (the request's capability), so a later settings change can look at it again (service.ts releaseOpened); absent on requests made before 0.3.42. */
   step?: { path?: string; app?: string; site?: string; web?: 'search' | 'tab' };
 }
@@ -50,6 +56,7 @@ export class Approvals {
   private readonly pending = new Map<string, StoredRequest>();
   private readonly waiters = new Map<string, Set<Waiter>>();
   private grants = new Map<string, number>(); // grantKey(agent, fingerprint) → granted at
+  private readonly jobs = new Map<string, Map<string, JobKind>>(); // run → `${agent}\u0000${switch}` → the kind allowed for that run
   private readonly deps: { kv?: ApprovalKv; now(): number };
 
   constructor(deps: { kv?: ApprovalKv; now(): number }) {
@@ -142,6 +149,39 @@ export class Approvals {
     this.grants.delete(key);
     this.save();
     return this.deps.now() - at <= GRANT_MS;
+  }
+
+  /** The person allowed a job kind for this agent's run (a request's "once" with `job`). */
+  allowJob(runId: string, agentId: string, capability: string, kind: JobKind): void {
+    let run = this.jobs.get(runId);
+    if (!run) this.jobs.set(runId, run = new Map());
+    const key = `${agentId}\u0000${capability}`;
+    const had = run.get(key);
+    if (!had || !jobCovers(had, kind)) run.set(key, kind);
+  }
+
+  /** Whether this agent's run may take a step of `kind` on `capability` without asking (a grant of that kind or a wider one). */
+  jobAllowed(runId: string | undefined, agentId: string, capability: string, kind: JobKind): boolean {
+    const had = runId ? this.jobs.get(runId)?.get(`${agentId}\u0000${capability}`) : undefined;
+    return had !== undefined && jobCovers(had, kind);
+  }
+
+  /**
+   * The run ended: its job grants go, and its requests nobody can wait for any more are taken off the list (returned – the
+   * service closes their to-dos). A waiting call of that run hears 'waiting'.
+   */
+  endRun(runId: string): StoredRequest[] {
+    this.jobs.delete(runId);
+    return this.drop((request) => request.runId === runId);
+  }
+
+  /** Takes every request `stale` says nobody waits for off the list and returns them. */
+  drop(stale: (request: StoredRequest) => boolean): StoredRequest[] {
+    const gone = this.list().filter(stale);
+    if (!gone.length) return gone;
+    for (const request of gone) { this.pending.delete(request.id); this.release(request.id, 'waiting'); }
+    this.save();
+    return gone;
   }
 
   /** The answer to the waiting calls; "once" to the first of them only, the others hear 'spent'. */

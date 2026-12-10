@@ -52,7 +52,10 @@ export function needsOf(tool: Pick<ToolDef, 'category' | 'needs'>, args: Record<
   else if (own.gate === 'computer') {
     const app = own.app && action.resource && action.resource !== 'this PC' && action.resource !== ctx.deviceId ? action.resource : undefined;
     needs.push({ capability: 'computer', ...(app ? { app } : {}) });
-  } else if (own.gate) needs.push({ capability: own.gate });
+  } else if (own.gate) {
+    const job = typeof own.job === 'function' ? own.job(args) : own.job;
+    needs.push({ capability: own.gate, ...(job ? { job } : {}) });
+  }
   for (const need of own.more?.(args, ctx) ?? []) needs.push(need);
   for (const path of fileUrls(args, 0)) add({ capability: 'read', path });
   if (!ofFiles) for (const key of own.files ?? []) for (const path of pathsIn(args[key])) add({ capability: access, path });
@@ -107,6 +110,7 @@ function handles(args: Record<string, unknown>): string[] {
 
 /** One need's fingerprint: the tool, the switch and what the step does with it – never free text. */
 export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Need, args: Record<string, unknown>): string {
+  if (need.job) return `job:${need.capability}:${need.job}`; // one ask for the job's kind, whichever tool asks first
   let effect: unknown;
   const keys = tool.needs?.effect;
   if (keys) effect = { ...Object.fromEntries(keys.map((key) => [key, args[key] ?? null])), ...(need.path !== undefined ? { path: need.path } : {}) };
@@ -122,6 +126,7 @@ function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, act
   return {
     agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args),
     ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}),
+    ...(need.job ? { job: need.job } : {}),
     ...(action.ask ? { ask: action.ask } : {}),
     ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
   };

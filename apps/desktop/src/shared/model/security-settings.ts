@@ -236,3 +236,13 @@ export interface ApprovalPlace { kind: 'folder' | 'app' | 'site'; value: string 
 
 /** How a person answers an approval request. */
 export type ApprovalAnswer = 'once' | 'setting' | 'place' | 'decline';
+
+/**
+ * A kind of step the person allows once for a whole job – the run that asked – instead of step by step (10.12.2026, Sara's
+ * scout round 2, S11: eleven asks for one read-only phone question). 'look' only reads (the screen, the status, the app
+ * list); 'use' operates by navigating (open an app, tap, swipe, a key) and includes 'look'. A step that types text, installs,
+ * removes, changes a setting or copies files is no job kind: it keeps its own ask, named.
+ */
+export type JobKind = 'look' | 'use';
+/** Whether a job grant of kind `granted` covers a step of kind `step` ('use' covers 'look'). */
+export const jobCovers = (granted: JobKind, step: JobKind): boolean => granted === step || granted === 'use';
