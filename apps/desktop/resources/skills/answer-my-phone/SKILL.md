@@ -17,7 +17,7 @@ Companion files next to this one (read with `files.read` in the folder `knowledg
 
 ## 1. Check the installed build
 - I call `call.answer_phone` (no arguments = `action: "status"`). If the tool isn't there, this build has no phone answering: I can check eligibility and costs, but I rent nothing and move no calls.
-- Twilio is the first adapter (`provider: "twilio"`). The status shows what is set, what is missing, the full answer URL, and the forwarding codes with ready links.
+- Twilio is the first adapter (`provider: "twilio"`). The status only reads: it shows what is `missing`, whether the `publicAddress` reaches this PC, the full answer URL (`webhook`), and the forwarding codes with ready links. `action: "set"` changes settings, so it needs the setup switch.
 
 ## 2. Find a number the owner can use
 - I check country and area, private person or business, and – for forwarding – the source carrier, exact tariff, line type and current voicemail target.
@@ -32,7 +32,8 @@ Companion files next to this one (read with `files.read` in the folder `knowledg
 - A document review in progress isn't an active number; forwarding stays untouched while it waits.
 
 ## 4. Wire one number and test it directly
-- With `call.answer_phone {action: "set"}` I fill `calls.phone` (this PC only, never synced): `provider: "twilio"`, `receivingNumber` (the Twilio number, `+43…` E.164 form), `accountSid` (`AC…`), `authTokenRef` (the `secret://` handle of the account's Auth Token, saved in the secrets catalog first – never the value, never an API key), and `publicUrl` (the https address where this PC can be reached from the internet). Autark makes `routeId` itself; I never ask for it.
+- With `call.answer_phone {action: "set"}` I fill `calls.phone` (this PC only, never synced): `provider: "twilio"`, `receivingNumber` (the Twilio number, `+43…` E.164 form), `accountSid` (`AC…`), `authTokenRef` (the `secret://` handle of the account's Auth Token, saved in the secrets catalog first – never the value, never an API key), and `publicUrl` (the https origin, no path, where this PC can be reached from the internet). Autark makes `routeId` and the local port itself; I never ask for them.
+- If status says `publicAddress.ok: false`, I follow its `say` line: a Cloudflare Tunnel with a fixed name to the local port it names. A quick tunnel (status `warn`) gets a new address on every restart, and then calls stop reaching the PC without a sign, so it is only for a first test. After any address change I set `publicUrl` again and update the webhook.
 - I put the answer URL from the status – `<publicUrl>/t/<routeId>/voice` – on the number as its Voice webhook, HTTP POST ([twilio.md](twilio.md)), then read it back in Twilio.
 - I set `agentId` (one agent), `hours {from, to}` ("HH:MM", the owner's hours) and `language` (`de` or `en`), then `on: true`. A status read shows every field filled before I test.
 - A trial account is a webhook smoke test only (limits in [twilio.md](twilio.md)). The real test runs on the approved paid account: I dial the number from a separate line, or give the owner a tap-to-call number and a short test script. Pass = AI notice and note choice before the conversation, voice both ways, exactly one note after hang-up when the caller confirms the read-back, none when they decline; and when Autark is unavailable, a fixed message.
@@ -40,8 +41,8 @@ Companion files next to this one (read with `files.read` in the folder `knowledg
 
 ## 5. Move missed calls last – only on the owner's yes
 - Before real callers reach the AI, I confirm with the owner that the AI notice, note handling and voice providers fit their local rules.
-- I save the line's current routing – target, timer, on/off state and voicemail – and write down the exact undo ([forwarding.md](forwarding.md)). If I can't describe how to put it back, I leave it alone.
-- I show the owner the exact change (no-answer only) and its undo side by side. Only on their yes do I make it, or they make it themselves. The status of `call.answer_phone` gives each code a `setLink`, `checkLink` and `eraseLink` (`tel:` links, number in 00 form); on their Android phone linked to Autark, `phone.open {url: setLink}` opens the dialer pre-filled, and their tap on Call is the yes. I never press Call on a code myself. `ringSeconds` (default 20) sets how long it rings before the no-answer code takes over.
+- I save the line's current routing – first `checkLink` for each code, then target, timer, on/off state and voicemail – and write down the exact undo ([forwarding.md](forwarding.md)). If I can't describe how to put it back, I leave it alone.
+- I show the owner the exact change (no-answer only) and its undo side by side. Only on their yes do I make it, or they make it themselves. The status of `call.answer_phone` gives each code a `setLink`, `checkLink` and `eraseLink` (`tel:` links, number in 00 form); on their Android phone linked to Autark, `phone.open {url: setLink}` opens the dialer pre-filled, and their tap on Call is the yes. I never press Call on a code myself. `ringSeconds` (5–30, default 20, not saved) sets how long it rings before the no-answer code takes over; where 00 is not the international prefix (US/Canada: 011), I adjust the number in the code.
 - From a separate line I test one answered and one unanswered call to their public number. A shown caller number can be missing or wrong and proves nothing. Busy or unreachable forwarding I add when it is wanted, supported and tested; with an away switch I test both states.
 - To stop: I restore the saved carrier rule and hear their old voicemail answer before I turn Autark off or release the second number. Turning Autark off alone doesn't undo carrier forwarding.
 
