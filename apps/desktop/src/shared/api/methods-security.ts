@@ -1,7 +1,7 @@
 // RPC contract part: money (spend journal) and secrets. Handlers: runtime/rpc/handlers/security.ts.
 // Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
 
-import type { BrowserSource, GuidedResult } from '../model/browser-export.ts';
+import type { BrowserSource, DeletedLeft, GuidedResult } from '../model/browser-export.ts';
 import type { SecretExportSummary, SecretFolder, SecretImportSummary, SecretInfo, SecretInputLog, SpendEntry } from '../model/security.ts';
 
 declare module '../api/methods.ts' {
@@ -24,6 +24,8 @@ declare module '../api/methods.ts' {
     /** One browser's guided export: opens its export page, takes the CSV that appears in Downloads, imports and deletes it; ends when done, cancelled or after 10 minutes; when nothing was imported `left` names the export CSVs still in Downloads. */
     'secrets.browserExport': { params: { id: string; check?: boolean }; result: GuidedResult<SecretImportSummary> };
     'secrets.browserCancel': { params: void; result: { ok: true } };
+    /** The person's "Delete it": deletes the export files the last cancelled or timed-out export named in `left`. */
+    'secrets.browserDeleteLeft': { params: void; result: DeletedLeft };
     /** B-044, 'permissions': the metadata files without a stored value ("value missing") and the files' quiet notices. */
     'secrets.folder': { params: void; result: SecretFolder };
     /** owner 06.12.2026: an input recording's status and who recorded or replayed it when, on which device, with what result. */

@@ -4,7 +4,7 @@
 // it could not open.
 // Owns: these translations. Never: keeps, logs or shows a value, or talks RPC.
 
-import { keptLine, type BrowserSource, type ExportedFile } from '../../shared/model/browser-export.ts';
+import { deletedCloudLine, keptCloudLine, keptLine, type BrowserSource, type CloudName, type DeletedLeft, type ExportedFile } from '../../shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../shared/model/security.ts';
 import { importLine } from './secret-groups.ts';
 
@@ -26,14 +26,23 @@ export const sourceText = (source: BrowserSource): string => source.label;
 export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}` : `No export file from ${label} arrived in Downloads, Documents or the Desktop. Click Export… to try again.`);
 
 /** The line after a cancelled or timed-out export that left CSVs behind: their paths, so the person can delete the plain-text file. */
-export function leftLine(files: readonly string[] | undefined): string | undefined {
+export function leftLine(files: readonly string[] | undefined, cloud?: CloudName): string | undefined {
   if (!files?.length) return undefined;
-  return `${files.length === 1 ? 'This exported file is' : 'These exported files are'} still on this PC – delete ${files.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${files.join(', ')}`;
+  const note = cloud ? `. ${keptCloudLine(cloud)}` : '';
+  return `${files.length === 1 ? 'This exported file is' : 'These exported files are'} still on this PC – delete ${files.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${files.join(', ')}${note}`;
 }
 
 /** The line after a guided import: where the exported file was, and whether it is gone. */
 export function fileLine(file: ExportedFile): string {
-  return file.kept ? keptLine(file.path) : `The exported file was ${file.path} – Autark imported and deleted it.`;
+  if (file.kept) return keptLine(file.path, file.cloud);
+  return `The exported file was ${file.path} – Autark imported and deleted it.${file.cloud ? ` ${deletedCloudLine(file.cloud)}` : ''}`;
+}
+
+/** The line after "Delete it": gone (and what the cloud still holds), or the files that are still there. */
+export function deletedLine({ deleted, left, cloud }: DeletedLeft): { text: string; tone: 'ok' | 'error' } {
+  const still = leftLine(left, cloud);
+  if (still) return { text: still, tone: 'error' };
+  return { text: deleted.length && cloud ? `Deleted. ${deletedCloudLine(cloud)}` : 'Deleted.', tone: 'ok' };
 }
 
 /** What a browser said about rows it could not open (browser-import.ts): in its own words, else "<name>: <reason>"; at most three. */

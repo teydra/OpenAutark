@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BrowserSource } from '../../../src/shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../../src/shared/model/security.ts';
-import { fileLine, leftLine, reasonLines, sourceText, startTicks, takeIds, takenLines, timeoutLine } from '../../../src/ui/settings/browser-import.ts';
+import { deletedLine, fileLine, leftLine, reasonLines, sourceText, startTicks, takeIds, takenLines, timeoutLine } from '../../../src/ui/settings/browser-import.ts';
 import { CARDS, nextStep, previousStep, stepText } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const sources: BrowserSource[] = [
@@ -86,5 +86,20 @@ test('after the import the panel says where the exported file was – or that it
   assert.equal(fileLine({ path: 'C:\\Users\\probe\\Desktop\\Passwords.csv', kept: false }), 'The exported file was C:\\Users\\probe\\Desktop\\Passwords.csv – Autark imported and deleted it.');
   assert.equal(fileLine({ path: 'a.csv', kept: true }), 'The exported file is still at a.csv – delete it, it holds passwords as plain text.');
   const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
-  assert.match(panel, /const \{ outcome, result, file, left \}[\s\S]*importLine\(result, 'browser', check\)[\s\S]*fileLine\(file\)/);
+  assert.match(panel, /const \{ outcome, result, file, left, cloud \}[\s\S]*importLine\(result, 'browser', check\)[\s\S]*fileLine\(file\)/);
+});
+
+test('a file that was in a cloud folder: every line about it says to empty it there too', () => {
+  assert.match(fileLine({ path: 'a.csv', kept: false, cloud: 'OneDrive' }), /imported and deleted it\. It was in OneDrive: also empty the OneDrive recycle bin online\.$/);
+  assert.match(fileLine({ path: 'a.csv', kept: false, cloud: 'iCloud' }), /It was in iCloud Drive: also remove it from Recently Deleted on iCloud\.com\.$/);
+  assert.match(fileLine({ path: 'a.csv', kept: true, cloud: 'OneDrive' }), /plain text\. It is in OneDrive: after you delete it, also empty the OneDrive recycle bin online\.$/);
+  assert.match(leftLine(['a.csv'], 'OneDrive')!, /a\.csv\. It is in OneDrive: after you delete it, also empty the OneDrive recycle bin online\.$/);
+});
+
+test('after Delete it the panel says it is gone, or names what is still there', () => {
+  assert.deepEqual(deletedLine({ deleted: ['a.csv'], left: [] }), { text: 'Deleted.', tone: 'ok' });
+  assert.deepEqual(deletedLine({ deleted: ['a.csv'], left: [], cloud: 'OneDrive' }), { text: 'Deleted. It was in OneDrive: also empty the OneDrive recycle bin online.', tone: 'ok' });
+  assert.deepEqual(deletedLine({ deleted: [], left: ['b.csv'] }), { text: leftLine(['b.csv']), tone: 'error' });
+  const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
+  assert.match(panel, /'secrets\.browserDeleteLeft'[\s\S]*deletedLine/);
 });

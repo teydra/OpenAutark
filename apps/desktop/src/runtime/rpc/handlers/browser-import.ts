@@ -4,6 +4,8 @@
 // importParsed) and answers one SecretImportSummary each – the panel joins their importLine like the lines of several files;
 // secrets.browserExport runs the guided export of one browser (open it, take the CSV from Downloads, Documents or the
 // Desktop, import, delete it, say where it was) and ends when the file is imported, the person cancelled (secrets.browserCancel) or the wait is over.
+// secrets.browserDeleteLeft is the person's "Delete it" for the export files a cancelled or timed-out export named: it takes no
+// path, only the files this PC's last export listed (deleteLeftExports re-checks each one).
 // Declared 'person' (the person's own step in EVERY mode, also Trust AI – security review 09.12.2026: "read all my browser
 // passwords" is the one call an agent's `wf` must never make) and secure: only the person's click starts a read; these are no
 // agent tools either (tools/builtin/secrets.ts has none of them; test/unit/secrets/browser-import.test.ts keeps it so).
@@ -11,14 +13,16 @@
 // check of the review task runs only when the person ticked it (`check`).
 // Owns: param checks and the call order. Never: returns or logs a value (counts and names only).
 
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
-import { keptLine, type BrowserSource, type ExportedFile, type GuidedResult } from '../../../shared/model/browser-export.ts';
+import { deletedCloudLine, keptLine, type BrowserSource, type DeletedLeft, type ExportedFile, type GuidedResult } from '../../../shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../../shared/model/security.ts';
 import { browserTmpDir } from '../../secrets/browser-copy.ts';
-import { launchBrowser, leftExports, runGuidedExport } from '../../secrets/browser-export-guided.ts';
+import { deleteLeftExports, launchBrowser, leftExports, runGuidedExport, type LeftExport } from '../../secrets/browser-export-guided.ts';
 import { findSource, listBrowserSources, readSource, thisPc, type BrowserImportEnv } from '../../secrets/browser-import.ts';
 import { scanBrowsers } from '../../secrets/browser-scan.ts';
+import { cloudFolder } from '../../secrets/cloud-folder.ts';
 import { importParsed, startReview } from '../../secrets/import.ts';
 import { bad, id, ids, input } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -43,6 +47,10 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
   };
   /** The guided export that waits now (one at a time; a new one ends the older). */
   let waiting: AbortController | undefined;
+  /** The export files the last export named as left behind: the only ones "Delete it" may delete. */
+  let named: { folders: string[]; since: number; files: LeftExport[] } | undefined;
+  const cloudOf = (env: BrowserRpcEnv, file: string) => cloudFolder(file, { platform: env.platform, home: env.home, env: env.env, exists: existsSync });
+  const cloudAmong = (env: BrowserRpcEnv, files: readonly string[]) => files.map((file) => cloudOf(env, file)).find(Boolean);
 
   table.add('secrets.browserSources', { agent: 'person', secure: true, params: {
     type: 'object', description: 'the browsers and profiles on this PC the person can take saved passwords from (direct: read here, with a login count; guided: the browser exports a file). Never a value.', properties: {}, additionalProperties: false,
@@ -76,6 +84,7 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     waiting?.abort();
     const mine = new AbortController();
     waiting = mine;
+    named = undefined;
     const hangup = () => mine.abort();
     ctx.signal.addEventListener('abort', hangup, { once: true });
     let result: SecretImportSummary | undefined;
@@ -85,15 +94,19 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     try {
       const outcome = await runGuidedExport({
         folders, browser: source.browser, since, signal: mine.signal,
-        taken: (one) => { file = one; },
+        taken: (one) => { const cloud = cloudOf(env, one.path); file = { ...one, ...(cloud ? { cloud } : {}) }; },
         launch: () => (env.launch ?? ((one) => launchBrowser(one, env.platform)))(source),
         take: async (parsed, fileName) => { result = startReview(ctx.services, await importParsed(ctx.services.secrets, parsed, { fileName, now: ctx.services.clock.now(), fromBrowser: true }), check); },
       });
-      const left = outcome === 'imported' ? [] : leftExports(folders, since); // a plaintext CSV that arrived and was not imported: the panel names it
-      return { outcome, ...(result ? { result } : {}), ...(file ? { file } : {}), ...(left.length ? { left } : {}) } satisfies GuidedResult<SecretImportSummary>;
+      const files = outcome === 'imported' ? [] : leftExports(folders, since); // a plaintext CSV that arrived and was not imported: the panel names it
+      if (files.length && waiting === mine) named = { folders, since, files };
+      const left = files.map((one) => one.path);
+      const cloud = cloudAmong(env, left);
+      return { outcome, ...(result ? { result } : {}), ...(file ? { file } : {}), ...(left.length ? { left } : {}), ...(cloud ? { cloud } : {}) } satisfies GuidedResult<SecretImportSummary>;
     } catch (error) {
       if (error instanceof WorkforceError) throw error;
-      const still = file?.kept ? ` ${keptLine(file.path)}` : ''; // the import failed and the plain-text file is still there
+      // the import failed: say that the plain-text file is still there, or that the cloud still holds a copy
+      const still = file?.kept ? ` ${keptLine(file.path, file.cloud)}` : file?.cloud ? ` ${deletedCloudLine(file.cloud)}` : '';
       throw new WorkforceError('bad_request', `${(error as Error).message}${still}`);
     } finally {
       ctx.signal.removeEventListener('abort', hangup);
@@ -104,6 +117,14 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
   table.add('secrets.browserCancel', { agent: 'person', secure: true, params: { type: 'object', description: 'stops the guided export that is waiting for its file.', properties: {}, additionalProperties: false } }, () => {
     waiting?.abort();
     return { ok: true };
+  });
+
+  table.add('secrets.browserDeleteLeft', { agent: 'person', secure: true, params: { type: 'object', description: 'deletes the password export files the last cancelled or timed-out export named as left behind (each only while it is still that file and still an export). Returns paths, never content.', properties: {}, additionalProperties: false } }, (_params, ctx): DeletedLeft => {
+    if (!named) return { deleted: [], left: [] };
+    const done = deleteLeftExports(named.folders, named.since, named.files);
+    const cloud = cloudAmong(envOf(ctx), [...done.deleted, ...done.left]);
+    if (!done.left.length) named = undefined;
+    return { ...done, ...(cloud ? { cloud } : {}) };
   });
 }
 

@@ -32,9 +32,10 @@ export const opensExportPage = (browser: BrowserKind): boolean => browser === 'f
 
 /** The one line the panel shows after Export… opened the browser – what to do there; `copied`: the page's address is on the clipboard (else the line names it). Edge has Export in the ⋯ menu next to "Passwords" (Edge 158, 10.12.2026). */
 export function exportInstruction(browser: BrowserKind, copied = false): string {
-  if (opensExportPage(browser)) return 'In the window that opened, click ⋯ › Export logins and save the file where the dialog suggests – Autark does the rest. It may ask for your PIN or password.';
+  if (opensExportPage(browser)) return 'In the window that opened, click ⋯ › Export logins and save the file in Downloads – Autark does the rest. It may ask for your PIN or password.';
   const click = browser === 'edge' ? '⋯ next to Passwords › Export passwords' : 'Export passwords';
-  return copied ? `Paste this in the address bar (Ctrl+V, Enter), then click ${click}.` : `Type ${exportAddress(browser)} in the address bar (Enter), then click ${click}.`;
+  const open = copied ? 'Paste this in the address bar (Ctrl+V, Enter)' : `Type ${exportAddress(browser)} in the address bar (Enter)`;
+  return `${open}, then click ${click} and save the file in Downloads.`; // Downloads: no cloud folder by default (cloud-folder.ts)
 }
 
 /**
@@ -63,11 +64,27 @@ export interface BrowserSource {
 /** What the guided export came to (secrets.browserExport): the import's results, or why none. */
 export type GuidedOutcome = 'imported' | 'cancelled' | 'timeout';
 
-/** The exported file Autark took: where it was; `kept`: it could not be deleted and is still there. */
-export interface ExportedFile { path: string; kept: boolean }
+/** A folder that is copied to a cloud (runtime/secrets/cloud-folder.ts): a file deleted there stays in the cloud's bin. */
+export type CloudName = 'OneDrive' | 'iCloud';
+
+/** What to do about the cloud's copy of a file that is deleted here. */
+export const deletedCloudLine = (cloud: CloudName): string => (cloud === 'OneDrive'
+  ? 'It was in OneDrive: also empty the OneDrive recycle bin online.'
+  : 'It was in iCloud Drive: also remove it from Recently Deleted on iCloud.com.');
+
+/** The same while the file is still there. */
+export const keptCloudLine = (cloud: CloudName): string => (cloud === 'OneDrive'
+  ? 'It is in OneDrive: after you delete it, also empty the OneDrive recycle bin online.'
+  : 'It is in iCloud Drive: after you delete it, also remove it from Recently Deleted on iCloud.com.');
+
+/** The exported file Autark took: where it was; `kept`: it could not be deleted and is still there; `cloud`: it was in a cloud folder. */
+export interface ExportedFile { path: string; kept: boolean; cloud?: CloudName }
 
 /** The words for an exported file that could not be deleted. */
-export const keptLine = (file: string): string => `The exported file is still at ${file} – delete it, it holds passwords as plain text.`;
+export const keptLine = (file: string, cloud?: CloudName): string => `The exported file is still at ${file} – delete it, it holds passwords as plain text.${cloud ? ` ${keptCloudLine(cloud)}` : ''}`;
 
-/** The answer of secrets.browserExport: how it ended, the import's summary and the file it came from, and – when no import happened – the password CSVs still in Downloads, Documents or the Desktop (their paths). */
-export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; left?: string[] }
+/** The answer of secrets.browserExport: how it ended, the import's summary and the file it came from, and – when no import happened – the password CSVs still in Downloads, Documents or the Desktop (their paths; `cloud`: one is in a cloud folder). */
+export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; left?: string[]; cloud?: CloudName }
+
+/** The answer of secrets.browserDeleteLeft: the left files that are gone, those still there, and the cloud folder they were in. */
+export interface DeletedLeft { deleted: string[]; left: string[]; cloud?: CloudName }

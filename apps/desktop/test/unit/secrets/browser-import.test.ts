@@ -184,7 +184,7 @@ test('the browser rows go through the one import path: stored once, a second tak
 test('the browser RPCs are the person\'s own: person, secure – and no agent tool exists for them', () => {
   const table = new HandlerTable();
   registerBrowserImport(table, () => ({ home: '/nowhere', platform: 'linux' }));
-  for (const method of ['secrets.browserSources', 'secrets.browserImport', 'secrets.browserExport', 'secrets.browserCancel']) {
+  for (const method of ['secrets.browserSources', 'secrets.browserImport', 'secrets.browserExport', 'secrets.browserCancel', 'secrets.browserDeleteLeft']) {
     assert.equal(table.needOf(method), 'person', method);
     assert.equal(table.get(method)?.rule.secure, true, `${method} is secure`);
     assert.ok(!secretTools.some((tool) => tool.name === method), `${method} is no agent tool`);
@@ -200,7 +200,7 @@ test('an agent\'s call is refused in Trust AI and in Secure mode, a runtime.json
   const call = (method: string, params: unknown, scope: object, mode: string) => Promise.resolve().then(() => table.get(method)!.handler(params as never, {
     scope, services: { security: { current: () => ({ mode }), gate: async () => ({ ok: true }), check: () => 'open' }, settings: { get: () => ({ profile: { name: 'Ada' } }) } }, signal: new AbortController().signal,
   } as never));
-  const methods: Array<[string, unknown]> = [['secrets.browserSources', undefined], ['secrets.browserImport', { ids: [] }], ['secrets.browserExport', { id: 'firefox' }], ['secrets.browserCancel', undefined]];
+  const methods: Array<[string, unknown]> = [['secrets.browserSources', undefined], ['secrets.browserImport', { ids: [] }], ['secrets.browserExport', { id: 'firefox' }], ['secrets.browserCancel', undefined], ['secrets.browserDeleteLeft', undefined]];
   for (const mode of ['trust', 'secure']) {
     for (const [method, params] of methods) {
       await assert.rejects(call(method, params, { kind: 'owner', agentId: 'ag_1' }, mode), /own step/, `${method}, an agent, ${mode}`);

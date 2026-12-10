@@ -5,14 +5,15 @@
 // (SecretRows.tsx, in the band's slot) and the first-run card (onboarding/BrowsersCard.tsx), so the list and its words exist once.
 // Export…: the browser opens (Firefox on its export page; a Chromium address is copied instead), the panel says in one line
 // what to do there, then Autark takes the file from Downloads, Documents or the Desktop itself (secrets.browserExport), deletes it and says where it was – the person never chooses a file. The results are the existing
-// import summary lines (secret-groups.ts importLine), one per source, as after several files.
+// import summary lines (secret-groups.ts importLine), one per source, as after several files. A cancelled or timed-out export
+// that left a password file behind names it and offers "Delete it" (secrets.browserDeleteLeft).
 // Owns: this panel's state and calls. Never: sees a password – the runtime reads, stores and answers with counts.
 
 import { useEffect, useState } from 'preact/hooks';
 import { exportInstruction, opensExportPage, type BrowserSource } from '../../shared/model/browser-export.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
-import { directSources, fileLine, leftLine, sourceText, startTicks, takeIds, takenLines, timeoutLine } from './browser-import.ts';
+import { deletedLine, directSources, fileLine, leftLine, sourceText, startTicks, takeIds, takenLines, timeoutLine } from './browser-import.ts';
 import { importLine } from './secret-groups.ts';
 
 interface Line { text: string; tone: 'muted' | 'error' | 'ok' }
@@ -37,6 +38,7 @@ export function BrowserImportPanel(props: {
   const [exported, setExported] = useState<Set<string>>(() => new Set());
   const [lines, setLines] = useState<Line[]>([]);
   const [check, setCheck] = useState(false); // sign-in checks of the imported logins: off unless the person ticks it
+  const [strays, setStrays] = useState(0); // export files left behind that "Delete it" would delete
 
   useEffect(() => {
     let live = true;
@@ -52,6 +54,7 @@ export function BrowserImportPanel(props: {
     const ids = takeIds(sources ?? [], ticked, all);
     if (!ids.length || busy) return;
     setBusy(true);
+    setStrays(0);
     setLines([{ text: 'Importing…', tone: 'muted' }]);
     try {
       const { results } = await rpc.call('secrets.browserImport', { ids, check });
@@ -63,12 +66,14 @@ export function BrowserImportPanel(props: {
     if (busy) return;
     setBusy(true);
     setWaiting(source.id);
+    setStrays(0);
     // A Chromium browser drops the address Autark would open it with: it goes to the clipboard, and the line names it too.
     const copied = !opensExportPage(source.browser) && await navigator.clipboard.writeText(source.page!).then(() => true, () => false);
     setLines([{ text: exportInstruction(source.browser, copied), tone: 'muted' }]);
     try {
-      const { outcome, result, file, left } = await rpc.call('secrets.browserExport', { id: source.id, check });
-      const stray = leftLine(left);
+      const { outcome, result, file, left, cloud } = await rpc.call('secrets.browserExport', { id: source.id, check });
+      const stray = leftLine(left, cloud);
+      setStrays(left?.length ?? 0);
       if (outcome === 'imported' && result) {
         setExported((now) => new Set(now).add(source.id));
         setLines([
@@ -83,6 +88,14 @@ export function BrowserImportPanel(props: {
         ]);
       }
     } catch (error) { setLines([{ text: errorText(error), tone: 'error' }]); } finally { setBusy(false); setWaiting(undefined); }
+  };
+  const deleteLeft = async () => {
+    setBusy(true);
+    try {
+      const done = await rpc.call('secrets.browserDeleteLeft');
+      setStrays(done.left.length);
+      setLines([deletedLine(done)]);
+    } catch (error) { setLines([{ text: errorText(error), tone: 'error' }]); } finally { setBusy(false); }
   };
   const flip = (id: string) => setTicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
   const cancel = () => {
@@ -113,10 +126,11 @@ export function BrowserImportPanel(props: {
       <div class="browser-lines" role="status">
         {lines.map((line, at) => <p key={at} class={`browser-line ${line.tone}`}>{line.text}</p>)}
       </div>
-      {(Boolean(direct.length) || props.onCancel || waiting) && (
+      {(Boolean(direct.length) || props.onCancel || waiting || strays > 0) && (
         <div class="browser-actions">
           {Boolean(direct.length) && <Button variant="primary" class="small" disabled={busy} onClick={() => void take(true)}>Take all</Button>}
           {Boolean(direct.length) && <Button class="small" disabled={busy || !takeIds(sources ?? [], ticked, false).length} onClick={() => void take(false)}>Take selected</Button>}
+          {strays > 0 && <Button class="small" disabled={busy} onClick={() => void deleteLeft()}>{strays === 1 ? 'Delete it' : 'Delete them'}</Button>}
           {(props.onCancel || waiting) && <Button variant="ghost" class="small" disabled={busy && !waiting} onClick={cancel}>Cancel</Button>}
         </div>
       )}

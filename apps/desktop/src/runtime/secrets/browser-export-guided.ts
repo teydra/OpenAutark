@@ -67,10 +67,43 @@ function candidates(folders: readonly string[], since: number, now: number): Arr
   return out.sort((a, b) => a.age - b.age);
 }
 
-/** The password exports written since `since` that are still there – what a cancelled or timed-out export may have left (paths, never content). */
-export function leftExports(folders: readonly string[], since: number): string[] {
-  const isExport = (file: string) => (['chrome', 'firefox'] as const).some((browser) => { try { return readExport(file, browser) !== undefined; } catch { return false; } });
-  return candidates(folders, since, Date.now()).filter((one) => isExport(one.file)).map((one) => one.file).slice(0, 10);
+/** One file's identity: the path and which file it named when it was looked at. */
+export interface LeftExport { path: string; dev: number; ino: number }
+
+/** The password exports written since `since` that are still there – what a cancelled or timed-out export may have left (which files, never content). */
+export function leftExports(folders: readonly string[], since: number): LeftExport[] {
+  return candidates(folders, since, Date.now()).flatMap(({ file }) => {
+    for (const browser of ['chrome', 'firefox'] as const) {
+      try {
+        const read = readExport(file, browser);
+        if (read) return [{ path: file, dev: read.dev, ino: read.ino }];
+      } catch { /* gone or unreadable: not named */ }
+    }
+    return [];
+  }).slice(0, 10);
+}
+
+/** Deletes the file only while the path still names the file that was looked at; true when it is that file and could not be deleted. */
+function removeSame({ path: file, dev, ino }: LeftExport): boolean {
+  try {
+    const now = lstatSync(file);
+    if (now.isFile() && now.dev === dev && now.ino === ino) {
+      try { rmSync(file, { force: true }); } catch { return true; } // locked or read-only: the person is told
+    }
+  } catch { /* already gone */ }
+  return false;
+}
+
+/** The person's "Delete it": of the files `named` to them, deletes those that still pass every check (leftExports); `left` are the others that are still there. */
+export function deleteLeftExports(folders: readonly string[], since: number, named: readonly LeftExport[]): { deleted: string[]; left: string[] } {
+  const still = leftExports(folders, since);
+  const deleted: string[] = [];
+  const left: string[] = [];
+  for (const one of named) {
+    if (still.some((now) => now.path === one.path && now.dev === one.dev && now.ino === one.ino) && !removeSame(one)) deleted.push(one.path);
+    else if (existsSync(one.path)) left.push(one.path);
+  }
+  return { deleted, left };
 }
 
 /**
@@ -159,13 +192,7 @@ async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions[
   try {
     await take(parsed, path.basename(file));
   } finally {
-    let kept = false;
-    try {
-      const now = lstatSync(file);
-      if (now.isFile() && now.dev === read.dev && now.ino === read.ino) {
-        try { rmSync(file, { force: true }); } catch { kept = true; } // locked or read-only: the person is told
-      }
-    } catch { /* already gone */ }
+    const kept = removeSame({ path: file, dev: read.dev, ino: read.ino }); // before the optional call: `taken?.()` would skip its arguments
     taken?.({ path: file, kept });
   }
   return true;

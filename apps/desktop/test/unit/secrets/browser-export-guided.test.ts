@@ -13,7 +13,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { launchCommand, leftExports, runGuidedExport } from '../../../src/runtime/secrets/browser-export-guided.ts';
+import { deleteLeftExports, launchCommand, leftExports, runGuidedExport } from '../../../src/runtime/secrets/browser-export-guided.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { registerBrowserImport } from '../../../src/runtime/rpc/handlers/browser-import.ts';
 import { exportAddress, exportInstruction, type BrowserKind } from '../../../src/shared/model/browser-export.ts';
@@ -252,11 +252,11 @@ test('the page and the one line the panel shows come from one place; only Firefo
   assert.equal(exportAddress('chrome'), 'chrome://password-manager/settings');
   assert.equal(exportAddress('edge'), 'edge://settings/autofill/passwords');
   assert.equal(exportAddress('firefox'), 'about:logins');
-  assert.equal(exportInstruction('chrome', true), 'Paste this in the address bar (Ctrl+V, Enter), then click Export passwords.');
-  assert.equal(exportInstruction('edge', true), 'Paste this in the address bar (Ctrl+V, Enter), then click ⋯ next to Passwords › Export passwords.');
+  assert.equal(exportInstruction('chrome', true), 'Paste this in the address bar (Ctrl+V, Enter), then click Export passwords and save the file in Downloads.');
+  assert.equal(exportInstruction('edge', true), 'Paste this in the address bar (Ctrl+V, Enter), then click ⋯ next to Passwords › Export passwords and save the file in Downloads.');
   // the clipboard refused: nothing to paste, so the line names the address
-  assert.equal(exportInstruction('chrome', false), 'Type chrome://password-manager/settings in the address bar (Enter), then click Export passwords.');
-  assert.match(exportInstruction('firefox'), /click ⋯ › Export logins and save the file where the dialog suggests/);
+  assert.equal(exportInstruction('chrome', false), 'Type chrome://password-manager/settings in the address bar (Enter), then click Export passwords and save the file in Downloads.');
+  assert.match(exportInstruction('firefox'), /click ⋯ › Export logins and save the file in Downloads/);
   assert.deepEqual(launchCommand('chrome', 'chrome://password-manager/settings', 'win32'), { file: 'cmd.exe', args: ['/c', 'start', '', 'chrome'] });
   assert.deepEqual(launchCommand('chrome', 'chrome://password-manager/settings', 'win32', 'C:\\temp\\profile'), { file: 'cmd.exe', args: ['/c', 'start', '', 'chrome', '--user-data-dir=C:\\temp\\profile'] });
   assert.deepEqual(launchCommand('firefox', 'about:logins', 'linux'), { file: 'firefox', args: ['about:logins'] });
@@ -309,4 +309,49 @@ test('a file that cannot be deleted is reported as still there', { skip: process
     assert.deepEqual(said, [{ path: file, kept: true }]);
     assert.ok(existsSync(file));
   } finally { chmodSync(t.downloads, 0o700); t.done(); }
+});
+
+test('Delete it removes only the leftover export files that were named: same file, still an export, newer than the click', () => {
+  const t = folder();
+  try {
+    const named = ['a.csv', 'b.csv', 'c.csv'].map((name) => path.join(t.downloads, name));
+    const since = Date.now() - 5;
+    for (const file of named) writeFileSync(file, CSV('u', 'p-l'));
+    const left = leftExports([t.downloads], since);
+    assert.deepEqual(left.map((one) => one.path).sort(), named);
+    writeFileSync(path.join(t.downloads, 'later.csv'), CSV('u', 'p-later')); // not named to the person: never touched
+    writeFileSync(path.join(t.base, 'new-b'), CSV('u', 'p-other'));
+    renameSync(path.join(t.base, 'new-b'), named[1]); // another file under the same name
+    writeFileSync(named[2], 'a,b\n1,2\n'); // the same file, no export any more
+    const done = deleteLeftExports([t.downloads], since, left);
+    assert.deepEqual([done.deleted, done.left.sort()], [[named[0]], [named[1], named[2]]]);
+    assert.deepEqual(readdirSync(t.downloads).sort(), ['b.csv', 'c.csv', 'later.csv']);
+  } finally { t.done(); }
+});
+
+test('a file left in OneDrive is said to be there, and secrets.browserDeleteLeft deletes it', async () => {
+  const t = folder();
+  try {
+    const documents = path.join(t.base, 'OneDrive', 'Documents');
+    mkdirSync(documents, { recursive: true });
+    const firefox = path.join(t.base, 'home', 'AppData', 'Roaming', 'Mozilla', 'Firefox');
+    mkdirSync(firefox, { recursive: true });
+    writeFileSync(path.join(firefox, 'profiles.ini'), '[Profile0]\n');
+    const file = path.join(documents, 'passwords.csv');
+    const table = new HandlerTable();
+    const ctx = { scope: { kind: 'owner', person: true }, services: {}, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+    // the variable's spelling does not matter to the pure check: Windows paths compare without case or slash direction
+    registerBrowserImport(table, () => ({
+      home: path.join(t.base, 'home'), platform: 'win32', env: { OneDrive: path.join(t.base, 'OneDrive') }, folders: [documents], tmp: path.join(t.base, 'tmp'),
+      launch: async () => { // a Chrome file while Firefox was chosen, then Cancel
+        setTimeout(() => writeFileSync(file, CSV('u', 'p-od')), 20);
+        setTimeout(() => void table.get('secrets.browserCancel')!.handler(undefined as never, ctx), 80);
+      },
+    }));
+    const call = (method: string, params?: unknown) => Promise.resolve(table.get(method)!.handler(params as never, ctx));
+    assert.deepEqual(await call('secrets.browserExport', { id: 'firefox' }), { outcome: 'cancelled', left: [file], cloud: 'OneDrive' });
+    assert.deepEqual(await call('secrets.browserDeleteLeft'), { deleted: [file], left: [], cloud: 'OneDrive' });
+    assert.equal(existsSync(file), false);
+    assert.deepEqual(await call('secrets.browserDeleteLeft'), { deleted: [], left: [] });
+  } finally { t.done(); }
 });
