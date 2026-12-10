@@ -79,15 +79,13 @@ export interface CallVoiceState {
   transport: VoiceTransport;
   /** The one agent this voice is: a device's own realtime session, which writes its chat rows under it. Absent: the hub names who speaks. */
   agentId?: string;
-  /** The account's label – never a token, an account id or an email. */
-  account?: string;
+  account?: string; // the account's label – never a token, an account id or an email
   paid: 'plan' | 'api' | 'free';
   unofficial?: true;
   /** quiet: it listens and speaks only when addressed (Gate live: false). */
   mode: 'live' | 'quiet';
   wordsSpoken: number;
-  /** API engines: money so far at list price (an estimate). */
-  costUsd?: number;
+  costUsd?: number; // API engines: money so far at list price (an estimate)
   /** codex-live: the plan's usage_limit status when the provider reports one. */
   planStatus?: string;
 }
