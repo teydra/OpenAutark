@@ -80,7 +80,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const order = useRef<string[]>([]);
   order.current = trackShares(order.current, pictures.filter((one) => one.kind === 'screen').map((one) => shareKey(one.personId)));
   const scene = meetingScene<MediaStream>({
-    members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, shareOrder: order.current,
+    members, keyOf: tileKey, state, joined, selfName: selfIdentity(settings.value?.profile).name, pictures, cameras: !phone, shareOrder: order.current,
     speakingPeople: !joined ? NOBODY : demo ? DEMO_SPEAKING : peopleSpeaking.value, selfSpeaking, selfMuted: muted,
   });
   // only once the roster is here: the people already in are no news
@@ -183,7 +183,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
           {joined && (
             <Controls
-              conversationId={conversationId} muted={muted} chatOpen={chatOpen && !phone} unread={chat?.unread ?? 0}
+              conversationId={conversationId} phone={phone} muted={muted} chatOpen={chatOpen && !phone} unread={chat?.unread ?? 0}
               onChat={openChat} onLeave={() => { leaveMeeting(conversationId, callId); setChatOpen(false); }}
             />
           )}
@@ -317,7 +317,7 @@ function Control(props: { icon: IconName; label: string; on?: boolean; tone?: 'o
   );
 }
 
-function Controls(props: { conversationId: string; muted: boolean; chatOpen: boolean; unread: number; onChat(): void; onLeave(): void }) {
+function Controls(props: { conversationId: string; phone: boolean; muted: boolean; chatOpen: boolean; unread: number; onChat(): void; onLeave(): void }) {
   const { conversationId, muted } = props;
   const share = callShare.value?.conversationId === conversationId ? callShare.value.kind : undefined;
   const routes = phoneRoutes.value;
@@ -328,7 +328,7 @@ function Controls(props: { conversationId: string; muted: boolean; chatOpen: boo
         <Control icon={muted ? 'microphone-slash' : 'microphone'} label={muted ? 'Unmute' : 'Mute'} on={muted} tone={muted ? 'off' : undefined} onClick={() => setCallMuted(!muted)} />
         <AudioPicker compact />
       </span>
-      {canShare('camera') && (
+      {!props.phone && canShare('camera') && ( // v2: a phone shows no camera tiles, so it has no camera button
         <Control
           icon={share === 'camera' ? 'video-camera' : 'video-camera-slash'} label={share === 'camera' ? 'Turn camera off' : 'Turn camera on'} word="Camera" on={share === 'camera'}
           onClick={() => { if (share === 'camera') stopShare(conversationId); else void toggleShare(conversationId, 'camera'); }}
