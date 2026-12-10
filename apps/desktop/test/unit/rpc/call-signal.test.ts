@@ -67,7 +67,7 @@ test('only authenticated media endpoint scopes can call peers or signal', async 
   }
   for (const [scope, key] of [[desktop, 'pc'], [phone, phone.deviceId]] as const) {
     const client = connect(scope);
-    assert.deepEqual(await client.call('calls.peers', place), { me: `dev_self/device:${key}`, peers: [] });
+    assert.deepEqual(await client.call('calls.peers', place), { me: `dev_self/device:${key}`, audio: false, epoch: 0, peers: [] });
     assert.deepEqual(await client.call('calls.signal', signal), { sent: false }, 'the caller has not joined a live call');
   }
 });

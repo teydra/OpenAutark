@@ -5,7 +5,8 @@
 // Owns: these functions. Never: keeps state or decides who is in a call.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
-import { CALL_LINE_TEXT, callHolder, callRecord, callState, type CallDevice, type CallJoin, type CallLine, type CallRecord } from '../../shared/model/call.ts';
+import { audioEpoch, fenceAudio, grantAudio, personHasOtherLeg, stampSounds } from '../../shared/model/call-audio.ts';
+import { CALL_LINE_TEXT, callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallLine, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { accountTerms, isOnlyAccountName } from '../../shared/voice/hint.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -30,18 +31,42 @@ export function withoutDevices(record: CallRecord, out: readonly string[]): Call
   return next;
 }
 
+/**
+ * Meetings 10.12.2026: a join that asks for its person's sound (the explicit handoff). `seen`: the audio epoch (CallRecord.audioSeq)
+ * of the row it was asked against – the PC holding the row applies it only while that is still the epoch, so a late, repeated or
+ * out-of-order note never moves the sound back.
+ */
+export interface AudioHandoff { seen: number }
+
 /** Owner 19.11.2026: a device's join or leave as a quiet note of the call in its chat – a transcript line, and what the holder PC writes into the row. */
-export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false): Parameters<RuntimeServices['chats']['send']>[0] {
+export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff): Parameters<RuntimeServices['chats']['send']>[0] {
   const text = `${device.name} ${left ? 'left' : 'joined'} the call`;
-  return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}), ...(hungUp ? { hungUp: true } : {}) } } } };
+  return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}), ...(hungUp ? { hungUp: true } : {}), ...(handoff ? { handoff } : {}) } } } };
 }
 
 /** The join or leave a note tells (written here or synced, so its shape is checked), else undefined. */
-export function notedDevice(message: Message): { callId: string; device: CallJoin; left: boolean; hungUp: boolean } | undefined {
+export function notedDevice(message: Message): { callId: string; device: CallJoin; left: boolean; hungUp: boolean; handoff?: AudioHandoff } | undefined {
   const details = message.kind === 'status' ? message.meta.status?.details : undefined;
   const device = details?.device as Partial<CallJoin> | undefined;
   if (typeof details?.callId !== 'string' || typeof device?.participant !== 'string' || typeof device.name !== 'string') return undefined;
-  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}) } };
+  const seen = (details.handoff as Partial<AudioHandoff> | undefined)?.seen; // a stamp is never read from a note's device: the row's holder writes it
+  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, ...(typeof seen === 'number' && Number.isInteger(seen) && seen >= 0 ? { handoff: { seen } } : {}), device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}) } };
+}
+
+/**
+ * What a join or leave note does to the row this PC holds: the leg comes or goes. A note never carries a stamp: this PC, the one
+ * writer, gives it – to a person's first leg, or to the leg whose explicit handoff was asked against the epoch the row is at now
+ * (a late, repeated or out-of-order one finds another epoch and moves nothing). The sound a leg had alone is stamped first, so a newcomer never takes it.
+ */
+export function applyNote(record: CallRecord, noted: { device: CallJoin; left: boolean; handoff?: AudioHandoff }): CallRecord {
+  const who = callHolder(noted.device);
+  if (noted.left) return withoutDevices(record, [who]);
+  const known = callMember(record, who);
+  const base = known ? record : stampSounds(record);
+  const joined = known ? record : { ...base, joined: [...(base.joined ?? []), noted.device] };
+  const first = !known && !personHasOtherLeg(joined, who);
+  const asked = noted.handoff !== undefined && noted.handoff.seen === audioEpoch(record);
+  return first || asked ? grantAudio(joined, who) : joined;
 }
 
 /** A line a live voice heard from the other side of a call (the caller, another app's audio), stored as a system row (live/voice-events.ts). */
@@ -119,7 +144,7 @@ export function writeCallRow(s: RuntimeServices, rowId: string, change: (record:
     const row = s.chats.message(rowId);
     const record = row ? callRecord(row) : undefined;
     if (!row || !record) return false;
-    const next = change(record);
+    const next = fenceAudio(record, change(record)); // who has a person's sound changed: the audio epoch moves with it
     if (next === record) return true;
     const updated: Message = { ...row, meta: { ...row.meta, call: next } };
     new MessageRepo(s.db).update(updated);

@@ -84,6 +84,13 @@ export interface CallRecord extends CallLineMeta {
   personId?: string;
   /** Team-Call: the holder's device left while another person stayed in – the call runs on, still written by its PC. */
   holderOut?: true;
+  /**
+   * Meetings 10.12.2026 (one sound per person, shared/model/call-audio.ts): the holder's handoff stamp – set when its sound was
+   * given to it (the first leg of its person, a take); it counts only while it is the highest stamp of its person's legs.
+   */
+  audio?: number;
+  /** The newest handoff stamp of this row: the audio epoch. It only grows, and every change of who has a person's sound moves it. */
+  audioSeq?: number;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.7): who was in, who listened, the engine, stops, verdicts – written at the end (runtime/calls/live/hub.ts). */
   summary?: CallSummary;
   /** Voices that failed in this call, newest last, with the raw reason – for debugging; the screen shows the plain line only (voice-line.ts). */
@@ -94,7 +101,11 @@ export interface CallRecord extends CallLineMeta {
 export interface CallVoiceFailure { at: number; engine: VoiceEngineId; why: string; act?: true }
 
 /** Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name. */
-export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string }
+export interface CallJoin {
+  participant: string; name: string; pc?: string; person?: string; personId?: string;
+  /** Meetings 10.12.2026: this leg's handoff stamp (the holder's: CallRecord.audio) – written only by the PC that holds the row, never taken from a note. */
+  audio?: number;
+}
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {
@@ -241,7 +252,11 @@ export interface LiveCall {
 /** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). */
 export type CallSignal = { op: 'hello' } | { op: 'bye' } | { op: 'offer' | 'answer'; sdp: string };
 /** Team-Call: a PC window this window hears and is heard by in a call (callHolder form) and its person's name. */
-export interface CallPeer { id: string; name: string }
+export interface CallPeer {
+  id: string; name: string;
+  /** Meetings 10.12.2026: this peer is its person's one sound leg now (calls.peers, from the row – shared/model/call-audio.ts); false: it sends no audio, play none of it. */
+  audio?: boolean;
+}
 /** The longest SDP a signal carries. */
 export const MAX_CALL_SDP = 12 * 1024;
 
@@ -302,7 +317,7 @@ declare module '../api/methods.ts' {
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId };
+      params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId; /** Meetings 10.12.2026: false – the device joins beside its person's other leg and leaves the sound there (a reconnect, an automatic join); absent or true – the explicit Join, which brings its person's sound here. */ handoff?: boolean };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
       result: { callId: string; holder: string; say?: string; joined?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
@@ -328,7 +343,13 @@ declare module '../api/methods.ts' {
     'calls.realtimeInterrupt': { params: { sessionId: string; playedMs?: number }; result: { ok: true } };
     'calls.realtimeClose': { params: { sessionId: string }; result: { ok: true } };
     /** Team-Call: whom this PC window hears in its call – the other people's PC windows in it – and how the call names it. */
-    'calls.peers': { params: { conversationId: string; callId: string }; result: { me: string; peers: CallPeer[] } };
+    /**
+     * `audio`: this device is its person's one sound leg now – it sends its mic and plays peers' audio only while this is true,
+     * and plays a peer's audio only while that peer's `audio` is true (video is per joined device, with or without sound). `epoch`:
+     * the row's audio epoch; an answer with a lower epoch than the device has seen is stale and ignored, and no row or a row the
+     * device is not in answers audio false.
+     */
+    'calls.peers': { params: { conversationId: string; callId: string }; result: { me: string; audio: boolean; epoch: number; peers: CallPeer[] } };
     /** Team-Call: a WebRTC signal to one of those peers (its PC's window hears the event calls.signal); sent false: not a peer now. */
     'calls.signal': { params: { conversationId: string; callId: string; to: string; data: CallSignal }; result: { sent: boolean } };
   }

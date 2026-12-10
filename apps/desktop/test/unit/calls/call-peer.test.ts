@@ -6,6 +6,7 @@
 // calls.live on a seat lists running calls, and another person's call says `others`.
 // Owns: these assertions only. Never: audio or a real link.
 
+import { audioEpoch } from '../../../src/shared/model/call-audio.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
@@ -49,10 +50,10 @@ test('the CEO\'s PC: Momo\'s join note by the mesh is written there, peers are t
   assert.equal(h.record(id).person, 'Dominik', 'the holder names its person');
   const momo = { participant: 'device:pc', name: 'MacBook', pc: 'dev_momo', person: 'Momo' };
   assert.deepEqual(servePeer(h.s, { op: 'note', conversationId: h.chat.id, callId: id, device: momo, left: false }, 'dev_momo'), { ok: true });
-  assert.deepEqual(h.record(id).joined, [momo]);
+  assert.deepEqual(h.record(id).joined, [{ ...momo, audio: 2 }]);
   assert.equal(callDeviceNames(h.record(id)), 'Dominik and Momo', 'several people by name');
   writeCallRow(h.s, h.chats.messages(h.chat.id, { limit: 50 }).find((m) => callRecord(m)?.id === id)!.id, (record) => ({ ...record, joined: [...record.joined!, { participant: 'device:pc', name: 'laptop', pc: 'dev_laptop', person: 'Dominik' }] }));
-  assert.deepEqual(callPeers(h.s, h.chat.id, id, 'pc'), { me: 'dev_ceo/device:pc', peers: [{ id: 'dev_momo/device:pc', name: 'Momo' }] }, 'never my own laptop');
+  assert.deepEqual(callPeers(h.s, h.chat.id, id, 'pc'), { me: 'dev_ceo/device:pc', audio: true, epoch: audioEpoch(h.record(id)), peers: [{ id: 'dev_momo/device:pc', name: 'Momo', audio: true }] }, 'never my own laptop (the laptop, a second leg of Dominik, is quiet)');
   assert.deepEqual(callPeers(h.s, h.chat.id, id, 'dev_phone').peers, [], 'only the PC window talks to people');
 
   assert.equal(await sendSignal(h.s, h.chat.id, id, 'pc', 'dev_laptop/device:pc', { op: 'hello' }), false, 'not a peer');
@@ -74,7 +75,7 @@ test('the holder leaving while Momo is in keeps the call with this PC (holderOut
   const momo = { participant: 'device:pc', name: 'MacBook', pc: 'dev_momo', person: 'Momo' };
   servePeer(h.s, { op: 'note', conversationId: h.chat.id, callId: id, device: momo, left: false }, 'dev_momo');
   h.log.end(id, PC.key);
-  assert.deepEqual([h.record(id).holderOut, h.record(id).pc, h.record(id).endedAt, h.record(id).joined], [true, 'dev_ceo', undefined, [momo]], 'nothing handed to another person\'s PC');
+  assert.deepEqual([h.record(id).holderOut, h.record(id).pc, h.record(id).endedAt, h.record(id).joined], [true, 'dev_ceo', undefined, [{ ...momo, audio: 2 }]], 'nothing handed to another person\'s PC');
   assert.deepEqual(callPeers(h.s, h.chat.id, id, 'pc').peers, [], 'out: this window hears nobody');
   assert.equal(callDeviceNames(h.record(id)), 'MacBook', 'who is in now');
   assert.equal(h.log.start(h.chat.id, PC), id, 'Talk again: the same call');
@@ -96,6 +97,6 @@ test('Momo\'s seat: the join goes to the CEO\'s PC by the mesh (no note here), t
   assert.equal(h.chats.messages(h.chat.id, { limit: 50 }).filter((m) => m.meta.status?.details?.callId === 'call_ceo').length, 0, 'the CEO\'s PC writes the note');
   assert.deepEqual(callPeers(h.s, h.chat.id, 'call_ceo', 'pc').peers, [], 'until the row lists this window');
   writeCallRow(h.s, row.id, (record) => ({ ...record, joined: [{ participant: 'device:pc', name: 'office', pc: 'dev_momo', person: 'Momo' }] })); // the CEO's write arrives
-  assert.deepEqual(callPeers(h.s, h.chat.id, 'call_ceo', 'pc').peers, [{ id: 'dev_ceo/device:pc', name: 'Dominik' }]);
+  assert.deepEqual(callPeers(h.s, h.chat.id, 'call_ceo', 'pc').peers, [{ id: 'dev_ceo/device:pc', name: 'Dominik', audio: true }]);
   rings.stop();
 });

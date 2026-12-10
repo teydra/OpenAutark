@@ -53,7 +53,7 @@ test('calls.start: one quiet row per chat, returned again while open; an unknown
   assert.equal(h.log.start(h.chat.id, PC, undefined, 'call_unknown'), id, 'a call it does not know: the open one');
   const row = h.chats.messages(h.chat.id, { limit: 10 }).find((m) => callRecord(m)?.id === id)!;
   assert.deepEqual([row.kind, row.silent, row.body, row.authorKind], ['status', true, 'Call from laptop', 'system']);
-  assert.deepEqual(callRecord(row), { id, participant: 'device:pc', name: 'laptop', person: 'Gerd', startedAt: h.clock.now(), lines: [] });
+  assert.deepEqual(callRecord(row), { id, participant: 'device:pc', name: 'laptop', person: 'Gerd', startedAt: h.clock.now(), lines: [], audio: 1, audioSeq: 1 });
   assert.equal(callRecord(before), undefined);
   assert.equal(h.log.start(h.chat.id, PHONE_DEVICE), id, 'another device comes into the chat\'s call: no second one beside it');
   assert.equal(h.chats.messages(h.chat.id, { limit: 20 }).filter((m) => callRecord(m)).length, 1);
@@ -280,7 +280,7 @@ test('join: a second device of this PC joins beside the holder – its lines joi
   const phone = new AbortController();
   assert.equal(h.log.joinDevice(h.chat.id, id, PHONE_DEVICE, phone.signal), '/device:dev_phone', 'how the call names it');
   assert.equal(h.log.joinDevice(h.chat.id, id, PC), '/device:pc', 'the holder joining is already in');
-  assert.deepEqual(h.record(id).joined, [{ participant: 'device:dev_phone', name: 'Pixel', person: 'Gerd' }]);
+  assert.deepEqual(h.record(id).joined, [{ participant: 'device:dev_phone', name: 'Pixel', person: 'Gerd', audio: 2 }]);
   assert.equal(h.log.start(h.chat.id, PHONE_DEVICE, undefined, id), id, 'a line of the joined device names the call');
   assert.equal(h.log.start(h.chat.id, PHONE_DEVICE), id, 'and finds it without its id');
   h.say('Vom Handy', { speech: { source: 'endpoint', live: true }, meta: { call: { id, participant: 'device:dev_phone', name: 'Pixel' } } });
@@ -374,7 +374,7 @@ test('join notes on the PC that holds the call: a synced join or leave changes t
   const synced = (callId: string, left: boolean) => h.chats.send({ conversationId: h.chat.id, body: 'x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'x', details: { callId, device: office, ...(left ? { left: true } : {}) } } } });
   synced(id, false);
   synced(id, false);
-  assert.deepEqual(h.record(id).joined, [office], 'once');
+  assert.deepEqual(h.record(id).joined, [{ ...office, audio: 2 }], 'once');
   synced(id, true);
   assert.equal(h.record(id).joined, undefined);
   h.log.end(id, PC.key);
