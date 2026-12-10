@@ -42,7 +42,7 @@ import { signal } from '@preact/signals';
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, isEvent, isResponse } from '../../shared/api/protocol.ts';
+import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, TOPICS_PER_CALL, isEvent, isResponse } from '../../shared/api/protocol.ts';
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
 import type { SystemInfo } from '../../shared/model/system.ts';
 import { phoneSocket } from '../pwa/phone-link.ts';
@@ -142,11 +142,14 @@ function handleFrame(raw: unknown): void {
   }
 }
 
+/** A topic list in the slices one call may carry: a PC refuses a longer list whole, and the page then hears none of it. */
+const slices = (list: Topic[]): Topic[][] => Array.from({ length: Math.ceil(list.length / TOPICS_PER_CALL) }, (_, i) => list.slice(i * TOPICS_PER_CALL, (i + 1) * TOPICS_PER_CALL));
+
 function onOpen(next: Transport): void {
   transport = next;
   status.value = 'open';
   everOpen = true;
-  if (topics.size) next.send({ id: nextId++, method: 'events.subscribe', params: { topics: [...topics.keys()] } });
+  for (const part of slices([...topics.keys()])) next.send({ id: nextId++, method: 'events.subscribe', params: { topics: part } });
   for (const request of queue.take()) { next.send(request); watchAnswer(request.id); }
   emitLocal('rpc.open');
 }
@@ -409,7 +412,7 @@ function subscribe(next: Topic[]): void {
     topics.set(topic, held + 1);
     if (!held) fresh.push(topic);
   }
-  if (fresh.length && transport && status.value === 'open') void call('events.subscribe', { topics: fresh }).catch(() => undefined);
+  if (transport && status.value === 'open') for (const part of slices(fresh)) void call('events.subscribe', { topics: part }).catch(() => undefined);
 }
 
 /** Releases one hold of each topic; the PC hears only about topics the last holder released. */
@@ -421,7 +424,7 @@ function unsubscribe(next: Topic[]): void {
     if (held > 1) topics.set(topic, held - 1);
     else { topics.delete(topic); gone.push(topic); }
   }
-  if (gone.length && transport && status.value === 'open') void call('events.unsubscribe', { topics: gone }).catch(() => undefined);
+  if (transport && status.value === 'open') for (const part of slices(gone)) void call('events.unsubscribe', { topics: part }).catch(() => undefined);
 }
 
 /** Starts the connection once (idempotent). Reconnects when the network or the page comes back. */

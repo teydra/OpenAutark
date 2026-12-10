@@ -8,6 +8,8 @@ import type { TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { OLDEST_PC } from '../../../src/ui/lib/pc-floor.ts';
+import { topicLimit } from '../../../src/runtime/rpc/actor.ts';
+import { topicsOf } from '../../../src/runtime/rpc/scopes.ts';
 
 interface Frame { id?: number; method?: string; params?: { topics?: string[] } }
 
@@ -109,4 +111,27 @@ test('a reconnect subscribes every held topic once, however many hold it; a rele
   const second = await open();
   assert.equal(second, socket());
   assert.deepEqual(second.told('events.subscribe'), [['chat:ch_a', 'chat:ch_b']]);
+});
+
+/** What a PC takes of these calls, by its own rule (runtime/rpc): a call naming more topics than its limit is refused whole. */
+const taken = (calls: string[][], kind: 'device' | 'person') => calls.flatMap((topics) => {
+  try { return topicsOf({ topics }, topicLimit({ scope: { kind } as never })); } catch { return []; }
+});
+
+// A window with many chats named them all in one call, the PC refused it, and no later change of those chats arrived:
+// an ended call's card stayed "On call".
+test('a page that holds many chats is subscribed to every one of them, also after a reconnect', async (t) => {
+  const { rpc, open } = await page(t);
+  const first = await open();
+  const many = Array.from({ length: 205 }, (_, i) => chat(`ch_${i}`));
+  rpc.subscribe(many);
+  await flush();
+  for (const kind of ['device', 'person'] as const) assert.deepEqual(taken(first.told('events.subscribe'), kind), many, kind);
+  first.onclose!({ code: 1006 });
+  mock.timers.tick(500);
+  const second = await open();
+  for (const kind of ['device', 'person'] as const) assert.deepEqual(taken(second.told('events.subscribe'), kind), many, `${kind}, after a reconnect`);
+  rpc.unsubscribe(many);
+  await flush();
+  assert.deepEqual(taken(second.told('events.unsubscribe'), 'person'), many, 'and released again');
 });
