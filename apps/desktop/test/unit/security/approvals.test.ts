@@ -86,6 +86,7 @@ test('no answer in time: the call ends with my text, the request stays; the late
   assert.equal(wake.agent_id, 'ag_tom');
   assert.equal(wake.reason, 'answer');
   assert.match(wake.note ?? '', /Mia answered my request "Run: npm install": Allow once/);
+  assert.match(wake.note ?? '', /The same step goes through now – once\./);
   assert.equal((await h.sec.gate(req())).ok, true, 'the grant lets the identical call through');
   const other = await h.sec.gate(req({ fingerprint: 'fp_2' }));
   assert.equal(other.ok, false, 'another call still asks');

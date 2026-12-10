@@ -288,6 +288,8 @@ test('phone.status storage: free space and the biggest kinds and apps from disks
 
 test('late job yes authorizes nothing; the resumed step asks once, then runs', async () => {
   const h = setup('en');
+  const notes: string[] = [];
+  h.services.wakes = { wake: ({ note }: { note: string }) => { notes.push(note); } } as never;
   const controller = new AbortController();
   const registry = new Registry({ services: () => h.services });
   for (const tool of tools(false)) registry.register(tool);
@@ -299,6 +301,8 @@ test('late job yes authorizes nothing; the resumed step asks once, then runs', a
   const stopped = await first;
   assert.ok(!JSON.stringify(stopped).includes('ran'));
   h.sec.answer(id, 'once');
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /The old Yes did not run or authorize the step\. I ask again only if I still need it\./);
   const { asks, results } = await replay(h, tools(false), [['phone.tap', { x: 1, y: 1 }], ['phone.tap', { x: 2, y: 2 }]], 'run_new');
   assert.equal(asks.length, 1);
   assert.ok(results.every((result) => result.includes('ran')));
@@ -306,6 +310,8 @@ test('late job yes authorizes nothing; the resumed step asks once, then runs', a
 
 test('unknown app: a late yes cannot tap; a new ask with an on-time yes taps exactly once', async () => {
   const h = setup('en');
+  const notes: string[] = [];
+  h.services.wakes = { wake: ({ note }: { note: string }) => { notes.push(note); } } as never;
   const controller = new AbortController();
   const registry = new Registry({ services: () => h.services });
   let actions = 0;
@@ -325,6 +331,8 @@ test('unknown app: a late yes cannot tap; a new ask with an on-time yes taps exa
   controller.abort();
   await first;
   h.sec.answer(old.id, 'once');
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /The old Yes did not run or authorize the step\. I ask again only if I still need it\./);
   assert.equal(actions, 0, 'late approval cannot perform the abandoned tap');
 
   const resumed = registry.call('phone.tap', { x: 1, y: 1 }, { ...ctx, runId: 'run_unknown_resumed', signal: new AbortController().signal }, 'unknown_resumed');

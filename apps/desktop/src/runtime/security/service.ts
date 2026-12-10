@@ -123,6 +123,8 @@ export const ONCE_APP_MS = 2 * 60_000;
 
 type Services = Pick<RuntimeServices, 'settings' | 'paths' | 'clock' | 'log'> & Partial<RuntimeServices>;
 
+const allowsLateGrant = (step: Pick<GateRequest, 'job' | 'noLateGrant'>): boolean => !step.job && !step.noLateGrant;
+
 export class Security implements SecurityService {
   private readonly services: () => Services;
   private readonly waitMs: number;
@@ -160,7 +162,7 @@ export class Security implements SecurityService {
     }
     const store = this.approvals();
     if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true }; // allowed for this job already
-    if (!req.noLateGrant && !req.job && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
+    if (allowsLateGrant(req) && store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
     const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
@@ -215,7 +217,7 @@ export class Security implements SecurityService {
     if (!settled) return;
     // Only the still-waiting step can authorize a job. A late yes must not authorize a resumed run.
     if (answer === 'once' && settled.waited && request.job && request.runId) store.allowJob(request.runId, request.agentId, request.capability, request.job, request.scope?.id);
-    if (answer === 'once' && !settled.waited && !request.job && !request.noLateGrant) store.grant(request.agentId, request.fingerprint);
+    if (answer === 'once' && !settled.waited && allowsLateGrant(request)) store.grant(request.agentId, request.fingerprint);
     if (answer !== 'decline' && request.capability === 'computer' && request.place?.kind === 'app') this.onceApps.set(request.place.value, s.clock.now());
     const lang = this.lang();
     if (request.todoId) closeApprovalTodo(s, request.todoId, answer, answerWords(request, answer, lang));
@@ -360,8 +362,8 @@ export class Security implements SecurityService {
     const name = this.personName();
     const note = answer === 'decline'
       ? declinedText(request.summary, name)
-      :`${name} answered my request "${request.summary}": ${answerWords(request, answer, this.lang())}. ${request.scope && answer === 'once'
-        ? `My taps in "${request.scope.name}" go through for this job; if another app is in front now, I open "${request.scope.name}" first.`
+      :`${name} answered my request "${request.summary}": ${answerWords(request, answer, this.lang())}. ${answer === 'once' && !allowsLateGrant(request)
+        ? `The old Yes did not run or authorize the step. I ask again only if I still need it.`
         : `The same step goes through now${answer === 'once' ? ' – once' : ''}.`}`;
     try {
       s.wakes?.wake({
