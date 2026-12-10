@@ -91,13 +91,13 @@ export class CalendarSourcesImpl implements CalendarSources {
     this.pcWriter = new CalendarWriter(s, this.repo);
     const deps: ProviderDeps = {
       s, repo: this.repo, rows: this.rows, writer: this.pcWriter, fetch: this.fetchFn, env: options.env ?? process.env, timers: options.timers, loopback: options.loopback,
-      selfPc: () => this.selfPc(), zone: () => this.zone(), changed: () => this.changed(), connected: (id) => { void this.syncOne(id, 'connect', true); },
+      zone: () => this.zone(), changed: () => this.changed(), connected: (id) => { void this.syncOne(id, 'connect', true); },
     };
     this.googleClient = new GoogleCalendar(deps);
     this.microsoftClient = new MicrosoftCalendar(deps);
     this.caldav = new CaldavCalendar(deps);
     this.providers = { ics: { read: (record, window, zone) => this.readIcsSource(record, window, zone) }, google: this.googleClient, microsoft: this.microsoftClient, caldav: this.caldav };
-    this.mirror = new GoogleMirror({ s, repo: this.repo, writer: this.pcWriter, google: this.googleClient, selfPc: () => this.selfPc(), zone: () => this.zone(), reconnect: (source) => this.needsReconnect(source.id) });
+    this.mirror = new GoogleMirror({ s, repo: this.repo, writer: this.pcWriter, google: this.googleClient, zone: () => this.zone(), reconnect: (source) => this.needsReconnect(source.id) });
     this.writes = new SourceWrites({
       repo: this.repo, rows: this.rows, providers: this.providers, log: s.log, view: (record) => this.view(record), needsReconnect: (id) => this.needsReconnect(id),
       resync: (id) => { void this.syncOne(id, 'reply', true).catch(() => undefined); },
@@ -224,9 +224,9 @@ export class CalendarSourcesImpl implements CalendarSources {
   /** Which PC writes to the Google account of `sourceId`, whether this one may, and why not (calendar/writer.ts). */
   writerStatus(sourceId: string): WriterStatus { return this.pcWriter.status(this.require(sourceId)); }
 
-  /** The person or an agent chooses the PC that writes (default: this one) – every PC of the person must be on to confirm it. */
-  chooseWriter(sourceId: string, pc?: string): WriterStatus {
-    const status = this.pcWriter.choose(this.require(sourceId), pc);
+  /** The person or an agent chooses the PC that writes (default: this one) – every PC of the person must be on to confirm it; `cutOff`: a PC that wrote before and is not linked any more is cut off. */
+  chooseWriter(sourceId: string, pc?: string, cutOff?: boolean): WriterStatus {
+    const status = this.pcWriter.choose(this.require(sourceId), pc, cutOff === true);
     this.changed();
     return status;
   }
@@ -329,11 +329,6 @@ export class CalendarSourcesImpl implements CalendarSources {
   /** Whose calendar `by` connects: a person's own, else the owner's (devices and the owner act as 'human'). */
   private ownerOf(by: string): string {
     return isPersonId(by) ? by : HUMAN_ID;
-  }
-
-  /** This PC's id (the mirror's event ids carry it; who writes to Google is decided by pcWriter). */
-  private selfPc(): string {
-    try { return this.s.devices?.self().id || 'this-pc'; } catch { return 'this-pc'; }
   }
 
   /** The profile zone all day math uses. */

@@ -1,6 +1,6 @@
 // B-041 track G (Quests round 20.11.2026): the Tasks page's own rows mirrored into the person's "Workforce" Google
 // calendar – a to-do with a time (its row read from the task: given a time, moved, done ✓, removed), an "Only me" to-do by its title like any other, an event made in the app with its title; the app's event id
-// and extendedProperties.private {eventId, taskId, pcId}; only the confirmed writer PC writes (calendar-writer.test.ts), and only with the
+// and extendedProperties.private {eventId, taskId, autark} (the id belongs to the row, not to a PC); only the confirmed writer PC writes (calendar-writer.test.ts), and only with the
 // app-calendar scope; a sync repairs writes that failed, deletes mirrors of rows that went and makes a deleted
 // Workforce calendar again.
 // Owns: checks of runtime/calendar/sources/google-mirror.ts (with google-events.ts mirrorBody / mirrorId).
@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { GoogleMirror } from '../../../src/runtime/calendar/sources/google-mirror.ts';
 import { SourcesRepo } from '../../../src/runtime/calendar/sources/repo.ts';
 import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts';
-import { PC, tick } from './fixture.ts';
+import { tick } from './fixture.ts';
 import { BOTH_SCOPES } from './google-fake.ts';
 import { setup, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
@@ -34,9 +34,9 @@ test('a to-do with a time goes to the Workforce calendar and follows its moves, 
   const block = place(w, task.id, vienna(DAY, '10:00'), vienna(DAY, '10:30'));
   await until(() => google.mirrors().length === 1);
   const [first] = google.mirrors();
-  assert.equal(first.id, mirrorId(PC, block.id));
+  assert.equal(first.id, mirrorId(block.id));
   assert.equal(first.summary, 'Küche aufräumen');
-  assert.deepEqual(first.extendedProperties!.private, { eventId: block.id, taskId: task.id, pcId: PC });
+  assert.deepEqual(first.extendedProperties!.private, { eventId: block.id, taskId: task.id, autark: '1' });
   assert.deepEqual([first.start!.dateTime, first.end!.dateTime, first.start!.timeZone], [iso(DAY, '10:00'), iso(DAY, '10:30'), 'Europe/Vienna']);
   const moved = w.calendar.move(block.id, vienna(DAY, '11:00'), vienna(DAY, '11:30'), block.rev, 'human');
   await until(() => google.mirrors()[0].start!.dateTime === iso(DAY, '11:00'));
@@ -82,7 +82,7 @@ test('a sync repairs failed writes, deletes mirrors of rows that went and preser
   google.down = false;
   google.calendars.get(calendarId)!.set('stray', {
     id: 'stray', status: 'confirmed', summary: 'Old block', start: { dateTime: iso(DAY, '08:00') }, end: { dateTime: iso(DAY, '09:00') },
-    extendedProperties: { private: { eventId: 'cev_gone', pcId: PC } },
+    extendedProperties: { private: { eventId: 'cev_gone', pcId: 'dev_old' }  /* an older version's mirror */ },
   });
   w.clock.advance(60_000);
   const [repaired] = await w.sources.sync(source.id);
@@ -101,7 +101,7 @@ test('creation is shared in flight and ambiguous outcomes survive a new mirror i
   const { source } = await connect();
   const repo = new SourcesRepo(w.db);
   repo.patch(source.id, { writeCalendarId: null });
-  const deps = { s: w.s, repo, writer: w.sources.pcWriter, google: {} as never, selfPc: () => PC, zone: () => 'Europe/Vienna', reconnect: () => {} };
+  const deps = { s: w.s, repo, writer: w.sources.pcWriter, google: {} as never, zone: () => 'Europe/Vienna', reconnect: () => {} };
   const row = repo.get(source.id)!;
   let calls = 0;
   let reject!: (error: Error) => void;
@@ -125,7 +125,8 @@ test('confirmed create stores the id and clears its crash journal (kept per Goog
   const repo = new SourcesRepo(w.db);
   repo.patch(source.id, { writeCalendarId: null });
   const key = repo.mirrorKey(source)!;
-  assert.match(key, /robin@example\.com$/, 'the journal key names the account');
+  assert.match(key, /^[0-9a-f]{32}$/, 'the journal key is a hash of the owner and the account id');
+  assert.equal(key.includes('robin'), false, 'no address in it');
   assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), true);
   assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), false, 'a claim blocks a second insert');
   repo.finishMirrorCreate(source.id, key, 'confirmed-id');

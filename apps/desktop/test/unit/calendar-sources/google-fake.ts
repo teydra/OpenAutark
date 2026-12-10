@@ -12,7 +12,7 @@ import { answer, type FetchCall } from './fixture.ts';
 const json = (status: number, body: unknown) => answer(status, body === undefined ? '' : JSON.stringify(body), { 'content-type': 'application/json' });
 
 export const BOTH_SCOPES = 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly';
-export const ALL_SCOPES = `${BOTH_SCOPES} https://www.googleapis.com/auth/calendar.events.owned`;
+export const ALL_SCOPES = `${BOTH_SCOPES} https://www.googleapis.com/auth/calendar.events.owned openid`;
 export const MEET_LINK = 'https://meet.google.com/abc-defg-hij';
 
 export class FakeGoogle {
@@ -38,6 +38,8 @@ export class FakeGoogle {
   grantedScope = ALL_SCOPES;
   private created = 0;
   summary = 'robin@example.com';
+  /** Google's stable id of the account (`sub` of the ID token the token call returns for the openid scope). */
+  sub = '110169484474386276334';
   private access = 0;
   validAccess = new Set<string>();
   revoked: string[] = [];
@@ -145,6 +147,12 @@ export class FakeGoogle {
     return json(405, {});
   }
 
+  /** An ID token as Google's token endpoint returns it (header.payload.signature; only the payload is read). */
+  private idToken(audience: string): string {
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    return `${part({ alg: 'RS256' })}.${part({ iss: 'https://accounts.google.com', aud: audience, sub: this.sub })}.sig`;
+  }
+
   private grant(): string {
     const token = `at-${++this.access}`;
     this.validAccess = new Set([token]);
@@ -156,7 +164,7 @@ export class FakeGoogle {
     if (path === '/revoke') { if (this.revokeFails) return json(503, {}); this.revoked.push(form.get('token') ?? ''); return json(200, {}); }
     if (form.get('grant_type') === 'authorization_code') {
       if (form.get('code') !== 'code-1' || !form.get('code_verifier')) return json(400, { error: 'invalid_grant' });
-      return json(200, { access_token: this.grant(), expires_in: 3599, refresh_token: 'rt-1', scope: this.grantedScope, token_type: 'Bearer' });
+      return json(200, { access_token: this.grant(), expires_in: 3599, refresh_token: 'rt-1', scope: this.grantedScope, token_type: 'Bearer', ...(this.grantedScope.split(' ').includes('openid') ? { id_token: this.idToken(form.get('client_id') ?? '') } : {}) });
     }
     if (form.get('grant_type') === 'refresh_token') {
       if (this.refreshError) return json(400, { error: this.refreshError, error_description: 'Token has been expired or revoked.' });

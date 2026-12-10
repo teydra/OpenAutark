@@ -33,7 +33,7 @@ function setup(fake: FakeCaldav, options: { beforePut?: (path: string) => void }
     if (init.method === 'PUT' && init.headers['if-match']) options.beforePut?.(new URL(url).pathname);
     return fake.fetch(url, init);
   };
-  const deps = { s: { db: h.db, clock: h.clock, secrets: vault }, repo, fetch, env: {}, selfPc: () => 'dev_pc1', zone: () => VIENNA, changed() {}, connected() {} } as unknown as ProviderDeps;
+  const deps = { s: { db: h.db, clock: h.clock, secrets: vault }, repo, fetch, env: {}, zone: () => VIENNA, changed() {}, connected() {} } as unknown as ProviderDeps;
   const caldav = new CaldavCalendar(deps);
   const secrets = () => h.db.all<{ label: string; kind: string; source: string | null; created_by: string | null }>('SELECT label, kind, source, created_by FROM secrets');
   const dump = () => h.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'")

@@ -72,8 +72,6 @@ export interface ProviderDeps {
   env: Readonly<Record<string, string | undefined>>;
   timers?: Timers;
   loopback?: LoopbackServerFactory;
-  /** This PC's id. */
-  selfPc(): string;
   /** The one rule for who may change a Google account (calendar/writer.ts): every Google change asks it. */
   writer: CalendarWriter;
   /** The profile zone all day math uses. */

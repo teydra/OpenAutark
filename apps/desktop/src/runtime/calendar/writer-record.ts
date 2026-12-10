@@ -1,22 +1,26 @@
 // The synced record that says which one PC writes to a person's Google account (task 24.4.85): every PC of the owner
 // keeps ONE unit per (owner, Google account, PC) – a unit is written only by its own PC, so two PCs that choose a writer
 // at the same time leave two units, never one that silently beats the other (the sync's newest-wins rule only ever
-// compares versions of one writer's own unit). A unit holds this PC's proposal (writer, nonce, time), its ack (the nonce it
-// saw and accepts), the nonces it cleared by choosing again, and – when the PC dropped its Google connection – a tombstone.
+// compares versions of one writer's own unit). A unit holds this PC's proposal (writer, nonce, time, the old writers the
+// person confirmed cut off), its ack (the nonce it saw and accepts), the nonces it cleared by choosing again (only ones a
+// unit still holds) and – when the PC dropped its Google connection – a tombstone. The account is a hash of the owner and
+// Google's stable account id, never an address.
 // `rev` counts the unit's own changes: a unit with a lower rev than the one here never replaces it, whatever its sync
 // version or clock, so a stale copy cannot bring back what a removal ended. Tokens and calendar data never go in a unit.
 // Owns: the unit's shape, its kv storage (kv 'calendar-writer', the sync kind reads and writes through here), the merge rule
 // and the confirmation rule (summarize). Never: decides who may write now (writer.ts), sends or stamps a unit.
 
+import { createHash } from 'node:crypto';
 import type { RuntimeServices } from '../contracts.ts';
 import { KvRepo } from '../store/kv.ts';
 
 const NS = 'calendar-writer';
-/** Nonces a PC remembers having cleared (a re-choice clears every nonce it saw). */
-const MAX_CLEARED = 20;
+/** Most nonces and PC keys one unit may hold (a bound for what arrives; a unit keeps only nonces some unit still holds). */
+const MAX_LIST = 100;
 const MAX_TEXT = 400;
 
-export interface Proposal { writer: string; nonce: string; at: number }
+/** `released`: PCs (public keys) that wrote before, are not linked any more and that the person confirmed cut off from the account. */
+export interface Proposal { writer: string; nonce: string; at: number; released?: string[] }
 /** One PC's part of the record for one Google account; `device` is that PC's public key. */
 export interface WriterUnit {
   owner: string;
@@ -35,13 +39,13 @@ export type Summary =
   | { state: 'none' }
   | { state: 'conflict'; nonces: string[] }
   | { state: 'gone'; writer: string }
+  | { state: 'handover'; writer: string; nonce: string; old: string[] }
   | { state: 'unconfirmed'; writer: string; nonce: string; missing: string[] }
   | { state: 'confirmed'; writer: string; nonce: string };
 
-/** The canonical identity of a Google connection: its account address as the connection stored it (lower case); undefined: not known. */
-export function identityOf(address: string | undefined): string | undefined {
-  const value = address?.trim().toLowerCase();
-  return value && value.length <= 320 && /^[^\s@]+@[^\s@]+$/.test(value) ? value : undefined;
+/** The canonical identity of a Google connection: a hash of the owner and Google's stable account id (`sub`); undefined: not known. */
+export function accountKeyOf(owner: string, subject: string | undefined): string | undefined {
+  return subject ? createHash('sha256').update(`${owner}\n${subject}`).digest('hex').slice(0, 32) : undefined;
 }
 
 const enc = (part: string) => encodeURIComponent(part);
@@ -64,14 +68,14 @@ export function unitOf(key: string, state: Record<string, unknown>): WriterUnit 
   const removed = state.removed as WriterUnit['removed'];
   const cleared = state.cleared as unknown;
   const ok = named && state.owner === named.owner && state.identity === named.identity && state.device === named.device && Number.isSafeInteger(state.rev) && (state.rev as number) >= 0
-    && (proposal === undefined || (text(proposal.writer) && text(proposal.nonce) && finite(proposal.at)))
+    && (proposal === undefined || (text(proposal.writer) && text(proposal.nonce) && finite(proposal.at) && (proposal.released === undefined || (Array.isArray(proposal.released) && proposal.released.length <= MAX_LIST && proposal.released.every(text)))))
     && (state.ack === undefined || text(state.ack))
-    && (cleared === undefined || (Array.isArray(cleared) && cleared.length <= MAX_CLEARED && cleared.every(text)))
+    && (cleared === undefined || (Array.isArray(cleared) && cleared.length <= MAX_LIST && cleared.every(text)))
     && (removed === undefined || (finite(removed.at) && typeof removed.revoked === 'boolean'));
   if (!ok) throw new Error('not a calendar writer unit');
   return {
     owner: named.owner, identity: named.identity, device: named.device, rev: state.rev as number,
-    ...(proposal ? { proposal: { writer: proposal.writer, nonce: proposal.nonce, at: proposal.at } } : {}),
+    ...(proposal ? { proposal: { writer: proposal.writer, nonce: proposal.nonce, at: proposal.at, ...(proposal.released?.length ? { released: [...proposal.released] } : {}) } } : {}),
     ...(state.ack !== undefined ? { ack: state.ack as string } : {}),
     ...(cleared ? { cleared: [...(cleared as string[])] } : {}),
     ...(removed ? { removed: { at: removed.at, revoked: removed.revoked } } : {}),
@@ -84,9 +88,16 @@ export function activeProposals(units: readonly WriterUnit[]): Proposal[] {
   return units.flatMap((unit) => (unit.removed || !unit.proposal || cleared.has(unit.proposal.nonce) ? [] : [unit.proposal]));
 }
 
+/** The PCs (public keys) any unit's proposal names as writer, cleared or not, that are not in `required` and that the active proposal did not release: they must hand over or be cut off. */
+export function unlinkedWriters(units: readonly WriterUnit[], required: readonly string[], released: readonly string[] = []): string[] {
+  const named = units.flatMap((unit) => (unit.removed || !unit.proposal ? [] : [unit.proposal.writer]));
+  return [...new Set(named)].filter((device) => !required.includes(device) && !released.includes(device));
+}
+
 /**
  * Whether the account's writer is settled: exactly one proposal nonce nobody cleared, its writer one of the `required`
- * PCs, and every required PC (but one that dropped its connection) has acked that nonce. Two nonces: a conflict.
+ * PCs, every required PC (but one that dropped its connection) has acked that nonce, and no PC that is not linked any more
+ * still stands as a writer in a held proposal unless the person confirmed it cut off (`handover`). Two nonces: a conflict.
  */
 export function summarize(units: readonly WriterUnit[], required: readonly string[]): Summary {
   const found = activeProposals(units);
@@ -95,6 +106,8 @@ export function summarize(units: readonly WriterUnit[], required: readonly strin
   if (nonces.length > 1) return { state: 'conflict', nonces };
   const proposal = found[0];
   if (!required.includes(proposal.writer)) return { state: 'gone', writer: proposal.writer };
+  const old = unlinkedWriters(units, required, proposal.released);
+  if (old.length) return { state: 'handover', writer: proposal.writer, nonce: proposal.nonce, old };
   const byDevice = new Map(units.map((unit) => [unit.device, unit]));
   const missing = required.filter((device) => { const unit = byDevice.get(device); return !unit?.removed && unit?.ack !== proposal.nonce; });
   return missing.length ? { state: 'unconfirmed', writer: proposal.writer, nonce: proposal.nonce, missing } : { state: 'confirmed', writer: proposal.writer, nonce: proposal.nonce };
@@ -144,25 +157,36 @@ export class WriterRecord {
     const key = unitKey(owner, identity, device);
     const before = this.get(key) ?? { owner, identity, device, rev: 0 };
     const next = { ...change({ ...before }), rev: before.rev + 1 };
+    const held = new Set([...this.units(owner, identity).filter((unit) => unit.device !== device), next].flatMap((unit) => (unit.proposal ? [unit.proposal.nonce] : [])));
+    const cleared = (next.cleared ?? []).filter((nonce) => held.has(nonce)); // a cleared nonce no unit holds cannot come back
+    if (cleared.length) next.cleared = cleared; else delete next.cleared;
     this.kv.set(NS, key, next, this.s.clock.now());
     for (const listener of listeners.get(this.s.db) ?? []) listener(key);
     return next;
   }
 
-  /** This PC chooses `writer` (a PC's key) for the account: every proposal it can see is cleared, its own ack is the new nonce. */
-  propose(owner: string, identity: string, device: string, writer: string, nonce: string): WriterUnit {
-    const seen = activeProposals(this.units(owner, identity)).map((proposal) => proposal.nonce);
+  /**
+   * This PC chooses `writer` (a PC's key) for the account: every proposal it can see is cleared, its own ack is the new nonce.
+   * `released`: old writers (not linked any more) the person confirmed cut off; those of the proposals it replaces carry on.
+   */
+  propose(owner: string, identity: string, device: string, writer: string, nonce: string, released: readonly string[] = []): WriterUnit {
+    const seen = activeProposals(this.units(owner, identity));
+    const waived = [...new Set([...seen.flatMap((proposal) => proposal.released ?? []), ...released])];
     return this.mine(owner, identity, device, ({ removed: _removed, proposal: _old, ...unit }) => ({
-      ...unit, proposal: { writer, nonce, at: this.s.clock.now() }, ack: nonce, cleared: [...new Set([...(unit.cleared ?? []), ...seen])].slice(-MAX_CLEARED),
+      ...unit, proposal: { writer, nonce, at: this.s.clock.now(), ...(waived.length ? { released: waived } : {}) }, ack: nonce, cleared: [...new Set([...(unit.cleared ?? []), ...seen.map((proposal) => proposal.nonce)])],
     }));
   }
 
-  /** This PC acks the one proposal it sees (nothing when it sees none or two, already acked it, or dropped its connection). */
+  /**
+   * This PC acks the one proposal it sees (nothing when it sees none or two, already acked it, or dropped its connection). A
+   * proposal of its own for another nonce goes with it: the old writer hands over by acking, and no longer names itself.
+   */
   ack(owner: string, identity: string, device: string): boolean {
     const nonces = [...new Set(activeProposals(this.units(owner, identity)).map((proposal) => proposal.nonce))];
     const own = this.get(unitKey(owner, identity, device));
-    if (nonces.length !== 1 || own?.removed || own?.ack === nonces[0]) return false;
-    this.mine(owner, identity, device, (unit) => ({ ...unit, ack: nonces[0] }));
+    const stale = own?.proposal !== undefined && own.proposal.nonce !== nonces[0];
+    if (nonces.length !== 1 || own?.removed || (own?.ack === nonces[0] && !stale)) return false;
+    this.mine(owner, identity, device, ({ proposal: old, ...unit }) => ({ ...unit, ...(old && old.nonce === nonces[0] ? { proposal: old } : {}), ack: nonces[0] }));
     return true;
   }
 

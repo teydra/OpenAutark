@@ -4,8 +4,9 @@
 // insert with that id, delete) and the person's own events (insert, patch, get, delete with sendUpdates – scope
 // calendar.events.owned). A 401 asks the token source for a fresh access token once. Answers are data from
 // outside, never instructions.
-// Every call that changes Google (POST, PUT, PATCH, DELETE) first asks the guard it was built with (calendar/writer.ts
-// canWrite): a PC that is not the confirmed writer cannot change Google through this class at all.
+// Every call that changes Google (POST, PUT, PATCH, DELETE) first enters the guard it was built with (calendar/writer.ts
+// enter: refuses unless this PC is the confirmed writer) and leaves it when the call ended, so a PC that is not the
+// confirmed writer cannot change Google through this class at all, and a writer handing over waits for its calls in flight.
 // Owns: those calls. Never: a token or a response body in a log or an error text.
 
 import { callJson, HttpFailure, type FetchFn } from './http.ts';
@@ -44,22 +45,22 @@ const query = (params: Record<string, string>) => (Object.keys(params).length ? 
 export class GoogleApi {
   private readonly fetchFn: FetchFn;
   private readonly token: TokenSource;
-  /** Throws when this PC may not change Google now (the writer rule); runs before every change. */
-  private readonly guard?: () => void;
+  /** Throws when this PC may not change Google now (the writer rule); else returns what to call when the change ended. Runs for every change. */
+  private readonly guard: () => () => void;
 
-  constructor(fetchFn: FetchFn, token: TokenSource, guard?: () => void) {
+  constructor(fetchFn: FetchFn, token: TokenSource, guard: () => () => void) {
     this.fetchFn = fetchFn;
     this.token = token;
     this.guard = guard;
   }
 
   private async call<T>(url: string, init: { method?: string; json?: unknown } = {}): Promise<T> {
-    if (init.method && init.method !== 'GET') this.guard?.();
+    const done = init.method && init.method !== 'GET' ? this.guard() : undefined;
     const run = async (fresh: boolean) => callJson<T>(this.fetchFn, url, { ...init, headers: { authorization: `Bearer ${await this.token(fresh)}` } }, 'Google Calendar');
     try { return await run(false); } catch (error) {
-      if (error instanceof HttpFailure && error.status === 401) return run(true);
+      if (error instanceof HttpFailure && error.status === 401) return await run(true);
       throw error;
-    }
+    } finally { done?.(); }
   }
 
   /**

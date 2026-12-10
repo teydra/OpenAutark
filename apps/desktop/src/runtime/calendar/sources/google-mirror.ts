@@ -5,7 +5,9 @@
 // deleted – so a write that failed offline is repaired at the next sync, never by a timer. Only the confirmed writer PC of
 // the account writes (calendar/writer.ts canWrite – any other PC reads only), and only with the app-calendar scope.
 // The calendar itself is made once: its create is journaled under the account's identity (never a source row id) before the
-// POST, and a lost answer is reconciled by listing the account's calendars before any new insert.
+// POST, and a lost answer is reconciled by listing the account's calendars before any new insert. A mirror's id belongs to
+// its row, not to a PC: when another PC becomes the writer, its first sync finds the same events and deletes any copy whose id
+// is not the row's (what a former writer's older version made), so every row has exactly one event.
 // Owns: the write side of Google. Never: writes into the person's main calendar.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
@@ -15,7 +17,7 @@ import { CalendarRepo } from '../repo.ts';
 import type { GoogleApi } from './google-api.ts';
 import { WriteRefused, type CalendarWriter } from '../writer.ts';
 import { ReconnectNeeded } from './google-auth.ts';
-import { mirrorBody, mirrored, mirrorId, sameMirror, WORKFORCE_CALENDAR, type GoogleEvent, type GoogleEventBody } from './google-events.ts';
+import { isMirror, mirrorBody, mirrored, mirrorId, sameMirror, WORKFORCE_CALENDAR, type GoogleEvent, type GoogleEventBody } from './google-events.ts';
 import type { GoogleCalendar, SyncWindow } from './google.ts';
 import type { SourceRecord, SourcesRepo } from './repo.ts';
 
@@ -28,7 +30,6 @@ export interface MirrorDeps {
   repo: SourcesRepo;
   writer: Pick<CalendarWriter, 'canWrite' | 'assertWrite'>;
   google: GoogleCalendar;
-  selfPc(): string;
   zone(): string;
   /** A write found the sign-in gone. */
   reconnect(source: SourceRecord): void;
@@ -79,26 +80,28 @@ export class GoogleMirror {
   /** Writes the window's mirrors (called by the source's sync after reading). */
   async reconcile(source: SourceRecord, api: GoogleApi, window: SyncWindow): Promise<void> {
     if (!this.writes(source)) return;
-    const pc = this.d.selfPc();
     const calendarId = await this.calendarOf(source, api);
-    const remote: GoogleEvent[] = (await api.listEvents(calendarId, {
-      timeMin: new Date(window.from).toISOString(), timeMax: new Date(window.to).toISOString(), singleEvents: 'true', privateExtendedProperty: `pcId=${pc}`,
-    })).items;
-    const byRow = new Map<string, GoogleEvent>();
-    for (const event of remote) { const rowId = event.extendedProperties?.private?.eventId; if (rowId && event.status !== 'cancelled') byRow.set(rowId, event); }
+    const remote: GoogleEvent[] = (await api.listEvents(calendarId, { timeMin: new Date(window.from).toISOString(), timeMax: new Date(window.to).toISOString(), singleEvents: 'true' })).items;
+    const byRow = new Map<string, GoogleEvent[]>(); // every mirror of the app, whichever PC made it
+    for (const event of remote) {
+      const rowId = event.extendedProperties?.private?.eventId;
+      if (rowId && isMirror(event) && event.status !== 'cancelled') byRow.set(rowId, [...(byRow.get(rowId) ?? []), event]);
+    }
     for (const row of this.calendar.inRange(source.ownerId, window.from, window.to)) {
       if (!mirrored(row)) continue;
       const body = this.bodyOf(row);
-      const current = byRow.get(row.id);
+      const id = mirrorId(row.id);
+      const events = byRow.get(row.id) ?? [];
       byRow.delete(row.id);
-      if (!current || !sameMirror(current, body)) await api.putEvent(calendarId, mirrorId(pc, row.id), body);
+      if (!events.some((event) => event.id === id && sameMirror(event, body))) await api.putEvent(calendarId, id, body);
+      for (const event of events) if (event.id !== id) await api.deleteEvent(calendarId, event.id); // a copy of a former writer
     }
-    for (const event of byRow.values()) await api.deleteEvent(calendarId, event.id);
+    for (const events of byRow.values()) for (const event of events) await api.deleteEvent(calendarId, event.id); // rows that went
   }
 
   private bodyOf(row: CalendarEvent): GoogleEventBody {
     const task = row.taskId ? this.d.s.tasks?.get(row.taskId) : undefined;
-    return mirrorBody(row, { title: task?.title, pcId: this.d.selfPc(), zone: this.d.zone() });
+    return mirrorBody(row, { title: task?.title, zone: this.d.zone() });
   }
 
   /** The "Workforce" calendar's id (created when the source has none yet and no uncertain prior attempt). */
@@ -167,7 +170,7 @@ export class GoogleMirror {
     const api = this.d.google.api(source);
     const calendarId = await this.calendarOf(source, api);
     const row = this.calendar.get(rowId);
-    const eventId = mirrorId(this.d.selfPc(), rowId);
+    const eventId = mirrorId(rowId);
     if (!row || !mirrored(row) || row.ownerId !== source.ownerId) { await api.deleteEvent(calendarId, eventId); return; }
     await api.putEvent(calendarId, eventId, this.bodyOf(row));
   }

@@ -55,7 +55,7 @@ export interface CalendarSources {
   /** Google: which PC writes to the account of `sourceId` and whether this one may now, with the one-line reason when not. */
   writerStatus(sourceId: string): WriterStatus;
   /** Google: the person or an agent chooses the PC that writes (default: this one); needs every PC of the person on to confirm. */
-  chooseWriter(sourceId: string, pc?: string): WriterStatus;
+  chooseWriter(sourceId: string, pc?: string, cutOff?: boolean): WriterStatus;
   /** Creates (no `rowId`) or changes (`rowId`: a row of a connected calendar the person organizes) an entry there; the row as it is now. */
   putMeeting(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent>;
   /** Removes the entry a row is the copy of (the organizer's removal cancels it for everyone, with `reason` where the calendar takes one). */

@@ -181,7 +181,7 @@ export function microsoftWorld(options: { clientId?: string | null; env?: Record
   const connected: string[] = [];
   const deps: ProviderDeps = {
     s, repo, writer: new CalendarWriter(s, repo), rows: new SourceRows(s, repo), fetch: fake.fetch, env: options.env ?? {}, timers: h.timers, loopback: loopback.factory,
-    selfPc: () => PC, zone: () => VIENNA, changed: () => undefined, connected: (id) => { connected.push(id); },
+    zone: () => VIENNA, changed: () => undefined, connected: (id) => { connected.push(id); },
   };
   const provider = new MicrosoftCalendar(deps);
   /** The whole consent: open, the browser comes back with the code; the source it made. */
