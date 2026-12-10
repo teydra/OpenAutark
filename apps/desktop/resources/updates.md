@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.45
+
+Mail drafts: when an AI writes a mail for you to send, it now shows as a card with To, Subject and the text as written, with two buttons: Open in mail and Copy. Without an address the card says "No email address yet" and has Copy only. The phone shows the same card, and a linked messenger gets To, Subject and text instead of "open the app". Autark itself sends nothing from the card.
+Nothing from an older version has to be repaired.
+
 ## 0.3.44
 
 Phone: while an AI uses the phone, you can tap its bubble and type to it. Your line goes to that AI at once and shows in the bubble. This needs the Android app 0.3.44; an older app shows no field. If a line cannot go out, your words come back into the field.

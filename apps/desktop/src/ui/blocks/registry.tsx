@@ -17,6 +17,7 @@ import { Checklist } from './ui/Checklist.tsx';
 import { Choice } from './ui/Choice.tsx';
 import { Compare } from './ui/Compare.tsx';
 import { Confirm } from './ui/Confirm.tsx';
+import { Draft } from './ui/Draft.tsx';
 import { FileBlock } from './ui/FileBlock.tsx';
 import { Form } from './ui/Form.tsx';
 import { Media } from './ui/Media.tsx';
@@ -33,7 +34,7 @@ import { Upload } from './ui/Upload.tsx';
 
 export type DisplayBlockProps = { block: UiBlock };
 
-/** All 12 display types of the catalog. */
+/** All 13 display types of the catalog. */
 export const DISPLAY_BLOCKS: Record<DisplayBlockType, ComponentType<DisplayBlockProps>> = {
   callout: Callout,
   steps: Steps,
@@ -47,6 +48,7 @@ export const DISPLAY_BLOCKS: Record<DisplayBlockType, ComponentType<DisplayBlock
   file: FileBlock,
   progress: Progress,
   tabs: Tabs,
+  draft: Draft,
 };
 
 /** All 9 ask types of the catalog (AskBlock looks them up by `block.type`). */

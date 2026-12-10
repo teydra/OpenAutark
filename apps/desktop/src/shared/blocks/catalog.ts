@@ -15,7 +15,7 @@ import { TODO_REPEATS } from '../model/tasks.ts';
 
 export type DisplayBlockType =
   | 'callout' | 'steps' | 'table' | 'stats' | 'chart' | 'timeline'
-  | 'compare' | 'cards' | 'media' | 'file' | 'progress' | 'tabs';
+  | 'compare' | 'cards' | 'media' | 'file' | 'progress' | 'tabs' | 'draft';
 
 /**
  * Ask blocks need a human answer – they are quick replies the agent offers, never a permission (B-078 D9). Only an
@@ -106,6 +106,9 @@ export const CATALOG: readonly BlockSpec[] = [
   { type: 'tabs', kind: 'display', tier: 'full', doc: 'Group blocks into tabs to save space.',
     signature: 'tabs{tabs:[{label,blocks:[]}]}',
     props: { tabs: { type: 'object[]', required: true } } },
+  { type: 'draft', kind: 'display', tier: 'full', doc: 'A mail the person sends themselves.',
+    signature: 'draft{to?,subject?,text}',
+    props: { to: { type: 'string' }, subject: { type: 'string' }, text: { type: 'string', required: true } } },
 
   // ------------------------------------------------------------- ask blocks
   { type: 'choice', kind: 'ask', tier: 'lite', doc: 'Ask the human to pick an option.',
@@ -165,6 +168,7 @@ export const ALIASES: Readonly<Record<string, BlockType>> = {
   gallery: 'cards', links: 'cards',
   image: 'media', audio: 'media',
   status: 'progress',
+  email: 'draft', mail: 'draft',
 };
 
 export const ASK_TYPES: ReadonlySet<BlockType> = new Set(CATALOG.filter(spec => spec.kind === 'ask').map(spec => spec.type));

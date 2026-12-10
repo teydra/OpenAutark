@@ -1,14 +1,18 @@
 // Code fences: monospace, no syntax highlighting (cheap), language label and a copy button.
 // Also used as the collapsed "source" view for blocks that could not be displayed. <CopyButton> is the one copy button of
-// a code block: markdown.tsx puts it on the code blocks that stay in Markdown (a file, task notes, quoted code).
+// a code block: markdown.tsx puts it on the code blocks that stay in Markdown (a file, task notes, quoted code). The draft
+// card uses it too, with a word instead of the icon.
 // Owns: code/source presentation. Never: executes or renders code as HTML.
 
 import { useState } from 'preact/hooks';
 import { toastError } from '../lib/toasts.ts';
-import { IconButton } from '../lib/ui.tsx';
+import { Button, IconButton } from '../lib/ui.tsx';
 
-/** Copies exactly `text`; a refused clipboard says so instead of doing nothing. The click stays here, not in a row around it. */
-export function CopyButton(props: { text: string }) {
+/**
+ * Copies exactly `text`; a refused clipboard says so instead of doing nothing. The click stays here, not in a row around it.
+ * `words`: a button that says "Copy" (the draft card) instead of the small icon.
+ */
+export function CopyButton(props: { text: string; words?: boolean }) {
   const [copied, setCopied] = useState(false);
   const copy = async (event: Event) => {
     event.stopPropagation();
@@ -18,7 +22,9 @@ export function CopyButton(props: { text: string }) {
       setTimeout(() => setCopied(false), 1500);
     } catch (error) { toastError(error, 'Could not copy'); }
   };
-  return <IconButton icon={copied ? 'check' : 'copy'} label={copied ? 'Copied' : 'Copy'} size="small" onClick={copy} />;
+  const label = copied ? 'Copied' : 'Copy';
+  if (props.words) return <Button onClick={copy}>{label}</Button>;
+  return <IconButton icon={copied ? 'check' : 'copy'} label={label} size="small" onClick={copy} />;
 }
 
 export function CodeBlock(props: { code: string; lang?: string }) {

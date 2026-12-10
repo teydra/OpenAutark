@@ -1,8 +1,9 @@
 // Plain-text rendering of chat messages for messengers that cannot show our Markdown and blocks
 // (Telegram sendMessage without parse_mode): Markdown marks removed, links spelled out,
-// ```ui / ```app blocks replaced by one short line, and chunking at the messenger's limit.
+// ```ui / ```app blocks replaced by one short line (a mail draft stays readable), and chunking at the messenger's limit.
 // Owns: those pure conversions. Never: sends, logs or decides which messages leave the app.
 
+import { draftText } from '../../shared/blocks/draft.ts';
 import { parseMessage } from '../../shared/blocks/parse.ts';
 import { linkWords } from '../../shared/text/clean.ts';
 import { MESSAGE_LIMIT } from './telegram-api.ts';
@@ -18,6 +19,7 @@ export function toPlainText(markdown: string): string {
     if (part.kind === 'markdown') piece = plainMarkdown(part.text).trim();
     else if (part.kind === 'code') piece = part.text.replace(/^\n+|\s+$/g, '');
     else if (part.kind === 'mermaid') piece = DIAGRAM_LINE;
+    else if (part.kind === 'ui' && part.result.ok && part.result.block.type === 'draft') piece = draftText(part.result.block);
     else piece = INTERACTIVE_LINE; // ui, ui-pending, app: they only work inside the app
     if (!piece) continue;
     const placeholder = piece === INTERACTIVE_LINE || piece === DIAGRAM_LINE;

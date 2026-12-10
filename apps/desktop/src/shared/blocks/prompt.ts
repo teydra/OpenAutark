@@ -86,6 +86,9 @@ export function blockPrompt(opts: PromptOptions = {}): string {
 /** Display types the short line names as examples (each only when the tier's catalog has it). */
 const EXAMPLE_TYPES = ['table', 'chart', 'steps'];
 
+/** When to write a draft block: the card is only used if every prompt says so. */
+const DRAFT_LINE = ' For a mail they send themselves: a ```ui block draft{to?,subject?,text}.';
+
 /**
  * B-049 F5: the stable prompt's one rich-answer fact. With the help tool: Markdown first, that ```mermaid and ```ui
  * blocks exist (a few catalog types as examples) and that the help tool's "blocks" topic lists them all – the rest is
@@ -96,14 +99,15 @@ export function blockLine(opts: PromptOptions = {}): string {
   const app = opts.app ?? tier === 'full';
   const diagrams = tier === 'full' ? '```mermaid' : '```mermaid flowchart';
   const rare = app ? '; rarely an ```app mini-tool' : '';
+  const draft = specsFor('display', tier).some(spec => spec.type === 'draft') ? DRAFT_LINE : '';
   if (opts.helpTool) {
     const examples = EXAMPLE_TYPES.filter(type => specsFor('display', tier).some(spec => spec.type === type));
-    return ['## Rich answers', `Markdown is my default; a ${diagrams} or \`\`\`ui block (${examples.join(', ')}, quick replies to the person …) where it is faster to grasp than text – ${opts.helpTool} "blocks" lists every type with its fields${app ? ' and the ```app mini-tool' : ''}.`].join('\n');
+    return ['## Rich answers', `Markdown is my default; a ${diagrams} or \`\`\`ui block (${examples.join(', ')}, quick replies to the person …) where it is faster to grasp than text – ${opts.helpTool} "blocks" lists every type with its fields${app ? ' and the ```app mini-tool' : ''}.${draft}`].join('\n');
   }
   const names = (kind: BlockSpec['kind']) => specsFor(kind, tier).map(spec => spec.type).join(', ');
   return [
     '## Rich answers',
-    `Markdown is my default; a block where it is faster to grasp than text: ${diagrams} or \`\`\`ui JSON {"type":…} – display: ${names('display')}; quick replies to the person (important:true puts one on their list): ${names('ask')}${rare}.`,
+    `Markdown is my default; a block where it is faster to grasp than text: ${diagrams} or \`\`\`ui JSON {"type":…} – display: ${names('display')}; quick replies to the person (important:true puts one on their list): ${names('ask')}${rare}.${draft}`,
   ].join('\n');
 }
 
@@ -172,6 +176,7 @@ const LIMIT_NOTES: Record<string, string> = {
 };
 
 const EXAMPLES: Record<string, string> = {
+  draft: '{"type":"draft","to":"alex@example.com","subject":"Your offer","text":"Hello Alex,\\n\\nthe offer is attached.\\n\\nKind regards"}',
   chart: '{"type":"chart","kind":"line","x":"month","y":["visits","signups"],"data":[{"month":"Jan","visits":120,"signups":8},{"month":"Feb","visits":180,"signups":14}]}',
   record: '{"type":"record","id":"intro-video","mode":"video","script":"Hi, I am …","bullets":["Who I am","What the course gives you"],"instructions":"Plug in the camera","due":"PT4H"}',
   choice: '{"type":"choice","id":"thumb","question":"Which thumbnail?","options":["Bright","Dark","Minimal"]}',

@@ -93,7 +93,7 @@ test('the mini-app guide teaches wf.upload; the short prompt keeps its budget', 
   assert.match(guide, /naming none hands\n {2}back all/);
   assert.match(guide, /permissions="microphone"/);
   for (const prompt of [blockPrompt({ tier: 'full' }), blockPrompt({ tier: 'full', helpTool: 'ui__help' })]) {
-    assert.ok(Math.ceil(prompt.length / 4) < 600, `~${Math.ceil(prompt.length / 4)} tokens`);
+    assert.ok(Math.ceil(prompt.length / 4) < 610, `~${Math.ceil(prompt.length / 4)} tokens`);
     assert.doesNotMatch(prompt, /wf\.upload/, 'the short prompt points to the guide instead');
   }
 });

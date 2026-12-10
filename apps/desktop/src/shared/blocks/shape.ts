@@ -168,6 +168,9 @@ export const SHAPERS: Partial<Record<BlockType, Shaper>> = {
     }).filter(tab => tab.label);
     block.tabs = tabs;
   },
+  draft(block, source) {
+    if (!block.text) block.text = pick(source, ['body', 'content', 'message']);
+  },
   choice(block, source) {
     if (!block.question) block.question = pick(source, ['text', 'prompt', 'label', 'title']);
     let options = block.options ?? source.choices ?? source.buttons;
