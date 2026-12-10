@@ -64,16 +64,28 @@ test('one rule, one home: writing-style says which format a document comes in', 
   assert.deepEqual(homes, [path.join('resources', 'skills', 'writing-style', 'SKILL.md')]);
 });
 
-test('the file tab\'s page has Print: it asks for the PDF of the file and opens it in a Media tab, where the viewer prints', async (t) => {
-  const view = read('src/ui/workspace/FileView.tsx');
-  assert.match(view, /\{html && !device && <PrintPage path=\{path\}/, 'a page of this PC shows Print');
-  assert.match(view, />Print<\/button>/);
+test('one Print for both views: a stored page (the Media tab) and a file at a path (the file tab) – files.print makes the PDF, a Media tab shows it', async (t) => {
+  const file = read('src/ui/workspace/FileView.tsx');
+  const media = read('src/ui/workspace/MediaView.tsx');
+  assert.match(file, /\{html && <PrintButton source=\{\{ path, device \}\}/, 'the file tab\'s page shows Print');
+  assert.match(media, /text === 'html' && <PrintButton source=\{\{ id: file\.id \}\}/, 'a stored page – a chat attachment – shows Print');
+  const button = read('src/ui/workspace/PrintButton.tsx');
+  assert.match(button, />Print<\/button>/);
+  assert.match(button, /title="Opens the page as a PDF\. Click Print there to print it\."/, 'the title says there is a second click');
+  assert.doesNotMatch(read('src/shared/api/methods.ts'), /pdf\?: boolean/, 'no second print path on uploadPath');
   const calls: Array<[string, unknown]> = [];
   const real = rpc.call;
   t.after(() => { Object.assign(rpc, { call: real }); });
-  Object.assign(rpc, { call: async (method: string, params: unknown) => { calls.push([method, params]); return { id: 'f'.repeat(64), name: 'Brief.pdf', mime: 'application/pdf', size: 3 }; } });
-  await printPage('/home/a/Brief.html', 'print-space');
-  assert.deepEqual(calls, [['files.uploadPath', { path: '/home/a/Brief.html', pdf: true }]], 'the print path with the file');
+  const pdf = { id: 'f'.repeat(64), name: 'Brief.pdf', mime: 'application/pdf', size: 3 };
+  Object.assign(rpc, { call: async (method: string, params: unknown) => { calls.push([method, params]); return method === 'files.uploadPath' ? { ...pdf, id: 'a'.repeat(64), name: 'Brief.html' } : pdf; } });
+  await printPage({ id: 'b'.repeat(64) }, 'print-space');
+  assert.deepEqual(calls, [['files.print', { id: 'b'.repeat(64) }]], 'a stored file is printed by its id');
+  calls.length = 0;
+  await printPage({ path: '/home/a/Brief.html' }, 'print-space');
+  assert.deepEqual(calls, [['files.uploadPath', { path: '/home/a/Brief.html' }], ['files.print', { id: 'a'.repeat(64) }]], 'a path is stored first, then printed by id');
+  calls.length = 0;
+  await printPage({ path: 'C:\\Brief.html', device: 'dev_other' }, 'print-space');
+  assert.deepEqual(calls[0], ['files.uploadPath', { path: 'C:\\Brief.html', device: 'dev_other' }], 'a linked PC stores its own file');
   const tab = tabsOf('print-space').at(-1) as { kind: string; fileId?: string };
   assert.deepEqual([tab.kind, tab.fileId], ['media', 'f'.repeat(64)]);
   assert.doesNotMatch(read('src/ui/workspace/HtmlPage.tsx').replace(/^\/\/.*$/gm, ''), /allow-/, 'the sandbox stays shut');

@@ -194,12 +194,13 @@ export interface Methods {
    * stores the joined bytes and returns the FileRef. Intermediate calls return `{ received }`.
    */
   'files.uploadChunk': { params: { uploadId: string; index: number; dataBase64: string; final?: boolean; name: string; mime?: string; conversationId?: string }; result: { received: number; file?: FileRef } }; // conversationId: a person's upload into their chat (F-52)
-  'files.uploadPath': { params: { path: string; device?: string; pdf?: boolean }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file; 09.12.2026 `pdf` (this PC only): the page at the path, printed to PDF
+  'files.uploadPath': { params: { path: string; device?: string }; result: FileRef }; // the owner and the phone ('manage'); B-076 `device`: a linked PC's file
   'files.get': { params: { id: string }; result: FileRef };
   'files.read': { params: { id: string; maxBytes?: number }; result: { dataBase64: string; mime: string } };
   /** identity-sync P8: a stored file's bytes at `offset` (at most 1 MiB, base64) with the whole size – a phone reads big files in pieces. */
   'files.piece': { params: { id: string; offset?: number }; result: { data: string; size: number; mime: string } };
   'files.open': { params: { id: string; reveal?: boolean }; result: { ok: true } }; // owner scope
+  'files.print': { params: { id: string }; result: FileRef }; // 09.12.2026 (22.4.6): a stored HTML page (≤ 2 MB) as its A4 PDF (the one print path, host.printPdf), stored under its name; owner scope on a secure transport
   /** Added by package C2: open a deliverable by its workspace path (`file` block: Open / Show in folder). Owner scope. */
   'files.openPath': { params: { path: string; reveal?: boolean; anywhere?: boolean }; result: { ok: true } }; // anywhere: outside the workspace and data folder too (the file tab)
 }
