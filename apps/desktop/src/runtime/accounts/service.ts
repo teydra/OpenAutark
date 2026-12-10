@@ -151,7 +151,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       publish: () => this.monitor.publish(), now: () => this.now(), log: deps.log,
     });
     keys.match();
-    deps.bus.on('secrets.changed', () => keys.match());
+    deps.bus.on('secrets.changed', () => keys.match()); this.creditOwner.watch(deps.bus); // #504: approvals from linked PCs
   }
 
   /** One login, one plan (twins.ts): a twin row goes on this PC only, the kept one runs on the home with the newest login. */
@@ -259,6 +259,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     }
     if (typeof patch.priority === 'number' && Number.isFinite(patch.priority)) next.priority = Math.round(patch.priority);
     applySwitches(account, next, patch); // credits, extra usage, this PC only, plan voice (switches.ts)
+    if (account.credits && !next.credits) this.creditOwner.withdraw(id); // #504: on every linked PC too
     if (typeof patch.enabled === 'boolean') { next.enabled = patch.enabled; if (!patch.enabled) next.state = 'disabled'; else if (next.state === 'disabled') next.state = 'unknown'; }
     const saved = this.save(next);
     // switched back on: checked again at once ('unknown' until the check answers – Settings says "Checking…")
@@ -305,6 +306,7 @@ export class AccountServiceImpl implements AccountServiceContract {
    */
   async remove(id: string, options: { synced?: boolean } = {}): Promise<void> {
     const account = this.require(id);
+    if (!options.synced) this.creditOwner.withdraw(id);
     if (this.file?.has(id)) { this.file.remove(id); return; } // the file's sync takes the account out; its key stays in the catalog
     await this.signIns.cancel(id);
     // the account's own typed key goes with it; a catalog entry it only names (a handle) stays the person's

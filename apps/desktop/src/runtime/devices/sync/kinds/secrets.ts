@@ -62,12 +62,16 @@ export function secretKind(s: RuntimeServices): Kind {
     const vault = s.secrets;
     try {
       if (ctx.local?.at === 0 && ctx.at === 0 && existsHere(db, id)) await keepOwn(id, unit);
+      // A value this PC already holds is not sealed anew: what is bound to these bytes stays (a credit approval, #504).
+      const own = existsHere(db, id) ? await read(id).catch(() => undefined) : undefined;
+      const same = (held: { kind: string; value?: string } | undefined, given: { kind: string; value?: string }) => held?.kind === given.kind && held.value === given.value;
       if (!unit.group) {
-        await vault.save({ id, kind: unit.kind as SecretInfo['kind'], ...(unit.value !== undefined ? { value: unit.value } : {}), ...common(unit) });
+        await vault.save({ id, kind: unit.kind as SecretInfo['kind'], ...(unit.value !== undefined && !same(own, unit) ? { value: unit.value } : {}), ...common(unit) });
         return;
       }
       const local = fieldRows(db, id);
-      const fields = (unit.fields ?? []).filter((field) => field.value || local.some((row) => row.id === field.id));
+      const fields = (unit.fields ?? []).filter((field) => field.value || local.some((row) => row.id === field.id))
+        .map((field) => (same(own?.fields?.find((held) => held.id === field.id), field) ? { ...field, value: undefined } : field));
       await vault.saveGroup({
         id, ...(groupRow(db, id) ? {} : { kind: unit.kind as SecretGroupKind }), ...common(unit), fields,
         remove: local.filter((row) => !fields.some((field) => field.id === row.id)).map((row) => row.id),

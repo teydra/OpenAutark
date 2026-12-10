@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.47
+
+Models: the owner's credit-only approval of an Anthropic API key now counts on every PC of the company, and removing it on one PC removes it on all. A PC counts as approved only while it holds that exact key. An approval given with 0.3.45 stays on its PC, and a PC updated after the confirmation may not receive it: if one still shows no approval once all PCs are updated, the owner confirms once more.
+
 ## 0.3.46
 
 Chat: when an AI finishes work you asked for, it is now told that its closing words are a message to you, so it writes them to you as "you", with only the result, a question only you can answer or a step only you can take – not a report about you or team news. When it already posted a normal message to that chat after your line, the closing words are not posted a second time; a quiet note or a message into another chat no longer counts as your answer.

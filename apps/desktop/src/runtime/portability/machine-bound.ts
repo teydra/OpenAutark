@@ -23,9 +23,15 @@ function creditTable(db: DatabaseSync, schema: 'main' | 'previous' = 'main'): bo
   return Boolean(db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE type = 'table' AND name = 'account_credit_owner'`).get());
 }
 
-/** Owner approvals are deliberately not transferable, even in a full backup/import. Keep any credit holds. */
+/**
+ * Owner approvals are deliberately not transferable, even in a full backup/import – neither a PC's proof nor the
+ * company's grant (a copy from before a removal must not bring it back). Keep any credit holds, with the click they held.
+ */
 export function forgetCreditApproval(db: DatabaseSync): void {
-  if (creditTable(db)) db.exec('UPDATE account_credit_owner SET proof = NULL, revision = NULL');
+  if (creditTable(db)) db.exec('UPDATE account_credit_owner SET proof = NULL, revision = CASE WHEN held = 1 THEN revision END');
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'account_credit_grant'").get()) {
+    db.exec("DELETE FROM account_credit_grant; DELETE FROM sync_units WHERE kind = 'credit-grants'");
+  }
 }
 
 function kvWhere(prefix: string): { sql: string; params: string[] } {
@@ -50,9 +56,9 @@ export function carryOver(restored: DatabaseSync, previousFile: string): void {
     try {
       forgetCreditApproval(restored);
       if (creditTable(restored) && creditTable(restored, 'previous')) restored.exec(`
-        INSERT INTO main.account_credit_owner (account_id, secret_id, held)
-        SELECT account_id, secret_id, 1 FROM previous.account_credit_owner WHERE held = 1
-        ON CONFLICT(account_id) DO UPDATE SET secret_id = excluded.secret_id, held = 1`);
+        INSERT INTO main.account_credit_owner (account_id, secret_id, revision, held)
+        SELECT account_id, secret_id, revision, 1 FROM previous.account_credit_owner WHERE held = 1
+        ON CONFLICT(account_id) DO UPDATE SET secret_id = excluded.secret_id, revision = excluded.revision, held = 1`);
       restored.prepare(`DELETE FROM main.kv WHERE ${kv.sql}`).run(...kv.params);
       restored.prepare(`INSERT INTO main.kv (ns, key, value, updated_at) SELECT p.ns, p.key, p.value, p.updated_at FROM previous.kv p WHERE ${kvPrevious.sql}`).run(...kvPrevious.params);
       restored.exec(`UPDATE main.secrets SET cipher = (SELECT p.cipher FROM previous.secrets p WHERE p.id = main.secrets.id)

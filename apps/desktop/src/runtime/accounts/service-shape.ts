@@ -28,7 +28,7 @@ export interface AddAccountInput {
 declare module '../contracts/models.ts' {
   interface AccountService {
     /** #504: internal service reached by the dedicated, person-only RPC, not account update. */
-    creditOwner?: Pick<import('./credit-owner.ts').CreditOwner, 'prepare' | 'confirm' | 'revoke'>;
+    creditOwner?: Pick<import('./credit-owner.ts').CreditOwner, 'prepare' | 'confirm' | 'revoke' | 'follow' | 'observe'>;
     /** Addition (PR5): `envVar` connects a key from the environment, `detected` adds a dismissed login found on this PC again. B-051: `signInUrl` = the page a CLI sign-in printed (never stored). */
     add(input: AddAccountInput, options?: { away?: boolean }): Promise<Account & { signInUrl?: string } & AwaySignIn>;
     /**
