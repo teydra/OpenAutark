@@ -1,5 +1,6 @@
-// Calls v3 (08.12.2026): the one rule for a device coming into a call (call-log.ts attachKind). Join is the default and
-// evicts nobody; a ring is answered only by a leg that is a proven person; a move needs the ask AND the holder's own person.
+// Calls v3 (08.12.2026) / 3.1.182: the one rule for a device coming into a call (call-attach.ts attachKind). There is no
+// "Move call here": the holder's own person joining takes the call (one audio leg per person); anyone else joins beside and
+// evicts nobody; a ring is answered only by a leg that is a proven person.
 // Owns: these assertions only (the RPC paths: calls-attach.test.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,19 +10,18 @@ const ALEX = { personId: 'user:1' };
 const SAM = { personId: 'user:2' };
 const PORT = {}; // the Audio Port: no person
 
-test('attachKind: a running call joins by default; it moves only when asked and only for the holder\'s own person', () => {
+test('attachKind: the holder\'s own person takes a running call by joining; everyone else joins beside', () => {
   const held = { personId: 'user:1' };
-  assert.equal(attachKind(held, 'running', ALEX, false), 'join', 'not asked: join');
-  assert.equal(attachKind(held, 'running', ALEX, true), 'move', 'asked by the same person: move');
-  assert.equal(attachKind(held, 'running', SAM, true), 'join', 'asked by another person: join, nobody evicted');
-  assert.equal(attachKind(held, 'running', PORT, true), 'join', 'a leg without a person never moves a call');
-  assert.equal(attachKind({}, 'running', ALEX, true), 'join', 'a holder without a proven person (an older row) is never moved');
-  assert.equal(attachKind({ personId: 'user:1', holderOut: true }, 'running', ALEX, true), 'join', 'the holder left: there is nobody to move from');
-  assert.equal(attachKind({ personId: '' }, 'running', { personId: '' }, true), 'join', 'empty ids prove nothing');
+  assert.equal(attachKind(held, 'running', ALEX), 'take', 'the same person: the call (and its voice) comes to this device');
+  assert.equal(attachKind(held, 'running', SAM), 'join', 'another person: join, nobody evicted');
+  assert.equal(attachKind(held, 'running', PORT), 'join', 'a leg without a person never takes a call');
+  assert.equal(attachKind({}, 'running', ALEX), 'join', 'a holder without a proven person (an older row) is never taken');
+  assert.equal(attachKind({ personId: 'user:1', holderOut: true }, 'running', ALEX), 'join', 'the holder left: there is nobody to take from');
+  assert.equal(attachKind({ personId: '' }, 'running', { personId: '' }), 'join', 'empty ids prove nothing');
 });
 
 test('attachKind: a ring is answered by a person; an ended call takes nobody', () => {
-  assert.equal(attachKind({}, 'ringing', ALEX, false), 'answer');
-  assert.equal(attachKind({}, 'ringing', PORT, false), undefined, 'the Audio Port does not answer a ring');
-  for (const state of ['ended', 'missed', 'declined'] as const) assert.equal(attachKind({ personId: 'user:1' }, state, ALEX, true), undefined);
+  assert.equal(attachKind({}, 'ringing', ALEX), 'answer');
+  assert.equal(attachKind({}, 'ringing', PORT), undefined, 'the Audio Port does not answer a ring');
+  for (const state of ['ended', 'missed', 'declined'] as const) assert.equal(attachKind({ personId: 'user:1' }, state, ALEX), undefined);
 });

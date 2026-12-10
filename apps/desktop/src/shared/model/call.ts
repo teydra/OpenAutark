@@ -5,7 +5,7 @@
 // calls.* methods and how a line said by voice is marked (SpeechMeta.live, SpeechMeta.call on the way in).
 // B-081 (owner 08.11.2026 "dass die KI den User auch noch anrufen kann … wie bei WhatsApp"): an agent's call (tool
 // chat.call) is the same row, born ringing (CallRecord.ring); the device that accepts takes the row (calls.start with
-// the callId – also a takeover from another device), and the row's holder is its PC plus participant (callHolder).
+// the callId – also the person's own join from another device), and the row's holder is its PC plus participant (callHolder).
 // callState reads ringing / running / missed / declined / ended from the row and the clock; calls.live lists the
 // ringing and running calls for every device.
 // Owner 19.11.2026 ("mit dem anderen Gerät auch noch reingehen"): more devices of the person join a running call beside
@@ -27,7 +27,7 @@ import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, V
 /**
  * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
  * human on it as the connection proved it (call-row.ts ownerPersonId – never a display name or a device label); absent for
- * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or move a call (call-log.ts attachKind).
+ * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or take its person's call (call-attach.ts).
  */
 export interface CallDevice { key: string; name: string; personId?: string }
 
@@ -209,7 +209,7 @@ export function callDeviceNames(record: Pick<CallRecord, 'name' | 'joined'> & Pa
 /** One display entry of a running call's roster (LiveCall.members): an agent by id, a person's leg by name and device label. */
 export interface CallMember { kind: 'agent' | 'person'; id?: string; name: string; device?: string }
 
-/** B-081: a ringing or running call as every device lists it (calls.live): the status line's Accept / Take over. */
+/** B-081: a ringing or running call as every device lists it (calls.live): the status line's Accept / Join. */
 export interface LiveCall {
   callId: string;
   rowId: string;
@@ -217,8 +217,8 @@ export interface LiveCall {
   state: 'ringing' | 'running';
   /** Running: who is in – one entry per leg (each device of a person, each agent in), display only; person ids never go here. */
   members?: CallMember[];
-  /** Running: the owner's devices may move this call to themselves (call-log.ts attachKind says 'move'); absent: Join only. */
-  move?: true;
+  /** 3.1.182, running: the device the holder's sound is on (its other devices in the call are quiet legs), display only. */
+  soundOn?: string;
   /** The calling agent's name (a ring). */
   agentName?: string;
   why?: string;
@@ -295,12 +295,12 @@ declare module '../api/methods.ts' {
     /**
      * Opens this device's call in a chat – its quiet row – or returns the one already open there; it ends with calls.end or
      * the connection. B-081: a callId takes that call – answers a ring (say: the agent's opening line, also posted in the
-     * chat) or takes it over from another device. Owner 19.11.2026: `join` with a callId joins that running call beside the
-     * devices in it instead. holder: this device as the call names it (callHolder form); joined: it is in beside the holder.
+     * chat), takes the person's own call from their other device (3.1.182: one audio leg per person) or joins it beside
+     * another person's devices. holder: this device as the call names it (callHolder form); joined: it is in beside the holder.
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; join?: boolean; takeover?: boolean; scope?: CallScope; engine?: VoiceEngineId };
+      params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
       result: { callId: string; holder: string; say?: string; joined?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
@@ -317,7 +317,7 @@ declare module '../api/methods.ts' {
      */
     'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'talker' | 'turn' | 'program'; model?: string }; result: { ok: true } };
     /** Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call. */
-    'calls.realtimeOpen': { params: { conversationId: string; callId?: string; takeover?: boolean }; result: { sessionId: string; model: string; agentId: string } };
+    'calls.realtimeOpen': { params: { conversationId: string; callId?: string }; result: { sessionId: string; model: string; agentId: string } };
     /** Microphone audio: base64 PCM16 LE mono 24 kHz. */
     'calls.realtimeSend': { params: { sessionId: string; audio: string }; result: { ok: true } };
     /** Waits (≤ 25 s) for the session's next audio/turn events after `after`. */

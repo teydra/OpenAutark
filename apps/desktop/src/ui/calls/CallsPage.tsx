@@ -24,7 +24,7 @@ import { focusMessage } from '../lib/shell-state.ts';
 import { toastError } from '../lib/toasts.ts';
 import { DESTINATIONS } from '../lib/vocab.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
-import { joinRoom, moveCallHere, talking } from '../chat/call/CallHeader.tsx';
+import { joinRoom, talking } from '../chat/call/CallHeader.tsx';
 import { demo, inCallOpen, liveInChat, startScoped } from './call-live-store.ts';
 import { CallSheet } from './CallSheet.tsx';
 import { callSections, notCalledYet, roomList, type CallEntry } from './calls-list-model.ts';
@@ -135,7 +135,7 @@ function Uncalled(props: { chat: ConversationSummary }) {
   );
 }
 
-/** A room's row: who is in it now, and Join (or Open, and Move call here). Rooms show without any call history too. */
+/** A room's row: who is in it now (each leg with its device), and Join (or Open). Rooms show without any call history too. */
 function Room(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const title = chatTitle(chat);
@@ -151,7 +151,7 @@ function Room(props: { chat: ConversationSummary }) {
     </button>
     {talking(chat.id) && live
       ? <button type="button" class="calls-pill join" onClick={() => { inCallOpen.value = live.callId; openEntry(chat.id, undefined); }}>Open</button>
-      : <><button type="button" class="calls-pill join" onClick={join}>Join</button>{live?.move && <button type="button" class="calls-pill" onClick={() => void moveCallHere(chat.id, live.callId)}>Move call here</button>}</>}
+      : <button type="button" class="calls-pill join" onClick={join}>Join</button>}
   </li>;
 }
 
