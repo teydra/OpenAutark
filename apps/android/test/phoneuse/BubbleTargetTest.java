@@ -139,18 +139,28 @@ public final class BubbleTargetTest {
         check(button.contains("if (next == Look.PANEL) refreshHead();"), "every way into the panel shows the recipient");
         check(button.contains("key.startsWith(\"target.\")) main.post(this::refreshHead)"), "a chat opened in the app updates the head at once");
 
-        // The use bubble's line (owner 08.12.2026): with an agent on the phone, Send posts into the 1:1 the step named – never a task.
+        // The use bubble's line (owner 08.12.2026, exact holder 10.12.2026): with an agent on the phone, Send goes to the exact run
+        // the bubble showed (its job), as one phoneUse.line – never a task, never a chat line, no dependency on the step's `chat`.
         String link = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
-        check(link.contains("Json.str(request, \"chat\")"), "with an agent on the phone, the bubble's line goes into the 1:1 the step frame names");
+        check(!link.contains("Json.str(request, \"chat\")"), "the step's chat id is no longer read: the holder is the run");
         String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
-        check(method(bubble, "private void send()").contains("person.wrote(to, words)") && method(bubble, "private void startTyping()").contains("to = chat;"), "Send goes to the holder the field was opened for");
+        check(method(bubble, "private void send()").contains("person.wrote(to, words)") && method(bubble, "private void startTyping()").contains("to = holder;"), "Send goes to the holder the field was opened for");
+        check(method(bubble, "private void startTyping()").contains("holder == null") && !method(bubble, "private void startTyping()").contains("chat"), "a field is offered only for a holder with a job");
+        check(method(bubble, "void stepFrom(String agent, UseState.Run run, boolean sameJob)").contains("holder = run != null && run.job != null ? run : null;"), "the bubble keeps the step's exact holder");
         check(method(bubble, "private void field(TextView words)").contains("BubbleChat.destination(german, toName)"), "the empty field names the agent");
-        String line = method(button, "    void line(String chat, String words, Runnable taken, Runnable lost)");
-        check(line.contains("outbox.putLine(company, chat,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine"), "the line is a message, never a task");
+        String line = method(button, "    void line(String job, String words, Runnable taken, Runnable lost)");
+        check(line.contains("outbox.putLine(company, job,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine") && !line.contains("messages.send"), "the line is a phoneUse.line for the run, never a task or a message");
+        check(method(button, "private Outbox.Wire wire(UseLink link)").contains("Outbox.forGood(method, refused.code)"), "not_found is final for phoneUse.line only, decided by the method");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
-        String wrote = method(service, "private void personWrote(String chat, String words)");
-        check(wrote.contains("button.line(chat, words, () -> {") && wrote.contains("open.accept(null)") && !wrote.contains("accept(words") && !wrote.contains("SayChoices"),
-                "once Autark has the typed line it ends a waiting question, which gets none of the words");
+        String wrote = method(service, "private void personWrote(UseState.Run holder, String words)");
+        check(wrote.contains("button.line(holder.job, words, () -> {") && wrote.contains("open.accept(null)") && !wrote.contains("accept(words") && !wrote.contains("SayChoices"),
+                "once the PC has the typed line it ends a waiting question, which gets none of the words");
+        check(wrote.contains("state.ownsBubble(holder)") && wrote.contains("lost.run(); return;") && wrote.indexOf("state.ownsBubble(holder)") < wrote.indexOf("button.line("),
+                "a holder that no longer has the bubble sends nothing: the words go back into the field");
+        check(wrote.contains("holder.equals(openRun)") && wrote.contains("state.wrote(holder)") && !wrote.contains("state.wrote()"),
+                "only the holder's own open question ends; else exactly that holder is told");
+        check(method(service, "private Step beginAsk(UseState.Run step, String line, List<String> buttons)").contains("askRun = step;"), "the open question remembers its run");
+        check(method(service, "Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by) throws UseError {").contains("bubble.stepFrom(by, step, sameJob)"), "the bubble gets the exact run the step was admitted with");
         check(method(service, "private Step beginAsk(UseState.Run step, String line, List<String> buttons)").contains("SayChoices.reply(label)"), "and the question's reply says so");
 
         System.out.println("BubbleTargetTest: " + assertions + " assertions passed");

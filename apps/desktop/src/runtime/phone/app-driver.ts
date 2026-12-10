@@ -29,6 +29,7 @@ import { realTimers } from '../flow/timers.ts';
 import type { PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
 import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
+import { BubbleInputs } from './bubble-input.ts';
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -60,6 +61,9 @@ interface Attached { model?: string; screen?: { width: number; height: number };
  * phone's sockets had ended when it went out (a timeout then names a drop meanwhile) and whether it changes the phone.
  */
 interface Step { deviceId: string; job?: string; drops: number; acts: boolean; files?: boolean }
+
+/** The steps the phone answers without showing the run's bubble (reads and maintenance); every other step makes its run the one the bubble shows. */
+const NO_BUBBLE: ReadonlySet<PhoneUseOp> = new Set(['state', 'status', 'logcat', 'files']);
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
 const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat']);
@@ -107,6 +111,11 @@ export class AppPhones implements PhoneDriver {
   private readonly steps: PendingCalls<Step>;
   /** Runs that sent a step, and the phones they used: each hears 'done' when its run ends. */
   private readonly jobs = new Map<string, Set<string>>();
+  /** The run that holds each phone as its bubble shows it (3.4.13): from its first step on this phone until the RUN ends – not
+   *  while the phone only heard 'done' after an idle moment, so a line the person typed meanwhile still reaches the run. */
+  private readonly holders = new Map<string, { devices: Set<string>; by?: string }>();
+  /** The person's lines from the bubble and the answers to them (bubble-input.ts); phone/tools.ts reads them into results. */
+  readonly inputs: BubbleInputs;
   private readonly idle = new Map<string, unknown>();
   /** How often a socket of each phone ended (task_fcse84jh): a step that sees the count change while it waits names the drop. */
   private readonly drops = new Map<string, number>();
@@ -119,10 +128,15 @@ export class AppPhones implements PhoneDriver {
       timeout: (step, ms) => new WorkforceError('timeout', phoneLate(ms, (this.drops.get(step.deviceId) ?? 0) !== step.drops, step.acts)),
       settled: ({ job }) => { if (job) this.idleSoon(job); },
     });
+    this.inputs = new BubbleInputs({
+      ready: (deviceId) => this.useOf(deviceId) === 'on',
+      holds: (job, deviceId) => this.holders.get(job)?.devices.has(deviceId) === true,
+      show: async (deviceId, job, text) => { await this.say(deviceId, text, undefined, { job, by: this.holders.get(job)?.by }); },
+    });
     this.offs = [
       deps.bus.on('phoneUse.attached', (event) => this.attach(event)),
       deps.bus.on('phoneUse.reply', (reply) => this.answer(reply)),
-      deps.bus.on('run.upserted', (run) => { if (ENDED.has(run?.status)) this.finished(run.id); }),
+      deps.bus.on('run.upserted', (run) => { if (ENDED.has(run?.status)) { this.finished(run.id); this.ended(run.id); } }),
     ];
   }
 
@@ -304,7 +318,7 @@ export class AppPhones implements PhoneDriver {
     const by = step?.by?.replace(/\s+/g, ' ').trim().slice(0, 60);
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
-      if (step?.job) { this.used(step.job, deviceId); this.unidle(step.job); }
+      if (step?.job) { this.used(step.job, deviceId); if (!NO_BUBBLE.has(op) && !args.passive) this.holder(step.job, deviceId, by); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) });
     }, {
       id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },
@@ -321,6 +335,23 @@ export class AppPhones implements PhoneDriver {
     for (const deviceId of devices) {
       if (this.attached.has(deviceId)) this.deps.bus.emit('phoneUse.request', { deviceId, id: `pu_${randomBytes(8).toString('hex')}`, op: 'done', args: {}, job });
     }
+  }
+
+  /** The run holds this phone from now on (its bubble names `by`); the oldest runs drop out first. */
+  private holder(job: string, deviceId: string, by?: string): void {
+    const held = this.holders.get(job) ?? { devices: new Set<string>() };
+    held.devices.add(deviceId);
+    if (by) held.by = by;
+    this.holders.delete(job);
+    this.holders.set(job, held);
+    if (this.holders.size > JOBS_KEPT) this.holders.delete(this.holders.keys().next().value as string);
+  }
+
+  /** The run is over for good: no line can reach it, no answer can be shown for it. */
+  private ended(job: string | undefined): void {
+    if (!job) return;
+    this.holders.delete(job);
+    this.inputs.finished(job);
   }
 
   private used(job: string, deviceId: string): void {

@@ -15,7 +15,7 @@
 // phone-use build instead (PhoneUseUpgrade).
 // The device's 'notify' live frames on the 'system' topic become the app's own notifications (AppNotices, B-084).
 // It also carries the to-do button's own calls (TodoButton and its Outbox: files.uploadChunk, tasks.addLine, ui.state,
-// chats.get, messages.send) – call() sends one request and hands its result or error {message, code} to the caller's
+// chats.get, phoneUse.line) – call() sends one request and hands its result or error {message, code} to the caller's
 // Answer; a link that ends fails every call still waiting on it; request() is the same, waited for on the caller's thread.
 // The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach answer tells
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to
@@ -276,7 +276,7 @@ public final class UseLink {
     }
 
     /** One step's admission and run (the deadline's worker): refused once its run finished or the service changed meanwhile. */
-    private Object runStep(UseService service, String op, Map<String, Object> params, StepOrder.Ticket ticket, String by, String chat) throws UseService.UseError {
+    private Object runStep(UseService service, String op, Map<String, Object> params, StepOrder.Ticket ticket, String by) throws UseService.UseError {
         if (!UpdatePhoneGate.beginStep())
             throw new UseService.UseError("unavailable", "Autark is installing its update. Try again when the phone reconnects.");
         try {
@@ -285,7 +285,7 @@ public final class UseLink {
                 if (stopped || service != UseService.current()) throw new UseService.UseError("cancelled", "Phone use stopped on the phone.");
                 if (!UseConsent.agreed(context)) throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
                 if (!order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
-                step = service.beginStep(owner, op, params, ticket.job, by, chat);
+                step = service.beginStep(owner, op, params, ticket.job, by);
             }
             return step.run();
         } finally { UpdatePhoneGate.endStep(); }
@@ -310,7 +310,7 @@ public final class UseLink {
         }
         // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
         long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
-        try { reply.result(deadline.run(() -> runStep(service, op, params, ticket, Json.str(request, "by"), Json.str(request, "chat")), limit)); }
+        try { reply.result(deadline.run(() -> runStep(service, op, params, ticket, Json.str(request, "by")), limit)); }
         catch (StepDeadline.Late late) { reply.error("timeout", StepDeadline.lateMessage(op, late.ms)); }
         catch (UseService.UseError error) { reply.error(error.code, String.valueOf(error.getMessage())); }
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply.error("cancelled", "Phone use stopped on the phone."); }

@@ -31,8 +31,9 @@ import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { phoneStep } from './step.ts';
+import { lineNote, type BubbleInputs } from './bubble-input.ts';
 
-type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & { fileStep?: PhoneFileStep };
+type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & { fileStep?: PhoneFileStep; inputs?: BubbleInputs };
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
@@ -47,6 +48,23 @@ const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true |
 
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: where(ctx), reversible, external: false });
+
+/**
+ * 3.4.13: the person's lines from the phone bubble reach the run that holds the phone in its next phone.* result, below the
+ * result itself – the reverse of phone.say, no chat line (phone/bubble-input.ts). Only this run's own lines; a tool that failed
+ * leaves them for the next result.
+ */
+function withLines<T extends ToolDef>(tool: T, adb: Phone): T {
+  const run = tool.run.bind(tool);
+  return {
+    ...tool,
+    async run(args: never, ctx: ToolContext) {
+      const out = await run(args, ctx);
+      const lines = adb.inputs?.take(ctx.runId) ?? [];
+      return lines.length ? { ...out, content: [...out.content, { type: 'text' as const, text: lineNote(lines) }] } : out;
+    },
+  };
+}
 
 export function phoneTools(adb: Phone): ToolDef[] {
   const step = phoneStep;
@@ -309,7 +327,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
       if (said.answer === 'yes') return text('The person answered ✓: the phone is mine for this task now. I look at the screen (phone.ui_tree) before my first step.');
       const unanswered = (line: string, more?: { answer: string } | { wrote: true }) => ({ ...text(line), structured: { held: true, ...more } }); // no ✓: a waitFor is skipped
       if (said.answer === 'no') return unanswered('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
-      if (said.wrote) return unanswered('The person wrote in the bubble instead of tapping; their line follows as a chat line.', { wrote: true });
+      // 3.4.13: from an app that sends its line to this run (phoneUse.line) it follows in this very result; an older app made a chat line.
+      if (said.wrote) return unanswered(adb.inputs?.has(ctx.runId) ? 'The person wrote in the bubble instead of tapping; their line follows.' : 'The person wrote in the bubble instead of tapping; their line follows as a chat line.', { wrote: true });
       if (said.answer && said.answer !== 'none') return unanswered(`The person tapped "${said.answer}".`, { answer: said.answer });
       return unanswered('No answer within 60 s – the person did not tap. My phone steps run as usual.');
     },
@@ -349,6 +368,6 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   return [
     ...maintenanceTools(adb),
-    ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, wait, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
+    ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, wait, files].map((tool) => ({ ...withLines(tool, adb), worksWhen: PHONE_LINKED })),
   ];
 }

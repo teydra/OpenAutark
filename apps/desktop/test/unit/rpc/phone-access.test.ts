@@ -17,12 +17,13 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { memoryDb, recordingBus } from '../devices/fakes.ts';
 import { rpcFixture, s1Table, TestClient } from './s1-helpers.ts';
 import { MemoryLogger } from '../fakes.ts';
+import { BubbleInputs } from '../../../src/runtime/phone/bubble-input.ts';
 
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
 const LAN: ClientScope = { ...PHONE, secure: false };
 
-function setup(accounts: Record<string, unknown> = {}) {
+function setup(accounts: Record<string, unknown> = {}, more: Record<string, unknown> = {}) {
   const table = new HandlerTable();
   registerProviders(table);
   registerPhoneUse(table);
@@ -40,6 +41,7 @@ function setup(accounts: Record<string, unknown> = {}) {
       add: async () => ({ id: 'acc_1', signInUrl: 'https://claude.ai/oauth/authorize' }),
       ...accounts,
     },
+    ...more,
   } as never;
   const extras = {} as never;
   const aborts: AbortController[] = [];
@@ -206,4 +208,29 @@ test('phone.log crosses the real RPC server with multiline fields', async (t) =>
   assert.deepEqual(await phone.call('phone.log', item), { ok: true });
   assert.deepEqual(log.entries, Array(2).fill({ level: 'warn', message: 'phone log', data: { device: PHONE.deviceId, ...item } }));
   assert.ok((await phone.request('phone.log', { ...item, fields: { nested: {} } })).error);
+});
+
+test('phoneUse.line (3.4.13): only the paired phone itself, for a run that holds it – once per client id, never a chat', async () => {
+  const shown: unknown[][] = [];
+  const holding = new Set(['run_a']);
+  const inputs = new BubbleInputs({ ready: () => true, holds: (job, device) => device === 'dev_phone0000001' && holding.has(job), show: async (...args) => { shown.push(args); } });
+  const { call } = setup({}, { phones: { inputs } });
+  const line = { job: 'run_a', id: 'c1', text: 'take the second link' };
+  await rejects(call('phoneUse.line', line, OWNER), 'forbidden');
+  await rejects(call('phoneUse.line', line, LAN), 'forbidden');
+  await rejects(call('phoneUse.line', line, { ...PHONE, deviceId: 'dev_browser0001' }), 'forbidden');
+  const first = await call('phoneUse.line', line, PHONE);
+  assert.match(first.input, /^pb_/);
+  assert.equal(first.ok, true);
+  assert.equal((await call('phoneUse.line', line, PHONE)).input, first.input, 'a resend is the same line');
+  await rejects(call('phoneUse.line', { ...line, id: 'c2', job: 'run_other' }, PHONE), 'not_found'); // a run that does not hold this phone
+  holding.delete('run_a');
+  await rejects(call('phoneUse.line', { ...line, id: 'c3' }, PHONE), 'not_found'); // the run ended
+  for (const invalid of [{ ...line, id: '' }, { ...line, job: '' }, { ...line, text: '' }, { ...line, extra: 1 }, { job: 'run_a', id: 'x' }, { ...line, text: 'x'.repeat(8001) }]) await rejects(call('phoneUse.line', invalid, PHONE), 'bad_request');
+  assert.deepEqual(shown, []);
+});
+
+test('phoneUse.line without a phone service on this PC is not_found', async () => {
+  const { call } = setup();
+  await rejects(call('phoneUse.line', { job: 'run_a', id: 'c1', text: 'hi' }, PHONE), 'not_found');
 });

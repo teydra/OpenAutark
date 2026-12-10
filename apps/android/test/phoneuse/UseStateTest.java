@@ -35,7 +35,28 @@ public final class UseStateTest {
         personPauseHolds();
         agreedOpensTheJob();
         refusalsAreFacts();
+        aLineBindsToItsHolder();
         System.out.println("UseStateTest: " + assertions + " assertions passed");
+    }
+
+    /** The person's line is for the run the bubble showed: once that run is released, replaced or ended, it may not send (UseService.personWrote asks ownsBubble). */
+    private static void aLineBindsToItsHolder() {
+        UseState state = new UseState();
+        UseState.Run a = run("run_a");
+        UseState.Run b = run("run_b");
+        check(!state.ownsBubble(a), "nobody holds the bubble before a step");
+        state.step(a);
+        state.present(a, same -> {});
+        check(state.ownsBubble(a) && state.ownsBubble(run("run_a")) && !state.ownsBubble(b), "the holder, and only the holder, may send");
+        check(!state.ownsBubble(new UseState.Run(new Object(), "run_a")), "the same job id on another link is not the holder");
+        state.step(b);
+        state.present(b, same -> {});
+        check(!state.ownsBubble(a) && state.ownsBubble(b), "another agent's run replaced it: the old holder's line is refused");
+        state.finished(b, () -> {});
+        check(!state.ownsBubble(b), "a released holder cannot send");
+        state.step(a);
+        state.present(a, same -> {});
+        check(state.ownsBubble(a) && state.end() && !state.ownsBubble(a), "✕ ends the holder: no line after it");
     }
 
     private static void readDoesNotTakeOver() {

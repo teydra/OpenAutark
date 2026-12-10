@@ -2503,7 +2503,13 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   in front); since 19.11.2026 `buttons` (≤ 8 labels ≤ 40) are the AI's own answers – short ones beside the line, longer
   ones as bubbles under it (`phoneuse/SayChoices.java`), the answer is the tapped label – and a run that used a phone
   sends it op `done` when it ends (`run.upserted`), so the bubble goes at once (else 2 min after the last step); `phone.type`
-  answers what the field reads afterwards (masked; a password field is not read back). Setup over adb (installing it
+  answers what the field reads afterwards (masked; a password field is not read back). A line the person types into the
+  bubble (3.4.13) is the reverse of `phone.say`: the app sends `phoneUse.line {job, id, text}` for the exact run the bubble
+  showed (paired phone only; refused `not_found` when phone use is off or that run no longer holds this phone; `id` is the
+  app's durable client id, a resend is the same line); `phone/bubble-input.ts` keeps it until that run's next `phone.*` result,
+  which names it with an opaque one-use `pb_…` id and ends a pending `phone.wait`/question – no chat line. The answer is a
+  `<chat to="pb_…">` block or `chat.send` to that id, from that run only, once: it shows in the same bubble through the
+  `phone.say` transport and never reaches a chat. Setup over adb (installing it
   through the shell, pairing, `adb tcpip`) is the skill `phone-adb`; the app phone's facts are the skill `phone-access`.
 * **Computer use** (`runtime/computer`): a persistent Windows helper (PowerShell with UI Automation,
   `resources/computer/windows-helper.ps1`) and a Linux AT-SPI helper. Tools: screenshot, windows, ui_tree, act (by

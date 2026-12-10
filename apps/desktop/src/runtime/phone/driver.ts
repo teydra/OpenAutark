@@ -28,7 +28,7 @@ export interface PhoneStepOptions {
 }
 
 /** What phone.say brought back: the person's answer when it asked. */
-/** `wrote`: no answer – the person typed into the bubble instead, and that line reaches the agent through the chat. */
+/** `wrote`: no answer – the person typed into the bubble instead, and that line reaches the run through phoneUse.line (an older app: the chat, 3.4.13). */
 export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer; wrote?: true }
 
 export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number } }

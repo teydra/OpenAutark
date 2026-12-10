@@ -5,12 +5,15 @@
 // then reads as not connected right now.
 // Owns: the member declaration. Never: behaviour.
 
+import type { BubbleInputs } from '../phone/bubble-input.ts';
+
 declare module '../contracts.ts' {
   interface RuntimeServices {
     /** The app phones attached now: 'on' – phone use is on, 'off' – attached with phone use off, undefined – not attached;
      *  `here` – the phones attached to this PC at all (phone/drivers.ts PhonesHere), app phones by device id, ADB phones by serial;
-     *  `adbInstalled` – adb is installed on this PC (phone.* can work then, tools/registry.ts). */
-    phones?: { useOf(deviceId: string): 'on' | 'off' | undefined; here?(): { app: string[]; adb: string[] }; adbInstalled?(): boolean };
+     *  `adbInstalled` – adb is installed on this PC (phone.* can work then, tools/registry.ts);
+     *  `inputs` – the person's lines from the phone bubble and the answers to them (3.4.13, phone/bubble-input.ts). */
+    phones?: { useOf(deviceId: string): 'on' | 'off' | undefined; here?(): { app: string[]; adb: string[] }; adbInstalled?(): boolean; inputs?: BubbleInputs };
   }
 }
 
