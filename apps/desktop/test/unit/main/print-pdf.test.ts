@@ -51,6 +51,14 @@ test('print: the page is served to its own window, which is closed after the job
   assert.match(HTML_PAGE_CSP, /^default-src 'none'; /, 'no script, nothing loaded');
 });
 
+test('print: <link> and <iframe> reach the window as inert <meta>, whatever their spelling; a link to click stays', async () => {
+  const { made } = printer();
+  const page = '<LINK\nrel="dns-prefetch" href="//h.invalid"><link/rel=preconnect href="//h.invalid"><IFRAME srcdoc="&lt;link>"></iframe><a href="http://h.invalid/x">Beleg</a>';
+  const served = new TextDecoder().decode(await made.print(page));
+  assert.doesNotMatch(served, /<(link|iframe)[\s/>]/i);
+  assert.match(served, /<a href="http:\/\/h\.invalid\/x">Beleg<\/a>/);
+});
+
 test('print: a page that never loads ends in a timeout and its window goes', async () => {
   const { made, log, timers } = printer(() => new Promise<void>(() => undefined));
   const job = made.print('<p>stuck</p>');

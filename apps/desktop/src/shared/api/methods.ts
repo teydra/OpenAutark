@@ -206,6 +206,7 @@ export interface Methods {
   /** identity-sync P8: a stored file's bytes at `offset` (at most 1 MiB, base64) with the whole size – a phone reads big files in pieces. */
   'files.piece': { params: { id: string; offset?: number }; result: { data: string; size: number; mime: string } };
   'files.open': { params: { id: string; reveal?: boolean }; result: { ok: true } }; // owner scope
+  'files.print': { params: { id: string }; result: FileRef }; // 09.12.2026 (22.4.6): a stored HTML page (≤ 2 MB) as its A4 PDF (the one print path, host.printPdf), stored under its name; owner scope on a secure transport
   /** Added by package C2: open a deliverable by its workspace path (`file` block: Open / Show in folder). Owner scope. */
   'files.openPath': { params: { path: string; reveal?: boolean; anywhere?: boolean }; result: { ok: true } }; // anywhere: outside the workspace and data folder too (the file tab)
 }
