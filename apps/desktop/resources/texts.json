@@ -37,8 +37,8 @@
    "minApp": "0.3.34"
   },
   "prompts/standard.md": {
-   "v": 36,
-   "sha256": "a0727a6f7d3de11455dacb6733ad5b460af6c5165bca21220b643f7b3b9b9e11",
+   "v": 37,
+   "sha256": "ed0c5b91ffb41a4da0255ba72ec32a64746a3813a303926b43acf8e0ccfc6ef2",
    "minApp": "0.3.46"
   },
   "prompts/subconscious.md": {
