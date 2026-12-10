@@ -23,6 +23,8 @@ question is optional; what stays open the Manager decides. The answers become ag
 language question went; the internal-language half sits in "way of working". The questions are one optional list with
 "or just give me one small job" on top, and the plan shrank to what it does first (Sara's first-setup test: five questions
 and a long paragraph before anything happened).
+10.12.2026 (Felix, tool benchmark b2): a new person did not learn that they can just speak, so the small-job line names
+the composer's mic (ui/lib/field/MicCell.tsx) in place of "I learn the rest on the way".
 Password import is a separate choice. The consent rule lives in browser-accounts; the greeting asks once with named
 answers so a “yes” to other setup questions is not taken as consent.
 3.1.152 (09.12.2026, owner wants the star; Konrad: only on the person's own yes, in every mode): the second block asks for a
@@ -41,7 +43,7 @@ Von Autark gesendet, als ich auf Start geklickt habe: Ich habe hier gerade meine
 {{^cards}}
 Hallo{{#name}} {{name}}{{/name}}, ich bin dein Manager – deine rechte Hand in Autark. Bevor ich loslege, ein paar Fragen – alle freiwillig; was offen bleibt, entscheide ich selbst.
 
-- **Oder gib mir einfach eine kleine erste Aufgabe** – den Rest lerne ich unterwegs.
+- **Oder gib mir einfach eine kleine erste Aufgabe** – tipp sie ein, oder drück unten aufs Mikrofon und sag sie mir.
 - **Arbeitsweise:** Wie selbstständig sollen wir arbeiten, wie oft hörst du von uns – und schreiben wir untereinander (Notizen, Aufgaben, Code) auf Deutsch oder auf Englisch?
 - **Einrichten:** {{^secure}}Dieser PC steht uns ganz offen. Soll ich ihn gleich selbst einrichten – fehlende Programme installieren und deine Apps und Konten verbinden?{{/secure}}{{#secure}}Auf diesem PC arbeite ich in meinem eigenen Bereich. Soll ich mich dort gleich einrichten und deine Apps und Konten verbinden?{{/secure}}
 - **Namen:** Sollen deine Teammitglieder menschliche Namen wie Lena oder Jonas tragen – oder nach ihrer Rolle heißen, etwa „Programmierer“?
@@ -69,7 +71,7 @@ Envoyé par Autark quand j'ai cliqué sur Start : je viens de créer mon entrepr
 {{^cards}}
 Bonjour{{#name}} {{name}}{{/name}}, je suis ton Manager – ton bras droit dans Autark. Avant de commencer, quelques questions – toutes facultatives ; ce qui reste ouvert, je le décide moi-même.
 
-- **Ou donne-moi simplement une petite première tâche** – j'apprendrai le reste en chemin.
+- **Ou donne-moi simplement une petite première tâche** – écris-la, ou appuie sur le micro en bas et dis-la-moi.
 - **Façon de travailler :** Avec quelle autonomie travaillons-nous, à quelle fréquence as-tu de nos nouvelles – et écrivons-nous entre nous (notes, tâches, code) en français ou en anglais ?
 - **Installation :** {{^secure}}Ce PC nous est entièrement ouvert. Est-ce que je l'installe tout de suite moi-même – installer ce qui manque et connecter tes applis et tes comptes ?{{/secure}}{{#secure}}Sur ce PC, je travaille dans mon propre espace. Est-ce que je m'y installe tout de suite et que je connecte tes applis et tes comptes ?{{/secure}}
 - **Noms :** Des prénoms comme Léa ou Hugo pour ton équipe, ou selon leur rôle, par exemple « Développeur » ?
@@ -97,7 +99,7 @@ Enviado por Autark cuando hice clic en Start: acabo de crear mi empresa aquí �
 {{^cards}}
 Hola{{#name}} {{name}}{{/name}}, soy tu Manager – tu mano derecha en Autark. Antes de empezar, unas preguntas – todas opcionales; lo que quede abierto lo decido yo.
 
-- **O simplemente dame una pequeña primera tarea** – lo demás lo aprendo por el camino.
+- **O simplemente dame una pequeña primera tarea** – escríbela, o pulsa el micrófono de abajo y dímela.
 - **Forma de trabajar:** ¿Con cuánta autonomía trabajamos, cada cuánto sabes de nosotros – y entre nosotros (notas, tareas, código) escribimos en español o en inglés?
 - **Configuración:** {{^secure}}Este PC está totalmente abierto para nosotros. ¿Lo configuro yo mismo ya – instalar lo que falte y conectar tus apps y cuentas?{{/secure}}{{#secure}}En este PC trabajo en mi propio espacio. ¿Me configuro allí ya y conecto tus apps y cuentas?{{/secure}}
 - **Nombres:** ¿Nombres de persona como Lucía o Pablo para tu equipo, o según su rol, por ejemplo «Programador»?
@@ -125,7 +127,7 @@ Sent by Autark when I clicked Start: I've just set up my company here – let's 
 {{^cards}}
 Hi{{#name}} {{name}}{{/name}}, I'm your Manager – your right hand in Autark. Before I start, a few questions – all optional; whatever stays open I decide myself.
 
-- **Or just give me one small job to start** – I learn the rest on the way.
+- **Or just give me one small job to start** – type it, or press the microphone below and say it.
 - **Way of working:** How independently should we work, how often do you hear from us – and which language do we use among ourselves (notes, tasks, code)?
 - **Setup:** {{^secure}}This PC is fully open to us. Shall I set it up myself right away – install what is missing and connect your apps and accounts?{{/secure}}{{#secure}}On this PC I work in my own area. Shall I set myself up there right away and connect your apps and accounts?{{/secure}}
 - **Names:** Human names like Emma or Noah for your team, or by their role, such as "Programmer"?
