@@ -7,6 +7,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { GoogleMirror } from '../../../src/runtime/calendar/sources/google-mirror.ts';
+import { SourcesRepo } from '../../../src/runtime/calendar/sources/repo.ts';
 import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts';
 import { PC, tick } from './fixture.ts';
 import { BOTH_SCOPES } from './google-fake.ts';
@@ -84,7 +86,7 @@ test('without the app-calendar scope nothing is written and the source is not wr
   google.grantedScope = BOTH_SCOPES;
 });
 
-test('a sync repairs failed writes, deletes mirrors of rows that went and makes a deleted Workforce calendar again', async () => {
+test('a sync repairs failed writes, deletes mirrors of rows that went and preserves the calendar id on 404', async () => {
   const { google, w, connect } = await setup();
   const { source } = await connect();
   const calendarId = [...google.calendars.keys()][0];
@@ -104,8 +106,40 @@ test('a sync repairs failed writes, deletes mirrors of rows that went and makes 
   google.calendars.clear(); // the person deleted the Workforce calendar in Google
   w.clock.advance(60_000);
   await w.sources.sync(source.id);
-  assert.equal(google.calendars.size, 1);
-  assert.notEqual([...google.calendars.keys()][0], calendarId);
-  assert.deepEqual(google.mirrors().map((mirror) => mirror.extendedProperties!.private!.eventId), [block.id]);
-  assert.equal(w.sourceRows()[0].write_calendar_id, [...google.calendars.keys()][0]);
+  assert.equal(google.calendars.size, 0);
+  assert.equal(w.sourceRows()[0].write_calendar_id, calendarId, 'a 404 does not discard the known id');
+});
+
+
+test('creation is shared in flight and ambiguous outcomes survive a new mirror instance', async () => {
+  const { w, connect } = await setup();
+  const { source } = await connect();
+  const repo = new SourcesRepo(w.db);
+  repo.patch(source.id, { writeCalendarId: null });
+  const deps = { s: w.s, repo, google: {} as never, selfPc: () => PC, zone: () => 'Europe/Vienna', reconnect: () => {} };
+  const row = repo.get(source.id)!;
+  let calls = 0;
+  let reject!: (error: Error) => void;
+  const api = { createCalendar: () => { calls++; return new Promise<string>((_, fail) => { reject = fail; }); } } as never;
+  const mirror = new GoogleMirror(deps);
+  const first = (mirror as any).calendarOf(row, api) as Promise<string>;
+  const second = (mirror as any).calendarOf(row, api) as Promise<string>;
+  assert.equal(calls, 1);
+  reject(new Error('connection lost'));
+  await Promise.all([assert.rejects(first, /may have succeeded/), assert.rejects(second, /may have succeeded/)]);
+  const restarted = new GoogleMirror(deps);
+  await assert.rejects((restarted as any).calendarOf(row, api), /may have succeeded/);
+  assert.equal(calls, 1);
+});
+
+
+test('confirmed create stores the id and clears its crash journal', async () => {
+  const { w, connect } = await setup();
+  const { source } = await connect();
+  const repo = new SourcesRepo(w.db);
+  repo.patch(source.id, { writeCalendarId: null });
+  assert.equal(repo.beginMirrorCreate(source.id), true);
+  repo.finishMirrorCreate(source.id, 'confirmed-id');
+  assert.equal(repo.get(source.id)?.writeCalendarId, 'confirmed-id');
+  assert.equal(repo.beginMirrorCreate(source.id), true);
 });

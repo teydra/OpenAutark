@@ -1,6 +1,5 @@
 // The calendar's own rows mirrored into Google (B-041 track G, contract §5.6 "Sources mirror via onLocalChange"): the
-// to-do blocks and events made in the app go into the person's "Workforce" calendar (created on first use, again
-// when the person deleted it). Every local change (CalendarService.onLocalChange) queues its row id; one worker
+// to-do blocks and events made in the app go into the person's "Workforce" calendar (created on first use). Every local change (CalendarService.onLocalChange) queues its row id; one worker
 // writes the row as it is then (gone or no longer a local row → its mirror is deleted), one call at a time. A sync
 // reconciles the window (−7 … +60 days): missing or changed mirrors are written, mirrors of rows that went are
 // deleted – so a write that failed offline is repaired at the next sync, never by a timer. Only the PC set as
@@ -15,7 +14,6 @@ import type { GoogleApi } from './google-api.ts';
 import { ReconnectNeeded } from './google-auth.ts';
 import { mirrorBody, mirrored, mirrorId, sameMirror, WORKFORCE_CALENDAR, type GoogleEvent, type GoogleEventBody } from './google-events.ts';
 import type { GoogleCalendar, SyncWindow } from './google.ts';
-import { HttpFailure } from './http.ts';
 import type { SourceRecord, SourcesRepo } from './repo.ts';
 
 export interface MirrorDeps {
@@ -34,6 +32,7 @@ export class GoogleMirror {
   private readonly queue = new Set<string>();
   private running = false;
   private stopped = false;
+  private readonly creates = new Map<string, Promise<string>>();
 
   constructor(d: MirrorDeps) {
     this.d = d;
@@ -70,20 +69,13 @@ export class GoogleMirror {
   }
 
   /** Writes the window's mirrors (called by the source's sync after reading). */
-  async reconcile(source: SourceRecord, api: GoogleApi, window: SyncWindow, again = true): Promise<void> {
+  async reconcile(source: SourceRecord, api: GoogleApi, window: SyncWindow): Promise<void> {
     if (!this.writes(source)) return;
     const pc = this.d.selfPc();
     const calendarId = await this.calendarOf(source, api);
-    let remote: GoogleEvent[];
-    try {
-      remote = (await api.listEvents(calendarId, {
-        timeMin: new Date(window.from).toISOString(), timeMax: new Date(window.to).toISOString(), singleEvents: 'true', privateExtendedProperty: `pcId=${pc}`,
-      })).items;
-    } catch (error) {
-      if (!(error instanceof HttpFailure && error.status === 404) || !again) throw error;
-      this.d.repo.patch(source.id, { writeCalendarId: null }); // the person deleted the calendar: it is made again
-      return this.reconcile({ ...source, writeCalendarId: undefined }, api, window, false);
-    }
+    const remote: GoogleEvent[] = (await api.listEvents(calendarId, {
+      timeMin: new Date(window.from).toISOString(), timeMax: new Date(window.to).toISOString(), singleEvents: 'true', privateExtendedProperty: `pcId=${pc}`,
+    })).items;
     const byRow = new Map<string, GoogleEvent>();
     for (const event of remote) { const rowId = event.extendedProperties?.private?.eventId; if (rowId && event.status !== 'cancelled') byRow.set(rowId, event); }
     for (const row of this.calendar.inRange(source.ownerId, window.from, window.to)) {
@@ -101,13 +93,28 @@ export class GoogleMirror {
     return mirrorBody(row, { title: task?.title, pcId: this.d.selfPc(), zone: this.d.zone() });
   }
 
-  /** The "Workforce" calendar's id (created when the source has none yet). */
+  /** The "Workforce" calendar's id (created when the source has none yet and no uncertain prior attempt). */
   private async calendarOf(source: SourceRecord, api: GoogleApi): Promise<string> {
     const known = this.d.repo.get(source.id)?.writeCalendarId;
     if (known) return known;
-    const id = await api.createCalendar(WORKFORCE_CALENDAR, this.d.zone());
-    this.d.repo.patch(source.id, { writeCalendarId: id });
-    return id;
+    const pending = this.creates.get(source.id);
+    if (pending) return pending;
+    const create = this.createCalendar(source, api);
+    this.creates.set(source.id, create);
+    try { return await create; } finally { this.creates.delete(source.id); }
+  }
+
+  private async createCalendar(source: SourceRecord, api: GoogleApi): Promise<string> {
+    if (!this.d.repo.beginMirrorCreate(source.id)) {
+      throw new Error('Google calendar creation may have succeeded. Check Google Calendar for the app calendar and contact support before reconnecting; no new calendar was created.');
+    }
+    try {
+      const id = await api.createCalendar(WORKFORCE_CALENDAR, this.d.zone());
+      this.d.repo.finishMirrorCreate(source.id, id);
+      return id;
+    } catch (error) {
+      throw new Error('Google calendar creation may have succeeded. Check Google Calendar for the app calendar and contact support before reconnecting; no new calendar will be created automatically.', { cause: error });
+    }
   }
 
   private async drain(): Promise<void> {
@@ -133,13 +140,6 @@ export class GoogleMirror {
     const row = this.calendar.get(rowId);
     const eventId = mirrorId(this.d.selfPc(), rowId);
     if (!row || !mirrored(row) || row.ownerId !== source.ownerId) { await api.deleteEvent(calendarId, eventId); return; }
-    try {
-      await api.putEvent(calendarId, eventId, this.bodyOf(row));
-    } catch (error) {
-      if (!(error instanceof HttpFailure && error.status === 404)) throw error;
-      this.d.repo.patch(source.id, { writeCalendarId: null }); // the calendar is gone: made again on the next write
-      const fresh = await this.calendarOf({ ...source, writeCalendarId: undefined }, api);
-      await api.putEvent(fresh, eventId, this.bodyOf(row));
-    }
+    await api.putEvent(calendarId, eventId, this.bodyOf(row));
   }
 }

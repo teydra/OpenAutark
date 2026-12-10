@@ -54,6 +54,8 @@ export interface SourceState {
 }
 
 const KV_NS = 'calendar-sources';
+// Local crash journal, not a distributed lock across PCs.
+const CREATE_NS = 'calendar-google-mirror-create';
 
 function toRecord(row: Row): SourceRecord {
   const record: SourceRecord = {
@@ -120,6 +122,19 @@ export class SourcesRepo {
       values.push(typeof value === 'boolean' ? int(value) : (value as string | number | null));
     }
     if (sets.length) this.db.run(`UPDATE calendar_sources SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
+  }
+
+  /** Claim before POST; a surviving claim means its outcome must be checked, never retried blindly. */
+  beginMirrorCreate(id: string): boolean {
+    return this.kv.insert(CREATE_NS, id, true, Date.now());
+  }
+
+  finishMirrorCreate(id: string, calendarId: string): void {
+    this.db.tx(() => {
+      if (!this.get(id)) throw new Error('Calendar source was removed during creation');
+      this.patch(id, { writeCalendarId: calendarId });
+      this.kv.delete(CREATE_NS, id);
+    });
   }
 
   delete(id: string): void {
