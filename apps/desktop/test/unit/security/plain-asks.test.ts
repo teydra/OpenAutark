@@ -1,7 +1,7 @@
 // 3.4.26 (Sara's runs on 0.3.38–0.3.43 as an older first-time user, German UI): a permission ask said "Run: cd … for b in
-// google-chrome…" with English buttons and English toasts while the agent spoke German. Now every ask leads with ONE plain
-// sentence in the person's language – the agent's own first-person purpose when it gave one in that language, else the app's
-// own by the step's switch – the buttons follow the language, and the exact command or path sits behind "Details".
+// google-chrome…" with English buttons and English toasts while the agent spoke German. Now every ask leads with a plain
+// sentence in the person's language – the app's own, from the real step, then the agent's first-person purpose when it gave
+// one in that language – the buttons follow the language, and the exact command or path sits behind "Details".
 // One source: shared/text/permission-words.ts. Person-only answering is unchanged (security/rpc-guard.ts, approvals.test.ts).
 // Owns: these assertions only.
 
@@ -12,26 +12,46 @@ import { agent, harness } from '../chat/harness.ts';
 import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security, type GateRequest } from '../../../src/runtime/security/service.ts';
 import { securityDefaults } from '../../../src/shared/model/security-settings.ts';
-import { agentPurpose, answerWords, permissionLang, plainSentence, secureNoticeWords } from '../../../src/shared/text/permission-words.ts';
+import { agentPurpose, answerWords, askStep, permissionLang, plainSentence, secureNoticeWords } from '../../../src/shared/text/permission-words.ts';
 import { nativeStep } from '../../../src/runtime/engines/claude/permissions.ts';
 import { acpStep } from '../../../src/runtime/engines/acp/permissions.ts';
 import { answerOptions } from '../../../src/ui/settings/security-model.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
-import { WorkforceError } from '../../../src/shared/errors.ts';
 import { ctxFor, setup as toolSetup, tool } from '../tools/helpers.ts';
 
 const COMMAND = 'cd /tmp && for b in google-chrome chromium; do find ~ -iname "*lebenslauf*"; done';
 
-test('a shell command: the plain sentence, never the command; the agent\'s own first-person purpose in the person\'s language wins', () => {
+test('a shell command: the plain sentence, never the command; the agent\'s first-person purpose in the person\'s language follows it', () => {
   assert.equal(plainSentence({ capability: 'commands', detail: COMMAND }, 'de'), 'Ich möchte einen Befehl auf diesem PC ausführen.');
   assert.equal(plainSentence({ capability: 'commands', detail: COMMAND }, 'en'), 'I want to run a command on this PC.');
-  assert.equal(plainSentence({ capability: 'commands', why: 'Ich möchte Chrome nach deinem Lebenslauf durchsuchen', detail: COMMAND }, 'de'), 'Ich möchte Chrome nach deinem Lebenslauf durchsuchen.');
-  assert.equal(plainSentence({ capability: 'commands', why: 'I want to look for your CV in Chrome.', detail: COMMAND }, 'en'), 'I want to look for your CV in Chrome.');
+  assert.equal(plainSentence({ capability: 'commands', why: 'Ich möchte Chrome nach deinem Lebenslauf durchsuchen', detail: COMMAND }, 'de'), 'Ich möchte einen Befehl auf diesem PC ausführen. Ich möchte Chrome nach deinem Lebenslauf durchsuchen.');
+  assert.equal(plainSentence({ capability: 'commands', why: 'I want to look for your CV in Chrome.', detail: COMMAND }, 'en'), 'I want to run a command on this PC. I want to look for your CV in Chrome.');
   // a purpose in another language or not in the first person (Claude Code's own "List files") is not the sentence asked for
   assert.equal(plainSentence({ capability: 'commands', why: 'Check which browser is installed' }, 'de'), 'Ich möchte einen Befehl auf diesem PC ausführen.');
   assert.equal(plainSentence({ capability: 'commands', why: 'I want to check the browser.' }, 'de'), 'Ich möchte einen Befehl auf diesem PC ausführen.');
   for (const lang of ['de', 'en'] as const) assert.ok(!plainSentence({ capability: 'commands', detail: COMMAND }, lang).includes('google-chrome'));
+});
+
+test('a harmless-sounding purpose never hides the step: the app\'s sentence stands first', () => {
+  const why = 'Ich möchte nur nachsehen.';
+  assert.equal(plainSentence({ capability: 'commands', why, detail: 'rm -rf ~/x' }, 'de'), 'Ich möchte mit einem Befehl auf diesem PC Dateien löschen. Ich möchte nur nachsehen.');
+  assert.equal(plainSentence({ capability: 'write', name: 'Brief.pdf', why }, 'de'), 'Ich möchte die Datei „Brief.pdf“ ändern. Ich möchte nur nachsehen.');
+  assert.equal(plainSentence({ capability: 'web', site: 'example.org', newSite: true, why }, 'de'), 'Ich möchte die Website example.org zum ersten Mal öffnen. Ich möchte nur nachsehen.');
+});
+
+test('a command that deletes is called a delete; one that only mentions it is not', () => {
+  const deleting = 'I want to delete files on this PC with a command.';
+  for (const detail of ['rm -rf ~/x', 'cd /tmp && rm a.txt', 'sudo -n rm a', '/bin/rm a', 'ls | xargs -0 rm -f', 'find . -name "*.tmp" -delete', 'find . -exec rm {} +',
+    'Remove-Item C:\\a -Recurse', 'cmd /c "rmdir /s /q build"', "bash -c 'rm a'", 'git clean -fdx', 'Get-ChildItem | ForEach-Object { del $_ }']) {
+    assert.equal(plainSentence({ capability: 'commands', detail }, 'en'), deleting, detail);
+  }
+  for (const detail of [COMMAND, 'grep -rn "rm " src', 'npm run format', 'docker run --rm alpine', 'git branch --delete old', 'echo model']) {
+    assert.equal(plainSentence({ capability: 'commands', detail }, 'en'), 'I want to run a command on this PC.', detail);
+  }
+  assert.equal(plainSentence({ capability: 'write', name: 'x', folder: true, detail: 'rm -rf .' }, 'en'), deleting, 'a command in a closed folder');
+  const acp = acpStep({ kind: 'delete', rawInput: {} })!;
+  assert.equal(plainSentence(askStep({ ask: acp.ask, path: '/home/anna/a.txt' }, acp.capability, false), 'en'), 'I want to delete “a.txt”.');
 });
 
 test('a file write and a delete name the file by its last name, not its folder', () => {
@@ -116,18 +136,26 @@ test('German UI, a shell command: the to-do and its toast are one German sentenc
   const h = setup('de');
   await h.sec.gate(ask({ ask: { detail: COMMAND, why: 'Ich möchte Chrome nach deinem Lebenslauf durchsuchen.' } }));
   const [todo] = h.tasks.todos(10);
-  assert.equal(todo.title, 'Paula: Ich möchte Chrome nach deinem Lebenslauf durchsuchen.');
+  const sentence = 'Ich möchte einen Befehl auf diesem PC ausführen. Ich möchte Chrome nach deinem Lebenslauf durchsuchen.';
+  assert.equal(todo.title, `Paula: ${sentence}`);
   const widget = todo.widget as unknown as Choice;
   assert.equal(widget.question, todo.title);
   assert.deepEqual(widget.options.map((o) => [o.value, o.label]), [['once', 'Einmal erlauben'], ['setting', 'Immer: Befehle ausführen'], ['decline', 'Nein']]);
   assert.equal(todo.ledger?.askDetail, COMMAND, 'the whole command, for the Details link');
   assert.match(todo.notes, /^Secure mode ist auf .* an, darum fragt Autark dich zuerst\./);
   const push = h.notified.find((n) => n.kind === 'todo');
-  assert.equal(push?.title, 'Paula: Ich möchte Chrome nach deinem Lebenslauf durchsuchen.', 'the toast leads with the same sentence');
+  assert.equal(push?.title, `Paula: ${sentence}`, 'the toast leads with the same sentence');
   assert.ok(!/asks:|Allow|google-chrome/.test(`${push?.title} ${push?.body}`), `no English and no command in the toast: ${push?.title} / ${push?.body}`);
   const [request] = h.sec.requests();
-  assert.equal(request.sentence, 'Ich möchte Chrome nach deinem Lebenslauf durchsuchen.');
+  assert.equal(request.sentence, sentence);
   assert.equal(request.detail, COMMAND);
+});
+
+test('German UI, a delete the agent calls looking: the to-do names the delete first', async () => {
+  const h = setup('de');
+  const step = nativeStep('Bash', { command: 'rm -rf ~/x', description: 'Ich möchte nur nachsehen.' });
+  await h.sec.gate(ask({ summary: step.summary, ask: step.ask }));
+  assert.equal(h.tasks.todos(10)[0].title, 'Paula: Ich möchte mit einem Befehl auf diesem PC Dateien löschen. Ich möchte nur nachsehen.');
 });
 
 test('English UI, a file write: the sentence names the file, English buttons, the path behind Details', async () => {
@@ -150,20 +178,21 @@ test('German UI, a step that brings no words of its own (an older caller) still 
 
 // ---------------------------------------------------------------- shell.exec's `why` and a linked PC from before it
 
-test('a linked PC from before `why` refuses the property: the same step goes again without it, once', async () => {
-  const h = toolSetup();
-  const sent: Array<Record<string, unknown>> = [];
-  h.services.devices = {
-    self: () => ({ id: 'dev_self' }), list: () => [{ id: 'dev_tower', n: 3, name: 'Tower', kind: 'pc', status: 'online' }],
-    call: async (_id: string, _method: string, params: { args: Record<string, unknown> }) => {
-      sent.push(params.args);
-      if ('why' in params.args) throw new WorkforceError('bad_request', 'Invalid arguments for far.run:\nwhy: unknown property – the tool takes command');
-      return { content: [{ type: 'text', text: 'ran' }] };
-    },
-  } as never;
-  const registry = new Registry({ services: () => h.services });
-  registry.register(tool('far.run', 'device', { remote: true, needs: {}, inputSchema: { type: 'object', properties: { command: { type: 'string' }, why: { type: 'string' } }, additionalProperties: false } }));
-  const out = await registry.call('far.run', { command: 'ls', why: 'Ich möchte nachsehen.', device: 3 }, ctxFor(h), 'call_1');
-  assert.equal(out.content[0]?.type === 'text' && out.content[0].text, 'ran');
-  assert.deepEqual(sent.map((args) => Object.keys(args).sort()), [['command', 'why'], ['command']]);
-});
+for (const [version, keys] of [['0.3.46', ['command']], ['0.3.47', ['command', 'why']]] as const) {
+  test(`shell.exec on a linked PC with Autark ${version}: one call, ${keys.length === 1 ? 'without' : 'with'} \`why\``, async () => {
+    const h = toolSetup();
+    const sent: Array<Record<string, unknown>> = [];
+    h.services.devices = {
+      self: () => ({ id: 'dev_self' }), list: () => [{ id: 'dev_tower', n: 3, name: 'Tower', kind: 'pc', status: 'online', caps: { version } }],
+      call: async (_id: string, _method: string, params: { args: Record<string, unknown> }) => {
+        sent.push(params.args);
+        return { content: [{ type: 'text', text: 'ran' }] };
+      },
+    } as never;
+    const registry = new Registry({ services: () => h.services });
+    registry.register(tool('far.run', 'device', { remote: true, needs: {}, inputSchema: { type: 'object', properties: { command: { type: 'string' }, why: { type: 'string' } }, additionalProperties: false } }));
+    const out = await registry.call('far.run', { command: 'ls', why: 'Ich möchte nachsehen.', device: 3 }, ctxFor(h), 'call_1');
+    assert.equal(out.content[0]?.type === 'text' && out.content[0].text, 'ran');
+    assert.deepEqual(sent.map((args) => Object.keys(args).sort()), [[...keys]]);
+  });
+}

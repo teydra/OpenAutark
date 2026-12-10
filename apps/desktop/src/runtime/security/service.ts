@@ -355,7 +355,8 @@ export class Security implements SecurityService {
     const s = this.services();
     try {
       const who = s.org?.get(agentId)?.name ?? agentName?.slice(0, 80) ?? agentId;
-      const step = sentence.replace(/\s+/g, ' ').trim().slice(0, 220);
+      const line = sentence.replace(/\s+/g, ' ').trim();
+      const step = line.length > 360 ? `${line.slice(0, 359)}…` : line; // room for the app's sentence and the agent's purpose
       s.chats?.status(chatId, { type: 'note', text: blockedWords(who, step, why, this.lang()), details: { blocked: true, agentId } });
     } catch (error) {
       s.log.warn('blocked line not posted', { chatId, error: String(error) });
@@ -406,7 +407,7 @@ const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, a
  * into an invented "Einstellungen › Sicherheit"): the answer says "Secure mode" in those words and the labels stay the app's
  * English ones, whatever language the answer is in. A refused step (`asked` false: nothing waits) comes with where to
  * switch; one whose request waits does not: the request card itself carries the reason and the way (tasks/approval-todo.ts
- * secureNotes), and the answer tells the person to open that request (waitingText; 09.12.2026 a first-day user was sent to
+ * approvalNotes), and the answer tells the person to open that request (waitingText; 09.12.2026 a first-day user was sent to
  * Settings while the ask stood open).
  */
 export function secureReasonText(capability: SecuritySwitch, name: string, asked = false): string {

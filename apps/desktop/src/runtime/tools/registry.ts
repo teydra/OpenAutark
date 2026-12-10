@@ -33,6 +33,7 @@ import type { RuntimeServices, ToolRegistry } from '../contracts.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
 import { toErrorData, WorkforceError } from '../../shared/errors.ts';
+import { compareAppVersions } from '../../shared/model/devices.ts';
 import type { ActionDescription, Guest, GuestCall, SurfaceWatch, ToolContext, ToolDef, ToolOutput, ToolSpec, WorksWhen } from './types.ts';
 import { DEVICE_ARG, failure } from './types.ts';
 import { admit, forGuest, guestContext, guestGate } from './guest.ts'; // Einfach-Runde 2, point 24
@@ -73,6 +74,9 @@ export function matchesPatterns(name: string, patterns: string[] | undefined): b
   }
   return allowed;
 }
+
+/** The first Autark that accepts shell.exec's `why` (3.4.26). */
+const WHY_SINCE = '0.3.47';
 
 /**
  * What a guest's caller (a linked PC, another company) reads of a tool's throw: the same error – its class, code, retry time and
@@ -352,19 +356,16 @@ export class Registry implements ToolRegistry {
     // Nothing ran there when the dial failed or was stopped (reachable: false) or that PC refused the call before
     // its tool ran (PEER_REFUSALS): a plain failure, never unknown.
     let result: unknown;
+    // shell.exec's `why` only words that PC's permission ask, and an older Autark refuses the property. Decided before sending:
+    // that PC journals its refusal under this callId, so a resend without `why` would only get the refusal back.
+    const older = input.why !== undefined && compareAppVersions(ctx.services.devices.list().find((device) => device.id === ctx.deviceId)?.caps?.version ?? '', WHY_SINCE) < 0;
+    const { why: _why, ...withoutWhy } = input;
     const call = (args: Record<string, unknown>) => ctx.services.devices.call(ctx.deviceId!, 'tools.call', {
       name: tool.name, args, agentId: ctx.agent.id, agentName: ctx.agent.name, runId: ctx.runId, callId: ctx.callId, // point 24: a resend gets its result there
       conversationId: ctx.conversationId, taskId: ctx.taskId, mode: ctx.mode,
     }, ctx.signal);
     try {
-      try {
-        result = await call(input);
-      } catch (error) {
-        // 3.4.26: shell.exec's `why` only words that PC's permission ask; an Autark from before it refuses the property, so the same step goes without it
-        if (!(input.why !== undefined && nothingRan(error) && error.code === 'bad_request' && error.message.includes('why: unknown property'))) throw error;
-        const { why: _why, ...rest } = input;
-        result = await call(rest);
-      }
+      result = await call(older ? withoutWhy : input);
     } catch (error) {
       if (!nothingRan(error)) throw error;
       // An Autark from before `waitFor` refuses the argument itself, as a property it does not know.

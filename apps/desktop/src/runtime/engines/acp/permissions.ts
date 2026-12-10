@@ -32,8 +32,8 @@ export function acpStep(call: Record<string, unknown>): { capability: SecuritySw
   // What it does – its command, files, URL – never the title the CLI words for the person (native-gate.ts effectOf).
   const url = need.web === 'url' ? str(raw.url) : undefined;
   const site = url ? siteOfUrl(url) : ''; // 25.11.2026: web 'chosen' asks once per new site
-  const ask = { ...(command ? { detail: command } : {}), ...(title ? { why: title } : {}) }; // a title in the first person is the CLI's own purpose line
-  return { capability, paths, summary: clip(summary), tool: kind, args: effectOf({ ...raw, ...(paths.length ? { paths } : {}) }), ...(site ? { site } : {}), ...(command || title ? { ask } : {}) };
+  const ask: AskAbout = { ...(kind === 'delete' ? { verb: 'delete' as const } : {}), ...(command ? { detail: command } : {}), ...(title ? { why: title } : {}) }; // a title in the first person is the CLI's own purpose line
+  return { capability, paths, summary: clip(summary), tool: kind, args: effectOf({ ...raw, ...(paths.length ? { paths } : {}) }), ...(site ? { site } : {}), ...(Object.keys(ask).length ? { ask } : {}) };
 }
 
 /** The gate's answer to an own tool call's permission request: true lets it run. */

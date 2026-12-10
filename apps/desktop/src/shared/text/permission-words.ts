@@ -1,7 +1,8 @@
 // The words of a permission ask, in German and English (10.12.2026, task 3.4.26: an older user in Secure mode saw
 // "Run: cd … for b in google-chrome…" with English buttons while the agent spoke German). Every ask leads with one plain
-// sentence – what the agent wants to do, in the first person – and keeps the exact step behind "Details". The sentence is
-// the agent's own purpose when it gave one in the person's language, else the app's own by the switch that holds the step.
+// sentence – what the agent wants to do, in the first person – and keeps the exact step behind "Details". That sentence is
+// always the app's own, built from the real tool and its arguments; the agent's purpose, when it gave one in the person's
+// language, only follows it – never replaces it (an agent could write "I only want to look" over a delete).
 // One home for both sides: the runtime writes the to-do, its push and the "Blocked" line (runtime/security/service.ts,
 // runtime/tasks/approval-todo.ts), the UI the waiting line, Settings › Security and the Secure-mode notice.
 // Owns: these words and which language they come in. Never: reads settings, decides a step or asks anything.
@@ -115,12 +116,26 @@ export function askStep(req: { ask?: AskAbout; path?: string; app?: string; site
 /** The exact step behind "Details": the step's own whole text (a command with its line breaks), else its one-line summary; kept to 4,000 characters. */
 export const detailOf = (ask: AskAbout | undefined, summary: string): string => (ask?.detail ?? '').trim().slice(0, 4_000) || summary;
 
-/** The one sentence an ask leads with: the agent's own purpose, else the app's by the step's switch. */
-export function plainSentence(step: AskStep, lang: PermissionLang): string {
-  const own = agentPurpose(step.why, lang);
-  if (own) return own;
+/** A shell command that deletes (rm, Remove-Item, del, find -delete …), so the app's sentence names it. A miss still says "run a command". */
+const DELETES = /(?:^|[;&|\n({]|\b(?:sudo(?:\s+-\S+)*|xargs(?:\s+-\S+)*|then|do)\s|\s-exec(?:dir)?\s|(?:-c|\/c|-Command)\s+["'])\s*(?:(?:[^\s;&|"']*\/)?(?:rm|rmdir|unlink|shred|rd|del|erase|ri|Remove-Item)(?=\s|$)|git\s+(?:rm|clean)\b)|\s-delete\b/i;
+const DELETING_COMMAND: Readonly<Record<PermissionLang, string>> = {
+  en: 'I want to delete files on this PC with a command.',
+  de: 'Ich möchte mit einem Befehl auf diesem PC Dateien löschen.',
+};
+
+/** The app's sentence for a step, from what the tool really does. */
+function appSentence(step: AskStep, lang: PermissionLang): string {
+  // `write` too: a command in a closed folder, or one Codex wants to run outside its sandbox
+  if (step.verb !== 'delete' && (step.capability === 'commands' || step.capability === 'write') && DELETES.test(step.detail ?? '')) return DELETING_COMMAND[lang];
   const name = step.capability === 'read' || step.capability === 'write' ? short(step.name) : step.app ?? step.site ?? '';
   return SAY[lang][step.capability](step, name, short(step.text));
+}
+
+/** What an ask leads with: the app's sentence first, then the agent's own purpose when it gave one. */
+export function plainSentence(step: AskStep, lang: PermissionLang): string {
+  const app = appSentence(step, lang);
+  const own = agentPurpose(step.why, lang);
+  return own && own !== app ? `${app} ${own}` : app;
 }
 
 const GERMAN_LABELS: Readonly<Record<SecuritySwitch, string>> = {

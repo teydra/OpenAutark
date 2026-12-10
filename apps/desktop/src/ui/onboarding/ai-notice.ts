@@ -39,8 +39,6 @@ const HELD_TEXT = 'Work is waiting: no AI model can run it.';
 const HELD_BUSY_TEXT = 'The model is slow or busy – work starts again by itself.';
 const HELD_PAID_TEXT = 'Work is waiting: only paid use could run it, and paid use is off.';
 export const SECURE_NOTICE_ID = 'secure-mode';
-export const SECURE_NOTICE_TEXT = secureNoticeWords('en').text;
-export const SECURE_NOTICE_ACTION = secureNoticeWords('en').action;
 /** Below every other line: a standing state, never pushing a to-do or a status out of the three shown. */
 export const SECURE_NOTICE_PRIORITY = 10;
 
