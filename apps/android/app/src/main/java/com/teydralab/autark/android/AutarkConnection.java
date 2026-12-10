@@ -56,11 +56,8 @@ final class AutarkConnection extends Connection {
     @Override public void onReject() {
         Log.i(TAG, "Telecom reject " + incoming.ring.callId);
         String id = incoming.ring.callId;
-        if (!accepted && CallNotice.active(id) == incoming && !CallNotice.decline(app, id)) {
-            // Telecom rejected it even if the PC cannot be reached. Stop locally and let the PC time out.
-            CallNotice.cancel(app, id);
-            CallConnectionService.declined(id);
-        }
+        // ends this connection at once; the ring itself stays until the PC answered (CallNotice.decline)
+        if (!accepted && CallNotice.active(id) == incoming) CallNotice.decline(app, id);
     }
 
     @Override public void onReject(String replyMessage) { onReject(); }

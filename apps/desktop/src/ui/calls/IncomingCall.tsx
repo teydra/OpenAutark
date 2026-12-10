@@ -4,6 +4,7 @@
 // Answer by text (opens the chat; the ring ends as declined). A display-only ring says so ("Display only – no sound") and
 // plays no tone (chat/call/call-notices.ts ringsAloud). Phone: a full-screen card over everything; PC: a card at the top
 // right beside the status line's ring notice. Accept is one tap: it answers and the in-call screen follows.
+// A ring the Android app shows itself (call-notices.ts pageRings) has no card here.
 // Owns: the card. Never: rings or decides a ring's loudness (the runtime's RingPolicy), plays sound.
 
 import { useState } from 'preact/hooks';
@@ -15,6 +16,7 @@ import { isMobile, knownAgentMap } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerCall, talking } from '../chat/call/CallHeader.tsx';
+import { pageRings } from '../chat/call/call-notices.ts';
 import { demo, rings } from './call-live-store.ts';
 import { incomingView, ringingNow, type RingingCall } from './calls-page-model.ts';
 import { useNow } from './InCall.tsx';
@@ -42,7 +44,7 @@ export function acceptRing(call: RingingCall): void {
 export function IncomingCall() {
   const now = useNow();
   const [gone, setGone] = useState<readonly string[]>([]);
-  const call = ringingNow(rings.value, now, talking).find((entry) => !gone.includes(entry.callId));
+  const call = pageRings(ringingNow(rings.value, now, talking)).find((entry) => !gone.includes(entry.callId));
   if (!call) return null;
   const view = incomingView(call);
   const hide = () => setGone([...gone, call.callId]);

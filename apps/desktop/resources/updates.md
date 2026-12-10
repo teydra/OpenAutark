@@ -9,10 +9,10 @@ here before it ships (the release check looks for it).
 
 Calls: an AI can choose a quiet or audible ring, its volume, and vibration. You hear a softer chime; unanswered calls stop after 45 seconds.
 On a phone, the older ring channel with the system ringtone is removed with the first call after the update; nothing has to be repaired.
+Phone: when Android allows it, AI calls wake the locked screen. Minimise without ending the ring, or return to it from the in-app card or notification. A ring your phone missed while it was offline comes back when it reconnects, with the time it has left. Decline says "Declining…" until your PC has it, and offers it again if it did not get through.
 
 ## 0.3.44
 
-Phone: when Android allows it, AI calls wake the locked screen. Minimise without ending the ring, or return to it from the in-app card or notification.
 Phone: while an AI uses the phone, you can tap its bubble and type to it. Your line goes to that AI at once and shows in the bubble. This needs the Android app 0.3.44; an older app shows no field. If a line cannot go out, your words come back into the field.
 Phone: the call button in the phone bubble no longer waits for the chat's name. With a chat chosen it starts the call right away; before, a slow or missing name could leave "the chat for the call is still loading" under the input, and the call never started (Android app 0.3.44).
 Phone: the bubble's call button also works on the first tap when the bubble has no chat yet: it takes your last chat and starts the call instead of saying "pick it here". The bubble's and the call's own words (buttons, notices, lines) are now English like the rest of the app (Accept, Decline, Calls); before, they came in German when your Autark profile language was German. The profile language still decides how agents speak with you and how your dictation is heard, and a change of it now reaches the phone without linking it again.

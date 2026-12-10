@@ -89,7 +89,8 @@ test('ring: the row is born ringing as the caller\'s, rings this window once and
   assert.deepEqual(h.of('notify'), [{ kind: 'call', title: 'Ava calls', body: 'Logo decision', conversationId: h.chat.id, toast: false, call: { id: rung.callId, until: rung.until, alert: 'sound', caller: { name: 'Ava', role: 'Project assistant', avatar } } }], 'the ring as a notify of its own kind (the call notice of the Android app)');
   assert.deepEqual(h.timers.pending.map((timer) => timer.ms), [RING_MS]);
   const [live] = h.rings.live();
-  assert.deepEqual(live, { callId: rung.callId, rowId: row.id, conversationId: h.chat.id, state: 'ringing', agentName: 'Ava', why: 'Logo decision', until: rung.until, say: 'Gerd, kurz zum Logo.' }, 'Calls rebuilt: a ring lists its opening line');
+  assert.deepEqual(live, { callId: rung.callId, rowId: row.id, conversationId: h.chat.id, state: 'ringing', agentName: 'Ava', why: 'Logo decision', until: rung.until, say: 'Gerd, kurz zum Logo.',
+    phoneRing: { id: rung.callId, until: rung.until, alert: 'sound', caller: { name: 'Ava', role: 'Project assistant', avatar } } }, 'a ring lists its opening line, and what a phone that missed the event rebuilds it from');
   assert.deepEqual(h.lives().at(-1), [live], 'calls.live went out');
   assert.deepEqual(h.rings.current(h.chat.id), { callId: rung.callId, state: 'ringing' });
   h.bus.emit('message.updated', row); // the same row again (a sync echo): no second alert

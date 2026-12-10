@@ -22,6 +22,11 @@ final class CallCard {
 
     static final String LABEL = "AI call";
 
+    /** What a declined ring says while the PC has not ended it. */
+    static String declineLine(IncomingCalls.Decline state) {
+        return state == IncomingCalls.Decline.SENDING ? "Declining…" : "Decline did not reach your PC. Tap Decline again.";
+    }
+
     static View compact(MainActivity activity, CallNotice.Incoming in) {
         LinearLayout card = column(activity);
         card.setBackgroundColor(PANEL);
@@ -44,8 +49,11 @@ final class CallCard {
         who.setOnClickListener(open);
         heading.addView(expand, new LinearLayout.LayoutParams(dp(activity, 48), dp(activity, 48)));
         card.addView(heading);
+        IncomingCalls.Decline declining = CallNotice.declineOf(in.ring.callId);
+        if (declining != IncomingCalls.Decline.NONE) card.addView(line(activity, declineLine(declining), 14, MUTED, false));
+        if (declining == IncomingCalls.Decline.SENDING) return card;
         Button decline = button(activity, "Decline", 0xff432b21, Color.WHITE);
-        decline.setOnClickListener(v -> CallScreen.decline(activity, in.ring.callId));
+        decline.setOnClickListener(v -> CallNotice.decline(activity, in.ring.callId));
         Button accept = button(activity, "Accept", AppNotices.ORANGE, 0xff1a100c);
         accept.setOnClickListener(v -> activity.startActivity(CallNotice.acceptIntent(activity, in)));
         card.addView(actions(activity, decline, accept));

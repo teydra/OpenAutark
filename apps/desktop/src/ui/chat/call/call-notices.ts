@@ -23,6 +23,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
 import { shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
+import { onNative } from '../../pwa/native-port.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
 
@@ -32,9 +33,13 @@ export const liveCalls = callList.items;
 /** Bumped when a ring's time is over (one armed timer), so the providers read the clock again. */
 const ringClock = signal(0);
 
-/** Only hosts that explicitly advertise the native incoming card own both the ring UI and sound. */
-function nativeIncoming(): boolean {
-  return typeof navigator !== 'undefined' && /\bAutarkNativeRing\/1\b/.test(navigator.userAgent);
+/** The rings the Android app shows itself ({t:'call.native', ids}): its own card, notice and tone. */
+const nativeRings = signal<ReadonlySet<string>>(new Set());
+onNative('call.native', (msg) => { nativeRings.value = new Set(Array.isArray(msg.ids) ? msg.ids.filter((id): id is string => typeof id === 'string') : []); });
+
+/** The rings this page presents (card, line, tone): all but those the app owns – never by the app's mere version. */
+export function pageRings<T extends { callId: string }>(calls: readonly T[]): T[] {
+  return calls.filter((call) => !nativeRings.value.has(call.callId));
 }
 
 export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean }
@@ -61,7 +66,7 @@ export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
  * when the runtime says this person may move it (LiveCall.move, calls v3: the holder's own person; anyone else joins).
  */
 export function callNotices(calls: readonly LiveCall[], context: CallNoticeContext, actions: CallNoticeActions): Notice[] {
-  const ringing = (nativeIncoming() ? [] : ringingHere(calls, context)).map((call): Notice => ({
+  const ringing = pageRings(ringingHere(calls, context)).map((call): Notice => ({
     id: `ring:${call.callId}`, tone: 'info', text: `${call.agentName ?? 'An agent'} calls · ${AI_VOICE_NOTICE}${call.why ? ` · ${clip(call.why, 120)}` : ''}`, priority: NOTICE_PRIORITY.ring,
     actions: [
       { label: 'Accept', primary: true, run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId); } },
@@ -134,7 +139,7 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
   let armed: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
     void ringClock.value;
-    const ringing = nativeIncoming() ? [] : ringingHere(liveCalls.value, { now: Date.now(), talking });
+    const ringing = pageRings(ringingHere(liveCalls.value, { now: Date.now(), talking }));
     if (armed !== undefined) clearTimeout(armed);
     armed = undefined;
     if (!ringing.length) { stopTone(); return; }

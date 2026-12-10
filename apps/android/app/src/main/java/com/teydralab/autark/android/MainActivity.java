@@ -194,6 +194,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     private void showIncomingCall() {
         if (incomingCard == null) return;
         incomingCard.removeAllViews();
+        if (port != null) port.calls(); // before the PC's call list reaches the page: one card, never two
         CallNotice.Incoming incoming = CallNotice.latest();
         if (incoming != null) incomingCard.addView(CallCard.compact(this, incoming), new FrameLayout.LayoutParams(-1, -2));
     }

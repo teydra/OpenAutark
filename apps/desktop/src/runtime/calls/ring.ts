@@ -31,7 +31,7 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
-import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall } from '../../shared/model/call.ts';
+import { RING_MS, ringBody, callDeviceNames, callHolder, callRecord, callState, type CallDevice, type CallRecord, type CallRing, type CallState, type LiveCall, type PhoneRing } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 import { SELF_PC } from './live/presence.ts';
@@ -259,7 +259,7 @@ export class Rings {
         ...(running ? { members: callRoster(record, callHub(s)?.state(record.id)?.agents, (id) => this.nameOf(id), quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You') } : {}),
         ...(move ? { move: true as const } : {}),
         ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
-        ...(record.ring && state === 'ringing' ? this.ringExtras(record.ring, pc) : {}),
+        ...(record.ring && state === 'ringing' ? { ...this.ringExtras(record.ring, pc), phoneRing: this.phoneRing(callId, record.ring) } : {}),
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record) } : {}), // owner 19.11.2026: with the devices joined beside it
         ...(last ? { last: { name: last.name, text: flat(last.text, LAST_TEXT) } } : {}),
         ...(state === 'running' && record.pc && record.pc !== pc && otherPerson(s, record.pc) ? { others: true as const } : {}),
@@ -381,26 +381,26 @@ export class Rings {
 
   /** The 'notify' event of a ring (B-081 shape; Calls rebuilt adds alert, the devices with their loudness and the agents with it). */
   private ringNotice(callId: string, conversationId: string, ring: CallRing) {
+    const call = this.phoneRing(callId, ring);
+    return { kind: 'call' as const, title: `${call.caller?.name ?? 'Agent'} calls`, body: ring.why, conversationId, toast: false, call };
+  }
+
+  private phoneRing(callId: string, ring: CallRing): PhoneRing {
     // a PC that did not plan this ring (a synced row, a restart) names the same devices, each capped by the same rule
     const devices = this.alerts.get(callId) ?? ring.devices?.flatMap((device): RingDevice[] => {
       const alert = this.phoneAlert(ring, device);
       return alert ? [{ device, name: device, alert }] : [];
     });
     const also = (ring.also ?? []).map((agentId) => this.nameOf(agentId));
-    const agent = quiet(() => this.s.org.get(ring.by), undefined);
-    const name = agent?.name ?? 'Agent';
-    const avatar = agent?.avatar;
+    const { name = 'Agent', role, avatar } = quiet(() => this.s.org.get(ring.by), undefined) ?? {};
     return {
-      kind: 'call' as const, title: `${name} calls`, body: ring.why, conversationId, toast: false,
       // `alert` is always said, capped: the app reads an absent one, and its own unknown device id, from it (CallRingPlan)
-      call: {
-        id: callId, until: ring.until, alert: this.phoneAlert(ring) ?? 'display', ...(devices ? { devices } : {}), ...(also.length ? { with: also } : {}),
-        caller: { name, ...(agent?.role ? { role: agent.role } : {}),
-          ...(avatar?.kind === 'image' ? { avatar: avatar.value } : avatar?.value ? { mark: avatar.value } : {}) },
-        // the agent's choice of how a sound ring feels (chat.call): an older phone ignores these two, a missing one is today's ring
-        ...(ring.volume !== undefined ? { volume: ring.volume } : {}),
-        ...(ring.vibrate !== undefined ? { vibrate: ring.vibrate } : {}),
-      },
+      id: callId, until: ring.until, alert: this.phoneAlert(ring) ?? 'display', ...(devices ? { devices } : {}), ...(also.length ? { with: also } : {}),
+      caller: { name, ...(role ? { role } : {}),
+        ...(avatar?.kind === 'image' ? { avatar: avatar.value } : avatar?.value ? { mark: avatar.value } : {}) },
+      // the agent's choice of how a sound ring feels (chat.call): an older phone ignores these two, a missing one is today's ring
+      ...(ring.volume !== undefined ? { volume: ring.volume } : {}),
+      ...(ring.vibrate !== undefined ? { vibrate: ring.vibrate } : {}),
     };
   }
 

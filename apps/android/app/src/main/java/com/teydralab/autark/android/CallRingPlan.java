@@ -160,6 +160,33 @@ public final class CallRingPlan {
         return new Ring(callId, Json.num(call, "until", 0), alert, Collections.unmodifiableList(with), forThisPhone, volumeOf(call.get("volume")), !Boolean.FALSE.equals(call.get("vibrate")));
     }
 
+    /** What a calls.live answer says: the ids ringing now, and for each the 'notify' data its ring had (original deadline). */
+    public static final class Live {
+        public final List<String> ringing = new ArrayList<>();
+        public final List<Map<String, Object>> notices = new ArrayList<>();
+    }
+
+    /** The ringing calls of a calls.live result, or null when it is none (then nothing is ended on its word). A PC that sends
+     *  no `phoneRing` still names what rings. */
+    public static Live live(Object result) {
+        Object calls = result instanceof Map ? ((Map<?, ?>) result).get("calls") : null;
+        if (!(calls instanceof List)) return null;
+        Live live = new Live();
+        for (Object entry : (List<?>) calls) {
+            if (!(entry instanceof Map)) continue;
+            @SuppressWarnings("unchecked") Map<String, Object> call = (Map<String, Object>) entry;
+            String id = Json.str(call, "callId");
+            if (id == null || !"ringing".equals(Json.str(call, "state"))) continue;
+            live.ringing.add(id);
+            Object ring = call.get("phoneRing");
+            if (!(ring instanceof Map)) continue;
+            String name = Json.str(call, "agentName"), why = Json.str(call, "why");
+            live.notices.add(Json.map("call", ring, "title", (name == null ? "Agent" : name) + " calls", "body", why == null ? "" : why,
+                    "conversationId", Json.str(call, "conversationId")));
+        }
+        return live;
+    }
+
     /** The agent's volume: a number 0–100 (cut to that); absent or not a number = full, as before the agent could choose. */
     static int volumeOf(Object value) {
         if (!(value instanceof Number)) return VOLUME_FULL;

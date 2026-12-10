@@ -21,6 +21,20 @@ public final class CallRingPlanTest {
         return new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("autark.android"), path)), java.nio.charset.StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
+    /** calls.live after a reconnect: the ringing ids, and each ring's own notice with the original deadline. */
+    private static void restored() {
+        CallRingPlan.Live live = CallRingPlan.live(call("{\"calls\":[{\"callId\":\"c1\",\"state\":\"ringing\",\"conversationId\":\"ch1\",\"agentName\":\"Ava\",\"why\":\"Build\","
+                + "\"phoneRing\":{\"id\":\"c1\",\"until\":50000,\"alert\":\"sound\",\"volume\":40}},"
+                + "{\"callId\":\"c2\",\"state\":\"ringing\",\"conversationId\":\"ch2\"},"
+                + "{\"callId\":\"c3\",\"state\":\"running\",\"conversationId\":\"ch3\"}]}"));
+        check(live.ringing.equals(java.util.Arrays.asList("c1", "c2")), "ringing calls only; one without a notice (an older PC) still counts");
+        check(live.notices.size() == 1 && "ch1".equals(live.notices.get(0).get("conversationId")) && "Ava calls".equals(live.notices.get(0).get("title")), "the notice as the event had it");
+        @SuppressWarnings("unchecked") Map<String, Object> ring = (Map<String, Object>) live.notices.get(0).get("call");
+        CallRingPlan.Ring parsed = CallRingPlan.parse(ring, "phone");
+        check(parsed.until == 50000 && CallRingPlan.left(parsed, 20000) == 30000 && parsed.volume == 40, "the original deadline and the agent's volume");
+        check(CallRingPlan.live(call("{}")) == null && CallRingPlan.live(null) == null, "no list: nothing is ended on its word");
+    }
+
     private static int count(String text, String part) {
         int n = 0;
         for (int at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + part.length())) n++;
@@ -33,6 +47,7 @@ public final class CallRingPlanTest {
     private static final CallRingPlan.Phone LOCKED = new CallRingPlan.Phone(34, false, true, true, true);
 
     public static void main(String[] args) throws Exception {
+        restored();
         parsing();
         plans();
         routeAndLine();

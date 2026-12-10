@@ -18,7 +18,6 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 public final class CallScreen extends Activity {
     private static final String CALL_ID = "callId";
@@ -84,11 +83,15 @@ public final class CallScreen extends Activity {
         line(root, CallVoiceNote.TEXT, 13, CallCard.MUTED, false);
         line(root, CallRingPlan.withLine(in.ring.with), 14, CallCard.MUTED, false);
         root.addView(new View(this), new LinearLayout.LayoutParams(0, CallCard.dp(this, 24), 1));
-        Button decline = CallCard.button(this, "Decline", 0xff432b21, Color.WHITE);
-        decline.setOnClickListener(v -> decline(this, in.ring.callId));
-        Button accept = CallCard.button(this, "Accept", AppNotices.ORANGE, 0xff1a100c);
-        accept.setOnClickListener(v -> accepted());
-        root.addView(CallCard.actions(this, decline, accept), new LinearLayout.LayoutParams(-1, -2));
+        IncomingCalls.Decline declining = CallNotice.declineOf(in.ring.callId);
+        if (declining != IncomingCalls.Decline.NONE) line(root, CallCard.declineLine(declining), 14, CallCard.MUTED, false);
+        if (declining != IncomingCalls.Decline.SENDING) {
+            Button decline = CallCard.button(this, "Decline", 0xff432b21, Color.WHITE);
+            decline.setOnClickListener(v -> CallNotice.decline(this, in.ring.callId));
+            Button accept = CallCard.button(this, "Accept", AppNotices.ORANGE, 0xff1a100c);
+            accept.setOnClickListener(v -> accepted());
+            root.addView(CallCard.actions(this, decline, accept), new LinearLayout.LayoutParams(-1, -2));
+        }
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(0xff17110e);
@@ -112,11 +115,6 @@ public final class CallScreen extends Activity {
         KeyguardManager keys = getSystemService(KeyguardManager.class);
         if (keys == null || !keys.isKeyguardLocked()) startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         finish();
-    }
-
-    static void decline(Context context, String id) {
-        if (CallNotice.active(id) == null || CallNotice.decline(context.getApplicationContext(), id)) return;
-        Toast.makeText(context, "No connection – try again.", Toast.LENGTH_SHORT).show();
     }
 
     private void accepted() {
