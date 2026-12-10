@@ -106,6 +106,21 @@ export interface MeetingInput {
 export interface FreeBusy { address: string; busy?: Array<{ startAt: number; endAt: number }>; unknown?: string }
 
 /** A calendar account that connects through the browser (Google, Microsoft): calendar.google / calendar.microsoft. */
+/** A linked PC of the person as the calendar's writer record knows it: its public key, name, and whether it is on now. */
+export interface WriterPc { key: string; name: string; self: boolean; online: boolean }
+
+/** Which PC writes to a Google account (calendar/writer.ts): the record's state, the writer, whether this PC may now and why not. */
+export interface WriterStatus {
+  state: 'none' | 'conflict' | 'gone' | 'unconfirmed' | 'confirmed' | 'unknown';
+  /** The PC the record names, once one is proposed. */
+  writer?: WriterPc;
+  /** Whether this PC may change Google now. */
+  canWrite: boolean;
+  /** Why not, in one plain line (absent when it can). */
+  reason?: string;
+  pcs: WriterPc[];
+}
+
 export interface CalendarAccountState {
   /** An OAuth client is known (built in, settings or the environment). */
   configured: boolean;
@@ -142,7 +157,7 @@ export interface CalendarSource {
   status: CalendarSourceStatus;
   error?: string;
   lastSyncAt?: number;
-  pcDeviceId?: string; // google: the one PC that writes
+  pcDeviceId?: string; // google: the PC that connected it (who writes is the writer record, calendar/writer.ts)
   /** The meeting links this account makes (google: meet; microsoft: teams once its meeting kind is known). */
   meetingKinds?: MeetingKind[];
 }

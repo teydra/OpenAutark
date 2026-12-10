@@ -23,6 +23,12 @@ export class FakeGoogle {
   private log: Array<{ seq: number; id: string }> = [];
   private seq = 0;
   calendars = new Map<string, Map<string, GoogleEvent>>();
+  /** The title of each app calendar by id (what calendarList answers). */
+  titles = new Map<string, string>();
+  /** The next calendar insert is made in Google but its answer is lost (the connection drops). */
+  loseCreateAnswer = false;
+  /** calendarList does not show the app calendars yet (Google's list lags behind an insert). */
+  hideFromList = false;
   pageSize = 2;
   private calendarSeq = 0;
   expireTokens = false;
@@ -69,9 +75,14 @@ export class FakeGoogle {
     if (!this.validAccess.has((init.headers.authorization ?? '').replace(/^Bearer /, ''))) return json(401, { error: { status: 'UNAUTHENTICATED' } });
     const path = target.pathname.replace('/calendar/v3', '').split('/').map(decodeURIComponent);
     const body = init.body ? JSON.parse(init.body) as GoogleEvent : undefined;
+    if (path[1] === 'users' && path[2] === 'me' && path[3] === 'calendarList' && init.method === 'GET') {
+      return json(200, { items: [{ id: 'robin@example.com', summary: 'robin@example.com', accessRole: 'owner', primary: true }, ...(this.hideFromList ? [] : [...this.calendars.keys()]).map((id) => ({ id, summary: this.titles.get(id), accessRole: 'owner' }))] });
+    }
     if (path[1] === 'calendars' && path.length === 2 && init.method === 'POST') {
       const id = `wf-cal-${++this.calendarSeq}@group.calendar.google.com`;
       this.calendars.set(id, new Map());
+      this.titles.set(id, (body as unknown as { summary: string }).summary);
+      if (this.loseCreateAnswer) { this.loseCreateAnswer = false; throw new Error('connection lost'); }
       return json(200, { id, summary: (body as unknown as { summary: string }).summary });
     }
     const calendarId = path[2];

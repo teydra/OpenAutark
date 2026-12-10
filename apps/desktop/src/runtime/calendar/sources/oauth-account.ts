@@ -93,11 +93,12 @@ export async function refreshAccess(fetchFn: FetchFn, preset: OAuthPreset, clien
 }
 
 /** Best effort: tells the provider to drop a refresh token (removing the connection); failures are ignored. */
-export async function revokeToken(fetchFn: FetchFn, preset: OAuthPreset, token: string): Promise<void> {
-  if (!preset.revokeUrl) return;
+export async function revokeToken(fetchFn: FetchFn, preset: OAuthPreset, token: string): Promise<boolean> {
+  if (!preset.revokeUrl) return false;
   try {
     await callJson(fetchFn, preset.revokeUrl, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: formBody({ token }), timeoutMs: 10_000 }, preset.name);
-  } catch { /* gone already, or offline */ }
+    return true;
+  } catch (error) { return error instanceof HttpFailure && error.status === 400; /* 400: the token was invalid already – revoked; anything else: not confirmed (offline, a server error) */ }
 }
 
 /** Saves a refresh token in the vault (a new value into `id` when given); the vault id. */

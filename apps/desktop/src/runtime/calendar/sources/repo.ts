@@ -11,6 +11,7 @@ import { bool, int, type Db } from '../../db/database.ts';
 import { nul, opt } from '../../store/rows.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { CalendarSource, CalendarSourceKind } from '../../../shared/model/calendar.ts';
+import { identityOf } from '../writer-record.ts';
 
 type Row = Record<string, unknown>;
 /** The stored status ('syncing' is held in memory only: a crash never leaves a source "syncing"). */
@@ -124,16 +125,33 @@ export class SourcesRepo {
     if (sets.length) this.db.run(`UPDATE calendar_sources SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
   }
 
-  /** Claim before POST; a surviving claim means its outcome must be checked, never retried blindly. */
-  beginMirrorCreate(id: string): boolean {
-    return this.kv.insert(CREATE_NS, id, true, Date.now());
+  /** The create journal's key: owner + the Google account's canonical identity – never a source row id, so a new row cannot bypass it. Undefined: the account is not known yet. */
+  mirrorKey(source: Pick<SourceRecord, 'id' | 'ownerId'>): string | undefined {
+    const identity = identityOf(this.state(source.id).address);
+    return identity ? `${source.ownerId}/${identity}` : undefined;
   }
 
-  finishMirrorCreate(id: string, calendarId: string): void {
+  /** Claim before POST; a surviving claim means its outcome must be checked (listed), never retried blindly. */
+  beginMirrorCreate(key: string, at: number): boolean {
+    return this.kv.insert(CREATE_NS, key, { at }, at);
+  }
+
+  /** When the claim of `key` was made (0: an older claim without a time); undefined: none. */
+  mirrorCreateAt(key: string): number | undefined {
+    const claim = this.kv.get<{ at?: number } | true>(CREATE_NS, key);
+    return claim === undefined ? undefined : typeof claim === 'object' && typeof claim.at === 'number' ? claim.at : 0;
+  }
+
+  /** The claim is settled: its calendar was found (or none exists any more). */
+  clearMirrorCreate(key: string): void {
+    this.kv.delete(CREATE_NS, key);
+  }
+
+  finishMirrorCreate(sourceId: string, key: string, calendarId: string): void {
     this.db.tx(() => {
-      if (!this.get(id)) throw new Error('Calendar source was removed during creation');
-      this.patch(id, { writeCalendarId: calendarId });
-      this.kv.delete(CREATE_NS, id);
+      if (!this.get(sourceId)) throw new Error('Calendar source was removed during creation');
+      this.patch(sourceId, { writeCalendarId: calendarId });
+      this.kv.delete(CREATE_NS, key);
     });
   }
 

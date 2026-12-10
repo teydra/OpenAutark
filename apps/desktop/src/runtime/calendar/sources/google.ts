@@ -28,6 +28,7 @@ import { withJoinLink } from './ics.ts';
 import { AccountConsent, AccountTokens, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
 import type { ProviderDeps, ReadResult, SignInProvider, SyncWindow } from './provider.ts';
 import type { SourceRecord } from './repo.ts';
+import { identityOf } from '../writer-record.ts';
 
 export type { SyncWindow };
 
@@ -101,7 +102,7 @@ export class GoogleCalendar implements SignInProvider {
 
   /** The API of a connected source (its access token from memory, renewed from the vault). */
   api(source: SourceRecord): GoogleApi {
-    return new GoogleApi(this.d.fetch, (fresh) => this.tokens.access(source.id, source.secretId ?? '', fresh));
+    return new GoogleApi(this.d.fetch, (fresh) => this.tokens.access(source.id, source.secretId ?? '', fresh), () => this.d.writer.assertWrite(this.d.repo.get(source.id) ?? source));
   }
 
   /** Whether Google granted the app calendar (to-do blocks) for this source. */
@@ -143,7 +144,8 @@ export class GoogleCalendar implements SignInProvider {
     const full = all.items.map((event) => occurrenceOf(event, zone)).filter((item): item is SourceOccurrence => Boolean(item && item.endAt > window.from && item.startAt < horizon));
     const keep = () => {
       this.d.repo.patch(source.id, { syncToken: all.complete && all.nextSyncToken ? all.nextSyncToken : null, ...(all.summary && source.label === GOOGLE_PRESET.label ? { label: all.summary.slice(0, 80) } : {}) });
-      this.d.repo.setState(source.id, { ...state, horizon }, this.d.s.clock.now());
+      const address = identityOf(all.summary) ?? identityOf(all.items.find((event) => event.organizer?.self && event.organizer.email)?.organizer?.email); // the account: the main calendar is named by its address
+      this.d.repo.setState(source.id, { ...state, horizon, ...(address ? { address } : {}) }, this.d.s.clock.now());
     };
     return { full, keep };
   }
@@ -153,7 +155,8 @@ export class GoogleCalendar implements SignInProvider {
     if (source.status === 'reconnect') return 'Google sign-in expired. Connect again.';
     const scopes = this.d.repo.state(source.id).scopes;
     if (scopes && !scopes.includes(SCOPE_EVENTS_OWNED)) return 'Google Calendar was connected without permission to write events. Connect it again to allow it.';
-    return undefined;
+    const writer = this.d.writer.canWrite(source); // one PC writes to a Google account (calendar/writer.ts)
+    return writer.ok ? undefined : writer.reason;
   }
 
   /** Creates an event in the person's main calendar, or changes the one `row` is the copy of; Google sends the invitations. */
@@ -189,12 +192,12 @@ export class GoogleCalendar implements SignInProvider {
     return occurrenceOf(await api.patchEvent('primary', row.externalId, { attendees }, { sendUpdates: 'all' }), this.d.zone());
   }
 
-  /** Removing the connection: the token leaves memory and Google is told to drop the sign-in (best effort, not awaited). */
-  async disconnect(source: SourceRecord): Promise<void> {
+  /** Removing the connection: the token leaves memory and Google is told to drop the sign-in; true when Google confirmed it revoked (best effort). */
+  async disconnect(source: SourceRecord): Promise<boolean> {
     this.tokens.forget(source.id);
-    if (!source.secretId) return;
+    if (!source.secretId) return false;
     const token = await this.tokens.refreshToken(source.secretId);
-    if (token) void revokeToken(this.d.fetch, GOOGLE_PRESET, token);
+    return token ? revokeToken(this.d.fetch, GOOGLE_PRESET, token) : false;
   }
 
   stop(): void {
