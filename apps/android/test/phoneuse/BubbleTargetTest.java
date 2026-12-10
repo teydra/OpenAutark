@@ -1,7 +1,8 @@
 // Owns: host checks of BubbleTarget (task_244tjyzf, Mika's S9 check 1.12.2026: the bubble named no recipient, opening a chat
 // on the phone did not make it the target, and the PC moved the shared ui.lastConversationId unseen) – a chat opened in
 // the app becomes the phone's target per company, the PC's last chat only seeds it while the phone has none, a draft keeps
-// its recipient, a send goes only to the pinned chat (never another, never a gone one), the chooser's rows – and the
+// its recipient, a send goes only to the pinned chat (never another, never a gone one), the chooser's rows and their names
+// (S9, 10.12.2026: they listed chat ids; a 1:1 goes by its agent's name as in the app, and the line by Call says whom it rings) – and the
 // wiring read from the sources (the page tells the activity every address, the activity stores the chat, the bubble pins
 // the head's chat at Send, at the hold and at the call, and asks ui.state only for the seed). Never: a device test.
 package com.teydralab.autark.android.phoneuse;
@@ -28,7 +29,7 @@ public final class BubbleTargetTest {
 
     private static Map<String, Object> chat(String id, String title, Object lastMessageAt, boolean agent) {
         List<Object> members = new ArrayList<>();
-        members.add(map("kind", "human", "memberId", "per_1"));
+        members.add(map("kind", "human", "memberId", "human")); // the caller, as the PC shows every phone's own person
         if (agent) members.add(map("kind", "agent", "memberId", "ag_" + id, "role", "lead"));
         return map("id", id, "title", title, "members", members, "lastMessageAt", lastMessageAt);
     }
@@ -106,8 +107,31 @@ public final class BubbleTargetTest {
         List<String[]> rows = BubbleTarget.pickable(list, 8);
         check(rows.size() == 3, "only chats with an agent, not archived, no task thread: " + rows.size());
         check("ch_new".equals(rows.get(0)[0]) && "ch_mid".equals(rows.get(1)[0]) && "ch_old".equals(rows.get(2)[0]), "newest first");
-        check("ch_mid".equals(rows.get(1)[1]), "a chat without a title shows its id");
+        check(!"ch_mid".equals(rows.get(1)[1]) && rows.get(1)[1] == null, "a chat without a title is never named by its id");
         check(BubbleTarget.pickable(list, 2).size() == 2 && BubbleTarget.pickable(null, 8).isEmpty(), "at most max rows; nothing from no answer");
+
+        // the name a chat goes by, as the app's chat list has it
+        Map<String, Object> direct = chat("ch_d", "", 1, true);
+        direct.put("settings", map("direct", Boolean.TRUE));
+        String[] row = BubbleTarget.row(direct);
+        check("ag_ch_d".equals(row[2]) && BubbleTarget.name(row, null) == null && "Lukas".equals(BubbleTarget.name(row, "Lukas")), "a 1:1 goes by its agent's name, by nothing until that is known");
+        direct.put("title", "Old words");
+        check("Lukas".equals(BubbleTarget.name(BubbleTarget.row(direct), "Lukas")), "the default 1:1 is named by its agent only");
+        row = BubbleTarget.row(chat("ch_t", "Pricing", 1, true));
+        check("Lukas · Pricing".equals(BubbleTarget.name(row, "Lukas")) && "Pricing".equals(BubbleTarget.name(row, null)), "a 1:1 with a topic: agent · topic");
+        check("Lukas".equals(BubbleTarget.name(BubbleTarget.row(chat("ch_o", "Lukas", 1, true)), "Lukas")), "a title that only says the agent's name is not said twice");
+        Map<String, Object> room = chat("ch_r", "Marketing", 1, true);
+        @SuppressWarnings("unchecked") List<Object> roomMembers = (List<Object>) room.get("members");
+        roomMembers.add(map("kind", "agent", "memberId", "ag_2"));
+        check(BubbleTarget.row(room)[2] == null && "Marketing".equals(BubbleTarget.name(BubbleTarget.row(room), null)), "a room goes by its title");
+        roomMembers.set(2, map("kind", "agent", "memberId", "ag_2", "leftAt", 3));
+        check("ag_ch_r".equals(BubbleTarget.row(room)[2]), "a member who left does not make a 1:1 a room");
+        check(BubbleTarget.row(null) == null && BubbleTarget.row(map("title", "x")) == null, "no id, no row");
+
+        // whom Call rings
+        check("Call Lukas".equals(BubbleTarget.calls("ch_a", false, "Lukas")), "the line by Call names whom it rings");
+        check("Call".equals(BubbleTarget.calls("ch_a", false, null)), "no id while the name is on its way");
+        check("Choose chat for call".equals(BubbleTarget.calls(null, false, null)) && "Choose chat for call".equals(BubbleTarget.calls("ch_a", true, "Lukas")), "no chat or a gone one: choose");
 
         // wiring
         String nav = source("app/src/main/java/com/teydralab/autark/android/PhoneNavigation.java");
@@ -133,6 +157,10 @@ public final class BubbleTargetTest {
         String call = method(button, "private void call()");
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("putExtra(PhoneRoutes.EXTRA, route)"), "the call opens the page call in the head's chat");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
+        String render = method(button, "private void renderHead()");
+        check(render.contains("BubbleTarget.calls(headId, headGone, headTitle)") && render.contains("callIcon.setContentDescription(calls)") && render.contains("callLine.setText(calls)"), "the call button and the line under it say whom it rings");
+        check(method(button, "private void showNames(").contains("agentName(link, chat[2])"), "the chooser asks the 1:1s' names");
+        check(method(button, "private String chatName(").contains("agentName(link, row[2])"), "the head's call chat goes by its agent's name");
         String head = method(button, "private void refreshHead()");
         check(head.contains("BubbleTarget.needsSeed(phone)") && head.contains("seed ? BubbleChat.lastChatId(link.request(\"ui.state\""), "ui.state is asked only for the seed");
         check(head.contains("phoneTarget(device) == null) place.edit().putString(idKey, chat)"), "the seed is kept on the phone, so the PC's later chats never move it");

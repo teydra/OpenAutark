@@ -303,6 +303,8 @@ final class TodoButton {
     private LinearLayout pick;
     private int pickRound;
     private View callIcon;
+    /** The line under the call button that says whom it rings. */
+    private TextView callLine;
     private volatile int draftEpoch; // invalidated by Forget and service close
     /** The quick area above the panel (BubbleQuick): its view, its arrow, the first question and what it shows now. */
     private static final String QUICK_OPEN = "quick_open";
@@ -1249,6 +1251,15 @@ final class TodoButton {
         head.addView(callIcon);
         head.addView(icon(R.drawable.ic_todo_close, german ? "Zuklappen" : "Collapse", this::collapse));
         view.addView(head, new LinearLayout.LayoutParams(-1, -2));
+        // under it, ending below the call button: whom a tap on it rings (the head's "To:" is for what is typed)
+        callLine = new TextView(service);
+        callLine.setTextColor(Color.argb(200, 255, 255, 255));
+        callLine.setTextSize(12);
+        callLine.setSingleLine(true);
+        callLine.setEllipsize(TextUtils.TruncateAt.END);
+        callLine.setGravity(Gravity.END);
+        callLine.setPadding(dp(4), 0, dp(ICON_DP), dp(4));
+        view.addView(callLine, new LinearLayout.LayoutParams(-1, -2));
         // FCMWUW6A 30.11.2026: the open panel moves too – a finger on its head or any free spot of it drags it (buttons and the field keep their touches)
         View.OnTouchListener drag = panelDrag();
         head.setOnTouchListener(drag);
@@ -1435,7 +1446,10 @@ final class TodoButton {
         String phone = phoneTarget(device);
         String next = BubbleTarget.head(headId, draftEmpty(), phone, null);
         if (next == null || !next.equals(headId)) { headId = next; headTitle = null; headGone = false; }
-        if (headId != null && headTitle == null && headId.equals(phone)) headTitle = place.getString(nameKey, null);
+        if (headId != null && headTitle == null && headId.equals(phone)) {
+            headTitle = place.getString(nameKey, null);
+            if (headId.equals(headTitle)) headTitle = null; // an older app kept a nameless chat's id as its name
+        }
         renderHead();
         if (link == null || idKey == null) return;
         boolean seed = headId == null && BubbleTarget.needsSeed(phone);
@@ -1449,14 +1463,14 @@ final class TodoButton {
                     if (chat == null) return;
                     Object summary = link.request("chats.get", Json.map("id", chat), QUICK_MS);
                     boolean usable = BubbleTarget.sendTo(chat, summary) != null;
-                    String title = BubbleTarget.title(summary);
+                    String title = chatName(link, summary);
                     if (seed) { // kept on the phone: the PC's later chats never move it (the listener shows it)
                         if (usable && phoneTarget(device) == null) place.edit().putString(idKey, chat).putString(nameKey, title).apply();
                         return;
                     }
                     main.post(() -> {
                         if (round != headRound || closed || !chat.equals(headId)) return;
-                        headTitle = title;
+                        if (title != null) headTitle = title; // a name already shown stays when none comes
                         headGone = !usable;
                         if (title != null && chat.equals(phoneTarget(device))) place.edit().putString(nameKey, title).apply();
                         renderHead();
@@ -1476,9 +1490,16 @@ final class TodoButton {
         if (headLabel == null) return;
         headLabel.setText(BubbleChat.destination(german));
         headLabel.setContentDescription(BubbleChat.destination(german));
-        if (callIcon != null) callIcon.setContentDescription(headId == null || headGone
-                ? (german ? "Chat für Anruf wählen" : "Choose chat for call")
-                : (german ? "Anrufen" : "Call") + (headTitle == null ? "" : ": " + headTitle));
+        String calls = BubbleTarget.calls(headId, headGone, headTitle);
+        if (callIcon != null) callIcon.setContentDescription(calls);
+        if (callLine != null) callLine.setText(calls);
+    }
+
+    /** The chat's name as the app's list has it (BubbleTarget.name), its agent's asked from the PC; null while nothing names it. */
+    private String chatName(UseLink link, Object summary) throws InterruptedException {
+        String[] row = BubbleTarget.row(summary);
+        if (row == null) return null;
+        return BubbleTarget.name(row, row[2] == null ? null : agentName(link, row[2]));
     }
 
     /** Why a call cannot start in the selected chat yet. */
@@ -1502,10 +1523,10 @@ final class TodoButton {
         if (link == null) { renderPick(null, german ? "Autark ist gerade nicht verbunden." : UseLink.UNLINKED); return; }
         try {
             quickWork.execute(() -> {
-                List<String[]> rows = null;
                 String problem = null;
                 try {
-                    rows = BubbleTarget.pickable(link.request("chats.list", Json.map(), QUICK_MS), BubbleTarget.PICK_MAX);
+                    showNames(link, round, BubbleTarget.pickable(link.request("chats.list", Json.map(), QUICK_MS), BubbleTarget.PICK_MAX));
+                    return;
                 } catch (UseLink.Refused refused) {
                     problem = refused.late ? (german ? "Autark hat nicht geantwortet." : "Autark did not answer.") : refused.getMessage();
                 } catch (InterruptedException stop) {
@@ -1514,11 +1535,29 @@ final class TodoButton {
                 } catch (RuntimeException error) {
                     problem = german ? "Ging gerade nicht." : "Not available right now.";
                 }
-                List<String[]> found = rows;
                 String line = problem;
-                main.post(() -> { if (round == pickRound && !closed) renderPick(found, line); });
+                main.post(() -> { if (round == pickRound && !closed) renderPick(null, line); });
             });
         } catch (RuntimeException shutDown) { /* the service went off */ }
+    }
+
+    /** The chooser's rows at once with what the list names, then each 1:1's again as its agent's name arrives (worker thread). */
+    private void showNames(UseLink link, int round, List<String[]> chats) throws InterruptedException {
+        List<String[]> rows = new ArrayList<>();
+        for (String[] chat : chats) rows.add(new String[] { chat[0], BubbleTarget.name(chat, null) });
+        postPick(round, rows);
+        for (int i = 0; i < chats.size(); i++) {
+            String[] chat = chats.get(i);
+            String agent = chat[2] == null ? null : agentName(link, chat[2]);
+            if (agent == null) continue;
+            rows.set(i, new String[] { chat[0], BubbleTarget.name(chat, agent) });
+            postPick(round, rows);
+        }
+    }
+
+    private void postPick(int round, List<String[]> rows) {
+        List<String[]> now = new ArrayList<>(rows);
+        main.post(() -> { if (round == pickRound && !closed) renderPick(now, null); });
     }
 
     private void renderPick(List<String[]> rows, String problem) {
@@ -1530,8 +1569,8 @@ final class TodoButton {
         else if (rows == null) pick.addView(quickRow(german ? "Lädt …" : "Loading …", null, false));
         else if (rows.isEmpty()) pick.addView(quickRow(german ? "Kein Chat mit einem Agenten." : "No chat with an agent.", null, false));
         else for (String[] row : rows) {
-            String id = row[0], title = row[1];
-            pick.addView(quickRow((id.equals(headId) ? "✓ " : "") + title, () -> choose(id, title), true));
+            String id = row[0], title = row[1]; // title null: not known yet – never the id
+            pick.addView(quickRow((id.equals(headId) ? "✓ " : "") + (title == null ? "Chat" : title), () -> choose(id, title), true));
         }
         if (before >= 0) moveBy(before);
     }
@@ -1549,6 +1588,7 @@ final class TodoButton {
         grow(pick, false);
         renderHead();
         say(null);
+        if (title == null) refreshHead(); // picked before its name had arrived
     }
 
     /**

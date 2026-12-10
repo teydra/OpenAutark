@@ -1,7 +1,7 @@
 // Owns: whom a line from the bubble goes to (Mika, S9 1.12.2026, task_244tjyzf: the bubble named no recipient, and its
 // target was ui.lastConversationId – shared by the PC and the phone, moved by the PC unseen and not by opening a chat on
 // the phone). The phone keeps its own target per paired company (SharedPreferences "todo_button": "target.<deviceId>"
-// and the chat's title as last seen): the chat last opened in the Autark app on this phone (its page address
+// and the chat's name as last seen): the chat last opened in the Autark app on this phone (its page address
 // #/chat/<id>, MainActivity), or the one picked in the bubble's head. Only while the phone has none does the PC's last
 // chat (ui.state) seed it, and the seed is then kept here – nothing the PC does later moves it. The head shows the
 // recipient before any send and a tap on it changes it; a draft (words, shots, files) keeps the recipient it was shown
@@ -10,6 +10,8 @@
 // 04.12.2026: a task's room may have a stamp id now, so the id alone no longer tells it from a chat: the list and the summary
 // say it (`task: true`) – pickable and BubbleChat.target skip those; openedChat keeps skipping old task_ ids (a stamp opened
 // from a page address is taken as a chat; target() then refuses it when the summary says task).
+// 10.12.2026 (S9): a chat goes by the name the app's chat list gives it – a 1:1 by its agent's –, never by its id, and the
+// panel says whom Call rings under the button (calls).
 // Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
@@ -31,7 +33,7 @@ public final class BubbleTarget {
         return deviceId == null || deviceId.isEmpty() ? null : "target." + deviceId;
     }
 
-    /** The key of that chat's title as last seen (the head shows it at once, and the hold names it before it sends). */
+    /** The key of that chat's name as last seen (the line by Call shows it at once). */
     public static String nameKey(String deviceId) {
         return deviceId == null || deviceId.isEmpty() ? null : "target_name." + deviceId;
     }
@@ -125,7 +127,49 @@ public final class BubbleTarget {
         return title instanceof String && !((String) title).trim().isEmpty() ? ((String) title).trim() : null;
     }
 
-    /** chats.list's chats a person can pick in the head: with an agent, not archived, no task thread, newest first; {id, title}, at most `max`. */
+    /**
+     * A chats.list or chats.get summary as {id, title, partner}, what name() puts together: partner is the agent the person
+     * has the chat with alone (else null), title the chat's own words (null for none, and for the default 1:1, which the app
+     * names by its agent only). Null without an id.
+     */
+    static String[] row(Object summary) {
+        if (!(summary instanceof Map)) return null;
+        Map<?, ?> chat = (Map<?, ?>) summary;
+        Object id = chat.get("id");
+        if (!(id instanceof String)) return null;
+        List<Map<?, ?>> others = new ArrayList<>(); // the active members besides the person ('human' is always the caller)
+        Object members = chat.get("members");
+        if (members instanceof List) {
+            for (Object entry : (List<?>) members) {
+                if (!(entry instanceof Map)) continue;
+                Map<?, ?> member = (Map<?, ?>) entry;
+                if (member.get("leftAt") == null && !"human".equals(member.get("memberId"))) others.add(member);
+            }
+        }
+        String partner = others.size() == 1 && "agent".equals(others.get(0).get("kind")) && others.get(0).get("memberId") instanceof String
+                ? (String) others.get(0).get("memberId") : null;
+        Object settings = chat.get("settings");
+        boolean direct = partner != null && settings instanceof Map && Boolean.TRUE.equals(((Map<?, ?>) settings).get("direct"));
+        return new String[] { (String) id, direct ? null : title(summary), partner };
+    }
+
+    /**
+     * What the app's chat list calls the chat of `row` (shared/text/chat-names.ts displayTitle), `agent` being its partner's
+     * name (null: no partner, or not known yet): the agent of a 1:1, "agent · title" when it has words of its own, a room's
+     * title; null while nothing names it.
+     */
+    static String name(String[] row, String agent) {
+        if (agent == null) return row[1];
+        return row[1] == null || row[1].equals(agent) ? agent : agent + " · " + row[1];
+    }
+
+    /** The words by the call button: whom a tap on it rings (`name` null: not known yet). */
+    static String calls(String chatId, boolean gone, String name) {
+        if (chatId == null || gone) return "Choose chat for call";
+        return name == null ? "Call" : "Call " + name;
+    }
+
+    /** chats.list's chats a person can pick in the head: with an agent, not archived, no task thread, newest first; row()s, at most `max`. */
     static List<String[]> pickable(Object list, int max) {
         List<Map<?, ?>> found = new ArrayList<>();
         if (list instanceof List) {
@@ -142,8 +186,7 @@ public final class BubbleTarget {
         List<String[]> rows = new ArrayList<>();
         for (Map<?, ?> chat : found) {
             if (rows.size() >= max) break;
-            String title = title(chat);
-            rows.add(new String[] { (String) chat.get("id"), title == null ? (String) chat.get("id") : title });
+            rows.add(row(chat));
         }
         return rows;
     }
