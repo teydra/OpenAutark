@@ -6,9 +6,9 @@
 // registered the method (phoneUse.request), else by the page (the sync's window, ui/pwa/units.ts) – its answer goes back on the
 // channel the call came on; with no page it is answered 'unavailable'. The device keeps one subscription set per phone, so the topics
 // are the union of the page's and the app's: an unsubscribe of one never drops a topic the other holds. linked() says which channel
-// the page's frames take now; a move to another device of the company tells the page its link went down and up again (it reconnects
-// and reloads), a better way to the same device only moves the frames. Every write leaves on one serial queue of its own, never on
-// the main thread. Ported from relay/PageLink.java.
+// the page's frames take now; a move to another device of the company, or a new channel after the shown one ended, tells the page its
+// link went down and up again (it reconnects and reloads), a better way to the same device only moves the frames. Every write leaves on
+// one serial queue of its own, never on the main thread. Ported from relay/PageLink.java.
 // Never: reads, keeps or logs a frame's content, or answers a call for the device.
 import Foundation
 #if AUTARK_SIM_E2E && targetEnvironment(simulator)
