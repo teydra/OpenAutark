@@ -17,9 +17,10 @@ const EARLIER = 'Earlier in that chat, already answered – the context of what 
 /** 13.11.2026: a line's label "[ch_… "T" · Name · HH:MM #n] " read back as "[HH:MM] Name: " (the owner without "(CEO)"), so these checks read the lines' content. */
 const said = (text: string) => text.split('\n').map((line) => line.replace(/^\[[^\]]*? · ([^·\]]+?) · (\d\d:\d\d) #\d+\] /, (_all, who: string, at: string) => `[${at}] ${who.replace(/ \(CEO\)/, '')}: `)).join('\n');
 
+// The closing-words line a fold adds has its own test (closing-line.test.ts): left out here.
 function running(conversationId: string): { run: RunningWork; texts: string[] } {
   const texts: string[] = [];
-  const engine = { id: 'codex', steer: async (_runId: string, text: string) => { texts.push(said(text)); return true; } } as unknown as Engine;
+  const engine = { id: 'codex', steer: async (_runId: string, text: string) => { texts.push(said(text.replace(/\n\n→ My closing words go to[^\n]*/, ''))); return true; } } as unknown as Engine;
   return { run: { agentId: 'ag_vid', runId: 'run_work', conversationId, control: { engine, lastSeq: 0, steeredSeq: 0 } }, texts };
 }
 
