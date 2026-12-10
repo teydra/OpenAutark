@@ -45,6 +45,7 @@ import { armIfOpen } from './idle/turn-end.ts';
 import { PACE } from '../shared/flow/again.ts';
 import { startCompanyPicture } from './router/digest.ts';
 import { pictureModel } from './router/digest-model.ts';
+import { Watches } from './watch/service.ts';
 
 export interface RuntimeOptions {
   host: Host;
@@ -156,6 +157,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
 
   // ---- start the event-driven parts
   core.scheduler.start();
+  const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
+  watches.start();
   core.accountMonitor.start(); // initial read, provider pushes and bounded automatic refreshes
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
@@ -210,6 +213,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offGitHub?.();
       s.github?.cancel();
       offPicture?.();
+      watches.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });
     })()),

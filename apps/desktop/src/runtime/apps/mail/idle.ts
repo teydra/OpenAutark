@@ -13,6 +13,8 @@
 // header read wakes anyway (fail open: a lost mail is worse than a wake without details); a connection that dropped
 // meanwhile leaves the mark where it was, so the reconnect reports those mails.
 // Einfach-Runde 29.11.2026: one waiting rule (shared/flow/again.ts).
+// 3.4.53: a report also lists every new message's sender and subject (`mails`, automatic and read ones too) for watches;
+// a report with only those calls onNewMail with count 0 (no default wake, mail-wake.ts).
 // Owns: that connection, its timers and the mark's use. Never: polls, logs a message, or keeps the password.
 
 import type { MailMark, MailTarget } from '../types.ts';
@@ -32,7 +34,7 @@ export const REIDLE_MS = 25 * 60_000;
 export const CHECK_MAX = 50;
 const ITEMS = `UID FLAGS ENVELOPE BODY.PEEK[HEADER.FIELDS (${AUTOMATIC_HEADERS.join(' ')})]`;
 
-type NewMail = { count: number; from?: string; subject?: string; messageIds?: string[] };
+type NewMail = { count: number; from?: string; subject?: string; messageIds?: string[]; mails?: Array<{ from?: string; subject?: string }> };
 
 /** INBOX identity from the selected IMAP session and FETCH UID, never envelope fields or model text.
  * Missing UIDVALIDITY/UID yields no authority; count-only fallback reports cannot mint capabilities. */
@@ -62,6 +64,14 @@ function headersOf(row: Map<string, ImapValue>): Map<string, string[]> {
     return parseMessage(Buffer.concat([raw, Buffer.from('\r\n\r\n')])).headers;
   }
   return new Map();
+}
+
+/** A message's sender ("Name <address>") and subject, decoded. */
+function envelopeLine(env: Envelope): { from?: string; subject?: string } {
+  const sender = env.from[0];
+  const from = sender ? (sender.name ? `${decodeWords(sender.name)} <${sender.address}>` : sender.address) : undefined;
+  const subject = env.subject !== undefined ? decodeWords(env.subject).slice(0, 200) : undefined;
+  return { ...(from ? { from } : {}), ...(subject !== undefined ? { subject } : {}) };
 }
 
 export interface WatcherOptions { sockets?: MailSockets; timeoutMs?: number; reidleMs?: number; backoffMinMs?: number; backoffMaxMs?: number }
@@ -203,7 +213,7 @@ export class NewMailWatcher {
     if (!found) return;
     // Commit the high-water mark after the durable queue accepts the notice. A failed queue write
     // reconnects from the old mark; coalescing exact identities makes the retry harmless.
-    if (found.info.count > 0) this.target.onNewMail?.(found.info);
+    if (found.info.count > 0 || found.info.mails?.length) this.target.onNewMail?.(found.info); // count 0: only watches look (3.4.53)
     if (found.next !== undefined && this.validity) this.save({ validity: this.validity, next: found.next });
   }
 
@@ -243,19 +253,19 @@ export class NewMailWatcher {
     let count = Math.max(0, total - asked); // older than the newest CHECK_MAX: counted as real mail (gone meanwhile: not at all)
     let newest: Envelope | undefined;
     const messageIds: string[] = [];
+    const mails: NonNullable<NewMail['mails']> = []; // 3.4.53: every new message, for watches (watch/mail.ts)
     for (const u of rows) {
       const row = fetchMap(u.values);
-      if (flagsOf(row.get('FLAGS')).some((f) => f.toUpperCase() === '\\SEEN')) continue; // read elsewhere: handled
       const env = parseEnvelope(row.get('ENVELOPE'));
+      mails.push(envelopeLine(env));
+      if (flagsOf(row.get('FLAGS')).some((f) => f.toUpperCase() === '\\SEEN')) continue; // read elsewhere: handled
       if (automaticMail(headersOf(row), env.from[0]?.address)) continue;
       const identity = noticedMessageId(this.validity, row);
       if (identity) messageIds.push(identity);
       count += 1;
       newest = env;
     }
-    const sender = newest?.from[0];
-    const from = sender ? (sender.name ? `${decodeWords(sender.name)} <${sender.address}>` : sender.address) : undefined;
-    const subject = newest?.subject !== undefined ? decodeWords(newest.subject).slice(0, 200) : undefined;
-    return { info: { count, ...(from ? { from } : {}), ...(subject !== undefined ? { subject } : {}), ...(messageIds.length ? { messageIds } : {}) }, next };
+    const { from, subject } = newest ? envelopeLine(newest) : {};
+    return { info: { count, ...(from ? { from } : {}), ...(subject !== undefined ? { subject } : {}), ...(messageIds.length ? { messageIds } : {}), ...(mails.length ? { mails } : {}) }, next };
   }
 }

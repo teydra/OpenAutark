@@ -39,7 +39,7 @@ function chatName(conversationId: string | undefined): string {
 export function rowHint(schedule: Schedule, where: boolean) {
   const description = [
     where && (schedule.kind === 'reminder' ? 'Reminder' : `In ${chatName(schedule.conversationId)}`),
-    repeats(schedule.spec) && ruleLine(schedule.spec, { tz: schedule.spec.tz || localZone() }),
+    (repeats(schedule.spec) || schedule.spec.watch) && ruleLine(schedule.spec, { tz: schedule.spec.tz || localZone() }),
     schedule.kind === 'message' && LEVEL_TEXT[levelOf(schedule)],
   ].filter(Boolean).join(' · ');
   return <>{description && <div>{description}</div>}<ScheduleTiming schedule={schedule} /></>;

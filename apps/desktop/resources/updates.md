@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.47
+
+Watch: an AI can now wake up when something changes, not only at a time. Its reminder takes one more thing to look at: a web page or a price on it (read every 15 minutes), a folder (a new or changed file), mail with certain words in the sender or subject (bills from no-reply addresses too), or a link that another program calls on this PC. It wakes with its note and what changed, every time, until it cancels the watch. No new screen or setting; the AI lists and cancels watches like its other reminders. Nothing to check or fix on older PCs.
+
 ## 0.3.46
 
 Chat: when an AI finishes work you asked for, it is now told that its closing words are a message to you, so it writes them to you as "you", with only the result, a question only you can answer or a step only you can take – not a report about you or team news. When it already posted a normal message to that chat after your line, the closing words are not posted a second time; a quiet note or a message into another chat no longer counts as your answer.

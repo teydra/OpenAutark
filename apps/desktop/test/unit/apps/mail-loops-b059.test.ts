@@ -35,6 +35,14 @@ const PERSON = () => mail('Maria Lopez <maria@client.example>', 'Offer please');
 const NEWSLETTER = () => mail('Shop <news@shop.example>', 'Weekly deals', 'List-Unsubscribe: <mailto:unsub@shop.example>\n');
 const OOO = () => mail('Bob <bob@client.example>', 'Out of office', 'Auto-Submitted: auto-replied\n');
 
+/** 3.4.53: what wakes the mailbox's agent – reports with real mail, without the watches' `mails` list (all: every report). */
+function noteReal(seen: unknown[], info: { count: number; mails?: unknown[] }, all?: unknown[]): void {
+  all?.push(info);
+  if (info.count === 0) return;
+  const { mails: _mails, ...rest } = info;
+  seen.push(rest);
+}
+
 async function until(check: () => boolean, ms = 3_000): Promise<void> {
   const started = Date.now();
   while (!check()) { if (Date.now() - started > ms) throw new Error('condition not reached'); await new Promise((r) => setTimeout(r, 10)); }
@@ -158,7 +166,8 @@ test('search and read say when a message was sent automatically', async () => {
 
 test('IDLE: automatic and bulk mail never wakes; real mail wakes with its own sender, not the newsletter\'s', async () => {
   const seen: Array<{ count: number; from?: string; subject?: string }> = [];
-  const m = await mailbox({ onNewMail: (info) => seen.push(info) });
+  const all: Array<{ count: number; mails?: Array<{ from?: string }> }> = [];
+  const m = await mailbox({ onNewMail: (info) => noteReal(seen, info, all) });
   try {
     await until(() => m.imap.idling() === 1);
     m.imap.deliver('INBOX', NEWSLETTER());
@@ -166,7 +175,10 @@ test('IDLE: automatic and bulk mail never wakes; real mail wakes with its own se
     m.imap.deliver('INBOX', mail('Mail Delivery <MAILER-DAEMON@mx.example>', 'Undelivered', 'Return-Path: <>\n'));
     await until(() => m.imap.log.filter((l) => l.startsWith('UID FETCH')).length >= 1 && m.imap.idling() === 1);
     await pause(150);
+    // 3.4.53: the report reaches the service with count 0 – no default wake (mail-wake.ts), only watches look at `mails`
     assert.deepEqual(seen, [], 'no wake for automatic mail');
+    assert.deepEqual(all.flatMap((info) => info.mails ?? []).map((one) => one.from).sort(),
+      ['Bob <bob@client.example>', 'Mail Delivery <MAILER-DAEMON@mx.example>', 'Shop <news@shop.example>'], 'watches see every new message');
     m.imap.deliver('INBOX', PERSON());
     m.imap.deliver('INBOX', NEWSLETTER());
     await until(() => seen.length === 1);
@@ -177,7 +189,7 @@ test('IDLE: automatic and bulk mail never wakes; real mail wakes with its own se
 
 test('IDLE: mail that came while the connection was down wakes exactly once on reconnect; nothing new, no wake', async () => {
   const seen: Array<{ count: number; from?: string }> = [];
-  const m = await mailbox({ onNewMail: (info) => seen.push(info) });
+  const m = await mailbox({ onNewMail: (info) => noteReal(seen, info) });
   try {
     await until(() => m.imap.idling() === 1);
     for (const s of [...m.imap.sockets]) s.destroy(); // the PC sleeps / the Wi-Fi drops
@@ -200,7 +212,7 @@ test('IDLE: mail that came while the connection was down wakes exactly once on r
 test('IDLE: mail read elsewhere while the PC slept (\\Seen) does not wake; the mark still moves past it', async () => {
   let stored: MailMark | undefined;
   const seen: Array<{ count: number; from?: string; subject?: string }> = [];
-  const m = await mailbox({ onNewMail: (info) => seen.push(info), mark: { get: () => stored, set: (x: MailMark) => { stored = x; } } });
+  const m = await mailbox({ onNewMail: (info) => noteReal(seen, info), mark: { get: () => stored, set: (x: MailMark) => { stored = x; } } });
   const examined = () => m.imap.log.filter((l) => l === 'EXAMINE INBOX').length;
   try {
     await until(() => m.imap.idling() === 1);
@@ -225,7 +237,7 @@ test('IDLE: mail read elsewhere while the PC slept (\\Seen) does not wake; the m
 
 test('IDLE: a failed header read still wakes (fail open) and moves the mark – that mail is not reported again', async () => {
   const seen: Array<{ count: number; from?: string; subject?: string }> = [];
-  const m = await mailbox({ onNewMail: (info) => seen.push(info) });
+  const m = await mailbox({ onNewMail: (info) => noteReal(seen, info) });
   try {
     await until(() => m.imap.idling() === 1);
     m.imap.refuseHeaderFetch = true;

@@ -8,6 +8,10 @@
 // new note). Times in the person's zone (schedules/when.ts); my next ones stand in "## My calendar" (context/calendar.ts).
 // 04.12.2026: this tool only sets notes – the check-in after a turn that left work open comes by itself (runtime/idle), and
 // the schema refuses any other field.
+// 3.4.53 Watch (Stanislaus 10.12.2026: general abilities, no special features; Vera: one "wake me when X changes" inside
+// this tool, no second trigger system): `when` instead of a time – a page or the value after some words on it, a folder,
+// mail from or about something (automatic mail too), or a URL to call – makes the note a watch (runtime/watch): it wakes
+// me with its note and what changed, every time, until I cancel it or repeat.count / repeat.until ends it.
 // Owns: this tool. Never: changes or cancels a schedule of the person's or of an agent I do not manage, or makes hidden
 // recurring work (every note is listed and the person sees it).
 
@@ -20,6 +24,7 @@ import { previewTimes } from '../../schedules/preview.ts';
 import { WHEN_SCHEMA, isoIn, ruleWords, specFromWhen, type RepeatArgs } from '../../schedules/when.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { askForId, requireTask, turnTask } from './tasks-util.ts';
+import { WATCH_SCHEMA, watchMade, watchSpec, watchUrl, type WhenWatch } from './tasks-watch.ts';
 
 /** My own schedules or those of agents I manage – never the person's. */
 function mayChange(schedule: Schedule, ctx: ToolContext): boolean {
@@ -31,7 +36,9 @@ function scheduleLine(schedule: Schedule, ctx: ToolContext): string {
   const next = !schedule.active ? (schedule.pausedBy ? ' · paused' : ' · ended') : schedule.nextAt !== undefined ? ` · next ${isoIn(schedule.nextAt, schedule.spec.tz)}` : '';
   const owner = schedule.ownerId === ctx.agent.id ? '' : ` · of ${ctx.services.org.get(schedule.ownerId)?.name ?? schedule.ownerId}`;
   const about = schedule.taskId ? ` · about ${schedule.taskId}` : '';
-  return `- ${schedule.id} · ${schedule.kind === 'reminder' ? 'note' : 'post'} · ${ruleWords(schedule.spec)}${next}${owner}${about} · ${clip(schedule.payload.note ?? schedule.payload.body ?? schedule.title, 120)}`;
+  const kind = schedule.spec.watch ? 'watch' : schedule.kind === 'reminder' ? 'note' : 'post';
+  const url = watchUrl(schedule, ctx);
+  return `- ${schedule.id} · ${kind} · ${ruleWords(schedule.spec)}${url ? ` (${url})` : ''}${next}${owner}${about} · ${clip(schedule.payload.note ?? schedule.payload.body ?? schedule.title, 120)}`;
 }
 
 /** What a new note answers: its id, rule and the next three times as the scheduler takes them. */
@@ -44,15 +51,16 @@ function made(schedule: Schedule, ctx: ToolContext): Record<string, unknown> {
   return { ok: true, noteId: schedule.id, rule: ruleWords(schedule.spec), next, ...(schedule.taskId ? { about: schedule.taskId } : {}) };
 }
 
-export const remindTool = defineTool<{ text?: string; at?: string; repeat?: RepeatArgs; about?: string; list?: boolean; all?: boolean; cancel?: string }>({
+export const remindTool = defineTool<{ text?: string; at?: string; repeat?: RepeatArgs; when?: WhenWatch; about?: string; list?: boolean; all?: boolean; cancel?: string }>({
   name: 'tasks.remind',
-  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
+  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then – or, with when, each time something changes: a price or page, a file in a folder, a mail (bills from no-reply too), a URL another program calls. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
   inputSchema: {
     type: 'object',
     properties: {
       text: { type: 'string', minLength: 1, maxLength: 4000, description: 'The note, in my words.' },
       at: { ...WHEN_PROPERTY, description: `Once, at this time. ${String(WHEN_PROPERTY.description)}` },
       repeat: WHEN_SCHEMA.properties.repeat,
+      when: WATCH_SCHEMA,
       about: { type: 'string', description: 'The quest or to-do it is about, or "none"; default the one my turn is about when it began in its thread or from a note or wake on it.' },
       list: { type: 'boolean', description: 'My notes and posts that still run, and those of agents I manage.' },
       all: { type: 'boolean', description: 'With list: my paused and ended ones too – what no longer runs I see when I ask for it.' },
@@ -77,8 +85,10 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
       return json({ ok: true, cancelled: schedule.id });
     }
     if (!args.text?.trim()) return failure('A note says in text what I want to read then.');
-    if ((args.at === undefined) === (args.repeat === undefined)) return failure('A note has one time: at, or repeat with every, times or cron.');
-    const spec = specFromWhen(args.at !== undefined ? { at: args.at } : { repeat: args.repeat }, ctx.services.clock.now(), profileZone(ctx.services));
+    const watch = args.when !== undefined ? watchSpec(args.when, args.repeat, args.at, ctx) : undefined;
+    if (typeof watch === 'string') return failure(watch);
+    if (!watch && (args.at === undefined) === (args.repeat === undefined)) return failure('A note has one time: at, or repeat with every, times or cron – or when, to wake on a change.');
+    const spec = watch ?? specFromWhen(args.at !== undefined ? { at: args.at } : { repeat: args.repeat }, ctx.services.clock.now(), profileZone(ctx.services));
     if (typeof spec === 'string') return failure(spec);
     const named = args.about?.trim();
     // Without `about`: the task my turn is about (turnTask); a chat line's turn tied to a task names one – or "none".
@@ -88,6 +98,6 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
       ownerId: ctx.agent.id, ...(ctx.conversationId ? { conversationId: ctx.conversationId } : {}), ...(about ? { taskId: about } : {}),
       kind: 'reminder', title: clip(args.text.trim(), 60), spec, payload: { note: args.text.trim() },
     });
-    return json(made(schedule, ctx));
+    return json(watch ? watchMade(schedule, ctx) : made(schedule, ctx));
   },
 });

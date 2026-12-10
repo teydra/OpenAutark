@@ -130,6 +130,16 @@ export class ScheduleRepo {
     return row?.t === null || row?.t === undefined ? undefined : Number(row.t);
   }
 
+  /** 3.4.53: the watches that still run (reminders with spec.watch – they keep no next_at). */
+  watches(): Schedule[] {
+    return this.db.all<Row>(`SELECT * FROM schedules WHERE active = 1 AND kind = 'reminder' AND json_extract(spec, '$.watch') IS NOT NULL ORDER BY created_at`).map(toSchedule);
+  }
+
+  /** 3.4.53: counts one fire of a watch that had `runs` runs – one conditional UPDATE, so a fire is counted once; `active` false ends it. */
+  countWatch(id: string, runs: number, at: number, active: boolean): boolean {
+    return this.db.run('UPDATE schedules SET runs = runs + 1, last_at = ?, active = ? WHERE id = ? AND active = 1 AND runs = ?', [at, int(active), id, runs]).changes > 0;
+  }
+
   activeCount(ownerId: string): number {
     return Number(this.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM schedules WHERE owner_id = ? AND active = 1', [ownerId])?.n ?? 0);
   }

@@ -261,7 +261,15 @@ export interface ScheduleSpec {
   days?: number[]; // only fire on these local weekdays (0 Sunday … 6 Saturday, in `tz`)
   window?: { from: string; to: string }; // only fire between HH:MM and HH:MM
   catchUp?: 'once' | 'all' | 'skip'; // what to do with fires missed while the PC was off
+  watch?: WatchSource; // 3.4.53: fires when this changes instead of at a time (runtime/watch); until/maxRuns still end it
 }
+
+/** 3.4.53: what a watch (a reminder that fires on a change) looks at – exactly one source. */
+export type WatchSource =
+  | { page: string; part?: string } // a web page; part: words just before the value (e.g. "Preis"), else the whole text
+  | { folder: string } // a folder on this PC: a file added or changed (top level)
+  | { mail: { from?: string; subject?: string } } // new mail in any connected mailbox, automatic mail included
+  | { hook: string }; // a URL other programs call: the secret token in its path
 
 export interface ScheduleRun {
   plannedAt: number;
