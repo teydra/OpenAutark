@@ -142,14 +142,12 @@ function handleFrame(raw: unknown): void {
   }
 }
 
-/** A topic list in the slices one call may carry: a PC refuses a longer list whole, and the page then hears none of it. */
-const slices = (list: Topic[]): Topic[][] => Array.from({ length: Math.ceil(list.length / TOPICS_PER_CALL) }, (_, i) => list.slice(i * TOPICS_PER_CALL, (i + 1) * TOPICS_PER_CALL));
-
-/** Tells the PC about held or released topics, slice by slice; a refused slice is logged, since the page then hears none of it. */
+/** Tells the PC about held or released topics in slices of TOPICS_PER_CALL (a PC refuses a longer list whole); a refused slice is logged, since the page then hears none of it. */
 function tell(method: 'events.subscribe' | 'events.unsubscribe', list: Topic[]): void {
-  for (const part of slices(list)) void call(method, { topics: part }).catch((error) => {
-    if ((error as RpcError).code !== 'unavailable') console.warn(`[rpc] ${method} of ${part.length} topics refused`, error);
-  });
+  for (let at = 0; at < list.length; at += TOPICS_PER_CALL) {
+    const part = list.slice(at, at + TOPICS_PER_CALL);
+    void call(method, { topics: part }).catch((error) => { if ((error as RpcError).code !== 'unavailable') console.warn(`[rpc] ${method} of ${part.length} topics refused`, error); });
+  }
 }
 
 function onOpen(next: Transport): void {
