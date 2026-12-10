@@ -135,6 +135,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   const assertLetterPdf = async () => {
     const id = /([0-9a-f]{64})/.exec(await page.locator('iframe.pane-media-pdf').getAttribute('src'))?.[1];
     assert.ok(id, 'the viewer frame names the stored PDF');
+    assert.ok((await page.locator('iframe.pane-media-pdf').boundingBox()).height > 250, 'tall enough for the viewer to show its toolbar with Print');
     const ref = await rpc.call('files.get', { id });
     assert.equal(ref.name, 'letter.pdf');
     assert.equal(ref.mime, 'application/pdf');
