@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.47
+
+Publish: say "put this online" and your AI puts the files on a public link, on your own free Cloudflare account – also before you have one: then the link works for 60 minutes until you claim it. No new setting.
+Nothing from an older version has to be repaired.
+
 ## 0.3.46
 
 Chat: when an AI finishes work you asked for, it is now told that its closing words are a message to you, so it writes them to you as "you", with only the result, a question only you can answer or a step only you can take – not a report about you or team news. When it already posted a normal message to that chat after your line, the closing words are not posted a second time; a quiet note or a message into another chat no longer counts as your answer.
