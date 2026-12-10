@@ -45,7 +45,7 @@ test('one report, one voice, a quiet way: the task\'s result reports, the closin
   assert.match(text('prompts/standard-manager.md'), /As its lead I speak to \{\{user_name\}\} for it; a colleague's result reaches them through me/);
   const chats = skill('chats');
   assert.doesNotMatch(chats, /Everything I write is my thinking|not saved up for the end|`quiet` is for the record/);
-  assert.match(chats, /“My closing words go to …” cue, as "you", with only what they need; without a cue they stay in the run log/);
+  assert.match(chats, /my closing words go where the newest "→ My closing words go to …"\s+line in my input says, else they reach nobody/);
   assert.match(chats, /the next round is the maker's/);
   assert.doesNotMatch(chats, /my subconscious or I set it/);
 });
