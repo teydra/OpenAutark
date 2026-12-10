@@ -3,7 +3,7 @@
 // notice with Reload under typed text; a 1 MB file stays usable; a binary and a very large file say so; a path that holds
 // nothing shows the not-found page with Create; the path slot takes a typed path; a draft survives leaving the tab; Settings' file cell opens the tab (a right click keeps Open with system); Skills &
 // memory opens a skill and a memory; an agent's SYSTEM.md opens; a Markdown file opens as a read page (front matter as a
-// box) and Edit / Read switches in a fixed cell; an HTML file opens as its page, from a path and from a chat attachment; light and dark, 640×480. A temp profile, the demo engine.
+// box) and Edit / Read switches in a fixed cell; an HTML file opens as its page, from a path and from a chat attachment, and Print on either makes its PDF in a Media tab; light and dark, 640×480. A temp profile, the demo engine.
 // Owns: these user paths. Never: touches the person's profile.
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { _electron as electron } from 'playwright-core';
+import { extractPdfText } from '../../src/runtime/files/pdf.ts';
 import { connect } from '../e2e/lib/runtime-client.mjs';
 import { expectStable } from './lib/stable.mjs';
 import { runtimeInfo } from './lib/runtime-info.mjs';
@@ -129,9 +130,32 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
 
   // ---- 08.12.2026: an HTML file opens as the page it is (no script runs in it), from a path and from a chat's attachment
   const html = '<!doctype html><html><head><meta charset="utf-8"><style>body{font:16px sans-serif;margin:32px}</style></head>'
-    + '<body><h1 id="t">Sehr geehrte Frau Grün</h1><p>Ein Brief zum Drucken.</p><script>document.getElementById("t").textContent="SCRIPT RAN"</script></body></html>';
+    + '<body><h1 id="t">Sehr geehrte Frau Grün</h1><p>Ein Brief zum Drucken.</p><script>document.getElementById("t").textContent="SCRIPT RAN"</script>'
+    // 10.12.2026 (22.4.6): every kind of reference to a host a page can hold – showing and printing it asks for none
+    + '<link rel="dns-prefetch" href="//page-probe.invalid"><link rel="preconnect" href="http://page-probe.invalid"><meta http-equiv="refresh" content="0;url=http://page-probe.invalid/">'
+    + '<p><a href="http://page-probe.invalid/beleg">Beleg</a></p><img src="http://page-probe.invalid/a.png"><img srcset="//page-probe.invalid/b.png 2x">'
+    + '<div style="background:url(http://page-probe.invalid/c.png)">.</div><form action="http://page-probe.invalid/"></form>'
+    + '<iframe srcdoc="&lt;link rel=dns-prefetch href=//page-probe.invalid>"></iframe></body></html>';
+  // the PDF the open Media tab shows: a real PDF with the letter's words, not the script's
+  const assertLetterPdf = async () => {
+    const id = /([0-9a-f]{64})/.exec(await page.locator('iframe.pane-media-pdf').getAttribute('src'))?.[1];
+    assert.ok(id, 'the viewer frame names the stored PDF');
+    assert.ok((await page.locator('iframe.pane-media-pdf').boundingBox()).height > 250, 'tall enough for the viewer to show its toolbar with Print');
+    const ref = await rpc.call('files.get', { id });
+    assert.equal(ref.name, 'letter.pdf');
+    assert.equal(ref.mime, 'application/pdf');
+    const bytes = Buffer.from((await rpc.call('files.read', { id })).dataBase64, 'base64');
+    assert.equal(bytes.subarray(0, 5).toString(), '%PDF-');
+    const words = await extractPdfText(new Uint8Array(bytes));
+    assert.match(words, /Sehr geehrte Frau Grün/);
+    assert.doesNotMatch(words, /SCRIPT RAN/);
+  };
   const letter = path.join(elsewhere, 'letter.html');
   await writeFile(letter, html);
+  // the engine's own log of what it was asked to look up, from before the page is shown until its PDF stands
+  const netLog = path.join(elsewhere, 'net-log.json');
+  const printSession = (run, arg) => app.evaluate(({ session }, [code, value]) => new Function('session', 'value', code)(session.fromPartition('wf-print', { cache: false }), value), [run, arg]);
+  await printSession('return session.netLog.startLogging(value);', netLog);
   await openPath(letter);
   await readPage.locator('iframe.pane-html').waitFor();
   assert.equal(await readPage.locator('iframe.pane-html').getAttribute('sandbox'), '');
@@ -139,6 +163,22 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   assert.equal(await page.frameLocator('.pane-file iframe.pane-html').locator('h1').textContent(), 'Sehr geehrte Frau Grün');
   await shot('04c-html-read-light');
   await scheme('dark'); await shot('04d-html-read-dark'); await scheme('light');
+  // ---- 09.12.2026 (22.4.6): Print on the page's line makes its PDF and shows it in a Media tab, where the viewer prints
+  const printButton = page.locator('.pane-file .pane-foot').getByRole('button', { name: 'Print', exact: true });
+  await printButton.waitFor();
+  await shot('04c2-html-print-button-light');
+  await printButton.click();
+  await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'letter.pdf', null, { timeout: 30_000 });
+  await page.locator('iframe.pane-media-pdf').waitFor();
+  await assertLetterPdf();
+  await shot('04c3-html-printed-pdf');
+  await printSession("return session.resolveHost('control-probe.invalid').catch(() => undefined);");
+  await printSession('return session.netLog.stopLogging();');
+  const asked = await readFile(netLog, 'utf8');
+  assert.match(asked, /control-probe\.invalid/, 'the log does show a look-up');
+  assert.doesNotMatch(asked, /page-probe/, 'showing and printing the page looked up no host it names');
+  await page.locator('.browser-strip-tab', { hasText: 'letter.html' }).click();
+  await readPage.locator('iframe.pane-html').waitFor();
   await mode.getByRole('button', { name: 'Edit' }).click();
   await field.waitFor();
   assert.match(await field.inputValue(), /^<!doctype html>/, 'Edit shows the code to whoever wants it');
@@ -368,4 +408,13 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await page.locator('.pane-media.kind-html iframe.pane-html').waitFor();
   assert.equal(await page.frameLocator('.pane-media.kind-html iframe.pane-html').locator('h1').textContent(), 'Sehr geehrte Frau Grün');
   await shot('04e-html-from-chat');
+  // ---- 09.12.2026 (22.4.6): the attachment's page has Print too – the chat letter case: its PDF opens in a Media tab, where the viewer prints
+  const chatPrint = page.locator('.pane-media.kind-html .pane-foot').getByRole('button', { name: 'Print', exact: true });
+  await chatPrint.waitFor();
+  assert.match(await chatPrint.getAttribute('title'), /Click Print there to print it/);
+  await shot('04f-html-from-chat-print-button');
+  await chatPrint.click();
+  await page.waitForSelector('.pane-media.kind-pdf-frame iframe.pane-media-pdf');
+  await assertLetterPdf();
+  await shot('04g-html-from-chat-printed-pdf');
 });

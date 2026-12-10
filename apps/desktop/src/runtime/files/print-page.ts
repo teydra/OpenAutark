@@ -19,11 +19,19 @@ const escape = (text: string) => text.replace(/[&<>]/g, (ch) => (ch === '&' ? '&
 export const printsAsPdf = (file: string, content: string, base64?: boolean): boolean =>
   !base64 && /\.pdf$/i.test(file) && !content.startsWith('%PDF-');
 
-/** The HTML page to print for `content`; `title` (the file's name) is the PDF's title where the page names none. */
-export function printPage(content: string, title: string): string {
+/** A whole page starts with its doctype or <html>; comments may stand before it. */
+const WHOLE_PAGE = /^\s*(<!--[\s\S]*?-->\s*)*(<!doctype html|<html)[\s>]/i;
+
+/** HTML to print (an .html file, by its type): a whole page as it is, a fragment set in the A4 page. `title` (the file's
+ *  name) is the PDF's title where the page names none. */
+export function htmlPage(content: string, title: string): string {
   const head = `<title>${escape(title)}</title>`;
-  if (/^\s*(<!--[\s\S]*?-->\s*)*(<!doctype html|<html)[\s>]/i.test(content)) {
+  if (WHOLE_PAGE.test(content)) {
     return /<title[\s>]/i.test(content) ? content : content.replace(/<head(\s[^>]*)?>/i, (open) => `${open}${head}`);
   }
-  return `<!doctype html><html><head><meta charset="utf-8">${head}<style>${STYLE}</style></head><body>${marked.parse(content) as string}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8">${head}<style>${STYLE}</style></head><body>${content}</body></html>`;
 }
+
+/** The page to print for text of no declared type (files.write of a .pdf): a whole HTML page, else Markdown. */
+export const printPage = (content: string, title: string): string =>
+  htmlPage(WHOLE_PAGE.test(content) ? content : marked.parse(content) as string, title);

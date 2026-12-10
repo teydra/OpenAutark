@@ -176,7 +176,7 @@ test('a normal message without steering waits for the next turn; an agent\'s nor
   h.chats.send({ conversationId: team.id, body: 'FYI the file moved', authorId: 'ag_lea', authorKind: 'agent', mentions: ['ag_tom'] });
   await flush();
   assert.equal(seen.length, 1);
-  assert.match(seen[0], / · Lea · .*] FYI the file moved$/);
+  assert.match(seen[0], / · Lea · .*] FYI the file moved\n\n→ My closing words go to Lena in ch_\w+ [^\n]*$/, '09.12.2026 (task 3.4.46): a colleague\'s line folds in, the closing words still answer Lena, whose line started the turn');
   h.chats.send({ conversationId: team.id, body: 'and the logo is in assets/', authorId: 'ag_lea', authorKind: 'agent', silent: true });
   await flush();
   assert.equal(seen.length, 1, 'a quiet line is not folded');
@@ -307,7 +307,7 @@ test('B-080: a line with files is steered with each file named, a line said live
   h.chats.send({ conversationId: a.id, body: 'and make it bigger', authorId: 'human' });
   await flush();
   assert.equal(texts.length, 1, 'each line once: the second fold waits for the first and finds nothing new (folds of one chat run one after another)');
-  assert.match(texts[0], /^New lines while I work:\n\[[^\]]* · Lena \(CEO\) · 09:00 #\d+\] use this photo\n\[Image: photo\.png\] \(image\/png, 1 KB[^\n]*\n\[[^\]]* · Lena \(CEO\) · 09:00 #\d+\] and make it bigger$/, 'as in Codex or Claude Code: the file comes along, named');
+  assert.match(texts[0], /^New lines while I work:\n\[[^\]]* · Lena \(CEO\) · 09:00 #\d+\] use this photo\n\[Image: photo\.png\] \(image\/png, 1 KB[^\n]*\n\[[^\]]* · Lena \(CEO\) · 09:00 #\d+\] and make it bigger\n\n→ My closing words go to Lena in ch_\w+ [^\n]*$/, 'as in Codex or Claude Code: the file comes along, named; the closing cue ends the fold (task 3.4.46)');
   assert.equal(call.request.control.steeredSeq, h.chats.messages(a.id, { limit: 50 }).at(-1)!.seq, 'the cursor is past both');
   assert.equal(call.request.signal.aborted, false, 'a normal message never interrupts');
   h.chats.markRead(a.id, 'ag_tom', Math.max(call.request.control.lastSeq, call.request.control.steeredSeq)); // as turn-finish does
