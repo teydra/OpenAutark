@@ -74,6 +74,8 @@ export interface ConversationSummary extends Conversation {
   task?: true;
   openTasks: number;
   draft?: string;
+  /** chats.list and chats.get only: the chat's name as this caller sees it (shared/text/chat-names.ts displayTitle). */
+  displayTitle?: string;
 }
 
 export type MessageKind =

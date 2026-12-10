@@ -60,6 +60,7 @@ import { splitPolicy } from './split-route.ts';
 import { topTier } from './person-turn.ts';
 import { kindDefault, kindTier } from './kind.ts';
 import { isManager } from '../../shared/model/agent-kind.ts';
+import { prepaidRouteProof } from './prepaid-route.ts';
 import { companyPlansOnly } from './company-plans.ts';
 import { PAID_SETTING, lockedWhy } from '../accounts/paid-lock.ts';
 
@@ -92,7 +93,8 @@ export class RouterImpl implements Router {
   }
 
   private async pick(request: RouteRequest): Promise<RouteDecision> {
-    const s = companyPlansOnly(this.deps.services(), request.agent); // Konrad 27.11.2026 (ORENDA): a company agent on an employee's PC runs on the company's plans only
+    const services = this.deps.services();
+    const s = companyPlansOnly(services, request.agent); // Konrad 27.11.2026 (ORENDA): a company agent on an employee's PC runs on the company's plans only
     let models = s.catalog.list();
     if (!models.some((model) => model.available)) {
       // Fresh install / first start: the catalog may not have been built yet (coalesced, throttled).
@@ -110,7 +112,9 @@ export class RouterImpl implements Router {
     const workPlan = runtime ? undefined : workPlanOf(s); // agent work prefers that plan; helpers stay on the helper default
     const minTier = tierRank(request.needs?.tier) > tierRank(request.mode.minTier) ? request.needs?.tier : request.mode.minTier;
 
-    const candidates = buildPool({ s, models, category, policy, needs: request.needs, minTier, exclude: new Set(request.exclude ?? []) });
+    let exhausted: boolean | undefined;
+    const plansExhausted = () => (exhausted ??= prepaidRouteProof(services, request, now, models));
+    const candidates = buildPool({ s, models, category, policy, needs: request.needs, minTier, plansExhausted, exclude: new Set(request.exclude ?? []) });
     const { accountsFor, unusable, inBand } = candidates;
     let pool = candidates.entries;
     const prefer = new Set(policy.prefer);
@@ -126,7 +130,7 @@ export class RouterImpl implements Router {
     const asking = !runtime && (previous?.need !== undefined || modelAsked(previous)); // my own model.set names a model or a kind of one
     // The model I am on – under a request that names another it rides on `from` – and whether it can run this turn.
     const onId = asking ? previous?.from : previous?.modelId;
-    const order = routeOrder(s); // a model named bare is the copy that can run – one order for the whole route
+    const order = routeOrder(s, plansExhausted); // a model named bare is the copy that can run – one order for the whole route
     const onModel = onId ? resolvePin(models, onId, order) : undefined;
     const on = onModel ? candidates.runs(onModel) : undefined;
 

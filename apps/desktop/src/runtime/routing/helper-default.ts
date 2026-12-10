@@ -96,7 +96,7 @@ export function helperModel(s: RuntimeServices): { model: ModelInfo; accountId?:
   const runners = (model: ModelInfo): Account[] => { // accounts.candidates, read from the list (any services stub has one)
     try {
       return withinPlan(s.settings, selectCandidates(s.accounts.list(), model.engine, s.clock.now(), model.model).filter((account) => account.provider === model.provider
-        && (!model.accounts.length || model.accounts.includes(account.id))), s.clock.now(), model.model); // 30.11.2026: the cost lock
+        && (!model.accounts.length || model.accounts.includes(account.id))), s.clock.now(), model.model); // This non-request-specific helper view cannot prove the prepaid exception.
     } catch { return []; }
   };
   const runnable = models.map((model) => ({ model, accounts: runners(model) })).filter((entry) => entry.accounts.length);

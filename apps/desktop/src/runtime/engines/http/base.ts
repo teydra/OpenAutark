@@ -52,6 +52,8 @@ export interface HttpEngineDeps {
   fetch?: FetchFn;
   /** Decrypted key for an account (AccountService.apiKey). */
   apiKey: (account: Account) => Promise<string | undefined>;
+  /** #504: validate the actual resolved key and final URL, immediately before dispatch. */
+  creditRequest?: (account: Account, key: string | undefined, url: string) => (() => void) | undefined;
   readFile?: (path: string) => Promise<Uint8Array>;
 }
 
@@ -225,6 +227,9 @@ export abstract class HttpEngine implements Engine {
     // Redact any echoed key from what reaches the UI.
     const safeEmit = (event: EngineEvent) => emit(event.type === 'text' || event.type === 'reasoning' ? { ...event, delta: redact(event.delta, key) } : event);
     try {
+      // A held account (even one edited to a different provider) cannot bypass the hold on the generic HTTP path.
+      // Anthropic validates again at its final request boundary, after beforeDispatch and any async setup.
+      this.deps.creditRequest?.(input.account, key, `${base}/messages`);
       const convo = await this.startConversation(input, names, base);
       if (hasTrace(input.trace)) convo.injectTrace(input.trace.calls);
       if (convo.addUserText && !input.outputSchema) this.steering.set(input.runId, []); // helper decisions are never steered

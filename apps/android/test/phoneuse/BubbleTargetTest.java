@@ -2,7 +2,7 @@
 // on the phone did not make it the target, and the PC moved the shared ui.lastConversationId unseen) – a chat opened in
 // the app becomes the phone's target per company, the PC's last chat only seeds it while the phone has none, a draft keeps
 // its recipient, a send goes only to the pinned chat (never another, never a gone one), the chooser's rows and their names
-// (S9, 10.12.2026: they listed chat ids; a 1:1 goes by its agent's name as in the app, and the line by Call says whom it rings) – and the
+// (S9, 10.12.2026: they listed chat ids; a chat goes by the PC's displayTitle, and the line by Call says whom it rings) – and the
 // wiring read from the sources (the page tells the activity every address, the activity stores the chat, the bubble pins
 // the head's chat at Send, at the hold and at the call, and asks ui.state only for the seed). Never: a device test.
 package com.teydralab.autark.android.phoneuse;
@@ -93,7 +93,7 @@ public final class BubbleTargetTest {
         check("An: …".equals(BubbleTarget.label("ch_a", null, true)), "a title still loading shows as …");
         check("An: Chat wählen".equals(BubbleTarget.label(null, null, true)) && "To: choose a chat".equals(BubbleTarget.label(null, null, false)), "no recipient: the head asks for one");
         check(BubbleTarget.says("ch_a", "Anton", true).endsWith("tippen zum Wechseln"), "a screen reader hears that a tap changes it");
-        check("Anton".equals(BubbleTarget.title(chat("ch_a", "Anton", 1, true))) && BubbleTarget.title(map("title", " ")) == null && BubbleTarget.title(null) == null, "a summary's title");
+        check("Anton".equals(BubbleTarget.name(chat("ch_a", "Anton", 1, true))) && BubbleTarget.name(map("title", " ")) == null && BubbleTarget.name(null) == null, "an older PC's summary goes by its title");
 
         // the chooser
         List<Object> list = new ArrayList<>();
@@ -110,28 +110,24 @@ public final class BubbleTargetTest {
         check(!"ch_mid".equals(rows.get(1)[1]) && rows.get(1)[1] == null, "a chat without a title is never named by its id");
         check(BubbleTarget.pickable(list, 2).size() == 2 && BubbleTarget.pickable(null, 8).isEmpty(), "at most max rows; nothing from no answer");
 
-        // the name a chat goes by, as the app's chat list has it
-        Map<String, Object> direct = chat("ch_d", "", 1, true);
-        direct.put("settings", map("direct", Boolean.TRUE));
-        String[] row = BubbleTarget.row(direct);
-        check("ag_ch_d".equals(row[2]) && BubbleTarget.name(row, null) == null && "Lukas".equals(BubbleTarget.name(row, "Lukas")), "a 1:1 goes by its agent's name, by nothing until that is known");
-        direct.put("title", "Old words");
-        check("Lukas".equals(BubbleTarget.name(BubbleTarget.row(direct), "Lukas")), "the default 1:1 is named by its agent only");
-        row = BubbleTarget.row(chat("ch_t", "Pricing", 1, true));
-        check("Lukas · Pricing".equals(BubbleTarget.name(row, "Lukas")) && "Pricing".equals(BubbleTarget.name(row, null)), "a 1:1 with a topic: agent · topic");
-        check("Lukas".equals(BubbleTarget.name(BubbleTarget.row(chat("ch_o", "Lukas", 1, true)), "Lukas")), "a title that only says the agent's name is not said twice");
-        Map<String, Object> room = chat("ch_r", "Marketing", 1, true);
-        @SuppressWarnings("unchecked") List<Object> roomMembers = (List<Object>) room.get("members");
-        roomMembers.add(map("kind", "agent", "memberId", "ag_2"));
-        check(BubbleTarget.row(room)[2] == null && "Marketing".equals(BubbleTarget.name(BubbleTarget.row(room), null)), "a room goes by its title");
-        roomMembers.set(2, map("kind", "agent", "memberId", "ag_2", "leftAt", 3));
-        check("ag_ch_r".equals(BubbleTarget.row(room)[2]), "a member who left does not make a 1:1 a room");
-        check(BubbleTarget.row(null) == null && BubbleTarget.row(map("title", "x")) == null, "no id, no row");
+        // the name a chat goes by is the PC's (displayTitle), so it is the app's own
+        Map<String, Object> shown = chat("ch_d", "", 1, true);
+        shown.put("displayTitle", "Lukas");
+        check("Lukas".equals(BubbleTarget.name(shown)), "an untitled 1:1 goes by what the PC calls it");
+        shown.put("title", "Pricing");
+        shown.put("displayTitle", "Lukas · Pricing");
+        check("Lukas · Pricing".equals(BubbleTarget.name(shown)), "the PC's name before the stored title");
+        check("Lukas · Pricing".equals(BubbleTarget.pickable(Arrays.asList(shown), 8).get(0)[1]), "the chooser's rows go by it too");
 
         // whom Call rings
         check("Call Lukas".equals(BubbleTarget.calls("ch_a", false, "Lukas")), "the line by Call names whom it rings");
         check("Call".equals(BubbleTarget.calls("ch_a", false, null)), "no id while the name is on its way");
         check("Choose chat for call".equals(BubbleTarget.calls(null, false, null)) && "Choose chat for call".equals(BubbleTarget.calls("ch_a", true, "Lukas")), "no chat or a gone one: choose");
+
+        // the line under the call button: only ever "Call <name>"
+        check("Call Lukas".equals(BubbleTarget.callLine("ch_a", false, "Lukas")), "the line names whom Call rings");
+        check(BubbleTarget.callLine("ch_a", false, null) == null && BubbleTarget.callLine("ch_a", false, "  ") == null, "no name known (offline): no line, never a bare Call");
+        check(BubbleTarget.callLine(null, false, "Lukas") == null && BubbleTarget.callLine("ch_a", true, "Lukas") == null, "no chat or a gone one: no line");
 
         // wiring
         String nav = source("app/src/main/java/com/teydralab/autark/android/PhoneNavigation.java");
@@ -158,9 +154,9 @@ public final class BubbleTargetTest {
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("putExtra(PhoneRoutes.EXTRA, route)"), "the call opens the page call in the head's chat");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
         String render = method(button, "private void renderHead()");
-        check(render.contains("BubbleTarget.calls(headId, headGone, headTitle)") && render.contains("callIcon.setContentDescription(calls)") && render.contains("callLine.setText(calls)"), "the call button and the line under it say whom it rings");
-        check(method(button, "private void showNames(").contains("agentName(link, chat[2])"), "the chooser asks the 1:1s' names");
-        check(method(button, "private String chatName(").contains("agentName(link, row[2])"), "the head's call chat goes by its agent's name");
+        check(render.contains("BubbleTarget.calls(headId, headGone, headTitle)") && render.contains("callIcon.setContentDescription(calls)") && render.contains("BubbleTarget.callLine(headId, headGone, headTitle)") && render.contains("rings == null ? View.GONE : View.VISIBLE") && render.contains("keepSend()"), "the call button and the line under it say whom it rings");
+        check(!method(button, "private void loadPick()").contains("agents.get") && !button.contains("showNames"), "the chooser asks the PC once, the names come with the list");
+        check(method(button, "private void callWhenChat(UseLink link)").contains("BubbleTarget.name(summary)"), "the first-tap call names its chat the same way");
         String head = method(button, "private void refreshHead()");
         check(head.contains("BubbleTarget.needsSeed(phone)") && head.contains("seed ? BubbleChat.lastChatId(link.request(\"ui.state\""), "ui.state is asked only for the seed");
         check(head.contains("phoneTarget(device) == null) place.edit().putString(idKey, chat)"), "the seed is kept on the phone, so the PC's later chats never move it");

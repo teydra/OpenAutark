@@ -16,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {
   CAP_WINDOW_MS, NOTICES, QUIT_SETTLE_MS, RunStateMarks, beginLaunch, decideLaunch, launchSource, readNextDue, readRunState,
-  writeRunState, type LaunchInput,
+  quitBy, writeRunState, type LaunchInput,
 } from '../../../src/main/launcher.ts';
 import { UPDATE_GRACE_MS } from '../../../src/shared/model/launch.ts';
 import type { RunState } from '../../../src/shared/model/launch.ts';
@@ -153,4 +153,12 @@ test('beginLaunch reads the state, decides and writes (not for a handoff); the q
   const lines: string[] = [];
   writeRunState(path.join(dir, 'run-state.json', 'nested'), { state: 'running', at: NOW }, (line) => lines.push(line));
   assert.equal(lines.length, 1, 'a failed write is logged, never thrown');
+});
+
+test('25.4.26: a quit while another company\'s update installs is the update\'s, not the person\'s', () => {
+  const now = 1_000_000_000;
+  assert.equal(quitBy(false, undefined, now), 'person', 'no install running: the person quit');
+  assert.equal(quitBy(true, undefined, now), 'update', 'this company\'s own update drains');
+  assert.equal(quitBy(false, now - 30_000, now), 'update', 'the installer closes this company while the install lock is held');
+  assert.equal(quitBy(false, now - 11 * 60_000, now), 'person', 'a stale lock holds nothing');
 });

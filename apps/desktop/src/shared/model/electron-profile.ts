@@ -5,12 +5,12 @@
 // Owns: that list and its rule. Never: reads or touches a folder.
 
 const ENTRIES = new Set(['blob_storage', 'Cache', 'Code Cache', 'Cookies', 'Cookies-journal', 'Crashpad', 'DawnGraphiteCache',
-  'DawnWebGPUCache', 'databases', 'DevToolsActivePort', 'Dictionaries', 'DIPS', 'DIPS-journal', 'DIPS-wal', 'GPUCache', 'GPUPersistentCache',
+  'DawnWebGPUCache', 'databases', '.DS_Store', 'DevToolsActivePort', 'Dictionaries', 'DIPS', 'DIPS-journal', 'DIPS-wal', 'GPUCache', 'GPUPersistentCache',
   'GrShaderCache', 'IndexedDB', 'keyring-name', 'Local State', 'Local Storage', 'lockfile', 'Network', 'Network Persistent State', 'Partitions', 'Preferences',
   'Service Worker', 'Session Storage', 'Shared Dictionary', 'shared_proto_db', 'ShaderCache', 'SingletonCookie', 'SingletonLock',
   'SingletonSocket', 'TransportSecurity', 'Trust Tokens', 'VideoDecodeStats', 'WebStorage']);
 
-/** One of Electron's own entries of a data folder: listed above, or one of Chromium's small databases (declarative_*.db). */
+/** One of Electron's and the OS's own entries of a data folder (macOS Finder writes .DS_Store on opening it): listed above, or one of Chromium's small databases (declarative_*.db). */
 export function isElectronProfileEntry(name: string): boolean {
   return ENTRIES.has(name) || /^declarative_[\w-]*\.db(?:-journal|-wal|-shm)?$/.test(name);
 }
