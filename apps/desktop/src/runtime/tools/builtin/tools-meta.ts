@@ -268,7 +268,7 @@ const appTool = (name: string): boolean => name.startsWith(APP_TOOL_PREFIX) && n
 // No calls in the 26.11.2026 audit. Leave registered, findable and learnable; chat.call stays visible for live calls.
 const ON_DEMAND = new Set([
   'vector.search', 'vector.embed',
-  'library.find', 'library.open', 'library.publish', 'library.rate',
+  'library.publish', 'library.rate', // library.find/open are listed: the Skills text sends agents there (10.12.2026)
   'patterns.find', 'patterns.load', 'decide', 'telegram.connect',
   'media.segments', 'media.describe', 'spaces.list', 'spaces.save', 'browser.save_secret',
 ]);
