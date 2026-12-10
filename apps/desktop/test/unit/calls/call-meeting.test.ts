@@ -18,6 +18,8 @@ import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/rep
 import { agent, harness } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 import { fakeVoice } from './voice-fake.ts';
+/** Every local leg counts as live (CallLog.live); S1's own test passes the real log. */
+const LIVE = { live: () => true };
 
 const PC = { key: 'pc', name: 'office' };
 const MINE = { ...PC, personId: 'user:1' };
@@ -43,7 +45,7 @@ function setup(others: string[], options: { room?: true; self?: string; linked?:
   const s = h.services as RuntimeServices;
   const log = new CallLog(() => s);
   const record = (callId: string): CallRecord => h.chats.messages(chat.id, { limit: 200 }).map((m) => callRecord(m)).find((call) => call?.id === callId)!;
-  const ben = (callId: string, left: boolean, hungUp?: true) => servePeer(s, { op: 'note', conversationId: chat.id, callId, device: BEN, left, ...(hungUp ? { hungUp } : {}) }, 'dev_ben');
+  const ben = (callId: string, left: boolean, hungUp?: true) => servePeer(s, { op: 'note', conversationId: chat.id, callId, device: BEN, left, ...(hungUp ? { hungUp } : {}) }, 'dev_ben', LIVE);
   const row = (status: Record<string, unknown>, call?: CallRecord) => h.chats.send({ conversationId: chat.id, body: 'note', kind: 'status', silent: true, authorId: 'system', authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'note', ...status }, ...(call ? { call } : {}) } });
   return { ...h, s, chat, log, record, ben, sent, row };
 }

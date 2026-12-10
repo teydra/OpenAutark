@@ -2,7 +2,8 @@
 // aber schon gute Qualität … je nachdem, wie die Internetqualität … so schnell wie möglich"): the people in a call hear
 // each other live. Each PC window in the call holds one WebRTC peer connection (Chromium's: Opus, echo cancellation, noise
 // suppression and auto gain on the microphone, congestion control picks the bitrate) to every other person's PC window
-// the runtime names (calls.peers – never another device of this person). Direct between the PCs over UDP; the SDP goes
+// the runtime names (calls.peers – in a call never another device of this person; in a meeting room every joined leg,
+// with audio on one device per person). Direct between the PCs over UDP; the SDP goes
 // through the runtimes' mesh link (calls.signal → runtime/calls/call-peer.ts → the event calls.signal there).
 // Who offers: the smaller id (callHolder form) of a pair; the larger says hello when it sees the other, and a hello
 // makes the smaller offer anew – so a signal that arrived before the other side knew the call heals by itself. No

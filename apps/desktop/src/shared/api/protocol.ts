@@ -70,14 +70,15 @@ export type Topic = 'chats' | 'tasks' | 'org' | 'providers' | 'system' | `chat:$
 /** Who is calling. Decided by the transport during the handshake, never by the client. */
 export type ClientScope =
   /**
-   * Desktop window / local CLI with the launch token: full access. `main` marks Electron main's own port (entry-electron).
+   * Desktop window / local CLI with the launch token: full access. `main` and `desktop` mark the two trusted
+   * Electron port types (entry-electron); a bearer token does not mark either port.
    * B-085: `agentId` – an agent's own `wf` (Hello `agent`, checked by http/ws.ts): its chat lines are that agent's.
    * Sicher-Runde 19.11.2026 (FX1): `person` marks the person themselves – the desktop window's and main's own ports
    * (entry-electron) and the person token, which lives only in memory (headless CLI: its stdout; never a file). The
    * launch token of `<data>/runtime.json` – what `wf` and any shell on this PC can read – is owner scope without
    * `person`: it names nobody, and the person's own methods refuse it (security/rpc-guard.ts).
    */
-  | { kind: 'owner'; main?: true; person?: true; agentId?: string }
+  | { kind: 'owner'; main?: true; desktop?: true; person?: true; agentId?: string }
   /**
    * PWA / phone of the owner: every paired device is the owner's, all the same (Einfach-Runde 2: no narrower tokens).
    * `secure` is set by the transport: true for loopback (incl. the local `tailscale serve` https proxy) and tailnet peers

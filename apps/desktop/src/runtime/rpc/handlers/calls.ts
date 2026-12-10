@@ -12,8 +12,8 @@
 // Owner 19.11.2026: calls.start with a callId joins that running call beside the devices in it (`join: true` says so
 // outright; since calls v3 it is the default, since 3.1.182 it changes nothing); every answer says how the call names this device (holder) and whether it is in beside the holder
 // (joined). calls.end makes only this device leave; the call ends with the last one (call-log.ts).
-// Team-Call 21.11.2026: calls.peers names the other people's PC windows this window talks to in its call; calls.signal
-// sends one WebRTC signal to one of them (calls/call-peer.ts).
+// Team-Call 21.11.2026: calls.peers names whom this device talks to in its call (the other people's PC windows; in a
+// meeting room every joined leg, phones too); calls.signal sends one WebRTC signal to exactly one of them (calls/call-peer.ts).
 // Calls rebuilt (DESIGN 07.12.2026 §2.3): calls.start's `scope` – chat, pick or system – sets where the call lives (a
 // system call and a pick beyond this chat in the standing "Calls" chat) and who is in or listening (calls/live/
 // start-scope.ts); an answered ring starts with its agents in. The answer carries the live state (`live`, whose
@@ -38,6 +38,7 @@ import { configureCall, ringRoles, startPlace } from '../../calls/live/start-sco
 import { voiceOffer } from '../../calls/voice/wiring.ts';
 import { callLogOf, realtimeOf, ringsOf } from '../../calls/wiring.ts';
 import { registerPersonVoice } from '../../people/rpc-voice.ts';
+import { callSignalKey } from '../call-signal.ts';
 import { callerDeviceName } from '../device-name.ts';
 import { bad, id, input, num, onlyKeys, oneOf, optBool, optNum, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
@@ -83,6 +84,12 @@ export function callDevice(ctx: Pick<HandlerContext, 'scope' | 'services'>): Cal
   let name = '';
   try { name = ctx.services.devices.self().name?.trim() ?? ''; } catch { name = ''; }
   return { key: 'pc', name: name.replace(/[\u0000-\u001f\u007f-\u009f]/g, '').slice(0, 60) || 'This PC', personId };
+}
+
+function requireCallSignalKey(scope: ClientScope): string {
+  const key = callSignalKey(scope);
+  if (!key) throw new WorkforceError('forbidden', 'Call signaling is only for the desktop window and securely connected paired devices.');
+  return key;
 }
 
 function callLog(ctx: Pick<HandlerContext, 'services'>) {
@@ -252,19 +259,19 @@ export function register(table: HandlerTable): void {
     realtimeOf(ctx.services).close(text(o, 'sessionId', { max: 64 }), callDevice(ctx).key);
     return { ok: true };
   });
-  // Team-Call 21.11.2026: this PC window's peers in its call and its WebRTC signals to them (calls/call-peer.ts)
-  table.add('calls.peers', { agent: 'open', params: {
+  // Team-Call: the call endpoints this authenticated device can hear, and WebRTC signals to them (calls/call-peer.ts).
+  table.add('calls.peers', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'Team-Call: whom this PC window hears in its call – the other people\'s PC windows in it – and how the call names it.',
+    description: 'Team-Call: the peers this device hears in its call, and how the call names this device.',
     properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), callDevice(ctx).key);
+    return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
-  table.add('calls.signal', { agent: 'open', params: {
+  table.add('calls.signal', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'Team-Call: a WebRTC signal to one of those peers (its PC\'s window hears the event calls.signal); sent false: not a peer now.',
+    description: 'Team-Call: a WebRTC signal to one peer (only that endpoint hears calls.signal); sent false: not a peer now.',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       callId: { type: ['string', 'null'], maxLength: 64 },
@@ -276,7 +283,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const data = callSignal(o.data);
     if (!data) bad('data', 'a call signal (hello, bye, or an offer/answer with its SDP)');
-    return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), callDevice(ctx).key, text(o, 'to', { max: 200 }), data) };
+    return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
   });
   registerPersonVoice(table); // F-52: people's utterance upload and transcription
 }

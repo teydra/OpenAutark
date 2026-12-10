@@ -22,7 +22,7 @@ import { CALL_LINES, callHolder, callMember, callRecord, callState, type CallDev
 import { attachOrRefuse, heldBy, quietHolder, quietLegs, type AttachKind } from './call-attach.ts';
 import { admit, isRunning, runningCall, type ListedCall } from './call-door.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
+import { liveLeg, release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -248,9 +248,9 @@ export class CallLog {
   }
 
   /** KI-Runde 17.11.2026: the calls running on this PC right now (the fold asks whether its agent is in one). */
-  running(): RunningCall[] {
-    return [...this.calls.values()].map((call) => ({ callId: call.id, conversationId: call.conversationId }));
-  }
+  running(): RunningCall[] { return [...this.calls.values()].map((call) => ({ callId: call.id, conversationId: call.conversationId })); }
+  /** S1: a device of this PC is in the call now by its own connection (call-members.ts liveLeg) – call-peer.ts asks before it routes a signal. */
+  live(conversationId: string, callId: string, deviceKey: string): boolean { return liveLeg(this.calls.get(callId), this.guests.get(callId), this.record(conversationId, callId)?.holderOut === true, deviceKey); }
 
   /** Whether an agent of this company is in a call running on this PC right now (a member of its chat). */
   inCall(agentId: string): boolean {
