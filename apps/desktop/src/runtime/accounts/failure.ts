@@ -13,8 +13,9 @@
 //     service it is attached to (attachRelogin, by Relogin.watch – keyed by that instance, so runtimes never mix);
 //     B-091: the account service's own check reports a sign-out it finds the same way (reportSignedOut);
 //   CLI confirmed missing ("… is not installed.") → error;
-//   06.12.2026 a provider refused the plan for a payment problem (engines/billing.ts, details.billing) → switched off with a
-//     'billing' hold and its words (AccountService.setHold), once a to-do for the person; the next turn that succeeds on it
+//   06.12.2026 a provider refused the plan – a payment problem, or (10.12.2026) no valid licence (engines/billing.ts,
+//     details.billing and details.why) → switched off with a 'billing' hold, its why and its words (AccountService.setHold),
+//     once a to-do for the person; the next turn that succeeds on it
 //     clears the hold (recordAccountSuccess – the person switches it on again after paying, or an agent with accounts.update);
 //   09.12.2026 a server on this PC that did not answer at all (Ollama stopped: details.unreachable, engines/http/common.ts noAnswer)
 //     → state 'unreachable', no cooling – Settings says "Not running", the monitor asks again (monitor.ts); the turn still fails over once;
@@ -39,7 +40,7 @@
 // Owns: this classification and these consequences. Never: failover or routing (the callers decide),
 // a second notification for the same sign-out (markUnavailable says whether the state changed).
 
-import { MEDIA_ONLY_PROVIDERS, type Account, type AccountLimits, type ModelInfo } from '../../shared/model/providers.ts';
+import { holdRefusal, MEDIA_ONLY_PROVIDERS, type Account, type AccountHold, type AccountLimits, type ModelInfo } from '../../shared/model/providers.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import type { AccountService, Clock, NotificationService } from '../contracts.ts';
 import type { ReloginService } from '../contracts/relogin.ts';
@@ -108,7 +109,8 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   }
   if (failure === 'billing') {
     const message = typeof result.error?.details?.said === 'string' ? result.error.details.said : undefined;
-    if (deps.accounts.setHold?.(account.id, { reason: 'billing', since: deps.clock.now(), ...(message ? { message } : {}) })) reportBilling(deps, account);
+    const hold: AccountHold = { reason: 'billing', ...(result.error?.details?.why === 'licence' ? { why: 'licence' } : {}), since: deps.clock.now(), ...(message ? { message } : {}) };
+    if (deps.accounts.setHold?.(account.id, hold)) reportBilling(deps, account, hold);
     else if (!deps.accounts.setHold) deps.accounts.markLimited(account.id, deps.clock.now() + BILLING_COOLDOWN_MS); // a service without holds: a long cooling
     return failure;
   }
@@ -161,15 +163,16 @@ export function reportSignedOut(deps: { accounts: Pick<AccountService, 'get'> } 
   });
 }
 
-/** 06.12.2026: the person's to-do when a plan switched itself off for a payment problem (once per hold: setHold says it changed). */
-function reportBilling(deps: Pick<FailureDeps, 'notifications'>, account: Account): void {
+/** 06.12.2026: the person's to-do when the provider refused a plan and it switched itself off (once per hold: setHold says it changed). */
+function reportBilling(deps: Pick<FailureDeps, 'notifications'>, account: Account, hold: AccountHold): void {
+  const { name, reason, fix } = holdRefusal(hold);
   deps.notifications?.notify({
-    kind: 'todo', title: `Payment problem: ${account.label} is switched off`,
-    body: `The provider refused ${account.label} for a payment problem, so agents no longer use it. After fixing the payment with the provider, switch it on again in Settings › Models.`,
+    kind: 'todo', title: `${name}: ${account.label} is switched off`,
+    body: `The provider refused ${account.label} for ${reason}, so agents no longer use it. After fixing ${fix} with the provider, switch it on again in Settings › Models.`,
   });
 }
 
-/** 06.12.2026: a turn succeeded on `account` – a hold it carried (a payment problem) is over. Errors of the account service propagate. */
+/** 06.12.2026: a turn succeeded on `account` – a hold it carried (the provider's refusal) is over. Errors of the account service propagate. */
 export function recordAccountSuccess(deps: { accounts: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'setHold'>> }, account: Pick<Account, 'id'>): void {
   noAnswers.delete(account.id); // 22.4.6: the no-answers in a row end
   if (deps.accounts.get(account.id)?.hold) deps.accounts.setHold?.(account.id);

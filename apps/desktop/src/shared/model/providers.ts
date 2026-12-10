@@ -135,8 +135,8 @@ export interface Account {
    *  runtime/devices/sync/tables.ts). What "Use" on a found login starts with ("Only on this PC"); the person's switch in the account row
    *  changes it either way. Absent: shared with the company's PCs, as every account was before. */
   thisPcOnly?: boolean;
-  /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan for a payment problem.
-   *  Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
+  /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan (a payment problem, no
+   *  valid licence). Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
   hold?: AccountHold;
   /** 07.12.2026: while state is 'error', why the last check on this PC failed ("Claude Code is not installed.") – one
    *  short line without addresses or user names (runtime/accounts/failure.ts checkReason). Per PC: it is not synced. */
@@ -148,8 +148,26 @@ export interface Account {
   checkedAt?: number;
 }
 
-/** 06.12.2026: a hold the app set by itself – reason, since when, and the provider's own words (one line, no address). */
-export interface AccountHold { reason: 'billing'; since: number; message?: string }
+/**
+ * 10.12.2026: why a provider refused a plan – the words of every place that names it (engines/billing.ts, the to-do,
+ * app.status, Settings). `name` heads the to-do and the chip, `state` the status line, `reason` and `fix` the sentences.
+ */
+export const PLAN_REFUSALS = {
+  payment: { name: 'Payment problem', state: 'payment problem (billing)', reason: 'a payment problem', fix: 'the payment' },
+  licence: { name: 'No valid licence', state: 'no valid licence for this product', reason: 'lack of a valid licence for this product', fix: 'the licence' },
+} as const;
+export type PlanRefusal = keyof typeof PLAN_REFUSALS;
+
+/**
+ * 06.12.2026: a hold the app set by itself – since when and the provider's own words (one line, no address). `reason`
+ * 'billing' is the one hold for a plan the provider refused; `why` says what for (absent: a payment problem).
+ */
+export interface AccountHold { reason: 'billing'; why?: Exclude<PlanRefusal, 'payment'>; since: number; message?: string }
+
+/** The words for `hold`; a `why` this version does not know (a newer PC's, synced) reads as a payment problem. */
+export function holdRefusal(hold: AccountHold): (typeof PLAN_REFUSALS)[PlanRefusal] {
+  return PLAN_REFUSALS[hold.why ?? 'payment'] ?? PLAN_REFUSALS.payment;
+}
 
 export interface ModelCaps {
   vision?: boolean;
