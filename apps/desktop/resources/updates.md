@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.48
+
+Agents: an AI can now ask another AI you have a login or key for – Grok, Gemini, GPT or a cheap or local model – a question, with files if needed (pictures, recordings, videos, text or PDF). Only the question and the files it names are sent, never its instructions, memory or your profile; the answer says which AI got the files. A model that cannot run now answers with the reason the model list shows, and with paid use off no pay-per-use key is used; a paid answer is counted as the agent's model cost. When an agent names a model, a family word such as "grok" or "gemini" now finds the best model of that family.
+Nothing from an older version has to be repaired.
+
 ## 0.3.47
 
 Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.

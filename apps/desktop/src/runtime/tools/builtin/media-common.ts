@@ -10,6 +10,7 @@
 
 import type { MediaInfo } from '../../../shared/model/media.ts';
 import type { ModelInfo } from '../../../shared/model/providers.ts';
+import type { FileRef } from '../../../shared/model/system.ts';
 import { parseMediaRef, spanText } from '../../../shared/text/media-ref.ts';
 import { MediaLibrary } from '../../media/library.ts';
 import { kindOf } from '../../media/probe.ts';
@@ -34,8 +35,12 @@ export const SHOW_NOTE = 'Show it in the chat with the ```ui block below (or sen
  * agent the file stays private: `chatId` is then undefined.
  */
 export async function storeForRun(ctx: ToolContext, bytes: Uint8Array, name: string, mime?: string, durationMs?: number): Promise<{ row: MediaInfo; chatId?: string }> {
+  return recordForRun(ctx, await ctx.services.files.put(bytes, name, mime), durationMs);
+}
+
+/** A file already in the file store (FileStore.putPath: models.ask's files) as a media row, linked like storeForRun's. */
+export function recordForRun(ctx: ToolContext, file: FileRef, durationMs?: number): { row: MediaInfo; chatId?: string } {
   const s = ctx.services;
-  const file = await s.files.put(bytes, name, mime);
   const home = readChat(ctx); // B-057: a split's media belong to its parent's chat (F-52 hides a people's chat's from the owner)
   const chatId = home && isMember(ctx, home) ? home : undefined;
   const repo = new MediaRepo(s.db);

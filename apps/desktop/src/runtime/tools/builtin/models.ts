@@ -44,6 +44,7 @@
 // a temperature its running turn does not take, never a new turn).
 // B-080 review: a colleague's task other than this turn's is answered as that fact with nothing stored (my request
 // reaches my own turns; theirs read their own).
+// 3.4.63: models.ask (models-ask.ts) asks another AI a question; it is registered here beside models.list.
 // Owns: the models.list and model.set definitions. Never: changes routing state beyond the agent's own
 // request, lists or picks chat models outside the calling agent's model policy band, cuts a turn without now, or moves my
 // running turn onto a model I did not name (D1).
@@ -66,6 +67,7 @@ import { TEMPERATURE_FACT, takesTemperature } from '../../engines/http/temperatu
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { roomOf } from '../../tasks/thread.ts';
+import { ask } from './models-ask.ts'; // 3.4.63: asking another AI, beside the list it names models from
 
 const listModels = defineTool<{ category?: string; includeUnavailable?: boolean }>({
   name: 'models.list',
@@ -361,4 +363,4 @@ function switchNow(ctx: ToolContext, label: string, target: { modelId: string; e
   }
 }
 
-export const modelTools: ToolDef[] = [listModels, setModel];
+export const modelTools: ToolDef[] = [listModels, setModel, ask];
