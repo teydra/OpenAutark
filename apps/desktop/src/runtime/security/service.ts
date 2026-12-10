@@ -176,7 +176,7 @@ export class Security implements SecurityService {
 
   requests(): ApprovalRequest[] {
     const lang = this.lang();
-    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, todoId: _d, bySecure: _b, step, ...shown }) => ({
+    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, ...shown }) => ({
       ...shown,
       // a request kept from before it had them (the kv table survives an update)
       sentence: shown.sentence || plainSentence({ capability: shown.capability }, lang), detail: shown.detail || shown.summary,
