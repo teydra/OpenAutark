@@ -25,15 +25,10 @@ Chat: when a small or slow model writes a broken message block (code-like text s
 Local models: Autark skips the helper when it would run alongside your turn on a local model. If the helper starts before your turn and takes too long, Autark stops it so your turn can start.
 Offers: Autark's own offers (take over the passwords saved in your browser, give OpenAutark a star) no longer stand under an answer. They come one at a time, at most one a day, when you open the app or a new chat and nothing else is going on.
 Nothing from an older version has to be repaired.
-A refused API key says so now: the banner and Settings › Models name it and offer "Replace key", which keeps the connection's place. Before, it said "slow or busy" and never recovered. Agents ask for passwords and keys only in a secret form field, never in the chat.
-Nothing from an older version has to be repaired.
-Permissions: when an AI asks before it does something, the ask now starts with one plain sentence in your language; the exact command is under Details.
-Nothing from an older version has to be repaired.
 Permissions: when an AI asks before it does something, the ask now starts with one plain sentence in your language; the exact command is under Details.
 Nothing from an older version has to be repaired.
 Publish: say "put this online" and your AI puts the files on a public link, on your own free Cloudflare account – also before you have one: then the link works for 60 minutes until you claim it. No new setting.
 Nothing from an older version has to be repaired.
-
 
 ## 0.3.48
 
