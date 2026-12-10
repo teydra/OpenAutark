@@ -46,15 +46,23 @@ export function noteByPeer(s: RuntimeServices, pc: string | undefined, conversat
   return true;
 }
 
+function isRoom(s: RuntimeServices, conversationId: string): boolean {
+  return quiet(() => s.chats.get(conversationId)?.settings.room === true, false);
+}
+
 /** Whom the device `deviceKey` of this PC hears in its call: the other people's PC windows in it (only this PC's window talks to them). */
 export function callPeers(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string): { me: string; peers: CallPeer[] } {
   const pc = thisPc(s);
   const me = callHolder({ ...(pc ? { pc } : {}), participant: `device:${deviceKey}` });
   const record = runningHere(s, conversationId, callId);
-  if (!record || deviceKey !== 'pc' || !callMember(record, me)) return { me, peers: [] };
+  if (!record || !callMember(record, me)) return { me, peers: [] };
+  const room = isRoom(s, conversationId);
+  if (!room && deviceKey !== 'pc') return { me, peers: [] };
   const peers = new Map<string, CallPeer>();
   for (const device of callDevices(record)) {
-    if (device.participant !== 'device:pc' || !device.pc || device.pc === pc || !otherPerson(s, device.pc)) continue;
+    if (room) {
+      if (!device.pc || !device.participant.startsWith('device:') || device.participant === 'device:' || callHolder(device) === me) continue;
+    } else if (device.participant !== 'device:pc' || !device.pc || device.pc === pc || !otherPerson(s, device.pc)) continue;
     peers.set(callHolder(device), { id: callHolder(device), name: device.person || device.name });
   }
   return { me, peers: [...peers.values()] };
@@ -64,6 +72,10 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
 export async function sendSignal(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string, to: string, data: CallSignal): Promise<boolean> {
   const { me, peers } = callPeers(s, conversationId, callId, deviceKey);
   if (!peers.some((peer) => peer.id === to)) return false;
+  if (isRoom(s, conversationId) && to.slice(0, to.indexOf('/')) === thisPc(s)) {
+    s.bus.emit('calls.signal', { conversationId, callId, from: me, to, data });
+    return true;
+  }
   try {
     await s.devices.call(to.slice(0, to.indexOf('/')), PEER_METHOD, { op: 'signal', conversationId, callId, from: me, to, data }, undefined, SEND_MS);
     return true;
@@ -91,8 +103,14 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string): { 
     return { ok: true };
   }
   const data = o.op === 'signal' ? callSignal(o.data) : undefined;
-  if (!data || typeof o.from !== 'string' || !o.from.startsWith(`${from}/`) || o.to !== callHolder({ ...(pc ? { pc } : {}), participant: 'device:pc' })) throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
-  s.bus.emit('calls.signal', { conversationId: o.conversationId, callId: o.callId, from: o.from, data });
+  if (!data || typeof o.from !== 'string' || typeof o.to !== 'string' || !o.from.startsWith(`${from}/`)) throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
+  if (isRoom(s, o.conversationId)) {
+    const devices = callDevices(record).filter((device) => device.pc && device.participant.startsWith('device:') && device.participant !== 'device:');
+    if (!pc || !o.to.startsWith(`${pc}/`) || o.from === o.to || !devices.some((device) => callHolder(device) === o.from) || !devices.some((device) => callHolder(device) === o.to)) throw new WorkforceError('forbidden', 'Both devices must be in the running room call.');
+  } else if (o.to !== callHolder({ ...(pc ? { pc } : {}), participant: 'device:pc' })) {
+    throw new WorkforceError('bad_request', 'Not a call signal for this PC.');
+  }
+  s.bus.emit('calls.signal', { conversationId: o.conversationId, callId: o.callId, from: o.from, to: o.to, data });
   return { ok: true };
 }
 
