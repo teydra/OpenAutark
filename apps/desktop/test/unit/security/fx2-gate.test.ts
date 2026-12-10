@@ -187,6 +187,7 @@ test('fingerprints hold what a step does, not its free text', () => {
 /** Tools of a changing category that need no switch: they change only the company's own data. */
 const INTERNAL: ReadonlySet<string> = new Set([
   'agents.split_merge', // merges an agent's own parts
+  'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
   'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store
   'skills.save', // my own skill (a shared one: setup, tested above)
 ]);
