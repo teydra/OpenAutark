@@ -152,9 +152,9 @@
    "minApp": "0.3.44"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 2,
-   "sha256": "c4be4565c6559ce89dce3ac4cfa6ddab35d2a1ac240fdf236bfc8214d581600f",
-   "minApp": "0.3.39"
+   "v": 3,
+   "sha256": "17eba47758aa3ac4f7529b32abc700201c09ed28ef1cd16ff00e191ff081450a",
+   "minApp": "0.3.47"
   },
   "skills/app-data-model/SKILL.md": {
    "v": 2,
