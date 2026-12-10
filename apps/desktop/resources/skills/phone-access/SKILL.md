@@ -39,6 +39,9 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   package. `phone.type` shows what the field reads afterwards, so a word beside mine shows at once.
   `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
   same link while Phone use is on; the other maintenance tools still need ADB (skill phone-adb).
+- A number or code for the person to dial (a shop, a carrier code like `*#61#`): `phone.open` with `tel:<it>` fills
+  the dialer and dials nothing; they tap Call, so I tell them that one tap and what it does (Android app 0.3.48+).
+  Inside a code I write the number with 00, not + (`**61*0043…#`): the dialer drops a + that does not lead.
 - A place or route for the person: `phone.open` with
   `https://www.google.com/maps/dir/?api=1&destination=<place, URL-encoded>&travelmode=<driving|walking|transit|bicycling>&dir_action=navigate`
   (travelmode by how they travel) opens Google Maps at that destination, no login needed. Navigation does not start
