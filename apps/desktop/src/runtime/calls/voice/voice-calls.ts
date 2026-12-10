@@ -23,7 +23,7 @@
 // its device (MOUTH open: false) unless a new offer replaced it, and the free voice's take-over ends them all.
 // Mute watchdog (voice-renew.ts): a WebRTC session that started no answer MUTE_MS after a tell is mute. The shared voice is
 // renewed – its leg offers again (VOICE_RENEW → calls.voiceOffer {renew}); hub, listeners and lines keep the same session
-// object. A mute mouth is closed, never renewed (08.12.2026): the next grant opens a fresh one.
+// object. No new offer in RENEW_MS, or renewals used up: the free voice. A mute mouth is closed, never renewed (08.12.2026).
 // Owns: the voice sessions per call, their per-login count and their fallback order. Never: tokens or keys beyond the
 // engine's open(), audio (it runs on the leg).
 
@@ -47,10 +47,10 @@ import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
 import { voiceFailed } from './voice-failures.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
-import { MUTE_RENEWS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
+import { MUTE_RENEWS, RENEW_MS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
 
 export type { OpenedSocket, SocketCall, VoiceCallsDeps } from './voice-held.ts';
-export { MUTE_MS, MUTE_RENEWS } from './voice-renew.ts';
+export { MUTE_MS, MUTE_RENEWS, RENEW_MS } from './voice-renew.ts';
 
 export class VoiceCalls {
   private readonly deps: VoiceCallsDeps;
@@ -287,6 +287,7 @@ export class VoiceCalls {
       const session = (onInterrupt ? cutsLeg(forward, onInterrupt) : forward) as Session;
       held.session = personSource(held.source) ? session : guardOutside(session, config.instructions);
       this.attach(held, candidate);
+      for (const text of held.pending.splice(0)) held.session.tell(text); // what a lost voice never answered (drop)
       if (!held.own) this.guard(held, candidate);
       try { this.s.log.info('call voice engine opened', { callId: held.callId, engine: candidate.offer.id, model: candidate.model, leg: held.leg, source: held.source, chars: config.instructions.length, sections: held.sections }); } catch { /* the engine a call really speaks with; no log */ }
       return opened;
@@ -305,11 +306,18 @@ export class VoiceCalls {
     if (held.proven || held.closed || held.gen !== gen || this.voice(held.callId, held.key) !== held) return;
     if (held.mouth) { this.drop(held, 'it stayed mute'); return; }
     const log = { callId: held.callId, engine: held.engine, renews: held.renews };
-    if (held.renews >= MUTE_RENEWS) { try { this.s.log.warn('call voice stays mute', log); } catch { /* no log */ } return; }
+    if (held.renews >= MUTE_RENEWS) { try { this.s.log.warn('call voice stays mute', log); } catch { /* no log */ } this.giveUp(held); return; }
     held.renews++;
+    held.muteTimer = this.timers.set(() => this.giveUp(held), RENEW_MS); // now it waits for the new offer
     try { this.s.log.info('call voice mute: renewing its session', log); } catch { /* no log */ }
     if (held.leg === AUDIO_PORT_LEG) { for (const listener of this.renewers.get(held.callId) ?? []) { try { listener(); } catch { /* its own */ } } return; }
     this.control(held, { type: VOICE_RENEW });
+  }
+
+  /** No working shared voice to be had: the free voice takes over (drop). A runtime leg has none and keeps what it has. */
+  private giveUp(held: Held): void {
+    held.muteTimer = undefined;
+    if (held.leg !== AUDIO_PORT_LEG && this.deps.talker) this.drop(held, 'it stayed mute');
   }
 
   /**
@@ -386,11 +394,13 @@ export class VoiceCalls {
     const takeover = live && held.leg !== AUDIO_PORT_LEG && this.deps.log.running().some((call) => call.callId === held.callId) && this.deps.talker !== undefined;
     if (live && reason) voiceFailed(this.s, 'call voice ended', held, held.engine, act ? new WorkforceError('unavailable', reason, { details: PERSON_CAN_ACT }) : reason);
     const line = fallbackLine('ended', takeover ? 'talker' : undefined, act ? reason : undefined);
+    const unsaid = held.pending.splice(0);
     this.endVoice(held, held.own && live && reason ? line : reason, true);
     if (takeover && (reason || !held.own)) {
       // the device's leg closes every peer as it hands over, and the free voice speaks for everyone: no mouth stays
       for (const one of this.voices(held.callId)) if (one.mouth) this.endVoice(one, 'the free voice took over', false);
       try { this.deps.talker?.(held.conversationId, held.callId); } catch { /* its own */ }
+      this.voice(held.callId)?.pending.push(...unsaid); // the free voice says them once it is open (begin)
     }
     if (held.own) return;
     if (takeover || reason) this.note(held, line);
@@ -412,7 +422,7 @@ export class VoiceCalls {
     if (held.key === SHARED_VOICE) {
       const limits = this.limits.watch(held.callId, {
         paid: candidate.offer.paid === 'api',
-        say: (line) => { try { held.session?.tell(line); } catch { /* the session went */ } },
+        say: (line) => { try { held.raw?.tell(line); } catch { /* the session went */ } }, // past the mute watchdog: unanswered, the call just ends
         end: (why) => this.hangUp(held, why),
       });
       held.heard = () => limits.heard();

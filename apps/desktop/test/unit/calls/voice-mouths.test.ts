@@ -17,7 +17,7 @@ import { register as callsVoice } from '../../../src/runtime/rpc/handlers/calls-
 import { stopVoice, voiceCallsOf, wireVoice } from '../../../src/runtime/calls/voice/wiring.ts';
 import type { EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { LIVE_VOICES, liveVoice } from '../../../src/runtime/calls/voice/live-webrtc.ts';
-import { MUTE_MS, MUTE_RENEWS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { MUTE_MS, MUTE_RENEWS, RENEW_MS, VoiceCalls } from '../../../src/runtime/calls/voice/voice-calls.ts';
 import { AUDIO_PORT_LEG } from '../../../src/shared/model/call.ts';
 import { mouthVoice } from '../../../src/runtime/calls/voice/voice-setup.ts';
 import { agent, harness } from '../chat/harness.ts';
@@ -118,8 +118,8 @@ test('M-1 hub: a session replaced under its key – the old one\'s end leaves th
 const plan = { id: 'acc_plan', provider: 'codex', label: 'Codex', auth: 'cli', home: 'h', planVoice: true, state: 'ok', priority: 1, enabled: true, detected: true, createdAt: 0 } as unknown as Account;
 const DEVICE = { key: 'pc-1', name: 'PC' };
 
-/** VoiceCalls on a fake engine and a fake hub that records every attach; `account`: the one login there is. */
-function voices(account: Account = plan) {
+/** VoiceCalls on a fake engine and a fake hub that records every attach; `account`: the one login there is; `free`: the free voice really opens. */
+function voices(account: Account = plan, free = false) {
   const h = harness();
   h.org.add(agent('ag_ava', 'Ava'));
   h.org.add(agent('ag_ben', 'Ben'));
@@ -135,7 +135,9 @@ function voices(account: Account = plan) {
   const opened: Array<{ session: LiveVoiceSession & { said: string[] }; events: LiveVoiceEvents; offer?: string; voice?: string }> = [];
   const engine = (candidate: EngineCandidate): LiveVoiceEngine => ({ id: candidate.offer.id as never, open: async (config, events, media) => {
     opened.push({ session: fakeSession(), events, offer: media.offer, voice: config.voice });
-    return { session: opened.at(-1)!.session, answer: `v=0 answer ${opened.length}` };
+    const session = opened.at(-1)!.session;
+    if (candidate.offer.id === 'talker') Object.defineProperty(session, 'transport', { value: 'device-speech' });
+    return { session, answer: `v=0 answer ${opened.length}` };
   } });
   const attached: Array<{ session: LiveVoiceSession; mouth?: VoiceMouth; closed: Array<string | undefined> }> = [];
   const hub = { attachVoice: (_callId: string, session: LiveVoiceSession, _voice: unknown, mouth?: VoiceMouth) => {
@@ -145,7 +147,7 @@ function voices(account: Account = plan) {
       delegated: () => undefined, toolCall: async () => '', usage: () => undefined, error: () => undefined, closed: (reason?: string) => { one.closed.push(reason); } } as LiveVoiceEvents;
   } };
   const talked: string[] = [];
-  const voice = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine, timers, hub: () => hub as never, talker: (_c, callId) => { talked.push(callId); } });
+  const voice = new VoiceCalls({ services: () => services, log, fetch: async () => { throw new Error('no network'); }, connect: fakeConnect().connect, engine, timers, hub: () => hub as never, callTalker: (free ? {} : undefined) as never, talker: (conversationId, callId) => { talked.push(callId); if (free) voice.holdTalker(conversationId, callId); } });
   const control: Array<Record<string, unknown>> = [];
   h.bus.on('calls.voiceControl' as never, ((data: { event: Record<string, unknown> }) => { control.push(data.event); }) as never);
   const start = async (device = DEVICE) => { const callId = log.start(chat.id, device); await voice.connect(callId, device.key, 'v=0 offer'); return callId; };
@@ -307,7 +309,34 @@ test('M-1 watchdog: a voice that answers in time is left alone; a shared voice t
     if (v.control.filter((event) => event.type === VOICE_RENEW).length > i) await v.voice.connect(callId, DEVICE.key, 'v=0 again', { renew: true });
   }
   assert.deepEqual(v.control.filter((event) => event.type === VOICE_RENEW), Array.from({ length: MUTE_RENEWS }, () => ({ type: VOICE_RENEW })), 'at most twice');
-  assert.equal(v.opened.at(-1)!.session.said.at(-1), 'tell: Say: hi.');
+  assert.ok(v.opened.at(-1)!.session.said.includes('tell: Say: hi.'));
+  assert.deepEqual(v.talked, [callId], 'still mute after that: the free voice takes over');
+  v.voice.stop();
+});
+
+test('watchdog: a renewal the leg never completes hands the call and the unheard lines to the free voice', async () => {
+  const v = voices(plan, true);
+  const callId = await v.start();
+  v.attached[0].session.tell('I made the demo account.');
+  v.timers.advance(MUTE_MS);
+  v.attached[0].session.tell('I moved the review to ten.');
+  v.timers.advance(MUTE_MS);
+  assert.equal(v.control.filter((event) => event.type === VOICE_RENEW).length, 1, 'one ask while it is out');
+  v.timers.advance(RENEW_MS);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(v.talked, [callId]);
+  assert.ok(v.control.some((event) => event.type === VOICE_ENDED), 'the leg hears that the live voice ended');
+  assert.deepEqual(v.opened.at(-1)!.session.said, ['tell: I made the demo account.', 'tell: I moved the review to ten.']);
+  v.voice.stop();
+});
+
+test('watchdog: a live voice lost before its first answer hands its lines to the free voice', async () => {
+  const v = voices(plan, true);
+  await v.start();
+  v.attached[0].session.tell('I signed in to the workspace.');
+  v.opened[0].events.closed('sideband closed (1006)');
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(v.opened.at(-1)!.session.said, ['tell: I signed in to the workspace.']);
   v.voice.stop();
 });
 
