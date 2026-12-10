@@ -153,7 +153,7 @@ export class PeopleAudio {
     this.sending = next;
     if (this.closed) return;
     for (const link of this.links.values()) {
-      void link.slots.send(next).then(() => this.publish(link));
+      void link.slots.send(next).then(() => { if (this.sending === next) this.publish(link); });
     }
   }
 
