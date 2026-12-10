@@ -50,7 +50,7 @@ function pair() {
     mic: async () => own.stream,
     play: (_id, stream) => { if (stream) own.played.push((stream as unknown as { id: string }).id); },
     media: (id, media) => { own.media.push(media); if (hears) seen.media(`call_1 ${id}`, 'call_1', CHAT, hears, media); },
-    stream: (one) => ({ id: (one as unknown as { id: string }).id }) as unknown as MediaStream,
+    stream: (one) => ({ id: (one as unknown as { id: string }).id, getTracks: () => [one] }) as unknown as MediaStream,
     send: async (_to, data) => {
       own.sent.push(data);
       const checked = callSignal(JSON.parse(JSON.stringify(data)));
@@ -66,6 +66,15 @@ function pair() {
     sam.update(B, [{ id: A, name: 'Alex' }]);
     alex.update(A, [{ id: B, name: 'Sam' }]);
     await settle();
+    const [left, right] = [a.peers.at(-1)!, b.peers.at(-1)!];
+    const wire = (from: FakePeer, to: FakePeer) => from.slots.forEach((slot, at) => {
+      const remote = to.remoteTracks[at];
+      if (!remote) return;
+      const update = (track: MediaStreamTrack | null) => { remote.muted = !track; remote.dispatchEvent(new Event(track ? 'unmute' : 'mute')); };
+      slot.changed = update;
+      update(slot.track);
+    });
+    wire(left, right); wire(right, left);
   };
   const close = async () => { alex.close(); sam.close(); await settle(); };
   return { a, b, alex, sam, connect, close };
@@ -75,9 +84,10 @@ test('a camera turned on after connecting arrives without a new offer, capped; s
   const t = pair();
   await t.connect();
   const [from, to] = [t.a.peers.at(-1)!, t.b.peers.at(-1)!];
-  assert.deepEqual(from.getTransceivers().map((slot) => [slot.kind, slot.direction]), [['audio', 'sendrecv'], ['audio', 'sendrecv'], ['video', 'sendrecv']]);
-  assert.deepEqual(to.getTransceivers().map((slot) => [slot.kind, slot.mid]), [['audio', '0'], ['audio', '1'], ['video', '2']], 'the answerer takes the offered slots');
+  assert.deepEqual(from.getTransceivers().map((slot) => [slot.kind, slot.direction]), [['audio', 'sendrecv'], ['audio', 'sendrecv'], ['video', 'sendrecv'], ['video', 'sendrecv']]);
+  assert.deepEqual(to.getTransceivers().map((slot) => [slot.kind, slot.mid]), [['audio', '0'], ['audio', '1'], ['video', '2'], ['video', '3']], 'the answerer takes the offered slots');
   assert.deepEqual(videos(), []);
+  assert.equal(callSignal({ op: 'media', voice: true, video: 'camera' }), undefined);
   const offers = from.offers;
 
   const camera = track('video', { width: 1280, height: 720 });
@@ -93,8 +103,8 @@ test('a camera turned on after connecting arrives without a new offer, capped; s
   t.alex.setVideo({ kind: 'screen', track: screen });
   await settle();
   assert.equal(videos()[0].kind, 'screen');
-  assert.deepEqual(from.getTransceivers()[2].parameters.encodings, [{ maxBitrate: 1_500_000, maxFramerate: 8, scaleResolutionDownBy: 2 }]);
-  assert.equal(from.getTransceivers()[2].parameters.degradationPreference, 'maintain-resolution');
+  assert.deepEqual(from.getTransceivers()[3].parameters.encodings, [{ maxBitrate: 1_500_000, maxFramerate: 8, scaleResolutionDownBy: 2 }]);
+  assert.equal(from.getTransceivers()[3].parameters.degradationPreference, 'maintain-resolution');
 
   t.alex.setVideo(null);
   await settle();

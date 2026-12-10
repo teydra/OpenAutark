@@ -17,8 +17,9 @@ export class FakeSlot implements SlotLike {
   codecs?: unknown[];
   track: MediaStreamTrack | null;
   readonly replaced: Array<MediaStreamTrack | null> = [];
+  changed?: (track: MediaStreamTrack | null) => void;
   readonly sender = {
-    replaceTrack: async (track: MediaStreamTrack | null) => { this.track = track; this.replaced.push(track); },
+    replaceTrack: async (track: MediaStreamTrack | null) => { this.track = track; this.replaced.push(track); this.changed?.(track); },
     getParameters: () => ({ ...this.parameters, encodings: this.parameters.encodings?.map((encoding) => ({ ...encoding })) }),
     setParameters: async (parameters: unknown) => { this.parameters = parameters as SenderParameters; },
   };
@@ -45,6 +46,7 @@ export class FakePeer implements PeerLike {
   onconnectionstatechange: (() => void) | null = null;
   ontrack: PeerLike['ontrack'] = null;
   private readonly auto: boolean;
+  readonly remoteTracks: Array<EventTarget & { id: string; kind: string; muted: boolean; readyState: string }> = [];
 
   constructor(auto = false) { this.auto = auto; }
 
@@ -97,7 +99,9 @@ export class FakePeer implements PeerLike {
     if (!this.auto) return;
     const negotiated = this.slots.filter((slot) => slot.mid !== null).sort((a, b) => Number(a.mid) - Number(b.mid));
     kinds.forEach((kind, at) => {
-      this.ontrack?.({ streams: at === 0 ? [{ id: 'mic' } as unknown as MediaStream] : [], track: { kind, id: `remote-${at}` } as unknown as MediaStreamTrack, transceiver: negotiated[at] });
+      const track = Object.assign(new EventTarget(), { kind, id: `remote-${at}`, muted: true, readyState: 'live' });
+      this.remoteTracks[at] = track;
+      this.ontrack?.({ streams: at === 0 ? [{ id: 'mic' } as unknown as MediaStream] : [], track: track as unknown as MediaStreamTrack, transceiver: negotiated[at] });
     });
   }
 

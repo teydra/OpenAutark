@@ -12,8 +12,8 @@
 // again by the offerer, up to RETRIES times on the one waiting rule (shared/flow/again.ts). Mute (mute.ts) disables the microphone track; leaving closes every
 // connection and the microphone.
 // Meetings v2 (10.12.2026): audio and video. The same connection also carries the agents' live voice this window plays and
-// its camera or screen (people-media.ts: two slots made with the first offer, swapped without negotiating again; what
-// they carry is said with {op: 'media'}, after each description and on every change). Mute stays the microphone's alone.
+// its camera or screen (people-media.ts: three slots made with the first offer, swapped without negotiating again; what
+// camera and screen use distinct slots). Mute stays the microphone's alone.
 // Owns: the peer connections of this window's call and their negotiation. Never: who is in the call (the runtime), what
 // goes on the slots (people-call.ts hands it in) or the voice a live engine hears (media-leg.ts: its own microphone only).
 
@@ -111,7 +111,6 @@ export class PeopleAudio {
     if (data.op === 'hello') { if (this.offers(from)) void this.offer(from).catch(() => undefined); }
     else if (data.op === 'offer') void this.answer(from, data.sdp).catch(() => undefined);
     else if (data.op === 'answer') void this.answered(from, data.sdp);
-    else if (data.op === 'media') this.told(from, data);
     else if (data.op === 'bye') this.drop(from);
   }
 
@@ -146,19 +145,7 @@ export class PeopleAudio {
   private change(next: Outgoing): void {
     this.sending = next;
     if (this.closed) return;
-    for (const [id, link] of this.links) void link.slots.send(next).then(() => this.tell(id, link));
-  }
-
-  private tell(id: string, link: Link): void {
-    if (this.links.get(id) !== link) return;
-    void this.deps.send(id, { op: 'media', voice: !!this.sending.voice, video: this.sending.video?.kind ?? null }).catch(() => false);
-  }
-
-  private told(id: string, data: Extract<CallSignal, { op: 'media' }>): void {
-    const link = this.links.get(id);
-    if (!link) return;
-    link.slots.say(data.voice, data.video);
-    this.deps.media?.(id, link.slots.media());
+    for (const link of this.links.values()) void link.slots.send(next);
   }
 
   private greet(id: string): void {
@@ -183,7 +170,11 @@ export class PeopleAudio {
       if (role === 'mic') { if (event.streams[0]) this.deps.play(id, event.streams[0]); return; }
       if (!event.track) return;
       link.slots.got(role, this.deps.stream?.(event.track) ?? new MediaStream([event.track]));
-      this.deps.media?.(id, link.slots.media());
+      const update = () => { if (this.links.get(id) === link) this.deps.media?.(id, link.slots.media()); };
+      event.track.addEventListener('mute', update);
+      event.track.addEventListener('unmute', update);
+      event.track.addEventListener('ended', update);
+      update();
     };
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && this.links.get(id) === link) void this.again(id, link).catch(() => undefined); };
     const stream = await this.microphone();
@@ -198,7 +189,7 @@ export class PeopleAudio {
         void sender.setParameters({ ...parameters, encodings: encodings.map((encoding) => ({ ...encoding, maxBitrate: AUDIO_MAX_BPS, priority: 'high', networkPriority: 'high' })) }).catch(() => undefined);
       }
     }
-    // the answerer takes the two slots from the offer once it is set (answer())
+    // the answerer takes the three slots from the offer once it is set (answer())
     if (offerer) { link.slots.make(); await link.slots.send(this.sending); }
     return this.links.get(id) === link ? link : undefined;
   }
@@ -240,7 +231,6 @@ export class PeopleAudio {
     const sdp = pc.localDescription?.sdp;
     if (!sdp || this.links.get(id) !== link) return;
     await this.deps.send(id, { op, sdp: tunedOpus(sdp) }).catch(() => false);
-    if (this.sending.voice || this.sending.video) this.tell(id, link);
   }
 
   private async again(id: string, link: Link): Promise<void> {

@@ -1,14 +1,4 @@
-// Meetings v2 (10.12.2026, owner: "du hörst die Audio von den anderen … und die KI hat auch ihr Audio da drin … siehst die
-// Leute, wenn die ihr Bild anschalten"): what a people-audio connection carries beside the microphone – two more slots
-// (transceivers), made with the first offer, in this order after the microphone's: the agents' voice (audio) and one video
-// (camera or screen). What goes on a slot is swapped with replaceTrack, so turning either on or off never negotiates again
-// and the microphone's sound never stops. The receiver cannot tell from a track whether it is on, or a camera from a
-// screen: that is said with the signal {op: 'media'}. The slots carry no stream id, so an older app, which plays only a
-// track that has one, goes on hearing the microphone alone. Video is capped per sender (VIDEO_CAPS; VP8 alone keeps the
-// SDP well inside MAX_CALL_SDP) – every other person gets their own copy.
-// Owns: the two slots of one connection: which is which, what is sent on them, their caps and what the far side says it
-// sends. Never: negotiation (people-audio.ts), capturing (call-view.ts, voice-out.ts) or what the page shows (people-call.ts).
-
+// Four fixed transceivers: microphone, agent voice, camera and screen. Remote track mute state indicates activity.
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 
 export interface SenderParameters { encodings?: Array<Record<string, unknown>>; degradationPreference?: string }
@@ -58,40 +48,41 @@ export class PeerSlots {
   private readonly pc: SlotPeer;
   private readonly codecs: () => unknown[];
   private voice?: SlotLike;
-  private video?: SlotLike;
-  private sent: { voice: MediaStreamTrack | null; video: MediaStreamTrack | null } = { voice: null, video: null };
+  private camera?: SlotLike;
+  private screen?: SlotLike;
+  private sent: { voice: MediaStreamTrack | null; camera: MediaStreamTrack | null; screen: MediaStreamTrack | null } = { voice: null, camera: null, screen: null };
   private out: Outgoing = { voice: null, video: null };
   private queue: Promise<void> = Promise.resolve();
-  private heard: { voice?: MediaStream; video?: MediaStream } = {};
-  private said: { voice: boolean; video: CallShareKind | null } = { voice: false, video: null };
+  private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
   constructor(pc: SlotPeer, codecs: () => unknown[] = () => []) {
     this.pc = pc;
     this.codecs = codecs;
   }
 
-  /** The offerer's side: makes the two slots, after the microphone's, before the offer. */
+  /** The offerer's side: makes the three slots, after the microphone's, before the offer. */
   make(): void {
     this.pc.addTransceiver('audio', { direction: 'sendrecv' });
+    this.pc.addTransceiver('video', { direction: 'sendrecv' });
     this.pc.addTransceiver('video', { direction: 'sendrecv' });
     this.take();
   }
 
-  /** Finds the two slots (the answerer: once the offer is set) and says they send too; an older app's offer has none. */
+  /** Finds the three slots (the answerer: once the offer is set) and says they send too; an older app's offer has none. */
   take(): void {
     const all = this.pc.getTransceivers();
-    // before the first description the offerer's slots have no mid yet: they are the last two made
+    // before the first description the offerer's slots have no mid yet: they are the last three made
     const negotiated = all.filter((slot) => slot.mid !== null);
-    [this.voice, this.video] = negotiated.length ? [negotiated[1], negotiated[2]] : [all.at(-2), all.at(-1)];
-    for (const slot of [this.voice, this.video]) if (slot) slot.direction = 'sendrecv';
+    [this.voice, this.camera, this.screen] = negotiated.length ? [negotiated[1], negotiated[2], negotiated[3]] : [all.at(-3), all.at(-2), all.at(-1)];
+    for (const slot of [this.voice, this.camera, this.screen]) if (slot) slot.direction = 'sendrecv';
     const codecs = this.codecs();
-    if (codecs.length) try { this.video?.setCodecPreferences?.(codecs); } catch { /* not these: all of them */ }
+    if (codecs.length) for (const slot of [this.camera, this.screen]) try { slot?.setCodecPreferences?.(codecs); } catch { /* use browser defaults */ }
   }
 
   /** Which of the connection's tracks this is. */
-  role(slot: SlotLike | undefined): 'mic' | 'voice' | 'video' {
+  role(slot: SlotLike | undefined): 'mic' | 'voice' | 'camera' | 'screen' {
     const at = slot ? this.pc.getTransceivers().filter((other) => other.mid !== null).indexOf(slot) : 0;
-    return at === 1 ? 'voice' : at === 2 ? 'video' : 'mic';
+    return at === 1 ? 'voice' : at === 2 ? 'camera' : at === 3 ? 'screen' : 'mic';
   }
 
   /** Puts `out` on the slots (null: that slot sends nothing); resolves once it is there. */
@@ -99,9 +90,14 @@ export class PeerSlots {
     this.out = out;
     this.queue = this.queue.then(async () => {
       const voice = this.out.voice;
-      const video = this.out.video?.track ?? null;
+      const camera = this.out.video?.kind === 'camera' ? this.out.video.track : null;
+      const screen = this.out.video?.kind === 'screen' ? this.out.video.track : null;
       if (this.sent.voice !== voice && this.voice) { await this.voice.sender.replaceTrack?.(voice); this.sent.voice = voice; }
-      if (this.sent.video !== video && this.video) { await this.video.sender.replaceTrack?.(video); this.sent.video = video; }
+      for (const kind of ['camera', 'screen'] as const) {
+        const track = kind === 'camera' ? camera : screen;
+        const slot = this[kind];
+        if (this.sent[kind] !== track && slot) { await slot.sender.replaceTrack?.(track); this.sent[kind] = track; }
+      }
       await this.cap();
     }).catch(() => undefined); // a connection closed meanwhile
     return this.queue;
@@ -115,7 +111,7 @@ export class PeerSlots {
 
   private async cap(): Promise<void> {
     const video = this.out.video;
-    const sender = this.video?.sender;
+    const sender = video ? this[video.kind]?.sender : undefined;
     const parameters = video ? sender?.getParameters?.() : undefined;
     if (!video || !parameters?.encodings?.length || !sender?.setParameters) return;
     const cap = VIDEO_CAPS[video.kind];
@@ -127,19 +123,17 @@ export class PeerSlots {
     });
   }
 
-  /** A slot's remote track, as a stream of its own. */
-  got(role: 'voice' | 'video', stream: MediaStream): void { this.heard[role] = stream; }
+  /** A remote slot; tracks report their current activity through mute/unmute. */
+  got(role: 'voice' | 'camera' | 'screen', stream: MediaStream): void { this.heard[role] = stream; }
 
-  /** The far side says what it sends. */
-  say(voice: boolean, video: CallShareKind | null): void { this.said = { voice, video }; }
-
-  /** What the far side sends beside its microphone. */
   media(): PeerMedia {
-    const { voice, video } = this.heard;
-    const kind = this.said.video;
+    const active = (stream?: MediaStream): boolean => !!stream?.getTracks().some((track) => !track.muted && track.readyState !== 'ended');
+    const { voice, camera, screen } = this.heard;
+    const kind = active(screen) ? 'screen' : active(camera) ? 'camera' : null;
+    const video = kind === 'screen' ? screen : camera;
     return {
       ...(voice ? { voice } : {}),
-      voiced: !!voice && this.said.voice,
+      voiced: active(voice),
       ...(video && kind ? { video: { kind, stream: video } } : {}),
     };
   }
