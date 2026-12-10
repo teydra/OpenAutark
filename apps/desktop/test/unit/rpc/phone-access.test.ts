@@ -212,8 +212,8 @@ test('phone.log crosses the real RPC server with multiline fields', async (t) =>
 
 test('phoneUse.line (3.4.13): only the paired phone itself, for a run that holds it – once per client id, never a chat', async () => {
   const shown: unknown[][] = [];
-  const holding = new Set(['run_a']);
-  const inputs = new BubbleInputs({ ready: () => true, holds: (job, device) => device === 'dev_phone0000001' && holding.has(job), show: async (...args) => { shown.push(args); } });
+  const inputs = new BubbleInputs({ ready: () => true, show: async (...args) => { shown.push(args); } });
+  inputs.hold('run_a', 'dev_phone0000001');
   const { call } = setup({}, { phones: { inputs } });
   const line = { job: 'run_a', id: 'c1', text: 'take the second link' };
   await rejects(call('phoneUse.line', line, OWNER), 'forbidden');
@@ -224,7 +224,7 @@ test('phoneUse.line (3.4.13): only the paired phone itself, for a run that holds
   assert.equal(first.ok, true);
   assert.equal((await call('phoneUse.line', line, PHONE)).input, first.input, 'a resend is the same line');
   await rejects(call('phoneUse.line', { ...line, id: 'c2', job: 'run_other' }, PHONE), 'not_found'); // a run that does not hold this phone
-  holding.delete('run_a');
+  inputs.finished('run_a');
   await rejects(call('phoneUse.line', { ...line, id: 'c3' }, PHONE), 'not_found'); // the run ended
   for (const invalid of [{ ...line, id: '' }, { ...line, job: '' }, { ...line, text: '' }, { ...line, extra: 1 }, { job: 'run_a', id: 'x' }, { ...line, text: 'x'.repeat(8001) }]) await rejects(call('phoneUse.line', invalid, PHONE), 'bad_request');
   assert.deepEqual(shown, []);

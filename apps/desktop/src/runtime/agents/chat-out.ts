@@ -59,7 +59,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
-import { BubbleInputs } from '../phone/bubble-input.ts';
+import { BubbleInputs, bubbleAnswer } from '../phone/bubble-input.ts';
 import { quotedTags, type InlineSeen } from './chat-quoted.ts';
 import { idleMarks, markedAt, stripIdle, tidy } from './idle-mark.ts';
 
@@ -390,7 +390,12 @@ export class ChatOutbox {
       // Each chat on its own: one that fails never keeps the block from the others, and the note names only it.
       let chatId = to;
       // 3.4.13: `pb_…` is no chat – the answer to a line the person typed in the phone bubble: it shows there once, never in a chat.
-      if (BubbleInputs.addresses(to)) { await this.answerInBubble(block, to, key, live); continue; }
+      if (BubbleInputs.addresses(to)) {
+        const why = await bubbleAnswer(this.services.phones?.inputs, to, this.runId, block.body);
+        if (why === undefined) this.delivered.add(`${to}|${key}`);
+        else { this.failed.add(key); this.note(`My <chat to="${to}"> block did not show in the phone bubble: ${why}`.slice(0, 400), live); }
+        continue;
+      }
       try {
         // A task's id is its room – a part's line goes into its top task's room and names the part (one log per task, P4).
         const where = lineTarget(this.services, this.agentId, to);
@@ -417,19 +422,6 @@ export class ChatOutbox {
         this.services.log.warn('chat block not posted', { runId: this.runId, error: String(error) });
         this.note(`My <chat to="${to}"> block failed to post (${String(error).slice(0, 200)}); it did not arrive.`, live);
       }
-    }
-  }
-
-  /** The block is the answer to a bubble line (phone/bubble-input.ts): shown in that bubble, once; why not, in a note. */
-  private async answerInBubble(block: ChatBlock, to: string, key: string, live: boolean): Promise<void> {
-    try {
-      const inputs = this.services.phones?.inputs;
-      if (!inputs) throw new WorkforceError('not_found', 'No phone is connected to this PC.');
-      await inputs.reply(to, this.runId, block.body);
-      this.delivered.add(`${to}|${key}`);
-    } catch (error) {
-      this.failed.add(key);
-      this.note(`My <chat to="${to}"> block did not show in the phone bubble: ${error instanceof Error ? error.message : String(error)}`.slice(0, 400), live);
     }
   }
 

@@ -20,11 +20,15 @@ const REMEMBERED = 256;
 export interface BubbleInputDeps {
   /** Phone use is on right now for this app phone. */
   ready(deviceId: string): boolean;
-  /** This run used this phone and has not ended: the run the bubble belongs to. */
-  holds(job: string, deviceId: string): boolean;
-  /** Shows the words in the bubble of this run on this phone (the phone.say transport). */
-  show(deviceId: string, job: string, text: string): Promise<void>;
+  /** Shows the words in the bubble of this run on this phone (the phone.say transport), `by` as its bubble names the run. */
+  show(deviceId: string, job: string, text: string, by?: string): Promise<void>;
 }
+
+/** The steps the phone answers without showing the run's bubble (reads and maintenance); every other step makes its run the bubble's. */
+const NO_BUBBLE: ReadonlySet<string> = new Set(['state', 'status', 'logcat', 'files']);
+export const takesBubble = (op: string, passive: unknown): boolean => !NO_BUBBLE.has(op) && !passive;
+/** How many runs' holds are kept; the oldest drop out first. */
+const HOLDERS_KEPT = 64;
 
 /** One line the person typed, waiting for its run's next phone result. */
 export interface BubbleLine { input: string; text: string; deviceId: string }
@@ -38,7 +42,23 @@ export class BubbleInputs {
   /** `device|client id` → the id it got: a resend is the same line. */
   private readonly clients = new Map<string, string>();
 
+  /** The run that holds each phone as its bubble shows it (3.4.13): from its first bubble step on this phone until the RUN ends – not
+   *  while the phone only heard 'done' after an idle moment, so a line the person typed meanwhile still reaches the run. */
+  private readonly holders = new Map<string, { devices: Set<string>; by?: string }>();
+
   constructor(deps: BubbleInputDeps) { this.deps = deps; }
+
+  /** The run `job` holds this phone from now on (its bubble names `by`). */
+  hold(job: string, deviceId: string, by?: string): void {
+    const held = this.holders.get(job) ?? { devices: new Set<string>() };
+    held.devices.add(deviceId);
+    if (by) held.by = by;
+    this.holders.delete(job);
+    this.holders.set(job, held);
+    if (this.holders.size > HOLDERS_KEPT) this.holders.delete(this.holders.keys().next().value as string);
+  }
+
+  private holds(job: string, deviceId: string): boolean { return this.holders.get(job)?.devices.has(deviceId) === true; }
 
   /**
    * The paired phone `deviceId` sends the person's line for the run `job`. Refused (final, `not_found`) when phone use is off
@@ -53,7 +73,7 @@ export class BubbleInputs {
     if (!text) throw new WorkforceError('bad_request', 'A line needs words.');
     if (text.length > PHONE_LINE_MAX) throw new WorkforceError('bad_request', `A line is at most ${PHONE_LINE_MAX} characters.`);
     if (!this.deps.ready(deviceId)) throw new WorkforceError('not_found', 'Phone use is off on this phone, so the line did not go to an AI.');
-    if (!this.deps.holds(line.job, deviceId)) throw new WorkforceError('not_found', 'The AI that was using the phone is finished, so the line did not go to it.');
+    if (!this.holds(line.job, deviceId)) throw new WorkforceError('not_found', 'The AI that was using the phone is finished, so the line did not go to it.');
     const waiting = [...this.inputs.values()].filter((item) => item.job === line.job && !item.taken).length;
     if (waiting >= PENDING_MAX) throw new WorkforceError('conflict', 'The AI has not read the earlier lines yet.');
     const input = `${BUBBLE_REPLY_PREFIX}${randomBytes(9).toString('base64url')}`;
@@ -95,9 +115,9 @@ export class BubbleInputs {
     const unknown = new WorkforceError('not_found', `No phone-bubble line of mine is called ${input}: only the id a phone result gave me works, and only in the run that read it.`);
     if (!item || item.job !== job || !item.taken) throw unknown;
     if (item.answered) throw new WorkforceError('conflict', 'That bubble line was answered already; one answer each. phone.say shows another line.');
-    if (!this.deps.holds(item.job, item.deviceId) || !this.deps.ready(item.deviceId)) throw new WorkforceError('not_found', 'The phone is not mine any more (my phone use ended), so the bubble shows nothing.');
+    if (!this.holds(item.job, item.deviceId) || !this.deps.ready(item.deviceId)) throw new WorkforceError('not_found', 'The phone is not mine any more (my phone use ended), so the bubble shows nothing.');
     item.answered = true; // before the wait: two answers at once never both show
-    try { await this.deps.show(item.deviceId, item.job, text); } catch (error) {
+    try { await this.deps.show(item.deviceId, item.job, text, this.holders.get(item.job)?.by); } catch (error) {
       item.answered = false;
       throw error;
     }
@@ -105,8 +125,18 @@ export class BubbleInputs {
 
   /** The run ended: its lines and ids go – nothing can be answered or carried any more. */
   finished(job: string): void {
+    this.holders.delete(job);
     for (const [input, item] of this.inputs) if (item.job === job) this.inputs.delete(input);
   }
+}
+
+/** A <chat to="pb_…"> block of run `runId`: shown in that bubble once; else why not (chat-out.ts notes it to the run). */
+export async function bubbleAnswer(inputs: BubbleInputs | undefined, to: string, runId: string, text: string): Promise<string | undefined> {
+  try {
+    if (!inputs) throw new WorkforceError('not_found', 'No phone is connected to this PC.');
+    await inputs.reply(to, runId, text);
+    return undefined;
+  } catch (error) { return error instanceof Error ? error.message : String(error); }
 }
 
 /** What a phone result says about lines the person typed: their words and how to answer in the same bubble. */

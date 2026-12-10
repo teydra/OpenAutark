@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.49
+
+Phone bubble: a line you type in the bubble now goes to the exact agent run that holds your phone – also a split part – and its answer to that line shows in the same bubble, without the agent having to use phone.say. Other chat replies are not mirrored there. An older phone app still sends the line to the chat as before.
+Nothing from an older version has to be repaired.
+
 ## 0.3.48
 
 Phone: the phone bubble's "Chat for call" list now shows names (a chat with one AI goes by the AI's name, as in the app) instead of chat numbers, and a line under the call button says whom a tap rings, for example "Call Lukas". After you pick a chat while typing, the bubble stays above the keyboard (Android app 0.3.47). The names come from your PC, so it needs 0.3.47 too: with an older Autark on the PC the list shows a chat's own title, or "Chat".
