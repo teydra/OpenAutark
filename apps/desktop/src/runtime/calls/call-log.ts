@@ -244,8 +244,7 @@ export class CallLog {
 
   /** KI-Runde 17.11.2026 (decision 7.1): told when a call opens on this PC – started or taken (the voice opens its session); returns its end. */
   onStart(listener: (conversationId: string, callId: string) => void): () => void {
-    this.starting.push(listener);
-    return () => { this.starting = this.starting.filter((other) => other !== listener); };
+    this.starting.push(listener); return () => { this.starting = this.starting.filter((other) => other !== listener); };
   }
 
   /** KI-Runde 17.11.2026: the calls running on this PC right now (the fold asks whether its agent is in one). */
