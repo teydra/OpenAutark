@@ -27,10 +27,11 @@
 // asks (an ask block or an app to-do in it – asks()) or @mentions a person (chat/service.ts quietUnlessPerson makes that a
 // normal line); `push` stays push. The end of a task tells whoever gave it, once (tasks/lifecycle.ts).
 // 30.11.2026 (lost blocks in mid-turn text): words before a tool call that the model API returns only as a summary
-// ('narration', engines/claude/stream.ts) are never scanned or posted – the summary is no block of mine. The running
-// turn is told to write a missing block again; only when it cannot be told, the next turn is (untold). Neither counts
-// as having addressed a chat, so the closing text still answers the person. Each chat of a block on its own: one that
-// fails never keeps the block from the others; a failed block may be written again (release).
+// ('narration', engines/claude/stream.ts and, 10.12.2026, engines/http/anthropic.ts) are never scanned or posted – the
+// summary is no text of mine. The running turn is told to write again what is missing (an aside: no call waits for it);
+// only when it cannot be told, the next turn is (untold). Neither counts as having addressed a chat, so the closing text
+// still answers the person. Each chat of a block on its own: one that fails never keeps the block from the others; a
+// failed block may be written again (release).
 // 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – `<idle/>` (`<idle>`, `<idle />`,
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
 // text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
@@ -154,7 +155,7 @@ export const notMemberNote = (id: string) => `My <chat to="${id}"> block was not
 const UNREADABLE_NOTE = 'My <chat> block was not posted: its to= names no chat id in straight quotes (to="ch_…").';
 
 /** The line about mid-turn words that arrived only as a summary (the running turn, else the next one, reads it). */
-export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only as the model API\'s summary: nobody saw it, and no <chat> block in it was posted. If it held one that is not in its chat, I write that block again in my closing text, after my last tool call.';
+export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only as the model API\'s summary: nobody saw it, and no <chat> block in it was posted. If someone waits for what it said, or it held a block that is not in its chat, I write that again in my closing text, after my last tool call.';
 
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
@@ -200,7 +201,7 @@ export class ChatOutbox {
   /** A call's chat: its blocks are spoken with the call's answer at the end, never posted on their own. */
   private readonly skip?: string;
   /** Tells the running turn about a mid-turn block that was not posted (engine.steer; false: it takes no line); absent: the repair note only. */
-  private tell?: (line: string) => unknown;
+  private tell?: (line: string, aside?: boolean) => unknown;
   /** Whether this attempt's turn was already told about a summary: once per attempt, the run log keeps each one. */
   private toldUnseen = false;
   /** 06.12.2026: chats a block of this run was held for (once each); a later block there posts without a look. */
@@ -231,7 +232,7 @@ export class ChatOutbox {
   }
 
   /** A new attempt (runAttempt): its engine's steer, and a stream buffer without the last attempt's leftovers. */
-  attach(tell?: (line: string) => unknown): void {
+  attach(tell?: (line: string, aside?: boolean) => unknown): void {
     this.tell = tell;
     this.restart();
     this.toldUnseen = false;
@@ -296,7 +297,7 @@ export class ChatOutbox {
     this.record(UNSEEN_NOTE, 'mid-turn text arrived only as a summary');
     this.queue = this.queue.then(async () => {
       if (this.toldUnseen) return;
-      if (!tell || (await tell(`[chat delivery] ${UNSEEN_NOTE}`)) === false) later();
+      if (!tell || (await tell(`[chat delivery] ${UNSEEN_NOTE}`, true)) === false) later();
       else this.toldUnseen = true;
     }).catch(later);
   }

@@ -118,8 +118,8 @@ export type EngineEvent =
   // The block ended; `text` (when given) is the engine's authoritative full text of that block.
   // `signature`: Claude's signature of that thinking block.
   | { type: 'reasoning_end'; id?: string; text?: string; signature?: string }
-  // 30.11.2026: words the model wrote before a tool call came back only as the model API's summary (Claude Code
-  // `narration_block_indexes`, a thinking block): no 'text' event carries them, so no <chat> block in them posts.
+  // 30.11.2026: words the model wrote before a tool call came back only as the model API's summary, a thinking block (Claude
+  // Code `narration_block_indexes`, Messages API ./narration.ts): no 'text' event carries them, so no <chat> block in them posts.
   | { type: 'narration' }
   | { type: 'plan'; steps: Array<{ text: string; status: 'pending' | 'active' | 'done' }> }
   // own = engine-native tool; `title` = the engine's own human line for the call (ACP), when it has one;
@@ -258,8 +258,9 @@ export interface Engine {
    */
   checkAccount(account: Account, options?: { details?: boolean; background?: boolean }): Promise<AccountCheck>;
   run(input: EngineTurnInput): Promise<EngineTurnResult>;
-  /** Steer a running turn with extra input (important messages); `taken`: see steerConfirms. */
-  steer?(runId: string, text: string, taken?: () => void): Promise<boolean>;
+  /** Steer a running turn with extra input (important messages); `taken`: see steerConfirms. `aside`: a note about the turn's
+   *  own delivery, no new message – calls the model already chose still run (the HTTP loop holds them back for a message). */
+  steer?(runId: string, text: string, taken?: () => void, aside?: boolean): Promise<boolean>;
   /** steer()'s true only says the text was offered; `taken` is called once a model request has it. Absent: true is intake. */
   readonly steerConfirms?: boolean;
   /**
