@@ -34,6 +34,10 @@ export interface CalendarSources {
   remove(id: string, by: string): Promise<void>;
   /** One source now, or every source; `reason` for the log ('start', 'resume', 'button' …). */
   sync(id?: string, reason?: string): Promise<CalendarSource[]>;
+  /** Before an agent reads: syncs what is older than 2 minutes (8 s at most). Undefined: current; else it may be from `since`. */
+  freshen(ownerIds: readonly string[]): Promise<{ since?: number } | undefined>;
+  /** Refresh just the source of a whole-event update; false if missing, failed or timed out. */
+  refreshForWrite(sourceId: string): Promise<boolean>;
   /** `waiting`: a consent is open in the browser; `error`: the last connect failure (a user-safe sentence). */
   google(): CalendarAccountState;
   connectGoogle(clientId?: string): Promise<{ authUrl: string }>;

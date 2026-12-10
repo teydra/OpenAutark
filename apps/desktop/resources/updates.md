@@ -18,6 +18,7 @@ Tasks › "Asked by you" keeps tasks you asked for even after an agent passes th
 Nothing from an older version has to be repaired.
 Models: Test on an API key or a model server now sends one tiny chat message, with the model your chat would use, instead of only reading the list of models. A key that lists its models but is refused a message (for example a promo key) turns red at once, with the provider's reason and what to do. With a key billed per use, your click on Test sends that one message also while paid use is off.
 Nothing from an older version has to be repaired.
+Calendar: before an AI reads your calendar, connected calendars older than 2 minutes are read again (it waits 8 seconds at most and otherwise says from when the entries are). Google refusals and a lost network during the sign-in now say their cause.
 
 
 ## 0.3.48

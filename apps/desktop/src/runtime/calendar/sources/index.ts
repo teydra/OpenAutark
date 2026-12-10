@@ -5,8 +5,9 @@
 // writing PC), Microsoft = Outlook.com, Microsoft 365, Teams (sources/microsoft/), CalDAV = iCloud, Fastmail, Nextcloud
 // … (sources/caldav/) – and 'calendar.sources' events (owner only) whenever a source, its status or its rows change.
 // Sync triggers are events only: shortly after start (the one timer of this module), host.onPower resume/unlock,
-// before every plan (the day service), the Sync button and the UI regaining focus (calendar.sync). A source synced in
-// the last 30 s is not read again; one sync per source runs at a time, later callers share it. Status: 'syncing' while
+// before every plan (the day service), the Sync button, the UI regaining focus (calendar.sync) and an agent's read of the
+// calendar (freshen: sources older than 2 minutes, waited for 8 s at most). A source synced in the last 30 s is not read
+// again; one sync per source runs at a time, later callers share it. Status: 'syncing' while
 // it runs (memory only), 'ok', 'error' with a user-safe sentence, 'reconnect' when a sign-in expired. The AI's writes
 // (calendar.meeting: an entry, a change, a cancellation, an answer, others' free/busy) are routed by sources/writes.ts.
 // Built by compose/calendar.ts with the late-bound services record. B-078: an ICS calendar can belong to a room
@@ -54,6 +55,9 @@ const BEFORE_DAYS = 7;
 const AFTER_DAYS = 60;
 const START_DELAY_MS = 4_000;
 const FRESH_MS = 30_000;
+/** How old a source may be when an agent reads it, and how long that read waits for a slow provider. */
+const READ_FRESH_MS = 2 * 60_000;
+const READ_WAIT_MS = 8_000;
 
 /** A room's calendar owner (members.ts roomId). */
 const isRoom = (ownerId: string): boolean => /^room:[a-z0-9-]{1,60}$/.test(ownerId);
@@ -179,6 +183,38 @@ export class CalendarSourcesImpl implements CalendarSources {
     return this.listWithRooms(HUMAN_ID);
   }
 
+  /**
+   * Before an agent reads these calendars: syncs the sources older than READ_FRESH_MS, waiting READ_WAIT_MS at most
+   * (a slow one goes on by itself). Undefined: all current; else the answer may be old – `since` the oldest last good
+   * read among those left behind (absent: one was never read).
+   */
+  async freshen(ownerIds: readonly string[]): Promise<{ since?: number } | undefined> {
+    const limit = this.s.clock.now() - READ_FRESH_MS;
+    const behind = () => [...new Set(ownerIds)].flatMap((ownerId) => this.repo.list(ownerId)).filter((record) => record.lastSyncAt === undefined || record.lastSyncAt <= limit);
+    const runs = behind().filter((record) => record.status !== 'reconnect').map((record) => this.syncOne(record.id, 'read').catch(() => undefined));
+    if (runs.length) {
+      let cap: unknown;
+      await Promise.race([Promise.all(runs), new Promise<void>((done) => { cap = this.timers.set(done, READ_WAIT_MS); })]);
+      this.timers.clear(cap);
+    }
+    const left = behind();
+    if (!left.length) return undefined;
+    const times = left.flatMap((record) => (record.lastSyncAt === undefined ? [] : [record.lastSyncAt]));
+    return times.length === left.length ? { since: Math.min(...times) } : {};
+  }
+
+  async refreshForWrite(sourceId: string): Promise<boolean> {
+    const source = this.repo.get(sourceId);
+    if (!source || source.status === 'reconnect') return false;
+    let cap: unknown;
+    try {
+      return await Promise.race([
+        this.syncOne(sourceId, 'write preflight', true).then(() => this.repo.get(sourceId)?.status === 'ok', () => false),
+        new Promise<boolean>((done) => { cap = this.timers.set(() => done(false), READ_WAIT_MS); }),
+      ]);
+    } finally { this.timers.clear(cap); }
+  }
+
   google(): CalendarAccountState { return this.account('google', this.googleClient); }
   connectGoogle(clientId?: string): Promise<{ authUrl: string }> { return this.googleClient.connect(HUMAN_ID, clientId); }
   microsoft(): CalendarAccountState { return this.account('microsoft', this.microsoftClient); }
@@ -242,7 +278,7 @@ export class CalendarSourcesImpl implements CalendarSources {
     } catch (error) {
       if (error instanceof ReconnectNeeded) { this.needsReconnect(record.id, false); return; }
       this.repo.patch(record.id, { status: 'error', error: failureText(error, record.kind, 'read') });
-      this.s.log?.warn('calendar source did not sync', { sourceId: record.id, kind: record.kind, reason, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error' });
+      this.s.log?.warn('calendar source did not sync', { sourceId: record.id, kind: record.kind, reason, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error', ...(error instanceof HttpFailure && error.code ? { why: error.code } : {}) });
     }
   }
 

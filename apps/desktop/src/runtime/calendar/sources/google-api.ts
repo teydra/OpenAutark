@@ -19,6 +19,21 @@ export interface ListResult { items: GoogleEvent[]; nextSyncToken?: string; summ
 /** The access token of the source; `fresh` after a 401. */
 export type TokenSource = (fresh?: boolean) => Promise<string>;
 
+const API_OFF = new Set(['accessNotConfigured', 'SERVICE_DISABLED']);
+const NO_PERMISSION = new Set(['insufficientPermissions', 'ACCESS_TOKEN_SCOPE_INSUFFICIENT']);
+const TOO_MANY = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded', 'RATE_LIMIT_EXCEEDED']);
+
+/** A failed Calendar API call as a sentence with its cause and the way out (of the answer only the project number and the reason code). */
+export function googleFailureText(error: HttpFailure): string {
+  const code = error.code ?? '';
+  if (error.status === 429 || (error.status === 403 && TOO_MANY.has(code))) return 'Google Calendar is limiting requests right now. Try again in a few minutes.';
+  if (error.status === 403 && API_OFF.has(code)) {
+    return `The Google Calendar API is switched off in the Google Cloud project of this sign-in. The project's owner switches it on (console.cloud.google.com/apis/library/calendar-json.googleapis.com${error.project ? `?project=${error.project}` : ''}); a few minutes later, press Sync.`;
+  }
+  if (error.status === 403 && NO_PERMISSION.has(code)) return 'Google did not give Autark write access to this calendar. Connect Google Calendar again and tick every calendar permission.';
+  return `Google Calendar answered with HTTP ${error.status}${error.status === 403 && /^[A-Za-z_]+$/.test(code) ? ` (${code})` : ''}.`;
+}
+
 const path = (value: string) => encodeURIComponent(value);
 const query = (params: Record<string, string>) => (Object.keys(params).length ? `?${new URLSearchParams(params).toString()}` : '');
 
