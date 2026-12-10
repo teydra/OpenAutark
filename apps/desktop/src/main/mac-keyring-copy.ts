@@ -48,11 +48,14 @@ const explainLater = (show: () => void) => {
   return () => clearTimeout(timer);
 };
 
-/** A slow request stays live. Quit or reopening can show the same guide but cannot replace the request. */
+/** A slow request stays live. Quit or reopening can show the same guide but cannot replace the request.
+ *  Reopening before the guide is due shows nothing: macOS sends 'activate' on the first launch too (signed Mac 10.12.2026). */
 export async function awaitMacKeyringCopy(start: PendingCopy): Promise<'migrated' | 'quit' | Exclude<CopyResult, 'copied'>> {
   let quit = false;
-  const stopWatching = start.watch(() => { quit = true; start.explain(); }, () => start.explain());
-  const cancel = (start.later ?? explainLater)(() => start.explain());
+  let due = false;
+  const explain = () => { due = true; start.explain(); };
+  const stopWatching = start.watch(() => { quit = true; explain(); }, () => { if (due) start.explain(); });
+  const cancel = (start.later ?? explainLater)(explain);
   let result: CopyResult;
   try { result = await start.copy(); } catch { result = 'failed'; } finally {
     cancel();

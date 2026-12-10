@@ -176,6 +176,17 @@ test('allow after the help timer: repeated opens only explain, then the original
   assert.deepEqual(p.calls, ['copy', 'explain', 'explain', 'explain', 'cancel timer', 'unwatch', 'commit']);
 });
 
+test('an open before the help timer (macOS activate on first launch) shows no guide', async () => {
+  const p = pendingCopy();
+  p.reopen();
+  assert.deepEqual(p.calls, ['copy']);
+  p.timer();
+  p.reopen();
+  assert.deepEqual(p.calls, ['copy', 'explain', 'explain']);
+  p.resolve('failed');
+  assert.equal(await p.settled, 'failed');
+});
+
 test('quit while the request is live waits for macOS; denial never commits the marker', async () => {
   const p = pendingCopy();
   p.quit();
