@@ -28,6 +28,9 @@ export const GATHER_MS = 1_500;
 /** A failed connection is offered again this many times, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4 s). */
 export const RETRIES = 3;
 
+interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
+const MEDIA_CHANNEL = 'autark-media-state-v1';
+
 /** The part of RTCPeerConnection this file uses (the browser's, or a test's fake). */
 export interface PeerLike extends SlotPeer {
   readonly localDescription: { sdp: string } | null;
@@ -36,6 +39,8 @@ export interface PeerLike extends SlotPeer {
   readonly signalingState: string;
   onicegatheringstatechange: (() => void) | null;
   onconnectionstatechange: (() => void) | null;
+  createDataChannel?(label: string, init?: { ordered: boolean }): MediaChannel;
+  ondatachannel?: ((event: { channel: MediaChannel }) => void) | null;
   ontrack: ((event: { streams: readonly MediaStream[]; track?: MediaStreamTrack; transceiver?: SlotLike }) => void) | null;
   addTrack(track: MediaStreamTrack, stream: MediaStream): { setParameters?(parameters: unknown): Promise<void>; getParameters?(): { encodings?: Array<Record<string, unknown>> } };
   createOffer(): Promise<{ type: string; sdp?: string }>;
@@ -61,7 +66,7 @@ export interface PeopleAudioDeps {
   wait?(ms: number): Promise<void>;
 }
 
-interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots }
+interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; channel?: MediaChannel }
 
 /** The SDP as it goes out: its Opus line asks the far side for mono, FEC, DTX and at most AUDIO_MAX_BPS. */
 export function tunedOpus(sdp: string): string {
@@ -145,7 +150,7 @@ export class PeopleAudio {
   private change(next: Outgoing): void {
     this.sending = next;
     if (this.closed) return;
-    for (const link of this.links.values()) void link.slots.send(next);
+    for (const link of this.links.values()) { this.publish(link); void link.slots.send(next); }
   }
 
   private greet(id: string): void {
@@ -164,6 +169,24 @@ export class PeopleAudio {
     const pc = this.deps.peer();
     const link: Link = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? []) };
     this.links.set(id, link);
+    const bind = (channel: MediaChannel) => {
+      if (channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
+      link.channel = channel;
+      channel.onopen = () => { if (this.links.get(id) === link) this.publish(link); };
+      channel.onmessage = (event) => {
+        if (this.links.get(id) !== link || link.channel !== channel) return;
+        if (event.data !== 'off' && event.data !== 'camera' && event.data !== 'screen') return;
+        link.slots.select(event.data);
+        this.deps.media?.(id, link.slots.media());
+      };
+      channel.onclose = () => {
+        if (this.links.get(id) !== link || link.channel !== channel) return;
+        link.slots.select('off');
+        this.deps.media?.(id, link.slots.media());
+      };
+    };
+    if (offerer && pc.createDataChannel) bind(pc.createDataChannel(MEDIA_CHANNEL, { ordered: true }));
+    if (!offerer) pc.ondatachannel = (event) => bind(event.channel);
     pc.ontrack = (event) => {
       if (this.links.get(id) !== link) return;
       const role = link.slots.role(event.transceiver);
@@ -239,10 +262,17 @@ export class PeopleAudio {
     if (this.links.get(id) === link && !this.closed) await this.offer(id, link.tries + 1);
   }
 
+  private publish(link: Link): void {
+    if (link.channel?.readyState === 'open') {
+      try { link.channel.send(this.sending.video?.kind ?? 'off'); } catch { /* closing */ }
+    }
+  }
+
   private drop(id: string): void {
     const link = this.links.get(id);
     if (!link) return;
     this.links.delete(id);
+    link.channel?.close();
     try { link.pc.close(); } catch { /* closed already */ }
     this.deps.play(id, null);
     this.deps.media?.(id, null);

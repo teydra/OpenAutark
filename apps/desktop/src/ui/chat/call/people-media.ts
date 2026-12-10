@@ -1,4 +1,4 @@
-// Four fixed transceivers: microphone, agent voice, camera and screen. Remote track mute state indicates activity.
+// Four fixed transceivers: microphone, agent voice, camera and screen.
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 
 export interface SenderParameters { encodings?: Array<Record<string, unknown>>; degradationPreference?: string }
@@ -53,6 +53,7 @@ export class PeerSlots {
   private sent: { voice: MediaStreamTrack | null; camera: MediaStreamTrack | null; screen: MediaStreamTrack | null } = { voice: null, camera: null, screen: null };
   private out: Outgoing = { voice: null, video: null };
   private queue: Promise<void> = Promise.resolve();
+  private selected: 'camera' | 'screen' | 'off' = 'off';
   private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
 
   constructor(pc: SlotPeer, codecs: () => unknown[] = () => []) {
@@ -126,15 +127,17 @@ export class PeerSlots {
   /** A remote slot; tracks report their current activity through mute/unmute. */
   got(role: 'voice' | 'camera' | 'screen', stream: MediaStream): void { this.heard[role] = stream; }
 
+  select(value: 'camera' | 'screen' | 'off'): void { this.selected = value; }
+
   media(): PeerMedia {
     const active = (stream?: MediaStream): boolean => !!stream?.getTracks().some((track) => !track.muted && track.readyState !== 'ended');
     const { voice, camera, screen } = this.heard;
-    const kind = active(screen) ? 'screen' : active(camera) ? 'camera' : null;
+    const kind = this.selected === 'off' ? null : this.selected;
     const video = kind === 'screen' ? screen : camera;
     return {
       ...(voice ? { voice } : {}),
       voiced: active(voice),
-      ...(video && kind ? { video: { kind, stream: video } } : {}),
+      ...(video && kind && active(video) ? { video: { kind, stream: video } } : {}),
     };
   }
 }

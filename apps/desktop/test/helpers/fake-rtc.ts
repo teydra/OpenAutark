@@ -31,6 +31,17 @@ export class FakeSlot implements SlotLike {
   setCodecPreferences(codecs: unknown[]) { this.codecs = codecs; }
 }
 
+export class FakeChannel {
+  readyState = 'connecting';
+  onopen: (() => void) | null = null;
+  onclose: (() => void) | null = null;
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  other?: FakeChannel;
+  readonly label: string; constructor(label: string) { this.label = label; }
+  send(data: string) { this.other?.onmessage?.({ data }); }
+  close() { this.readyState = 'closed'; this.onclose?.(); }
+}
+
 export class FakePeer implements PeerLike {
   localDescription: { sdp: string } | null = null;
   iceGatheringState = 'complete';
@@ -45,6 +56,9 @@ export class FakePeer implements PeerLike {
   onicegatheringstatechange: (() => void) | null = null;
   onconnectionstatechange: (() => void) | null = null;
   ontrack: PeerLike['ontrack'] = null;
+  ondatachannel: PeerLike['ondatachannel'] = null;
+  channel?: FakeChannel;
+  createDataChannel(label: string) { return this.channel = new FakeChannel(label); }
   private readonly auto: boolean;
   readonly remoteTracks: Array<EventTarget & { id: string; kind: string; muted: boolean; readyState: string }> = [];
 

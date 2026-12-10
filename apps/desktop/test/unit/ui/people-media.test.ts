@@ -17,7 +17,7 @@ import { SPEAKING_HOLD_MS } from '../../../src/ui/chat/call/people-speaking.ts';
 import { callShare } from '../../../src/ui/chat/call/call-view.ts';
 import { openVoiceOut, peerVoiced, voiceOut } from '../../../src/ui/chat/call/voice-out.ts';
 import { conversations } from '../../../src/ui/lib/store.ts';
-import { FakePeer } from '../../helpers/fake-rtc.ts';
+import { FakeChannel, FakePeer } from '../../helpers/fake-rtc.ts';
 
 const A = 'pc_a/device:pc';
 const B = 'pc_b/device:pc';
@@ -75,6 +75,12 @@ function pair() {
       update(slot.track);
     });
     wire(left, right); wire(right, left);
+    const local = left.channel!;
+    const remote = new FakeChannel(local.label);
+    local.other = remote; remote.other = local;
+    right.ondatachannel?.({ channel: remote });
+    local.readyState = remote.readyState = 'open';
+    local.onopen?.(); remote.onopen?.();
   };
   const close = async () => { alex.close(); sam.close(); await settle(); };
   return { a, b, alex, sam, connect, close };
@@ -252,4 +258,28 @@ test('the voice this device plays is one track, tapped per remote voice; a new s
   next.close();
   assert.equal(voiceOut.value, null);
   assert.equal(openVoiceOut(CHAT, null), null);
+});
+
+test('media control starts off, ignores invalid data and clears on close without another offer', async () => {
+  const h = pair();
+  await h.connect();
+  const receiver = h.b.peers.at(-1)!;
+  const sender = h.a.peers.at(-1)!;
+  const channel = sender.channel!;
+  assert.equal(h.b.media.at(-1)?.video, undefined);
+  h.alex.setVideo({ kind: 'camera', track: track('video') });
+  await settle();
+  assert.equal(h.b.media.at(-1)?.video?.kind, 'camera');
+  channel.send('{"kind":"screen","id":"other"}');
+  assert.equal(h.b.media.at(-1)?.video?.kind, 'camera');
+  h.alex.setVideo(null);
+  assert.equal(h.b.media.at(-1)?.video, undefined);
+  h.alex.setVideo({ kind: 'screen', track: track('video') });
+  await settle();
+  assert.equal(h.b.media.at(-1)?.video?.kind, 'screen');
+  channel.other!.close();
+  assert.equal(h.b.media.at(-1)?.video, undefined);
+  assert.equal(sender.offers, 1);
+  assert.equal(receiver.offers, 0);
+  await h.close();
 });
