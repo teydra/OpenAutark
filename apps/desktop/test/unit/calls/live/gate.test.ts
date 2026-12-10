@@ -319,7 +319,7 @@ test('Gate: the last words after a call\'s end still reach who they name, and as
 });
 
 /** A call with a real hub and a ChatGPT plan whose requests are scripted; `kept` counts the conversations opened. */
-function planCall(t: TestContext, options: { decision?: string; status?: number; hang?: boolean } = {}) {
+function planCall(t: TestContext, options: { decision?: string; status?: number; hang?: boolean; drain?: Promise<void> } = {}) {
   const s = liveSetup();
   const now = s.services.clock.now();
   const account = { id: 'a', provider: 'codex', auth: 'cli', label: 'a', plan: 'pro', enabled: true, state: 'ok', priority: 0, limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10, resetsAt: now + 1e8 }], readAt: now } };
@@ -347,10 +347,12 @@ function planCall(t: TestContext, options: { decision?: string; status?: number;
   s.startCall();
   wireGate(s.services, { log: s.log } as unknown as CallParts, { opener, lean: { fetch, readToken: () => ({ token: 't', accountId: 'x' }), refresh: async () => false }, hedgeMs: 20 });
   t.after(() => stopGate(s.services));
-  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+  const session = fakeSession();
+  if (options.drain) Object.assign(session, { drain: () => options.drain }); // the last words still on their way after the end
+  const sink = s.hub.attachVoice('call_1', session, VOICE);
   const say = async (text: string) => { sink.heard(text, 'person-mic'); for (let i = 0; i < 20; i += 1) await s.flush(); };
   const end = async () => { s.log.end(s.call, 'call_1'); for (let i = 0; i < 5; i += 1) await s.flush(); };
-  return { say, end, requests, kept, opens, closes, flush: s.flush };
+  return { say, end, requests, kept, opens, closes, flush: s.flush, hub: s.hub };
 }
 
 test('Gate on a ChatGPT plan: Luna is one direct request with our text only – no conversation is opened (its first ask took 4 s)', async (t) => {
@@ -400,6 +402,19 @@ test('Gate on a kept conversation: a call that ends before any sentence closes t
   for (let i = 0; i < 5; i += 1) await call.flush();
   await call.end();
   assert.deepEqual([call.opens.length, call.closes.length, call.kept.length], [1, 1, 0]);
+});
+
+test('Gate on a kept conversation: while the last words drain after the end, the hub\'s \'running\' opens no new conversation', async (t) => {
+  let release!: () => void;
+  const call = planCall(t, { decision: 'claude:claude-haiku-5-5', drain: new Promise<void>((resolve) => { release = resolve; }) });
+  for (let i = 0; i < 5; i += 1) await call.flush();
+  await call.end();
+  call.hub.setVoiceMode('call_1', 'quiet'); // the entry stays until its last words are heard, and says 'running'
+  for (let i = 0; i < 5; i += 1) await call.flush();
+  assert.deepEqual([call.opens.length, call.closes.length], [1, 1], 'warm must not start a process for an ended call');
+  release();
+  for (let i = 0; i < 5; i += 1) await call.flush();
+  assert.equal(call.opens.length, 1);
 });
 
 test('Gate: an answer slower than the old 2.5 s still counts; a call that ends while Luna thinks is no timeout', async () => {

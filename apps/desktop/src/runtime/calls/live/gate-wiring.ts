@@ -84,7 +84,8 @@ export function lunaAsk(opener: () => ChatOpener, chats: Map<string, KeptChat>, 
       return said.structured ?? said.text;
     } finally {
       // the session's last ask: the next one opens now, not inside the next ask; a call that ended took its conversation already
-      if (nth >= GATE_SESSION_ASKS && chats.get(callId) === kept) openGateChat(opener, chats, callId);
+      // a failed open must not replace this ask's answer: the next ask finds the old one spent and opens one itself
+      if (nth >= GATE_SESSION_ASKS && chats.get(callId) === kept) { try { openGateChat(opener, chats, callId); } catch { /* opened by the next ask */ } }
     }
   };
 }
