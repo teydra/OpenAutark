@@ -201,8 +201,8 @@ export async function startRealtime(conversationId: string, onEnd: (reason?: str
   current?.stop();
   const call = new RealtimeCall(conversationId, deps, output, callId);
   current = call;
+  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
   realtimeChat.value = conversationId;
-  realtimePhase.value = 'connecting';
   setCallMuted(false);
   const ended = (reason?: string) => { if (current === call) { current = null; realtimeChat.value = null; setCallMuted(false); } onEnd(reason); };
   try {
@@ -289,8 +289,8 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   let ended = false;
   const session = { stop: () => { if (ended) return; ended = true; stopMedia(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
   current = session;
+  realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
   realtimeChat.value = conversationId;
-  realtimePhase.value = 'connecting';
   setCallMuted(false);
   const release = () => { if (current === session) { current = null; realtimeChat.value = null; setCallMuted(false); } };
   try {

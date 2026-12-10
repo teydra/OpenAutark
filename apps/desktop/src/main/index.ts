@@ -19,19 +19,19 @@
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { Menu, Notification, app, dialog, protocol } from 'electron';
+import { BrowserWindow, Menu, Notification, app, dialog, protocol } from 'electron';
 import { launchFlags } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
-import { copyMacKeyring } from './mac-keyring-copy.ts';
-import { applyKeyringName } from './keyring-name.ts';
+import { askInWindow, awaitMacKeyringCopy, keychainDenied, prepareMacKeyringCopy, waitingPage } from './mac-keyring-copy.ts';
+import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
 import { followPackage, launcherDeps } from './launcher-tasks.ts';
 import { BACKGROUND_FLAG, NOTICES, RESTARTED_FLAG, beginLaunch, installHoldOff, installLockTime, launchSource, readRunState, RunStateMarks, type LaunchNotice } from './launcher.ts';
 import { LAUNCHER_PEER_FLAG, launchWindowsCompanies } from './launcher-companies.ts';
-import { applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
+import { afterFreshStartArgs, applyFreshStart, FRESH_FLAG, moveAsideOldProfile } from './old-profile.ts';
 import { PRIVILEGED_SCHEMES } from './protocols/handlers.ts';
 import { WAKE_FILE, sleeperAtLaunch, sleeperScript, startSleeper, wakeHelperExe } from './sleeper.ts';
 
@@ -119,21 +119,81 @@ if (!launch) {
     }
     app.quit();
   }
-} else if (applyKeyringName(app, process.platform, !flags.background && !flags.launcher && !testData
-  ? () => copyMacKeyring(app.getAppPath(), process.execPath)
-  : undefined) === 'denied') {
-  void app.whenReady().then(async () => {
-    await dialog.showMessageBox({
-      type: 'warning',
-      title: 'Autark needs Keychain access',
-      message: 'Autark could not read its existing storage key.',
-      detail: 'Your data and original key were not changed. Open Autark again. When macOS asks for Keychain access, enter your Mac password and click Allow. Use the official Autark download. Do not delete anything from Keychain.',
-      buttons: ['Quit Autark'],
-    });
-    new RunStateMarks(app.getPath('userData')).quit('person');
-    app.quit();
-  });
 } else {
+  // The tray keeps the app alive after its last window closes; removing the Keychain guide must not quit either.
+  app.on('window-all-closed', () => {});
+  const migrate = !flags.background && !flags.launcher && !testData && mayCopyKeyring(app)
+    ? prepareMacKeyringCopy(app.getAppPath(), process.execPath)
+    : undefined;
+  const dataDir = app.getPath('userData');
+  // Electron binds the service name before ready. If the helper copies the key, relaunch without the marker
+  // so the new process binds Autark. A collision, reported before any source read, uses the existing legacy binding.
+  applyKeyringName(app);
+  if (!migrate) {
+    startNormalDesktop(launch);
+  } else {
+    let waiting = true;
+    let guide: BrowserWindow | undefined;
+    let guideReady = false;
+    const relaunch = () => app.relaunch({ args: afterFreshStartArgs(process.argv) });
+    const markQuit = () => new RunStateMarks(dataDir).quit('person');
+    const window = (height: number) => new BrowserWindow({ width: 520, height, useContentSize: true, center: true,
+      title: 'Autark', show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false });
+    void awaitMacKeyringCopy({
+      copy: migrate,
+      acceptCopy: () => finishKeyringCopy(dataDir),
+      explain: () => {
+        void app.whenReady().then(() => {
+          if (!waiting) return;
+          if (guide) {
+            if (guideReady && !guide.isVisible()) guide.showInactive();
+            return;
+          }
+          const box = guide = window(180);
+          box.on('close', event => { event.preventDefault(); app.quit(); });
+          box.once('ready-to-show', () => {
+            guideReady = true;
+            box.showInactive(); // never take focus from macOS's password field
+          });
+          void box.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(waitingPage())).catch(() => {});
+        });
+      },
+      watch: (quit, open) => {
+        const onQuit = (event: Electron.Event) => { event.preventDefault(); quit(); };
+        app.on('before-quit', onQuit); // ending the process now can orphan the password window
+        app.on('second-instance', open);
+        app.on('activate', open);
+        return () => {
+          waiting = false;
+          app.off('before-quit', onQuit);
+          app.off('second-instance', open);
+          app.off('activate', open);
+        };
+      },
+    }).then(result => {
+      guide?.destroy();
+      if (result === 'migrated' || result === 'quit') {
+        if (result === 'quit') markQuit();
+        else relaunch();
+        app.exit(0);
+      } else if (result === 'conflict') {
+        startNormalDesktop(launch);
+      } else {
+        void keychainDenied({
+          whenReady: () => app.whenReady(),
+          // A native modal box or sheet blocks Dock quits before Electron sees them (#490).
+          ask: () => askInWindow(window(result === 'busy' ? 250 : 210), result),
+          markQuit,
+          relaunch,
+          exit: code => app.exit(code),
+          onQuit: listener => { app.on('before-quit', listener); },
+        });
+      }
+    });
+  }
+}
+
+function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>): void {
   // 3.1.81: before 'ready', so the system keyring is asked also on a desktop Chromium does not know (linux-keyring.ts).
   if (process.platform === 'linux') {
     const passwordStore = addedPasswordStore(process.platform, process.env, app.commandLine.hasSwitch('password-store'));
@@ -156,8 +216,6 @@ if (!launch) {
     if (linuxApp && appImage) void followPackage(launcherDeps(app, { platform: process.platform, testMode: false, name: app.getName(), company, dataDir: app.getPath('userData') }), appImage);
     if (!launchFlags(argv).background) show();
   });
-  // The tray keeps the app – and the agents in the runtime – alive without a window.
-  app.on('window-all-closed', () => {});
   app.on('activate', show);
 
   app.whenReady()

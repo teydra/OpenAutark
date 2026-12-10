@@ -62,23 +62,36 @@ export function normalizeCodexResets(value: unknown): LimitResets | undefined {
 export function normalizeCodexLimits(value: unknown, now: number): AccountLimits | undefined {
   if (!isRecord(value)) return undefined;
   const byId = isRecord(value.rateLimitsByLimitId) ? value.rateLimitsByLimitId : undefined;
-  const buckets: Record<string, unknown> = byId ?? (value.rateLimits ? { codex: value.rateLimits } : {});
+  const single = isRecord(value.rateLimits) ? value.rateLimits : undefined;
+  const singleId = typeof single?.limitId === 'string' && ID.test(single.limitId) ? single.limitId : undefined;
+  const buckets: Record<string, unknown> = byId ?? (single ? { [singleId ?? 'codex']: single } : {});
   const windows: LimitWindow[] = [];
+  const wide: LimitWindow[] = [];
   for (const [id, bucket] of Object.entries(buckets).slice(0, 20)) {
     if (!ID.test(id) || !isRecord(bucket)) continue;
-    // The main "codex" bucket gets unsuffixed names; others are suffixed with their name/id.
-    const suffix = id === 'codex' ? undefined : cleanLabel(bucket.limitName) ?? cleanLabel(id);
+    const main = id === 'codex';
+    if (main && bucket.limitId != null && bucket.limitId !== 'codex') continue;
+    const suffix = main ? undefined : cleanLabel(bucket.limitName) ?? cleanLabel(id);
+    // A non-primary bucket without a usable suffix must never occupy a primary window's name.
+    if (!main && !suffix) continue;
+    // A legacy singular payload may be displayed as the primary usage, but only an identified bucket proves scope.
+    const provesScope = main && (byId !== undefined || singleId === 'codex');
     for (const raw of [bucket.primary, bucket.secondary]) {
       if (!isRecord(raw)) continue;
       const used = raw.usedPercent, mins = raw.windowDurationMins, reset = raw.resetsAt;
       if (typeof used !== 'number' || !Number.isFinite(used) || used < 0 || used > 100) continue;
       if (typeof mins !== 'number' || !Number.isSafeInteger(mins) || mins <= 0) continue;
       if (reset != null && !(typeof reset === 'number' && Number.isSafeInteger(reset) && reset > 0)) continue;
-      windows.push({ name: windowName(mins, suffix), windowMinutes: mins, usedPercent: used, resetsAt: typeof reset === 'number' ? reset * 1000 : undefined });
+      const window = { name: windowName(mins, suffix), windowMinutes: mins, usedPercent: used, resetsAt: typeof reset === 'number' ? reset * 1000 : undefined };
+      windows.push(window);
+      if (provesScope) wide.push(window);
     }
   }
   if (!windows.length) return undefined;
-  return Object.hasOwn(value, 'rateLimitResetCredits') ? { windows, readAt: now, resets: normalizeCodexResets(value.rateLimitResetCredits) } : { windows, readAt: now };
+  // Do not tag an ambiguous name if the provider reports two different entries for the same duration.
+  const unambiguous = wide.filter((window) => wide.filter((other) => other.name === window.name).length === 1);
+  const reading = { windows, readAt: now, ...scopeEvidence(unambiguous, now) };
+  return Object.hasOwn(value, 'rateLimitResetCredits') ? { ...reading, resets: normalizeCodexResets(value.rateLimitResetCredits) } : reading;
 }
 
 const CLAUDE_WINDOWS: Array<[string, number, string | undefined]> = [
@@ -100,7 +113,7 @@ export function normalizeClaudeUsage(value: unknown, now: number): { limits?: Ac
     windows.push({ name: windowName(minutes, suffix), windowMinutes: minutes, usedPercent: used, resetsAt: Number.isFinite(reset) && reset > 0 ? reset : undefined });
   }
   const plan = typeof value.subscription_type === 'string' && ['pro', 'max', 'ultra', 'team', 'enterprise'].includes(value.subscription_type) ? value.subscription_type : undefined;
-  return { limits: windows.length ? { windows, readAt: now } : undefined, plan };
+  return { limits: windows.length ? { windows, readAt: now, ...scopeEvidence(windows, now) } : undefined, plan };
 }
 
 /** 30.11.2026: how long a report of extra usage holds when the event names no reset (the shortest plan window). */
@@ -123,20 +136,27 @@ export function parseClaudeRateLimitEvent(value: unknown, now: number): { reject
   const type = typeof info.rateLimitType === 'string' ? info.rateLimitType : undefined;
   const raw = typeof info.utilization === 'number' && Number.isFinite(info.utilization) ? info.utilization : undefined;
   const known = CLAUDE_WINDOWS.find(([key]) => key === type); // same names as get_usage ("weekly-opus" …)
-  const minutes = known?.[1] ?? (type?.startsWith('seven_day') ? 10080 : undefined);
+  const minutes = known?.[1]; // Never translate an unknown seven_day_* scope to the account-wide weekly window.
   if (minutes && (raw !== undefined || rejected)) {
     // A rejected window is used up. Otherwise 100 % is ambiguous (units, overage) and must not
     // shut the plan out until its reset – the provider's own rejection decides that.
     const scaled = raw === undefined ? 100 : raw <= 1 ? raw * 100 : raw;
     if (scaled >= 0 && scaled <= 100) {
       const used = rejected ? 100 : Math.min(scaled, 99);
-      limits = { windows: [{ name: windowName(minutes, known?.[2]), windowMinutes: minutes, usedPercent: used, resetsAt }], readAt: now, partial: true };
+      const windows = [{ name: windowName(minutes, known?.[2]), windowMinutes: minutes, usedPercent: used, resetsAt }];
+      limits = { windows, readAt: now, partial: true, ...scopeEvidence(windows, now) };
     }
   }
   if (info.isUsingOverage === true || info.overageInUse === true) {
     limits = { ...(limits ?? { windows: [], readAt: now, partial: true }), overageUntil: resetsAt !== undefined && resetsAt > now ? resetsAt : now + OVERAGE_HOLD_MS };
   }
   return { rejected, resetsAt, limits };
+}
+
+/** Only called by readers that know the provider's account-wide window names. */
+function scopeEvidence(windows: readonly LimitWindow[], now: number): Pick<AccountLimits, 'accountWideReadAt'> {
+  const entries = windows.filter((window) => !windowScope(window.name)).map((window) => [window.name, now]);
+  return entries.length ? { accountWideReadAt: Object.fromEntries(entries) } : {};
 }
 
 /**
@@ -167,9 +187,18 @@ export function mergeLimits(previous: AccountLimits | undefined, next: AccountLi
   if (!previous) return reading;
   const whole = !partial && next.windows.some((w) => !windowScope(w.name));
   const byName = new Map(previous.windows.filter((w) => !whole || windowScope(w.name)).map((w) => [w.name, w]));
-  for (const w of next.windows) byName.set(w.name, w);
+  const observed = new Map([...byName.keys()].flatMap((name) => {
+    const readAt = previous.stale ? undefined : previous.accountWideReadAt?.[name];
+    return readAt === undefined ? [] : [[name, readAt] as const];
+  }));
+  for (const w of next.windows) {
+    byName.set(w.name, w);
+    const readAt = next.accountWideReadAt?.[w.name];
+    if (readAt === undefined) observed.delete(w.name);
+    else observed.set(w.name, readAt);
+  }
   const resets = mergeResets(previous.resets, next);
   // 30.11.2026: a report of extra usage outlives later one-window readings until its time; a whole reading replaces it.
   const overageUntil = next.overageUntil ?? (partial && (previous.overageUntil ?? 0) > next.readAt ? previous.overageUntil : undefined);
-  return { windows: [...byName.values()], readAt: next.readAt, ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) };
+  return { windows: [...byName.values()], readAt: next.readAt, ...(observed.size ? { accountWideReadAt: Object.fromEntries(observed) } : {}), ...(next.stale ? { stale: true } : {}), ...(resets ? { resets } : {}), ...(overageUntil !== undefined ? { overageUntil } : {}) };
 }

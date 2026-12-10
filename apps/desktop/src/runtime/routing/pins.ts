@@ -58,11 +58,12 @@ export const asListed: ModelOrder = () => 0;
  * accounts (compareAccounts: a key billed per use or a plan on its extra usage last, B-083) – so a used-up plan stays ahead
  * of a key that may not pay.
  */
-export function routeOrder(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'clock'>): ModelOrder {
+export function routeOrder(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'clock'>, plansExhausted?: () => boolean): ModelOrder {
   const seats = new Map<string, { behind: number; account?: Account }>();
   const seatOf = (model: ModelInfo, now: number): { behind: number; account?: Account } => {
     try {
-      const usable = withinPlan(s.settings, runnableAccounts(s, model), now, model.model);
+      const candidates = runnableAccounts(s, model);
+      const usable = withinPlan(s.settings, candidates, now, model.model, !candidates.some((a) => a.prepaidOnly) || !(plansExhausted?.() ?? false));
       const own = usable.length ? usable : s.accounts.list()
         .filter((account) => account.enabled && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id)));
       const [account] = [...own].sort((a, b) => compareAccounts(a, b, now, model.model));

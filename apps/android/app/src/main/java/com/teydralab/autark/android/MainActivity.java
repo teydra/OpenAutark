@@ -19,6 +19,8 @@
 // the page volume up and volume down pressed together as the feedback cell's press (VolumePair → the page's
 // {t:'feedback', down}); one key alone stays the volume. W (19.11.2026): the page's 'wake' goes to CompanyLink.wake.
 // Owner 19.11.2026: with the page's voice live ('voice.live') a pause leaves the WebView running, KeepAlive the microphone.
+// A call the to-do bubble asked for (phoneuse/DotCall) opens here and, once the page says it is connected, the app steps back
+// behind what the person was doing; the call button inside the app is unchanged.
 // Owner/Konrad 24.11.2026 (#821): the AI's request to use the phone is an ongoing notification until tapped (PhoneUseAsk)
 // and, while this screen is open in front (inFront), the large native card (PhoneUseCard); the Lite build's tap or button
 // goes through PhoneUseUpgrade.begin, and resumed() continues it after Android's "install unknown apps" switch.
@@ -51,6 +53,7 @@ import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 import com.teydralab.autark.android.pair.PairRun;
 import com.teydralab.autark.android.pair.PairScreens;
+import com.teydralab.autark.android.phoneuse.DotCall;
 import com.teydralab.autark.android.usage.UsageCount;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.relay.PhoneFloor;
@@ -655,12 +658,21 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     }
 
     /** The page's voice went live or ended: KeepAlive holds the microphone meanwhile; ended in the background, the page pauses now. */
-    @Override public void voiceLive(boolean on, String kind) {
+    @Override public void voiceLive(boolean on, String kind, boolean connected) {
         voiceLive = on;
-        if (on && "call".equals(kind)) com.teydralab.autark.android.phoneuse.UseLink.pageCallStarted();
         optional(() -> KeepAlive.voice(this, on, kind));
         optional(() -> CallSession.pageVoice(this, on)); // a call accepted from a ring: the page's voice live starts it, its end ends it
+        boolean call = on && "call".equals(kind);
+        optional(() -> bubbleCall(call, call && connected));
         if (!on && paused && web != null) web.onPause();
+    }
+
+    /** The to-do bubble's call (DotCall): once it is connected the person is back where they were. Only with the microphone
+     *  held for the background – without it (not allowed yet, or Android refused) the app stays, else the call would be deaf. */
+    private void bubbleCall(boolean call, boolean connected) {
+        DotCall.Step step = DotCall.PHONE.heard(call, connected, SystemClock.elapsedRealtime());
+        if (step == DotCall.Step.STOP) voiceStop();
+        else if (step == DotCall.Step.BACK && !paused && KeepAlive.holdsMicrophone()) moveTaskToBack(true);
     }
 
     @Override public void updateIdle(long request, boolean ready) { SelfUpdate.pageIdle(this, request, ready); }
@@ -676,7 +688,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
     void askUpdateIdle(long request) { if (port != null) port.askUpdateIdle(request); }
 
     @Override protected void onStart() { stoppedAt = -1; super.onStart(); }
-    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); }
+    @Override protected void onStop() { super.onStop(); stoppedAt = android.os.SystemClock.elapsedRealtime(); DotCall.PHONE.left(); }
 
     /** The voice notice's End (KeepAlive): the page ends its voice; false without a page to ask. */
     boolean voiceStop() { return !isDestroyed() && port != null && port.voiceStop(); }

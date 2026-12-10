@@ -12,7 +12,7 @@ import type { ToolOutput } from '../../tools/types.ts';
 import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, addCache, contextText, isRecord, nearestEffort, num, outputImages, outputText, str, tryJson } from '../shared.ts';
 import { HttpEngine, splitInput, type LoopStep } from './base.ts';
-import { HttpEngineError, postJson, readSse } from './common.ts';
+import { anthropicCreditError, HttpEngineError, postJson, readSse } from './common.ts';
 
 /**
  * Thinking/effort support per model family: adaptive thinking arrived with the 4.6 models (Opus 4.6
@@ -99,7 +99,17 @@ export class AnthropicEngine extends HttpEngine {
     let round = 0; // D5: reasoning block ids stay unique across tool rounds
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
       input.beforeDispatch?.();
-      const response = await postJson(this.fetchFn, `${base}/messages`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal);
+      const url = `${base}/messages`;
+      const hold = this.deps.creditRequest?.(input.account, key, url);
+      const refuseCredit = () => {
+        hold?.();
+        throw new HttpEngineError({ code: 'forbidden', message: 'Anthropic credits ran out. Check the balance and confirm it in Settings › Models.' });
+      };
+      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal)
+        .catch((error: unknown) => {
+          if (hold && error instanceof HttpEngineError && error.data.details?.anthropicCreditExhausted === true) refuseCredit();
+          throw error;
+        });
       const current = round++;
       const thought = (index: number) => `r${current}:${index}`;
       const blocks: Array<Record<string, unknown>> = [];
@@ -143,6 +153,7 @@ export class AnthropicEngine extends HttpEngine {
             break;
           }
           case 'error': {
+            if (hold && anthropicCreditError(data)) refuseCredit();
             const type = isRecord(data.error) ? String(data.error.type ?? '') : '';
             if (type === 'rate_limit_error') throw new HttpEngineError({ code: 'rate_limited', message: 'The usage limit of this account was reached.' });
             if (type === 'overloaded_error') throw new HttpEngineError({ code: 'unavailable', message: 'The provider is overloaded. Retry later.' });

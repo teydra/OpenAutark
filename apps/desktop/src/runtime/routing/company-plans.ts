@@ -15,9 +15,9 @@ import { fromEmployer, planFrom } from '../devices/sync/employee.ts';
 export const companyPlansMessage = (name: string) => `${name} works for the company and runs here only on plans the company shares with this PC – none is switched on here yet.`;
 
 /** What a route of `agent` sees: every account, or for a company agent on an employee's PC only the company's plans (throws when none is on). */
-export function companyPlansOnly(s: RuntimeServices, agent: Pick<RouteRequest['agent'], 'id' | 'name'>): RuntimeServices {
-  if (!fromEmployer(s.db, agent.id)) return s;
-  const ours = (account: Account) => planFrom(s.db, account.id) !== undefined;
+export function companyPlansOnly(s: RuntimeServices, agent: Pick<RouteRequest['agent'], 'id' | 'name'>, strict = false): RuntimeServices {
+  if (!fromEmployer(s.db, agent.id, strict)) return s;
+  const ours = (account: Account) => planFrom(s.db, account.id, strict) !== undefined;
   const base = s.accounts;
   const accounts = new Proxy(base, {
     get(target, key) {
