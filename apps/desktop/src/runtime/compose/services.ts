@@ -74,6 +74,8 @@ import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
 import { Priors } from '../models/priors.ts';
+import { chatModelFor, listedModels } from '../routing/test-model.ts';
+import { engineFor } from '../accounts/candidates.ts';
 import { useStoredCopy } from '../models/priors-feed.ts'; // 14.11.: the global model rating's last good copy
 import { Catalog } from '../models/catalog.ts';
 import { RouterImpl } from '../routing/router.ts';
@@ -294,6 +296,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     enginePrompts: enginePromptDir(paths), // B-049 F3: Gemini CLI's own prompt replaced by ours (engines/acp/providers.ts)
     engines: () => s.engines,
     settings, // settings.json's `providers` section is where API connections live (accounts/provider-file.ts)
+    chatModel: (account, listed) => chatModelFor(services(), account, listedModels(priors, account, engineFor(account.provider)!, listed)),
     secrets: {
       save: async (input) => ({ id: (await secrets.save(input)).id }),
       read: async (id) => { try { return await secrets.use(id, SYSTEM_ID); } catch { return undefined; } },

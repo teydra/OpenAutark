@@ -16,6 +16,8 @@ With a Claude API key, an answer the AI wrote right before it used a tool could 
 Nothing from an older version has to be repaired.
 Tasks › "Asked by you" keeps tasks you asked for even after an agent passes them on.
 Nothing from an older version has to be repaired.
+Models: Test on an API key or a model server now sends one tiny chat message, with the model your chat would use, instead of only reading the list of models. A key that lists its models but is refused a message (for example a promo key) turns red at once, with the provider's reason and what to do. With a key billed per use, your click on Test sends that one message also while paid use is off.
+Nothing from an older version has to be repaired.
 
 
 ## 0.3.48

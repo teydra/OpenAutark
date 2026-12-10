@@ -145,11 +145,11 @@ export class CompatibleEngine extends HttpEngine {
     if (input.outputSchema) body.response_format = { type: 'json_schema', json_schema: { name: 'result', schema: input.outputSchema } };
 
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
-      input.beforeDispatch?.();
       const request: Record<string, unknown> = { ...body, messages };
       const send = async () => {
         if (provider === 'ollama') request.model = await this.ollama.modelFor(base, this.authHeaders(key), input.model, JSON.stringify(request).length, input.signal);
-        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal, local);
+        input.beforeDispatch?.();
+        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal, local, input.explain && { key });
       };
       // a window model removed by hand (ollama rm) is made again once
       const response = await send().catch((error: unknown) => {

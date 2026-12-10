@@ -5,9 +5,12 @@
 // from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day. A 400 body that
 // calls the key wrong (Google, xAI) reads like a 401. #388: a local server's refused 400/413/422/500 body is read the same
 // way for a context that is too small (context-error.ts: its numbers only).
-// Never: puts provider response bodies or keys into errors, logs or events.
+// A connection test asks for the provider's own words of a refusal (`quote`): only the body's error message, redacted and cut.
+// Never: puts provider response bodies or keys into errors, logs or events (but for that test's one message line).
 
 import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
+import { redactText } from '../../../shared/secrets/redact-text.ts';
+import { excerpt } from '../../../shared/text/chat-names.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { ERR, tryJson } from '../shared.ts';
 import { limitFromText } from '../quota-wait.ts';
@@ -127,8 +130,8 @@ export function noAnswer(message: string, cause: unknown): HttpEngineError {
   return new HttpEngineError({ code: 'unavailable', message, ...(slow ? {} : { details: { unreachable: true } }) });
 }
 
-/** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. `local`: the server whose too small context a refusal may name. */
-export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer): Promise<Response> {
+/** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. `local`: the server whose too small context a refusal may name; `quote`: a connection test, which shows the provider's words (`details.providerSaid`). */
+export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer, quote?: { key?: string }): Promise<Response> {
   let response: Response;
   try {
     response = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), redirect: 'error', signal });
@@ -136,8 +139,22 @@ export async function postJson(fetchFn: FetchFn, url: string, headers: Record<st
     if (signal.aborted) throw new HttpEngineError(ERR.cancelled());
     throw noAnswer('Could not reach the model. Check the connection before retrying.', error);
   }
-  if (!response.ok) throw new HttpEngineError(await refusal(response, local));
-  return response;
+  if (response.ok) return response;
+  if (!quote) throw new HttpEngineError(await refusal(response, local));
+  const text = await peek(response);
+  const data = await refusal(new Response(text, { status: response.status, headers: response.headers }), local);
+  const said = providerSaid(text, quote.key);
+  throw new HttpEngineError(said ? { ...data, details: { ...data.details, providerSaid: said } } : data);
+}
+
+/** The error message of a refused request's body (OpenAI, Anthropic, Google, xAI, Mistral shapes) in one short line, without the key; anything else stays unread. */
+function providerSaid(body: string, key: string | undefined): string | undefined {
+  const json = tryJson(body) as unknown;
+  const top = (Array.isArray(json) ? json[0] : json) as { error?: unknown; message?: unknown; detail?: unknown } | undefined;
+  const error = (top?.error ?? top) as { message?: unknown; detail?: unknown } | string | undefined;
+  const text = typeof error === 'string' ? error : [error?.message, error?.detail, top?.message, top?.detail].find((value): value is string => typeof value === 'string');
+  const line = text?.replace(/\s+/g, ' ').trim();
+  return line ? excerpt(redactText(redact(line, key)), 200) : undefined;
 }
 
 /** The safe error of a refused request: by its status, or what its body names – a used-up credit (B-083), a wrong key, or a local server's too small context (#388). */

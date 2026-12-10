@@ -1,8 +1,8 @@
 // One tiny real turn on exactly one account (B-051 L6, `accounts.try`): "does it answer?" – the first
-// run's "Works – ChatGPT answered in 2.1 s". One tool-less, session-less helper turn like
-// decision/engine-runner.ts runOnce (cwd <temp>/helper, every native approval denied, no tools) on the
-// cheapest model the catalog lists for that account (relCost, then tier; a fresh sign-in the catalog has
-// not listed yet: the models its engine lists for it), system TRY_SYSTEM, input TRY_INPUT, at most 60 s.
+// run's "Works – ChatGPT answered in 2.1 s". The test turn of accounts/test-turn.ts (cwd <temp>/helper,
+// every native approval denied) on the model a chat would take on that account (routing/test-model.ts),
+// else – and always for a plan – the cheapest the catalog lists for it (relCost, then tier; a fresh sign-in
+// the catalog has not listed yet: the models its engine lists for it), at most 60 s.
 // Any non-empty answer counts. A failure says what it says about the account through accounts/failure.ts
 // like an agent turn's (cooling, needs_login with the one sign-in to-do, error), so the account's state
 // follows; the answer names the reason in plain words (missing, signed_out, plan, limit, error).
@@ -22,13 +22,11 @@ import { accountFailure, recordAccountFailure, recordAccountSuccess } from './fa
 import { engineFor } from './candidates.ts';
 import { CLAUDE_FREE_PLAN } from './cli.ts';
 import { HELPER_DIR } from '../decision/engine-runner.ts';
-import { SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import { testTurn, TRY_TIMEOUT_MS } from './test-turn.ts';
 import { PAID_HINT, accountPaidError, paidCause, paidOffText, paidSince, type PaidCause } from './paid-lock.ts';
 
-export const TRY_SYSTEM = 'I am a connection check.';
-export const TRY_INPUT = 'Reply with the single word OK.';
-export const TRY_TIMEOUT_MS = 60_000;
+export { TRY_SYSTEM, TRY_INPUT, TRY_TIMEOUT_MS } from './test-turn.ts';
 
 export interface TryDeps {
   engines: Pick<EngineRegistry, 'get'>;
@@ -40,6 +38,8 @@ export interface TryDeps {
   /** The "Sign in to …" to-do when no sign-in work is attached (failure.ts). */
   notifications?: Pick<NotificationService, 'notify'>;
   timeoutMs?: number;
+  /** The model a chat would take on the account (routing/test-model.ts). */
+  chatModel?(account: Account): Promise<TryTarget | undefined>;
   mkdir?: (dir: string) => Promise<void>;
 }
 
@@ -70,7 +70,7 @@ function cheaper(a: Pick<ModelInfo, 'relCost' | 'tier' | 'id'>, b: Pick<ModelInf
 /** A general model (no media function, decision or embedding specialist). */
 const chats = (model: ModelInfo) => !model.functions?.length && model.strengths['cheap-chat'] !== -1;
 
-/** The cheapest model the catalog lists for this account; else the cheapest its engine lists for it now. */
+/** Where the chat's pick is unknown: the cheapest model the catalog lists for this account; else the cheapest its engine lists for it now. */
 export async function pickTarget(deps: Pick<TryDeps, 'catalog' | 'engines'>, account: Account): Promise<TryTarget | undefined> {
   const catalog = deps.catalog.list();
   const own = catalog.filter((model) => model.provider === account.provider && model.accounts.includes(account.id) && chats(model)).sort(cheaper)[0];
@@ -106,7 +106,9 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
   // B-051 L5: the status check found a Claude Free sign-in – no turn can change that.
   if (account.provider === 'claude' && account.state === 'error' && account.plan?.trim().toLowerCase() === 'free') return fail('plan', CLAUDE_FREE_PLAN);
   const label = PROVIDER_NAMES[account.provider] ?? account.label;
-  const target = await pickTarget(deps, account);
+  // a key or a server: the chat's model, where a refusal hides. A plan keeps the cheapest: one that lacks only the big model
+  // would be switched off whole by the plan reading below.
+  const target = (account.auth === 'cli' ? undefined : await deps.chatModel?.(account)) ?? await pickTarget(deps, account);
   if (!target) return fail('error', `No model of ${label} is known yet – try again in a moment.`);
   const timeoutMs = deps.timeoutMs ?? TRY_TIMEOUT_MS;
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -133,12 +135,8 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
     const cwd = path.join(deps.paths.temp, HELPER_DIR);
     await (deps.mkdir ?? ((dir: string) => mkdir(dir, { recursive: true, mode: 0o700 }).then(() => undefined)))(cwd); // temp is scratch: the folder may be gone
     if (costs()) return await freeCheck(deps, now(), label, target.engine); // right before the turn
-    result = await deps.engines.get(target.engine).run({
-      runId: newId('run', deps.clock.now()), agentId: SYSTEM_ID, account, model: target.model, effort: target.effort,
-      system: { stable: TRY_SYSTEM, volatile: '' }, input: [{ type: 'text', text: TRY_INPUT }],
-      tools: [], callTool: async () => ({ content: [{ type: 'text', text: 'No tools in this call.' }], isError: true }),
-      cwd, readOnly: true, onEvent, beforeDispatch, signal,
-    });
+    const engine = deps.engines.get(target.engine);
+    result = await engine.run(testTurn({ account, model: target.model, effort: target.effort, cwd, onEvent, beforeDispatch, signal, explain: true }, deps.clock.now(), engine.caps?.ownTools === false));
   } catch (error) {
     // An engine that throws instead of answering: its own words when they are user-safe.
     const data = error instanceof WorkforceError ? error.toData() : undefined;
@@ -160,16 +158,18 @@ export async function tryAccount(deps: TryDeps, id: string): Promise<AccountTry>
 function explain(deps: TryDeps, account: Account, label: string, model: string, result: EngineTurnResult): AccountTry {
   const kind = accountFailure(result);
   const message = firstLine(result.error?.message);
+  const said = result.error?.details?.providerSaid;
+  const quoted = typeof said === 'string' ? ` The provider said: “${said}”` : '';
   if ((kind === undefined || kind === 'overload') && PLAN_TEXT.test(message) && !/\blimit/i.test(message) && !VERSION_TEXT.test(message)) {
     try { deps.accounts.markUnavailable(account.id, 'error'); } catch { /* bookkeeping only */ }
     return fail('plan', account.provider === 'claude' ? CLAUDE_FREE_PLAN : message);
   }
   if (kind) { try { recordAccountFailure(deps, account, model, result); } catch { /* bookkeeping only: the answer still says why */ } }
   if (kind === 'missing' || (kind === 'overload' && /\bis not installed\b/i.test(message))) return fail('missing', kind === 'missing' ? `${label} is not installed.` : message);
-  if (kind === 'billing') return fail('plan', message); // 06.12.2026: the provider's words, the account now switched off
+  if (kind === 'billing') return fail('plan', message + quoted); // 06.12.2026: the provider's words, the account now switched off
   if (kind === 'signed_out') return fail('signed_out', signedOutText(account));
   if (kind === 'limit') return fail('limit', limitMessage(deps, account.id, result));
-  return fail('error', message || `${label} did not answer – try again in a moment.`);
+  return fail('error', message ? message + quoted : `${label} did not answer – try again in a moment.`);
 }
 
 /** "Plan limit reached – free again at 14:00" when the reset is known (the provider's hint, else the used-up windows' reset). */
