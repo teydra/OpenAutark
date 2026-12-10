@@ -86,8 +86,8 @@ test('a step held by Secure mode alone: its card switches to Trust AI in two tap
     assert.equal(await button.evaluate((el) => el.scrollWidth <= el.clientWidth), true, 'its words fit');
     return button;
   };
-  const listCard = page.locator('.ask-card', { hasText: 'echo moved' });
-  const askView = page.locator('.todo-tool', { hasText: 'echo moved' });
+  const listCard = page.locator('.ask-card', { hasText: /run a command/i });
+  const askView = page.locator('.todo-tool', { hasText: /run a command/i });
   const askPage = () => page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, request.todoId);
 
   await page.evaluate(() => { location.hash = '#/tasks'; });
