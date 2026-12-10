@@ -16,6 +16,7 @@ import type { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { engineCandidates, socketCandidate, type EngineCandidate } from '../../../src/runtime/calls/voice/engine-choice.ts';
 import { createSocketVoice } from '../../../src/runtime/calls/voice/socket-voice.ts';
 import { VoiceCalls, type VoiceCallsDeps } from '../../../src/runtime/calls/voice/voice-calls.ts';
+import { renderEndBlock } from '../../../src/runtime/calls/live/delta-render.ts';
 import { fakeSession, liveSetup } from './live-fixture.ts';
 
 const CALL = 'call_1';
@@ -226,4 +227,30 @@ test('a long post reaches each voice capped inside exactly one wrapper: "… mor
   assert.ok(told.endsWith('… more in the chat\n"""'), 'the wrapper is whole');
   assert.ok(told.length < 1_000);
   rtc.voices.stop();
+});
+
+test('a group call\'s socket voice: the agents read each line under the author of its chat row, not the speaker the hub would guess', async () => {
+  let provider: VoiceEngineEvents | undefined;
+  const engine: VoiceEngine = { id: 'fake', open: async (_config, sink) => { provider = sink; return { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, close: () => undefined }; } };
+  const s = setup({ socketEngine: () => engine });
+  // Ava rang (the hub's lead and its first speaker); the device's realtime session speaks as Ben and writes its rows itself,
+  // under Ben (realtime/session.ts) – the chat shows Ben, so the call's lines for the agents must too
+  const rows: Array<{ authorId: string; body: string }> = [];
+  const said = (text: string) => { rows.push(s.chats.send({ conversationId: s.call, authorId: 'ag_ben', authorKind: 'agent', silent: true, body: text, meta: { via: 'voice', call: { id: CALL, participant: 'agent:ag_ben', name: 'Ben', spoken: true, voice: 'realtime' } } })); };
+  await s.voices.openSocket({ callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ben', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, { said });
+  for (const text of ['Ben here: the release notes are done.', 'Ben again: the build is green.']) { // one voice, two answers
+    provider!.answerStarted();
+    provider!.said(text);
+    provider!.answerDone();
+  }
+  s.chats.send({ conversationId: s.call, authorId: 'ag_ava', authorKind: 'agent', body: 'I checked the store listing.' });
+  await settled();
+  const lines = s.entry.lines.filter((line) => line.who === 'voice' || line.who === 'agent');
+  assert.deepEqual(lines.map((line) => [line.who, line.agentId, line.name]), [['voice', 'ag_ben', 'Ben'], ['voice', 'ag_ben', 'Ben'], ['agent', 'ag_ava', 'Ava']]);
+  assert.deepEqual(rows.map((row) => row.authorId), ['ag_ben', 'ag_ben'], 'the same id the chat rows carry');
+  const block = renderEndBlock(s.entry.lines, { selfName: 'Ava', role: 'in', person: 'Gerd', time: () => '', nameOf: (id) => s.hub.nameOf(s.entry, id) })!;
+  assert.match(block, /Ben's voice \(\d+ words[^)]*\): "Ben here: the release notes are done\."/);
+  assert.match(block, /Ben's voice \(\d+ words[^)]*\): "Ben again: the build is green\."/);
+  assert.doesNotMatch(block, /My voice/, 'Ava never reads Ben\'s words as her own');
+  s.voices.stop();
 });

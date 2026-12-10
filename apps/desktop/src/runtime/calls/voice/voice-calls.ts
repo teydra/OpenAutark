@@ -354,6 +354,9 @@ export class VoiceCalls {
       if (name === 'answerStarted' || name === 'said') answered(held, this.timers);
       if (name === 'heard' || name === 'heardPartial') args = [args[0], held.source]; // the leg knows where its audio came from
       if (name === 'heard') held.heard?.();
+      // a caller that writes its own rows (`own`: a device's realtime session) stores the answer under its agent: the hub's line
+      // names that same id, never the speaker it would guess – the agents read who the chat shows (design p17, one id per leg)
+      if (name === 'said' && held.own && held.agentId && !(args[1] as { by?: string } | undefined)?.by) args = [args[0], { ...(args[1] as object), by: held.agentId }];
       // what someone else on the line asks is no hand-over of the person's: said as theirs, and never "now"
       if (name === 'delegated' && !personSource(held.source)) args = [outsideRequest(held.source, ownerName(this.s), String(args[0])), 'next'];
       for (const listener of [held.listener, ...(this.watchers.get(held.callId) ?? [])]) { try { (listener?.[name] as ((...a: unknown[]) => unknown) | undefined)?.(...args); } catch { /* a listener's own problem */ } }
