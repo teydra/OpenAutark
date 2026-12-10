@@ -5,9 +5,14 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
-## 0.3.47
+## 0.3.48
 
 Calls: an AI can now answer your phone when you don't pick up. Tell an agent "take my calls when I'm busy"; it sets this up with you. You need a phone number of your own at a provider (Twilio first) and a public web address that leads to this PC. The agent shows the carrier code that sends missed calls to that number and opens it in your phone's dialer, and you tap Call yourself. The AI first says that it is an AI. It cannot do anything for the caller and does not know your private things. It only takes one message: it reads the message back and keeps it only after the caller says yes. After the call the message appears in your chat with that agent. Nothing is recorded. It is off until you turn it on, and the setting stays on the PC where you set it.
+Nothing from an older version has to be repaired.
+
+## 0.3.47
+
+Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.
 Nothing from an older version has to be repaired.
 
 ## 0.3.46
