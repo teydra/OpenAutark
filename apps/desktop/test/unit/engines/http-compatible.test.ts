@@ -18,7 +18,7 @@ const usage = (prompt: number, completion: number) => ({ id: 'cc_1', object: 'ch
 async function setup(route: (req: Recorded, res: ServerResponse, index: number) => void, patch: Record<string, unknown> = {}, key: string | null = KEY) {
   const server = await serve(route);
   const engine = new CompatibleEngine({ apiKey: async () => key ?? undefined });
-  const acc = account({ provider: 'compatible', auth: 'api', baseUrl: `${server.url}/v1`, ...patch });
+  const acc = account({ provider: 'compatible', auth: 'api_key', baseUrl: `${server.url}/v1`, ...patch });
   return { server, engine, acc };
 }
 
@@ -192,7 +192,7 @@ test('compatible: the tool loop is bounded (40 rounds) and reports an error inst
   assert.equal(toolCalls.length, 40);
 });
 
-test('compatible: listModels sorts ids, drops ids containing the key; checkAccount maps 401 to needs_login', async (t) => {
+test('compatible: listModels sorts ids, drops ids containing the key; checkAccount maps 401 to key_refused', async (t) => {
   let status = 200;
   const { server, engine, acc } = await setup((req, res) => {
     assert.equal(req.method, 'GET');
@@ -208,7 +208,7 @@ test('compatible: listModels sorts ids, drops ids containing the key; checkAccou
   status = 401;
   await assert.rejects(engine.listModels(acc), (error: unknown) => error instanceof HttpEngineError && error.data.code === 'unavailable');
   const check = await engine.checkAccount(acc);
-  assert.equal(check.state, 'needs_login');
+  assert.equal(check.state, 'key_refused');
   assert.ok(!JSON.stringify(check).includes(KEY));
   status = 429;
   assert.equal((await engine.checkAccount(acc)).state, 'cooling');
