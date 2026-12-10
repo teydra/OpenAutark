@@ -129,7 +129,7 @@ final class PhoneDownloads {
             PartFiles.end(done);
         }
         String shown = clean;
-        Log.i(TAG, "saved " + shown);
+        Log.i(TAG, "saved one download"); // never its name: phone.logcat shows Autark's log to the PC
         activity.runOnUiThread(() -> {
             Toast.makeText(activity, "Saved to Downloads: " + shown, Toast.LENGTH_SHORT).show();
             saved.saved(shown);
