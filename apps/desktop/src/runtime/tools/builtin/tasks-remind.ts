@@ -53,7 +53,7 @@ function made(schedule: Schedule, ctx: ToolContext): Record<string, unknown> {
 
 export const remindTool = defineTool<{ text?: string; at?: string; repeat?: RepeatArgs; when?: WhenWatch; about?: string; list?: boolean; all?: boolean; cancel?: string }>({
   name: 'tasks.remind',
-  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then – or, with when, each time something changes: a price or page, a file in a folder, a mail (bills from no-reply too), a URL another program calls. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
+  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. With when, the note wakes me each time something changes: a price or page, a file in a folder, a mail (bills from no-reply too), a URL another program calls. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
   inputSchema: {
     type: 'object',
     properties: {
