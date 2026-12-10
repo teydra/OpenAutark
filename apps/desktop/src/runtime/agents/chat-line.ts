@@ -40,7 +40,7 @@ export async function postLine(services: RuntimeServices, input: {
   const quiet = input.level === 'quiet' || (taskRoom && input.level === 'normal' && !asks(input.body)); // a task's room: quiet by default
   const message = services.chats.send({
     conversationId, body: input.body, authorId: input.agentId, authorKind: 'agent', runId: input.runId,
-    priority: input.level === 'push' ? 'important' : 'normal', silent: quiet,
+    priority: input.level === 'push' ? 'important' : 'normal', silent: quiet, meta: { level: input.level }, // level: what was asked (a task's room stores normal as silent; net-repeat.ts reads it)
     ...(taskRoom ? { taskId: input.to } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
   });
   // The message is out: a failing to-do step is only logged, never told as a line that did not arrive.
