@@ -4,8 +4,9 @@
 // meeting (place, join link, organizer, invited people, the person's own answer), and a local row (a to-do block or an
 // event made in the app) becomes the body of its mirror in the "Workforce" calendar: the to-do's title ("Only me" ones
 // too), "✓ " once done, and
-// extendedProperties.private {eventId, taskId, pcId} to know it again. Its Google id is derived from the PC and the
-// row id (base32hex-safe hex), so no mapping table is needed and a retry never makes a second copy.
+// extendedProperties.private {eventId, taskId, autark} to know it again. Its Google id is derived from the row id alone
+// (base32hex-safe hex) – not from the PC that wrote it – so no mapping table is needed, a retry never makes a second copy
+// and the writer changing to another PC finds the same event.
 // Owns: these pure mappings. Never: I/O, or task text beyond the title of the to-do a block belongs to.
 
 import { createHash } from 'node:crypto';
@@ -56,14 +57,15 @@ export function plainText(html: string): string {
     .replace(/\n{3,}/g, '\n\n').trim();
 }
 
-/** The app's Google event id for a local row on this PC (lower-case hex is valid base32hex). */
-export function mirrorId(pcId: string, rowId: string): string {
-  return createHash('sha256').update(`${pcId}:${rowId}`).digest('hex').slice(0, 40);
+/** The app's Google event id for a local row (lower-case hex is valid base32hex): the same on every PC. */
+export function mirrorId(rowId: string): string {
+  return createHash('sha256').update(`row:${rowId}`).digest('hex').slice(0, 40);
 }
 
-/** Whether the event is one of the app's own mirrors (made by this PC or another one). */
+/** Whether the event is one of the app's own mirrors (`pcId` marks the ones an older version made, which carried the PC in their id). */
 export function isMirror(event: GoogleEvent): boolean {
-  return Boolean(event.extendedProperties?.private?.pcId && event.extendedProperties.private.eventId);
+  const props = event.extendedProperties?.private;
+  return Boolean(props?.eventId && (props.autark || props.pcId));
 }
 
 function instant(time: GoogleTime | undefined, zone: string): { at: number; date?: string } | undefined {
@@ -123,14 +125,14 @@ export function mirrored(row: Pick<CalendarEvent, 'sourceId' | 'readOnly'>): boo
  * The mirror's body: `title` is the to-do's title for a block (undefined: it was removed), the row's own title for an
  * event.
  */
-export function mirrorBody(row: CalendarEvent, input: { title?: string; pcId: string; zone: string }): GoogleEventBody {
+export function mirrorBody(row: CalendarEvent, input: { title?: string; zone: string }): GoogleEventBody {
   const base = row.kind === 'todo' ? input.title?.trim() || 'To-do' : row.title?.trim() || 'Busy';
   const summary = clip(`${row.state === 'planned' ? '' : DONE_MARK}${base}`, 200);
   const tz = row.tz || input.zone;
   const start: GoogleTime = row.allDay ? { date: wallOf(row.startAt, input.zone).date } : { dateTime: new Date(row.startAt).toISOString(), timeZone: tz };
   const endDate = row.allDay ? wallOf(row.endAt, input.zone).date : undefined;
   const end: GoogleTime = row.allDay ? { date: endDate! > start.date! ? endDate! : addDays(start.date!, 1) } : { dateTime: new Date(Math.max(row.endAt, row.startAt)).toISOString(), timeZone: tz };
-  const props: Record<string, string> = { eventId: row.id, pcId: input.pcId };
+  const props: Record<string, string> = { eventId: row.id, autark: '1' };
   if (row.taskId) props.taskId = row.taskId;
   return { summary, start, end, extendedProperties: { private: props }, transparency: 'opaque' };
 }

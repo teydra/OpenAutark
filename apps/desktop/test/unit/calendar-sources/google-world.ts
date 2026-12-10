@@ -20,11 +20,14 @@ export async function until(check: () => boolean, rounds = 200): Promise<void> {
   assert.ok(check(), 'the condition was reached');
 }
 
-/** `own: false`: no app of the person's own in the settings – Autark's built-in one signs in. */
-export async function setup(options: { secret?: boolean; own?: boolean; env?: Record<string, string> } = {}) {
-  const google = new FakeGoogle();
+/**
+ * `own: false`: no app of the person's own in the settings – Autark's built-in one signs in. `google`: one fake Google shared
+ * by several PCs (each its own world); `pc`: that PC's id, key, name and the other PCs it knows (fixture.ts world options).
+ */
+export async function setup(options: { secret?: boolean; own?: boolean; env?: Record<string, string>; google?: FakeGoogle; pc?: Pick<Parameters<typeof world>[0] & object, 'pcId' | 'pcKey' | 'pcName' | 'peers'> } = {}) {
+  const google = options.google ?? new FakeGoogle();
   const own = options.own !== false;
-  const w = world({ fetch: google.fetch, env: options.env, ...(own ? { googleClientId: CLIENT } : {}) });
+  const w = world({ fetch: google.fetch, env: options.env, ...options.pc, ...(own ? { googleClientId: CLIENT } : {}) });
   if (own && options.secret !== false) {
     const secret = await w.vault.save({ label: 'Google client secret', kind: 'api_key', value: 'GOCSPX-secret-1', source: 'oauth2.googleapis.com' });
     w.settings.calendar.googleSecretId = secret.id;

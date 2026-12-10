@@ -8,6 +8,7 @@
 import type { RuntimeServices } from '../../../contracts.ts';
 import type { Numbers } from '../../../numbers/types.ts';
 import { browserKind } from './browser.ts';
+import { calendarWriterKind } from './calendar-writer.ts';
 import { filesKind, type FileOptions } from './files.ts';
 import { homeKind, type HomeOptions } from './home.ts';
 import type { Kind } from './kind.ts';
@@ -34,6 +35,7 @@ export function syncKinds(s: RuntimeServices, numbers: Numbers, options: KindOpt
     ...(has('secrets') ? [secretKind(s)] : []),
     ...(has('settings') ? [settingsKind(s)] : []),
     ...(has('paths') ? [tabsKind(s)] : []),
+    calendarWriterKind(s),
     ...(has('accounts') ? [readingsKind(s), loginsKind(s, options.logins)] : []),
     ...(has('paths') ? [filesKind(s, options.files), homeKind(s, numbers, options.home)] : []),
     ...(has('paths') && sealing ? [browserKind(s)] : []),

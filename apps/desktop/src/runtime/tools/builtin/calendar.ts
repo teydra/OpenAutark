@@ -138,13 +138,13 @@ function staleText(since: number | undefined, now: number, tz: string): string {
  * address or token. 'google' / 'microsoft' without a client of their own answer with the ICS way (GOOGLE_ICS_WAY,
  * MICROSOFT_ICS_WAY).
  */
-const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google' | 'microsoft' | 'caldav'; url?: string; label?: string; sourceId?: string; room?: string; address?: string; password?: string; server?: string; user?: string }>({
+const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google' | 'microsoft' | 'caldav' | 'writer'; pc?: string; cutOff?: boolean; url?: string; label?: string; sourceId?: string; room?: string; address?: string; password?: string; server?: string; user?: string }>({
   name: 'calendar.connect',
   description: "Lists, adds, syncs or removes the person's and the rooms' connected calendars; once added, a calendar shows on the Tasks page and calendar.list reads it (calendar.meeting writes into the ones that can). Which way: Outlook.com / Microsoft 365 / Teams – 'microsoft' (a sign-in link for the person), else the calendar's published ICS address; iCloud (an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo, mailbox.org – 'caldav'; Google – 'google' (a sign-in link) when this app has the person's own Google client, else the secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in – the person's pane or their Chrome; anything else – add_ics with its https ICS address (read only).",
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav'], description: "list (also room ids and, per calendar, meetingKinds: the links it makes – meet, teams; microsoft/google: configured, connected), add_ics, remove, sync, google or microsoft: a sign-in link for the person when this app can sign in there (list shows configured), or caldav: connect an account by address and app password." },
+      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav', 'writer'], description: "writer: which of the person's PCs writes to a Google calendar (sourceId; without pc it shows who writes and why this PC may not; with pc it chooses that PC – every PC of the person must be on; when a PC that wrote before is not linked any more, cutOff must be true, and only once the person removed Autark's access in the Google account at myaccount.google.com/permissions or confirmed that PC is wiped; removing Autark's access also ends the new writer's sign-in, so the new writer PC must connect Google again before it writes – same Google account, so nothing else changes). list (also room ids and, per calendar, meetingKinds: the links it makes – meet, teams; microsoft/google: configured, connected), add_ics, remove, sync, google or microsoft: a sign-in link for the person when this app can sign in there (list shows configured), or caldav: connect an account by address and app password." },
       url: { type: 'string', maxLength: 2000, description: "An https ICS address – Google's secret iCal address and Outlook's published one work –, or a secret://<id> handle that holds it." },
       label: { type: 'string', maxLength: 80 }, sourceId: { type: 'string', maxLength: 100, description: 'For remove or sync; sync without it: all.' },
       room: { type: 'string', minLength: 1, maxLength: 80, description: 'The room it belongs to.' },
@@ -152,6 +152,8 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
       password: { type: 'string', maxLength: 200, description: "caldav: the app password as a secret://<id> handle only – the person (or secrets.save) stores it first; never the password itself." },
       server: { type: 'string', maxLength: 300, description: "caldav: the server when the address does not tell it (Nextcloud: https://cloud.example.com)." },
       user: { type: 'string', maxLength: 254, description: 'caldav: the login name when it is not the address.' },
+      pc: { type: 'string', maxLength: 100, description: "writer: the PC that writes to Google – its name, or 'this' for the PC this runs on." },
+      cutOff: { type: 'boolean', description: "writer: true only when the person said that a PC that wrote before and is not linked any more is cut off – Autark's access removed at myaccount.google.com/permissions, or that PC wiped." },
     },
     required: ['action'], additionalProperties: false,
   },
@@ -193,6 +195,12 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         case 'microsoft':
           if (!sources.microsoft().configured) return failure(`${MICROSOFT_ICS_WAY} add_ics takes it.`);
           return json({ ok: true, link: (await sources.connectMicrosoft()).authUrl, note: SIGN_IN_NOTE });
+        case 'writer': {
+          if (!args.sourceId) return failure('Give sourceId of a Google calendar (action "list" shows them).');
+          const pc = args.pc?.trim();
+          const status = pc ? sources.chooseWriter(args.sourceId, pc.toLowerCase() === 'this' ? undefined : pc, args.cutOff === true) : sources.writerStatus(args.sourceId);
+          return json({ ok: true, writer: status.writer?.name, thisPcWrites: status.canWrite, state: status.state, ...(status.reason ? { why: status.reason } : {}), pcs: status.pcs.map((one) => ({ name: one.name, thisPc: one.self, on: one.online })) });
+        }
         case 'caldav': {
           const address = args.address?.trim();
           if (!address) return failure("Give address: the account's e-mail address (or its login name with server).");

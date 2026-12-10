@@ -12,7 +12,7 @@ import { answer, type FetchCall } from './fixture.ts';
 const json = (status: number, body: unknown) => answer(status, body === undefined ? '' : JSON.stringify(body), { 'content-type': 'application/json' });
 
 export const BOTH_SCOPES = 'https://www.googleapis.com/auth/calendar.app.created https://www.googleapis.com/auth/calendar.events.readonly';
-export const ALL_SCOPES = `${BOTH_SCOPES} https://www.googleapis.com/auth/calendar.events.owned`;
+export const ALL_SCOPES = `${BOTH_SCOPES} https://www.googleapis.com/auth/calendar.events.owned openid`;
 export const MEET_LINK = 'https://meet.google.com/abc-defg-hij';
 
 export class FakeGoogle {
@@ -23,6 +23,12 @@ export class FakeGoogle {
   private log: Array<{ seq: number; id: string }> = [];
   private seq = 0;
   calendars = new Map<string, Map<string, GoogleEvent>>();
+  /** The title of each app calendar by id (what calendarList answers). */
+  titles = new Map<string, string>();
+  /** The next calendar insert is made in Google but its answer is lost (the connection drops). */
+  loseCreateAnswer = false;
+  /** calendarList does not show the app calendars yet (Google's list lags behind an insert). */
+  hideFromList = false;
   pageSize = 2;
   private calendarSeq = 0;
   expireTokens = false;
@@ -32,9 +38,13 @@ export class FakeGoogle {
   grantedScope = ALL_SCOPES;
   private created = 0;
   summary = 'robin@example.com';
+  /** Google's stable id of the account (`sub` of the ID token the token call returns for the openid scope). */
+  sub = '110169484474386276334';
   private access = 0;
   validAccess = new Set<string>();
   revoked: string[] = [];
+  /** The revoke endpoint cannot be reached (offline, a server error): a removal is then not confirmed. */
+  revokeFails = false;
 
   /** Adds or changes an event of the main calendar (a new change in the log). */
   put(event: GoogleEvent): void {
@@ -69,9 +79,14 @@ export class FakeGoogle {
     if (!this.validAccess.has((init.headers.authorization ?? '').replace(/^Bearer /, ''))) return json(401, { error: { status: 'UNAUTHENTICATED' } });
     const path = target.pathname.replace('/calendar/v3', '').split('/').map(decodeURIComponent);
     const body = init.body ? JSON.parse(init.body) as GoogleEvent : undefined;
+    if (path[1] === 'users' && path[2] === 'me' && path[3] === 'calendarList' && init.method === 'GET') {
+      return json(200, { items: [{ id: 'robin@example.com', summary: 'robin@example.com', accessRole: 'owner', primary: true }, ...(this.hideFromList ? [] : [...this.calendars.keys()]).map((id) => ({ id, summary: this.titles.get(id), accessRole: 'owner' }))] });
+    }
     if (path[1] === 'calendars' && path.length === 2 && init.method === 'POST') {
       const id = `wf-cal-${++this.calendarSeq}@group.calendar.google.com`;
       this.calendars.set(id, new Map());
+      this.titles.set(id, (body as unknown as { summary: string }).summary);
+      if (this.loseCreateAnswer) { this.loseCreateAnswer = false; throw new Error('connection lost'); }
       return json(200, { id, summary: (body as unknown as { summary: string }).summary });
     }
     const calendarId = path[2];
@@ -132,6 +147,12 @@ export class FakeGoogle {
     return json(405, {});
   }
 
+  /** An ID token as Google's token endpoint returns it (header.payload.signature; only the payload is read). */
+  private idToken(audience: string): string {
+    const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    return `${part({ alg: 'RS256' })}.${part({ iss: 'https://accounts.google.com', aud: audience, sub: this.sub })}.sig`;
+  }
+
   private grant(): string {
     const token = `at-${++this.access}`;
     this.validAccess = new Set([token]);
@@ -140,10 +161,10 @@ export class FakeGoogle {
 
   private oauth(path: string, form: URLSearchParams) {
     this.tokenForms.push(form);
-    if (path === '/revoke') { this.revoked.push(form.get('token') ?? ''); return json(200, {}); }
+    if (path === '/revoke') { if (this.revokeFails) return json(503, {}); this.revoked.push(form.get('token') ?? ''); return json(200, {}); }
     if (form.get('grant_type') === 'authorization_code') {
       if (form.get('code') !== 'code-1' || !form.get('code_verifier')) return json(400, { error: 'invalid_grant' });
-      return json(200, { access_token: this.grant(), expires_in: 3599, refresh_token: 'rt-1', scope: this.grantedScope, token_type: 'Bearer' });
+      return json(200, { access_token: this.grant(), expires_in: 3599, refresh_token: 'rt-1', scope: this.grantedScope, token_type: 'Bearer', ...(this.grantedScope.split(' ').includes('openid') ? { id_token: this.idToken(form.get('client_id') ?? '') } : {}) });
     }
     if (form.get('grant_type') === 'refresh_token') {
       if (this.refreshError) return json(400, { error: this.refreshError, error_description: 'Token has been expired or revoked.' });

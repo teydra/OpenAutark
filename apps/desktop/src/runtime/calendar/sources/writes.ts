@@ -95,7 +95,7 @@ export class SourceWrites {
     const provider = this.d.providers[record.kind];
     if (!provider) return `${record.label} is a kind of calendar this version does not know.`;
     if (!provider.put) return `${record.label} is read only (added by link). ${CONNECT_TO_WRITE}`;
-    if (record.status === 'reconnect') return signInExpired(record.kind);
+    if (record.status === 'reconnect') return record.error ?? signInExpired(record.kind); // the source's own line: an expired sign-in, or a connection that must name its account once
     return provider.cannotWrite?.(record);
   }
 

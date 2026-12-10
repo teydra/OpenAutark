@@ -51,7 +51,7 @@ export class ReconnectNeeded extends Error {
 /** Refresh this long before the provider's expiry. */
 const EARLY_MS = 60_000;
 
-interface TokenAnswer { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string }
+interface TokenAnswer { access_token?: string; expires_in?: number; refresh_token?: string; scope?: string; id_token?: string }
 
 /** The user-safe error of a failed token call. */
 function tokenError(error: unknown, preset: OAuthPreset): Error {
@@ -75,13 +75,13 @@ async function tokenCall(fetchFn: FetchFn, preset: OAuthPreset, fields: Record<s
 
 /** The consent's code → tokens (a refresh token is required: the consent asks for offline access). */
 export async function exchangeCode(fetchFn: FetchFn, preset: OAuthPreset, client: OAuthClient, consent: { code: string; verifier: string; redirectUri: string }, now: number):
-  Promise<{ accessToken: string; expiresAt: number; refreshToken: string; scope: string }> {
+  Promise<{ accessToken: string; expiresAt: number; refreshToken: string; scope: string; idToken?: string }> {
   const answer = await tokenCall(fetchFn, preset, {
     code: consent.code, client_id: client.clientId, client_secret: client.clientSecret, redirect_uri: consent.redirectUri, grant_type: 'authorization_code',
     code_verifier: consent.verifier,
   }, `${preset.name} could not be reached to finish the sign-in. Check this PC's internet connection and connect again.`);
   if (!answer.access_token || !answer.refresh_token) throw new WorkforceError('unavailable', `${preset.name} did not grant offline access. Try again.`);
-  return { accessToken: answer.access_token, expiresAt: now + Math.max(60, answer.expires_in ?? 3600) * 1000, refreshToken: answer.refresh_token, scope: answer.scope ?? '' };
+  return { accessToken: answer.access_token, expiresAt: now + Math.max(60, answer.expires_in ?? 3600) * 1000, refreshToken: answer.refresh_token, scope: answer.scope ?? '', ...(answer.id_token ? { idToken: answer.id_token } : {}) };
 }
 
 /** A new access token for `refreshToken` (and a new refresh token when the provider rotates it). */
@@ -171,11 +171,11 @@ export interface AccountConsentDeps {
   /** Whether `clientId` is Autark's built-in app (a failed sign-in then points at the person's own app). */
   builtIn?(clientId: string): boolean;
   /**
-   * After the exchange, before the source is written: what the account says of itself with the new access token – its
-   * label (the address) and kv state of the provider's own (Microsoft: the address, the meeting link kind). Failing here
-   * is not fatal: the source is made without it.
+   * After the exchange, before the source is written: what the account says of itself with what the consent returned – its
+   * label (the address) and kv state of the provider's own (Microsoft: the address, the meeting link kind; Google: the
+   * account's stable id from the ID token). Failing here is not fatal: the source is made without it.
    */
-  describe?(accessToken: string): Promise<{ label?: string; state?: Partial<SourceState> }>;
+  describe?(grant: { accessToken: string; idToken?: string; clientId: string }): Promise<{ label?: string; state?: Partial<SourceState> }>;
 }
 
 /** The browser consent of one kind of account: opens it, and once the person agreed makes or renews the owner's source. */
@@ -233,23 +233,23 @@ export class AccountConsent {
     const scopes = granted.scope.split(/\s+/).filter(Boolean);
     if (!preset.enough(scopes)) throw new WorkforceError('forbidden', `${preset.name} calendar access was not granted.`);
     let about: { label?: string; state?: Partial<SourceState> } = {};
-    try { about = (await this.c.describe?.(granted.accessToken)) ?? {}; } catch (error) {
+    try { about = (await this.c.describe?.({ accessToken: granted.accessToken, clientId, ...(granted.idToken ? { idToken: granted.idToken } : {}) })) ?? {}; } catch (error) {
       d.s.log?.info('calendar account did not describe itself', { kind: preset.kind, error: error instanceof Error ? error.message.slice(0, 120) : 'error' });
     }
     const existing = d.repo.list(ownerId).find((source) => source.kind === preset.kind);
     const secretId = await storeRefreshToken(d.s.secrets, preset, granted.refreshToken, existing?.secretId);
-    const pcDeviceId = d.selfPc();
     const label = about.label?.trim().slice(0, 80);
     let id: string;
     if (existing) {
       id = existing.id;
-      const sameClient = d.repo.state(id).clientId === clientId;
-      d.repo.patch(id, { secretId, pcDeviceId, writable: true, status: 'ok', error: null, ...(sameClient ? {} : { syncToken: null, writeCalendarId: null }) });
+      const before = d.repo.state(id);
+      const same = before.clientId === clientId && (preset.kind !== 'google' || (before.account !== undefined && before.account === about.state?.account)); // another client or another Google account starts over
+      d.repo.patch(id, { secretId, writable: true, status: 'ok', error: null, ...(same ? {} : { syncToken: null, writeCalendarId: null }) });
     } else {
       id = newId('cal', now);
-      d.repo.insert({ id, ownerId, kind: preset.kind, label: label || preset.label, visible: true, writable: true, secretId, pcDeviceId, status: 'ok', createdAt: now });
+      d.repo.insert({ id, ownerId, kind: preset.kind, label: label || preset.label, visible: true, writable: true, secretId, status: 'ok', createdAt: now });
     }
-    d.repo.setState(id, { ...(existing ? d.repo.state(id) : {}), ...about.state, clientId, scopes, horizon: undefined }, now);
+    d.repo.setState(id, { ...(existing ? d.repo.state(id) : {}), account: undefined, ...about.state, clientId, scopes, horizon: undefined }, now); // the account is whatever this consent says, never an older one
     tokens.hold(id, granted.accessToken, granted.expiresAt);
     d.s.log?.info('calendar account connected', { kind: preset.kind, sourceId: id, renewed: Boolean(existing) });
     d.connected(id);
