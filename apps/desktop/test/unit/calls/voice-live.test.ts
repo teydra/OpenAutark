@@ -311,8 +311,8 @@ test('sideband: the public dialect skips the same standing text too', () => {
 });
 
 test('sideband: a lost control line is tried again, then the call ends with a reason that carries no secret', () => {
-  const { sockets, log } = sideband();
-  for (let round = 0; round < 5; round++) sockets.at(-1)!.close(1006);
+  const { sockets, log, timers } = sideband();
+  for (let round = 0; round < 5; round++) { sockets.at(-1)!.close(1006); timers.at(-1)!.run(); } // the pause before each new try
   assert.equal(sockets.length, 5);
   assert.match(log.at(-1)!, /^closed:The call's control line was lost/);
   assert.ok(!log.join(' ').includes(TOKEN));

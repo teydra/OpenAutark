@@ -57,7 +57,13 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
     const why = free ? undefined : open.length ? `${PLAN_LIVE_PER_LOGIN} calls already run on this login` : input.held!(plans[0]);
     out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: !!free,
       ...(why ? { why } : {}) } });
-  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account`, off: true } });
+  } else {
+    // the switch is on but the account is turned off or signed out: not "never switched on" – the call says why (expectedLive)
+    const lost = input.accounts.find((account) => account.provider === 'codex' && account.planVoice && !!account.home);
+    const why = !lost ? `turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account`
+      : !lost.enabled || lost.state === 'disabled' ? 'your ChatGPT account is turned off' : 'your ChatGPT account needs a look in Settings › Accounts';
+    out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: false, why, ...(lost ? {} : { off: true as const }) } });
+  }
 
   const off = input.realtime !== 'auto' ? 'realtime voice is off in Settings › Voice' : undefined;
   const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && usable(account)).sort((a, b) => a.priority - b.priority);

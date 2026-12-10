@@ -47,7 +47,8 @@ export function engineFor(candidate: EngineCandidate, deps: EngineDeps, legs: En
   }
   const account = candidate.account;
   if (!account) throw new WorkforceError('unavailable', 'No account serves this voice.');
-  const live: LiveEngineDeps = { fetch: deps.fetch, connect: deps.connect, relay: legs.relay, cut: legs.cut };
+  const live: LiveEngineDeps = { fetch: deps.fetch, connect: deps.connect, relay: legs.relay, cut: legs.cut,
+    back: (info) => { try { deps.services().log.info('call voice sideband back', { callId: legs.callId, engine: id, ...info }); } catch { /* no log */ } } };
   if (id === 'codex-live') return new CodexLive(account, live);
   const apiKey = async (): Promise<string> => {
     const key = (await deps.services().accounts.apiKey(account.id)) ?? '';
