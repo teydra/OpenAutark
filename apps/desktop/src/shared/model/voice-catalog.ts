@@ -63,8 +63,11 @@ export function offeredVoices(accounts: ReadonlyArray<{ provider: string; enable
 /**
  * The voice for an agent that has none (agents.update voice "auto"): one the fewest teammates have, of the tone the team has
  * less of, by chance among those – so two voices side by side are told apart blind, and no two companies sound the same.
+ * `tone`: the agent's name clearly reads as a man's (low) or a woman's (high) – then only that tone (Konrad 10.12.2026: a
+ * gendered name sets the presentation, the voice included).
  */
-export function freeVoice(offered: readonly CatalogVoice[], teamVoices: ReadonlyArray<string | undefined>, random: () => number = Math.random): CatalogVoice | undefined {
+export function freeVoice(offered: readonly CatalogVoice[], teamVoices: ReadonlyArray<string | undefined>, random: () => number = Math.random, tone?: CatalogVoice['tone']): CatalogVoice | undefined {
+  if (tone && offered.some((entry) => entry.tone === tone)) offered = offered.filter((entry) => entry.tone === tone);
   const holders = (entry: CatalogVoice) => teamVoices.filter((name) => voiceOn(entry.provider, name) === entry.id).length;
   const ofTone = (tone: CatalogVoice['tone']) => teamVoices.filter((name) => catalogVoice(name)?.tone === tone).length;
   const rank = (entry: CatalogVoice) => holders(entry) * 1000 + ofTone(entry.tone);

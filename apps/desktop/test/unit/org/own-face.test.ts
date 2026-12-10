@@ -290,6 +290,16 @@ test('a free voice is one nobody has; with all taken, one the fewest have', () =
   assert.notEqual(freeVoice(offered, [], () => 0)!.id, freeVoice(offered, [], () => 0.99)!.id, 'by chance: companies do not all sound the same');
 });
 
+test('a name that clearly reads as a man\'s or a woman\'s keeps its tone, even when the team has less of the other', () => {
+  const offered = offeredVoices([]);
+  const highs = offered.filter((entry) => entry.tone === 'high').map((entry) => entry.id);
+  for (const r of [0, 0.5, 0.99]) {
+    assert.equal(freeVoice(offered, highs, () => r, 'high')!.tone, 'high', 'a woman\'s name: a high voice although all high ones are taken');
+    assert.equal(freeVoice(offered, [], () => r, 'low')!.tone, 'low');
+  }
+  assert.equal(freeVoice(offered, highs, () => 0)!.tone, 'low', 'no tone given: the one the team has less of');
+});
+
 test('in a new company the face task waits for the person\'s first answer, not for a clock', () => {
   const { h, org, manager, faceTasks } = rig({ fresh: true });
   Object.assign(h.services, { settings: { get: () => ({ onboarding: { completed: true }, profile: { language: 'en' } }) }, prompts: { text: () => 'hello' } });
