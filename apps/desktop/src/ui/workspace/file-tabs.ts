@@ -10,6 +10,8 @@
 // FileView's foot line): the PC that holds it stores it (files.uploadPath), then the desktop shows a copy in its folder
 // (files.open with reveal, as the Media tab's Save – a copy in the runtime's temp, swept after a day, so the button says
 // "copy", not "save"; a lasting save needs a runtime op: patches/W3-files.md F) and the phone saves it (media-save.ts).
+// 09.12.2026 (22.4.6): a page's Print (openAsPdf): files.print makes the PDF as files.write does and the Media tab shows it in Chromium's
+// viewer, which prints – a page sits in a sandboxed frame with no print of its own. One action for the file tab (a path) and the Media tab (a stored file).
 // Owns: those. Never: draws a tab (FileView.tsx, FolderView.tsx, PathMissing.tsx) or tab logic (pages.ts).
 
 import '../../shared/api/methods-files.ts'; // the files.*Path method shapes (module augmentation)
@@ -115,6 +117,15 @@ export async function saveHere(path: string, device?: string, desktop = platform
   const file = await rpc.call('files.uploadPath', { path, ...onPc(device) });
   if (desktop) await rpc.call('files.open', { id: file.id, reveal: true });
   else await saveFile(file);
+}
+
+/** A page's Print: files.print makes its PDF (the one print path) and a Media tab shows it – Chromium's viewer, whose own Print button prints (two clicks).
+ *  `source`: a stored file (a chat attachment) or a file at a path, stored first on the PC that holds it. Failures throw. */
+export type PrintSource = { id: string } | { path: string; device?: string };
+export async function openAsPdf(source: PrintSource, space?: string): Promise<void> {
+  const id = 'id' in source ? source.id : (await rpc.call('files.uploadPath', { path: source.path, ...onPc(source.device) })).id;
+  const pdf = await rpc.call('files.print', { id });
+  openPanel({ kind: 'media', fileId: pdf.id, name: pdf.name }, undefined, space);
 }
 
 export function openWithSystem(path: string, reveal = false): void {

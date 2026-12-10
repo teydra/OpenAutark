@@ -3,7 +3,7 @@
 // otherwise one Luna ask per sentence picks at most two listening agents, and Luna slow, failing or answering nonsense
 // leaves the lead speaking alone; live false sets the voice quiet; no Gate in a 1:1, only the name rule without listening
 // agents, nothing but the person's own voice; an agent that may not join stays out; fast talk drops a waiting sentence;
-// Luna's session starts anew after a while; on a ChatGPT plan an ask is one direct request, else the kept session; a call
+// Luna's session opens with the call, starts anew after a while and closes with it; on a ChatGPT plan an ask is one direct request, else the kept session; a call
 // that ends while Luna thinks counts no timeout; a roster card stays within 240 characters.
 // Owns: these assertions only. Never: a real model.
 
@@ -152,6 +152,9 @@ test('Gate: Luna\'s live false sets the voice quiet; nonsense, an error or silen
   assert.equal(slow?.by, 'fallback');
   assert.equal(g.hub.state('call_1')?.gate?.pending, false);
   assert.deepEqual(g.hub.inAgents('call_1'), ['ag_oskar'], 'nobody new');
+  const outcomes = g.logs.filter((line) => line.message === 'gate').map((line) => line.data?.outcome);
+  assert.deepEqual(outcomes.slice(-2), ['error', 'timeout'], 'the deadline\'s safe default is its own outcome, a failed ask an error');
+  assert.equal(g.logs.filter((line) => line.message === 'gate: luna failed').length, 1, 'only the real failure is logged as one');
 });
 
 test('Gate: none in a 1:1; without listening agents no model is asked and only a name counts; only the person\'s own voice', async () => {
@@ -239,20 +242,84 @@ test('Gate: three sentences faster than Luna, then a pause – one decision, on 
 });
 
 test('lunaAsk: one kept Luna conversation per call, started anew after GATE_SESSION_ASKS sentences', async () => {
-  const opened: Array<{ asks: number; closed: boolean }> = [];
+  const opened: Array<{ asks: number; closed: boolean; open: boolean }> = [];
   const opener = (() => {
-    const own = { asks: 0, closed: false };
+    const own = { asks: 0, closed: false, open: false };
     opened.push(own);
-    return { open: () => undefined, say: async () => { own.asks += 1; return { text: '{}', by: 'luna', kept: true }; }, close: () => { own.closed = true; } };
+    return { open: () => { own.open = true; }, say: async () => { own.asks += 1; return { text: '{}', by: 'luna', kept: true }; }, close: () => { own.closed = true; } };
   }) as unknown as ChatOpener;
   const ask = lunaAsk(() => opener, new Map(), 'call_1');
   const input = { utterance: 'x', lines: [], lead: { agentId: 'ag_oskar', name: 'Oskar' }, cards: [] };
-  for (let i = 0; i <= GATE_SESSION_ASKS; i += 1) await ask(input, new AbortController().signal);
-  assert.deepEqual(opened, [{ asks: GATE_SESSION_ASKS, closed: true }, { asks: 1, closed: false }]);
+  for (let i = 0; i < GATE_SESSION_ASKS; i += 1) await ask(input, new AbortController().signal);
+  // F3 10.12.2026: a conversation opened inside an ask (a new Claude Code process) ran into the 4 s limit – the next one opens now
+  assert.deepEqual(opened, [{ asks: GATE_SESSION_ASKS, closed: true, open: true }, { asks: 0, closed: false, open: true }], 'the next conversation is open before the next sentence (main: opened inside it)');
+  await ask(input, new AbortController().signal);
+  assert.deepEqual(opened, [{ asks: GATE_SESSION_ASKS, closed: true, open: true }, { asks: 1, closed: false, open: true }]);
+});
+
+test('lunaAsk: a call that ended during its session\'s last ask opens no next conversation', async () => {
+  let opens = 0;
+  const chats = new Map();
+  let release = () => {};
+  let hold = false;
+  const opener = (() => { opens += 1; return { open: () => undefined, say: async () => { if (hold) await new Promise<void>((resolve) => { release = resolve; }); return { text: '{}', by: 'luna', kept: true }; }, close: () => undefined }; }) as unknown as ChatOpener;
+  const ask = lunaAsk(() => opener, chats, 'call_1');
+  const input = { utterance: 'x', lines: [], lead: { agentId: 'ag_oskar', name: 'Oskar' }, cards: [] };
+  for (let i = 0; i < GATE_SESSION_ASKS - 1; i += 1) await ask(input, new AbortController().signal);
+  hold = true;
+  const last = ask(input, new AbortController().signal);
+  await new Promise((resolve) => setImmediate(resolve));
+  chats.delete('call_1'); // the Gate's end (wireGate close) while the last ask runs
+  release();
+  await last;
+  assert.equal(opens, 1);
+  assert.equal(chats.size, 0);
+});
+
+test('lunaAsk: an ask that is still stopping at the session\'s end closes nothing under the next one', async () => {
+  const opened: Array<{ asks: number; closed: boolean }> = [];
+  const held: Array<() => void> = [];
+  let hold = false;
+  const opener = (() => {
+    const own = { asks: 0, closed: false };
+    opened.push(own);
+    return { open: () => undefined, close: () => { own.closed = true; }, say: async () => { own.asks += 1; if (hold) await new Promise<void>((resolve) => held.push(resolve)); return { text: '{}', by: 'luna', kept: true }; } };
+  }) as unknown as ChatOpener;
+  const ask = lunaAsk(() => opener, new Map(), 'call_1');
+  const input = { utterance: 'x', lines: [], lead: { agentId: 'ag_oskar', name: 'Oskar' }, cards: [] };
+  const next = () => ask(input, new AbortController().signal);
+  const turn = () => new Promise((resolve) => setImmediate(resolve));
+  for (let i = 0; i < GATE_SESSION_ASKS - 2; i += 1) await next();
+  hold = true;
+  const before = next(); // the one before the last: the Gate's deadline passed, it has not returned yet
+  await turn();
+  const last = next();
+  await turn();
+  held[0]();
+  await before;
+  assert.deepEqual(opened, [{ asks: GATE_SESSION_ASKS, closed: false }], 'the last ask still runs on it');
+  hold = false;
+  await next(); // the next sentence, while the last ask is still stopping: a new conversation
+  held[1]();
+  await last;
+  await next();
+  assert.deepEqual(opened, [{ asks: GATE_SESSION_ASKS, closed: true }, { asks: 2, closed: false }]);
+});
+
+test('Gate: the last words after a call\'s end still reach who they name, and ask no model (its conversation would stay open)', async () => {
+  const g = gateSetup();
+  g.gate.end('call_1');
+  assert.equal(await g.gate.utterance('call_1', 'Und deploy es dann auf den Server', 'person-mic'), undefined);
+  assert.deepEqual([g.asked.length, g.opened], [0, []]);
+  const named = await g.gate.utterance('call_1', 'Karla, schau dir das an', 'person-mic');
+  assert.deepEqual(named?.addressed, ['ag_carla']);
+  g.gate.start('call_1'); // it came back to this PC
+  await g.gate.utterance('call_1', 'Und der Server?', 'person-mic');
+  assert.equal(g.asked.length, 1);
 });
 
 /** A call with a real hub and a ChatGPT plan whose requests are scripted; `kept` counts the conversations opened. */
-function planCall(t: TestContext, options: { decision?: string; status?: number; hang?: boolean } = {}) {
+function planCall(t: TestContext, options: { decision?: string; status?: number; hang?: boolean; drain?: Promise<void> } = {}) {
   const s = liveSetup();
   const now = s.services.clock.now();
   const account = { id: 'a', provider: 'codex', auth: 'cli', label: 'a', plan: 'pro', enabled: true, state: 'ok', priority: 0, limits: { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 10, resetsAt: now + 1e8 }], readAt: now } };
@@ -274,13 +341,18 @@ function planCall(t: TestContext, options: { decision?: string; status?: number;
     return new Response(options.status ? 'no' : stream, { status: options.status ?? 200 });
   }) as unknown as typeof globalThis.fetch;
   const kept: string[] = [];
-  const opener = (() => ({ open: () => undefined, close: () => undefined, say: async (line: { input: string }) => { kept.push(line.input); return { text: '{"live":true,"bids":[]}', by: 'luna', kept: true }; } })) as unknown as ChatOpener;
+  const opens: string[] = []; // each conversation opened (open() – its process starts)
+  const closes: string[] = [];
+  const opener = (() => ({ open: () => { opens.push('open'); }, close: () => { closes.push('close'); }, say: async (line: { input: string }) => { kept.push(line.input); return { text: '{"live":true,"bids":[]}', by: 'luna', kept: true }; } })) as unknown as ChatOpener;
   s.startCall();
   wireGate(s.services, { log: s.log } as unknown as CallParts, { opener, lean: { fetch, readToken: () => ({ token: 't', accountId: 'x' }), refresh: async () => false }, hedgeMs: 20 });
   t.after(() => stopGate(s.services));
-  const sink = s.hub.attachVoice('call_1', fakeSession(), VOICE);
+  const session = fakeSession();
+  if (options.drain) Object.assign(session, { drain: () => options.drain }); // the last words still on their way after the end
+  const sink = s.hub.attachVoice('call_1', session, VOICE);
   const say = async (text: string) => { sink.heard(text, 'person-mic'); for (let i = 0; i < 20; i += 1) await s.flush(); };
-  return { say, requests, kept, flush: s.flush };
+  const end = async () => { s.log.end(s.call, 'call_1'); for (let i = 0; i < 5; i += 1) await s.flush(); };
+  return { say, end, requests, kept, opens, closes, flush: s.flush, hub: s.hub };
 }
 
 test('Gate on a ChatGPT plan: Luna is one direct request with our text only – no conversation is opened (its first ask took 4 s)', async (t) => {
@@ -289,6 +361,7 @@ test('Gate on a ChatGPT plan: Luna is one direct request with our text only – 
   assert.deepEqual(call.requests.map((one) => [one.url, one.model, one.instructions]), [[LEAN_URL, 'gpt-6-luna', GATE_SYSTEM]]);
   assert.match(call.requests[0].text, /Wie läuft es mit den Mails/);
   assert.deepEqual(call.kept, []);
+  assert.deepEqual(call.opens, [], 'nothing opened ahead either');
 });
 
 test('Gate on a ChatGPT plan: an ask in the endpoint\'s slow tail is asked once more and answers in time (main: no bids, "error")', async (t) => {
@@ -311,6 +384,37 @@ test('Gate: a chosen Decisions model, or a refused request, is asked on the kept
   const refused = planCall(t, { status: 500 });
   await refused.say('Und der Server?');
   assert.deepEqual([refused.requests.length, refused.kept.length], [1, 1]);
+});
+
+test('Gate on a kept conversation (Haiku chosen): it opens when the call has listening agents, before the first sentence (F3: first asks timed out)', async (t) => {
+  const call = planCall(t, { decision: 'claude:claude-haiku-5-5' });
+  for (let i = 0; i < 5; i += 1) await call.flush();
+  assert.deepEqual(call.opens, ['open'], 'its process starts with the call (main: inside the first ask, ≈ 3 s of the 4 s)');
+  await call.say('Wie läuft es mit den Mails?');
+  await call.say('Und der Server?');
+  assert.deepEqual([call.kept.length, call.opens.length], [2, 1], 'the asks run on the conversation opened ahead');
+  await call.end();
+  assert.deepEqual([call.opens.length, call.closes.length], [1, 1], 'closed with the call, none opened after it');
+});
+
+test('Gate on a kept conversation: a call that ends before any sentence closes the conversation opened ahead', async (t) => {
+  const call = planCall(t, { decision: 'claude:claude-haiku-5-5' });
+  for (let i = 0; i < 5; i += 1) await call.flush();
+  await call.end();
+  assert.deepEqual([call.opens.length, call.closes.length, call.kept.length], [1, 1, 0]);
+});
+
+test('Gate on a kept conversation: while the last words drain after the end, the hub\'s \'running\' opens no new conversation', async (t) => {
+  let release!: () => void;
+  const call = planCall(t, { decision: 'claude:claude-haiku-5-5', drain: new Promise<void>((resolve) => { release = resolve; }) });
+  for (let i = 0; i < 5; i += 1) await call.flush();
+  await call.end();
+  call.hub.setVoiceMode('call_1', 'quiet'); // the entry stays until its last words are heard, and says 'running'
+  for (let i = 0; i < 5; i += 1) await call.flush();
+  assert.deepEqual([call.opens.length, call.closes.length], [1, 1], 'warm must not start a process for an ended call');
+  release();
+  for (let i = 0; i < 5; i += 1) await call.flush();
+  assert.equal(call.opens.length, 1);
 });
 
 test('Gate: an answer slower than the old 2.5 s still counts; a call that ends while Luna thinks is no timeout', async () => {

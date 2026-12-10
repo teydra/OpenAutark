@@ -20,7 +20,7 @@ const SECURE = ['secrets.list', 'secrets.save', 'secrets.delete', 'secrets.expor
   'accounts.login', 'devices.list', 'devices.revoke', 'devices.commOnly', 'remote.connect', 'remote.qr', 'files.readPath', 'files.writePath',
   'files.listPath', 'browser.pull', 'browser.input', 'side.open', 'apps.add', 'calendar.addIcs', 'system.backup', 'system.restore',
   // what was the owner's alone until Einfach-Runde 2: the owner's phone too, over a secure transport
-  'files.open', 'chats.delete', 'knowledge.forget', 'people.save', 'bridges.connectTelegram', 'computer.preview', 'system.install'];
+  'files.open', 'files.print', 'chats.delete', 'knowledge.forget', 'people.save', 'bridges.connectTelegram', 'computer.preview', 'system.install'];
 /** The team's own work: every phone, over plain LAN http too. */
 const PLAIN = ['chats.list', 'messages.send', 'messages.edit', 'tasks.list', 'tasks.addLine', 'todos.list', 'agents.create', 'agents.update',
   'schedules.update', 'runs.items', 'runs.cancel', 'settings.update', 'models.setPolicy', 'skills.save', 'session.info', 'rpc.methods'];
