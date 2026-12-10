@@ -268,7 +268,9 @@ test('an agent\'s own setup chore waiting on no person is not in the person\'s W
   const onPerson = chore({ waitingOn: { on: 'who', who: 'human', why: 'Which look?', since: NOW - 1000 } });
   const askedFor = chore({ createdBy: 'human' });
   const ownWait = chore({ origin: { source: 'chat:conv_1', label: 'Chat' } });
-  assert.deepEqual([hidden, paused, onPerson, askedFor, ownWait].map(setupChore), [true, false, false, false, false]);
+  const genericSystem = chore({ origin: { source: 'system', label: 'System' } });
+  assert.deepEqual([hidden, paused, onPerson, askedFor, ownWait, genericSystem].map(setupChore), [true, false, false, false, false, false]);
+  assert.deepEqual(ids(lists([genericSystem]).waiting), [genericSystem.id], 'ordinary system work stays visible');
   assert.deepEqual(ids(lists([hidden]).waiting), []);
   assert.deepEqual(ids(lists([hidden], { owner: 'ag_felix' }).waiting), [hidden.id], 'the agent\'s own tasks show it');
   assert.deepEqual(ids(lists([ownWait]).waiting), [ownWait.id], 'an agent\'s wait on real work stays');

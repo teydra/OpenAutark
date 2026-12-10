@@ -97,7 +97,8 @@ export function forYou<T extends Task>(todos: readonly T[], now: number, dayEnd:
  * setup as an older user). The person's lists leave it out; the agent's own work (?owner=) still shows it.
  */
 export function setupChore(task: Task): boolean {
-  if (task.assigneeKind !== 'agent' || giverOf(task) !== task.assigneeId || task.origin?.source !== ORIGINS.system.source) return false;
+  if (task.assigneeKind !== 'agent' || giverOf(task) !== task.assigneeId || task.origin?.source !== ORIGINS.faceAndVoice.source
+    || task.origin.label !== ORIGINS.faceAndVoice.label) return false;
   const wait = task.status === 'waiting' ? task.waitingOn : undefined;
   return wait !== undefined && wait.on !== 'paused' && !(wait.on === 'who' && isHumanActor(wait.who));
 }
