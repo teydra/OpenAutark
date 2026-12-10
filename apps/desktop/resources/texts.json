@@ -331,6 +331,11 @@
    "sha256": "48659e6f90bafe1d08f5ab4d7950a3c1b83a3c60bfa81c29928d96a4e4e045ba",
    "minApp": "0.3.27"
   },
+  "skills/publish/SKILL.md": {
+   "v": 2,
+   "sha256": "fd1e63a22a6ab644a9f845484010ee7f8091d31d40da739c69f7c62ff469be5f",
+   "minApp": "0.3.47"
+  },
   "skills/reference-curator/SKILL.md": {
    "v": 1,
    "sha256": "d997eb62c8d4af4352c823fe1a047602c236b31bff3565ff09ccb88b36553a2e",
@@ -397,9 +402,9 @@
    "minApp": "0.3.27"
   },
   "skills/web-dev-workflow/SKILL.md": {
-   "v": 3,
-   "sha256": "d2d1787700da87b391b79ffe77c3f4dedd799ba036c8b9e1f6d3d3c72ef3b79e",
-   "minApp": "0.3.43"
+   "v": 4,
+   "sha256": "07ba12d6eee05622c85c96ebfd220b8e67dee577762892a93c9bb8f1ce88c8ab",
+   "minApp": "0.3.46"
   },
   "skills/whatsapp-bridge/SKILL.md": {
    "v": 1,

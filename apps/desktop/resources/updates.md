@@ -31,6 +31,8 @@ Permissions: when an AI asks before it does something, the ask now starts with o
 Nothing from an older version has to be repaired.
 Permissions: when an AI asks before it does something, the ask now starts with one plain sentence in your language; the exact command is under Details.
 Nothing from an older version has to be repaired.
+Publish: say "put this online" and your AI puts the files on a public link, on your own free Cloudflare account – also before you have one: then the link works for 60 minutes until you claim it. No new setting.
+Nothing from an older version has to be repaired.
 
 
 ## 0.3.48
