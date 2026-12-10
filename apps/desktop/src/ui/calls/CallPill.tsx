@@ -16,7 +16,7 @@ import { createPortal } from 'preact/compat';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { addBackLayer } from '../lib/back-layers.ts';
 import { conversationMap, isMobile, shownConversationId } from '../lib/store.ts';
-import { isRoom, leaveMeeting, openMeeting } from '../meeting/open-meeting.ts';
+import { isRoom, openMeeting } from '../meeting/open-meeting.ts';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
@@ -48,13 +48,14 @@ export function CallLayer() {
   const state = myCall();
   const mobile = isMobile.value;
   const callId = state?.callId;
+  const room = !!state && isRoom(state.conversationId); // a room's call has no in-call screen: its meeting screen is the page
   // a call that starts opens its screen once; after ▾ it stays a pill until tapped
   useEffect(() => {
-    if (!callId || seen.has(callId)) return;
+    if (!callId || room || seen.has(callId)) return;
     seen.add(callId);
     inCallOpen.value = callId;
-  }, [callId]);
-  const open = !!state && inCallOpen.value === state.callId;
+  }, [callId, room]);
+  const open = !!state && !room && inCallOpen.value === state.callId;
   useEffect(() => {
     if (!open) return;
     return addBackLayer({ open: () => inCallOpen.peek() !== null, close: () => { inCallOpen.value = null; } });
@@ -121,6 +122,6 @@ export function CallPill(props: { state: CallLiveState; onOpen(): void }) {
       {stopped && <><Icon name="stop" size={12} /><span>Stopped</span></>}
     </button>
     <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>
-    <button type="button" class="icon-button" aria-label={meeting ? 'Leave meeting' : 'End call'} onClick={() => (meeting ? leaveMeeting : hangUp)(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>
+    <button type="button" class="icon-button" aria-label={meeting ? 'Leave meeting' : 'End call'} onClick={() => hangUp(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>
   );
 }

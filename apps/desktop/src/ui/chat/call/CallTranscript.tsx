@@ -16,6 +16,7 @@ import { Icon } from '../../lib/ui.tsx';
 import { time } from '../../lib/format.ts';
 import { chatTitle } from '../../lib/chat-naming.ts';
 import { agentMap, conversationMap, knownAgentMap } from '../../lib/store.ts';
+import { openMeeting } from '../../meeting/open-meeting.ts';
 import { inCallOpen } from '../../calls/call-live-store.ts';
 import { useNow } from '../../calls/InCall.tsx';
 import { MessageItem } from '../MessageItem.tsx';
@@ -41,7 +42,11 @@ export function CallTranscript(props: { messages: Message[] }) {
   const summary = itemSummary(call, now);
   const head = itemHead(call, now, lost);
   const running = state === 'running' && !lost;
-  const tap = () => { if (running) inCallOpen.value = call.id; else setOpen(true); };
+  const tap = () => {
+    if (!running) setOpen(true);
+    else if (chat?.settings.room) openMeeting(chat.id);
+    else inCallOpen.value = call.id;
+  };
   return (
     <section class="call-transcript" data-message-id={row.id} data-state={state}>
       <button type="button" class={`call-item${live ? ' live' : ''}`} onClick={tap}

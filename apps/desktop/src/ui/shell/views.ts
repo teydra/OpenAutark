@@ -160,9 +160,14 @@ export function tabTitle(current: Route): string {
 }
 
 /** Pushed screens: a chat, an open task (its chat), an agent, a person and Add person. */
+/** 3.1.184: a meeting takes the whole width – the desktop shell draws no side zone for it. */
+export function fullWidth(current: Route): boolean {
+  return current.view === 'meeting';
+}
+
 export function isPushed(current: Route): boolean {
   if (current.view === 'chat') return chatRouteAllowed();
-  if (current.view === 'meeting') return true; // 3.1.184: its own screen, no tab bar
+  if (current.view === 'meeting') return chatRouteAllowed(); // 3.1.184: its own screen, no tab bar
   if (current.view === 'calls') return !!current.chat && chatRouteAllowed(); // 3.1.91: a chat opened from Calls, Back returns there
   if (current.view === 'tasks') return !!current.task && chatRouteAllowed();
   return current.view === 'team' && !!(current.agentId || current.personId || current.addPerson);

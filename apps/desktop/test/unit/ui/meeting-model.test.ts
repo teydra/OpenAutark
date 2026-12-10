@@ -126,11 +126,11 @@ test('on a phone tiles fill the width, at most 4:5 tall, squat to fit and the st
 });
 
 test('a room\'s line: how many are in, each once, or nobody', () => {
-  const who = whoIsIn(MEMBERS);
+  const who = whoIsIn(MEMBERS, keyOf);
   assert.deepEqual(who.map((one) => one.name), ['Ben', 'Ava', 'Cleo', 'Mia']);
-  assert.equal(roomLine(who), '4 here', 'Mia on two devices counts once');
-  assert.equal(roomLine(who.slice(0, 1)), '1 here');
-  assert.equal(roomLine([]), 'Nobody here');
+  assert.equal(roomLine(who.length), '4 here', 'Mia on two devices counts once');
+  assert.equal(roomLine(1), '1 here');
+  assert.equal(roomLine(0), 'Nobody here');
 });
 
 test('the tones: none at first sight or for the own person, join wins over leave', () => {

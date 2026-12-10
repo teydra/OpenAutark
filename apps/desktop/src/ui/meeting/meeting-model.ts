@@ -164,16 +164,16 @@ export function gridLayout(count: number, width: number, height: number, phone: 
 export interface WhoIsIn { id: string; name: string; kind: 'person' | 'agent' }
 
 /** Who is in a meeting now, from its roster: a person once, however many devices. */
-export function whoIsIn(members: readonly CallMember[]): WhoIsIn[] {
+export function whoIsIn(members: readonly CallMember[], keyOf: (member: CallMember) => string): WhoIsIn[] {
   const who = new Map<string, WhoIsIn>();
   for (const member of members) {
-    const id = member.kind === 'agent' ? member.id ?? member.name : `leg:${member.name}`;
+    const id = keyOf(member);
     if (!who.has(id)) who.set(id, { id, name: member.name, kind: member.kind });
   }
   return [...who.values()];
 }
 
 /** A room's line on the Meetings page: "3 here", or "Nobody here" – the faces under it say who. */
-export function roomLine(who: readonly WhoIsIn[]): string {
-  return who.length ? `${who.length} here` : 'Nobody here';
+export function roomLine(count: number): string {
+  return count ? `${count} here` : 'Nobody here';
 }

@@ -113,13 +113,14 @@ export function fakeMembers(state: CallLiveState, ownName: string): CallMember[]
 }
 
 /** The meeting demo's pictures: Cleo's camera, and with `share` her screen – drawn on a canvas, no real camera or screen. */
-export function fakePictures(share: boolean): Array<{ callId: string; personId: string; kind: 'camera' | 'screen'; stream: MediaStream }> {
+export function fakePictures(share: boolean): { pictures: Array<{ callId: string; personId: string; kind: 'camera' | 'screen'; stream: MediaStream }>; stop(): void } {
+  const timers: ReturnType<typeof setInterval>[] = [];
   const draw = (width: number, height: number, paint: (context: CanvasRenderingContext2D) => void): MediaStream => {
     const canvas = Object.assign(document.createElement('canvas'), { width, height });
     const context = canvas.getContext('2d')!;
     paint(context);
     const stream = canvas.captureStream(5);
-    setInterval(() => paint(context), 400); // a captured canvas sends a frame when it is drawn
+    timers.push(setInterval(() => paint(context), 400)); // a captured canvas sends a frame when it is drawn
     return stream;
   };
   const camera = draw(640, 360, (c) => {
@@ -139,7 +140,7 @@ export function fakePictures(share: boolean): Array<{ callId: string; personId: 
       c.fillStyle = '#367d55'; c.fillRect(80, 560, 1120, 16);
     }) });
   }
-  return pictures;
+  return { pictures, stop: () => { for (const timer of timers) clearInterval(timer); } };
 }
 
 /** The engines a call could use now (calls.engines' answer), the plan voice first. */

@@ -152,28 +152,6 @@
   --call-unheard: color-mix(in srgb, var(--text) 25%, transparent); --call-stop-bg: #cf3f371f; --call-stop-bg-hover: #cf3f3733; --call-stop-fg: var(--danger); --call-stop-ink: #7a1d18; --call-accept: #1f8a4c; --call-main-ink: #fff;
 }
 
-/* A meeting's stage (3.1.184, meeting.css) is dark in both themes, like Meet and Discord – video and faces read best on
-   dark. Inside it the surface, text and call colours are the dark ones, so the knock chip, the floor's queue, the Stop
-   banner and the voice switch drawn there stay readable in the light theme too. */
-.meeting-stage {
-  color-scheme: dark;
-  --meeting-stage: #101215; --meeting-tile: #1f2329; --meeting-pill: #000000a8; --meeting-speaking: #5fc48c; --meeting-pill-fg: #fff;
-  --meeting-on: #e8eaed; --meeting-on-fg: #16191e; --meeting-off: #fbdcd9; --meeting-off-fg: #b3261e; --meeting-join: #1f8a4c; --meeting-join-fg: #fff;
-  --meeting-menu: #3a3f47; --meeting-dot: #3fbcf0;
-  --surface: #1f2329; --text: #f2f4f7; --secondary: #c9ced6; --muted: #9aa1ab; --line: #ffffff1f; --hover: #ffffff1a; --selected: #ffffff2e; --elevated: #2b3037; --field: #535353;
-  --success: #6cc08f; --warn: #f0954f; --danger: #e07a7a;
-  --av-0-bg: #3b3352; --av-0-fg: #cfc2f2;
-  --av-1-bg: #2c4136; --av-1-fg: #b5dcc6;
-  --av-2-bg: #4a372a; --av-2-fg: #ecc9ad;
-  --av-3-bg: #2d3b4d; --av-3-fg: #b8cdea;
-  --av-4-bg: #45313d; --av-4-fg: #e4bfd4;
-  --av-5-bg: #3c3e2a; --av-5-fg: #d6daa8;
-  --call-bg: #16191e; --call-fg: #f2f4f7; --call-muted: #a9b0b9; --call-agent: #5fc48c; --call-person: #8db3ff; --call-quiet: #ffffff26;
-  --call-control: #ffffff1a; --call-control-hover: #ffffff2e; --call-danger: #d9473f; --call-danger-hover: #e8584f;
-  --call-edge: #ffffff1f; --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
-  --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18;
-}
-
 /* dark values, shared by explicit dark and system-dark */
 /* Window Controls Overlay exposes the usable rectangle, regardless of which edge holds buttons.
    Only the unavailable-geometry defaults differ by host. Fullscreen's full-width rect reserves zero. */
@@ -183,7 +161,7 @@
 }
 :root[data-platform=desktop][data-os=mac] { --caption-left-fallback: 80px; --caption-right-fallback: 0px; }
 
-:root[data-theme=dark] {
+:root[data-theme=dark], .meeting-stage {
   color-scheme: dark;
   --chrome: #202020; --sidebar: #232323; --surface: #2b2b2b; --text: #ececec; --secondary: #c9c9c9; --muted: #aaa;
   --line: #454545; --hover: #343434; --selected: #424242; --field: #535353; --switch-knob: #cfcfcf; --disabled-opacity: .4; --field-disabled: #474747;
@@ -211,6 +189,16 @@
   --call-edge: #ffffff1f; --call-shadow: 0 10px 34px #00000080;
   --call-on-fill: #fff; --call-warn: #f3c37a; --call-warn-edge: #f3c37a66; --call-warn-bg: #f3c37a1a; --call-held: #f3a39e;
   --call-unheard: #ffffff40; --call-stop-bg: #d9473f33; --call-stop-bg-hover: #d9473f55; --call-stop-fg: #ff8e87; --call-stop-ink: #7a1d18; --call-accept: #2f9e5e; --call-main-ink: #0b2315;
+}
+
+/* A meeting's stage (3.1.184, meeting.css) is dark in both themes, like Meet and Discord – video and faces read best on
+   dark. It takes the dark theme's values (the block above names it), so the knock chip, the floor's queue, the Stop banner
+   and the voice switch drawn there stay readable in the light theme too; here only what is the stage's own. */
+.meeting-stage {
+  --meeting-stage: #101215; --meeting-tile: #1f2329; --meeting-pill: #000000a8; --meeting-speaking: #5fc48c; --meeting-pill-fg: #fff;
+  --meeting-on: #e8eaed; --meeting-on-fg: #16191e; --meeting-off: #fbdcd9; --meeting-off-fg: #b3261e; --meeting-join: #1f8a4c; --meeting-join-fg: #fff;
+  --meeting-menu: #3a3f47; --meeting-dot: #3fbcf0;
+  --surface: #1f2329; --text: #f2f4f7; --secondary: #c9ced6; --muted: #9aa1ab; --line: #ffffff1f; --hover: #ffffff1a; --selected: #ffffff2e; --elevated: #2b3037;
 }
 
 @media (prefers-color-scheme: dark) {

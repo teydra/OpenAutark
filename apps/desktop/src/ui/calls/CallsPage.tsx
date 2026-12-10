@@ -29,6 +29,7 @@ import { liveCalls } from '../chat/call/call-notices.ts';
 import { joinRoom, talking } from '../chat/call/CallHeader.tsx';
 import { demo, inCallOpen, liveInChat, startScoped } from './call-live-store.ts';
 import { roomLine, whoIsIn } from '../meeting/meeting-model.ts';
+import { tileKey } from '../chat/call/people-call.ts';
 import { inMeeting, isRoom, meetingMembers, meetingName, openMeeting } from '../meeting/open-meeting.ts';
 import { CallSheet } from './CallSheet.tsx';
 import { Face as AgentFace } from './Roster.tsx';
@@ -145,7 +146,7 @@ function Uncalled(props: { chat: ConversationSummary }) {
 function Room(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const title = meetingName(chat);
-  const who = whoIsIn(meetingMembers(chat.id));
+  const who = whoIsIn(meetingMembers(chat.id), tileKey);
   const joined = inMeeting(chat.id);
   return (
     <li class={`meeting-card${who.length ? ' live' : ''}`} data-chat={chat.id}>
@@ -153,7 +154,7 @@ function Room(props: { chat: ConversationSummary }) {
         <span class="calls-face"><ChatFace chat={chat} size={40} /></span>
         <span class="calls-words">
           <span class="calls-name"><span class="calls-title">{title}</span>{chat.unread > 0 && <span class="calls-count"> · {chat.unread} unread</span>}</span>
-          <span class="meeting-card-line tabular">{roomLine(who)}</span>
+          <span class="meeting-card-line tabular">{roomLine(who.length)}</span>
           {who.length > 0 && (
             <span class="meeting-faces" role="img" aria-label={who.map((one) => one.name).join(', ')} title={who.map((one) => one.name).join(', ')}>
               {who.slice(0, 5).map((one) => (one.kind === 'agent' ? <AgentFace key={one.id} agentId={one.id} name={one.name} size={22} />

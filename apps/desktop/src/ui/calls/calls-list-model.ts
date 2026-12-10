@@ -75,8 +75,8 @@ export function variantOf(chat: ListChat | undefined, call?: RecentCall): EntryV
   return others.length > 1 ? 'bar' : 'row';
 }
 
-/** Whether a chat has a standing voice room: a room, or more than one other member. The header cell and the Rooms list share it. */
-export function hasRoom(chat: ListChat): boolean {
+/** Whether the chat's call is joined directly from its header, with no sheet to choose in: a room, or more than one other member. The header cell and the Rooms list share it. */
+export function joinsDirectly(chat: ListChat): boolean {
   return chat.settings.room === true || variantOf(chat) === 'bar';
 }
 

@@ -1,7 +1,7 @@
 // 3.1.184 (owner 10.12.2026: join and leave a meeting freely, no ringing): the doors of a meeting – a room's own screen
 // (#/meeting/<chatId>, MeetingView.tsx). Open it (the Meetings page, the room chat's header, the "In meeting" bar), join
-// it with one tap (the room's one join path, chat/call/CallHeader.tsx joinRoom), leave it (this device only – the
-// meeting goes on for the others), and whether this device is in it now.
+// it with one tap (the room's one join path, chat/call/CallHeader.tsx joinRoom; its one leave path is hangUp – this
+// device only, the meeting goes on for the others), and whether this device is in it now.
 // Owns: those steps. Never: starts or ends audio itself, or decides who is in (the runtime).
 
 import type { CallMember } from '../../shared/model/call.ts';
@@ -12,7 +12,7 @@ import { selfIdentity } from '../lib/self-identity.ts';
 import { conversationMap, settings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { liveCalls } from '../chat/call/call-notices.ts';
-import { hangUp, joinRoom, talking } from '../chat/call/CallHeader.tsx';
+import { joinRoom, talking } from '../chat/call/CallHeader.tsx';
 import { demo, demoHere, demoSeat, liveInChat, startScoped } from '../calls/call-live-store.ts';
 import { fakeMembers } from '../calls/fake-live.ts';
 
@@ -53,12 +53,6 @@ export async function joinMeeting(conversationId: string): Promise<void> {
   }
   const live = liveCalls.value.find((call) => call.conversationId === conversationId && call.state === 'running');
   await joinRoom(conversationId, live?.callId);
-}
-
-/** Leaves on this device; the others stay in. */
-export function leaveMeeting(conversationId: string, callId: string | undefined): void {
-  if (demo) { if (callId) demoSeat(callId, false); return; }
-  hangUp(conversationId, callId);
 }
 
 /** Opens the room's meeting screen; `join`: and joins it with this tap. */

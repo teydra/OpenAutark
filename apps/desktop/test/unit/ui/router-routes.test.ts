@@ -83,3 +83,11 @@ test('every new route survives a round trip', () => {
   ];
   for (const route of routes) assert.deepEqual(parseRoute(formatRoute(route)), route, formatRoute(route));
 });
+
+test('3.1.184: a meeting is #/meeting/<chat>, its chat on a phone #/meeting/<chat>/chat; bare #/meeting is the Meetings page', () => {
+  assert.deepEqual(parseRoute('#/meeting/ch_a'), { view: 'meeting', chat: 'ch_a' });
+  assert.deepEqual(parseRoute('#/meeting/ch_a/chat'), { view: 'meeting', chat: 'ch_a', messages: true });
+  assert.equal(formatRoute(parseRoute('#/meeting/ch_a')), '#/meeting/ch_a');
+  assert.equal(formatRoute(parseRoute('#/meeting/ch_a/chat')), '#/meeting/ch_a/chat');
+  assert.deepEqual(parseRoute('#/meeting'), { view: 'calls' });
+});

@@ -17,12 +17,12 @@ import { settings } from '../../lib/store.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type PeerLike } from './people-audio.ts';
 
-/** The camera or screen pictures of the other people in a call, one per person and kind; filled by part C (Jonas). */
+/** The camera or screen pictures of the other people in a call, one per person and kind; filled by part C. */
 export const peopleVideo: ReadonlySignal<ReadonlyArray<{ callId: string; personId: string; kind: 'camera' | 'screen'; stream: MediaStream }>> = signal([]);
-/** The ids of the other people who are heard right now (received audio level); filled by part C (Jonas). */
+/** The ids of the other people who are heard right now (received audio level); filled by part C. */
 export const peopleSpeaking: ReadonlySignal<ReadonlySet<string>> = signal(new Set<string>());
 
-/** The key peopleVideo and peopleSpeaking use for a person of a call's roster on this PC; part C (Jonas) replaces this stub. */
+/** The key peopleVideo and peopleSpeaking use for a person of a call's roster on this PC; part C replaces this stub. */
 export function tileKey(member: CallMember): string {
   return member.kind === 'agent' ? member.id ?? member.name : `leg:${member.name}`;
 }
