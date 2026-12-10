@@ -76,7 +76,7 @@ export function matchesPatterns(name: string, patterns: string[] | undefined): b
 }
 
 /** The first Autark that accepts shell.exec's `why` (3.4.26). */
-const WHY_SINCE = '0.3.47';
+const WHY_SINCE = '0.3.48';
 
 /**
  * What a guest's caller (a linked PC, another company) reads of a tool's throw: the same error – its class, code, retry time and

@@ -178,7 +178,7 @@ test('German UI, a step that brings no words of its own (an older caller) still 
 
 // ---------------------------------------------------------------- shell.exec's `why` and a linked PC from before it
 
-for (const [version, keys] of [['0.3.46', ['command']], ['0.3.47', ['command', 'why']]] as const) {
+for (const [version, keys] of [['0.3.47', ['command']], ['0.3.48', ['command', 'why']]] as const) {
   test(`shell.exec on a linked PC with Autark ${version}: one call, ${keys.length === 1 ? 'without' : 'with'} \`why\``, async () => {
     const h = toolSetup();
     const sent: Array<Record<string, unknown>> = [];
