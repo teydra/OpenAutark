@@ -12,5 +12,5 @@ export function isPlanProvider(provider: ProviderId): boolean {
 
 /** Switched on and signed in (or not checked yet). Limits and cooling are the candidates' part. */
 export function isUsableState(account: Account): boolean {
-  return account.enabled && (account.state === 'ok' || account.state === 'unknown' || account.state === 'cooling');
+  return account.enabled && !account.prepaidCreditHeld && (account.state === 'ok' || account.state === 'unknown' || account.state === 'cooling');
 }

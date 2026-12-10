@@ -75,13 +75,16 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 - `phone.open` does not restart the foreground app, and does not launch when it can see a lock or authentication prompt. If the screen state is unknown, I look before taking another step. The person handles their own lock or authentication prompt.
 
 
-## Maintenance over ADB
+## Maintenance
 
-Pass the ADB `serial` from `phone.devices` (and `device` for a linked PC). These tools do not use
-Autark app device IDs. If the matching phone is also linked through the app and Phone use is off,
-the person turns on Phone use in the app on that phone first.
+`phone.status` and `phone.logcat` also work over the Autark link on an app phone with Phone use on: no
+ADB, no cable, mobile data is enough. Status gives battery, charging, screen, network, free storage and
+versions; logcat gives Autark's own log only (redacted, no `package`), not the whole phone's.
+Every other maintenance tool works over ADB: I pass the ADB `serial` from `phone.devices` (and `device`
+for a linked PC). On an app-only phone it says so and sends nothing. If the matching phone is also linked
+through the app and Phone use is off, the person turns on Phone use in the app on that phone first.
 
-- `phone.status` checks the connection; `waitS` waits for ADB without waking the screen. The reported
+- `phone.status` over ADB checks the connection; `waitS` waits for ADB without waking the screen. The reported
   display state comes from Android; it does not independently verify the physical panel.
 - `phone.install` installs one APK in the selected PC's workspace; Android SDK Build-Tools are needed.
 - `phone.setting` reads or sets one Android setting. `phone.apps` lists or changes one app;

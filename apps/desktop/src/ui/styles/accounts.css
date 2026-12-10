@@ -36,8 +36,9 @@
 .account-api-credits-title { color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); }
 .account-api-credits-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .account-api-credits-form .input { flex: 1 1 180px; min-width: 0; }
-/* a plan login's "On all PCs of this company" switch (Account.thisPcOnly) and its line – the same look as the extra-usage switch */
-.account-share, .account-voice { display: grid; gap: 2px; margin-top: 8px; max-width: 460px; }
+/* a plan login's "On all PCs of this company" switch (Account.thisPcOnly) and its line – the same look as the extra-usage switch;
+   the same for a credits key's "No payment method" (Account.prepaidOnly, 09.12.2026 task 3.4.47) */
+.account-share, .account-voice, .account-prepaid { display: grid; gap: 2px; margin-top: 8px; max-width: 460px; }
 .account-share-switch { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); cursor: pointer; }
 .account-share-hint { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: max(18px, calc(18px * var(--ui-text, 1))); overflow-wrap: anywhere; text-wrap: wrap; }
 /* before a plan's first limit reading: no empty bars (they would read as used up), one quiet line */

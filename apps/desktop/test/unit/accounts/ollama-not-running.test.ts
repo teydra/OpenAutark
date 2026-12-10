@@ -3,12 +3,14 @@
 // Now: the engine marks a request that got no answer (details.unreachable; a timeout is a busy server, not a missing one),
 // accounts/failure.ts books a server on this PC as state 'unreachable' (one place: AccountService.markUnavailable), the row says
 // "Not running" with one way out, no model of it looks usable, and the monitor's own queue finds the server again.
+// 09.12.2026 (Sara 0.3.43, task 22.4.6, Felix's review of #500): a cloud provider that did not answer pauses nothing for one or two
+// requests in a row; the third without a success between is an outage and gets the short cooling; a success resets the count.
 // Owns: these assertions only. Never: a real Ollama, the network or timers (a closed-port fetch and a manual clock).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AccountMonitor, UNREACHABLE_MS } from '../../../src/runtime/accounts/monitor.ts';
-import { recordAccountFailure } from '../../../src/runtime/accounts/failure.ts';
+import { NO_ANSWERS_TO_COOL, recordAccountFailure, recordAccountSuccess } from '../../../src/runtime/accounts/failure.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
 import { HttpEngineError, postJson } from '../../../src/runtime/engines/http/common.ts';
 import { accountOrder } from '../../../src/shared/model/account-order.ts';
@@ -56,8 +58,12 @@ test('Ollama that does not answer is booked as "unreachable", not as a short pau
   assert.equal(done.failure, 'overload', 'the caller keeps its one failover');
 });
 
-test('a cloud provider that cannot be reached keeps its short pause (the pause rule is unchanged)', () => {
-  assert.deepEqual(bookings(cloud(), noAnswer).calls, ['markLimited']);
+test('one request a cloud provider never answered (Sara 0.3.43: 0.6 s) pauses nothing – a provider that said "overloaded" still does', () => {
+  const one = bookings(cloud(), noAnswer);
+  assert.deepEqual(one.calls, [], 'no cooling, no state change: the account stays usable, the wake backs off (againAt)');
+  assert.equal(one.failure, 'overload', 'the caller keeps its one failover');
+  const said: EngineTurnResult = { ...noAnswer, error: { code: 'unavailable', message: 'The provider is overloaded.' } };
+  assert.deepEqual(bookings(cloud(), said).calls, ['markLimited'], 'what the provider said still cools');
   assert.deepEqual(bookings(server(), { ...noAnswer, error: { ...noAnswer.error!, details: undefined } }).calls, ['markLimited'], 'without the engine\'s marker nothing changes');
 });
 
@@ -100,4 +106,16 @@ test('the monitor\'s own queue finds the server again: unreachable → ok withou
   clock.advance(5 * UNREACHABLE_MS); timer?.run(); await monitor.idle();
   assert.equal(reads.length, before, 'a connected local server is not polled');
   monitor.stop();
+});
+
+test('a cloud provider that does not answer NO_ANSWERS_TO_COOL times in a row cools (an outage); a success between resets the count', () => {
+  const account = { ...cloud(), id: 'acc_down' };
+  for (let n = 1; n < NO_ANSWERS_TO_COOL; n++) assert.deepEqual(bookings(account, noAnswer).calls, [], `no-answer ${n}: no cooling`);
+  assert.deepEqual(bookings(account, noAnswer).calls, ['markLimited'], 'the third in a row: the short cooling, so helper calls skip it and the banner says why');
+  assert.deepEqual(bookings(account, noAnswer).calls, [], 'after the cooling the count starts again');
+  const flaky = { ...cloud(), id: 'acc_flaky' };
+  for (let round = 0; round < 3; round++) {
+    for (let n = 1; n < NO_ANSWERS_TO_COOL; n++) assert.deepEqual(bookings(flaky, noAnswer).calls, []);
+    recordAccountSuccess({ accounts: { get: () => flaky } as never }, flaky);
+  }
 });

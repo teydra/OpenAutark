@@ -19,6 +19,15 @@ export const BOUND_KV: ReadonlyArray<readonly [ns: string, key: string]> = [
 
 const DEVICE_COLUMNS = 'id, name, kind, role, fingerprint, public_key, addresses, caps, status, self, paired_at, last_seen_at, revoked_at';
 
+function creditTable(db: DatabaseSync, schema: 'main' | 'previous' = 'main'): boolean {
+  return Boolean(db.prepare(`SELECT 1 FROM ${schema}.sqlite_master WHERE type = 'table' AND name = 'account_credit_owner'`).get());
+}
+
+/** Owner approvals are deliberately not transferable, even in a full backup/import. Keep any credit holds. */
+export function forgetCreditApproval(db: DatabaseSync): void {
+  if (creditTable(db)) db.exec('UPDATE account_credit_owner SET proof = NULL, revision = NULL');
+}
+
 function kvWhere(prefix: string): { sql: string; params: string[] } {
   return {
     sql: BOUND_KV.map(() => `(${prefix}ns = ? AND ${prefix}key = ?)`).join(' OR '),
@@ -39,6 +48,11 @@ export function carryOver(restored: DatabaseSync, previousFile: string): void {
     const kvPrevious = kvWhere('p.');
     restored.exec('BEGIN IMMEDIATE');
     try {
+      forgetCreditApproval(restored);
+      if (creditTable(restored) && creditTable(restored, 'previous')) restored.exec(`
+        INSERT INTO main.account_credit_owner (account_id, secret_id, held)
+        SELECT account_id, secret_id, 1 FROM previous.account_credit_owner WHERE held = 1
+        ON CONFLICT(account_id) DO UPDATE SET secret_id = excluded.secret_id, held = 1`);
       restored.prepare(`DELETE FROM main.kv WHERE ${kv.sql}`).run(...kv.params);
       restored.prepare(`INSERT INTO main.kv (ns, key, value, updated_at) SELECT p.ns, p.key, p.value, p.updated_at FROM previous.kv p WHERE ${kvPrevious.sql}`).run(...kvPrevious.params);
       restored.exec(`UPDATE main.secrets SET cipher = (SELECT p.cipher FROM previous.secrets p WHERE p.id = main.secrets.id)
@@ -70,6 +84,7 @@ export function forgetBound(restored: DatabaseSync): void {
   const kv = kvWhere('');
   restored.exec('BEGIN IMMEDIATE');
   try {
+    forgetCreditApproval(restored);
     restored.prepare(`DELETE FROM kv WHERE ${kv.sql}`).run(...kv.params);
     for (const { id } of restored.prepare('SELECT id FROM devices WHERE self = 1').all() as Array<{ id: string }>) {
       restored.prepare('UPDATE agents SET device_id = NULL WHERE device_id = ?').run(id);

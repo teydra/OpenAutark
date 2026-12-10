@@ -259,10 +259,13 @@ public final class UseService extends AccessibilityService {
         UseState.Run step = new UseState.Run(owner, job);
 
         synchronized (state) {
-            if ("state".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
+            if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
                 UseState.Refusal refused = state.read(step);
                 if (refused != null) throw new UseError(refused.code, refused.message);
-                // No show(), Awake hold, or new typing target on a passive read.
+                // No show(), Awake hold, or new typing target on a passive read. status and logcat (10.12.2026) only read: Android's plain
+                // facts and Autark's own log (PhoneReport), nothing on the screen.
+                if ("status".equals(op)) return () -> PhoneReport.status(this);
+                if ("logcat".equals(op)) return () -> PhoneReport.logcat(args);
                 return "state".equals(op) ? () -> readState(step, Boolean.TRUE.equals(args.get("aside"))) : () -> passiveTree();
             }
             UseState.Refusal refused = state.step(step);

@@ -135,8 +135,9 @@ function asNow(deps: { accounts?: Partial<Pick<AccountService, 'get'>> }, accoun
   return deps.accounts?.get?.(account.id) ?? account;
 }
 
+// Helper and voice dispatch lack a complete agent RouteRequest; the prepaid exception remains closed.
 /** One tool-less engine turn on a routed account and model – session-less, or on the kept session of a call's voice (`session`, `keep`). */
-export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts?: Pick<AccountService, 'get'> }, engine: EngineId, target: { account: Account; model: string; effort: Effort },
+export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts?: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'list'>> }, engine: EngineId, target: { account: Account; model: string; effort: Effort },
   turn: { system: string; input: TurnInputItem[]; schema?: Record<string, unknown>; signal: AbortSignal; onEvent?: (event: EngineEvent) => void; temperature?: number;
     session?: { ref: string; generation: number }; keep?: true }): Promise<EngineTurnResult> {
   const cwd = path.join(deps.paths.temp, HELPER_DIR);
@@ -145,14 +146,17 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
   let refused: WorkforceError | undefined;
   const onEvent = (event: EngineEvent) => {
     if (event.type === 'limits' && !refused) {
-      const at = { now: deps.clock.now(), model: target.model };
       const account = asNow(deps, target.account);
+      const at = { now: deps.clock.now(), model: target.model };
       const cause = paidSince(deps.settings, account, event.limits, at);
       if (cause) { refused = accountPaidError(account, cause, 'helper call', at); held.abort(); }
     }
     turn.onEvent?.(event);
   };
-  const beforeDispatch = () => assertChargeAllowed(deps.settings, asNow(deps, target.account), 'helper call', { now: deps.clock.now(), model: target.model });
+  const beforeDispatch = () => {
+    const account = asNow(deps, target.account);
+    assertChargeAllowed(deps.settings, account, 'helper call', { now: deps.clock.now(), model: target.model });
+  };
   beforeDispatch();
   const result = await deps.engines.get(engine).run({
     runId: newId('run', deps.clock.now()),

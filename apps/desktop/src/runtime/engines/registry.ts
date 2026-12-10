@@ -73,6 +73,7 @@ export function claudeTranscriptsDir(data: string): string {
 export function createEngineRegistry(deps: {
   supervisor: Supervisor; finder: ExecutableFinder; paths: { temp: string; data: string; accounts?: string }; version: string;
   apiKey: (account: Account) => Promise<string | undefined>;
+  creditRequest?: import('./http/base.ts').HttpEngineDeps['creditRequest'];
   onLimits?: (accountId: string, limits: AccountLimits) => void;
   /** A warning for the runtime log (Codex: why a connection closed). */
   warn?: (message: string, data: Record<string, unknown>) => void;
@@ -85,7 +86,7 @@ export function createEngineRegistry(deps: {
   /** 0.3.19: the managed-shell marks of native sessions (managed-path.ts) – Claude Code and Codex resume a session after a restart only on a matching mark. */
   managed?: ManagedPathStore;
 }): EngineRegistry {
-  const http = { apiKey: deps.apiKey, fetch: deps.fetch };
+  const http = { apiKey: deps.apiKey, fetch: deps.fetch, creditRequest: deps.creditRequest };
   const processCwd = engineCwd(deps.paths);
   let shared: NodeJS.ProcessEnv | undefined;
   const env = () => (shared ??= agentEnv(deps.paths.data));

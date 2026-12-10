@@ -42,7 +42,7 @@ import { reportPowerSource } from './power-source.ts';
 import { desktopBroker } from './broker-consent.ts'; // B-080; 02.12.2026: Autark's own consent dialog (main 8ae34b27)
 import { storedBrokerVersions } from './broker-setup.ts';
 import { armDueStart } from './launcher-windows.ts';
-import { RunStateMarks } from './launcher.ts';
+import { RunStateMarks, installLockTime, quitBy } from './launcher.ts';
 import { guardMainErrors } from './crash-guard.ts'; // 17.11.2026: an uncaught error is a main.log line, never Electron's dialog
 import { wireRepair } from './repair-wiring.ts';
 import { openMainLog } from './main-log.ts';
@@ -412,7 +412,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
   // ---------------------------------------------------------------- graceful quit
   app.on('before-quit', beforeDesktopQuit({
     blockFailedUpdateQuit: () => desktopUpdates.blockFailedUpdateQuit(),
-    begin: () => { mainWindow.letGo(); runMarks.quit(desktopUpdates.draining ? 'update' : 'person'); },
+    begin: () => { mainWindow.letGo(); runMarks.quit(quitBy(desktopUpdates.draining, installLockTime(), Date.now())); },
     cleanup: [() => workStop.dispose(), () => screenCursor.dispose(), () => { floatBar?.close(); bubbleLock?.dispose(); }, () => hidden.dispose(), () => workspaceBrowser?.dispose()], // the bubble goes before its lock
     commitDrainedQuit: () => desktopUpdates.commitDrainedQuit(),
     quitReadyLine: () => updateQuitLine,

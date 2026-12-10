@@ -77,7 +77,7 @@ export class SyncEngine {
    * restart the vector is still below them.
    */
   readonly holes = new Map<string, string>();
-  onClaim?: (peer: string) => void; // `peer`'s claim arrived: all it had is here (bridge/homes-follow.ts)
+  readonly claims = new Set<(peer: string) => void>(); // `peer`'s claim arrived: all it had is here (bridge/homes-follow.ts, accounts/relogin.ts)
   /** Called when a link became steady (the wakes that wait for that device go then). */
   onSteady?: (peer: string) => void;
   /** Called after the vectors grew (tombstones, receipts). */

@@ -103,12 +103,12 @@ globalThis.stand = {
     requestSingleInstanceLock: () => { note('requestSingleInstanceLock'); return false; }, releaseSingleInstanceLock: () => {},
     whenReady: () => { note('whenReady'); return new Promise(() => {}); }, on: (event) => note('on', event),
   },
-  Menu: { setApplicationMenu: () => {} }, Notification: class {}, dialog: {}, protocol: { registerSchemesAsPrivileged: () => {} },
+  BrowserWindow: class {}, Menu: { setApplicationMenu: () => {} }, Notification: class {}, dialog: {}, protocol: { registerSchemesAsPrivileged: () => {} },
 };
 registerHooks({
   resolve: (specifier, context, next) => specifier === 'electron' ? { url: 'stand:electron', shortCircuit: true } : next(specifier, context),
   load: (url, context, next) => url === 'stand:electron'
-    ? { format: 'module', shortCircuit: true, source: 'export const { app, Menu, Notification, dialog, protocol } = globalThis.stand;' }
+    ? { format: 'module', shortCircuit: true, source: 'export const { app, BrowserWindow, Menu, Notification, dialog, protocol } = globalThis.stand;' }
     : next(url, context),
 });
 process.argv.push(...${JSON.stringify(argv)});
