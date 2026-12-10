@@ -137,9 +137,9 @@
    "minApp": "0.3.27"
   },
   "skills/agent-duplicate/SKILL.md": {
-   "v": 4,
-   "sha256": "3fd0bfd72e836b8f7ec138146e7d0594aaf49ced9a129c9bf3018f22eb50904b",
-   "minApp": "0.3.46"
+   "v": 5,
+   "sha256": "4b7a609b8306df4b3ad90368d405a9056edc445531729655ac08ec0a928b5458",
+   "minApp": "0.3.47"
   },
   "skills/agent-from-folder/SKILL.md": {
    "v": 2,

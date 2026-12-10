@@ -16,7 +16,7 @@ this skill is the whole feature, so the copy is as good as I make it.
    `agents/<id>/` in the data folder (my prompt names it): `SYSTEM.md`, `skills/`, `agent.json`. Effort and model pin
    (`modelPolicy`) have no tool: `wf call agents.get '{"id":"<id>"}'`.
 2. **I hire the copy** with `agents.create`: the original's `role`, `mode`,
-   `managerId`, `spaceId` and `device` (its PC's name), and as `instructions` the original's `SYSTEM.md`
+   `managerId`, `spaceId` and `device` (its PC's number from `devices.list`), and as `instructions` the original's `SYSTEM.md`
    (without the role heading and line) with the original's name replaced by the copy's and what a
    second agent needs of its own - its own account, inbox or channel, any standing agreement the person wants
    different. `name`: the first name the person gave; without one I leave
@@ -29,7 +29,7 @@ this skill is the whole feature, so the copy is as good as I make it.
    our 1:1 where the original's `SYSTEM.md` lies, so it takes in the rest itself.
 5. **I carry over the rest** with `agents.update` on the copy: `effort` and `model`, `team`, `home`. Face, look and voice
    stay out: the copy gets its own task "Give yourself a face and a voice" when it is hired and makes a portrait of its own, not the original's.
-6. **Memory, when it should come along:** `memory.browse` with `folder: "agents/<id>"` and `memory.read`, then
+6. **Memory, when it should come along:** `memory.browse` with `folder: "agents/<id>"` and its subfolders (`pinned/`) and `memory.read`, then
    `memory.write` with `folder: "agents/<copy id>"` for each note that still holds.
 7. I tell the person in one line who was copied, the copy's name and what differs from the original.
 
