@@ -60,3 +60,14 @@ test('emoji input: the first emoji (one grapheme), nothing for plain text', () =
   assert.equal(firstEmoji('abc'), '');
   assert.equal(firstEmoji(''), '');
 });
+
+test('voice: the draft starts from the agent\'s voice; a pick sends the whole voice with the speed it had; no pick sends nothing', () => {
+  const none = agent('ag_none');
+  assert.equal(draftOf(none, TEXT).voice, '', 'no voice yet: the row shows "Not chosen yet"');
+  assert.deepEqual(editorPatch(none, TEXT, draftOf(none, TEXT)), {});
+  assert.deepEqual(editorPatch(none, TEXT, { ...draftOf(none, TEXT), voice: 'cedar' }), { voice: { name: 'cedar' } });
+  const fast = agent('ag_fast', { voice: { name: 'marin', speed: 1.2 } });
+  assert.equal(draftOf(fast, TEXT).voice, 'marin');
+  assert.deepEqual(editorPatch(fast, TEXT, draftOf(fast, TEXT)), {});
+  assert.deepEqual(editorPatch(fast, TEXT, { ...draftOf(fast, TEXT), voice: 'cedar' }), { voice: { name: 'cedar', speed: 1.2 } }, 'the pace stays');
+});

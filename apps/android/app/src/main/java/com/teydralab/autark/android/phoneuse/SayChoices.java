@@ -5,8 +5,10 @@
 // other label answers itself. Pure Java (host tests). Never: invents a label or keeps more than MAX.
 package com.teydralab.autark.android.phoneuse;
 
+import com.teydralab.autark.android.relay.Json;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 final class SayChoices {
     /** The most buttons one question carries. */
@@ -58,6 +60,12 @@ final class SayChoices {
         List<String> out = new ArrayList<>();
         for (String label : labels) if (!row.contains(label)) out.add(label);
         return out;
+    }
+
+    /** The phone's reply to the question: the tapped label's answer, or – `label` null – that the person wrote into the
+     *  bubble instead, with none of their words (those reach the AI once, as the chat's line). */
+    static Map<String, Object> reply(String label) {
+        return label == null ? Json.map("wrote", true) : Json.map("answer", answer(label));
     }
 
     /** What a tap on `label` answers: ✓ "yes", ✕ "no", any other label itself. */

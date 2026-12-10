@@ -188,6 +188,8 @@ export class CalendarSourcesImpl implements CalendarSources {
 
   row(rowId: string): CalendarEvent | undefined { return this.writes.row(rowId); }
   writer(ownerId: string, sourceId?: string): { source: CalendarSource } | { reason: string } { return this.writes.writer(ownerId, sourceId); }
+  /** Why the AI's entries cannot go into this calendar now (undefined: they can). */
+  whyNot(sourceId: string): string | undefined { const record = this.repo.get(sourceId); return record ? this.writes.whyNot(record) : 'This calendar is no longer connected.'; }
   putMeeting(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent> { return this.writes.put(ownerId, input, options); }
   removeMeeting(rowId: string, reason?: string): Promise<void> { return this.writes.remove(rowId, reason); }
   replyMeeting(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined> { return this.writes.reply(rowId, answer, comment); }

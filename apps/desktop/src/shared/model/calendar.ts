@@ -75,6 +75,9 @@ export interface MeetingInfo {
   /** The calendar's own handle to write this entry when it is not the externalId (CalDAV: the resource's href). */
   ref?: string;
 }
+/** The calendars the team can write into – one list for the tool's refusals and the Settings hint (CalDAV: iCloud, Fastmail, Nextcloud …). */
+export const WRITABLE_CALENDARS = 'Google, Microsoft or iCloud';
+
 export const MEETING_LIMITS = Object.freeze({ location: 200, joinUrl: 1000, organizer: 200, attendees: 50, address: 254, title: 200, notes: 2000 });
 
 /** The meeting links a calendar account makes itself: Meet on Google, Teams on Microsoft. */

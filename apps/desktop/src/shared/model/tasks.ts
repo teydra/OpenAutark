@@ -85,6 +85,7 @@ export interface TaskLedger {
   movedAt?: number; // its last real move: a status change, a new plan or fact, a give, a finished to-do
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
   askedIn?: string; // a permission ask: the chat or task room it was asked from – the answer arrives there, so answering opens it (ui/tasks/jump.ts)
+  askedFor?: string; // a permission ask: the agent's work task that waits for the answer – while this to-do is open, that task says "Waits for you: allow a step" (ui/tasks/asks.ts)
   ringedAt?: number; // rung up to this moment – the one record of the person's ring, synced with the row (tasks/watch.ts): a ring is due when its time is reached and lies after it
   escalated?: { since: number; level: number }; // the stuck escalation told up to this step (1 manager, 2 head) for the standstill since (tasks/stuck-escalation.ts)
   changes?: TaskChange[]; // the last logged changes within 24 hours (the undo's source; runtime/tasks/changes.ts)
@@ -196,6 +197,11 @@ export interface CreateTaskInput {
 export const UNFINISHED: readonly TaskStatus[] = ['open', 'waiting'];
 
 export function isFinished(status: TaskStatus): boolean { return status === 'done' || status === 'dropped'; }
+
+/** Who gave the task: the one who last gave it its owner, else its maker ("given by"; the rule of TaskFilter.givenBy). */
+export function giverOf(task: Pick<Task, 'createdBy' | 'assignedBy'>): string {
+  return task.assignedBy ?? task.createdBy;
+}
 
 /**
  * The words that make a person's to-do repeat (Repeat › Daily · Weekdays · Weekly, a timer block's `repeat`): presets – each

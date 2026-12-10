@@ -35,7 +35,7 @@ import { toastError } from '../lib/toasts.ts';
 import { Button } from '../lib/ui.tsx';
 import { ActionButton, Row, useBusy } from '../settings/controls.tsx';
 import { ModelSetup } from '../settings/ModelSetup.tsx';
-import { asksPaidUse, nextStep, noUsableModel, previousStep } from './first-run-model.ts';
+import { asksPaidUse, CONTINUE_WITHOUT_AI, continueWithoutAi, nextStep, noUsableModel, previousStep } from './first-run-model.ts';
 import { goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
@@ -48,20 +48,23 @@ export const VOICE_TEXT = 'With a ChatGPT plan connected, recordings go to OpenA
 export const PAID_KEY_QUESTION = 'This key is billed per use. Allow Autark to use it?';
 /** Why Continue is grey. */
 export const CONTINUE_WAITS = 'Continue needs one AI that answers.';
+/** 09.12.2026 (Sara): a plan sign-in is open and nothing else answers. */
+export const CONTINUE_UNSIGNED = 'No AI is signed in yet – your team cannot answer until one is.';
 
 export function AiCard() {
   const [busy, setBusy] = useState<'next' | 'back' | null>(null);
   const [allowing, allow] = useBusy();
   const silent = noUsableModel(models.value, accounts.value);
+  const unsigned = continueWithoutAi(models.value, accounts.value);
   const move = (which: 'next' | 'back') => {
     setBusy(which);
     goStep(which === 'next' ? nextStep('ai') : previousStep('ai'))
       .catch((error) => toastError(error, which === 'next' ? 'Could not continue' : 'Could not go back')).finally(() => setBusy(null));
   };
   return (
-    <Card id="first-run-ai" title="AI" status={<StatusLine text={silent ? CONTINUE_WAITS : undefined} />} actions={<>
+    <Card id="first-run-ai" title="AI" status={<StatusLine text={silent ? CONTINUE_WAITS : unsigned ? CONTINUE_UNSIGNED : undefined} />} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>Back</Button>
-      <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} onClick={() => move('next')}>Continue</Button>
+      <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} onClick={() => move('next')}>{unsigned ? CONTINUE_WITHOUT_AI : 'Continue'}</Button>
     </>}>
       <div class="first-run-rows">
         <ModelSetup connections />

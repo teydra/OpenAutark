@@ -11,6 +11,9 @@ import { wallOf } from '../../shared/text/when.ts';
 import { listTime, plainPreview, time } from '../lib/format.ts';
 import { clockText, dateText } from './when-text.ts';
 
+/** What a work task says while its agent's step waits for the person's click on a permission card (tasks/asks.ts finds the card). */
+export const WAITS_FOR_YOU = 'Waits for you: allow a step';
+
 type Waiting = Pick<TaskView, 'status' | 'waitingOn'>;
 
 /** A moment with its day: "Thu 26 Nov 21:20" (the agents' tasks.list form), "21:20" alone only today when `today` allows it. */
@@ -59,11 +62,13 @@ type Stated = Waiting & Pick<TaskView, 'assigneeKind' | 'assigneeId' | 'running'
 /**
  * The task detail's one sentence of state – "Mara is on it" only while a turn really runs, "Waiting on you since 10:14",
  * "Done 10:14" (an earlier day: "Done Mon 10:14"), "Dropped"; an owner's open work between turns is "Mara has it" –
- * with `waitsForAi` (08.12.2026: no account can run the owner's work now) "Waiting for an AI model".
+ * with `waitsForAi` (08.12.2026: no account can run the owner's work now) "Waiting for an AI model"; with `asking`
+ * (09.12.2026: its agent's step waits for the person's click on a permission card, asks.ts) "Waits for you: allow a step".
  */
-export function stateLine(task: Stated, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false): string {
+export function stateLine(task: Stated, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false, asking = false): string {
   if (task.status === 'done') return `Done ${at(task.completedAt ?? task.updatedAt, now)}`;
   if (task.status === 'dropped') return 'Dropped';
+  if (asking) return WAITS_FOR_YOU;
   const waiting = waitingLine(task, nameOf, now, zone);
   if (waiting) return waiting;
   if (task.assigneeKind === 'team') return 'Autark picks its owner';
@@ -80,9 +85,9 @@ type Roomed = Stated & Pick<TaskView, 'kind' | 'createdBy'>;
  * A task room's resting line under the chat header's title (04.12.2026): the person's own open to-do is "Yours" ("Yours ·
  * from Mara" when someone else made it), every other task its stateLine.
  */
-export function roomLine(task: Roomed, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false): string {
+export function roomLine(task: Roomed, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false, asking = false): string {
   const own = task.assigneeKind === 'human' && (!task.assigneeId || task.assigneeId === 'human') && task.kind !== 'quest';
-  if (!own || task.status === 'done' || task.status === 'dropped') return stateLine(task, nameOf, now, zone, waitsForAi);
+  if (!own || task.status === 'done' || task.status === 'dropped') return stateLine(task, nameOf, now, zone, waitsForAi, asking);
   return task.createdBy === 'human' ? 'Yours' : `Yours · from ${nameOf(task.createdBy)}`;
 }
 

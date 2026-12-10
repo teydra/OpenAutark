@@ -39,7 +39,7 @@ async function withCeo() {
   return { r, anna, ben, saved, scope, ceo };
 }
 
-const CEO_ONLY = ['agents.archive', 'agents.create', 'agents.instructions', 'agents.restore', 'agents.templates', 'agents.update',
+const CEO_ONLY = ['agents.archive', 'agents.create', 'agents.instructions', 'agents.newPortrait', 'agents.restore', 'agents.templates', 'agents.update',
   'people.audit', 'people.chats', 'people.remove', 'people.removeDevice', 'people.revoke', 'people.save'];
 
 test('the owner makes a person CEO: top of the org, every space, and their device scope carries the role', async (t) => {

@@ -8,6 +8,8 @@
 // first run, while the company is in Secure mode (settings.json `security`) and this connection may write settings, a
 // quiet info line "Secure mode: the app asks you before the team goes beyond what you opened." with [Security settings]
 // (Settings › Security, where a mode change needs the double confirm – never a one-click switch from here). Lowest priority.
+// 09.12.2026 (Sara's student run): never over an open chat – there it covered the Manager's first lines; the work-held line
+// there waits for work (a star task no longer holds one before the first job, runtime/onboarding/first-answer.ts).
 // Owns: these notices (aiNotice and secureNotice are pure) and their registration (shell/StatusLine.tsx
 // registerShellNotices calls registerAiNotice once per app start). No account notice before the snapshots or
 // during setup, or where the connection cannot read the accounts.
@@ -23,6 +25,7 @@ import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { accounts, loaded, models, route, settings, updateSettings } from '../lib/store.ts';
 import { openWork } from '../lib/working.ts';
+import { notRunningText } from '../settings/providers.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice } from '../shell/notices.ts';
 import { asksPaidUse, noUsableModel } from './first-run-model.ts';
 
@@ -31,6 +34,8 @@ export const AI_NOTICE_TEXT = "No AI is connected yet – your team can't start.
 /** 08.12.2026: the only AI is a key billed per use while paid use is off (runtime accounts/paid-lock.ts). */
 export const PAID_NOTICE_TEXT = "Your AI key is billed per use, and paid use is off – your team can't start.";
 const HELD_TEXT = 'Work is waiting: no AI model can run it.';
+/** 09.12.2026: a model is set up and only pauses after an error (slow PC, busy server): no setup button, it goes on by itself. */
+const HELD_BUSY_TEXT = 'The model is slow or busy – work starts again by itself.';
 const HELD_PAID_TEXT = 'Work is waiting: only paid use could run it, and paid use is off.';
 export const SECURE_NOTICE_ID = 'secure-mode';
 export const SECURE_NOTICE_TEXT = 'Secure mode: the app asks you before the team goes beyond what you opened.';
@@ -60,7 +65,9 @@ export interface AiNoticeInput {
 export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined): Notice | null {
   if ((!input.tasks && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
   if (input.held) {
-    const { why, until, paid } = input.held;
+    const { why, until, paid, busy, notRunning } = input.held;
+    if (notRunning) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${notRunningText(notRunning)} – your work goes on by itself.`, detail: why }; // 09.12.2026: the same words as Settings; nothing to set up, it goes on once the server answers
+    if (busy) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${HELD_BUSY_TEXT}${until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : ''}`, detail: why };
     const next = until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : paid ? '' : ' It starts by itself when one can.';
     return {
       id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup,
@@ -105,12 +112,14 @@ export interface SecureNoticeInput {
   loaded: boolean;
   /** This connection may write the settings. */
   writable: boolean;
+  /** The route is an open chat: the line lies over the chat's top, where the Manager's greeting starts (09.12.2026, Sara's s3-17/s3-19). */
+  chat?: boolean;
 }
 
 /** The quiet line while the company is in Secure mode after the first run, or null. */
 export function secureNotice(input: SecureNoticeInput, open: () => unknown): Notice | null {
   const s = input.settings;
-  if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || securityOf(s).mode !== 'secure') return null;
+  if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || securityOf(s).mode !== 'secure' || input.chat) return null;
   return {
     id: SECURE_NOTICE_ID, tone: 'info', priority: SECURE_NOTICE_PRIORITY,
     text: SECURE_NOTICE_TEXT,
@@ -146,7 +155,7 @@ export function registerAiNotice(): () => void {
       }, () => navigate({ view: 'settings', section: 'models' }), Date.now(),
       () => updateSettings({ routing: { allowPaidFallback: true } }));
     }),
-    registerNotice(() => secureNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update') },
+    registerNotice(() => secureNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update'), chat: route.value.view === 'chat' },
       () => navigate({ view: 'settings', section: 'security' }))),
   ];
   return () => { for (const off of offs) off(); };

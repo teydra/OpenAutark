@@ -10,14 +10,17 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { ToolContext, ToolDef } from '../tools/types.ts';
 import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
-import { RECORD_SECONDS, type Box, type ScreenNow } from '../secrets/input-sequence.ts';
+import { RECORD_SECONDS, planReplay, type Box, type ScreenNow } from '../secrets/input-sequence.ts';
 import { replayInput, saveRecording, inputSecretOf, type InputTarget } from '../secrets/input-replay.ts';
 import { withHandles, judgeHandles, handlesIn } from '../secrets/handles.ts';
 import type { PhoneDriver, PhoneStepOptions, PhoneTree } from './driver.ts';
 import { PHONE_LINKED } from './linked.ts';
+import { phoneStep } from './step.ts';
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 const SECRET = { type: 'string', minLength: 10, maxLength: 200, description: 'The secret://… handle of the input recording.' };
+/** The wake and the look after it: the lock screen needs a moment before it takes a swipe, then it is looked at every LOOK_MS up to LOCK_WAIT_MS. */
+const WAKE_MS = 600, LOOK_MS = 500, LOCK_WAIT_MS = 5_000;
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: where(ctx), reversible, external: false });
 
@@ -44,12 +47,12 @@ export function screenNodes(tree: Pick<PhoneTree, 'nodes'>): ScreenNow['nodes'] 
 }
 
 export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
-  const step = (ctx: ToolContext): PhoneStepOptions => ({ signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name });
+  const step = phoneStep;
   const nameOf = async (serial: string) => (await adb.devices().catch(() => [])).find((device) => device.serial === serial)?.model;
 
   const record = defineTool<{ name: string; description: string; serial?: string }>({
     name: 'phone.record_input',
-    description: `Records the person's own private taps or swipes on their phone (a lock pattern, a PIN keypad, a drawing) as a secret I never see. The phone shows a red recording bar; the person does it in the app in front and taps ✓ (✕ discards, ${RECORD_SECONDS} s at most). I get the secret:// handle and the description; phone.enter_input replays it. Text secrets go with secrets.save instead.`,
+    description: `Records the person's own private taps or swipes on the phone (a lock pattern, a PIN keypad, a drawing) as a secret I never see. A small red bar shows; the person gets the screen in front of them (an unlock code: phone locked first), taps Start (${RECORD_SECONDS} s), enters it, taps Stop (fresh ${RECORD_SECONDS} s; ↺ redoes, not on the lock screen; ✕ discards). Only Start to Stop is recorded. I get the secret:// handle and a description; phone.enter_input replays it, waking and swiping up itself. Text secrets: secrets.save.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -66,15 +69,23 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
     describe: (args, ctx) => phone(`Record a private input on the phone as "${String(args.name).slice(0, 60)}"`, ctx, false),
     async run(args, ctx) {
       if (!adb.record) return failure('Input recordings work through the Autark app with phone use on. Nothing was recorded.');
+      // A dark phone is fine: the bar waits for the person (they lock it first for an unlock code and wake it themselves).
       const state = await adb.state(args.serial, step(ctx)).catch(() => undefined);
-      if (state && !state.interactive) return failure('The phone screen is off. The person turns it on first (phone.say can ask), then I call again. Nothing was recorded.');
       ctx.status('recording on the phone – the person does it now');
       let raw;
       try {
         raw = await adb.record(state?.serial ?? args.serial, step(ctx));
       } catch (error) {
-        if (error instanceof WorkforceError && error.code === 'cancelled') return failure('The person tapped ✕ (or the task stopped). Nothing was recorded.');
-        if (error instanceof WorkforceError && error.code === 'timeout') return failure(`No ✓ within ${RECORD_SECONDS} s. Nothing was recorded; I ask the person once more only if they still want it.`);
+        // Each end says what it was (09.12.2026: one "✕ or stopped" for all of them hid why three runs ended).
+        if (ctx.signal?.aborted) return failure('My task stopped while the person was recording (a new message or another call ended it), not the person. Nothing was recorded.');
+        if (error instanceof WorkforceError && error.code === 'cancelled') {
+          if (/tapped ✕/.test(error.message)) return failure('The person tapped ✕. Nothing was recorded.');
+          return failure(`${/^Cancelled\.?$/.test(error.message) ? 'The recording was stopped by the task or the link, not by the person.' : error.message.slice(0, 300)} Nothing was recorded.`);
+        }
+        if (error instanceof WorkforceError && error.code === 'timeout') {
+          const said = /^No (Start|Stop) within \d+ s\./.exec(error.message)?.[0] ?? `No Start or Stop within ${RECORD_SECONDS} s.`;
+          return failure(`${said} Nothing was recorded; I ask the person once more only if they still want it.`);
+        }
         // The phone kept nothing: ✓ without a touch, or a touch the app got and the recording missed (review 06.12.2026).
         if (error instanceof WorkforceError && error.code === 'conflict') return failure(`${error.message.slice(0, 300)} I tell the person in one line; nothing was stored.`);
         throw error;
@@ -96,11 +107,35 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
       const info = inputSecretOf(ctx, args.secret);
       if (!adb.gesture) return failure('Input recordings work through the Autark app with phone use on. Nothing was touched.');
       const state = await adb.state(args.serial, step(ctx));
-      if (!state.interactive) return failure('The phone screen is off. The person turns it on, or phone.key wakeup lights it (the lock stays), then I call again. Nothing was touched.');
       const serial = state.serial;
       const model = await nameOf(serial);
       const target: InputTarget = {
         surface: 'android', device: serial, name: model ?? serial,
+        async prepare(value) {
+          const now = await adb.state(serial, step(ctx));
+          // Another recording on a dark screen: the person turns it on, as before. Nothing is touched.
+          if (!value.locked) return now.interactive ? undefined : 'the phone screen is off. The person turns it on, or phone.key wakeup lights it (the lock stays), then I call again.';
+          if (now.interactive && !now.locked) return undefined; // unlocked: the check below says so plainly
+          const look = async () => planReplay(value, await this.screen(value));
+          const shows = async () => (await look()).ok;
+          if (now.interactive && await shows().catch(() => false)) return undefined;
+          // A recording made on the lock screen: wake it if dark, swipe up to the keypad or the pattern, wait for it (≤ 5 s).
+          // Some phones wake straight onto the keypad: a swipe there would press keys or draw a wrong pattern (counts toward lockout).
+          if (!now.interactive) {
+            await adb.key(serial, 'wakeup', step(ctx));
+            await this.pause(WAKE_MS);
+            if (await shows().catch(() => false)) return undefined;
+          }
+          const { w, h } = value.screen;
+          await adb.swipe(serial, { x: Math.round(w / 2), y: Math.round(h * 0.8) }, { x: Math.round(w / 2), y: Math.round(h * 0.3) }, 300, step(ctx));
+          for (let waited = 0; waited < LOCK_WAIT_MS; waited += LOOK_MS) {
+            await this.pause(LOOK_MS);
+            if (await shows().catch(() => false)) return undefined;
+          }
+          // Not there after 5 s: no keypad is a plain reason; a screen that is there but wrong (size, app, shuffled keys) the check below names itself.
+          const last = await look().catch(() => undefined);
+          return !last || (!last.ok && (last.code === 'unreadable' || last.code === 'layout')) ? 'the lock screen did not show the keypad within 5 s.' : undefined;
+        },
         async screen(value) {
           const now = await adb.state(serial, step(ctx));
           const tree = await adb.uiTree(serial, step(ctx)).catch(() => undefined);
