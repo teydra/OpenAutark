@@ -4,6 +4,9 @@
 // holds one card or none, cannot scroll, and the older lines stayed out of reach. A task's room had the same gap before its
 // start message. Owns: that one decision. Never: loads, scrolls or reads the DOM (MessageList.tsx measures and widens).
 
+/** How near the top (px) counts as "at the top": the list widens to older lines from there. */
+export const NEAR_TOP = 240;
+
 export interface FillView {
   /** Older lines exist: some loaded ones are not rendered, or the chat's history has not ended. */
   older: boolean;

@@ -32,7 +32,7 @@ import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
 import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
 import { CallTranscript } from './call/CallTranscript.tsx';
 import { TaskStart } from './TaskStart.tsx';
-import { fillsOlder } from './list-fill.ts';
+import { fillsOlder, NEAR_TOP } from './list-fill.ts';
 
 const WINDOW = 80; // rendered messages initially
 const STEP = 40; // widened by this when scrolling up
@@ -183,7 +183,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     const el = scroller.current;
     const key = `${list.length}:${windowSize}`;
     if (!el || !live || filled.current === key) return;
-    const view = { older: start > 0 || !complete, busy: loadingOlder || props.loading, overflows: el.scrollHeight > el.clientHeight, stuckAtTop: !atBottom.current && el.scrollTop < 240 };
+    const view = { older: start > 0 || !complete, busy: loadingOlder || props.loading, overflows: el.scrollHeight > el.clientHeight, stuckAtTop: !atBottom.current && el.scrollTop < NEAR_TOP };
     if (!fillsOlder(view)) return;
     filled.current = key;
     void widen();
@@ -225,7 +225,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     else if (up) atBottom.current = false;
     else if (atBottom.current) { el.scrollTop = el.scrollHeight; return; }
     if (atBottom.current) seen.current = lastSeq;
-    if (el.scrollTop < 240) void widen();
+    if (el.scrollTop < NEAR_TOP) void widen();
     if (atBottom.current && windowSize > MAX_WINDOW) setWindowSize(WINDOW);
     measure();
   };

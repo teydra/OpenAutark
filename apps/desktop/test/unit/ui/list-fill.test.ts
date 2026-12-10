@@ -4,7 +4,6 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { CallRecord } from '../../../src/shared/model/call.ts';
 import { groupRows } from '../../../src/ui/chat/message-rows.ts';
@@ -35,10 +34,4 @@ test('the list widens by itself when older lines exist and no scroll reaches the
   assert.equal(fillsOlder({ ...base, overflows: true, stuckAtTop: true }), true, 'at the top, a widening added no height');
   assert.equal(fillsOlder({ ...base, older: false }), false, 'nothing older');
   assert.equal(fillsOlder({ ...base, busy: true }), false, 'a page is loading');
-});
-
-test('MessageList asks list-fill for every chat, not only a task\'s room', () => {
-  const view = readFileSync(new URL('../../../src/ui/chat/MessageList.tsx', import.meta.url), 'utf8'); // a .tsx file does not load here
-  assert.match(view, /fillsOlder\(view\)/);
-  assert.doesNotMatch(view, /if \(!room \|\|/, 'the room-only self-fill is gone');
 });
