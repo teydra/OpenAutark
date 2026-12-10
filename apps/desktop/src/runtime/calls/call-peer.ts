@@ -58,12 +58,12 @@ const roomLeg = (device: CallJoin): boolean => !!device.pc && device.participant
 /** This PC's own legs, as its CallLog holds them (S1); the RPC handlers and wiring.ts pass it. */
 export type LiveLegs = Pick<CallLog, 'live'>;
 /** S1: the leg `who` of this PC is in the call by its own connection (no log given – a test without one –: the row decides). */
-function liveHere(log: LiveLegs | undefined, conversationId: string, callId: string, who: string): boolean {
-  return log?.live(conversationId, callId, who.slice(who.indexOf('/device:') + '/device:'.length)) ?? true;
+function liveHere(log: LiveLegs, conversationId: string, callId: string, who: string): boolean {
+  return log.live(conversationId, callId, who.slice(who.indexOf('/device:') + '/device:'.length));
 }
 
 /** Whom the device `deviceKey` of this PC hears in its call: in a call the other people's PC windows (only this PC's window talks to them), in a room every other joined leg. */
-export function callPeers(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string, log?: LiveLegs): { me: string; peers: CallPeer[] } {
+export function callPeers(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string, log: LiveLegs): { me: string; peers: CallPeer[] } {
   const pc = thisPc(s);
   const me = callHolder({ ...(pc ? { pc } : {}), participant: `device:${deviceKey}` });
   const record = runningHere(s, conversationId, callId);
@@ -81,7 +81,7 @@ export function callPeers(s: RuntimeServices, conversationId: string, callId: st
 }
 
 /** A signal of this PC's window to one of its peers; false when `to` is no peer now or its PC did not take it. */
-export async function sendSignal(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string, to: string, data: CallSignal, log?: LiveLegs): Promise<boolean> {
+export async function sendSignal(s: RuntimeServices, conversationId: string, callId: string, deviceKey: string, to: string, data: CallSignal, log: LiveLegs): Promise<boolean> {
   const { me, peers } = callPeers(s, conversationId, callId, deviceKey, log);
   if (!peers.some((peer) => peer.id === to)) return false;
   if (isRoom(s, conversationId) && to.slice(0, to.indexOf('/')) === thisPc(s)) { // callPeers checked `to` is a live leg here
@@ -100,7 +100,7 @@ export async function sendSignal(s: RuntimeServices, conversationId: string, cal
 interface PeerParams { op?: unknown; conversationId?: unknown; callId?: unknown; device?: unknown; left?: unknown; hungUp?: unknown; from?: unknown; to?: unknown; data?: unknown }
 
 /** 'calls.peer' from the linked PC `from` (see the header). */
-export function servePeer(s: RuntimeServices, params: unknown, from: string, log?: LiveLegs): { ok: true } {
+export function servePeer(s: RuntimeServices, params: unknown, from: string, log: LiveLegs): { ok: true } {
   const o = (params ?? {}) as PeerParams;
   if (typeof o.conversationId !== 'string' || typeof o.callId !== 'string') throw new WorkforceError('bad_request', 'A call and its chat are needed.');
   const record = runningHere(s, o.conversationId, o.callId);
@@ -129,7 +129,7 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
 }
 
 /** Opens 'calls.peer' to every link kind on the mesh (a fake without a registry: nothing). */
-export function registerCallPeer(s: RuntimeServices, log?: LiveLegs): void {
+export function registerCallPeer(s: RuntimeServices, log: LiveLegs): void {
   const mesh = s.devices as unknown as { register?: (method: string, handler: (params: unknown, from: string) => Promise<unknown>, kinds?: readonly string[]) => void } | undefined;
   if (typeof mesh?.register !== 'function') return;
   mesh.register(PEER_METHOD, async (params, from) => servePeer(s, params, from, log), LINKS);

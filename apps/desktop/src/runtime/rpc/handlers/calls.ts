@@ -267,7 +267,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLogOf(ctx.services));
+    return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
   table.add('calls.signal', { agent: 'person', secure: true, params: {
     type: 'object',
@@ -283,7 +283,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const data = callSignal(o.data);
     if (!data) bad('data', 'a call signal (hello, bye, or an offer/answer with its SDP)');
-    return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLogOf(ctx.services)) };
+    return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
   });
   registerPersonVoice(table); // F-52: people's utterance upload and transcription
 }

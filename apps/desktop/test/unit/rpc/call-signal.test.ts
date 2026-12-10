@@ -67,7 +67,8 @@ test('only authenticated media endpoint scopes can call peers or signal', async 
   }
   for (const [scope, key] of [[desktop, 'pc'], [phone, phone.deviceId]] as const) {
     const client = connect(scope);
-    assert.deepEqual(await client.call('calls.peers', place), { me: `dev_self/device:${key}`, peers: [] });
-    assert.deepEqual(await client.call('calls.signal', signal), { sent: false }, 'the caller has not joined a live call');
+    // The scope passes; this runtime has no call log, so both fail closed instead of letting the row decide (Vera S1 follow-up).
+    assert.equal((await client.request('calls.peers', place)).error?.code, 'unavailable', key);
+    assert.equal((await client.request('calls.signal', signal)).error?.code, 'unavailable', key);
   }
 });
