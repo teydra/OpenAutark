@@ -182,17 +182,19 @@ test('notes and progress: a task\'s next note about it or its parts; progress co
 
 const asked = (patch: Partial<Task> = {}) => task({ createdBy: 'human', assigneeKind: 'agent', assigneeId: 'ag_felix', ...patch });
 
-test('Asked by you: the person\'s task owned by an agent shows there – once, not in Working; an agent-given task does not', () => {
-  const mine = asked({ title: 'Face and voice' });
-  const theirs = task({ assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_lukas' });
-  const reassigned = task({ assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: 'human', assignedBy: 'ag_lukas' });
+test('Asked by you: the person\'s task owned by an agent shows there – once, not in Working – also after an agent passed it on; an agent-made task does not', () => {
+  const mine = asked({ title: 'Example task' });
+  const theirs = task({ assigneeKind: 'agent', assigneeId: 'ag_felix', createdBy: 'ag_example_giver' });
+  const reassigned = task({ assigneeKind: 'agent', assigneeId: 'ag_max', createdBy: 'human', assignedBy: 'ag_example_giver' });
   const own = task({ createdBy: 'human' });
   const out = lists([mine, theirs, reassigned, own]);
-  assert.deepEqual(ids(out.askedByYou), [mine.id]);
+  assert.deepEqual(ids(out.askedByYou), [reassigned.id, mine.id], 'the reassigned task still appears');
   assert.ok(!ids(out.working).includes(mine.id) && !ids(out.waiting).includes(mine.id), 'one row per task');
-  assert.ok(ids(out.working).includes(theirs.id) && ids(out.working).includes(reassigned.id), 'its giver is assignedBy, else createdBy (the runtime\'s givenBy)');
-  assert.equal(giverOf(reassigned), 'ag_lukas');
-  assert.equal(out.askedByYou[0].who, 'ag_felix', 'the row carries its owner');
+  assert.ok(ids(out.working).includes(theirs.id) && !ids(out.working).includes(reassigned.id), 'an agent-made, agent-given task stays in Working');
+  assert.equal(giverOf(reassigned), 'ag_example_giver', 'the agent who handed it on still hears when it ends');
+  const fromLine = task({ assigneeKind: 'agent', assigneeId: 'ag_example_receiver', createdBy: 'ag_example_giver', assignedBy: 'human' });
+  assert.deepEqual(ids(lists([fromLine]).askedByYou), [fromLine.id], 'a task an agent made from his chat line counts too');
+  assert.equal(out.askedByYou[0].who, 'ag_max', 'the row carries its owner');
 });
 
 test('Asked by you: a to-do the person gave inside an agent\'s quest is its own row; the quest stays in Working', () => {

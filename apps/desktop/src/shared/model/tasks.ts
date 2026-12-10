@@ -203,6 +203,11 @@ export function giverOf(task: Pick<Task, 'createdBy' | 'assignedBy'>): string {
   return task.assignedBy ?? task.createdBy;
 }
 
+/** Whether `who` asked for this task: made it or gave it. An agent passing it on changes its giver, not its asker. */
+export function askedBy(task: Pick<Task, 'createdBy' | 'assignedBy'>, who: string): boolean {
+  return task.createdBy === who || giverOf(task) === who;
+}
+
 /**
  * The words that make a person's to-do repeat (Repeat › Daily · Weekdays · Weekly, a timer block's `repeat`): presets – each
  * writes one ScheduleSpec at the to-do's time (runtime/schedules/when.ts presetSpec, the translator of tasks.remind's words),
