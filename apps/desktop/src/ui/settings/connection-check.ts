@@ -9,7 +9,7 @@ import { keyRefused, type Account } from '../../shared/model/providers.ts';
 import { hostOf, LOCAL_SERVICES, serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import type { FormKind } from './endpoint.ts';
 
-export const KEY_NOT_ANSWERING = 'Not answering – check the key';
+export const KEY_NOT_ANSWERING = 'Not answering – check the key and that it is from this provider';
 /** 10.12.2026 (task 24.4.82): the provider answered and refused the key. */
 export const KEY_WAS_REFUSED = 'Key refused – check the key';
 export const SERVER_NOT_ANSWERING = 'Not answering – check the server';

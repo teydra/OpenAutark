@@ -3,11 +3,13 @@
 // "Get a key") → URL (fixed for a named service) → Test → Add, which writes settings.json's providers. Test
 // sends one tiny chat message before saving (accounts.test); a failed test makes Test the filled button until a field changes.
 // A server the PC scan found fills the local form; "Enter again" on a connection that did not answer fills it with what
-// that one had, never its key. "… added" is said once the new connection answered (connection-check.ts).
+// that one had, never its key. "… added" is said once the new connection answered (connection-check.ts). A key whose
+// prefix names its maker switches the Provider to it (3.4.66, providers-connect.ts serviceOfKey).
 // Owns: this form. Never: keeps a typed key after the form closes or echoes it anywhere.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ProviderProtocol } from '../../shared/model/provider-entries.ts';
+import { serviceOfKey } from '../../shared/model/providers-connect.ts';
 import type { ProviderId } from '../../shared/model/providers.ts';
 import { DialogActions } from '../lib/dialog.tsx';
 import { openExternal } from '../lib/platform.ts';
@@ -23,15 +25,17 @@ const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** `failedTest`: Test could not reach the endpoint – Add is no longer the filled action until a field changes. */
 type Status = { text: string; tone?: 'error' | 'ok'; failedTest?: boolean };
-const EMPTY: Status = { text: '' };
 
 /** accounts.test in words: which model answered the test message, or why a chat would fail; a failed one marks Test as the next step. */
-async function testText(params: { provider: ProviderId; baseUrl?: string; apiKey?: string }): Promise<Status> {
+/** accounts.test in words: which model answered the test message, or why a chat would fail; a failed one marks Test as the next step. */
+async function testText(params: { provider: ProviderId; baseUrl?: string; apiKey?: string }, named?: string): Promise<Status> {
+  // 3.4.66: a failed key whose shape names no maker may be on the wrong provider – one line says what to do
+  const which = named && params.apiKey && !serviceOfKey(params.apiKey) ? ` Is this key from ${named}? If not, pick its provider.` : '';
   try {
     // the person's own click: it sends one tiny message, also with a key billed per use (the hint below says so)
     const { models, answered } = await rpc.call('accounts.test', { ...params, allowPaid: true });
-    return models.length ? { text: answered ? `Works – ${answered} answered. ${modelsText(models)}` : modelsText(models), tone: 'ok' } : { text: modelsText(models), tone: 'error', failedTest: true };
-  } catch (error) { return { text: errorText(error), tone: 'error', failedTest: true }; }
+    return models.length ? { text: answered ? `Works – ${answered} answered. ${modelsText(models)}` : modelsText(models), tone: 'ok' } : { text: modelsText(models) + which, tone: 'error', failedTest: true };
+  } catch (error) { return { text: errorText(error) + which, tone: 'error', failedTest: true }; }
 }
 
 /** "Get a key" for a service with a key page, else an inert copy of the same size. */
@@ -61,8 +65,17 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
     if (!keyStays(service, next)) setKey(''); // a key is never saved for, or sent to, another vendor
     setService(next); setUrl(startUrl(next, url)); setStatus(EMPTY);
   };
+  // 3.4.66: a key that names its maker picks that provider, keeping the key, before anything is sent ("Other" stays:
+  // the person chose that server)
+  const typeKey = (typed: string) => {
+    setKey(typed);
+    const owner = serviceOfKey(typed);
+    if (!owner || owner.id === service || service === 'other' || !services.some((entry) => entry.id === owner.id)) { setStatus(EMPTY); return; }
+    setService(owner.id); setUrl(startUrl(owner.id, url));
+    setStatus({ text: `${owner.name} key – provider set to ${owner.name}`, tone: 'ok' });
+  };
   const fields = () => ({ provider: target!.provider, ...(target!.baseUrl ? { baseUrl: target!.baseUrl } : {}), ...(target!.apiKey ? { apiKey: target!.apiKey } : {}) });
-  const runTest = () => void test(async () => { setStatus(EMPTY); setStatus(await testText(fields())); });
+  const runTest = () => void test(async () => { setStatus(EMPTY); setStatus(await testText(fields(), view.service?.base ? view.service.name : undefined)); });
   const submit = () => void run(async () => {
     const { label } = target!;
     let added: { id: string };
@@ -85,7 +98,7 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
         options={view.protocolEditable ? PROTOCOL_OPTIONS.slice(0, -1) : PROTOCOL_OPTIONS} />
       <span class="field-label add-key-label"><label for={`${id}-key`}>API key</label><KeyPageLink page={view.service?.keyPage} /></span>
       <input ref={keyField} id={`${id}-key`} class="input" type="password" autocomplete="off" placeholder={view.needsKey ? '' : 'Optional'} value={key}
-        onInput={(event) => { setKey(value(event)); setStatus(EMPTY); }} />
+        onInput={(event) => typeKey(value(event))} />
       <label class="field-label" for={`${id}-url`}>URL</label>
       <input id={`${id}-url`} class="input" type="url" placeholder="https://llm.example.com/v1" value={view.url} readOnly={!view.urlEditable}
         onInput={(event) => { setUrl(value(event)); setStatus(EMPTY); }} />

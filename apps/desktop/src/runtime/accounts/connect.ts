@@ -6,6 +6,7 @@
 // Never: keeps a key value – the vault stores a typed key, an environment key is never stored.
 
 import { DECISION_PROVIDER, type Account, type ProviderId } from '../../shared/model/providers.ts';
+import { keyMismatch } from '../../shared/model/providers-connect.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { endpointFor, LOCAL_PROVIDERS } from '../engines/http/common.ts';
@@ -40,6 +41,12 @@ export async function handleValue(handle: string, secrets: Pick<SecretPort, 'rea
   return value;
 }
 
+/** 3.4.66: a key that names its maker never goes to another named service (shared/model/providers-connect.ts keyMismatch). */
+export function mustFit(key: string | undefined, target: Pick<Account, 'provider' | 'baseUrl'>): void {
+  const problem = keyMismatch(key, target);
+  if (problem) throw new WorkforceError('bad_request', problem);
+}
+
 /** Checks a key, server or environment-key connection; a typed key goes to the vault first, a handle stays a handle. */
 export async function connection(input: ConnectionInput, deps: { env: NodeJS.ProcessEnv; secrets: Pick<SecretPort, 'save' | 'read'> }): Promise<Connection> {
   const { provider } = input;
@@ -58,10 +65,11 @@ export async function connection(input: ConnectionInput, deps: { env: NodeJS.Pro
   if (!local && provider !== 'compatible' && provider !== DECISION_PROVIDER && !input.apiKey) throw new WorkforceError('bad_request', 'Enter an API key for this connection.');
   if (!input.apiKey) return { auth: local ? 'local' : 'none', baseUrl, detected: false };
   if (handleId(input.apiKey)) {
-    await handleValue(input.apiKey, deps.secrets);
+    mustFit(await handleValue(input.apiKey, deps.secrets), input);
     return { auth: local ? 'local' : 'api_key', baseUrl, secretId: input.apiKey.trim(), detected: false };
   }
   const key = input.apiKey.trim().slice(0, 4096);
+  mustFit(key, input);
   const secret = await deps.secrets.save({ label: `${input.label} key`, kind: 'api_key', value: key, hint: key.length > 8 ? key.slice(-4) : undefined });
   return { auth: local ? 'local' : 'api_key', baseUrl, secretId: secret.id, detected: false };
 }

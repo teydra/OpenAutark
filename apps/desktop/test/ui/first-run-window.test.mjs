@@ -197,6 +197,11 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await expectStable(page, buttonFrame, async () => { await apiKey.click(); await page.waitForTimeout(200); });
   assert.equal(await apiKey.getAttribute('aria-pressed'), 'true');
   await shot('first-run-03-api-key-form');
+  // Sara on 0.3.44: Provider stood on "OpenAI" and a Claude key had to be moved by hand. The key's prefix picks it (3.4.66).
+  const keyForm = ai.locator('.add-account');
+  await keyForm.getByLabel('API key', { exact: true }).fill('sk-ant-api03-not-a-real-key');
+  await keyForm.getByText('Anthropic key – provider set to Anthropic', { exact: true }).waitFor({ timeout: 5_000 });
+  await shot('first-run-03b-api-key-anthropic');
   await expectStable(page, buttonFrame, async () => { await apiKey.click(); await page.waitForTimeout(200); });
   assert.equal(await apiKey.getAttribute('aria-pressed'), 'false');
 
@@ -345,16 +350,13 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const modelName = shortModelName((await rpc.call('models.list')).find((model) => model.id === modelId).name);
   await page.waitForFunction((text) => document.querySelector('[data-card="first-run-about"] .first-run-status')?.textContent === text, `Your Manager answers with ${modelName}.`, { timeout: 30_000 });
   const start = about.getByRole('button', { name: 'Start' });
-  const company = about.getByLabel('Company', { exact: true });
-  assert.ok(await company.evaluate((input) => input.required), 'Company is marked required');
-  assert.equal(await start.isDisabled(), true, 'Start waits for a company');
+  const company = about.getByLabel('Company (optional)', { exact: true });
+  assert.equal(await company.evaluate((input) => input.required), false, 'the company is optional');
+  assert.equal(await start.isEnabled(), true, 'Start waits for nothing the person has to type');
   // Name and company only: typing moves nothing.
   await expectStable(page, ['.first-run-card', '.first-run-actions'], async () => {
     await about.getByRole('textbox', { name: 'Your name', exact: true }).fill('Test Person');
-    await company.fill('   ');
-    assert.equal(await start.isDisabled(), true, 'a whitespace-only company does not count');
     await company.fill('Test GmbH');
-    assert.equal(await start.isEnabled(), true, 'a company enables Start');
   });
   assert.equal(await about.locator('textarea').count(), 0, 'no first-request field');
   // The mode (owner 19.11.2026): two radio rows, Secure checked on a new company (08.12.2026); 30.11.2026 (Felix, first minute) the card's
@@ -388,7 +390,11 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await size(1280, 820);
   await page.waitForTimeout(400);
 
-  await about.getByRole('combobox', { name: 'Language' }).selectOption('de');
+  const language = about.getByRole('combobox', { name: 'Your team\'s language', exact: true });
+  await language.selectOption('de');
+  assert.equal(await about.getByText('Menus stay in English.', { exact: true }).count(), 1, 'choosing Deutsch sets the team\'s language, not the menus');
+  await language.scrollIntoViewIfNeeded();
+  await shot('first-run-06b-about-team-language');
   // Start: the profile is saved, nobody is created, the Manager's chat opens with its two opening lines – F07 the start
   // line in the person's name, then the Manager's first message directly below it (B-090: both written by the app, no
   // turn) – and the Manager answers the person's reply; that first turn reads the start line too.

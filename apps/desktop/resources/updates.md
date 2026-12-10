@@ -51,6 +51,10 @@ Files: when an AI deletes files or folders, it now picks the way that fits, as a
 ## 0.3.48
 
 A refused API key says so now: the banner and Settings › Models name it and offer "Replace key", which keeps the connection's place. Before, it said "slow or busy" and never recovered. Agents ask for passwords and keys only in a secret form field, never in the chat.
+## 0.3.48
+
+First setup: Start no longer stays grey until a company is typed – the company is optional (name it later in Settings › General). The language field now reads "Your team's language" with "Menus stay in English.", so choosing Deutsch no longer looks as if the app should switch. Nothing from an older version has to be repaired.
+API keys: a key whose start names its maker (sk-ant- Anthropic, sk-proj- OpenAI, AIza Google, sk-or- OpenRouter, gsk_ Groq, xai- xAI, sk_ ElevenLabs) is never sent to another provider. Pasted into the key form, it switches the Provider to its maker; Test and Add refuse it for another named provider with one line, before anything is sent. Nothing for me to put right on a PC.
 Nothing from an older version has to be repaired.
 
 ## 0.3.47
