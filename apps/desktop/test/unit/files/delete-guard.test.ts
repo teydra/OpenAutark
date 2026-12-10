@@ -277,11 +277,44 @@ test('L5: a stopped call leaves the rest alone; the walk counts and deletes whol
 });
 
 
-// ---- 10.12.2026: what is deleted goes into the Recycle Bin or Trash
+// ---- 10.12.2026: two ways to delete, the call picks: into the Recycle Bin or Trash, or for good
 
 const BIN = process.platform === 'win32' ? 'RECYCLE BIN' : 'TRASH';
 
-test('files.delete moves a file and a folder into the Recycle Bin and says so; their content is still there', async (t) => {
+test('files.delete: to: bin and to: gone, the call picks – the bin keeps the content, gone removes it; the guards refuse both alike', async (t) => {
+  const w = world(t);
+  const make = (name: string) => { const dir = path.join(w.workspace, name); mkdirSync(dir); writeFileSync(path.join(dir, 'a.txt'), name); return dir; };
+  const mine = make('may be wanted back');
+  const build = make('dist');
+  assert.match((await w.run({ path: mine, to: 'bin' })).text, new RegExp(`^MOVED TO THE ${BIN} `));
+  assert.match((await w.run({ path: build, to: 'gone', dryRun: true })).text, /^WOULD DELETE .*; for good$/);
+  assert.ok(existsSync(build));
+  assert.match((await w.run({ path: build, to: 'gone' })).text, /^DELETED FOR GOOD .*dist – 1 files in 1 folders/);
+  assert.ok(!existsSync(build) && !existsSync(mine));
+  assert.deepEqual(readdirSync(w.bin), ['1 may be wanted back'], 'only what went to the bin is there');
+  assert.equal(readFileSync(path.join(w.bin, '1 may be wanted back', 'a.txt'), 'utf8'), 'may be wanted back');
+
+  for (const target of [w.first, w.companies, w.data, path.join(w.data, 'workforce.db')]) {
+    const bin = await w.run({ path: target, to: 'bin' });
+    const gone = await w.run({ path: target, to: 'gone' });
+    assert.match(bin.text, /^REFUSED /, target);
+    assert.equal(gone.text, bin.text, 'the same refusal for both');
+    assert.ok(existsSync(target));
+  }
+  assert.deepEqual(readdirSync(w.bin), ['1 may be wanted back']);
+});
+
+test('files.delete: both choices stand in the tool text, none as the exception; a call without to takes the bin', () => {
+  const tool = fileTools().find((entry) => entry.name === 'files.delete')!;
+  const to = (tool.inputSchema as unknown as { properties: { to: { enum: string[] } } }).properties.to;
+  assert.deepEqual(to.enum, ['bin', 'gone']);
+  for (const part of [/into the Recycle Bin or for good\./, /to: 'bin' .*got back/, /to: 'gone' deletes for good/, /Without to it goes into the bin/]) assert.match(tool.description, part);
+  const told = (args: Record<string, unknown>) => tool.describe!(args as never, undefined as never);
+  assert.deepEqual([told({ path: '/a' }).reversible, told({ path: '/a', to: 'bin' }).reversible, told({ path: '/a', to: 'gone' }).reversible], [true, true, false]);
+  assert.equal(told({ path: '/a', to: 'gone' }).summary, 'Delete for good /a');
+});
+
+test('files.delete without to moves a file and a folder into the Recycle Bin and says so; their content is still there', async (t) => {
   const w = world(t);
   const tree = path.join(w.workspace, 'work of a week');
   mkdirSync(tree);
@@ -301,31 +334,33 @@ test('files.delete moves a file and a folder into the Recycle Bin and says so; t
   assert.equal(readFileSync(path.join(w.outside, 'sentinel.txt'), 'utf8'), 'stays');
 });
 
-test('files.delete: where the bin refuses, nothing is deleted and the line says why; permanent: true deletes for good', async (t) => {
+test('files.delete: where the bin refuses, nothing is deleted and the line says why and names to: gone', async (t) => {
   const asked: string[] = [];
   const w = world(t, { trash: async (target) => { asked.push(target); throw new Error('Operation was aborted'); } });
   const tree = path.join(w.workspace, 'on a share');
   mkdirSync(tree);
   writeFileSync(path.join(tree, 'a.txt'), 'x');
-  const r = await w.run({ path: tree });
-  assert.equal(r.error, true);
-  assert.match(r.text, /^NOT DELETED .*on a share – the (Recycle Bin|Trash) refused: Operation was aborted\. To delete it for good, call again with permanent: true\.$/);
-  assert.ok(existsSync(path.join(tree, 'a.txt')));
-  const gone = await w.run({ path: tree, permanent: true });
+  for (const args of [{ path: tree }, { path: tree, to: 'bin' }]) {
+    const r = await w.run(args);
+    assert.equal(r.error, true);
+    assert.match(r.text, /^NOT DELETED .*on a share – the (Recycle Bin|Trash) refused: Operation was aborted\. To delete it for good instead, call again with to: 'gone'\.$/);
+    assert.ok(existsSync(path.join(tree, 'a.txt')));
+  }
+  const gone = await w.run({ path: tree, to: 'gone' });
   assert.equal(gone.error, false, gone.text);
   assert.match(gone.text, /^DELETED FOR GOOD .*on a share – 1 files in 1 folders/);
   assert.ok(!existsSync(tree));
-  assert.deepEqual(asked, [tree], 'permanent does not ask the bin');
+  assert.deepEqual(asked, [tree, tree], 'to: gone does not ask the bin');
 });
 
-test('files.delete: a computer without a Recycle Bin (no app) deletes nothing unasked; a bin that moved nothing is not believed', async (t) => {
+test('files.delete: a computer without a Recycle Bin (no app) deletes nothing without to: gone; a bin that moved nothing is not believed', async (t) => {
   const headless = world(t, { trash: null });
   const file = path.join(headless.workspace, 'kept.txt');
   writeFileSync(file, 'x');
-  assert.match((await headless.run({ path: file })).text, /^NOT DELETED .* there is no (Recycle Bin|Trash) here .*permanent: true\.$/);
-  assert.match((await headless.run({ path: file, dryRun: true })).text, /only with permanent: true/);
+  assert.match((await headless.run({ path: file })).text, /^NOT DELETED .* there is no (Recycle Bin|Trash) here .*to: 'gone'\.$/);
+  assert.match((await headless.run({ path: file, dryRun: true })).text, /only with to: 'gone'/);
   assert.ok(existsSync(file));
-  assert.match((await headless.run({ path: file, permanent: true })).text, /^DELETED FOR GOOD /);
+  assert.match((await headless.run({ path: file, to: 'gone' })).text, /^DELETED FOR GOOD /);
   assert.ok(!existsSync(file));
 
   const idle = world(t, { trash: async () => undefined });

@@ -214,7 +214,7 @@ function dataLine(services: RuntimeServices, offered: ReadonlySet<string>, own: 
  */
 export function deleteLine(offered: ReadonlySet<string>): string {
   if (!offered.has('files.delete')) return '';
-  return 'Deleting: files.delete takes each exact path as it is, moves it to the Recycle Bin or Trash, shows with dryRun what would go and refuses company data, browser profiles and the app; a shell\'s rd /s, del /s, Remove-Item -Recurse or rm -rf deletes for good and splits an unquoted path at its spaces.';
+  return 'Deleting: files.delete takes each exact path as it is, into the Recycle Bin or Trash or for good as I pick (to), shows with dryRun what would go and refuses company data, browser profiles and the app; a shell\'s rd /s, del /s, Remove-Item -Recurse or rm -rf deletes for good and splits an unquoted path at its spaces.';
 }
 
 /**
