@@ -2,7 +2,9 @@
 // deterministic demo engine in an isolated test profile – nothing touches the person's data.
 // Checks: the window boots (a fresh profile starts on the first-run layer), the runtime connects over the
 // MessagePort, onboarding is finished the simple way (onboarding.start over RPC – first-run-window.test.mjs clicks
-// through the cards), the Manager's chat answers a message, no renderer errors; saves screenshots (light, dark,
+// through the cards), the Manager's chat answers a message, Shift+Enter makes a newline in the composer without
+// sending, a chat message's text can be selected and copied (read back from Electron's clipboard), no renderer
+// errors; saves screenshots (light, dark,
 // 640×480) for review.
 // Run: npm run test:ui   (SCREENSHOTS=<dir> keeps the screenshots)
 
@@ -59,9 +61,38 @@ test('desktop window boots, connects and chats with the demo engine', { timeout:
   // regex text match reads the raw text, newline included.
   const composer = page.locator('textarea').first();
   await composer.waitFor({ state: 'visible', timeout: 20_000 });
+
+  // Shift+Enter starts a new line in the composer and does not send (the default: Enter sends).
+  await composer.fill('first line');
+  await composer.press('Shift+Enter');
+  await composer.pressSequentially('second line');
+  assert.match(await composer.inputValue(), /first line\nsecond line/, 'Shift+Enter inserts a newline');
+  await page.waitForTimeout(300);
+  assert.equal(await composer.inputValue(), 'first line\nsecond line', 'Shift+Enter did not send (the composer still holds both lines)');
+  assert.equal(await page.locator('.message.human', { hasText: 'second line' }).count(), 0, 'Shift+Enter did not send a message');
+  await composer.fill('');
+
   await composer.fill('Hello from the smoke test');
   await page.locator('button.send-button').first().click();
   await page.getByText(/Echo: [^\n]*\n[^\n]*Hello from the smoke test/).first().waitFor({ timeout: 60_000 });
+
+  // A chat message's text can be selected (.message is user-select: text) and copied to the clipboard.
+  const message = page.locator('.message.human', { hasText: 'Hello from the smoke test' }).last();
+  await message.waitFor({ state: 'visible', timeout: 20_000 });
+  await app.evaluate(({ clipboard }) => clipboard.writeText('')); // empty first, so a copy must really write
+  const box = await message.boundingBox();
+  await page.mouse.move(box.x + 1, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.up();
+  const selected = await page.evaluate(() => window.getSelection().toString());
+  assert.notEqual(selected, '', 'message text can be selected');
+  assert.match(selected, /Hello from the smoke test/, 'the selection holds the message text');
+  await page.keyboard.press('Control+C');
+  await page.waitForTimeout(300);
+  const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
+  assert.match(copied, /Hello from the smoke test/, 'copy puts the selected text on the clipboard');
+
   await page.screenshot({ path: path.join(shots, 'chat-light.png') });
 
   await page.emulateMedia({ colorScheme: 'dark' });
