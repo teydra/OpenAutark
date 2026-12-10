@@ -77,6 +77,7 @@ export function fakeSources(sources: CalendarSource[]): CalendarSources & { sync
     remove: () => Promise.reject(new Error('no')),
     sync: async (_id?: string, reason?: string) => { syncs.push(reason ?? ''); return sources; },
     freshen: async () => undefined,
+    refreshForWrite: async () => true,
     google: () => ({ configured: false, connected: false }),
     connectGoogle: () => Promise.reject(new Error('no')),
     microsoft: () => ({ configured: false, connected: false }),

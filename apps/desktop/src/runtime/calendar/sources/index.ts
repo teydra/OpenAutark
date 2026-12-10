@@ -203,6 +203,18 @@ export class CalendarSourcesImpl implements CalendarSources {
     return times.length === left.length ? { since: Math.min(...times) } : {};
   }
 
+  async refreshForWrite(sourceId: string): Promise<boolean> {
+    const source = this.repo.get(sourceId);
+    if (!source || source.status === 'reconnect') return false;
+    let cap: unknown;
+    try {
+      return await Promise.race([
+        this.syncOne(sourceId, 'write preflight', true).then(() => this.repo.get(sourceId)?.status === 'ok', () => false),
+        new Promise<boolean>((done) => { cap = this.timers.set(() => done(false), READ_WAIT_MS); }),
+      ]);
+    } finally { this.timers.clear(cap); }
+  }
+
   google(): CalendarAccountState { return this.account('google', this.googleClient); }
   connectGoogle(clientId?: string): Promise<{ authUrl: string }> { return this.googleClient.connect(HUMAN_ID, clientId); }
   microsoft(): CalendarAccountState { return this.account('microsoft', this.microsoftClient); }

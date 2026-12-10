@@ -349,8 +349,14 @@ const meeting = defineTool<MeetingArgs>({
       }
       const id = args.id?.trim();
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
-      await sources.freshen([HUMAN_ID]); // a change sends the whole entry: start from the one the calendar has now
+      if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
+      const before = sources.row(id);
+      // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
+      if (args.action === 'change' && before && !before.readOnly && before.sourceId !== LOCAL_SOURCE_ID) {
+        if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");
+      }
       const row = sources.row(id);
+      if (args.action === 'change' && row && row.sourceId !== before?.sourceId) return failure('The event changed calendars. Nothing was changed. Find it again with calendar.list.');
       if (!row) return failure('No calendar entry with this id (calendar.list shows them).');
       if (row.sourceId === LOCAL_SOURCE_ID) return failure("This entry is in Autark's own calendar: a to-do with a time moves with tasks.update, an appointment on the Tasks page.");
       const cannot = row.readOnly ? sources.whyNot(row.sourceId) : undefined;
