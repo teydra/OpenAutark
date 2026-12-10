@@ -52,7 +52,7 @@ import type { EngineTurnResult } from '../engines/types.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { AnswerVisibility, Message } from '../../shared/model/chat.ts';
 import { shownTemperature, type RunStatus } from '../../shared/model/runs.ts';
-import { repairNotesOf } from '../../shared/blocks/parse.ts';
+import { repairNotesOf } from './repair-notes.ts';
 import { takeTurnRead } from '../chat/turn-reads.ts';
 import { journalAnswer } from './publishing.ts';
 import { awaitedLine } from './awaited-line.ts';
