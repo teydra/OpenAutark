@@ -5,9 +5,19 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
-## 0.3.46
+## 0.3.47
 
 Files: when an AI deletes files or folders, it now picks the way that fits, as a person would: into the Recycle Bin (macOS, Linux: Trash), where they can be got back, or deleted for good to free the space. The same checks as before protect company data, browser profiles and the app. Where the bin cannot take something (a network drive, or a PC where Autark runs without its app), nothing is deleted and the AI is told so; it can then choose to delete it for good.
+Nothing from an older version has to be repaired.
+
+## 0.3.46
+
+Chat: when an AI finishes work you asked for, it is now told that its closing words are a message to you, so it writes them to you as "you", with only the result, a question only you can answer or a step only you can take – not a report about you or team news. When it already posted a normal message to that chat after your line, the closing words are not posted a second time; a quiet note or a message into another chat no longer counts as your answer.
+First start: the Manager's greeting now says you can type your first small job, or press the microphone below and say it.
+Models: switching an account off in Settings › Models (or asking an agent to pause it) is clearly for this company only. Other companies on the same PC keep their own switch for that sign-in, so a plan that belongs to one company (for example a customer's) can be switched off in all the others. It already worked like this; now the switch and the agents' tool say so.
+Letters: a finished letter now always comes with its PDF to print, also when you did not ask for a file, and it says only what you asked it to say. A letter shown as a web page (.html) now has a Print button too.
+Models: when an AI plan's program (Google's Antigravity, for example) answers only with its own ⚠ notice that the quota is used up or the licence is not valid, Autark now treats that as a failed account, not as the AI's answer: the notice is no longer posted as the AI's message, and with a used-up quota the work goes on with another model.
+Meetings: when the model that decides who speaks up does not run on a ChatGPT plan (for example Claude Haiku), Autark now gets it ready as the meeting starts instead of on your first sentence. Before, that first sentence and now and then a later one took too long, so nobody besides the one already talking joined in.
 Nothing from an older version has to be repaired.
 
 ## 0.3.45
@@ -62,7 +72,7 @@ GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a 
 Connected apps: Settings › Apps lists Miro, Netlify and Microsoft Learn; an agent asked to connect something reads the same list first.
 Home Assistant and other apps on the home network (for example http://homeassistant.local:8123) connect over plain http when the person adds the address themselves in Settings › Apps.
 Permissions: after the person answers a permission ask with Allow once, Always or Decline in the ask's own view, the app goes back to the chat that asked; a waiting agent points to the open ask, not to Settings.
-Secure mode: a permission ask held only because of Secure mode says so on its card, with a one-tap Switch to Trust AI; after the switch, the asks whose step then ran close by themselves. The first-setup button reads "Start with Trust AI".
+Secure mode: a permission ask held only because of Secure mode says so on its card, with a link to Settings › Security, where you can switch to Trust AI; after the switch, the asks whose step then ran close by themselves. The first-setup button reads "Start with Trust AI".
 Phone: the red recording bar says to tap ✓ Done when the code or pattern is entered, and its buttons fit small screens.
 Nothing from an older version has to be repaired.
 

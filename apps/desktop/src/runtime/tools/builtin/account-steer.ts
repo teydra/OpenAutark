@@ -4,6 +4,10 @@
 // Priority decides among plans whose week resets at the same time and among keys; the plan whose week resets first
 // always goes first (its quota would be lost), so the answer shows the order after the change.
 // Category 'account', gate 'accounts' like accounts.sign_in. 06.12.2026: a plan switched off for a payment problem says so.
+// 10.12.2026 (feedback 14D14A2D: a customer's plan on a PC with two companies): the switch is this company's own – each company
+// on a PC has its own account rows (its own database); only the plan's login folder is shared. Pausing here leaves every other
+// company's switch for the same login as it is, so a login meant for one company is switched off in the others. Tool text and
+// answer say so, since an agent read it as global.
 // Owns: the order text and the patch it sends. Never: reads or changes credentials, sign-ins, extra usage or credits.
 
 import type { Account } from '../../../shared/model/providers.ts';
@@ -51,13 +55,13 @@ const running = (ctx: ToolContext) => { try { return ctx.services.dispatcher.acc
 
 const steer = defineTool<SteerArgs>({
   name: 'accounts.update',
-  description: 'Shows the model accounts in the order routing uses them, with what runs on each now; with accountId it pauses or resumes one (enabled) or prefers it (lower priority runs first among plans whose week resets at the same time). Never touches sign-ins or keys.',
+  description: 'Shows the model accounts in the order routing uses them, with what runs on each now; with accountId it pauses or resumes one (enabled) or prefers it (lower priority runs first among plans whose week resets at the same time). Both hold in this company only: other companies on this PC keep their own switch for the same login, so a login meant for one company is paused in the others. Never touches sign-ins or keys.',
   inputSchema: {
     type: 'object',
     properties: {
       accountId: { type: 'string', minLength: 1, maxLength: 80, description: 'Without it: only the order.' },
       priority: { type: 'integer', minimum: -10000, maximum: 10000 },
-      enabled: { type: 'boolean', description: 'false pauses it until switched on again.' },
+      enabled: { type: 'boolean', description: 'false pauses it in this company until switched on again.' },
     },
     additionalProperties: false,
   },
@@ -80,7 +84,8 @@ const steer = defineTool<SteerArgs>({
       }
     }
     const order = orderText(ctx.services.accounts.list(), running(ctx), now);
-    return text(args.accountId ? `Changed. The order routing uses now:\n${order}` : `The order routing uses (first runs first):\n${order}`);
+    const scope = args.enabled === false ? ' Paused in this company only; other companies on this PC keep their own switch.' : '';
+    return text(args.accountId ? `Changed.${scope} The order routing uses now:\n${order}` : `The order routing uses (first runs first):\n${order}`);
   },
 });
 
