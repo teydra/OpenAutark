@@ -26,7 +26,8 @@ import { actorOf } from '../actor.ts';
 import { personChats, personMembers, personNewChat } from '../../people/rpc-chats.ts';
 import { register as registerBlocks } from './blocks.ts';
 import { registerMessages } from './messages.ts';
-import { rememberConversation } from './system.ts';
+import { isPersonCall, rememberConversation } from './system.ts';
+import { offerMoment } from '../../offers/offers.ts';
 import { registerExternalAgents } from '../../bridges/external-rpc.ts'; // C8
 
 export { attachmentsOf } from './messages.ts'; // people/rpc-tasks.ts (the tasks rebuild's) still imports it from here
@@ -110,6 +111,7 @@ export function register(table: HandlerTable): void {
     const first = optText(o, 'firstMessage', { max: MAX_BODY, allowEmpty: true, multiline: true });
     if (first?.trim()) chats.send({ conversationId: conversation.id, body: first, authorId: who.id, authorKind: 'human' });
     rememberConversation(ctx, conversation.id);
+    if (!first?.trim() && isPersonCall(ctx)) offerMoment(ctx.services); // a new, still empty chat: a quiet moment for one offer (3.1.176)
     const made = chats.get(conversation.id) ?? conversation;
     return who.person ? { ...made, createdBy: HUMAN_ID, settings: made.settings?.room ? { room: true } : {} } : made; // theirs, in their view, none of the owner's settings
   });

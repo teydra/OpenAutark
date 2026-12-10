@@ -22,8 +22,8 @@
    "minApp": "0.3.36"
   },
   "prompts/onboarding.md": {
-   "v": 8,
-   "sha256": "26614396808c40d77788e599f7f1e49a223a06645a06bab26d3218ade9995f3c",
+   "v": 9,
+   "sha256": "701f45566fafa95165f407e69992e52e1cf3d2fb61004b67a22dee71ca1735b9",
    "minApp": "0.3.42"
   },
   "prompts/router.md": {
@@ -407,15 +407,5 @@
    "minApp": "0.3.27"
   }
  },
- "tasks": {
-  "tasks/2026-12-09-github-star.md": {
-   "v": 3,
-   "sha256": "05341014bb231a1f41516cb5e1f9bb5f5466d3ee4411687ae3427d9e55bc0c08",
-   "minApp": "0.3.42",
-   "date": "2026-12-09",
-   "needs": [
-    "reply"
-   ]
-  }
- }
+ "tasks": {}
 }

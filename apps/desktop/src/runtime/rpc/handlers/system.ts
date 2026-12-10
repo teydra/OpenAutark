@@ -35,6 +35,7 @@ import { mayHear, personOf, stillHere, topicLimit } from '../actor.ts';
 import { personSettings, personSystemInfo } from '../../people/perspective.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { settingsNeed } from '../../security/rpc-needs.ts';
+import { offerMoment } from '../../offers/offers.ts';
 
 /** The settings sections a phone/browser changes over plain LAN http (over a secure transport: every section). */
 const PLAIN_SECTIONS: ReadonlySet<string> = new Set(['preferences', 'notifications']);
@@ -47,14 +48,19 @@ export const PREPARE_RESTART_MAIN_ONLY = "system.prepareRestart is the desktop u
   + 'To install a build I call system.install: it pauses the work, installs and restarts the app the way an update does, and the next start tells me whether it landed.';
 const UI_KV = { ns: 'ui', key: 'lastConversationId' };
 
+/** Whether the person themselves calls – their window (owner scope with `person`) or their phone or browser; never an
+ *  agent's own wf, a plain launch token or a colleague's app. */
+export const isPersonCall = ({ scope }: Pick<HandlerContext, 'scope'>): boolean =>
+  scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && !scope.agentId);
+
 /**
  * Remembers the chat the human used last (ui.state → reopen it after a restart; the phone's bubble sends its line there,
  * task_cxs4s3pt 26.11.2026). Only the person moves it – their window (owner scope with `person`) or their phone or
  * browser; an agent's own wf and a plain launch token (any shell on this PC) read chats without moving it.
  */
 export function rememberConversation(ctx: Pick<HandlerContext, 'services' | 'scope'>, conversationId: string): void {
-  const { services, scope } = ctx;
-  if (scope.kind !== 'device' && !(scope.kind === 'owner' && scope.person === true && !scope.agentId)) return;
+  const { services } = ctx;
+  if (!isPersonCall(ctx)) return;
   try {
     const kv = new KvRepo(services.db);
     if (kv.get<string>(UI_KV.ns, UI_KV.key) !== conversationId) kv.set(UI_KV.ns, UI_KV.key, conversationId, services.clock.now());
@@ -237,6 +243,10 @@ export function register(table: HandlerTable): void {
     properties: {},
   } }, (_params, ctx) => readSecurityChanges(new KvRepo(ctx.services.db)));
 
+  table.add('ui.opened', { agent: 'open', params: { type: 'object', description: 'the person just opened the app: Autark may show them one offer (browser passwords, GitHub star) if this is a quiet moment', properties: {} } }, (_params, ctx) => {
+    if (isPersonCall(ctx)) offerMoment(ctx.services);
+    return { ok: true };
+  });
   table.add('ui.state', { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => (personOf(ctx) ? { drafts: {} } : uiState(ctx))); // a person's drafts stay in their browser
   table.add('ui.saveDraft', { agent: 'open', params: {
     type: 'object',
