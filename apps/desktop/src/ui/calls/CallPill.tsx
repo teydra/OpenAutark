@@ -17,6 +17,7 @@ import { conversationMap, isMobile } from '../lib/store.ts';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
+import { takeRing } from '../chat/call/call-notices.ts';
 import { answerRequest, navigate, type AnswerRequest } from '../lib/router.ts';
 import { voiceSessions } from '../lib/shell-state.ts';
 import { realtimeChat } from '../chat/call/realtime-call.ts';
@@ -79,8 +80,11 @@ export function CallLayer() {
 export function takeAnswer(ask: AnswerRequest): void {
   navigate({ view: 'chat', id: ask.conversationId }, { replace: true });
   if (!ask.autoAudio) return;
+  // The person tapped Accept already: no second ring screen while the app and the list are asked (a bare address: it shows after the wait)
+  const giveBack = takeRing(ask.callId);
   void mayAnswer(ask.callId, rings).then((yes) => {
-    if (!yes || talking(ask.conversationId)) return;
+    if (!yes) { giveBack(); return; }
+    if (talking(ask.conversationId)) return;
     if (demo) { document.documentElement.dataset.demoAnswer = JSON.stringify(ask); return; }
     void answerCall(ask.conversationId, ask.callId);
   });

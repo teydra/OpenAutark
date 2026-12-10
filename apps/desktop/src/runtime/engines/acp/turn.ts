@@ -12,7 +12,7 @@ import { stat } from 'node:fs/promises'; // B-058: a recording's size before it 
 import { pathToFileURL } from 'node:url';
 import type { EngineEvent, EngineTurnInput, EngineTurnResult } from '../types.ts';
 import type { AcpProcess, LiveSession, SessionTurn } from './process.ts';
-import { AcpRpcError, isAuthError, isLimitError } from './protocol.ts';
+import { AcpRpcError, isAuthError, isLimitError, noticeKind } from './protocol.ts';
 import { nextConfigRequest } from './config.ts';
 import { applyUpdate, hubToolName, hubToolOf, isHubPermission, newTurnState, permissionOutcome, promptUsage, stopFor } from './updates.ts';
 import { ERR, isRecord, str } from '../shared.ts';
@@ -159,6 +159,9 @@ export async function runAcpTurn(args: {
     }
     if (answer === 'unconfirmed' || input.signal.aborted) return { ...result, stop: 'interrupted', error: ERR.cancelled() };
     const end = stopFor(isRecord(answer) ? answer.stopReason : undefined);
+    const notice = end.stop === 'done' ? noticeKind(result.text) : undefined; // the CLI's own ⚠ notice is a failure, not an answer
+    if (notice === 'limit') return { ...result, text: '', stop: 'limit', error: limitFromText(result.text) };
+    if (notice === 'auth') return { ...result, text: '', stop: 'error', error: ERR.unavailable(`${name} refused this account: ${result.text.replace(/^\u26A0\uFE0F?\s*/, '').slice(0, 200)}`) };
     return { ...result, ...end };
   } finally {
     input.signal.removeEventListener('abort', onAbort);

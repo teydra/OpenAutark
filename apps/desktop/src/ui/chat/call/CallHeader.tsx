@@ -34,7 +34,7 @@ import { hasRoom } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
 import { joinRoomPath } from '../../calls/join-room.ts';
 import { demo, dropLive, liveInChat, setTalkIn, startScoped } from '../../calls/call-live-store.ts';
-import { liveCalls } from './call-notices.ts';
+import { liveCalls, takeRing } from './call-notices.ts';
 import { stopShare } from './call-view.ts';
 import { realtimeChat, stopRealtime, talking } from './realtime-call.ts';
 
@@ -50,7 +50,8 @@ export function callable(chat: ConversationSummary): boolean {
 
 /** B-081: takes the call `callId` on this device – answers a ring; `join`: joins a running one beside its devices. Call from the tap. */
 export function answerCall(conversationId: string, callId: string, join = false): Promise<void> {
-  return (join ? joinCall(conversationId, callId) : startCall(conversationId, callId)).catch((error: unknown) => toastError(error, join ? 'Call not joined' : 'Call not taken'));
+  const giveBack = takeRing(callId); // no ring card, line or tone for it from this tap on
+  return (join ? joinCall(conversationId, callId) : startCall(conversationId, callId)).catch((error: unknown) => { giveBack(); toastError(error, join ? 'Call not joined' : 'Call not taken'); });
 }
 
 /** Join a running room beside its members, or start its first leg. */

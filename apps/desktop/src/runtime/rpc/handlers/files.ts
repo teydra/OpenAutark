@@ -7,6 +7,7 @@
 // failure – no second open in the folder (live 07.11.: an editor that started after 29 s came with an Explorer window).
 // files.uploadChunk, files.get, files.read and files.piece (P8: a phone's file in 1 MiB pieces) serve people of the organisation too (point 22, one handler, rpc/actor.ts): a
 // person uploads into one of their chats or for their own to-do (people/uploads.ts) and reads only the files they may read.
+// 09.12.2026 (22.4.6): files.print – a stored HTML page as the PDF files.write prints of it (host.printPdf, the one print path); a page at a path is stored first (files.uploadPath).
 // Never: opens paths outside those roots unasked, opens executables directly (only "show in folder"),
 // or reads big files into memory for a client.
 
@@ -22,7 +23,8 @@ import { mayReadFile, personFileView } from '../../people/access.ts';
 import { personUpload } from '../../people/uploads.ts';
 import { ChunkUploads, base64Length, decodeBase64, safeFileName } from '../uploads.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { onDevice } from './files-path.ts';
+import { onDevice, TEXT_MAX_BYTES } from './files-path.ts';
+import { htmlPage } from '../../files/print-page.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { needBlob } from '../../devices/sync/blobs.ts';
 import { filePath } from '../../security/rpc-needs.ts';
@@ -177,6 +179,9 @@ async function sweepOpenCopies(services: RuntimeServices, root: string, keep: st
   }
 }
 
+/** An HTML page by its type or its name (the Media tab's rule, ui/workspace/media-facts.ts textKind). */
+const isPage = (file: FileRef): boolean => file.mime.toLowerCase().split(';')[0]!.trim() === 'text/html' || /\.html?$/i.test(file.name);
+
 export function register(table: HandlerTable): void {
   table.add('files.upload', { agent: 'open', params: {
     type: 'object',
@@ -268,6 +273,22 @@ export function register(table: HandlerTable): void {
     // B-080: one open; showing it in its folder is the client's own choice (reveal: the message menu's "Show … in folder").
     await ctx.services.host.openPath(await namedCopy(ctx.services, file, name), reveal);
     return { ok: true };
+  });
+
+  // 09.12.2026 (22.4.6): Print of a page (a chat attachment, or a file at a path stored first): the PDF is stored and the caller shows it,
+  // where Chromium's viewer prints. Owner scope on a secure transport like files.open; a readable stored HTML page up to the Media tab's text limit.
+  table.add('files.print', { agent: 'open', secure: true, params: {
+    type: 'object',
+    description: 'owner scope: the PDF of a stored HTML page (A4, as files.write prints it), stored under its name',
+    properties: { id: { type: ['string', 'null'], maxLength: 64 } },
+  } }, async (params, ctx) => {
+    const file = readable(ctx, params);
+    if (!isPage(file)) throw new WorkforceError('conflict', 'This file is not a web page (.html) that can be printed.');
+    if (file.size > TEXT_MAX_BYTES) throw new WorkforceError('bad_request', 'This page is too large to print.', { details: { size: file.size, max: TEXT_MAX_BYTES } });
+    if (!ctx.services.host.printPdf) throw new WorkforceError('unavailable', 'This PC cannot print pages: it runs without its window.');
+    const name = path.basename(file.name).replace(/\.[^.]*$/, '') || 'page';
+    const page = new TextDecoder('utf-8').decode(await ctx.services.files.read(file.id));
+    return ctx.services.files.put(await ctx.services.host.printPdf(htmlPage(page, name)), `${name}.pdf`, 'application/pdf');
   });
 
   table.add('files.openPath', { agent: filePath('read'), secure: true, params: {

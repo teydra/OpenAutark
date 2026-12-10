@@ -119,6 +119,8 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await acceptAddress();
   for (const end = Date.now() + 10_000; Date.now() < end && !(await answered()); ) await page.waitForTimeout(100);
   assert.deepEqual(JSON.parse(await answered() ?? 'null'), { conversationId: group.id, callId: 'demo-ring', autoAudio: true });
+  // the ring still lists as ringing until the voice stands: no second ring screen in those seconds (10.12.2026)
+  assert.equal(await page.locator('.incoming-call').count(), 0, 'an accepted ring has no ring card');
   await demo({ recent: true });
   await page.locator('.composer').waitFor({ timeout: 15_000 });
 

@@ -1,8 +1,9 @@
 // 08.12.2026: HTML → PDF with nothing to install (host op 'pdf.print', behind files.write of a .pdf): one more queue of
 // hidden-window jobs (hidden-jobs.ts) whose window runs no script, loads nothing but inline styles and data: pictures and
 // fonts (HTML_PAGE_CSP, a header), navigates nowhere and reaches only the one page it prints (wf-file://print/job/<n>).
-// A fresh window per job. What it does not stop: a link or form naming a host may still make the engine resolve that name
-// (DNS) – X-DNS-Prefetch-Control: off asks it not to; the page's author is our own agent, which has network tools anyway.
+// A fresh window per job. A page of any author makes it ask for no host (measured with netLog; held by
+// test/ui/file-tab-window.test.mjs): the CSP and the session refuse loads, print() makes <link> and <iframe> inert, and an
+// <a href> is not looked up – so the PDF keeps its links clickable.
 // Owns: the print job, its route and its limits. Never: imports electron values (hidden-windows.ts injects the window),
 // serves anything but the running job's HTML, or writes a file (the runtime does).
 
@@ -12,6 +13,11 @@ import { WorkforceError } from '../shared/errors.ts';
 import { body, HiddenJobs, status, type HiddenJobsDeps } from './hidden-jobs.ts';
 
 export const PRINT_ORIGIN = 'wf-file://print';
+
+/** 10.12.2026 (22.4.6): what still reaches out of the locked window: a <link rel=dns-prefetch> is looked up although the
+ *  header says off, and an <iframe srcdoc> can carry one as escaped text. Neither belongs on paper: both become a <meta>
+ *  that does nothing. */
+const inert = (html: string): string => html.replace(/<(link|iframe)(?=[\s/>])/gi, '<meta data-off-$1');
 
 export class PdfPrinter {
   private readonly jobs: HiddenJobs;
@@ -30,7 +36,7 @@ export class PdfPrinter {
 
   print(html: string): Promise<Uint8Array> {
     if (this.jobs.pending > PDF_LIMITS.waiting) return Promise.reject(new WorkforceError('conflict', 'Too many pages are waiting to be printed. Try again in a moment.'));
-    return this.jobs.enqueue(() => this.run(html));
+    return this.jobs.enqueue(() => this.run(inert(html)));
   }
 
   dispose(): void {

@@ -16,6 +16,7 @@
 // B249F927: "diese Tabellenvorschau"): a CSV or TSV file opens the same way as a table to read (csv-table.ts: header,
 // at most 2,000 rows and 60 columns, a line above it says what was left out; number columns right-aligned). 08.12.2026: an
 // HTML file opens the same way as the page it is (HtmlPage.tsx) – a click on one in a chat never shows its code; Edit does.
+// 09.12.2026 (22.4.6): an HTML file's line has Print (PrintButton.tsx, the Media tab's too) – a letter shown as a page could not be printed.
 // Owns: the field, the read page and the line. Never: saves or decides anything itself (file-doc.ts, file-tabs.ts).
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -32,6 +33,7 @@ import { writeArea } from './NotesView.tsx';
 import { HtmlPage } from './HtmlPage.tsx';
 import { textKind } from './media-facts.ts';
 import { PathMissing } from './PathMissing.tsx';
+import { PrintButton } from './PrintButton.tsx';
 import { TABLE_MAX_COLUMNS, isTable, parseTable } from './csv-table.ts';
 import { useSpace } from './space.ts';
 import { useScrollPosition } from './view-sync.ts';
@@ -129,6 +131,7 @@ export function FileView(props: { id: string; path: string; device?: string }) {
         <span class={`file-dot${state.dirty ? ' is-dirty' : ''}`} role="img" aria-label={state.dirty ? 'Not saved' : 'Saved'} />
         <span class="pane-foot-text" role="status" aria-live="polite">{state.phase === 'text' ? fileStatus(state, size, modKey) : ''}</span>
         <span class="pane-foot-action">{state.changed && <button type="button" class="button secondary" onClick={() => void doc.load()}>Reload</button>}</span>
+        {html && <PrintButton source={{ path, device }} class="button secondary" disabled={state.phase !== 'text' || state.dirty || state.fresh} />}
         {readable_ && <span class="file-mode"><button type="button" class="button secondary" disabled={state.phase !== 'text'} onClick={toggle}>{read ? 'Edit' : 'Read'}</button></span>}
         <SaveHere path={path} device={device} class="button secondary pane-foot-button" disabled={state.phase !== 'text' || state.fresh} />
       </div>

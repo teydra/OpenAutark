@@ -37,9 +37,20 @@ const ringClock = signal(0);
 const nativeRings = signal<ReadonlySet<string>>(new Set());
 onNative('call.native', (msg) => { nativeRings.value = new Set(Array.isArray(msg.ids) ? msg.ids.filter((id): id is string => typeof id === 'string') : []); });
 
-/** The rings this page presents (card, line, tone): all but those the app owns – never by the app's mere version. */
+/** Rings this page is taking (an Accept here, or the app's accept address). The PC still lists one as ringing until the voice
+ *  stands, some seconds later: without this the ring card came back over the call just accepted (10.12.2026). */
+const takenRings = signal<ReadonlySet<string>>(new Set());
+
+/** Marks `callId` as taken; the returned function gives it back (the answer did not happen: the ring shows again). */
+export function takeRing(callId: string): () => void {
+  takenRings.value = new Set(takenRings.peek()).add(callId);
+  return () => { takenRings.value = new Set([...takenRings.peek()].filter((id) => id !== callId)); };
+}
+
+/** The rings this page presents (card, line, tone): all but those the app owns – never by the app's mere version – and
+ *  those this page is taking already. */
 export function pageRings<T extends { callId: string }>(calls: readonly T[]): T[] {
-  return calls.filter((call) => !nativeRings.value.has(call.callId));
+  return calls.filter((call) => !nativeRings.value.has(call.callId) && !takenRings.value.has(call.callId));
 }
 
 export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean }

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import type { LiveCall } from '../../../src/shared/model/call.ts';
-import { callNotices, pageRings, ringingHere } from '../../../src/ui/chat/call/call-notices.ts';
+import { callNotices, pageRings, ringingHere, takeRing } from '../../../src/ui/chat/call/call-notices.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { MAX_NOTICE_ACTIONS, NOTICE_PRIORITY } from '../../../src/ui/shell/notices.ts';
 
@@ -85,4 +85,17 @@ test('a ring the Android app shows itself has no line and no card here – only 
   } finally { resetNativePort(); channel.port2.close(); }
   const card = readFileSync(new URL('../../../src/ui/calls/IncomingCall.tsx', import.meta.url), 'utf8');
   assert.match(card, /pageRings\(ringingNow\(/, 'the full-screen card follows the same rule');
+});
+
+test('a ring this page is taking never rings again here – though the PC lists it as ringing until the voice stands', () => {
+  const options = { now: NOW, open: null, talking: () => false }; // not talking yet: the seconds between Accept and the voice
+  const shown = () => callNotices([ring, { ...ring, callId: 'call_other' }], options, actions().actions).map((notice) => notice.id);
+  const giveBack = takeRing('call_r');
+  assert.deepEqual(shown(), ['ring:call_other']);
+  assert.deepEqual(pageRings([ring]), []);
+  giveBack();
+  assert.deepEqual(shown(), ['ring:call_r', 'ring:call_other'], 'the answer did not happen: the person can accept again');
+  const source = (file: string) => readFileSync(new URL(`../../../src/ui/${file}`, import.meta.url), 'utf8');
+  assert.match(source('chat/call/CallHeader.tsx'), /const giveBack = takeRing\(callId\);[\s\S]{0,300}giveBack\(\); toastError/, 'every Accept here takes the ring');
+  assert.match(source('calls/CallPill.tsx'), /const giveBack = takeRing\(ask\.callId\);\s*void mayAnswer\(/, 'the app\'s Accept takes it before the wait');
 });
