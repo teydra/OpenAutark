@@ -30,30 +30,31 @@ export interface KeyringApp {
   whenReady(): Promise<unknown>;
 }
 
-/** The top of main/index.ts, before anything reads safeStorage. app.setName can change the default userData, so the folder stays pinned. */
-export function applyKeyringName(
-  app: KeyringApp,
-  platform: string = process.platform,
-  copyOnMac?: () => 'copied' | 'unavailable' | 'denied',
-): 'denied' | void {
+/** Decide before app.ready: Electron binds its storage service before the first normal window opens. */
+export function applyKeyringName(app: KeyringApp, platform: string = process.platform): void {
   if (!app.isPackaged || platform === 'win32') return;
   const dir = app.getPath('userData');
   const name = readMarker(dir);
   const own = app.getName();
   if (!name || name === own) return;
-  if (platform === 'darwin' && name === OLD_FOLDER && own === 'Autark' && copyOnMac) {
-    const result = copyOnMac();
-    if (result === 'denied') return 'denied'; // Do not immediately ask again via Electron.
-    if (result === 'copied') {
-      try {
-        unlinkSync(path.join(dir, KEYRING_MARKER));
-        return; // identical key bytes; neither the profile nor the original key was rewritten
-      } catch {
-        // The original marker is still present. Start with the original this time.
-      }
-    }
-  }
   app.setName(name);
-  app.setPath('userData', dir);
+  app.setPath('userData', dir); // app.setName can also change the default path
   void app.whenReady().then(() => app.setName(own));
+}
+
+/** Only an original Autark marker can enter the signed Mac copy. */
+export function mayCopyKeyring(app: KeyringApp, platform: string = process.platform): boolean {
+  return platform === 'darwin' && app.isPackaged && app.getName() === 'Autark' &&
+    readMarker(app.getPath('userData')) === OLD_FOLDER;
+}
+
+/** Called only after the signed helper confirmed an exact-byte copy. */
+export function finishKeyringCopy(dir: string): boolean {
+  if (readMarker(dir) !== OLD_FOLDER) return false;
+  try {
+    unlinkSync(path.join(dir, KEYRING_MARKER));
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -37,6 +37,8 @@ Settings live in `settings.json` (skill `app-settings`); the app applies a chang
   ADB, no cable – and a step without `serial` goes to it first. A tap is a finger's press, and swipes follow a light,
   slightly jittered curve like a finger. `phone.open` with `app` opens an app by the name under its icon, without its
   package. `phone.type` shows what the field reads afterwards, so a word beside mine shows at once.
+  `phone.status` (battery, screen, network, storage, versions) and `phone.logcat` (Autark's own redacted log) answer over the
+  same link while Phone use is on; the other maintenance tools still need ADB (skill phone-adb).
 - A place or route for the person: `phone.open` with
   `https://www.google.com/maps/dir/?api=1&destination=<place, URL-encoded>&travelmode=<driving|walking|transit|bicycling>&dir_action=navigate`
   (travelmode by how they travel) opens Google Maps at that destination, no login needed. Navigation does not start
