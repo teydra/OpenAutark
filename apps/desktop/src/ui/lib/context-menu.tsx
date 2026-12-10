@@ -89,10 +89,11 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
       if (fired.current) { if (touch.current) dropTouchSelection(); return; } // the long press already opened it
       open(event.clientX, event.clientY, event.currentTarget as HTMLElement | null, host(event));
     },
-    onKeyDown: (event: KeyboardEvent) => {
+    // Only a text row reads the menu key; every other row keeps its own onKeyDown (a spread would replace it).
+    ...(options.touchByButton ? { onKeyDown: (event: KeyboardEvent) => {
       menuKey.current = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
       if (menuKey.current) touch.current = false;
-    },
+    } } : {}),
     onPointerDown: (event: PointerEvent) => {
       fired.current = false;
       menuKey.current = false;
