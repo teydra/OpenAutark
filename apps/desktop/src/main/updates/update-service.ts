@@ -353,13 +353,13 @@ export class UpdateService {
     if (event === 'checking-for-update' && !this.value.availableVersion) this.emit({ status: 'checking', message: undefined, failure: undefined });
     if (event === 'update-available') {
       if (info.version !== this.value.availableVersion) this.options.log?.(`update available: ${info.version ?? 'unknown version'}`);
-      this.emit({ status: 'available', message: undefined, failure: undefined, availableVersion: info.version });
+      this.emit({ status: 'available', message: undefined, failure: undefined, cancelled: undefined, availableVersion: info.version });
       if (this.options.autoDownload() && this.value.automaticInstall && this.automaticFor(info.version)) this.pendingDownload = true;
     }
     if (event === 'update-not-available') this.emit({ status: 'current', availableVersion: undefined, percent: 0, message: undefined, failure: undefined });
     if (event === 'download-progress') this.emit({ status: 'downloading', percent: Math.max(0, Math.min(100, Math.round(info.percent ?? 0))) });
     if (event === 'update-downloaded') {
-      this.emit({ status: 'downloaded', percent: 100, restartAt: undefined, message: undefined, failure: undefined });
+      this.emit({ status: 'downloaded', percent: 100, restartAt: undefined, message: undefined, failure: undefined, cancelled: undefined });
       queueMicrotask(() => { void this.evaluateRestart(); });
     }
     // The updater reports a failed call twice (this event and the rejected call): the call's rejection is the one path.

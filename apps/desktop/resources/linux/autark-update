@@ -1,23 +1,44 @@
 #!/bin/sh
 # Install the Autark update
-# The one thing Autark runs as root on a Linux .deb install (src/main/updates/deb-self-update.ts starts it with pkexec).
-# The .deb puts this file at /usr/lib/autark/update, so the password window can name Autark and the version
-# (com.teydralab.workforce.update.policy); without that policy the app runs the same lines with `pkexec /bin/sh -c`.
-# Argument: the version. Stdin: a line "<size> <sha512 hex>", the package's bytes, then "install" once the app has drained.
-# Root writes the package into a folder only root can write, checks that copy and installs that same copy.
-# Exit codes: 10 bad values, 11 the copy failed, 12 checksum differs, 13 not this Autark package, 14 dpkg busy,
-# 15 apt failed. `head -c` takes exactly the package, so the `install` line that follows stays for `read`.
+# The one thing Autark runs as root on a Linux .deb install: src/main/updates/deb-self-update.ts starts it with
+# `pkexec /usr/lib/autark/update <version>`; its polkit action (com.teydralab.workforce.update.policy) names Autark and
+# the version in the password window. pkexec gives it a fixed PATH and no environment of the caller.
+# Any program of the person can start it with any version and any bytes, so root trusts neither: it fetches that version's
+# latest-linux.yml from the published release itself and installs only bytes with the size and sha512 written there, and
+# only a version newer than the installed one.
+# Argument: the version. Stdin: the package's bytes, then "install" once the app has drained.
+# Root writes the bytes into a folder only root can write, checks that copy and installs that same copy.
+# Exit codes (deb-self-update.ts refusal() words them): 10 bad version, 11 the copy failed, 12 not the published package,
+# 13 not this Autark package, 14 dpkg busy, 15 apt failed, 16 the published release could not be read, 17 not newer than
+# the installed version. `head -c` takes exactly the published size, so the `install` line that follows stays for `read`.
+set -eu
 export LC_ALL=C
 umask 022
-version=$1
+release=https://github.com/teydra/OpenAutark/releases/download
+version=${1-}
 case $version in ''|*[!0-9A-Za-z.+~-]*) exit 10 ;; esac
-IFS=' ' read -r size want || exit 10
-case $size in ''|*[!0-9]*) exit 10 ;; esac
-[ ${#want} = 128 ] || exit 10
+installed=$(dpkg-query -W -f='${Version}' autark 2>/dev/null) || exit 17
+dpkg --compare-versions "$version" gt "$installed" || exit 17
 dir=$(mktemp -d /var/tmp/autark-update.XXXXXXXX) || exit 11
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 1' HUP INT PIPE TERM
 chmod 755 "$dir" || exit 11
+
+# The published size and sha512 (base64) of autark-linux-x64.deb, from the release's own feed file.
+curl -q -fsSL --proto '=https' --proto-redir '=https' --max-time 60 --max-filesize 1000000 \
+  -o "$dir/latest-linux.yml" "$release/v$version/latest-linux.yml" </dev/null || exit 16
+published=$(awk '
+  /^[^ ]/ { deb = 0 }
+  /^  - url: / { v = $3; gsub(/["\047]/, "", v); deb = (v == "autark-linux-x64.deb") }
+  deb && /^    sha512: / { sha = $2 }
+  deb && /^    size: / { size = $2 }
+  END { gsub(/["\047]/, "", sha); gsub(/["\047]/, "", size); print size, sha }
+' "$dir/latest-linux.yml") || exit 16
+size=${published%% *}
+want=$(printf '%s' "${published#* }" | base64 -d 2>/dev/null | od -An -v -tx1 | tr -d ' \n') || exit 16
+case $size in ''|0|*[!0-9]*) exit 16 ;; esac
+[ ${#want} = 128 ] || exit 16
+
 head -c "$size" >"$dir/autark.deb" || exit 11
 sum=$(sha512sum <"$dir/autark.deb") || exit 11
 [ "${sum%% *}" = "$want" ] || exit 12

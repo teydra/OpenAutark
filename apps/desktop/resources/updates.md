@@ -5,6 +5,14 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.47
+
+Updates on Linux (.deb): Settings › About has a "Check for updates" button. It asks for a new version right away instead of waiting for the next automatic check.
+Updates on Linux (.deb): the password window now says "Autark needs your password to install its update" and names the version, instead of a long system command. Before anything is installed, the system itself checks with the published Autark release on GitHub that the package is exactly that release and newer than the Autark you have; any other package is not installed. This check needs the internet: without it, Autark says the update could not be checked and offers the download with the terminal command.
+Updates on Linux (.deb): when you close the password window, nothing changes and nothing counts as failed: the button shows "Update" again (no check mark) and one line says "Update cancelled". The next click asks again.
+These three work from 0.3.47 on: the update from 0.3.46 to 0.3.47 still shows the old password window once.
+Nothing from an older version has to be repaired.
+
 ## 0.3.46
 
 Chat: when an AI finishes work you asked for, it is now told that its closing words are a message to you, so it writes them to you as "you", with only the result, a question only you can answer or a step only you can take – not a report about you or team news. When it already posted a normal message to that chat after your line, the closing words are not posted a second time; a quiet note or a message into another chat no longer counts as your answer.
