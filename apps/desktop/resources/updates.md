@@ -13,6 +13,7 @@ Models: switching an account off in Settings › Models (or asking an agent to p
 Letters: a finished letter now always comes with its PDF to print, also when you did not ask for a file, and it says only what you asked it to say. A letter shown as a web page (.html) now has a Print button too.
 Models: when an AI plan's program (Google's Antigravity, for example) answers only with its own ⚠ notice that the quota is used up or the licence is not valid, Autark now treats that as a failed account, not as the AI's answer: the notice is no longer posted as the AI's message, and with a used-up quota the work goes on with another model.
 Meetings: when the model that decides who speaks up does not run on a ChatGPT plan (for example Claude Haiku), Autark now gets it ready as the meeting starts instead of on your first sentence. Before, that first sentence and now and then a later one took too long, so nobody besides the one already talking joined in.
+Phone: recording an unlock pattern keeps only the last drawing, so a wrong try before the right one is not saved and not entered again on every replay. "Try again" (outside the lock screen) goes back to Start, the bar says "Saved." after Stop, and it asks to lock the phone first for an unlock (Android app 0.3.46).
 Nothing from an older version has to be repaired.
 
 ## 0.3.45

@@ -911,7 +911,7 @@ public final class UseService extends AccessibilityService {
     /** The app name a recording on the lock screen carries (the PC compares the lock instead of an app there). */
     static final String KEYGUARD = "keyguard";
 
-    /** What one take of a recording has counted so far; "Nochmal" starts a new one. */
+    /** What one take of a recording has counted so far; each Start begins a new one. */
     private static final class RecordTake {
         final List<Map<String, Object>> elements = new ArrayList<>();
         final Map<String, Integer> known = new java.util.HashMap<>();
@@ -930,8 +930,9 @@ public final class UseService extends AccessibilityService {
      * phone.record_input: the small bar (RecordOverlay) until the person's Start – the phone works as always meanwhile and
      * nothing is seen –, then the recording state until Stop; each stroke between them is read – the element under each
      * point, from the window in front before the app got the touch – and then passed on to that app as it was made, so the
-     * screen reacts as if the layer were not there. "Nochmal" clears the take. Answers the screen, the app, the strokes with
-     * their elements, the clickable boxes at Start and whether the screen changed. ✕ answers "cancelled", the time limit
+     * screen reacts as if the layer were not there. "Try again" goes back to Start. On the lock screen only the last drawing,
+     * or the last run of taps, is kept (RecordSession.startsOver), with the screen it was made on. Answers the screen, the app, the strokes with
+     * their elements, the clickable boxes of that screen (else of the one at Start) and whether the screen changed. ✕ answers "cancelled", the time limit
      * "timeout"; neither keeps anything. A recording the app got more of than the recorder (RecordRule.incomplete) answers
      * "conflict" and keeps nothing either. One recording per phone: a second call is refused and the first left alone.
      * A dark or locked screen does not end it (the bar keeps the screen on, over the lock screen). Never logs a point or a label.
@@ -970,6 +971,7 @@ public final class UseService extends AccessibilityService {
                 }
                 screen.clickables = RecordRule.clickables(startRows);
                 seen.set(screen);
+                take.set(new RecordTake());
                 session.arm(System.nanoTime(), seconds); // Stop gets its own 90 s from here
                 watchClicks(true); // from Start on only: the person's own swipes before it are not counted
                 return true;
@@ -979,8 +981,16 @@ public final class UseService extends AccessibilityService {
                 passOn.execute(() -> {
                     RecordTake now = take.get();
                     if (session.ended() && session.phase() != RecordSession.Phase.DONE) return;
-                    if (session.size() >= RecordRule.MAX_STROKES) { now.tooMany.incrementAndGet(); incomplete.run(); return; }
                     List<Map<String, Object>> rows = rows(); // the window as the touch found it: the app has not had it yet
+                    RecordScreen screen = seen.get();
+                    if (screen == null) return; // "Try again" meanwhile: back at Start, nothing to add to
+                    if (session.startsOver(screen.locked && locked(), RecordRule.drawn(points, screen.size))) {
+                        now.elements.clear();
+                        now.known.clear();
+                        now.firstDown = -1;
+                        screen.clickables = RecordRule.clickables(rows);
+                    }
+                    if (session.size() >= RecordRule.MAX_STROKES) { now.tooMany.incrementAndGet(); incomplete.run(); return; }
                     List<Object> flat = new ArrayList<>();
                     for (float[] point : points) {
                         int row = RecordRule.hit(rows, point[0], point[1]);
@@ -1011,13 +1021,12 @@ public final class UseService extends AccessibilityService {
             @Override public void lost() { take.get().lost.incrementAndGet(); incomplete.run(); }
             @Override public void stop() { if (session.stop()) finish.countDown(); }
             @Override public void redo() {
-                passOn.execute(() -> { // behind the strokes already queued: they reach the app, then the take starts over
-                    SystemClock.sleep(150); // their clicks reach this service
-                    if (session.redo()) {
-                        take.set(new RecordTake());
-                        java.util.concurrent.atomic.AtomicInteger counted = recordClicks;
-                        if (counted != null) counted.set(0);
-                    }
+                passOn.execute(() -> { // behind the strokes already queued: they reach the app, then back to Start
+                    // Screen reads stay refused: the screen may still show the first try. Start counts and reads anew.
+                    if (!session.redo()) return;
+                    seen.set(null);
+                    session.arm(System.nanoTime(), seconds);
+                    layer.get().waitAgain();
                 });
             }
             @Override public void cancel() { if (session.cancel()) finish.countDown(); }
@@ -1062,6 +1071,7 @@ public final class UseService extends AccessibilityService {
                         + " Nothing was recorded. Record it again: one touch at a time, each after the red frame is bright again.");
             }
             if (session.kept().isEmpty()) throw new UseError("conflict", "The person tapped Stop without touching the screen. Nothing was recorded.");
+            overlay.saved();
         } finally {
             passOn.shutdownNow();
             overlay.close();

@@ -43,6 +43,11 @@ public final class RecordRuleTest {
         check("FrameLayout".equals(element.get("cls")) && "1".equals(element.get("label")) && element.get("b") != null, "the element keeps class, bounds and label");
         check(RecordRule.clickables(rows).size() == 3, "every clickable box is in the fingerprint");
 
+        int[] screen = { 1080, 2316 };
+        check(!RecordRule.drawn(Arrays.asList(new float[] { 300, 1500, 0 }, new float[] { 330, 1520, 90 }), screen), "a tap that wobbles is a tap");
+        check(RecordRule.drawn(Arrays.asList(new float[] { 270, 1300, 0 }, new float[] { 540, 1300, 200 }), screen), "from one pattern dot to the next is a drawing");
+        check(RecordRule.drawn(Arrays.asList(new float[] { 270, 1300, 0 }, new float[] { 800, 1300, 200 }, new float[] { 275, 1300, 400 }), screen), "a drawing that ends where it began is one too");
+
         RecordRule.Track track = new RecordRule.Track(1_000);
         track.add(100, 100, 1_000);
         track.add(101, 101, 1_010); // under MIN_MOVE: only kept as the last position

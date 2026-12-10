@@ -49,6 +49,17 @@ public final class RecordRule {
         }
     }
 
+    /**
+     * Whether a finger's way is a drawing or a swipe, not a tap on a key: it went further from where it came down than an
+     * eighth of the screen's shorter side. A pattern's dots and a swipe up lie much further apart; a tap stays far inside.
+     */
+    static boolean drawn(List<float[]> points, int[] screen) {
+        float reach = Math.min(screen[0], screen[1]) / 8f;
+        float[] from = points.get(0);
+        for (float[] point : points) if (Math.hypot(point[0] - from[0], point[1] - from[1]) > reach) return true;
+        return false;
+    }
+
     /** The index of the smallest clickable row holding (x, y), or -1. */
     static int hit(List<Map<String, Object>> rows, float x, float y) {
         int best = -1;

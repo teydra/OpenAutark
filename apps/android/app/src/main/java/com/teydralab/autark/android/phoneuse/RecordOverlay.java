@@ -1,19 +1,18 @@
 // Owns: what the phone shows while the person records an input secret (owner 06.12.2026: "irgendwas zeichnen oder so, was ich
 // nicht will, dass die KI das sieht"; 09.12.2026: the red bar sat on the buttons he wanted to tap, and everything from the
 // moment it opened was recorded, "man klickt selbstständig auf Start und dann auf Stopp"). Two looks of one window:
-//  1. WAITING – only the small red bar (WRAP_CONTENT, not full screen): "Tap Start when your code is in front of you."
-//     with Start and ✕. The rest of the phone works as always – the person wakes it, swipes up to the keypad or the
+//  1. WAITING – only the small red bar (WRAP_CONTENT, not full screen): when to tap Start, with Start and ✕. The rest of the phone works as always – the person wakes it, swipes up to the keypad or the
 //     pattern – and nothing of that is seen.
 //  2. RECORDING – after Start the full-screen layer: the red frame, the bar ("Enter your code, then tap Stop." with Stop,
-//     ↺ Redo, ✕) where the person dragged it, and the person's own touches – one finger, a faint trail while it is down –
+//     "Try again", ✕) where the person dragged it, and the person's own touches – one finger, a faint trail while it is down –
 //     handed to UseService, which reads the element under each stroke and passes it on to the app below while this layer
 //     lets touches through (passThrough). FLAG_SECURE keeps the layer and its trail out of every screenshot and recording.
+// "Try again" goes back to the first look, and Stop leaves "Saved." in it for a moment.
 // The bar starts at the top (keypads and pattern grids lie in the lower half) and moves by a drag up or down, in both looks;
 // a touch on the bar (drag, buttons) is never a stroke (RecordSession.takes). Buttons sit side by side when their words,
 // measured at the phone's real font size, fit the bar's width, else stacked – "✓ Fertig" broke in two at 1.3× font (Sara,
 // 09.12.2026). The window keeps the screen on and sits in the accessibility layer, which shows over the lock screen: a
-// pattern can only be drawn there, and the recording must not end when the screen would time out. Its words are in the
-// profile language (UiLang), held here only. A finger Android cancels part-way is reported (Listener.lost), never dropped
+// pattern can only be drawn there, and the recording must not end when the screen would time out. Its words are English. A finger Android cancels part-way is reported (Listener.lost), never dropped
 // in silence; a touch from a virtual device (adb's `input tap`, another service) is neither recorded nor passed on.
 // Never: shows the agent anything, keeps a stroke after close, or records a touch on its own bar.
 package com.teydralab.autark.android.phoneuse;
@@ -54,24 +53,23 @@ final class RecordOverlay {
         /** A finger the layer lost part-way (Android cancelled it, e.g. while the layer switched): the recording is incomplete. */
         void lost();
         void stop();
-        /** "Nochmal": what was recorded since Start goes, the recording goes on. */
+        /** "Try again": what was recorded since Start goes, the recording goes back to Start. */
         void redo();
-        /** Whether "Nochmal" is offered: not on the lock screen, where the first try already reached the real lock (a PIN field keeps the digits, a wrong pattern counts). */
+        /** Whether "Try again" is offered: not on the lock screen, where the first try already reached the real lock (a PIN field keeps the digits, a wrong pattern counts). */
         boolean redoAllowed();
         void cancel();
     }
 
     private static final int RED = 0xFFD32F2F, GREEN = 0xFF1B5E20;
-    /** How long the line after a timeout or a refusal stays. */
+    /** How long the last line (saved, timed out, refused) stays. */
     private static final long SAY_MS = 2500;
     private final Context context;
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final RecordSession session;
     private final Listener listener;
-    private final boolean german;
     private FrameLayout root;
-    private boolean saying; // main thread
+    private boolean saying, again; // main thread
     private WindowManager.LayoutParams params;
     private DragBar bar;
     private Trail trail;
@@ -85,10 +83,7 @@ final class RecordOverlay {
         this.windows = context.getSystemService(WindowManager.class);
         this.session = session;
         this.listener = listener;
-        this.german = UiLang.german(context);
     }
-
-    private String t(String de, String en) { return german ? de : en; }
 
     /** Puts the small bar up; false when Android refused it (nothing is recorded then). Any thread. */
     boolean show() throws InterruptedException {
@@ -123,23 +118,49 @@ final class RecordOverlay {
         Thread.sleep(48); // the window manager applies the new flags with the next frame
     }
 
-    /** Takes the layer down – at once, unless it is still saying why nothing was saved (say). Any thread. */
+    /** Takes the layer down – at once, unless it is still saying its last line (say, saved). Any thread. */
     void close() {
         main.post(() -> { if (!saying) remove(); });
     }
 
     /**
      * A timeout or a refusal ends the recording: one short line in the bar, then it goes after SAY_MS, so the person is not left
-     * wondering where it went. The one home of these words. Any thread.
+     * wondering where it went. Any thread.
      */
-    void say(boolean timeUp) {
+    void say(boolean timeUp) { last(timeUp ? "Time is up. Nothing was saved." : "Nothing was saved."); }
+
+    /** Stop kept a take: the bar says so before it goes. Any thread. */
+    void saved() { last("Saved."); }
+
+    private void last(String line) {
         main.post(() -> {
-            if (root == null || bar == null) return;
+            small();
+            if (root == null) return;
             saying = true;
             bar.removeAllViews();
-            addWords(timeUp ? t("Zeit ist um. Nichts wurde gespeichert.", "Time is up. Nothing was saved.") : t("Nichts wurde gespeichert.", "Nothing was saved."));
+            addWords(line);
             main.postDelayed(this::remove, SAY_MS);
         });
+    }
+
+    /** "Try again": the small bar of the Start state again, where the person left it. Any thread. */
+    void waitAgain() {
+        main.post(() -> {
+            again = true;
+            small();
+        });
+    }
+
+    /** The window built anew as the small bar: the layer, its frame and the trail go, the phone below works again. Main thread. */
+    private void small() {
+        if (root == null) return;
+        try {
+            windows.removeView(root);
+            build();
+            windows.addView(root, params);
+        } catch (RuntimeException refused) {
+            root = null; // Android took the bar: the clock ends the recording
+        }
     }
 
     private void remove() {
@@ -154,7 +175,7 @@ final class RecordOverlay {
         dp = metrics.density; // rounded per size below: 48 dp stays 48 dp at 2.25
         screenW = metrics.widthPixels;
         screenH = metrics.heightPixels;
-        barY = Math.round(36 * dp); // below the status bar, above the keypad
+        if (barY == 0) barY = Math.round(36 * dp); // below the status bar, above the keypad; later where the person put it
         root = new FrameLayout(context);
         bar = new DragBar(context);
         bar.setOrientation(LinearLayout.VERTICAL);
@@ -186,13 +207,14 @@ final class RecordOverlay {
     /** The words and buttons of the look the recording is in. */
     private void fillBar(boolean recording) {
         bar.removeAllViews();
-        addWords(recording ? t("Gib deinen Code ein oder zeichne dein Muster, dann tippe Stopp.", "Enter your code or pattern, then tap Stop.")
-                : t("Tippe Start, wenn dein Code vor dir ist.", "Tap Start when your code is in front of you."));
+        addWords(recording ? "Enter your code or pattern, then tap Stop."
+                : again ? "Go back to the screen where you enter it, then tap Start."
+                : "To record your unlock, lock the phone first. Tap Start when the screen where you enter it is open.");
         List<TextView> buttons = new ArrayList<>();
-        String cancelWord = t("Abbrechen", "Cancel");
+        String cancelWord = "Cancel";
         if (recording) {
-            buttons.add(button(t("Stopp", "Stop"), t("Stopp", "Stop"), true, listener::stop));
-            if (listener.redoAllowed()) buttons.add(button(t("↺ Nochmal", "↺ Redo"), t("Nochmal", "Redo"), false, listener::redo));
+            buttons.add(button("Stop", "Stop", true, listener::stop));
+            if (listener.redoAllowed()) buttons.add(button("Try again", "Try again", false, listener::redo));
         } else {
             buttons.add(button("Start", "Start", true, this::start));
         }
@@ -265,7 +287,7 @@ final class RecordOverlay {
     private TextView button(String label, String spoken, boolean primary, Runnable action) {
         TextView button = new TextView(context);
         button.setText(label);
-        button.setContentDescription(spoken); // TalkBack: "Abbrechen", not "Kreuz"
+        button.setContentDescription(spoken); // TalkBack: "Cancel", not "cross"
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         button.setTypeface(Typeface.DEFAULT_BOLD);
         button.setGravity(Gravity.CENTER);
