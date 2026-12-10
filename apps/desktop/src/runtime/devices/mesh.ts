@@ -310,9 +310,10 @@ export class DeviceMesh implements DeviceService {
     // mapped address would reach this PC itself first, and the real socket would close as the loser
     const own = new Set((this.repo.get(this.deps.identity.deviceId)?.addresses ?? []).filter(validAddress).map(originOf));
     const direct = [...new Set([...record.addresses, ...(this.meeting?.addresses(record) ?? [])])].filter((address) => validAddress(address) && !own.has(originOf(address)));
+    let way = 'direct'; // the route opened last: the one the link runs over (its log line)
     const routes: Array<() => Promise<SocketLike>> = [];
     if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => this.deps.dial(address, record.fingerprint))));
-    routes.push(() => this.meeting?.rtc?.(record) ?? Promise.reject(new Error('no direct path')), () => this.meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')));
+    routes.push(() => { way = 'rtc'; return this.meeting?.rtc?.(record) ?? Promise.reject(new Error('no direct path')); }, () => { way = 'tunnel'; return this.meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')); });
     const live = () => { const link = this.links.get(deviceId); return link && !link.peer.channel.closed ? link.peer : undefined; };
     const result = await openChannel(routes, this.signer(), record.fingerprint, () => Boolean(live()));
     if ('stale' in result) {
@@ -320,7 +321,7 @@ export class DeviceMesh implements DeviceService {
       if (peer) return peer; // the link the other PC dialed meanwhile stays
     } else if ('channel' in result) {
       const peer = this.attach(deviceId, this.peerOf(deviceId, result.channel), this.deps.identity.deviceId);
-      if (peer.channel === result.channel) this.deps.log.info('peer dialed', { deviceId }); // accepted links log 'peer connected' (http/peer.ts)
+      if (peer.channel === result.channel) this.deps.log.info('peer dialed', { deviceId, way }); // accepted links log 'peer connected' (http/peer.ts)
       return peer;
     }
     const { refused, error } = 'stale' in result ? { refused: false, error: new Error('the link that came up meanwhile closed again') } : result;
