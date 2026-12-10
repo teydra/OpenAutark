@@ -101,7 +101,8 @@ export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conv
 
 export function voiceState(held: Held, candidate: EngineCandidate): CallVoiceState {
   return { engine: held.engine, model: held.model, transport: TRANSPORT[held.engine], ...(candidate.account ? { account: candidate.account.label } : {}), paid: candidate.offer.paid,
-    ...(candidate.offer.unofficial ? { unofficial: true as const } : {}), mode: 'live', wordsSpoken: 0 };
+    ...(candidate.offer.unofficial ? { unofficial: true as const } : {}), mode: 'live', wordsSpoken: 0,
+    ...(held.own && held.engine !== 'talker' ? { agentId: held.agentId } : {}) }; // a device's realtime session; the talker names each line's agent itself
 }
 
 /** Without a hub: a written line of the call's chat goes to its voice (until P2's Bridge does it). */

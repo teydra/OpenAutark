@@ -7,7 +7,8 @@ here before it ships (the release check looks for it).
 
 ## 0.3.46
 
-In group calls, agents now see each spoken line under the agent who said it, as the chat shows it.
+Group calls with a GPT Realtime or Gemini voice: the speaking mark and the lines agents read now name the agent whose
+voice it is, as the chat shows it.
 Nothing from an older version has to be repaired.
 
 ## 0.3.45

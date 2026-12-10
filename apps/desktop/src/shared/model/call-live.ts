@@ -76,6 +76,8 @@ export interface CallVoiceState {
   engine: VoiceEngineId;
   model: string;
   transport: VoiceTransport;
+  /** The one agent this voice is: a device's own realtime session, which writes its chat rows under it. Absent: the hub names who speaks. */
+  agentId?: string;
   /** The account's label – never a token, an account id or an email. */
   account?: string;
   paid: 'plan' | 'api' | 'free';

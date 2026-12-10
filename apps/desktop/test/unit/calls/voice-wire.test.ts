@@ -229,7 +229,7 @@ test('a long post reaches each voice capped inside exactly one wrapper: "… mor
   rtc.voices.stop();
 });
 
-test('a group call\'s socket voice: the agents read each line under the author of its chat row, not the speaker the hub would guess', async () => {
+test('a group call\'s socket voice: the speaking mark and the agents\' lines name the author of its chat rows, not the speaker the hub would guess', async () => {
   let provider: VoiceEngineEvents | undefined;
   const engine: VoiceEngine = { id: 'fake', open: async (_config, sink) => { provider = sink; return { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, close: () => undefined }; } };
   const s = setup({ socketEngine: () => engine });
@@ -240,6 +240,8 @@ test('a group call\'s socket voice: the agents read each line under the author o
   await s.voices.openSocket({ callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ben', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, { said });
   for (const text of ['Ben here: the release notes are done.', 'Ben again: the build is green.']) { // one voice, two answers
     provider!.answerStarted();
+    assert.deepEqual(s.entry.state.agents.filter((agent) => agent.speaking).map((agent) => agent.agentId), ['ag_ben'], 'the live mark');
+    assert.equal(s.hub.speaker(s.entry), 'ag_ben', 'what a hand-over of this answer goes to');
     provider!.said(text);
     provider!.answerDone();
   }

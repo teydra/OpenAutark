@@ -140,11 +140,11 @@ export class CallLive implements CallLiveHub {
   personCall(): CallLiveState | undefined { return this.all().find((entry) => entry.state.people.some((person) => person.state === 'in'))?.state; }
   /** The agents with this role, in roster order. */
   withRole(entry: LiveEntry, role: CallRole): CallAgentState[] { return entry.state.agents.filter((agent) => agent.role === role); }
-  /** The agent the shared voice speaks as now: the speaking one, else the floor's next (it was brought in to speak), else the lead when in, else the first in – never one with a mouth of its own. */
+  /** The agent the shared voice speaks as now: the one it is (voice.agentId), else the speaking one, else the floor's next (it was brought in to speak), else the lead when in, else the first in – never one with a mouth of its own. */
   speaker(entry: LiveEntry): string {
+    if (entry.voices.has(SHARED_VOICE) && entry.state.voice?.agentId) return entry.state.voice.agentId;
     const ins = this.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
-    const next = entry.state.floor?.next?.agentId;
-    return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === next) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? entry.state.lead;
+    return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === entry.state.floor?.next?.agentId) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? entry.state.lead;
   }
   /** The calls an agent is in or listens to. */
   callsOf(agentId: string): LiveEntry[] {
