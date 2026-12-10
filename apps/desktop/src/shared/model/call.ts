@@ -84,12 +84,9 @@ export interface CallRecord extends CallLineMeta {
   personId?: string;
   /** Team-Call: the holder's device left while another person stayed in – the call runs on, still written by its PC. */
   holderOut?: true;
-  /**
-   * Meetings 10.12.2026 (one sound per person, shared/model/call-audio.ts): the holder's handoff stamp – set when its sound was
-   * given to it (the first leg of its person, a take); it counts only while it is the highest stamp of its person's legs.
-   */
-  audio?: number;
-  /** The newest handoff stamp of this row: the audio epoch. It only grows, and every change of who has a person's sound moves it. */
+  /** Meetings 10.12.2026 (one sound per person, shared/model/call-audio.ts): per personId, the leg (callHolder form) that has the sound – written only by the PC holding the row. */
+  sound?: Record<string, string>;
+  /** The audio epoch: it only grows, and every change of who has a person's sound moves it (a device ignores an older view). */
   audioSeq?: number;
   /** Calls rebuilt (DESIGN 07.12.2026 §2.7): who was in, who listened, the engine, stops, verdicts – written at the end (runtime/calls/live/hub.ts). */
   summary?: CallSummary;
@@ -101,11 +98,7 @@ export interface CallRecord extends CallLineMeta {
 export interface CallVoiceFailure { at: number; engine: VoiceEngineId; why: string; act?: true }
 
 /** Owner 19.11.2026: a device of the person in a call beside its holder – named like the holder (callHolder of it is its id); Team-Call: with its person's name. */
-export interface CallJoin {
-  participant: string; name: string; pc?: string; person?: string; personId?: string;
-  /** Meetings 10.12.2026: this leg's handoff stamp (the holder's: CallRecord.audio) – written only by the PC that holds the row, never taken from a note. */
-  audio?: number;
-}
+export interface CallJoin { participant: string; name: string; pc?: string; person?: string; personId?: string }
 
 /** B-081: how an agent rang (chat.call): who, why (shown on every ringing device), its opening line and the deadline. */
 export interface CallRing {
@@ -344,7 +337,7 @@ declare module '../api/methods.ts' {
     'calls.realtimeClose': { params: { sessionId: string }; result: { ok: true } };
     /** Team-Call: whom this device talks to in its call – the other people's PC windows; in a meeting room every joined leg – and how the call names it. */
     /**
-     * `audio`: this device is its person's one sound leg now – it sends its mic and plays peers' audio only while this is true,
+     * `audio`: this device is its person's one sound leg now – it is to send its mic and play peers' audio only while this is true (no page or app reads it yet),
      * and plays a peer's audio only while that peer's `audio` is true (video is per joined device, with or without sound). `epoch`:
      * the row's audio epoch; an answer with a lower epoch than the device has seen is stale and ignored, and no row or a row the
      * device is not in answers audio false.

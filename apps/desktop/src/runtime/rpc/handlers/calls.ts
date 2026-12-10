@@ -145,7 +145,7 @@ export function register(table: HandlerTable): void {
     };
     if (!take) {
       let opened = false;
-      const callId = log.start(conversationId, device, ctx.signal, undefined, { opened: () => { opened = true; } });
+      const callId = log.start(conversationId, device, ctx.signal, undefined, { opened: () => { opened = true; }, handoff: handoff !== false });
       if (!opened) return answer(callId); // the chat's running call: this device is in it, its roles stay
       const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
       for (const person of place.people) {
@@ -156,7 +156,7 @@ export function register(table: HandlerTable): void {
     }
     // call-log.ts attachKind decides: answer a ring, take the person's own call (their other device stays in, quiet), or join
     // beside another person's devices.
-    const attached = log.attach(conversationId, take, device, { signal: ctx.signal, ...(handoff === false ? { handoff } : {}) });
+    const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
     const opening = taken.answered ? ringsOf(ctx.services)?.answered(conversationId, taken.callId) : undefined;

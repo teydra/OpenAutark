@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { audioEpoch, audioHeldBy, audioLegs, audioViewFresh, fenceAudio, grantAudio } from '../../../src/shared/model/call-audio.ts';
+import { audioEpoch, audioHeldBy, audioLegs, grantAudio, pinAudio, settleAudio, soundLeg, type AudioRow } from '../../../src/shared/model/call-audio.ts';
 import { callRecord, type CallRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
@@ -40,63 +40,66 @@ function setup(options: { room?: boolean } = { room: true }) {
   const log = new CallLog(() => s);
   const record = (callId: string): CallRecord => h.chats.messages(chat.id, { limit: 200 }).map((m) => callRecord(m)).find((call) => call?.id === callId)!;
   const sound = (callId: string) => [...audioLegs(record(callId))].sort();
-  /** Ben's PC tells a join (optionally the explicit handoff, asked against the epoch `seen`) or a leave of one of his legs. */
-  const ben = (callId: string, device: typeof BEN_PC, how: { left?: true; seen?: number } = {}) =>
-    servePeer(s, { op: 'note', conversationId: chat.id, callId, device, left: how.left === true, ...(how.seen !== undefined ? { handoff: { seen: how.seen } } : {}) }, 'dev_ben', log);
+  /** Ben's PC tells a join or a leave of one of his legs; `from`: the explicit handoff, asked when `from` (null: nobody) had his sound. */
+  const ben = (callId: string, device: typeof BEN_PC, how: { left?: true; from?: string | null } = {}) =>
+    servePeer(s, { op: 'note', conversationId: chat.id, callId, device, left: how.left === true, ...(how.from !== undefined ? { handoff: how.from === null ? {} : { from: how.from } } : {}) }, 'dev_ben', log);
   return { ...h, s, chat, log, record, sound, ben };
 }
 
 const ROW = { participant: 'device:pc', pc: 'dev_ava', personId: 'user:1' } as const;
-const leg = (key: string, audio?: number, extra: Record<string, unknown> = {}) => ({ participant: `device:${key}`, name: key, pc: 'dev_ava', personId: 'user:1', ...(audio !== undefined ? { audio } : {}), ...extra });
+const leg = (key: string, extra: Record<string, unknown> = {}) => ({ participant: `device:${key}`, name: key, pc: 'dev_ava', personId: 'user:1', ...extra });
+const BEN = { personId: 'user:2', pc: 'dev_ben' };
 
-test('model: one leg alone has its person\'s sound; the newest stamp wins; a tie, a stamp the epoch has not reached or none give nobody', () => {
-  assert.deepEqual([...audioLegs({ ...ROW, audioSeq: 1, audio: 1 })], ['dev_ava/device:pc'], 'the holder alone');
-  assert.deepEqual([...audioLegs({ ...ROW, audioSeq: 2, audio: 1, joined: [leg('phone', 2)] })], ['dev_ava/device:phone'], 'the newest stamp');
-  assert.deepEqual([...audioLegs({ ...ROW, audioSeq: 2, audio: 2, joined: [leg('phone', 2)] })], [], 'a tie: nobody until a handoff');
-  assert.deepEqual([...audioLegs({ ...ROW, audioSeq: 2, audio: 1, joined: [leg('phone', 9)] })], [], 'a stamp ahead of the epoch: the row is not trusted');
-  assert.deepEqual([...audioLegs({ ...ROW, audioSeq: 2, joined: [leg('phone'), leg('tablet')] })], [], 'two legs and no stamp: nobody');
-  assert.deepEqual([...audioLegs({ ...ROW, audioSeq: 2, holderOut: true, audio: 1, joined: [leg('phone'), leg('tablet')] })], [], 'the holder left: its stamp is no leg\'s');
-  assert.deepEqual([...audioLegs({ ...ROW, audioSeq: 3, audio: 1, joined: [leg('phone', 3, { personId: 'user:2', pc: 'dev_ben' })] })].sort(), ['dev_ava/device:pc', 'dev_ben/device:phone'], 'each person has one');
-  assert.deepEqual([...audioLegs({ ...ROW, joined: [leg('phone')] })], ['dev_ava/device:pc'], 'a row from before the stamps: the holder, as 3.1.182');
-  const unproven = { personId: undefined };
-  assert.equal(audioLegs({ ...ROW, personId: undefined, audioSeq: 1, audio: 1, joined: [leg('phone', 1, unproven)] }).size, 2, 'legs with no proven person are each their own: a name or label never groups them');
+test('model: one leg alone has its person\'s sound; the entry names the leg; a person with no entry has it on the holder; no holder and several legs: nobody', () => {
+  assert.deepEqual([...audioLegs({ ...ROW })], ['dev_ava/device:pc'], 'the holder alone');
+  assert.deepEqual([...audioLegs({ ...ROW, sound: { 'user:1': 'dev_ava/device:phone' }, joined: [leg('phone')] })], ['dev_ava/device:phone'], 'the entry');
+  assert.deepEqual([...audioLegs({ ...ROW, sound: { 'user:1': 'dev_ava/device:gone' }, joined: [leg('phone')] })], ['dev_ava/device:pc'], 'an entry whose leg is not there: the holder');
+  assert.deepEqual([...audioLegs({ ...ROW, joined: [leg('phone')] })], ['dev_ava/device:pc'], 'a row from before the field: the holder, as 3.1.182');
+  assert.deepEqual([...audioLegs({ ...ROW, holderOut: true, joined: [leg('phone')] })], ['dev_ava/device:phone'], 'a leg alone');
+  assert.deepEqual([...audioLegs({ ...ROW, holderOut: true, joined: [leg('phone'), leg('tablet')] })], [], 'two legs, no holder, no entry: nobody until a handoff');
+  assert.deepEqual([...audioLegs({ ...ROW, joined: [leg('phone', BEN)] })].sort(), ['dev_ava/device:pc', 'dev_ben/device:phone'], 'each person has one');
+  assert.equal(audioLegs({ ...ROW, personId: undefined, joined: [leg('phone', { personId: undefined })] }).size, 2, 'legs with no proven person are each their own: a name or label never groups them');
   assert.equal(audioHeldBy(undefined, 'dev_ava/device:pc'), false, 'no row, no sound');
+  assert.equal(soundLeg({ ...ROW, sound: { 'user:1': 'dev_ava/device:phone' }, joined: [leg('phone')] }, 'user:1'), 'dev_ava/device:phone');
+  assert.equal(soundLeg({ ...ROW }, 'user:9'), undefined, 'nobody of that person is in');
 });
 
-test('model: grantAudio moves the person\'s sound and its epoch, leaves other people alone, and is a no-op for the leg that has it', () => {
-  const row = { ...ROW, audioSeq: 2, audio: 1, joined: [leg('phone'), leg('b', 2, { personId: 'user:2', pc: 'dev_ben' })] };
+test('model: grantAudio names the leg and leaves other people alone; pinAudio writes the sound a person has by the fallback down', () => {
+  const row = { ...ROW, sound: { 'user:2': 'dev_ben/device:b' }, joined: [leg('phone'), leg('b', BEN)] };
   const moved = grantAudio(row, 'dev_ava/device:phone');
   assert.deepEqual([...audioLegs(moved)].sort(), ['dev_ava/device:phone', 'dev_ben/device:b']);
-  assert.equal(audioEpoch(moved), 3);
-  assert.equal(moved.audio, undefined, 'the holder\'s stamp went');
   assert.equal(grantAudio(moved, 'dev_ava/device:phone'), moved, 'already it');
   assert.equal(grantAudio(moved, 'dev_ava/device:nobody'), moved, 'a leg that is not in the call gets nothing');
-  const back = grantAudio(moved, 'dev_ava/device:pc');
-  assert.deepEqual([...audioLegs(back)].sort(), ['dev_ava/device:pc', 'dev_ben/device:b']);
-  assert.equal(audioEpoch(back), 4);
-  assert.equal(back.joined?.find((one) => one.participant === 'device:b')?.audio, 2, 'Ben\'s stamp is untouched');
+  assert.equal((grantAudio({ ...ROW, personId: undefined, joined: [leg('x', { personId: undefined })] }, 'dev_ava/device:x') as { sound?: unknown }).sound, undefined, 'a leg with no person has no entry');
+  assert.deepEqual(grantAudio(moved, 'dev_ava/device:pc').sound, { 'user:1': 'dev_ava/device:pc', 'user:2': 'dev_ben/device:b' });
+  assert.deepEqual(pinAudio<AudioRow>({ ...ROW, joined: [leg('phone')] }, 'user:1').sound, { 'user:1': 'dev_ava/device:pc' });
+  const pinned = pinAudio<AudioRow>({ ...ROW, sound: { 'user:1': 'dev_ava/device:pc' } }, 'user:1');
+  assert.equal(pinAudio(pinned, 'user:1'), pinned, 'written already');
 });
 
-test('model: a view older than the epoch a device has seen is stale; a row write that changes who has a sound moves the epoch', () => {
-  assert.equal(audioViewFresh(4, 3), false);
-  assert.equal(audioViewFresh(4, 4), true);
-  assert.equal(audioViewFresh(undefined, 0), true);
-  const before = { ...ROW, audioSeq: 2, audio: 1, joined: [leg('phone', 2, { personId: 'user:2' }), leg('tablet', undefined, { personId: 'user:2' })] };
-  assert.equal(audioEpoch(fenceAudio(before, { ...before, joined: [before.joined[0]] })), 2, 'a quiet leg left: nobody\'s sound changed');
-  assert.equal(audioEpoch(fenceAudio(before, { ...before, joined: [before.joined[1]] })), 3, 'the sound leg left, the quiet one is alone: it has it now');
-  const solo = { ...ROW, audioSeq: 2, holderOut: true as const, audio: 1, joined: [leg('phone'), leg('tablet', 2)] };
-  const left = { ...solo, joined: [leg('phone')] };
-  assert.equal(audioEpoch(fenceAudio(solo, left)), 3, 'the sound leg left and the other stays: it has it now, a new epoch');
-  assert.equal(audioEpoch(fenceAudio({ ...ROW, audioSeq: undefined, joined: [leg('phone')] }, { ...ROW, audioSeq: undefined })), 0, 'a row with no epoch stays as it is');
+test('model: a write settles the sound – a leaving sound leg gives it to the person\'s newest remaining leg, a holder change touches nothing, the epoch moves with who has one', () => {
+  const before = { ...ROW, audioSeq: 2, sound: { 'user:2': 'dev_ben/device:a' }, joined: [leg('a', BEN), leg('b', BEN), leg('c', BEN)] };
+  const quiet = settleAudio(before, { ...before, joined: [before.joined[0], before.joined[2]] });
+  assert.equal(audioEpoch(quiet), 2, 'a quiet leg left: nobody\'s sound changed');
+  const left = settleAudio(before, { ...before, joined: [before.joined[1], before.joined[2]] });
+  assert.equal(left.sound?.['user:2'], 'dev_ben/device:c', 'the sound leg left, two stay: the newest has it, in the same write');
+  assert.equal(audioEpoch(left), 3);
+  const last = settleAudio(left, { ...left, joined: [] });
+  assert.equal(last.sound, undefined, 'the last leg of a person takes its entry along');
+  const ben = { participant: 'device:a', pc: 'dev_ben', personId: 'user:2', audioSeq: 2, sound: { 'user:2': 'dev_ben/device:b' }, joined: [leg('b', BEN), leg('c', BEN)] };
+  const handOn = { ...ben, participant: 'device:b', joined: [leg('a', BEN), leg('c', BEN)] };
+  assert.equal(settleAudio(ben, handOn), handOn, 'the holder changed (the sound leg is the holder now): the same legs, nothing moves');
+  assert.equal(audioEpoch(settleAudio<AudioRow>({ ...ROW }, { ...ROW, joined: [leg('x', BEN)] })), 1, 'another person\'s leg comes in with its sound: a new epoch');
+  const same = { ...ROW };
+  assert.equal(settleAudio(same, same), same);
 });
 
 test('row holder person: the first leg has the sound; a second leg that did not ask stays quiet; the explicit Join moves it and back', () => {
   const h = setup();
   const callId = h.log.start(h.chat.id, AVA);
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc']);
-  assert.equal(h.record(callId).audioSeq, 1);
   h.log.joinDevice(h.chat.id, callId, AVA_PHONE); // the plain join (a reconnect, an automatic one)
-  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc'], 'a repeated join takes nothing');
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc'], 'a plain join takes nothing');
   assert.equal(h.log.attach(h.chat.id, callId, AVA_TABLET, { handoff: false }).kind, 'join', 'a join that did not ask stays a leg');
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc']);
   assert.equal(h.record(callId).joined?.length, 2);
@@ -108,7 +111,25 @@ test('row holder person: the first leg has the sound; a second leg that did not 
   assert.deepEqual(h.sound(callId), ['dev_ava/device:phone'], 'still the handset');
   h.log.attach(h.chat.id, callId, AVA);
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc']);
-  assert.ok(audioEpoch(h.record(callId)) >= 3, 'every move moved the epoch');
+  assert.ok(audioEpoch(h.record(callId)) >= 2, 'every move moved the epoch');
+});
+
+test('MUST 1: an implicit join – a speech line, the audio port, a reconnect – of a second device never brings the person\'s sound; only handoff true does', () => {
+  const h = setup();
+  const callId = h.log.start(h.chat.id, AVA);
+  const benPc = { key: 'bpc', name: 'bench', personId: 'user:2' }, benPhone = { key: 'bphone', name: 'handset', personId: 'user:2' };
+  h.log.start(h.chat.id, benPc); // Ben's first device comes into Ava's running call: it has his sound
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:bpc', 'dev_ava/device:pc']);
+  assert.equal(h.log.start(h.chat.id, benPhone), callId, 'a speech line from his handset (messages.ts) joins the call');
+  assert.equal(h.record(callId).joined?.some((one) => one.participant === 'device:bphone'), true, 'it is in');
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:bpc', 'dev_ava/device:pc'], 'and has no sound');
+  const benTablet = { key: 'btablet', name: 'tablet', personId: 'user:2' };
+  h.log.attach(h.chat.id, callId, benTablet, {}); // the audio port and the realtime session pass no option
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:bpc', 'dev_ava/device:pc']);
+  h.log.attach(h.chat.id, callId, benPhone, { handoff: true }); // the page's Join
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:bphone', 'dev_ava/device:pc'], 'the explicit Join moves it');
+  assert.equal(h.log.start(h.chat.id, benTablet, undefined, undefined, { handoff: false }), callId);
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:bphone', 'dev_ava/device:pc'], 'calls.start with handoff false changes nothing');
 });
 
 test('non-holder person: Ben\'s first leg has the sound, a second leg and a late or repeated note take nothing, his explicit handoff moves it once', () => {
@@ -121,23 +142,44 @@ test('non-holder person: Ben\'s first leg has the sound, a second leg and a late
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc'], 'not by join order');
   h.ben(callId, BEN_MOBILE); // the same note again
   assert.equal(audioEpoch(h.record(callId)), afterFirst, 'a repeated plain note changes nothing');
-  const seen = audioEpoch(h.record(callId));
-  h.ben(callId, BEN_MOBILE, { seen }); // the explicit handoff to the handset
+  h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' }); // the explicit handoff to the handset
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile'], 'the handset has it, the laptop is quiet');
   assert.equal(h.record(callId).participant, 'device:pc', 'Ava still holds the row');
   assert.equal(h.record(callId).personId, 'user:1');
   const moved = audioEpoch(h.record(callId));
-  h.ben(callId, BEN_PC, { seen }); // a late handoff asked against the old epoch (delivered after the move)
+  h.ben(callId, BEN_PC, { from: 'dev_ben/device:pc' }); // a late handoff asked when the laptop had it (delivered after the move)
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile'], 'the late note moves nothing back');
-  assert.equal(audioEpoch(h.record(callId)), moved);
-  h.ben(callId, BEN_MOBILE, { seen }); // the handset's own note again
+  h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' }); // the handset's own note again
   assert.equal(audioEpoch(h.record(callId)), moved, 'a repeated handoff is no new move');
-  h.ben(callId, BEN_PC, { seen: moved }); // the laptop asks again against the current epoch
+  h.ben(callId, BEN_PC, { from: 'dev_ben/device:mobile' }); // the laptop asks again, seeing where it is now
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc']);
-  for (const step of [afterFirst, seen, moved]) assert.ok(step <= audioEpoch(h.record(callId)), 'the epoch only grows');
+  for (const step of [afterFirst, moved]) assert.ok(step <= audioEpoch(h.record(callId)), 'the epoch only grows');
 });
 
-test('leaving: a quiet device leaves without moving the sound; the sound leg leaves and the one left has it, with two left nobody until a handoff', () => {
+test('MUST 2: a note carries no person – a PC\'s note naming the holder\'s personId joins as that PC\'s person and leaves the holder\'s sound where it is', () => {
+  const h = setup();
+  const callId = h.log.start(h.chat.id, AVA);
+  h.log.joinDevice(h.chat.id, callId, AVA_PHONE);
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc']);
+  const forged = { ...BEN_MOBILE, personId: 'user:1', person: 'Ava' };
+  h.ben(callId, forged, { from: 'dev_ava/device:pc' }); // an explicit handoff, as if it were Ava's
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile'], 'Ava\'s sound stayed on her office PC; the leg is Ben\'s first, with his own');
+  assert.equal(h.record(callId).joined?.find((one) => one.participant === 'device:mobile')?.personId, 'per_ben', 'the person comes from the link');
+});
+
+test('MUST 3: a handoff is checked against the leg that had this person\'s sound – another person joining or leaving meanwhile does not decline it', () => {
+  const h = setup();
+  const callId = h.log.start(h.chat.id, AVA);
+  h.ben(callId, BEN_PC);
+  h.ben(callId, BEN_MOBILE);
+  const e = audioEpoch(h.record(callId)); // Ben's handset asks while the laptop has it: the row is at epoch e
+  h.log.attach(h.chat.id, callId, AVA_PHONE); // Ava moves her own sound meanwhile: the row's epoch moves, Ben's sound does not
+  assert.ok(audioEpoch(h.record(callId)) > e);
+  h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' }); // his note arrives
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:phone', 'dev_ben/device:mobile'], 'Ben has it on the handset');
+});
+
+test('leaving: a quiet device leaves without moving the sound; the sound leg leaves and the person\'s newest remaining leg has it', () => {
   const h = setup();
   const callId = h.log.start(h.chat.id, AVA);
   h.ben(callId, BEN_PC);
@@ -147,19 +189,18 @@ test('leaving: a quiet device leaves without moving the sound; the sound leg lea
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc'], 'the quiet one left: the laptop stays in with the sound');
   assert.equal(audioEpoch(h.record(callId)), before);
   h.ben(callId, BEN_MOBILE);
-  h.ben(callId, BEN_MOBILE, { seen: audioEpoch(h.record(callId)) });
+  h.ben(callId, BEN_MOBILE, { from: 'dev_ben/device:pc' });
   h.ben(callId, BEN_PC, { left: true });
   assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:mobile'], 'the sound leg left: the handset is alone');
-  // three legs of Ben, the sound one leaves: two are left and nobody was asked
   const tablet = { ...BEN_PC, participant: 'device:tablet', name: 'tablet' };
   h.ben(callId, BEN_PC);
   h.ben(callId, tablet);
   const sound = audioEpoch(h.record(callId));
   h.ben(callId, BEN_MOBILE, { left: true });
-  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc'], 'two quiet legs of Ben, none asked: no sound for him');
-  assert.ok(audioEpoch(h.record(callId)) > sound, 'and the epoch moved when his sound went');
-  h.ben(callId, tablet, { seen: audioEpoch(h.record(callId)) });
-  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:tablet'], 'his handoff gives it');
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:tablet'], 'the handset had it: the newest of the two left has it, in the same write');
+  assert.ok(audioEpoch(h.record(callId)) > sound, 'and the epoch moved when his sound moved');
+  h.ben(callId, BEN_PC, { from: 'dev_ben/device:tablet' });
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:pc', 'dev_ben/device:pc'], 'his handoff moves it on');
 });
 
 test('room: the holder with the sound leaves and its one quiet device has it; a quiet holder\'s leave keeps the sound leg', () => {
@@ -169,7 +210,6 @@ test('room: the holder with the sound leaves and its one quiet device has it; a 
   h.log.end(callId, 'pc');
   assert.equal(h.record(callId).participant, 'device:phone');
   assert.deepEqual(h.sound(callId), ['dev_ava/device:phone'], 'the one left has it');
-  assert.equal(h.record(callId).audio, undefined, 'the leaving holder\'s stamp did not stay on the row');
   assert.equal(h.log.attach(h.chat.id, callId, AVA, { handoff: false }).kind, 'join'); // back in beside the handset, a quiet leg (did not ask)
   h.log.joinDevice(h.chat.id, callId, AVA_TABLET);
   assert.deepEqual(h.sound(callId), ['dev_ava/device:phone'], 'the tablet is quiet');
@@ -178,16 +218,17 @@ test('room: the holder with the sound leaves and its one quiet device has it; a 
   assert.equal(h.record(callId).endedAt, undefined);
 });
 
-test('room: the holder with the sound leaves, two quiet devices are left: nobody has it until the explicit Join', () => {
+test('room: the holder with the sound leaves, two quiet devices are left: the newest one has it at once', () => {
   const h = setup();
   const callId = h.log.start(h.chat.id, AVA);
   h.log.joinDevice(h.chat.id, callId, AVA_PHONE);
   h.log.joinDevice(h.chat.id, callId, AVA_TABLET);
   h.log.end(callId, 'pc');
-  assert.deepEqual(h.sound(callId), [], 'no join order picks one');
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:tablet'], 'the tablet joined last (the phone holds the row now, quiet)');
   assert.equal(h.record(callId).endedAt, undefined, 'both stay in the meeting');
-  h.log.attach(h.chat.id, callId, AVA_TABLET);
-  assert.deepEqual(h.sound(callId), ['dev_ava/device:tablet']);
+  assert.equal(h.record(callId).participant, 'device:phone');
+  h.log.attach(h.chat.id, callId, AVA_PHONE); // the holder\'s own Join brings its person\'s sound back
+  assert.deepEqual(h.sound(callId), ['dev_ava/device:phone'], 'the explicit Join moves it');
 });
 
 test('calls.peers: every joined device is a peer, and the row says whose audio is live – with the epoch, and false without a row or a seat', () => {

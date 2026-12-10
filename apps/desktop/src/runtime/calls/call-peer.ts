@@ -13,7 +13,7 @@
 // receiving PC checks that the sending PC is the device's PC, the call runs here in that chat, and an employee is a member
 // of that chat. Audio never passes here: it goes straight between the devices (ui/chat/call/people-audio.ts).
 // calls.peers also says whose audio is live (`audio`, read from the row – shared/model/call-audio.ts): a device sends and
-// plays audio only while its own `audio` is true, and plays a peer's only while that peer's `audio` is true.
+// plays audio only while its own `audio` is true, and plays a peer's only while that peer's `audio` is true (no page or app reads it yet).
 // Owns: that method, the peers and who counts as another person. Never: audio, or writes of the call row (call-log.ts).
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -60,7 +60,7 @@ const roomLeg = (device: CallJoin): boolean => !!device.pc && device.participant
 
 /** This PC's own legs, as its CallLog holds them (S1); the RPC handlers and wiring.ts pass it. */
 export type LiveLegs = Pick<CallLog, 'live'>;
-/** S1: the leg `who` of this PC is in the call by its own connection (no log given – a test without one –: the row decides). */
+/** S1: the leg `who` of this PC is in the call by its own connection. */
 function liveHere(log: LiveLegs, conversationId: string, callId: string, who: string): boolean {
   return log.live(conversationId, callId, who.slice(who.indexOf('/device:') + '/device:'.length));
 }
@@ -118,7 +118,8 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
     if (!noted || noted.device.pc !== from || record.pc !== pc) throw new WorkforceError('forbidden', 'Only the device\'s own PC tells its join, to the PC holding the call.');
     const fromPc = callDevices(record).filter((device) => device.pc === from && device.participant.startsWith('device:'));
     if (!noted.left && !fromPc.some((device) => callHolder(device) === callHolder(noted.device)) && fromPc.length >= LEGS_PER_PC) throw new WorkforceError('forbidden', `One PC adds at most ${LEGS_PER_PC} devices to a call.`);
-    s.chats.send(deviceNote(o.conversationId, o.callId, noted.device, noted.left, noted.hungUp, noted.handoff));
+    const device = { ...noted.device, personId: link?.kind === 'employee' ? link.personId : `pc:${from}` }; // the person comes from the link, never from the note: a PC tells only its own people's legs
+    s.chats.send(deviceNote(o.conversationId, o.callId, device, noted.left, noted.hungUp, noted.handoff));
     return { ok: true };
   }
   const data = o.op === 'signal' ? callSignal(o.data) : undefined;
