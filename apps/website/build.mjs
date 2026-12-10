@@ -126,7 +126,7 @@ await out('site.webmanifest', JSON.stringify({
 // Pages whose visible text names the current version change with every release; the others carry the date of their last edit.
 const releasePages = ['', 'access', 'brand', 'changelog', 'compare', 'download', 'how-it-works', 'product',
   ...platforms.filter((p) => p.file).map((p) => `download/${p.id}`)];
-const lastModified = { privacy: '2026-12-03', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
+const lastModified = { privacy: '2026-12-10', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
 // The last edit that changed every page (03.12.2026: footer links to Teydra Lab, the founder and GitHub; JSON-LD sameAs).
 // No page reports an older date than this; move it when such an edit ships.
 const SITEWIDE_EDIT = '2026-12-03';
