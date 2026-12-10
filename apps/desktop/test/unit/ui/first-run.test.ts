@@ -87,7 +87,25 @@ test('08.12.2026: a key billed per use asks for paid use while it is off; the AI
   assert.equal(asksPaidUse([account({ provider: 'fal', auth: 'api_key' }), key], routing(false)), true, 'a media key beside the paid chat key changes nothing');
   const ai = readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AiCard.tsx'), 'utf8');
   assert.match(ai, /PAID_KEY_QUESTION = 'This key is billed per use\. Allow Autark to use it\?'/);
-  assert.match(ai, /asksPaidUse\(accounts\.value, settings\.value\) && \(\s*<Row label=\{PAID_KEY_QUESTION\}>\s*<ActionButton [^>]*label="Yes"[\s\S]*?updateSettings\(\{ routing: \{ allowPaidFallback: true \} \}\)/);
+  assert.match(ai, /unpaid = !silent && asksPaidUse\(accounts\.value, settings\.value, models\.value\)/);
+  assert.match(ai, /unpaid && \(\s*<Row label=\{PAID_KEY_QUESTION\}>\s*<ActionButton [^>]*label="Yes"[\s\S]*?updateSettings\(\{ routing: \{ allowPaidFallback: true \} \}\)/);
+  // 10.12.2026: an open question is not passed as if the team could answer
+  assert.match(ai, /unpaid \|\| unsigned \? CONTINUE_WITHOUT_AI : 'Continue'/);
+});
+
+test('10.12.2026 (Sara, 0.3.44): plan sign-in unfinished, a server with only a cloud model, an API key – the card asks for paid use', () => {
+  const off = { routing: { allowPaidFallback: false } } as Pick<Settings, 'routing'>;
+  const plan = account({ id: 'plan', state: 'needs_login' });
+  const ollama = account({ id: 'ollama', provider: 'ollama', auth: 'local' });
+  const key = account({ id: 'key', provider: 'anthropic', auth: 'api_key' });
+  const cloud = model({ id: 'ollama:c', provider: 'ollama', model: 'gpt-oss:120b-cloud', accounts: ['ollama'] });
+  const claude = model({ id: 'anthropic:m', provider: 'anthropic', model: 'claude-haiku', accounts: ['key'] });
+  const local = model({ id: 'ollama:l', provider: 'ollama', model: 'qwen3:8b', accounts: ['ollama'] });
+  assert.equal(asksPaidUse([plan, ollama, key], off, [cloud, claude]), true, 'before: no question, then "Work is waiting: only paid use could run it"');
+  assert.equal(asksPaidUse([ollama, key], off, [cloud, claude]), true, 'the same without a plan');
+  assert.equal(asksPaidUse([ollama, key], off, [cloud, local, claude]), false, 'a model on this PC answers');
+  assert.equal(asksPaidUse([account(), ollama, key], off, [cloud, claude]), false, 'a signed-in plan answers');
+  assert.equal(asksPaidUse([ollama], off, [cloud]), false, 'no key: nothing to pay');
 });
 
 test('the first run has only the AI and About cards: the voice, team, key-dialog and setup-notice files are gone', () => {

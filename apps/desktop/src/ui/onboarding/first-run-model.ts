@@ -85,12 +85,19 @@ export function continueWithoutAi(models: readonly ModelInfo[], accounts: readon
  * accounts/paid-lock.ts holds the work without a word) – the AI card asks before the person goes on, and after setup
  * the Tasks page's AI notice (ai-notice.ts) says it with [Allow].
  */
-export function asksPaidUse(accounts: readonly Account[], settings: Pick<Settings, 'routing'> | null | undefined): boolean {
+export function asksPaidUse(accounts: readonly Account[], settings: Pick<Settings, 'routing'> | null | undefined, models: readonly ModelInfo[] = []): boolean {
   // Only when a serving paid key is all there is: beside a plan or a local server the work runs without it, and the
   // global switch would also let paid use in where the person has a plan – more than the question says. A broken key
   // is not asked about paying.
   // A media-only key (images, voice) runs no turn, so allowing paid use would not start the team (as firstQuotaReset).
-  const usable = accounts.filter((account) => account.enabled && SERVING.has(account.state) && !MEDIA_ONLY_PROVIDERS.includes(account.provider));
+  // 10.12.2026 (Sara, 0.3.44): a server that lists only cloud models does not stand in for the key (as continueWithoutAi):
+  // the AI card never asked, and the first message then sat behind "Work is waiting: only paid use could run it". The
+  // card passes the models; the Tasks notice does not, so "can't start" is never said while such a server might answer.
+  const cloudOnly = (account: Account) => {
+    const own = models.filter((model) => model.accounts.includes(account.id));
+    return accountCharge(account) === 'free' && own.length > 0 && own.every(cloudModel);
+  };
+  const usable = accounts.filter((account) => account.enabled && SERVING.has(account.state) && !MEDIA_ONLY_PROVIDERS.includes(account.provider) && !cloudOnly(account));
   return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid');
 }
 

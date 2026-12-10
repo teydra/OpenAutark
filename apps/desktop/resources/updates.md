@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.46
+
+First start: with an API key billed per use and no other AI that can answer, the AI card now says "Continue without AI" until you answer "Allow Autark to use it?" with Yes, and it also asks when the only other thing connected is a model server with just cloud models. Before, the first message could wait behind "Work is waiting: only paid use could run it". Nothing from an older version has to be repaired; where that line shows, Allow starts the work.
+
 ## 0.3.45
 
 Models: the owner can approve a direct Anthropic API key for prepaid credits on this PC after checking that its Anthropic account has a credit balance, no payment method, and no auto-reload. With paid fallback off, Autark uses the approved key only when all eligible plans report their included quota is exhausted. If the key changes or its credits run out, Autark waits for the owner to check and confirm it again. Other API keys stay blocked.

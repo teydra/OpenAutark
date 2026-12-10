@@ -23,6 +23,8 @@
 // not on this card.
 // 08.12.2026: a key billed per use got no reply after the first run – paid use is off by default (runtime
 // accounts/paid-lock.ts) and the setup never said so. While such a key is connected, one row asks; Yes switches it on.
+// 10.12.2026 (Sara, 0.3.44): people went on past that row and their first message waited for paid use. While it is
+// unanswered the button says "Continue without AI" and the status line points to the Yes.
 // 08.12.2026 (Sara's first-setup finding): what was added with a key or a server address has a row here, one that does
 // not answer says so on it (ModelSetup `connections`), and while Continue is grey a visible line says why – not a
 // tooltip. The line's place is always there, so nothing moves when it goes.
@@ -50,25 +52,28 @@ export const PAID_KEY_QUESTION = 'This key is billed per use. Allow Autark to us
 export const CONTINUE_WAITS = 'Continue needs one AI that answers.';
 /** 09.12.2026 (Sara): a plan sign-in is open and nothing else answers. */
 export const CONTINUE_UNSIGNED = 'No AI is signed in yet – your team cannot answer until one is.';
+/** 10.12.2026: the paid-use question above is still open. */
+export const CONTINUE_UNPAID = 'Say Yes above, or your team cannot answer.';
 
 export function AiCard() {
   const [busy, setBusy] = useState<'next' | 'back' | null>(null);
   const [allowing, allow] = useBusy();
   const silent = noUsableModel(models.value, accounts.value);
   const unsigned = continueWithoutAi(models.value, accounts.value);
+  const unpaid = !silent && asksPaidUse(accounts.value, settings.value, models.value);
   const move = (which: 'next' | 'back') => {
     setBusy(which);
     goStep(which === 'next' ? nextStep('ai') : previousStep('ai'))
       .catch((error) => toastError(error, which === 'next' ? 'Could not continue' : 'Could not go back')).finally(() => setBusy(null));
   };
   return (
-    <Card id="first-run-ai" title="AI" status={<StatusLine text={silent ? CONTINUE_WAITS : unsigned ? CONTINUE_UNSIGNED : undefined} />} actions={<>
+    <Card id="first-run-ai" title="AI" status={<StatusLine text={silent ? CONTINUE_WAITS : unpaid ? CONTINUE_UNPAID : unsigned ? CONTINUE_UNSIGNED : undefined} />} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => move('back')}>Back</Button>
-      <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} onClick={() => move('next')}>{unsigned ? CONTINUE_WITHOUT_AI : 'Continue'}</Button>
+      <Button variant="primary" busy={busy === 'next'} disabled={silent || busy !== null} onClick={() => move('next')}>{unpaid || unsigned ? CONTINUE_WITHOUT_AI : 'Continue'}</Button>
     </>}>
       <div class="first-run-rows">
         <ModelSetup connections />
-        {asksPaidUse(accounts.value, settings.value) && (
+        {unpaid && (
           <Row label={PAID_KEY_QUESTION}>
             <ActionButton variant="primary" label="Yes" busy={allowing} onClick={() => void allow(() => updateSettings({ routing: { allowPaidFallback: true } }))} />
           </Row>
