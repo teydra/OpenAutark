@@ -15,14 +15,15 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import type { ConversationSettings } from '../../../shared/model/chat.ts';
+import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
 import { HINT_ID } from '../../../shared/model/model-guide.ts';
-import { chatTitleFor } from '../../chat/titles.ts';
+import { chatTitleFor, memberName } from '../../chat/titles.ts';
 import { setParent } from '../../chat/children.ts';
 import { threadNews, threadOf } from '../../tasks/thread.ts';
+import { displayTitle } from '../../../shared/text/chat-names.ts';
 import { bad, id, ids, input, num, obj, onlyKeys, optBool, optId, optIds, optMemberIds, optNum, optOneOf, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { actorOf } from '../actor.ts';
+import { actorOf, type Actor } from '../actor.ts';
 import { personChats, personMembers, personNewChat } from '../../people/rpc-chats.ts';
 import { register as registerBlocks } from './blocks.ts';
 import { registerMessages } from './messages.ts';
@@ -76,17 +77,28 @@ function settingsOf(value: unknown): Partial<ConversationSettings> | undefined {
 /** People of the organisation call these too (rpc/actor.ts decides what each sees). */
 const PEOPLE = { agent: 'open', person: 'member' } as const;
 
+/** A summary as this caller sees it, with the name the app shows them for that chat (`displayTitle`: the phone bubble reads
+ *  it here and derives none of its own). Left out for a connector, which sees its one chat, and when nothing names it. */
+function named(services: HandlerContext['services'], who: Actor, summary: ConversationSummary): ConversationSummary {
+  const seen = who.summary(summary);
+  if (who.kind === 'external') return seen;
+  const active = summary.members.filter((member) => member.leftAt === undefined);
+  const title = displayTitle(summary, active, who.id, (memberId) => memberName(services, memberId));
+  return title ? { ...seen, displayTitle: title } : seen;
+}
+
 export function register(table: HandlerTable): void {
   // ---------------------------------------------------------------- chats
   table.add('chats.list', { ...PEOPLE, params: { type: 'object', properties: { includeHidden: { type: ['boolean', 'null'] }, search: { type: ['string', 'null'], maxLength: 200 } } } }, (params, ctx) => {
     const o = input(params);
     const who = actorOf(ctx);
-    if (who.person) return personChats(ctx.services, who.person).map(who.summary); // their chats with their counts, never an app-owned one
-    return ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search: optText(o, 'search', { max: 200, allowEmpty: true }) });
+    const chats = who.person ? personChats(ctx.services, who.person) // their chats with their counts, never an app-owned one
+      : ctx.services.chats.list({ includeHidden: optBool(o, 'includeHidden'), search: optText(o, 'search', { max: 200, allowEmpty: true }) });
+    return chats.map((chat) => named(ctx.services, who, chat));
   });
   table.add('chats.get', { ...PEOPLE, external: true, params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => {
     const who = actorOf(ctx);
-    return who.summary(ctx.services.chats.summary(who.reads(id(input(params))).chat.id));
+    return named(ctx.services, who, ctx.services.chats.summary(who.reads(id(input(params))).chat.id));
   });
   table.add('chats.create', { ...PEOPLE, params: {
     type: 'object',

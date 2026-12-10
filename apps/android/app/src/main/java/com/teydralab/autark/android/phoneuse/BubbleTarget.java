@@ -1,7 +1,7 @@
 // Owns: whom a line from the bubble goes to (Mika, S9 1.12.2026, task_244tjyzf: the bubble named no recipient, and its
 // target was ui.lastConversationId – shared by the PC and the phone, moved by the PC unseen and not by opening a chat on
 // the phone). The phone keeps its own target per paired company (SharedPreferences "todo_button": "target.<deviceId>"
-// and the chat's title as last seen): the chat last opened in the Autark app on this phone (its page address
+// and the chat's name as last seen): the chat last opened in the Autark app on this phone (its page address
 // #/chat/<id>, MainActivity), or the one picked in the bubble's head. Only while the phone has none does the PC's last
 // chat (ui.state) seed it, and the seed is then kept here – nothing the PC does later moves it. The head shows the
 // recipient before any send and a tap on it changes it; a draft (words, shots, files) keeps the recipient it was shown
@@ -10,6 +10,8 @@
 // 04.12.2026: a task's room may have a stamp id now, so the id alone no longer tells it from a chat: the list and the summary
 // say it (`task: true`) – pickable and BubbleChat.target skip those; openedChat keeps skipping old task_ ids (a stamp opened
 // from a page address is taken as a chat; target() then refuses it when the summary says task).
+// 10.12.2026 (S9): a chat goes by the name the app's chat list gives it – the PC sends it (name) –, never by its id, and
+// the panel says whom Call rings under the button (callLine).
 // Pure, so a host test pins it. Never: Android classes.
 package com.teydralab.autark.android.phoneuse;
 
@@ -31,7 +33,7 @@ public final class BubbleTarget {
         return deviceId == null || deviceId.isEmpty() ? null : "target." + deviceId;
     }
 
-    /** The key of that chat's title as last seen (the head shows it at once, and the hold names it before it sends). */
+    /** The key of that chat's name as last seen (the line by Call shows it at once). */
     public static String nameKey(String deviceId) {
         return deviceId == null || deviceId.isEmpty() ? null : "target_name." + deviceId;
     }
@@ -118,14 +120,32 @@ public final class BubbleTarget {
         return BubbleChat.target(pinned, summary);
     }
 
-    /** A summary's title, or null. */
-    static String title(Object summary) {
+    /**
+     * What the app's chat list calls the chat of a chats.list or chats.get summary: the PC's `displayTitle`. An older PC
+     * sends none – then the chat's own title. Null while nothing names it (never the id).
+     */
+    static String name(Object summary) {
         if (!(summary instanceof Map)) return null;
-        Object title = ((Map<?, ?>) summary).get("title");
-        return title instanceof String && !((String) title).trim().isEmpty() ? ((String) title).trim() : null;
+        for (String key : new String[] { "displayTitle", "title" }) {
+            Object value = ((Map<?, ?>) summary).get(key);
+            if (value instanceof String && !((String) value).trim().isEmpty()) return ((String) value).trim();
+        }
+        return null;
     }
 
-    /** chats.list's chats a person can pick in the head: with an agent, not archived, no task thread, newest first; {id, title}, at most `max`. */
+    /** The call button's own words (its content description): whom a tap on it rings (`name` null: not known). */
+    static String calls(String chatId, boolean gone, String name) {
+        String line = callLine(chatId, gone, name);
+        if (line != null) return line;
+        return chatId == null || gone ? "Choose chat for call" : "Call";
+    }
+
+    /** The line under the call button, "Call <name>"; null (no line) while no chat or no name is known (offline it said a bare "Call"). */
+    static String callLine(String chatId, boolean gone, String name) {
+        return chatId == null || gone || name == null || name.trim().isEmpty() ? null : "Call " + name;
+    }
+
+    /** chats.list's chats a person can pick in the head: with an agent, not archived, no task thread, newest first; {id, name()}, at most `max`. */
     static List<String[]> pickable(Object list, int max) {
         List<Map<?, ?>> found = new ArrayList<>();
         if (list instanceof List) {
@@ -142,8 +162,7 @@ public final class BubbleTarget {
         List<String[]> rows = new ArrayList<>();
         for (Map<?, ?> chat : found) {
             if (rows.size() >= max) break;
-            String title = title(chat);
-            rows.add(new String[] { (String) chat.get("id"), title == null ? (String) chat.get("id") : title });
+            rows.add(new String[] { (String) chat.get("id"), name(chat) });
         }
         return rows;
     }
