@@ -32,6 +32,9 @@ export interface HarnessOptions {
   fetch?: (url: string, init: RequestInit) => Promise<Response>;
   /** Another service on the same database (a restart). */
   db?: Db;
+  /** A linked PC of the sync rig: its bus and its real vault. */
+  bus?: Bus;
+  secrets?: ConstructorParameters<typeof AccountServiceImpl>[0]['secrets'];
   /** B-044: what an engine lists, with the key the service hands it in-process (accounts.test). */
   listModels?: (account: Account, key: string | undefined) => Promise<Array<{ model: string }>>;
   /** B-044: the fake Codex engine's reset redemption (accounts.useReset). */
@@ -59,7 +62,7 @@ export interface HarnessOptions {
 export function harness(options: HarnessOptions = {}) {
   const db = options.db ?? new Db(':memory:');
   migrate(db);
-  const bus = new Bus((error) => { throw error; });
+  const bus = options.bus ?? new Bus((error) => { throw error; });
   const clock = new ManualClock();
   /** What the default-home status commands report. */
   const login = { codex: true, claude: false };
@@ -104,7 +107,7 @@ export function harness(options: HarnessOptions = {}) {
   const made: string[] = [];
   const offline = async (): Promise<Response> => { throw new Error('offline'); };
   service = new AccountServiceImpl({
-    db, bus, clock, paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets, signInUrlMs: options.signInUrlMs ?? 0,
+    db, bus, clock, paths: { accounts: options.accounts ?? ACCOUNTS, ...(options.data ? { data: options.data } : {}) }, env, homeDir: options.homeDir ?? path.resolve('data', 'home'), finder: options.finder ?? fakeFinder(clis), supervisor, secrets: options.secrets ?? secrets, signInUrlMs: options.signInUrlMs ?? 0,
     engines: () => ({ get: (id: EngineId) => options.realEngine?.(id) ?? engine(id), all: () => [] }),
     log: options.log, demo: options.demo, testProfile: options.testProfile ?? false,
     mkdir: options.realMkdir ? undefined : async (dir) => { made.push(dir); },
