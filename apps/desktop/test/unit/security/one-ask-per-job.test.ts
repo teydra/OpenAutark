@@ -303,3 +303,36 @@ test('late job yes authorizes nothing; the resumed step asks once, then runs', a
   assert.equal(asks.length, 1);
   assert.ok(results.every((result) => result.includes('ran')));
 });
+
+test('unknown app: a late yes cannot tap; a new ask with an on-time yes taps exactly once', async () => {
+  const h = setup('en');
+  const controller = new AbortController();
+  const registry = new Registry({ services: () => h.services });
+  let actions = 0;
+  for (const tool of tools(false, {})) registry.register(tool.name === 'phone.tap'
+    ? { ...tool, run: async () => { actions++; return { content: [{ type: 'text' as const, text: 'ran' }] }; } }
+    : tool);
+  const ctx: ToolContext = { agent: h.org.require('ag_clara'), runId: 'run_unknown', conversationId: h.chat.id, mode: 'general', services: h.services, signal: controller.signal, status: () => {} };
+  const waitForAsk = async () => {
+    for (let i = 0; i < 250 && !h.sec.requests().length; i++) await new Promise((resolve) => setTimeout(resolve, 2));
+    assert.equal(h.sec.requests().length, 1, 'exactly one pending ask');
+    return h.sec.requests()[0];
+  };
+
+  const first = registry.call('phone.tap', { x: 1, y: 1 }, ctx, 'unknown_first');
+  const old = await waitForAsk();
+  assert.equal(old.sentence, 'I want to use your phone.');
+  controller.abort();
+  await first;
+  h.sec.answer(old.id, 'once');
+  assert.equal(actions, 0, 'late approval cannot perform the abandoned tap');
+
+  const resumed = registry.call('phone.tap', { x: 1, y: 1 }, { ...ctx, runId: 'run_unknown_resumed', signal: new AbortController().signal }, 'unknown_resumed');
+  const fresh = await waitForAsk();
+  assert.notEqual(fresh.id, old.id, 'the resumed tap needs a new approval');
+  h.sec.answer(fresh.id, 'once');
+  const result = await resumed;
+  assert.ok(JSON.stringify(result).includes('ran'));
+  assert.equal(actions, 1, 'on-time approval performs exactly one tap');
+  assert.equal(h.sec.requests().length, 0, 'no extra ask remains');
+});
