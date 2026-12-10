@@ -4,7 +4,11 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
 import { BUSY_FLOOR, BUSY_MAX_MS, TurnMemoryGate } from '../../../src/runtime/agents/dispatch-memory.ts';
-import { personWaits, type WakeGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
+import { personWaits } from '../../../src/runtime/agents/awaited-line.ts';
+import type { WakeGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
+import { markAddressed } from '../../../src/runtime/chat/addressed.ts';
+import { Db } from '../../../src/runtime/db/database.ts';
+import { migrate } from '../../../src/runtime/db/migrate.ts';
 
 const GIB = 1024 ** 3;
 const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -89,16 +93,21 @@ test('a burst of starts counts before the event loop shows it', async () => {
   assert.equal(f.started.length, 10); // BUSY_LAG_MS / 30 ms
 });
 
-test('a person waits on their answer, their retry and their unseen line – not on a colleague or a task', () => {
-  const chats = (authorKind: 'human' | 'agent') => ({
-    members: () => [{ memberId: 'ag_me', readSeq: 3 }],
-    messages: () => [{ authorId: authorKind === 'human' ? 'human' : 'ag_other', authorKind }],
-  }) as unknown as Parameters<typeof personWaits>[0];
-  const group = (reason: WakeGroup['reason'], more: Partial<WakeGroup> = {}) => ({ reason, conversationId: 'ch_1', wakes: [], ...more }) as WakeGroup;
-  assert.equal(personWaits(chats('human'), 'ag_me', group('message')), true);
-  assert.equal(personWaits(chats('agent'), 'ag_me', group('message')), false);
-  assert.equal(personWaits(chats('agent'), 'ag_me', group('answer')), true);
-  assert.equal(personWaits(chats('agent'), 'ag_me', group('manual')), true);
-  assert.equal(personWaits(chats('agent'), 'ag_me', group('message', { conversationId: undefined, origin: { source: 'float', label: 'Float bar' } })), true);
-  assert.equal(personWaits(chats('human'), 'ag_me', group('task')), false);
+test('a person waits on their answer, their retry and an unseen line meant for the agent – not on a line it only reads', (t) => {
+  const db = new Db(':memory:');
+  t.after(() => db.close());
+  migrate(db);
+  const line = { conversationId: 'ch_1', seq: 4, authorId: 'human', authorKind: 'human' as const, kind: 'text' as const, silent: false };
+  const services = {
+    db,
+    chats: { members: () => [{ memberId: 'ag_me', readSeq: 3 }, { memberId: 'ag_other', readSeq: 3 }], messages: () => [line] },
+  } as unknown as Parameters<typeof personWaits>[0];
+  markAddressed({ db }, line, ['ag_me']); // a group line addressed to ag_me: ag_other only reads it
+  const waits = (agentId: string, reason: WakeGroup['reason'], origin?: WakeGroup['origin'], chatId: string | undefined = 'ch_1') =>
+    personWaits(services, agentId, { reason, origin }, chatId);
+  assert.equal(waits('ag_me', 'message'), true);
+  assert.equal(waits('ag_other', 'message'), false);
+  assert.equal(waits('ag_other', 'answer'), true);
+  assert.equal(waits('ag_other', 'manual'), true);
+  assert.equal(personWaits(services, 'ag_other', { reason: 'message', origin: { source: 'float', label: 'Float bar' } }, undefined), true);
 });

@@ -222,23 +222,6 @@ const byPerson = (message: Message): boolean => message.authorKind === 'human' |
   || (message.authorKind === 'external' && !isExternalAgent(message.authorId)); // a bridged contact is a person too
 
 /**
- * A person waits on this group's turn: their answer or retry, a line from their phone bubble or float bar, or a line of
- * theirs in its chat the agent has not seen. The turn gate lets such a turn go first (dispatch-memory.ts).
- */
-export function personWaits(chats: Pick<ChatService, 'members' | 'messages'>, agentId: string, group: WakeGroup): boolean {
-  if (group.reason === 'answer' || group.reason === 'manual') return true;
-  if (group.reason !== 'message') return false;
-  if (group.origin?.source === 'phone' || group.origin?.source === 'float') return true;
-  if (!group.conversationId) return false;
-  try {
-    const member = chats.members(group.conversationId).find((item) => item.memberId === agentId && !item.leftAt);
-    return Boolean(member) && chats.messages(group.conversationId, { afterSeq: member!.readSeq, limit: 200 }).some((message) => message.authorId !== agentId && byPerson(message));
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Runde „Halb“ 21.11.2026 (one turn takes what is due at its start): the groups of `rest` whose lines and notes ride along in
  * `group`'s turn, each under its chat's label (agents/turn-riders.ts) – instead of a turn of their own that reads my whole
  * context again. `group` still decides what the turn is about. Only a chat group without task and outside source rides: a

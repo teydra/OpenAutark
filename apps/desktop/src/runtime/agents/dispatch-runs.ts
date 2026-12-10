@@ -51,7 +51,8 @@ import { newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { StopKind, TurnControl, TurnOutcome, TurnRequest } from './turn-types.ts';
 import type { LiveRoute } from './turn-attempt.ts'; // B-083: TurnRoute with the temperature
-import { notesOf, personWaits, wakeIds, type WakeGroup } from './dispatch-groups.ts';
+import { notesOf, wakeIds, type WakeGroup } from './dispatch-groups.ts';
+import { personWaits } from './awaited-line.ts';
 import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
@@ -104,7 +105,7 @@ export interface RunEntry {
   ridden?: boolean;
   /** 04.12.2026: every wake of its group was a check-in and none rode along (runtime/idle counts such turns). */
   checkIn?: boolean;
-  /** A person waits on this turn (dispatch-groups.ts personWaits): the turn gate lets it go first. */
+  /** A person waits on this turn (awaited-line.ts personWaits): the turn gate lets it go first. */
   person?: boolean;
   /** 04.12.2026: how its executor ended (a crash: 'failed' with the error) – the check-in's table reads it in finish. */
   outcome?: IdleOutcome;
@@ -212,7 +213,7 @@ export class RunningTurns {
       ...(riders.length ? { riderWakeIds: wakeIds(riders) } : {}),
     });
     if (!riders.length && group.wakes.length && group.wakes.every(isCheckInWake)) entry.checkIn = true;
-    if (personWaits(services.chats, agent.id, group)) entry.person = true;
+    if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
     this.launch(services, entry, {
       runId: entry.runId, agentId: agent.id, conversationId: group.conversationId, taskId: group.taskId,
       reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}),
