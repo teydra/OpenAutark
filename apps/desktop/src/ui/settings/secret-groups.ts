@@ -171,7 +171,7 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
  * The summary line of an import (counts only). `from`: a file the person chose (default – after a password export, that the file
  * can go), a browser read directly ("browser": there is no file) or the guided export ("exported": Autark deleted the file).
  */
-export function importLine(result: SecretImportSummary, from: 'file' | 'browser' | 'exported' = 'file'): string {
+export function importLine(result: SecretImportSummary, from: 'file' | 'browser' | 'exported' = 'file', checks = true): string {
   const parts = [
     result.added ? plural(result.added, 'login added', 'logins added') : '',
     result.cards ? plural(result.cards, 'card added', 'cards added') : '',
@@ -181,7 +181,7 @@ export function importLine(result: SecretImportSummary, from: 'file' | 'browser'
     result.skipped ? `${result.skipped} skipped` : '',
     result.failed ? `${result.failed} not readable` : '',
   ].filter(Boolean);
-  const review = result.reviewer ? ` ${result.reviewer} now names, describes and checks them.` : '';
+  const review = result.reviewer ? ` ${result.reviewer} now ${checks ? 'names, describes and checks' : 'names and describes'} them.` : ''; // checks: the sign-in test, which a browser import runs only when ticked
   // only a known manager's export that came in completely may go (the agent tool deletes exactly those, tools/builtin/secrets.ts)
   const complete = !result.failed && !result.skipped && result.format !== 'a password export';
   const file = from === 'exported' ? ' Imported – the exported file is deleted.'

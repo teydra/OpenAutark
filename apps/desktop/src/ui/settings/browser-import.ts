@@ -23,12 +23,12 @@ export function takeIds(sources: readonly BrowserSource[], ticked: ReadonlySet<s
 export const sourceText = (source: BrowserSource): string => source.label;
 
 /** The line after a wait that ran out: with a CSV left behind it did arrive – it was just not one Autark takes. */
-export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}.` : `No export file from ${label} arrived. Click Export… to try again.`);
+export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}` : `No export file from ${label} arrived. Click Export… to try again.`);
 
-/** The line after a cancelled or timed-out export that left CSVs behind: their names, so the person can delete the plain-text file. */
-export function leftLine(names: readonly string[] | undefined): string | undefined {
-  if (!names?.length) return undefined;
-  return `${names.length === 1 ? 'This exported file is' : 'These exported files are'} still in your Downloads folder – delete ${names.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${names.join(', ')}`;
+/** The line after a cancelled or timed-out export that left CSVs behind: their paths, so the person can delete the plain-text file. */
+export function leftLine(files: readonly string[] | undefined): string | undefined {
+  if (!files?.length) return undefined;
+  return `${files.length === 1 ? 'This exported file is' : 'These exported files are'} still on this PC – delete ${files.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${files.join(', ')}`;
 }
 
 /** What a browser said about rows it could not open (browser-import.ts): in its own words, else "<name>: <reason>"; at most three. */
@@ -39,6 +39,6 @@ export function reasonLines(results: readonly SecretImportSummary[]): string[] {
 }
 
 /** The lines after "Take": one importLine per source, then the reasons. */
-export function takenLines(results: readonly SecretImportSummary[]): string[] {
-  return [...results.map((result) => importLine(result, 'browser')), ...reasonLines(results)];
+export function takenLines(results: readonly SecretImportSummary[], checks = false): string[] {
+  return [...results.map((result) => importLine(result, 'browser', checks)), ...reasonLines(results)];
 }

@@ -23,11 +23,19 @@ export function exportAddress(browser: BrowserKind): string {
   return addressOf(browser === 'edge' ? 1 : browser === 'firefox' ? 2 : 0);
 }
 
-/** The one line the panel shows after Export… opened that page – what to click there; Autark does the rest. */
-export function exportInstruction(browser: BrowserKind): string {
-  return browser === 'firefox'
-    ? 'In the window that opened, click ⋯ › Export logins. Autark does the rest.'
-    : 'In the window that opened, click Export passwords. Autark does the rest.';
+/**
+ * Whether the browser opens an export address given on its command line: Firefox does; the Chromium family drops chrome://
+ * and edge:// addresses there (a New Tab appears – real Windows run, and Chrome 159 on Linux, 10.12.2026), so for those the
+ * panel copies the address and says where to paste it.
+ */
+export const opensExportPage = (browser: BrowserKind): boolean => browser === 'firefox';
+
+/** The one line the panel shows after Export… opened the browser – what to do there; `copied`: the page's address is on the clipboard. */
+export function exportInstruction(browser: BrowserKind, copied = false): string {
+  const rest = 'save the file where the dialog suggests – Autark does the rest. It may ask for your PIN or password.';
+  if (opensExportPage(browser)) return `In the window that opened, click ⋯ › Export logins and ${rest}`;
+  const click = browser === 'edge' ? 'Settings › Export passwords' : 'Export passwords';
+  return `In the window that opened, paste ${exportAddress(browser)}${copied ? ' (copied)' : ''} into the address bar, press Enter, click ${click} and ${rest}`;
 }
 
 /**
@@ -56,5 +64,5 @@ export interface BrowserSource {
 /** What the guided export came to (secrets.browserExport): the import's results, or why none. */
 export type GuidedOutcome = 'imported' | 'cancelled' | 'timeout';
 
-/** The answer of secrets.browserExport: how it ended, the import's summary, and – when no import happened – the export files still in Downloads (names only). */
+/** The answer of secrets.browserExport: how it ended, the import's summary, and – when no import happened – the password CSVs still in Downloads or Documents (their paths). */
 export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; left?: string[] }

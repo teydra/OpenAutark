@@ -3,13 +3,13 @@
 // browser Autark can read here with a tick, one that exports a file (every browser on Windows,
 // Firefox everywhere) with an Export… button – and Take all / Take selected / Cancel. One component for Settings › Secrets
 // (SecretRows.tsx, in the band's slot) and the first-run card (onboarding/BrowsersCard.tsx), so the list and its words exist once.
-// Export…: the browser's own export page opens, the panel says in one line what to click there, then Autark takes the file
-// from Downloads itself (secrets.browserExport) and deletes it – the person never chooses a file. The results are the existing
+// Export…: the browser opens (Firefox on its export page; a Chromium address is copied instead), the panel says in one line
+// what to do there, then Autark takes the file from Downloads or Documents itself (secrets.browserExport) and deletes it – the person never chooses a file. The results are the existing
 // import summary lines (secret-groups.ts importLine), one per source, as after several files.
 // Owns: this panel's state and calls. Never: sees a password – the runtime reads, stores and answers with counts.
 
 import { useEffect, useState } from 'preact/hooks';
-import { exportInstruction, type BrowserSource } from '../../shared/model/browser-export.ts';
+import { exportInstruction, opensExportPage, type BrowserSource } from '../../shared/model/browser-export.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
 import { directSources, leftLine, sourceText, startTicks, takeIds, takenLines, timeoutLine } from './browser-import.ts';
@@ -21,7 +21,7 @@ export const FIND_TITLE = 'Browser passwords found on this PC';
 export const NONE_FOUND = 'No browser with saved passwords was found on this PC. If you have an export file, close this and use Choose file….';
 export const MERGE_NOTE = 'Duplicates with what you already have are merged automatically';
 /** Said before the import: imported logins are catalog entries like any other, so they go to the linked PCs (devices/sync/kinds/secrets.ts). */
-export const SYNC_NOTE = 'Imported logins are also copied to your other linked PCs, like every saved login.';
+export const SYNC_NOTE = 'Imported logins are also copied to your other linked PCs, like every saved login';
 export const CHECK_LABEL = 'Also let my agents test these logins by signing in (optional)';
 
 export function BrowserImportPanel(props: {
@@ -55,7 +55,7 @@ export function BrowserImportPanel(props: {
     setLines([{ text: 'Importing…', tone: 'muted' }]);
     try {
       const { results } = await rpc.call('secrets.browserImport', { ids, check });
-      setLines(takenLines(results).map((text) => ({ text, tone: 'ok' as const })));
+      setLines(takenLines(results, check).map((text) => ({ text, tone: 'ok' as const })));
       props.onImported();
     } catch (error) { setLines([{ text: errorText(error), tone: 'error' }]); } finally { setBusy(false); }
   };
@@ -63,13 +63,15 @@ export function BrowserImportPanel(props: {
     if (busy) return;
     setBusy(true);
     setWaiting(source.id);
-    setLines([{ text: exportInstruction(source.browser), tone: 'muted' }]);
+    // A Chromium browser drops the address Autark would open it with: it goes to the clipboard, and the line names it too.
+    const copied = !opensExportPage(source.browser) && await navigator.clipboard.writeText(source.page!).then(() => true, () => false);
+    setLines([{ text: exportInstruction(source.browser, copied), tone: 'muted' }]);
     try {
       const { outcome, result, left } = await rpc.call('secrets.browserExport', { id: source.id, check });
       const stray = leftLine(left);
       if (outcome === 'imported' && result) {
         setExported((now) => new Set(now).add(source.id));
-        setLines([{ text: importLine(result, 'exported'), tone: 'ok' }]);
+        setLines([{ text: importLine(result, 'exported', check), tone: 'ok' }]);
         props.onImported();
       } else {
         setLines([
@@ -103,7 +105,7 @@ export function BrowserImportPanel(props: {
         ))}
       </ul>
       {sources === undefined && <p class="browser-line muted" role="status">Looking…</p>}
-      {Boolean(sources?.length) && <p class="browser-note">{MERGE_NOTE}. {SYNC_NOTE}</p>}
+      {Boolean(sources?.length) && <p class="browser-note">{MERGE_NOTE}. {SYNC_NOTE}.</p>}
       {Boolean(sources?.length) && <label class="secret-pick browser-check"><input type="checkbox" checked={check} disabled={busy} onChange={() => setCheck((now) => !now)} /> {CHECK_LABEL}</label>}
       <div class="browser-lines" role="status">
         {lines.map((line, at) => <p key={at} class={`browser-line ${line.tone}`}>{line.text}</p>)}

@@ -47,16 +47,16 @@ test('the lines after Take: one import summary per source, no "export file" sent
 test('after a cancel or timeout the panel names the exported files still in Downloads', () => {
   assert.equal(leftLine(undefined), undefined);
   assert.equal(leftLine([]), undefined);
-  assert.equal(leftLine(['Chrome Passwords.csv']), 'This exported file is still in your Downloads folder – delete it, it holds passwords as plain text: Chrome Passwords.csv');
+  assert.equal(leftLine(['Chrome Passwords.csv']), 'This exported file is still on this PC – delete it, it holds passwords as plain text: Chrome Passwords.csv');
   assert.match(leftLine(['a.csv', 'b.csv'])!, /^These exported files are .* delete them, .*: a\.csv, b\.csv$/);
   assert.equal(timeoutLine('Firefox', false), 'No export file from Firefox arrived. Click Export… to try again.');
-  assert.equal(timeoutLine('Firefox', true), 'Nothing was imported from Firefox.');
+  assert.equal(timeoutLine('Firefox', true), 'Nothing was imported from Firefox');
 });
 
 test('before the import the panel says that logins sync to linked PCs, and offers the sign-in test unticked', () => {
   const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
-  assert.match(panel, /SYNC_NOTE = 'Imported logins are also copied to your other linked PCs, like every saved login\.'/);
-  assert.match(panel, /<p class="browser-note">\{MERGE_NOTE\}\. \{SYNC_NOTE\}<\/p>/);
+  assert.match(panel, /SYNC_NOTE = 'Imported logins are also copied to your other linked PCs, like every saved login'/);
+  assert.match(panel, /<p class="browser-note">\{MERGE_NOTE\}\. \{SYNC_NOTE\}\.<\/p>/);
   assert.match(panel, /\[check, setCheck\] = useState\(false\)/);
   assert.match(panel, /<input type="checkbox" checked=\{check\}.*\{CHECK_LABEL\}<\/label>/);
   assert.match(panel, /'secrets\.browserImport', \{ ids, check \}[\s\S]*'secrets\.browserExport', \{ id: source\.id, check \}/);
@@ -69,3 +69,15 @@ test('first run: the saved-passwords card comes after About you and is the last 
   assert.equal(previousStep('browsers'), 'about');
   assert.equal(stepText('browsers'), 'Step 3 of 3');
 });
+
+test('Export… copies the address a Chromium browser would drop before it waits for the file', () => {
+  const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
+  assert.match(panel, /!opensExportPage\(source\.browser\) && await navigator\.clipboard\.writeText\(source\.page!\)[\s\S]*exportInstruction\(source\.browser, copied\)[\s\S]*'secrets\.browserExport'/);
+});
+
+test('the summary line says the logins are checked only when the person ticked the sign-in test', () => {
+  const result = { format: 'Chrome', added: 1, updated: 0, unchanged: 0, differing: 0, skipped: 0, failed: 0, reviewer: 'Manager' } as never;
+  assert.match(takenLines([result])[0], /Manager now names and describes them\./);
+  assert.match(takenLines([result], true)[0], /Manager now names, describes and checks them\./);
+});
+

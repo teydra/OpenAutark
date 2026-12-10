@@ -1,4 +1,4 @@
-// Desktop half of the repair actions. Owns: Downloads and relaunching the same company (start fresh, bring back old data, and Try again without a
+// Desktop half of the repair actions. Owns: Downloads (and Documents, for a browser's password export) and relaunching the same company (start fresh, bring back old data, and Try again without a
 // keyring: Chromium keeps its keyring answer for the life of the app process, so only a new process checks again).
 import path from 'node:path';
 import { app } from 'electron';
@@ -9,7 +9,7 @@ import type { HostServicesDeps } from './host-services.ts';
 import { FRESH_FLAG, stageFreshStart, stageBringBack } from './old-profile.ts';
 import { keyringStillClosed } from './linux-keyring.ts';
 
-export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairBringBack' | 'repairDownloads' | 'repairRelaunch' | 'keyringStillClosed'> {
+export function wireRepair(dataDir: string, company: string | null, testData: string | null, updating: () => boolean): Pick<HostServicesDeps, 'repairFresh' | 'repairBringBack' | 'repairDownloads' | 'userFolders' | 'repairRelaunch' | 'keyringStillClosed'> {
   let planned = false;
   const assertFree = () => { if (planned || updating()) throw new WorkforceError('conflict', 'Autark is already restarting.'); };
   const relaunch = (extra: string[]) => {
@@ -31,6 +31,9 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
   return {
     ...(process.platform === 'linux' ? { keyringStillClosed: () => keyringStillClosed() } : {}),
     repairDownloads: () => testData ? path.resolve(`${testData}-downloads`) : app.getPath('downloads'),
+    userFolders: () => testData
+      ? { downloads: path.resolve(`${testData}-downloads`), documents: path.resolve(`${testData}-documents`) }
+      : { downloads: app.getPath('downloads'), documents: app.getPath('documents') },
     repairFresh: schema => {
       assertFree();
       try {
