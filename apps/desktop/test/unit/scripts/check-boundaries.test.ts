@@ -174,6 +174,20 @@ test('layer, size, wf-cli and shared-global rules still hold', () => {
   assert.deepEqual(warnings, ['src/main/mid.ts: 301 lines (soft limit 300)']);
 });
 
+test('the phone leg imports no services, chats, tasks, dispatcher or call rows (3.1.161)', () => {
+  const { problems } = layerProblems(tree({
+    'src/runtime/calls/phone/a.ts': `${HEADER}import { x } from '../../chat/service.ts';\nimport type { RuntimeServices } from '../../contracts.ts';\nimport { b } from '../live/bridge.ts';\nimport { c } from '../voice/voice-calls.ts';\nimport { d } from '../call-log.ts';\nimport { e } from '../audio-port/rtc-leg.ts';\n`,
+    'src/runtime/calls/phone-wiring.ts': `${HEADER}import { x } from '../chat/direct.ts';\n`,
+  }));
+  assert.deepEqual(problems.map((line) => line.replace(/ \(the phone leg.*$/, '')), [
+    'src/runtime/calls/phone/a.ts: imports ../../chat/service.ts',
+    'src/runtime/calls/phone/a.ts: imports ../../contracts.ts',
+    'src/runtime/calls/phone/a.ts: imports ../live/bridge.ts',
+    'src/runtime/calls/phone/a.ts: imports ../voice/voice-calls.ts',
+    'src/runtime/calls/phone/a.ts: imports ../call-log.ts',
+  ]);
+});
+
 test('desktop code cannot bypass the no-console subprocess adapters', () => {
   const { problems } = layerProblems(tree({
     'src/main/one.ts': HEADER + "import {spawn as launch} from 'node:child_process';",

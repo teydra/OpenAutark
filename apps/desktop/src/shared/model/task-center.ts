@@ -69,12 +69,9 @@ export interface AddLineParams {
 /**
  * Where a line sent to tasks.addLine comes from – every door names itself, the door's rule is the same for all (rebuild
  * tasks P7): 'phone' (the Android bubble) and 'float' (the computer's float bar) give the task that origin; `{ chat }` (the
- * chat's /todo, a chat the caller reads) gives it that chat as origin. Rebuild tasks P6: `{ message }` – "New task from this
- * message" in a chat message's menu: the message (one the caller reads) is the one task – its words (the text, when given,
- * instead), its files on it, its chat as the task's origin – and its line stands quoted as the task's first log line; no
- * time phrase is read from it (they meant the day it was written). None: typed (the Tasks page's line, a calendar slot).
+ * chat's /todo, a chat the caller reads) gives it that chat as origin. None: typed (the Tasks page's line, a calendar slot).
  */
-export type LineFrom = LineDevice | { chat: string } | { message: string };
+export type LineFrom = LineDevice | { chat: string };
 /** The devices' own doors. */
 export const LINE_DEVICES = ['phone', 'float'] as const;
 export type LineDevice = (typeof LINE_DEVICES)[number];

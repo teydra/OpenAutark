@@ -27,6 +27,10 @@ export interface ApprovalRequest {
   place?: ApprovalPlace;
   /** The chat the agent was working for, when there is one. */
   chatId?: string;
+  /** The to-do that asks it (tasks/approval-todo.ts). */
+  todoId?: string;
+  /** Secure mode alone holds it: Trust AI mode would let this step run now, so its card offers the switch. Read live. */
+  trustOpens?: true;
 }
 
 declare module '../api/methods.ts' {

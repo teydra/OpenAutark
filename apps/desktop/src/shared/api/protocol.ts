@@ -6,6 +6,10 @@ import type { WorkforceErrorData } from '../errors.ts';
 
 export const PROTOCOL_VERSION = 1;
 
+/** How many topics one events.subscribe / unsubscribe call of a page names: the smallest limit a PC applies to a page
+ *  (runtime/rpc/actor.ts, a person's app). A page that holds more sends them in slices (ui/lib/rpc.ts). */
+export const TOPICS_PER_CALL = 40;
+
 /**
  * identity-sync P2 (30.11.2026): the link protocol a device names in its handshake's hello and welcome (`p`;
  * the link core's shared/link/handshake.ts – the runtime's and the iPhone web app's –, Android's and iOS's PeerChannel) – 2 since the

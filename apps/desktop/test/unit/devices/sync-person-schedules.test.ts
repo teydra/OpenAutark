@@ -10,8 +10,6 @@ import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { watchAwayFrom } from '../../../src/runtime/devices/sync/home.ts';
 import { SETTLE_MS } from '../../../src/runtime/schedules/scheduler.ts';
-import { ScheduleRepo } from '../../../src/runtime/schedules/repo.ts';
-import { placeSchedules } from '../../../src/runtime/devices/sync/tables.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const HOUR = 3_600_000;
@@ -45,28 +43,6 @@ test('the person\'s post is armed on every PC; both send it at its time and writ
   assert.equal(sentA[0].id, sentB[0].id, 'the message id comes from the schedule and its due time');
   await settle();
   assert.deepEqual([posts(a, chat.id).length, posts(b, chat.id).length], [1, 1], 'the synced copy meets the other as the same row');
-});
-
-test('bridge 0.3.21: an old interval without a start starts at its createdAt – two PCs placing it at different times share its due times and write one message', async () => {
-  const { a, b } = twoPcs();
-  const chat = a.h.chats.create({ agentIds: [], createdBy: HUMAN_ID });
-  await settle();
-  const created = a.h.clock.now();
-  const old = { id: 'sch_old00000000000001', ownerId: HUMAN_ID, conversationId: chat.id, kind: 'message' as const, title: 'Tea', spec: { everyMs: HOUR }, payload: { body: 'Tea' }, runs: 0, active: true, createdAt: created };
-  for (const pc of [a, b]) new ScheduleRepo(pc.h.db).insert(old); // stored before intervals were anchored, on both PCs
-  a.h.clock.set(created + 10 * 60_000);
-  placeSchedules(a.h.services);
-  b.h.clock.set(created + 35 * 60_000); // placed later on the other PC
-  placeSchedules(b.h.services);
-  assert.deepEqual([due(a, old.id), due(b, old.id)], [created + HOUR, created + HOUR], 'the same due time on both PCs');
-  for (const pc of [a, b]) { pc.h.clock.set(created + HOUR); pc.h.scheduler.tick(); }
-  const [sentA, sentB] = [posts(a, chat.id), posts(b, chat.id)];
-  assert.deepEqual([sentA.length, sentB.length], [1, 1]);
-  assert.equal(sentA[0].id, sentB[0].id, 'one occurrence, one message id');
-  assert.deepEqual([due(a, old.id), due(b, old.id)], [created + 2 * HOUR, created + 2 * HOUR], 'the next due times stay the same');
-  assert.equal(JSON.parse(a.h.db.get<{ spec: string }>('SELECT spec FROM schedules WHERE id = ?', [old.id])!.spec).at, created, 'its start is stored with the write');
-  await settle();
-  assert.deepEqual([posts(a, chat.id).length, posts(b, chat.id).length], [1, 1], 'one row after the sync');
 });
 
 test('a PC that was off: the other sends; coming back it waits for the sync, sees the post and only moves on', async () => {

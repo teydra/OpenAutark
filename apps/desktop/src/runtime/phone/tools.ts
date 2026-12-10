@@ -256,11 +256,11 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   const open = defineTool<{ url?: string; package?: string; app?: string; serial?: string }>({
     name: 'phone.open',
-    description: 'Opens a link or an installed app on the phone – an app by the name under its icon (app) or by its package.',
+    description: 'Opens a link or an installed app on the phone – an app by the name under its icon (app) or by its package. A tel: link only fills the dialer with the number or code; the person taps Call.',
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', maxLength: 4000, description: 'A private link as its secret:// handle works.' },
+        url: { type: 'string', maxLength: 4000, description: 'http(s) or tel: (app 0.3.48+). A private link as its secret:// handle works.' },
         app: { type: 'string', maxLength: 100, description: 'The name under the icon, e.g. WhatsApp (Autark app).' },
         package: { type: 'string', maxLength: 200, description: 'e.g. com.whatsapp.' },
         serial: SERIAL,
@@ -269,7 +269,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     },
     category: 'device', remote: true, requires: 'device',
     needs: { gate: 'phone' }, waitsOn: 'phone',
-    describe: (args, ctx) => phone(`Open ${short(args.url ?? args.package ?? args.app)} on the phone`, ctx, false), // a link can start an action in an app
+    describe: (args, ctx) => phone(`Open ${short(args.url ?? args.package ?? args.app)} on the phone`, ctx, false), // a link can start an action in an app; tel: only fills the dialer
     async run(args, ctx) {
       if (!args.url && !args.package && !args.app) return failure('Give url, app or package.');
       const link = args.url === undefined ? undefined : await typedText(ctx, args.url); // a stored private link opens by its handle

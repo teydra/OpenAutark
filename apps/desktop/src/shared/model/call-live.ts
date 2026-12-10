@@ -9,6 +9,7 @@ import type { FloorSettings, FloorState } from './call-floor.ts';
 import type { CallShare } from './call-share.ts';
 import type { CallRing, CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
+import type { PhoneAnswerSettings } from './phone-answer.ts';
 
 // ------------------------------------------------------------------ who is in the call
 
@@ -76,15 +77,15 @@ export interface CallVoiceState {
   engine: VoiceEngineId;
   model: string;
   transport: VoiceTransport;
-  /** The account's label – never a token, an account id or an email. */
-  account?: string;
+  /** The one agent this voice is: a device's own realtime session, which writes its chat rows under it. Absent: the hub names who speaks. */
+  agentId?: string;
+  account?: string; // the account's label – never a token, an account id or an email
   paid: 'plan' | 'api' | 'free';
   unofficial?: true;
   /** quiet: it listens and speaks only when addressed (Gate live: false). */
   mode: 'live' | 'quiet';
   wordsSpoken: number;
-  /** API engines: money so far at list price (an estimate). */
-  costUsd?: number;
+  costUsd?: number; // API engines: money so far at list price (an estimate)
   /** codex-live: the plan's usage_limit status when the provider reports one. */
   planStatus?: string;
 }
@@ -296,7 +297,7 @@ export interface CallLiveHub {
   /** VoiceCalls hands over a session of the call; the hub returns the events sink for it. Without `mouth` it is the shared voice (speaks for every agent in, hears the call); with one, that agent's own mouth – deaf unless `mouth.ear`. */
   attachVoice(callId: string, session: LiveVoiceSession, voice: CallVoiceState, mouth?: VoiceMouth): LiveVoiceEvents;
   /** The standing text a voice of the call gets now (the shared one, or `agentId`'s mouth), in named sections; undefined: no such live call. */
-  brief(callId: string, agentId?: string): Array<{ name: string; text: string }> | undefined;
+  brief(callId: string, agentId?: string, as?: string): Array<{ name: string; text: string }> | undefined;
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void;
   /** The voice finished an answer as this agent (answerDone) – the listener pass's second moment (call-floor.ts, F2). */
   onAnswerDone(listener: (callId: string, agentId: string) => void): () => void;
@@ -388,6 +389,7 @@ export interface CallSettings {
   audioPort: boolean;
   audioPortNumber?: number;
   floor?: Partial<FloorSettings>; // turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT
+  phone?: PhoneAnswerSettings; // 3.1.161: the AI answers the person's phone calls (phone-answer.ts); this PC's own
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
 /** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */

@@ -435,6 +435,17 @@ test('open with app sends the name; the phone\'s answer and its refusals come ba
   await assert.rejects(missing, (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && /Its apps: Chrome/.test(error.message));
 });
 
+test('open sends a tel: link to the app in the one form the dialer takes, and refuses junk before the wire', async () => {
+  const { phones, requests, reply } = rig();
+  const dialer = phones.open(undefined, { url: 'tel:*#61#' });
+  await tick();
+  assert.deepEqual(requests[0].args, { url: 'tel:*%2361%23' });
+  reply('dev_phone0000001', requests[0].id, { result: { opened: 'tel:*%2361%23' } });
+  assert.equal(await dialer, 'tel:*%2361%23');
+  await assert.rejects(phones.open(undefined, { url: 'tel:abc' }), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
+  assert.equal(requests.length, 1);
+});
+
 // 09.12.2026: Emil's and Mia's recordings at 09:37 ended each other. One recording per phone: the phone refuses the second at
 // once ('conflict', RecordSession.ALREADY_OPEN – the one home of that rule), the PC passes its words on, and the first runs on.
 test('record: the phone refuses a second recording and the first is left alone', async () => {

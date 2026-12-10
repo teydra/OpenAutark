@@ -12,8 +12,8 @@
 // way is an ordinary message of the list (state 'sending', store.ts) that MessageItem draws with the clock – no second renderer.
 // 04.12.2026: a jump to a line (focusMessage – search hits, task links, the ask strip, tasks/jump.ts) pages older lines in
 // here, bounded, once the chat's own page is loaded – the one copy of that; a jump that finds no line ends quietly. A task's
-// room starts with its start message (TaskStart.tsx) once its first line is loaded; a short room that cannot scroll up asks
-// for its older lines by itself.
+// room starts with its start message (TaskStart.tsx) once its first line is loaded. A list that cannot scroll up to its older
+// lines – a short room, or a chat whose newest rows fold into one call item – fetches them by itself (list-fill.ts).
 // Owns: windowing, scroll anchoring, paging to a jump's line, the divider's place and the pill count.
 // Never: message markup (MessageItem), the grouping into rows (message-rows.ts) or what counts as new (catch-up.ts).
 
@@ -32,6 +32,7 @@ import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
 import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
 import { CallTranscript } from './call/CallTranscript.tsx';
 import { TaskStart } from './TaskStart.tsx';
+import { fillsOlder, NEAR_TOP } from './list-fill.ts';
 
 const WINDOW = 80; // rendered messages initially
 const STEP = 40; // widened by this when scrolling up
@@ -60,9 +61,9 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const [below, setBelow] = useState(0);
   const [windowSize, setWindowSize] = useState(WINDOW);
   const [loadingOlder, setLoadingOlder] = useState(false);
-  /** The jump being paged to and the pages it took; the list length a short room last asked for older lines at. */
+  /** The jump being paged to and the pages it took; the list length and window the list last filled itself at. */
   const paging = useRef<{ id: string; pages: number } | null>(null);
-  const filled = useRef(-1);
+  const filled = useRef('');
   const room = conversationMap.value.get(conversationId)?.task === true;
   const live = listIsLive(conversationId);
   /** The room's first line is here: its history ended, or it holds none (a phone's own copy never says it ended). */
@@ -175,13 +176,18 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     });
   }, [focusMessage.value, list.length, start, loadingOlder, live]);
 
-  // A task's room starts with its start message: a short room that cannot scroll up asks for its older lines by itself.
+  // Older lines no scroll can reach – the rows do not fill the box (a long call folds into one item, list-fill.ts), or a
+  // widening at the top added no height – are fetched by the list itself, once per list length and window; a task's room
+  // so reaches its start message.
   useEffect(() => {
     const el = scroller.current;
-    if (!room || complete || start > 0 || loadingOlder || !live || filled.current === list.length || !el || el.scrollHeight > el.clientHeight) return;
-    filled.current = list.length;
-    older().catch(() => undefined);
-  }, [room, complete, start, loadingOlder, live, list.length]);
+    const key = `${list.length}:${windowSize}`;
+    if (!el || !live || filled.current === key) return;
+    const view = { older: start > 0 || !complete, busy: loadingOlder || props.loading, overflows: el.scrollHeight > el.clientHeight, stuckAtTop: !atBottom.current && el.scrollTop < NEAR_TOP };
+    if (!fillsOlder(view)) return;
+    filled.current = key;
+    void widen();
+  }, [complete, start, loadingOlder, props.loading, live, list.length, windowSize]);
 
   const widen = async () => {
     const el = scroller.current;
@@ -219,7 +225,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     else if (up) atBottom.current = false;
     else if (atBottom.current) { el.scrollTop = el.scrollHeight; return; }
     if (atBottom.current) seen.current = lastSeq;
-    if (el.scrollTop < 240) void widen();
+    if (el.scrollTop < NEAR_TOP) void widen();
     if (atBottom.current && windowSize > MAX_WINDOW) setWindowSize(WINDOW);
     measure();
   };

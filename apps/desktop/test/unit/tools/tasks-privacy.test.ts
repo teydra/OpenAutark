@@ -89,31 +89,6 @@ test('a colleague who joins a thread later never reads a line quoted there from 
   assert.ok(!JSON.stringify(seen).includes('PRIVAT'), 'her view holds none of his words');
 });
 
-test('a task made from a message: its quote is the one place of the words – when it gives way to a link, the task\'s start shows them again', async (t) => {
-  const r = rig(t);
-  const anna = await r.join('Anna');
-  const own = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
-  const line = r.chats.send({ conversationId: own.id, authorId: HUMAN_ID, body: PRIVATE });
-  const [task] = (await addLine(r.services, { text: '', clientId: 'q1', from: { message: line.id } }, HUMAN_ID)).tasks;
-  if (r.services.tasks.get(task.id)!.assigneeId !== 'ag_research') await r.services.tasks.give(task.id, 'ag_research', HUMAN_ID);
-  const start = () => startOf(r.services.tasks.get(task.id)!, task.id, r.chats.messages(task.id, { limit: 50 }));
-  assert.deepEqual(r.kept(task.id), [PRIVATE]);
-  assert.equal(start(), null);
-  await r.services.tasks.give(task.id, anna.person.id, HUMAN_ID);
-  assert.deepEqual(r.kept(task.id), [LINE_ELSEWHERE]);
-  assert.ok(start()?.body, 'the words stand with the task again');
-});
-
-test('a task made from a message: what its owner starts in its first turn there is the person\'s, as from a line of theirs', async (t) => {
-  const r = rig(t);
-  const own = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
-  const line = r.chats.send({ conversationId: own.id, authorId: 'ag_research', body: 'The venue is still open.' });
-  const [task] = (await addLine(r.services, { text: '', clientId: 'q2', from: { message: line.id } }, HUMAN_ID)).tasks;
-  if (r.services.tasks.get(task.id)!.assigneeId !== 'ag_research') await r.services.tasks.give(task.id, 'ag_research', HUMAN_ID);
-  const made = JSON.parse(await r.run('tasks.add', { title: 'Compare two halls' }, r.ctx(task.id))).taskId as string;
-  assert.equal(r.services.tasks.get(made)!.assignedBy, HUMAN_ID);
-});
-
 test('an agent\'s own task quotes the person\'s line too, but that is no request: its start keeps the agent\'s title', async (t) => {
   const r = rig(t);
   const own = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });

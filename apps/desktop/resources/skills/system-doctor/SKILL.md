@@ -34,7 +34,7 @@ tell the person. `devices.list` names each PC's agents and those at home on one 
 1. Read `<data>/STATUS.md` – the part, the word, the reason. Often that is the answer.
 2. `<data>/logs/runtime.log` – JSON lines `{t, level, msg, data}`; older ones in `runtime.1.log` … I read the tail and
    search for the part's words and the time of the problem. Values of keys that look secret are never in it.
-3. `agents.log` (tool, or `wf call agents.log '{"id":"<agent id>"}'`) – what an agent's last turns did and where one failed.
+3. `agents.log` (tool, `agentId`) – what an agent's last turns did and where one failed.
 4. `app.status` (tool) – accounts, models, linked PCs, phones, bridges as they are now.
 5. `devices.list` (tool) – each PC's real state, a fresh ping, link quality, the meeting server, the linked phones.
 6. `wf call rpc.methods '{"match":"<word>"}'` – the method that reads or changes the part.

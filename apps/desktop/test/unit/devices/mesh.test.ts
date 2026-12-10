@@ -373,3 +373,17 @@ test('B-080: a call can bound how long its answer may take once sent (devices.li
   slow.finish();
   assert.deepEqual(await b.mesh.call(idOf(a), 'ping', null, undefined, 1_000).then((answer) => (answer as { ok: boolean }).ok), true);
 });
+
+test('a redial the other PC gave up behind its welcome (this one stalled) keeps no dead link: the retry goes on', async () => {
+  const { low, high } = await linkedPair();
+  (low.silence ?? high.silence)!(); // the link dies; only the smaller id redials
+  await settle();
+  high.givesUp = true; // its handshake time ran out before this PC, stalled, read the welcome
+  low.timers.fire();
+  await settle();
+  assert.equal(low.mesh.online(idOf(high)), false, 'a link over a closed socket would never be heard to close');
+  assert.equal(low.timers.count(), 1, 'the next try is armed');
+  low.timers.fire();
+  await settle();
+  assert.ok(linkedBoth(low, high));
+});
