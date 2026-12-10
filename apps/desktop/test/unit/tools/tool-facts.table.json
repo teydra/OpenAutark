@@ -102,7 +102,7 @@
   "memory.read": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "memory.write": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":["*"],"notOffered":[]},
   "model.set": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
-  "models.ask": {"gate":["read path=/data/files fp=41f73f1794dd98a21a3ebb91e9aa5919:read"],"gateEmpty":["read fp=85279ee70a296bf292a8b38793f42727:read"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
+  "models.ask": {"gate":["read fp=a1a9b10c3e8ba3a7eb676d8457d4e736:read"],"gateEmpty":["read fp=85279ee70a296bf292a8b38793f42727:read"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "models.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "modes.list": {"gate":[],"gateEmpty":[],"hidden":[],"vault":[],"core":[],"notOffered":[]},
   "modes.save": {"gate":["setup fp=3a7b5124b3379cab8faf21564300c3b3:setup"],"gateEmpty":["setup fp=0e0c8aeebe1202738d41314675720856:setup"],"hidden":[],"vault":[],"core":[],"notOffered":[]},
