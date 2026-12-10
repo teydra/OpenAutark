@@ -9,7 +9,7 @@ import type { Account } from '../../shared/model/providers.ts';
 import { hostOf, LOCAL_SERVICES, serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import type { FormKind } from './endpoint.ts';
 
-export const KEY_NOT_ANSWERING = 'Not answering – check the key';
+export const KEY_NOT_ANSWERING = 'Not answering – check the key and that it is from this provider';
 export const SERVER_NOT_ANSWERING = 'Not answering – check the server';
 
 /** The one line of a connection whose check failed; undefined while it works, waits, is checked or is switched off. */

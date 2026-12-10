@@ -11,7 +11,7 @@ import type { Engine } from '../engines/types.ts';
 import { endpointFor, HttpEngineError } from '../engines/http/common.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { engineFor } from './candidates.ts';
-import { handleId, handleValue, type SecretPort } from './connect.ts';
+import { handleId, handleValue, mustFit, type SecretPort } from './connect.ts';
 
 export interface EndpointTestInput { provider: ProviderId; baseUrl?: string; apiKey?: string }
 
@@ -37,6 +37,7 @@ export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestD
   try { endpointFor({ provider: input.provider, baseUrl }); }
   catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'Enter a valid server URL.'); }
   const key = handleId(input.apiKey) ? await handleValue(input.apiKey!, deps.secrets) : input.apiKey?.trim().slice(0, 4096) || undefined;
+  mustFit(key, { provider: input.provider, baseUrl }); // before anything is sent
   const account: Account = {
     id: `test_${randomUUID()}`, provider: input.provider, label: 'Test', auth: key ? 'api_key' : 'none', baseUrl,
     state: 'unknown', priority: 0, enabled: true, detected: false, createdAt: deps.now(),
