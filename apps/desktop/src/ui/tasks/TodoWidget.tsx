@@ -15,6 +15,7 @@
 // Owns: the tool's body, the reason line, the take guard, the menu's handlers and which menu a task gets. Never: the
 // frame around it or an ask.
 
+import { DETAILS_WORD } from '../../shared/text/permission-words.ts';
 import { useEffect, useState } from 'preact/hooks';
 import type { Task, TaskView } from '../../shared/model/tasks.ts';
 import { appWidgetOf } from '../../shared/blocks/app-todo.ts';
@@ -126,6 +127,11 @@ function PlainDone(props: { task: Task }) {
   return <div class="w-actions"><Button variant="primary" busy={busy} onClick={() => void done()}>Done</Button></div>;
 }
 
+/** A permission ask's exact step (3.4.26): closed under one small "Details" link, the plain sentence above stays the ask. */
+function AskDetail(props: { detail: string }) {
+  return <details class="ask-detail"><summary>{DETAILS_WORD}</summary><pre>{props.detail}</pre></details>;
+}
+
 export function TodoWidget(props: { task: TaskView; now: number }) {
   const { task } = props;
   const browser = useBrowserTodo(task);
@@ -148,6 +154,7 @@ export function TodoWidget(props: { task: TaskView; now: number }) {
         : task.widget
           ? <AskBlock block={shownBlock(withoutRepeat(task.widget, label), { question: label, context: task.notes })} target={askTargetOf(task)} authorId={task.createdBy} onAnswered={() => { handBackQuietly(task.id); openAskedIn(task.id); }} />
           : <PlainDone task={task} />}
+      {task.ledger?.askDetail && <AskDetail detail={task.ledger.askDetail} />}
     </div>
   );
 }

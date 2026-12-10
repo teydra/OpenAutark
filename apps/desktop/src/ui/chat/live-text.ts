@@ -19,7 +19,7 @@ import type { Effort } from '../../shared/model/providers.ts';
 import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
 import { workNote } from '../lib/format.ts';
 import { partLabel } from '../splits/split-text.ts';
-import { askFor, WAITS_FOR_YOU } from '../tasks/asks.ts';
+import { askFor, waitsForYou } from '../tasks/asks.ts';
 
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
 export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; taskId?: string; split?: { groupId: string; of: number } };
@@ -42,7 +42,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 /** What a run does in words ('' while it says nothing yet). */
 const doingWords = (run: Doing): string => {
-  if (run.taskId && askFor(run.taskId)) return WAITS_FOR_YOU; // 24.1.16: its step waits for the person's click on a card – not "Running …"
+  if (run.taskId && askFor(run.taskId)) return waitsForYou(); // 24.1.16: its step waits for the person's click on a card – not "Running …"
   const doing = doingOf(run);
   return doing?.trim() ? workNote(doing) : '';
 };

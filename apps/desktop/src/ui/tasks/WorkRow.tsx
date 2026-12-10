@@ -18,12 +18,12 @@ import { agentName } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { heldTask } from '../lib/working.ts';
 import { doerOf, finishedText, isMine, isOpen, questHue, questProgress, type WorkRow as Row } from './page-model.ts';
-import { askFor } from './asks.ts';
+import { askFor, waitsForYou } from './asks.ts';
 import { AskLine } from './AskLine.tsx';
 import { openTask } from './jump.ts';
 import { MoreButton } from './parts.tsx';
 import { taskMenu } from './task-menu.ts';
-import { ageOf, waitingLine, WAITS_FOR_YOU } from './waiting.ts';
+import { ageOf, waitingLine } from './waiting.ts';
 import { whenOf } from './when-text.ts';
 import { asView } from './work-model.ts';
 
@@ -50,7 +50,7 @@ function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): strin
   if (task.status === 'done') return finishedText(row, doerName(row.who), now, zone);
   const focus = focusOf(row);
   const whose = focus === task ? '' : ` · ${excerpt(focus.title, 60)}`;
-  if (askFor(focus.id)) return `${WAITS_FOR_YOU}${whose}`;
+  if (askFor(focus.id)) return `${waitsForYou()}${whose}`;
   if (row.runPart) return `${doerName(doerOf(row.runPart))} is on ${excerpt(row.runPart.title, 60)}`;
   if (row.running) return `${doerName(row.who)} is on it`;
   const waiting = waitingLine(focus, agentName, now, zone);

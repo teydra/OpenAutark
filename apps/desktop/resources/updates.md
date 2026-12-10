@@ -29,6 +29,8 @@ A refused API key says so now: the banner and Settings › Models name it and of
 Nothing from an older version has to be repaired.
 Permissions: when an AI asks before it does something, the ask now starts with one plain sentence in your language; the exact command is under Details.
 Nothing from an older version has to be repaired.
+Permissions: when an AI asks before it does something, the ask now starts with one plain sentence in your language; the exact command is under Details.
+Nothing from an older version has to be repaired.
 
 
 ## 0.3.48

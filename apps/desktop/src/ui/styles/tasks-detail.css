@@ -83,3 +83,7 @@ button.ask-card-q:hover { text-decoration: underline; text-decoration-color: var
 .ask-card > .wcard-actions, .ask-card > .wcard-reply { margin-top: 4px; }
 .todo-rows > .ask-row { margin: 6px 0; list-style: none; }
 .todo-rows > .ask-row.on { background: var(--selected); } /* its task is open – as a row's */
+/* 3.4.26: a permission ask's exact step – one small closed link under the plain sentence (the to-do and Settings › Security) */
+.ask-detail { margin-top: 8px; font-size: calc(12px * var(--ui-text, 1)); color: var(--muted); }
+.ask-detail > summary { cursor: pointer; width: max-content; }
+.ask-detail > pre { margin: 6px 0 0; padding: 8px; max-height: 12em; overflow: auto; white-space: pre-wrap; word-break: break-word; border-radius: 8px; background: var(--surface); color: var(--text); font-size: calc(12px * var(--ui-text, 1)); }
