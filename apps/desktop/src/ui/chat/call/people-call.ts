@@ -107,7 +107,8 @@ const videoCodecs = (): unknown[] => RTCRtpReceiver.getCapabilities?.('video')?.
 
 /**
  * What of this window's one share goes to the people of `conversationId`'s call: its camera or screen, only when it shows
- * on that call and the chat is a room or a group (a share on a one-to-one call is for the agent alone).
+ * on that call and the chat is a room or a group – the chats with a meeting screen, which shows it. A call in a one-to-one
+ * chat has no place for a picture (v2), so its share stays for the agent alone and is not sent to anyone unseen.
  */
 export function videoFor(conversationId: string): Outgoing['video'] {
   const share = callShare.value;
