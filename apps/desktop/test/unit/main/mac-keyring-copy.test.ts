@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { askInWindow, awaitMacKeyringCopy, DENIED_BOX, deniedPage, keychainDenied, waitingPage, type CopyResult, type DeniedStart, type DeniedWindow } from '../../../src/main/mac-keyring-copy.ts';
+import { askInWindow, awaitMacKeyringCopy, DENIED_BOX, deniedPage, guideOrigin, keychainDenied, waitingPage, type CopyResult, type DeniedStart, type DeniedWindow } from '../../../src/main/mac-keyring-copy.ts';
 import { KEYRING_MARKER, finishKeyringCopy, mayCopyKeyring, readMarker } from '../../../src/main/keyring-name.ts';
 import { moveAsideOldProfile } from '../../../src/main/old-profile.ts';
 import { OLD_FOLDER, OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
@@ -286,4 +286,22 @@ test('marker-only test folder beside the old name\'s data: it stays where it is,
   writeFileSync(path.join(data2, 'boot.json'), '{}');
   const moved2 = moveAsideOldProfile({ dataDir: data2, version: '0.3.44' });
   assert.ok(moved2.kind === 'moved' && moved2.aside);
+});
+
+// 3.4.51 (10.12.2026): the signed Mac showed the waiting guide centred right under macOS's password window. Measured there:
+// the prompt is centred across, about 460 × 220 points, its top at ~21 % of the screen height.
+test('the waiting guide sits below macOS\'s password window on every common Mac screen', () => {
+  const guide = { width: 520, height: 208 }; // 180 content + title bar
+  for (const [width, height] of [[1280, 800], [1440, 900], [1512, 982], [1728, 1117], [1920, 1080], [2560, 1440]] as const) {
+    const area = { x: 0, y: 25, width, height: height - 25 - 70 }; // menu bar and Dock
+    const prompt = { x: (width - 460) / 2, y: Math.round(height * 0.21), width: 460, height: 220 };
+    const at = guideOrigin(area, guide.width, guide.height);
+    assert.ok(at.y >= prompt.y + prompt.height, `${width}×${height}: guide top ${at.y} under the prompt's bottom ${prompt.y + prompt.height}`);
+    assert.ok(at.y + guide.height <= area.y + area.height, `${width}×${height}: guide leaves the work area`);
+    assert.ok(at.x >= area.x && at.x + guide.width <= area.x + area.width, `${width}×${height}: guide off screen across`);
+  }
+});
+
+test('a tiny work area keeps the guide inside it', () => {
+  assert.deepEqual(guideOrigin({ x: 100, y: 30, width: 600, height: 300 }, 520, 208), { x: 140, y: 122 });
 });

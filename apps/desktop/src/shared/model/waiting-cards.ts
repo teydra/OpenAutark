@@ -109,6 +109,9 @@ export function changedCard(error: unknown): WaitingCard | null | undefined {
 export function waitingCards(tasks: Iterable<Task>, now: number, person: string = HUMAN_ID): WaitingCard[] {
   const all = [...tasks];
   const asks = new Map(all.filter((task) => isAsk(task, person)).map((task) => [task.id, task]));
+  // Work a permission ask holds (ledger.askedFor) has its card already – the ask itself, with "Allow once". Its own wait on
+  // the person is no second question while that ask is open (10.12.2026, task 24.1.16: "Lena asks … Yes, ready" above it).
+  const held = new Set(all.filter((task) => unfinished(task) && ownerOf(task) === person).map((task) => task.ledger?.askedFor));
   const askIn = new Map<string, Task>(); // a quest's open ask to the person
   for (const ask of asks.values()) if (ask.parentId && !askIn.has(ask.parentId)) askIn.set(ask.parentId, ask);
   const groups = new Map<string, { ask?: Task; waiting: Task[] }>();
@@ -127,6 +130,7 @@ export function waitingCards(tasks: Iterable<Task>, now: number, person: string 
     if (wait.on !== 'who' || wait.who !== person) continue;
     const inner = askIn.get(task.id);
     if (inner) { put(`ask:${inner.id}`, task, inner); continue; }
+    if (held.has(task.id)) continue; // a held quest keeps the card of a real ask inside it
     const key = questionKey(wait.why);
     if (key) put(`q:${key}`, task);
   }

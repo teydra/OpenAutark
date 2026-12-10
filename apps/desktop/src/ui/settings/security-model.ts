@@ -223,6 +223,11 @@ export function answerOptions(request: Pick<ApprovalRequest, 'capability' | 'pla
   return options;
 }
 
+/** The card of this to-do offers "Switch to Trust AI": its waiting request is held by Secure mode alone. */
+export function offersTrust(requests: readonly Pick<ApprovalRequest, 'todoId' | 'trustOpens'>[] | null | undefined, taskId: string): boolean {
+  return Boolean(requests?.some((request) => request.todoId === taskId && request.trustOpens));
+}
+
 /** A place for a button: an app by its name, a folder by its last part ("Docs" for C:\Users\Ada\Docs). */
 export function placeName(place: NonNullable<ApprovalRequest['place']>): string {
   if (place.kind === 'app' || place.kind === 'site') return place.value;

@@ -45,7 +45,7 @@ validateRelease(rel);
 console.log('release', rel.windows, rel.mac, rel.linux, `${rel.history.length} releases`);
 // What the build found is what every page shows before the browser's own live check answers: the big download
 // button (layout.mjs) and window.__REL read release.fallback, so it follows the facts instead of the typed-in values.
-for (const os of ['windows', 'mac', 'macZip', 'linux', 'android']) release.fallback[os] = { ...release.fallback[os], ...rel[os] };
+for (const os of ['windows', 'mac', 'macZip', 'linux', 'linuxDeb', 'android']) release.fallback[os] = { ...release.fallback[os], ...rel[os] };
 // Empty dist/ but keep .vercel (the link to the Vercel project).
 await mkdir(dist, { recursive: true });
 for (const e of await readdir(dist)) if (e !== '.vercel') await rm(join(dist, e), { recursive: true, force: true });
@@ -97,7 +97,7 @@ console.log('app', `${appUrl}/`, '→', appDir);
 // /get/<id> (and the old /download/checksums) answer with the newest file: vercel.json redirects them
 // on Vercel; these small pages do the same on any other host.
 // 24.11.2026: on openautark.com the Cloudflare worker (worker/worker.mjs) answers /get/<id> with a redirect to the newest file, and the\n// platform pages' buttons point there. These pages are what any other static host serves: /get/<id> leads to that platform's page.
-const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/get/checksums` : `${site.url}/download/${d.id === 'mac-zip' ? 'mac' : d.id}/`);
+const fileTarget = (d) => (d.id === 'checksums' ? `${site.url}/get/checksums` : `${site.url}/download/${d.page || d.id}/`);
 const fileRedirect = (d) => {
   const target = fileTarget(d);
   return `<!doctype html><meta charset="utf-8"><meta name="robots" content="noindex"><title>Downloading ${site.name} · ${d.os}</title><meta http-equiv="refresh" content="0;url=${target}"><link rel="canonical" href="${site.url}/download/"><p>Taking you to the page for it. If not, <a href="${target}">click here</a>.</p><script>location.replace(${JSON.stringify(target)})</script>`;
@@ -126,7 +126,7 @@ await out('site.webmanifest', JSON.stringify({
 // Pages whose visible text names the current version change with every release; the others carry the date of their last edit.
 const releasePages = ['', 'access', 'brand', 'changelog', 'compare', 'download', 'how-it-works', 'product',
   ...platforms.filter((p) => p.file).map((p) => `download/${p.id}`)];
-const lastModified = { privacy: '2026-12-03', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
+const lastModified = { privacy: '2026-12-10', terms: '2026-12-01', ...Object.fromEntries(releasePages.map((s) => [s, rel.windows.date])) };
 // The last edit that changed every page (03.12.2026: footer links to Teydra Lab, the founder and GitHub; JSON-LD sameAs).
 // No page reports an older date than this; move it when such an edit ships.
 const SITEWIDE_EDIT = '2026-12-03';
@@ -151,7 +151,7 @@ const llms = `# ${site.name}
 > ${site.name} is a free desktop app that gives one person their own AI company: a manager, specialist agents and a private secretary that work proactively — they wake up on schedules, messages, tasks and events instead of waiting for a prompt. It runs on the user's own computer and uses the AI plans the user already pays for (ChatGPT plans through OpenAI Codex, paid Claude plans through Claude Code). The user chooses one of two modes: in Trust AI mode agents work with the user's rights and text steers them; in Secure mode (preselected) the app asks before every shell command, declined steps are not executed, and the app refuses stored cards and the pay or order buttons it recognises in its browser; a purchase or post it cannot see or recognise is not stopped by code. Settings, skills and memory are open files the AI can change itself. An Android app and an iPhone web app join the same company. Made by ${maker.company} (${maker.location}).
 
 Key facts:
-- Current version: ${rel.mac.version === W.version ? `${W.version} for Windows, macOS and Linux` : `${W.version} for Windows and Linux (macOS stays at ${rel.mac.version}, see below)`} (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal DMG (version ${rel.mac.version}, about ${rel.mac.sizeMb} MB), notarized by Apple; the ZIP (version ${rel.macZip.version}, about ${rel.macZip.sizeMb} MB) contains the same notarized app. Linux x64 AppImage, about ${rel.linux.sizeMb} MB.
+- Current version: ${rel.mac.version === W.version ? `${W.version} for Windows, macOS and Linux` : `${W.version} for Windows and Linux (macOS stays at ${rel.mac.version}, see below)`} (released ${W.date}). Windows x64 installer, about ${W.sizeMb} MB, code-signed (publisher Open Source Developer Meral Anna Hees); SmartScreen may still warn once while the new certificate builds reputation. macOS universal DMG (version ${rel.mac.version}, about ${rel.mac.sizeMb} MB), notarized by Apple; the ZIP (version ${rel.macZip.version}, about ${rel.macZip.sizeMb} MB) contains the same notarized app. Linux x64: a .deb for Ubuntu and Linux Mint (about ${rel.linuxDeb.sizeMb} MB) and an AppImage for other distributions (about ${rel.linux.sizeMb} MB).
 - Phone: Android app ${rel.android.version} (Lite APK, about ${rel.android.sizeMb} MB, Android 8+, installed from outside the Play Store; phone control by AI is not part of this download, developers can install the full version with adb); it joins the user's company with the user's My ID or the Company ID ("Enter a code", accepted on a device of the company) in any network. iPhone: no App Store app; the web app at ${appUrl}/ (Safari, Add to Home Screen, iOS 17+) joins the same way, reaches the company's devices through the meeting server end-to-end encrypted, and shows the company's own interface. A company is equal devices: no device is the main one. Agents cannot use other iPhone apps: iOS allows that to no app.
 - Price: free download, no account, no subscription from ${maker.company}. AI usage is billed by the user's own AI providers.
 - Data: local-first. Chats, tasks, memory, agents and the secrets catalog live on the user's PC. No Autark server holds user data; one meeting server run by Teydra Lab helps the user's devices find each other and passes only end-to-end encrypted traffic. What agents read for a task goes to the AI providers the user connects.
@@ -222,7 +222,7 @@ await out('facts.json', JSON.stringify({
   platforms: {
     windows: { ...rel.windows, page: `${site.url}/download/windows/`, status: 'current', signed: 'Authenticode, Open Source Developer Meral Anna Hees', arch: 'x64' },
     macos: { ...rel.mac, page: `${site.url}/download/mac/`, status: 'current', signed: 'Notarized by Apple', arch: 'universal', zip: { ...rel.macZip, signed: 'Notarized app' }, selfUpdate: 'built, never run on a real Mac' },
-    linux: { ...rel.linux, page: `${site.url}/download/linux/`, status: 'current', arch: 'x64' },
+    linux: { ...rel.linux, deb: rel.linuxDeb, page: `${site.url}/download/linux/`, status: 'current', arch: 'x64' },
     android: { ...rel.android, page: `${site.url}/download/android/`, status: 'preview', minAndroid: 8, store: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
     iphone: { page: `${site.url}/download/iphone/`, app: `${appUrl}/`, status: 'web app on the Home Screen, shows the company\'s own interface', minIos: 17, appStore: false, phoneControl: false, connects: 'with the My ID or Company ID through the meeting server, end-to-end encrypted' },
   },

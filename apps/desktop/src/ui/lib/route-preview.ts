@@ -1,8 +1,8 @@
 // The model routing takes now for an agent while the picker in front of the person has nothing chosen
 // (routing.preview with ignorePin: router rules only, no model call). B-083 (owner 08.11.: the Auto system was
 // missing) replaces B-072's "never a mode word": the "nothing chosen" option is "Auto" – nothing is suggested, the AI
-// decides – and names that model beside it ("Opus 5.5 now", the composer's model chip). A chat's own suggestion never
-// routes (13.11.2026: information for the AI on the person's line), so in a chat this is what runs; its runs continue.
+// decides. 23.1.47: the composer's "Auto" names no model; the routed model shows
+// where a run is introduced (onboarding/AboutCard.tsx).
 // Owns: that one call as a hook and the words of the "nothing chosen" option. Never: picks, stores or guesses a model.
 
 import { useEffect, useState } from 'preact/hooks';

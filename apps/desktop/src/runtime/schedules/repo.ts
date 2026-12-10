@@ -8,7 +8,6 @@
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
 import { nul, opt, optNumber } from '../store/rows.ts';
-import { withIntervalStart } from '../bridge/interval-start-1129.ts';
 import type { Schedule, ScheduleRun } from '../../shared/model/tasks.ts';
 
 type Row = Record<string, unknown>;
@@ -26,7 +25,7 @@ export function toSchedule(row: Row): Schedule {
   const { pausedBy, ...payload } = json<Schedule['payload'] & { pausedBy?: unknown }>(row.payload, {}) ?? {};
   const schedule: Schedule = {
     id: String(row.id), ownerId: String(row.owner_id), kind: String(row.kind) as Schedule['kind'], title: String(row.title),
-    spec: withIntervalStart(json<Schedule['spec']>(row.spec, {}), Number(row.created_at)), payload, // bridge 0.3.21
+    spec: json<Schedule['spec']>(row.spec, {}), payload,
     runs: Number(row.runs), active: bool(row.active), createdAt: Number(row.created_at),
   };
   if (typeof pausedBy === 'string' && pausedBy) schedule.pausedBy = pausedBy;
@@ -68,14 +67,13 @@ export class ScheduleRepo {
 
   /**
    * Takes the occurrence `expectedNext` of a schedule: moves next_at forward and records the
-   * run in ONE conditional UPDATE. Only one caller can win for a given occurrence. `spec`: the spec as read (bridge 0.3.21
-   * stores an old interval's start with it).
+   * run in ONE conditional UPDATE. Only one caller can win for a given occurrence.
    */
-  take(id: string, expectedNext: number, update: { nextAt?: number; lastAt: number; addRuns: number; active: boolean; lease: string; spec: Schedule['spec'] }): boolean {
+  take(id: string, expectedNext: number, update: { nextAt?: number; lastAt: number; addRuns: number; active: boolean; lease: string }): boolean {
     return this.db.run(
-      `UPDATE schedules SET next_at = ?, last_at = ?, runs = runs + ?, active = ?, lease = ?, spec = ?
+      `UPDATE schedules SET next_at = ?, last_at = ?, runs = runs + ?, active = ?, lease = ?
        WHERE id = ? AND active = 1 AND next_at = ?`,
-      [nul(update.nextAt), update.lastAt, update.addRuns, int(update.active), update.lease, toJson(update.spec), id, expectedNext],
+      [nul(update.nextAt), update.lastAt, update.addRuns, int(update.active), update.lease, id, expectedNext],
     ).changes > 0;
   }
 

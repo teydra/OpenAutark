@@ -124,6 +124,20 @@ test('Linux AT-SPI helper: windows, tree, element actions with their checks, X11
   } finally { await r.cleanup(); }
 });
 
+test('Linux AT-SPI helper: an accessibility bus that is gone or restarted is an error, not an empty desktop', { skip: python ? false : 'no Python interpreter' }, async () => {
+  const gone = rig('x11', { FAKE_ATSPI_BUS: 'gone' });
+  const empty = rig('x11', { FAKE_ATSPI_BUS: 'empty' });
+  const restarted = rig('x11', { FAKE_ATSPI_BUS: 'restarted' });
+  try {
+    for (const op of ['windows', 'tree'] as const) await assert.rejects(gone.helper.call(op), code('unavailable', /cannot be reached.*ask the person to log out and in.*stay invisible until they are reopened/));
+    assert.deepEqual(await empty.helper.call('windows'), [], 'a headless desktop without applications stays an empty list');
+    await assert.rejects(restarted.helper.call('windows'), code('unavailable', /accessibility bus restarted/));
+    for (let i = 0; i < 100 && restarted.helper.running(); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal((await restarted.helper.call<unknown[]>('windows')).length, 2, 'a fresh helper reads the new bus');
+    assert.equal(restarted.seen.length, 2, 'one new process');
+  } finally { await gone.cleanup(); await empty.cleanup(); await restarted.cleanup(); }
+});
+
 test('Workforce-window rules against a scripted X11 display: its windows\' rectangles, the keyboard, fail closed', { skip: python ? false : 'no Python interpreter' }, () => {
   const out = spawnSync(python!, ['-B', path.join(here, 'linux-guard-check.py'), path.join(resources, 'computer')], {
     env: { ...process.env, PYTHONPATH: path.join(here, 'fake-gi'), FAKE_ATSPI_HIDE: 'workforce', DISPLAY: '' }, encoding: 'utf8',

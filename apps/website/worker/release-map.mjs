@@ -20,6 +20,11 @@ export default {
     "name": "autark-linux-x64.AppImage",
     "bytes": 153880712
   },
+  "linux-deb": {
+    "key": "v0.3.44/autark-linux-x64.deb",
+    "name": "autark-linux-x64.deb",
+    "bytes": 129675148
+  },
   "android": {
     "key": "v0.3.44/autark-android-lite.apk",
     "name": "autark-android-lite.apk",
@@ -36,9 +41,9 @@ export default {
     "bytes": 6452208
   },
   "checksums": {
-    "key": "v0.3.44/SHA256SUMS-92ee42b6ebf8fac2-filename-v3.txt",
+    "key": "v0.3.44/SHA256SUMS-de7ca1eaf40c6a57-filename-v3.txt",
     "name": "SHA256SUMS.txt",
-    "bytes": 565
+    "bytes": 652
   }
 };
 

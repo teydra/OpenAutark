@@ -4,6 +4,7 @@
 //     hold keeps its old line; (2) the refusal the model reads names Secure mode first, with the app's English labels;
 // (3) a settings change that opens a held step ends its request and to-do and wakes the agent once (carefully: it may have
 //     done the step already), leaves a step that still asks, and never switches anything itself.
+// (4) 10.12.2026: its card offers "Switch to Trust AI" only for a step Secure mode alone holds.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -14,6 +15,7 @@ import { SettingsStore } from '../../../src/runtime/settings/service.ts';
 import { Security } from '../../../src/runtime/security/service.ts';
 import { SECURITY_LABELS, securityDefaults, type SecurityMode, type SecuritySettings } from '../../../src/shared/model/security-settings.ts';
 import { securityOf } from '../../../src/shared/model/system.ts';
+import { offersTrust } from '../../../src/ui/settings/security-model.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
@@ -76,6 +78,19 @@ test('a step Secure mode closes with no ask names Secure mode and the English la
   const text = await textOf(h.sec, step({ capability: 'money', summary: 'Pay 20 € at shop.example' }));
   assert.match(text, /that Secure mode is why \(the words "Secure mode"\), with where to change it: Settings › Security \(Trust AI, or this one switch\)\. Those names stay in English, exactly as the app shows them, also when I write in another language/);
   assert.match(text, /Trust AI mode does not close it/);
+});
+
+test('only a step Secure mode alone holds offers "Switch to Trust AI" on its card; one Trust AI would ask too does not', async () => {
+  const h = setup('secure', { commands: 'ask', message: 'ask' });
+  await textOf(h.sec, step());
+  await textOf(h.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
+  const [commands, message] = h.tasks.todos(50);
+  assert.equal(offersTrust(h.sec.requests(), commands.id), true);
+  assert.equal(offersTrust(h.sec.requests(), message.id), false, 'Trust AI mode asks before this message too');
+  assert.deepEqual(h.sec.requests().map((r) => [r.todoId, r.trustOpens]), [[commands.id, true], [message.id, undefined]]);
+  const trust = setup('trust', { message: 'ask' });
+  await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
+  assert.equal(offersTrust(trust.sec.requests(), trust.tasks.todos(50)[0].id), false, 'already in Trust AI mode');
 });
 
 test('switching to Trust AI ends the held requests it opens (to-do done, quiet) and leaves the one that still asks', async () => {
@@ -159,6 +174,7 @@ test('a request saved by an older version (no stored step) is left alone: it is 
   new KvRepo(h.db).set('security.approvals', 'pending', [old], h.clock.now());
   h.sec.follow();
   assert.equal(h.sec.requests().length, 1);
+  assert.equal(h.sec.requests()[0].trustOpens, undefined, 'without its step nothing is offered');
   h.switchTo('trust');
   await h.later();
   assert.equal(h.sec.requests().length, 1, 'still there');

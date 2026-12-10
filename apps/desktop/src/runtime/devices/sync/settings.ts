@@ -1,7 +1,7 @@
 // The rules of settings.json between the CEO users' PCs (pure; its kind of the version-vector sync: kinds/settings.ts).
 // Never travels what belongs to this PC: devices (its listener, requests, meeting server), pwa (who reaches its HTTP
 // port), security (each PC its own mode and switches), usage, the window layout, memory-aware turn admission and the Audio
-// Port of calls (a door into this PC, switched on where it is used).
+// Port of calls and its phone answering (doors into this PC, switched on where they are used).
 // The one rule across versions: a section carries the keys it carried on 22.11.2026 (BASE – what every PC since 0.3.13
 // sends in it, frozen); every other key is its own unit '<section>.<key>' (also every key of a section added later),
 // and a free section (providers) travels whole. So a PC on an older version never sees a key it does not know inside a
@@ -42,7 +42,7 @@ const LOCAL_SECTIONS: ReadonlySet<string> = new Set(['devices', 'pwa', 'security
 /** Keys of a travelling section that stay on each PC. */
 const LOCAL_KEYS: ReadonlySet<string> = new Set([
   'preferences.sidebarOpen', 'preferences.sidebarWidth', 'preferences.workspaceOpen', 'preferences.workspaceWidth', 'preferences.memoryAwareTurns',
-  'calls.audioPort', 'calls.audioPortNumber',
+  'calls.audioPort', 'calls.audioPortNumber', 'calls.phone',
 ]);
 export const FREE: ReadonlySet<string> = new Set(SECTIONS.filter((section) => section.free).map((section) => section.key));
 const KEYS: ReadonlyMap<string, readonly string[]> = new Map(SECTIONS.map((section) => [section.key, section.keys.map((key) => key.key)]));

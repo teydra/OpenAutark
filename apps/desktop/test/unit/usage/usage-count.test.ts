@@ -19,6 +19,7 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 
 const RESOURCES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../resources');
 const T0 = Date.UTC(2026, 10, 25, 15, 20); // 25.11.2026 15:20 UTC
+delete process.env.AUTARK_NO_COUNT; // a PC that has it set still tests the count
 
 interface Call { url: URL; init: RequestInit | undefined; body: { writes: Array<{ transform: { document: string; fieldTransforms: Array<{ fieldPath: string; increment: { integerValue: string } }> } }> } }
 
@@ -128,6 +129,22 @@ test('a build that is not packaged (a developer\'s, a test, headless) never reac
   r.count.touch(); await r.settle();
   assert.equal(r.calls.length, 0);
   r.clean();
+});
+
+test('AUTARK_NO_COUNT (10.12.2026): set, a touch sends no request and writes no state file; empty counts as unset', async () => {
+  const r = rig();
+  try {
+    process.env.AUTARK_NO_COUNT = '1';
+    r.count.touch(); await r.settle();
+    assert.equal(r.calls.length, 0);
+    assert.equal(existsSync(r.file()), false);
+    process.env.AUTARK_NO_COUNT = '';
+    r.count.touch(); await r.settle();
+    assert.equal(r.calls.length, 1);
+  } finally {
+    delete process.env.AUTARK_NO_COUNT;
+    r.clean();
+  }
 });
 
 test('a failed count is dropped: no retry in the same hour, nothing remembered, the next hour tries again', async () => {

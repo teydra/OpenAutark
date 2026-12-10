@@ -260,7 +260,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
   // A command line ends at 32,767 characters (os error 206), so files.write takes bytes too – base64 or a whole data: URL.
   const writeFileTool = defineTool<{ path: string; content: string; append?: boolean; base64?: boolean }>({
     name: 'files.write',
-    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms); its pictures come as data: URLs.',
+    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms). Nothing is loaded from outside: styles inline, pictures and fonts as data: URLs; <link> and <iframe> are left out. A fragment without <html> is read as Markdown.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', minLength: 1 }, content: { type: 'string', maxLength: 20_000_000, description: 'With base64: base64 or a whole data: URL.' }, append: { type: 'boolean' }, base64: { type: 'boolean' } },

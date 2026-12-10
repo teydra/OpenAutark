@@ -2,6 +2,7 @@
 // PDF or any other file, from its type and name) and its one-line facts ("1280×720 · 0:42 · 3.2 MB").
 // Owns: these conversions. Never: the DOM or RPC (tested in test/unit/ui/workspace-tabs.test.ts).
 
+import { isHtmlFile } from '../../shared/files/html-page.ts';
 import { fileSize } from '../lib/format.ts';
 
 export type ViewKind = 'image' | 'video' | 'audio' | 'pdf' | 'file';
@@ -20,7 +21,6 @@ export function viewKind(mime: string, name: string): ViewKind {
  *  shows as its text – Markdown rendered, any other text as it is. By its type or its name; a viewKind 'file' first.
  *  08.12.2026: an HTML file is its own kind – shown as the page it is (HtmlPage.tsx), never as its code. */
 export type TextKind = 'markdown' | 'html' | 'plain';
-const HTML_EXT = ['html', 'htm'];
 const MARKDOWN_EXT = ['md', 'markdown', 'mdx'];
 const PLAIN_EXT = ['txt', 'log', 'csv', 'tsv', 'json', 'jsonl', 'yaml', 'yml', 'toml', 'ini', 'xml', 'ts', 'tsx', 'js', 'mjs', 'py', 'ps1', 'sh', 'sql', 'css', 'srt', 'vtt'];
 export function textKind(mime: string, name: string): TextKind | null {
@@ -28,7 +28,7 @@ export function textKind(mime: string, name: string): TextKind | null {
   const type = mime.toLowerCase().split(';')[0]!.trim();
   const ext = /\.([a-z0-9]{1,8})$/i.exec(name)?.[1]?.toLowerCase() ?? '';
   if (type === 'text/markdown' || type === 'text/x-markdown' || MARKDOWN_EXT.includes(ext)) return 'markdown';
-  if (type === 'text/html' || HTML_EXT.includes(ext)) return 'html';
+  if (isHtmlFile(mime, name)) return 'html';
   if (type.startsWith('text/') || PLAIN_EXT.includes(ext)) return 'plain';
   if (['application/json', 'application/xml', 'application/x-yaml', 'application/yaml', 'application/x-ndjson'].includes(type)) return 'plain';
   return null;

@@ -4,7 +4,8 @@
 //   * the Manager works a task whose step (shell.exec) is held: the Tasks list says "Waits for you: allow a step" on that
 //     task and the task's header says it too; one tap on the line opens the ask's card, "Allow once" answers it;
 //   * the answered ask takes its line with it (list and header), and the step ran.
-// At phone width (390x844) the list says it as well. SCREENSHOTS=<dir> keeps the screenshots.
+// At phone width (390x844) the list says it as well. A step held in the chat turn counts for the to-do that turn made
+// (10.12.2026). SCREENSHOTS=<dir> keeps the screenshots.
 // Run: node --test test/ui/secure-waiting-window.test.mjs (needs a fresh build of main, preload, runtime and ui).
 
 import { test } from 'node:test';
@@ -21,7 +22,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const electronPath = path.join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron');
 const LINE = 'Waits for you: allow a step';
 
-test('a held step: the work task says "Waits for you: allow a step", one tap opens the card, the answer takes the line away', { timeout: 240_000 }, async (t) => {
+/** A demo company in its own profile with Secure mode on, the Manager, and a chat with them. */
+async function secureWindow(t) {
   const profile = await mkdtemp(path.join(os.tmpdir(), 'workforce-waiting-'));
   const shots = process.env.SCREENSHOTS ? path.resolve(process.env.SCREENSHOTS) : path.join(profile, 'shots');
   await mkdir(shots, { recursive: true });
@@ -66,6 +68,11 @@ test('a held step: the work task says "Waits for you: allow a step", one tap ope
 
   const manager = (await rpc.call('agents.list')).find((agent) => agent.template === 'manager');
   const chat = await rpc.call('chats.create', { title: 'Documents check', agentIds: [manager.id] });
+  return { page, rpc, errors, size, shot, until, manager, chat };
+}
+
+test('a held step: the work task says "Waits for you: allow a step", one tap opens the card, the answer takes the line away', { timeout: 240_000 }, async (t) => {
+  const { page, rpc, errors, size, shot, until, manager, chat } = await secureWindow(t);
   const work = await rpc.call('tasks.create', { conversationId: chat.id, title: 'Check the Documents folder', to: manager.id });
   await rpc.call('messages.send', { conversationId: work.id, body: 'Look inside [[tool:shell.exec {"command":"echo moved"}]]' }); // in the task's room: the step is the task's
   await until(async () => (await rpc.call('security.requests')).length === 1, 'the closed switch asks');
@@ -117,5 +124,21 @@ test('a held step: the work task says "Waits for you: allow a step", one tap ope
   await until(async () => (await page.locator('.ai-ask').count()) === 0, 'the list line is gone');
   await shot('waiting-06-answered');
   assert.ok(todo.summary.includes('echo moved'));
+  assert.deepEqual(errors, []);
+});
+
+// 10.12.2026 (Sara on public 0.3.44): "make yourself a task and list my Documents" – the step is held in the chat turn,
+// not in a turn of that task, and the to-do said only "open".
+test('asked in chat: the to-do the Manager makes for itself says it waits, while the chat turn holds the step', { timeout: 240_000 }, async (t) => {
+  const { page, rpc, errors, shot, chat } = await secureWindow(t);
+  await rpc.call('messages.send', { conversationId: chat.id, body: 'Make yourself a task [[tool:tasks.add {"title":"List my Documents","plan":[{"text":"List the folder","done":false}]}]] and list them [[tool:shell.exec {"command":"echo moved"}]]' });
+  await page.evaluate(() => { location.hash = '#/tasks'; });
+  const row = page.locator('.work-row', { hasText: 'List my Documents' });
+  await row.locator('.ai-ask').waitFor({ timeout: 30_000 });
+  assert.equal((await row.locator('.ai-ask').textContent()).trim(), LINE);
+  await shot('waiting-07-chat-ask-list');
+  assert.equal((await rpc.call('security.requests')).length, 1);
+  await row.locator('.ai-ask').click();
+  await page.locator('button', { hasText: 'Allow once' }).first().waitFor({ timeout: 15_000 });
   assert.deepEqual(errors, []);
 });

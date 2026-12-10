@@ -107,6 +107,7 @@ export interface TaskWait {
   until?: number; // local follow-up instant, independent of the calendar's at
   followedUp?: boolean; // delivery recorded for this deadline
   later?: true; // the person said "Later" on its card: the card rests until `until`, then its owner follows up (P7)
+  opens?: true; // a delayed start, not a follow-up: at `until` the task opens by itself and its owner is woken to do it (org/own-face.ts)
 }
 
 export interface Task {

@@ -68,6 +68,7 @@ $r = Get-Content "<data>\runtime.json" | ConvertFrom-Json
 Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:$($r.port)/rpc" -Headers @{ Authorization = "Bearer $($r.token)" } -ContentType 'application/json' -Body '{"id":1,"method":"system.info"}'
 ```
 
-Where the `wf` client is installed, `wf call <method> '<json>'` does the same (e.g. `wf call devices.list`; in Windows
-PowerShell the params go on stdin: `'<json>' | wf call <method> -`).
+Where the `wf` client is installed, `wf call <method> '<json>'` does the same (in Windows PowerShell the params go on
+stdin: `'<json>' | wf call <method> -`). In Secure mode a shell step asks the person, so what a tool does (`devices.list`,
+`app.status`) I do with the tool.
 `rpc.methods` lists every method with its params; building something on the app: skill `app-data-model`.

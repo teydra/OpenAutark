@@ -12,13 +12,13 @@ export default function downloadPage(rel) {
   const W = rel.windows;
   const mac = platforms.find((p) => p.id === 'mac');
   const macZip = mac.file === mac.alt.file ? [] : [{ ...mac, id: 'macZip', os: 'macOS (ZIP)', file: mac.alt.file }];
-  const checksummed = [...platforms.filter((p) => p.file).flatMap((p) => (p.id === 'mac' ? [p, ...macZip] : [p])), { id: 'android', os: 'Android', file: release.files.androidFull }];
+  const checksummed = [...platforms.filter((p) => p.file).flatMap((p) => (p.id === 'mac' ? [p, ...macZip] : p.id === 'linux' ? [{ ...p, id: 'linuxDeb', os: 'Linux (.deb)', file: release.files.linuxDeb }, { ...p, os: 'Linux (AppImage)' }] : [p])), { id: 'android', os: 'Android', file: release.files.androidFull }];
   const { files, app } = release;
   const stable = downloads.map((d) => ({ ...d, url: `${site.url}/${d.path}` }));
   const short = {
     windows: `Code-signed. Windows may show a blue box once: choose <em>“More info”</em>, check that the publisher is <strong>Open Source Developer Meral Anna Hees</strong>, and only then choose <em>“Run anyway”</em>. Otherwise choose <em>“Don’t run”</em>. The install needs no admin rights; Windows then asks for one optional permission so agents can operate the screen. You can say <em>No</em>.`,
     mac: `The Mac DMG is notarized; the ZIP is not.`,
-    linux: `Download ${site.name} for Linux. See how to open it without a terminal.`,
+    linux: `A <em>.deb</em> for Ubuntu and Linux Mint, an AppImage for other Linux. Both open without a terminal.`,
     android: `Allow installs from your browser once, then <em>Enter a code</em>: your My ID.`,
     iphone: `Open the web app in Safari, <em>Share</em> → <em>Add to Home Screen</em>, then <em>Enter a code</em>: your My ID. No App Store, no Apple account.`,
   };
@@ -92,7 +92,7 @@ ${rel.sums && Object.keys(rel.sums).length ? `      <table>
       </table>
 
       <h2 id="remove">Uninstall</h2>
-      <p>On Windows open <em>Settings → Apps → Installed apps</em>, find <em>${app.name}</em> and choose <em>Uninstall</em>. On macOS drag the app to the Trash. On Linux delete the AppImage (after the one-line install: <code>~/Applications/Autark.AppImage</code> and <code>~/.local/share/applications/autark.desktop</code>). On Android uninstall the app like any other. Your data stays until you delete the folders yourself: <a href="${root}access/#data">where they are</a>. From an upcoming release, the Windows uninstaller does remove your connected calendars (their sign-ins and entries); on macOS and Linux remove them in Settings › Calendar before you delete the app (<a href="${root}privacy/#calendars">calendars and privacy</a>). If you want to keep your company on another PC, use <em>Back up</em> in Settings › ${app.settingsHome} first.</p>
+      <p>On Windows open <em>Settings → Apps → Installed apps</em>, find <em>${app.name}</em> and choose <em>Uninstall</em>. On macOS drag the app to the Trash. On Linux, if you installed the .deb, run <code>sudo apt remove autark</code>. If you use the AppImage, delete it (after the one-line install: <code>~/Applications/Autark.AppImage</code> and <code>~/.local/share/applications/autark.desktop</code>). On Android uninstall the app like any other. Your data stays until you delete the folders yourself: <a href="${root}access/#data">where they are</a>. From an upcoming release, the Windows uninstaller does remove your connected calendars (their sign-ins and entries); on macOS and Linux remove them in Settings › Calendar before you delete the app (<a href="${root}privacy/#calendars">calendars and privacy</a>). If you want to keep your company on another PC, use <em>Back up</em> in Settings › ${app.settingsHome} first.</p>
       <p>Something wrong? <a href="${maker.feedbackUrl}" rel="noopener">Report a problem on Discord</a>.</p>
     </div>
   </div>
