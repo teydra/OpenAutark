@@ -87,7 +87,7 @@ export interface LiveParts {
   stop(entry: LiveEntry, by: CallStopState['by']): void;
   resume(entry: LiveEntry, how: string, note?: string): void;
   roles(entry: LiveEntry, agentId: string): void;
-  brief(entry: LiveEntry, key: string): Array<{ name: string; text: string }>;
+  brief(entry: LiveEntry, key: string, as?: string): Array<{ name: string; text: string }>;
   ended(entry: LiveEntry, handOver: boolean): void;
   toolCall(entry: LiveEntry, name: VoiceToolName, args: Record<string, unknown>): Promise<string>;
 }
@@ -290,9 +290,9 @@ export class CallLive implements CallLiveHub {
     try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId: entry.state.callId, error: String(error) }); }
   }
 
-  brief(callId: string, agentId?: string): Array<{ name: string; text: string }> | undefined {
+  brief(callId: string, agentId?: string, as?: string): Array<{ name: string; text: string }> | undefined {
     const entry = this.entries.get(callId);
-    return entry && this.parts?.brief(entry, agentId ?? SHARED_VOICE);
+    return entry && this.parts?.brief(entry, agentId ?? SHARED_VOICE, as);
   }
 
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {

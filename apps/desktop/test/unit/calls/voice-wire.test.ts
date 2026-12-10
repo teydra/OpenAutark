@@ -231,13 +231,16 @@ test('a long post reaches each voice capped inside exactly one wrapper: "… mor
 
 test('a group call\'s socket voice: the speaking mark and the agents\' lines name the author of its chat rows, not the speaker the hub would guess', async () => {
   let provider: VoiceEngineEvents | undefined;
-  const engine: VoiceEngine = { id: 'fake', open: async (_config, sink) => { provider = sink; return { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, close: () => undefined }; } };
+  let opened = '';
+  const engine: VoiceEngine = { id: 'fake', open: async (config, sink) => { provider = sink; opened = config.instructions; return { sendAudio: () => undefined, interrupt: () => undefined, addText: () => undefined, close: () => undefined }; } };
   const s = setup({ socketEngine: () => engine });
   // Ava rang (the hub's lead and its first speaker); the device's realtime session speaks as Ben and writes its rows itself,
   // under Ben (realtime/session.ts) – the chat shows Ben, so the call's lines for the agents must too
   const rows: Array<{ authorId: string; body: string }> = [];
   const said = (text: string) => { rows.push(s.chats.send({ conversationId: s.call, authorId: 'ag_ben', authorKind: 'agent', silent: true, body: text, meta: { via: 'voice', call: { id: CALL, participant: 'agent:ag_ben', name: 'Ben', spoken: true, voice: 'realtime' } } })); };
   await s.voices.openSocket({ callId: CALL, conversationId: s.call, leg: 'pc', agentId: 'ag_ben', candidate: socketCandidate(ACCOUNT, CONFIG.model), config: CONFIG, onAudio: () => undefined, onInterrupt: () => undefined }, { said });
+  assert.match(opened, /Ben/, 'the voice opens as Ben');
+  assert.doesNotMatch(opened, /voice of Ava|speak as Ava/, 'not told it is the lead');
   for (const text of ['Ben here: the release notes are done.', 'Ben again: the build is green.']) { // one voice, two answers
     provider!.answerStarted();
     assert.deepEqual(s.entry.state.agents.filter((agent) => agent.speaking).map((agent) => agent.agentId), ['ag_ben'], 'the live mark');
