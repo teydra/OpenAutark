@@ -50,6 +50,19 @@ export function routeLine(route: RouteDecision, modelName: string, from: SwitchF
   };
 }
 
+/**
+ * 10.12.2026 (task 3.4.60): why the chosen model did not run this turn, for a turn whose stand-in then was too small for it
+ * (error details.modelContextRequired) – so the chat says that, not "too small" again: the failed attempt's own error
+ * after a failover in this turn (`failed`), else the router's reason for a pin that could not run (router.ts tryPin).
+ * "<model>: <why>", one line; undefined when the chosen model itself ran.
+ */
+export function missedChoice(route: Pick<RouteDecision, 'reason'>, failed?: { name: string; why: string }): string | undefined {
+  if (failed) return `${failed.name}: ${failed.why}`;
+  const pin = reasonParts(route.reason).find((reason) => reason.startsWith(MISSED_PIN));
+  return pin ? pin.slice(MISSED_PIN.length).replace(/\)( – |$)/, '$1') : undefined;
+}
+const MISSED_PIN = 'pinned model unavailable (';
+
 /** A quiet line of a run in its chat (meta.fromRun: the UI may fold it into the run's steps); none without a chat. Never throws. */
 export function postRunLine(services: Pick<RuntimeServices, 'chats' | 'log'>, run: { agentId: string; runId: string; conversationId?: string; taskId?: string }, type: StatusLine['type'], text: string, details: Record<string, unknown>): void {
   if (!run.conversationId) return;

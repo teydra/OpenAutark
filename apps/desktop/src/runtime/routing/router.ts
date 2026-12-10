@@ -50,7 +50,7 @@ import { categoryLabel, resolveCategory } from './categories.ts';
 import { effectivePolicy } from './policies.ts';
 import { PIN_TEXT, pinProblem, resolvePin, routeOrder, settingsPin } from './pins.ts';
 import { BY_REQUEST, MODEL_REQUESTED, UNWEIGHED_TEXT, effortSource, modelAsked, startEffortBy } from './previous.ts';
-import { NO_MODEL_MESSAGE, askedMiss, cannotRun, nothingFits } from './unfit.ts';
+import { NO_MODEL_MESSAGE, askedMiss, cannotRun, missWhy, nothingFits } from './unfit.ts';
 import { buildPool, type PoolEntry } from './pool.ts';
 import { fastest, helperDefault, noteHelperRoute } from './helper-default.ts';
 import { workPlanOf } from './preference.ts';
@@ -194,7 +194,9 @@ export class RouterImpl implements Router {
       // 30.11.2026 (feedback 3EF84743): a pin is no permission to pay – the line names the setting.
       const locked = pinned && !why && !accountsFor(pinned).length ? candidates.lockedFor(pinned) : [];
       fallbackReason ??= unsuitable ? `pinned model unsuitable (${pinProblem(unsuitable, category)})`
-        : locked.length ? `pinned model unavailable (${pinned!.name}: ${lockedWhy(locked.map((item) => item.cause))}) – paid use is off (${PAID_SETTING})` : 'pinned model unavailable';
+        : locked.length ? `pinned model unavailable (${pinned!.name}: ${lockedWhy(locked.map((item) => item.cause))}) – paid use is off (${PAID_SETTING})`
+          // 10.12.2026 (task 3.4.60): and why else – a paused account said "pinned model unavailable" and nothing more
+          : pinned ? `pinned model unavailable (${pinned.name}: ${missWhy({ s, request, pool: candidates, named: pinned, category, now, settled: true })})` : 'pinned model unavailable';
       return undefined;
     };
     const startPin = () => (policy.pin ? tryPin(policy.pin, false) : undefined);

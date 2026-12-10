@@ -63,7 +63,7 @@ test('Sol pinned and at its limit: Sonnet stands in, not Opus – also after an 
   const first = await h.route();
   assert.equal(first.modelId, SONNET, first.reason);
   assert.equal(first.by, 'fallback');
-  assert.match(first.reason, /^pinned model unavailable · executing runs on the strong tier's first choice · research/);
+  assert.match(first.reason, /^pinned model unavailable \(GPT-6\.1 Sol: no account of it can run now \(limited until 14:00\)\) · executing runs on the strong tier's first choice · research/);
   assert.equal(first.effort, 'medium');
 
   const afterOpus = await h.route({ previous: { modelId: OPUS, effort: 'max', category: 'research' } });
@@ -76,7 +76,7 @@ test("a person's unweighed line on top of the failover: Sonnet at medium, and th
   const person = await h.route();
   assert.equal(person.modelId, SONNET, person.reason);
   assert.equal(person.effort, 'medium');
-  assert.match(person.reason, /^pinned model unavailable · .*not weighed · effort medium$/);
+  assert.match(person.reason, /^pinned model unavailable \(GPT-6\.1 Sol: no account of it can run now \(limited until 14:00\)\) · .*not weighed · effort medium$/);
 });
 
 test('nothing that cheap connected: the whole pool runs (Opus), the work goes on', async () => {
@@ -103,7 +103,7 @@ test("my own model.set and the Settings Work model choose freely; a pin unfit fo
   h.settings.update({ routing: { work: OPUS } });
   const work = await h.route();
   assert.equal(work.modelId, OPUS, 'the Settings Work model');
-  assert.match(work.reason, /^pinned model unavailable · the Work model in Settings/);
+  assert.match(work.reason, /^pinned model unavailable \(GPT-6\.1 Sol: no account of it can run now \(limited until 14:00\)\) · the Work model in Settings/);
   h.settings.update({ routing: { work: 'gemini-cli' } });
 
   // Sonnet pinned for work with images it cannot read: unfit, not "cannot run" – the usual rules, no cap at its price

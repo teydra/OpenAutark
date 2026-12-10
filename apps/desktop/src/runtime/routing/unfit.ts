@@ -198,7 +198,8 @@ export function cannotRun(input: AskedInput): string {
 
 interface AskedInput { s: RuntimeServices; request: RouteRequest; pool: Pool; named?: ModelInfo; category: string; now: number; settled?: boolean }
 
-function missWhy({ s, request, pool, named, category, now, settled }: AskedInput): string {
+/** Why a model named or pinned cannot run now – one reason without " · " (router.ts names it for a pin that cannot run). */
+export function missWhy({ s, request, pool, named, category, now, settled }: AskedInput): string {
   if (!named || !named.available) return 'no account of it is connected';
   const exclude = new Set(request.exclude ?? []);
   if (exclude.has(named.id) || named.accounts.some((id) => exclude.has(id))) return 'it just failed in this turn';

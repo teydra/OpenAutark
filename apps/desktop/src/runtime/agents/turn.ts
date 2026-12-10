@@ -59,12 +59,12 @@ import { ChatOutbox, chatBlocks } from './chat-out.ts';
 import { noteSeen } from './pre-send.ts';
 import { SessionStore } from './sessions.ts';
 import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
-import { failoverText, switchText } from './switch-line.ts';
+import { capText, failoverText, switchText } from './switch-line.ts';
 import { declinedLine, guarded, likeModel, refusalText } from './declined.ts';
 import { defaultNeeds } from '../security/needs.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
-import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
+import { missedChoice, postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
 import { takeNextModel, takeNextRoute } from './next-route.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
@@ -250,6 +250,7 @@ export class TurnExecutor {
     // B-083: every account that failed in this turn stays out of the next route; it ends when routing has no other account
     // (the route throws or names a failed one) or when tools with unknown effects ran (canFailover).
     const failedAccounts: string[] = [];
+    let missed: { name: string; why: string } | undefined; // 3.4.60: the first model that failed before another took the turn
     while (canFailover(attempt, request.signal, attempt.toolCalls > 0 && effectsKnown(services, request.runId, attempt.toolCalls))) {
       const afterTools = attempt.toolCalls;
       const failed = turn;
@@ -280,6 +281,7 @@ export class TurnExecutor {
         const retry = { ...request, interruption: { at: services.clock.now(), reason, note } };
         turn = await buildTurn(services, plan, retry, alternative, repairNotes);
         bindTurn(request, turn);
+        if (alternative.modelId !== failed.route.modelId) missed ??= { name: failed.modelName, why: capText(services.secrets.redact(reason), 300) };
         // Once in the log, also for a start model the person had set on that plan (pin): the turn goes on the stand-in, nothing is replaced unseen.
         if (switchedOff) services.log.info('plan switched off – the turn goes on another account', { agentId: plan.agent.id, runId: request.runId, from: failed.route.modelId, fromAccount: failed.account.id, to: alternative.modelId, toAccount: alternative.accountId, pinned: plan.agent.modelPolicy?.pin === failed.route.modelId });
         const kind = declined ? 'declined' : limited ? 'limit' : 'unavailable';
@@ -303,6 +305,7 @@ export class TurnExecutor {
       }
       attempt = { ...attempt, streamed: '', result: { ...attempt.result, text: '', error: { ...attempt.result.error!, message: declinedLine(declinedBy, kept) } } };
     }
+    attempt = this.missedChoice(services, plan, turn, attempt, missed);
     // Still unusable (tools ran, stopped, or the retry ended the same way): the next turn starts fresh.
     if (sessionEnded(attempt)) attempt = this.forgetSession(services, plan, turn, request, attempt);
     if (attempt.result.stop === 'done') out.segment(attempt.result.text || attempt.streamed, true); // the final text's blocks, its last open one closed
@@ -356,10 +359,27 @@ export class TurnExecutor {
   private accountFailed(services: RuntimeServices, turn: RoutedTurn, attempt: AttemptResult): void {
     try {
       if (attempt.result.stop === 'done') recordAccountSuccess(services, turn.account); // 06.12.2026: a payment hold ends with a turn that worked
-      else recordAccountFailure(services, turn.account, turn.model, attempt.result);
+      else {
+        const failure = recordAccountFailure(services, turn.account, turn.model, attempt.result);
+        // 3.4.60: what paused an account stands in the log with the provider's own words (it was nowhere)
+        if (failure) services.log.info('a turn failed on this account', { accountId: turn.account.id, model: turn.model, failure, error: services.secrets.redact(attempt.result.error?.message ?? '') });
+      }
     } catch (error) {
       services.log.warn('recording the account failure failed', { accountId: turn.account.id, failure: accountFailure(attempt.result), error: String(error) });
     }
+  }
+
+  /**
+   * 3.4.60: a stand-in that was too small for the turn is no news – why the chosen model did not run is: it goes into the
+   * error (details.modelMissed, the chat's card shows it; turn-finish.ts) and into the log.
+   */
+  private missedChoice(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, attempt: AttemptResult, failed?: { name: string; why: string }): AttemptResult {
+    const error = attempt.result.error;
+    if (attempt.result.stop !== 'error' || typeof error?.details?.modelContextRequired !== 'number') return attempt;
+    const why = missedChoice(turn.route, failed);
+    if (!why) return attempt;
+    services.log.info('the chosen model did not run; its stand-in was too small for the turn', { agentId: plan.agent.id, standIn: turn.route.modelId, why });
+    return { ...attempt, result: { ...attempt.result, error: { ...error, details: { ...error.details, modelMissed: why } } } };
   }
 
   /** Drops the binding and keeps finishTurn from saving the ended session again. */

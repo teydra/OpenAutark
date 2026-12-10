@@ -54,7 +54,7 @@ test('an Ollama limit explains why the task stopped and opens the real model cho
   await card.waitFor({ timeout: 20_000 });
   assert.equal(await page.locator('.chat-sub .chat-resting').textContent(), heading);
   assert.equal(await card.getByText(heading, { exact: true }).count(), 1);
-  assert.equal(await card.getByText('Pick a bigger model, then press Retry.', { exact: true }).count(), 1);
+  assert.equal(await card.getByText('Pick a bigger model – Autark retries with it.', { exact: true }).count(), 1);
   assert.equal(await card.getByText(error, { exact: true }).isVisible(), false, 'technical details stay collapsed');
   assert.equal(await card.getByRole('button', { name: 'Retry', exact: true }).isEnabled(), true);
   const shot = async (name) => {
@@ -67,12 +67,15 @@ test('an Ollama limit explains why the task stopped and opens the real model cho
   const menu = page.getByRole('menu', { name: 'Model' });
   await menu.waitFor();
   await shot('context-model-picker.png');
+  // 3.4.60: the list is what the router could run now; one click saves it and retries (no "Switch now?" step) – a model
+  // only a pay-per-use key runs asks "Billed per use – allow?" once
+  const runnable = await rpc.call('models.runnable');
   const choice = menu.getByRole('menuitemradio').first();
   const selected = await choice.getAttribute('title');
   assert.ok(selected);
+  assert.ok(runnable.runs.includes(selected) || runnable.paid.includes(selected), 'only models that can run now are offered');
   await choice.click();
-  const confirm = page.getByRole('dialog', { name: 'Switch model now?' });
-  await confirm.getByRole('button', { name: 'Switch now' }).click();
+  if (!runnable.runs.includes(selected)) await page.getByRole('dialog', { name: 'Billed per use – allow?' }).getByRole('button', { name: 'Allow' }).click();
   // This is the agent's real start model (not the composer's one-message suggestion).
   let saved;
   for (let i = 0; i < 50 && saved !== selected; i++) {
@@ -80,6 +83,8 @@ test('an Ollama limit explains why the task stopped and opens the real model cho
     if (saved !== selected) await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.equal(saved, selected, 'the chosen model was saved to the agent');
+  const firstCard = page.locator(`[data-message-id="msg_failed_${task.id}"] .model-limit`);
+  await firstCard.getByRole('button', { name: 'Choose model' }).waitFor({ state: 'detached', timeout: 10_000 }); // the button names the picked model now
 
   // When the only model was rejected, it stays out of the list even without a catalog limit.
   const second = await makeTask(selected);

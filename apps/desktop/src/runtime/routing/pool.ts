@@ -96,6 +96,23 @@ export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = n
   return { healthy, accountsFor, lockedFor, allowPaid, now };
 }
 
+/**
+ * 10.12.2026 (task 3.4.60): this rule as one answer for the person's pickers (RPC models.runnable) – the catalog ids that
+ * can run now (`runs`) and those that only a pay-per-use key could run while paid use is off (`paid`: asking "billed per
+ * use – allow?" opens them). Anything else cannot run now and is left out. No policy band: a model the person picks runs as picked.
+ */
+export function runnableNow(s: RuntimeServices): { runs: string[]; paid: string[] } {
+  const access = modelAccess(s);
+  const runs: string[] = [];
+  const paid: string[] = [];
+  for (const model of s.catalog.list()) {
+    if (access.accountsFor(model).length) { runs.push(model.id); continue; }
+    const locked = access.lockedFor(model);
+    if (locked.length && locked.every((item) => item.cause === 'pay_per_use')) paid.push(model.id);
+  }
+  return { runs, paid };
+}
+
 /** Every model that can run now, each with its usable accounts – older versions too, since a model named runs as named. */
 export function runnableEntries(models: readonly ModelInfo[], accountsFor: (model: ModelInfo) => Account[]): PoolEntry[] {
   return models.filter((model) => model.available).map((model) => ({ model, accounts: accountsFor(model) }))
