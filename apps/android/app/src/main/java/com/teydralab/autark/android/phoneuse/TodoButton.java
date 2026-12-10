@@ -35,7 +35,9 @@
 // says "To: Your tasks" (BubbleChat.destination). Call: the panel folds to the dot and opens the same page call as the
 // app's call button (PhoneRoutes.call) in the call's own chat (task_244tjyzf, BubbleTarget: the chat last opened in the
 // app on this phone or picked with a long press on Call, kept per company; the PC's last chat only seeds it once); the
-// page owns the call, the dot only opens the bubble. A call that does not start within 20 s is said in one line and
+// page owns the call. Owner 19.11.2026, without the app coming up (DotCall): tapped over another app, the app opens only
+// until the call is connected and then steps back; the dot shows the agent's initial in a ring (white while it connects,
+// orange once live) and one tap on it ends the call. A call that does not start within 20 s is said in one line and
 // reported to the PC (phone.log call.failed). Hide (owner 19.11.2026): dragging the dot shows a ✕ at the bottom centre;
 // dropped there, the button is hidden ("hidden" in SharedPreferences "todo_button") – hidden is hidden, no tab – until
 // the person pulls it out of the round icon in the Autark app's top row (BubblePull: it comes out under the finger and
@@ -102,6 +104,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
+import com.teydralab.autark.android.KeepAlive;
 import com.teydralab.autark.android.MainActivity;
 import com.teydralab.autark.android.PhoneRoutes;
 import com.teydralab.autark.android.R;
@@ -178,7 +181,11 @@ final class TodoButton {
         thread.setDaemon(true);
         return thread;
     });
-    private Runnable pendingCallTimeout;
+    /** The bubble's call (DotCall): its chat and company for a failure's report, the letter on the dot, the dot's look. */
+    private String callChat, callCompany, callInitial;
+    private boolean callShown;
+    private final Runnable callCheck = this::checkCall;
+    private final Runnable onCall = () -> main.post(this::callChanged);
     private final Runnable onLink = () -> main.post(this::sync);
     private final List<ImageView> buttons = new ArrayList<>();
     /** The hide target while the dot is dragged, and whether the finger is over it. */
@@ -337,6 +344,8 @@ final class TodoButton {
     /** Shows while this phone is paired, from now on (the main thread). */
     void start() {
         UseLink.onLinked(onLink);
+        DotCall.PHONE.watch(onCall);
+        callChanged(); // a bubble that starts again during a call picks it up
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_USER_PRESENT);
@@ -354,6 +363,8 @@ final class TodoButton {
     /** The service went off: the button goes for good (any thread). */
     void close() {
         UseLink.onLinked(null);
+        DotCall.PHONE.watch(null);
+        main.removeCallbacks(callCheck);
         work.shutdownNow();
         sendCapture.shutdownNow();
         quickWork.shutdownNow();
@@ -525,6 +536,7 @@ final class TodoButton {
         params.y = TodoPlace.clamp(place.getInt("y", screen[1] / 3), dp(DOT_DP), screen[1]);
         try { windows.addView(root, params); } catch (RuntimeException error) { root = null; params = null; return; }
         show(asTab ? Look.TAB : Look.DOT);
+        renderCall(); // a window that came back during a call shows it
         keepAwake(); // a window that came back while the screen should stay on carries the flag again
         appFront = UseService.appFront();
         settleDodge();
@@ -570,7 +582,7 @@ final class TodoButton {
     /** Something goes on at the dot now (not a resting dot): a drag, a hold, a call, a shot, a send, the AI's bubble or question. */
     private boolean engaged() {
         return bin != null || hold.active() || shooting || busy || dictation != null || recording != null
-                || dotCheck.getVisibility() == View.VISIBLE || service.agentShows();
+                || DotCall.PHONE.active() || dotCheck.getVisibility() == View.VISIBLE || service.agentShows();
     }
 
     /** Puts the dot to the side or back as DotDodge says; while the app is in front it looks again every POLL_MS. */
@@ -808,7 +820,7 @@ final class TodoButton {
         dotClock.setVisibility(View.GONE);
         view.addView(dotClock, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END));
         view.setContentDescription(german ? "Autark-Aufgabe" : "Autark to-do");
-        view.setOnClickListener((v) -> open());
+        view.setOnClickListener((v) -> { if (DotCall.PHONE.active()) endCall(); else open(); });
         // An accessibility service's long-click (no finger to lift) puts the dot at the edge; the finger's hold is the quick task.
         view.setOnLongClickListener((v) -> { toTab(TodoPlace.left(params.x, dp(DOT_DP), screen()[0])); return true; });
         float slop = ViewConfiguration.get(service).getScaledTouchSlop();
@@ -1041,6 +1053,7 @@ final class TodoButton {
     private boolean holdStart() {
         // a take whose words are still coming is the panel's: the press opens the panel instead (one take at a time)
         if (busy || dictation != null || look != Look.DOT) return false;
+        if (DotCall.PHONE.active()) return false; // the call has the microphone; the lift is the tap that ends it
         return hold.begin(() -> {
             UseLink link = UseLink.linked();
             if (!Mic.allowed(service)) {
@@ -1175,7 +1188,7 @@ final class TodoButton {
 
     private void holdSent() {
         busy = false;
-        if (dotMark == null) return;
+        if (dotMark == null || DotCall.PHONE.active()) return; // a call's letter stays
         dotMark.setVisibility(View.GONE);
         dotCheck.setVisibility(View.VISIBLE);
         main.postDelayed(() -> { if (dotMark != null) { dotCheck.setVisibility(View.GONE); dotMark.setVisibility(View.VISIBLE); } }, DONE_MS);
@@ -2541,9 +2554,11 @@ final class TodoButton {
         return true;
     }
 
-    /** Open the same page and outgoing-call path as the in-app call. The draft stays in the bubble. */
+    /** Open the same page and outgoing-call path as the in-app call; the app steps back once it is connected (DotCall).
+     *  The draft stays in the bubble. */
     private void call() {
         if (busy) return;
+        if (DotCall.PHONE.active()) { say(german ? "Ein Anruf läuft schon." : "A call is already running."); return; }
         if (!BubbleLock.calls(lockChoiceNow(), locked())) {
             say(german ? "Anrufen geht auf dem Sperrbildschirm nicht – entsperre das Handy." : "Unlock the phone before calling.");
             return;
@@ -2564,21 +2579,16 @@ final class TodoButton {
         stopAudio(true);
         collapse();
         Intent intent = new Intent(service, MainActivity.class).putExtra(PhoneRoutes.EXTRA, route);
-        String target = headId, company = link.origin();
-        if (pendingCallTimeout != null) main.removeCallbacks(pendingCallTimeout);
-        Runnable timeout = () -> {
-            pendingCallTimeout = null;
-            UseLink.watchCall(null);
-            callFailure(company, target, "call-not-started");
-            if (root != null) { show(Look.PANEL); say(german ? "Der Anruf konnte nicht gestartet werden." : "The call could not start."); }
-        };
-        pendingCallTimeout = timeout;
-        UseLink.watchCall(() -> { main.removeCallbacks(timeout); pendingCallTimeout = null; });
-        main.postDelayed(timeout, 20_000);
+        callChat = headId;
+        callCompany = link.origin();
+        callInitial = DotCall.initial(headTitle);
+        DotCall.PHONE.ask(!appFront, SystemClock.elapsedRealtime());
+        agentInitial(link, headId);
         if (!UnlockThen.open(service, intent)) {
-            main.removeCallbacks(timeout); pendingCallTimeout = null; UseLink.watchCall(null);
+            DotCall.PHONE.drop();
+            show(Look.PANEL);
             say(german ? "Die App ging nicht auf." : "The app did not open.");
-            callFailure(company, target, "route-refused");
+            callFailure(callCompany, callChat, "route-refused");
         }
     }
 
@@ -2628,6 +2638,61 @@ final class TodoButton {
                 });
             });
         } catch (RuntimeException shutDown) { seeking = false; }
+    }
+
+    /** The agent's initial for the dot (the chat's own first letter stands until it is known). */
+    private void agentInitial(UseLink link, String chat) {
+        run(() -> {
+            String name = agentName(link, chatTarget(link, chat)[1]);
+            if (name != null) main.post(() -> {
+                if (!chat.equals(callChat)) return;
+                callInitial = DotCall.initial(name);
+                renderCall();
+            });
+        });
+    }
+
+    /** DotCall changed: the dot follows, and a call whose voice is off is looked at again when it would be over. */
+    private void callChanged() {
+        main.removeCallbacks(callCheck);
+        if (closed) return;
+        renderCall();
+        long wait = DotCall.PHONE.overIn(SystemClock.elapsedRealtime());
+        if (wait >= 0) main.postDelayed(callCheck, wait);
+    }
+
+    private void checkCall() {
+        DotCall.Over over = DotCall.PHONE.due(SystemClock.elapsedRealtime());
+        if (over == DotCall.Over.NO) { callChanged(); return; }
+        if (over == DotCall.Over.ENDED) { // said over another app only: in Autark the page shows it
+            if (!appFront) Toast.makeText(service, german ? "Anruf beendet." : "Call ended.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        callFailure(callCompany, callChat, "call-not-started");
+        if (root != null) { show(Look.PANEL); say(german ? "Der Anruf konnte nicht gestartet werden." : "The call could not start."); }
+    }
+
+    /** The dot during the bubble's call: fully visible, a ring (white while it connects, orange once live) and the agent's
+     *  initial. Without a call it only takes back its own look (a hold's ring and a send's tick are theirs). */
+    private void renderCall() {
+        if (dot == null || root == null) return;
+        DotCall.Dot state = DotCall.PHONE.dot();
+        boolean on = state != DotCall.Dot.NONE;
+        if (!on && !callShown) return;
+        callShown = on;
+        dot.setAlpha(on ? 1f : 0.72f);
+        dot.setContentDescription(on ? (german ? "Anruf beenden" : "End call") : (german ? "Autark-Aufgabe" : "Autark to-do"));
+        dotRound.setStroke(on ? dp(3) : 0, !on ? Color.TRANSPARENT : state == DotCall.Dot.LIVE ? ORANGE : Color.WHITE);
+        dotCheck.setText(!on ? "✓" : callInitial != null ? callInitial : DotCall.initial(null));
+        dotCheck.setVisibility(on ? View.VISIBLE : View.GONE);
+        dotMark.setVisibility(on ? View.GONE : View.VISIBLE);
+        settleDodge(); // in the open app the dot comes out of the side for the call
+    }
+
+    /** The dot's tap during the call: the person's, never the AI's. */
+    private void endCall() {
+        if (aiTap()) return;
+        if (DotCall.PHONE.end()) KeepAlive.end(service);
     }
 
     /** Keep a non-chat diagnostic for the next outbox retry; never include the draft. */
