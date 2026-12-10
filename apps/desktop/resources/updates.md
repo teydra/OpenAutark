@@ -12,6 +12,8 @@ Updates on Linux (.deb): when you close the password window, nothing changes and
 These three work from 0.3.48 on: the update from 0.3.47 to 0.3.48 still shows the old password window once.
 Nothing from an older version has to be repaired.
 Calls show Connecting, Listening, or Speaking to match what the call is actually doing.
+With a Claude API key, an answer the AI wrote right before it used a tool could stay hidden as a thought; the AI is now told and writes it again, so it reaches the chat.
+Nothing from an older version has to be repaired.
 
 
 ## 0.3.48

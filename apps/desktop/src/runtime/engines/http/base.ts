@@ -11,7 +11,8 @@
 // tool call – and an answer that ended while text waited gets one more request to take it in. Not
 // after a provider pause (pause_turn is resumed unchanged). A call of the round that has not started
 // when text waits is not run (NOT_RUN_STEERED as its result): the model decides it again with the
-// message – a call in flight always finishes.
+// message – a call in flight always finishes. An `aside` (a note about the turn's own delivery)
+// joins the next request the same way and holds no call back.
 // The subconscious's trace (input.trace): each adapter's injectTrace appends real tool-call + tool-result messages before the
 // first request – the whole projection is one user message, so the calls follow it and the model's next turn follows them.
 // Never: stores keys, puts them in events/errors, or retries a tool call.
@@ -100,7 +101,7 @@ export abstract class HttpEngine implements Engine {
   protected readonly fetchFn: FetchFn;
   protected readonly deps: HttpEngineDeps;
   /** runId → steered text waiting for the next request (only while that turn runs). */
-  private readonly steering = new Map<string, Array<{ text: string; taken?: () => void }>>();
+  private readonly steering = new Map<string, Array<{ text: string; taken?: () => void; aside?: boolean }>>();
   readonly steerConfirms = true;
 
   constructor(deps: HttpEngineDeps) {
@@ -120,10 +121,10 @@ export abstract class HttpEngine implements Engine {
   }>;
 
   /** Queues text for the running turn `runId` (its next request); false when that turn is not running here. */
-  async steer(runId: string, text: string, taken?: () => void): Promise<boolean> {
+  async steer(runId: string, text: string, taken?: () => void, aside?: boolean): Promise<boolean> {
     const queue = this.steering.get(runId);
     if (!queue || !text.trim()) return false;
-    queue.push({ text, taken });
+    queue.push({ text, taken, aside });
     return true;
   }
 
@@ -255,7 +256,7 @@ export abstract class HttpEngine implements Engine {
           const name = names.ours(call.name);
           let output: ToolOutput;
           if (!name) output = { content: [{ type: 'text', text: `Unknown tool: ${call.name}` }], isError: true };
-          else if (this.steering.get(input.runId)?.length) output = { content: [{ type: 'text', text: NOT_RUN_STEERED }], isError: true }; // decided before the new message
+          else if (this.steering.get(input.runId)?.some((line) => !line.aside)) output = { content: [{ type: 'text', text: NOT_RUN_STEERED }], isError: true }; // decided before the new message
           // A malformed call is not a no-argument action: let the model correct it before any tool runs.
           else if (!isRecord(call.args)) output = { content: [{ type: 'text', text: 'Tool arguments must be a valid JSON object. Correct the arguments and try again.' }], isError: true };
           else {

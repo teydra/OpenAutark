@@ -137,7 +137,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // 17.11.2026 (BEFUND-RUNTIME-JAN §1): a fresh stream buffer per attempt; a mid-turn block that did not arrive is told to
   // this running turn at once (its next model request reads the line), not only to the next turn.
   const steer = turn.engine.steer?.bind(turn.engine);
-  out?.attach(steer ? (line) => steer(request.runId, line).catch(() => false) : undefined);
+  out?.attach(steer ? (line, aside) => steer(request.runId, line, undefined, aside).catch(() => false) : undefined);
   const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account) });
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting
   // agents.split – ends 'stopped' then, so its parts wake the origin instead of counting as read.
