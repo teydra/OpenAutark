@@ -8,7 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.49
 
 Calendar: before an AI reads your calendar, connected calendars older than 2 minutes are read again (it waits 8 seconds at most and otherwise says from when the entries are). Google refusals and a lost network during the sign-in now say their cause.
-Calendar: only one of your PCs writes to a Google account. Connect Google on both PCs, then choose the writer once while both are on (an agent does it: calendar.connect, action writer); the other PC confirms by itself. The other PC keeps reading without signing in again and says in one line why it does not write. If both PCs choose at once, both only read until one is chosen again. Nothing changes with a single PC. Nothing from an older version has to be repaired.
+Calendar: only one of your PCs writes to a Google account. Connect Google once more on each PC (Autark then learns Google's own id of the account), then choose the writer once while all your PCs are on (an agent does it: calendar.connect, action writer); the other PCs confirm by themselves. A PC that was alone stays the writer when a second PC links; with two or more PCs, an existing setup only reads until someone chooses a writer. The other PCs keep reading and say in one line why they do not write. If two PCs choose at once, both only read until one is chosen again. A writer PC that is no longer linked blocks the change until you confirm that its Google access was removed or that PC was wiped. Changing the writer no longer makes a second copy of your to-dos in Google.
 
 ## 0.3.48
 

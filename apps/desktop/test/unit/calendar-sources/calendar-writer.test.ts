@@ -8,47 +8,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { ackSeen } from '../../../src/runtime/calendar/writer.ts';
 import { mirrorId } from '../../../src/runtime/calendar/sources/google-events.ts';
-import { tick, type Peer } from './fixture.ts';
+import type { Peer } from './fixture.ts';
 import { FakeGoogle } from './google-fake.ts';
 import { setup, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
+import { changes, DAY, exchange, pcsOf, place, settle, type Pc } from './writer-world.ts';
 
-const DAY = '2026-10-24';
-type Pc = Awaited<ReturnType<typeof setup>>['w'];
 interface Two { google: FakeGoogle; a: Pc; b: Pc; aSees: Peer; bSees: Peer; connectA: () => Promise<string>; connectB: () => Promise<string> }
 
 /** Two PCs of the person ("Desk" = a, "Laptop" = b), both on, each connected to the same Google account. */
 async function twoPcs(): Promise<Two> {
-  const google = new FakeGoogle();
-  const aSees: Peer = { key: 'key_b', name: 'Laptop', online: true }; // what PC a knows of b
-  const bSees: Peer = { key: 'key_a', name: 'Desk', online: true };
-  const a = await setup({ google, pc: { pcId: 'dev_a', pcKey: 'key_a', pcName: 'Desk', peers: [aSees] } });
-  const b = await setup({ google, pc: { pcId: 'dev_b', pcKey: 'key_b', pcName: 'Laptop', peers: [bSees] } });
-  return { google, a: a.w, b: b.w, aSees, bSees, connectA: async () => (await a.connect()).source.id, connectB: async () => (await b.connect()).source.id };
+  const { google, all, sees, connect } = await pcsOf(2);
+  return { google, a: all[0], b: all[1], aSees: sees[0][0], bSees: sees[1][0], connectA: () => connect(0), connectB: () => connect(1) };
 }
-
-/** The record travels both ways until nothing new arrives; each PC acks the one proposal it then sees. */
-function exchange(x: Pc, y: Pc): void {
-  for (let round = 0; round < 3; round++) {
-    for (const [from, to] of [[x, y], [y, x]] as const) {
-      const sent = from.sources.pcWriter.record;
-      for (const key of sent.keys()) to.sources.pcWriter.record.take(key, sent.get(key) as never);
-      ackSeen(to.s);
-    }
-  }
-}
-
-/** A to-do with a time: its row is what the mirror writes. */
-function place(w: Pc, title: string, hhmm: string) {
-  const task = w.todo(title);
-  w.tasks.update(task.id, { at: vienna(DAY, hhmm), minutes: 30 }, 'human');
-  return w.calendar.repo.get(task.id)!;
-}
-
-const changes = (google: FakeGoogle) => google.apiCalls().filter((call) => /^(PUT|POST|PATCH|DELETE) /.test(call));
-const settle = async () => { for (let i = 0; i < 20; i++) await tick(); };
 
 test('two PCs choose a writer at the same time: both read only, nothing is made in Google, until one is chosen again', async () => {
   const { google, a, b, connectA, connectB } = await twoPcs();
@@ -91,7 +64,7 @@ test('one proposal that every PC acked: only the writer makes the mirror calenda
   place(b, 'Wäsche', '11:00');
   await until(() => google.mirrors().length === 1);
   await settle();
-  assert.deepEqual(google.mirrors().map((event) => event.id), [mirrorId('dev_a', blockA.id)], 'only the writer wrote an event');
+  assert.deepEqual(google.mirrors().map((event) => event.id), [mirrorId(blockA.id)], 'only the writer wrote an event');
   assert.match(b.sources.whyNot(sourceB)!, /run on Desk/);
 });
 
@@ -124,7 +97,7 @@ test('the writer is off: the other PC reads and says why it cannot write; when i
   a.clock.advance(60_000);
   await a.sources.sync(sourceA);
   assert.equal(google.calendars.size, 1, 'no second mirror calendar');
-  assert.equal(google.mirrors()[0].id, mirrorId('dev_a', block.id));
+  assert.equal(google.mirrors()[0].id, mirrorId(block.id));
   assert.match(b.sources.whyNot(sourceB)!, /run on Desk\. Reading still works/);
 });
 
@@ -150,8 +123,8 @@ test('a lost answer to the calendar create: the next sync finds the calendar in 
   assert.equal(w.sourceRows()[0].write_calendar_id, [...google.calendars.keys()][0], 'the calendar Google lists is taken');
 });
 
-test('a removal: its tombstone stands against a stale copy; "removed everywhere" needs Google to confirm the revocation on every PC', async () => {
-  const { google, a, b, connectA, connectB } = await twoPcs();
+test('a removal: its tombstone stands against a stale copy of the unit it ended', async () => {
+  const { a, b, connectA, connectB } = await twoPcs();
   const sourceA = await connectA();
   const sourceB = await connectB();
   a.sources.chooseWriter(sourceA);
@@ -164,21 +137,5 @@ test('a removal: its tombstone stands against a stale copy; "removed everywhere"
   const recordA = a.sources.pcWriter.record;
   assert.equal(recordA.take(keyB, stale as never), false, 'the stale copy does not bring b back');
   assert.ok(recordA.get(keyB)!.removed?.revoked, 'a keeps the tombstone');
-  const account = (w: Pc) => w.sources.pcWriter;
-  assert.equal(account(a).removedEverywhere(HUMAN_ID, 'robin@example.com'), false, 'Desk is still connected');
-  google.revokeFails = true;
-  await a.sources.remove(sourceA, 'human');
-  exchange(a, b);
-  assert.equal(account(a).removedEverywhere(HUMAN_ID, 'robin@example.com'), false, 'both are gone but Google did not confirm the revocation on Desk');
-});
-
-test('a removal that Google confirmed on every PC is removed everywhere', async () => {
-  const { a, b, connectA, connectB } = await twoPcs();
-  const sourceA = await connectA();
-  const sourceB = await connectB();
-  await b.sources.remove(sourceB, 'human');
-  await a.sources.remove(sourceA, 'human');
-  exchange(a, b);
-  assert.equal(a.sources.pcWriter.removedEverywhere(HUMAN_ID, 'robin@example.com'), true);
-  assert.equal(b.sources.pcWriter.removedEverywhere(HUMAN_ID, 'robin@example.com'), true);
+  assert.equal(a.sources.writerStatus(sourceA).state, 'confirmed', 'a PC that dropped its connection no longer has to ack');
 });
