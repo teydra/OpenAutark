@@ -7,10 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.48
 
-<<<<<<< HEAD
 First setup: Start no longer stays grey until a company is typed – the company is optional (name it later in Settings › General). The language field now reads "Your team's language" with "Menus stay in English.", so choosing Deutsch no longer looks as if the app should switch. Nothing from an older version has to be repaired.
-=======
->>>>>>> felix/key-provider
 API keys: a key whose start names its maker (sk-ant- Anthropic, sk-proj- OpenAI, AIza Google, sk-or- OpenRouter, gsk_ Groq, xai- xAI, sk_ ElevenLabs) is never sent to another provider. Pasted into the key form, it switches the Provider to its maker; Test and Add refuse it for another named provider with one line, before anything is sent. Nothing for me to put right on a PC.
 Nothing from an older version has to be repaired.
 
