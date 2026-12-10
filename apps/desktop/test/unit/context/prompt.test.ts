@@ -93,7 +93,8 @@ test('the first manager gets guidance for transcripts sent as plain text, withou
   const agent = f.org.add({ ...f.manager, instructions: '## My role\nManager.' });
   const { stable } = f.context.prompt({ agent, mode: VIDEO_MODE, route: route() });
   assert.match(stable, /A dictated request – also one that only reads like one – I read to the end/);
-  assert.match(stable, /a word that misfits the job is likely misheard – I act on the fitting one and name it/);
+  // the second half: Sara's r2 on 0.3.44 (10.12.2026), "mach den Würfel nicht so bunt" – the agent searched the files for the cube, found none and drew one
+  assert.match(stable, /a word that misfits the job, or names as known a thing I find nowhere, is likely misheard – I act on the fitting one and name it/);
 });
 
 test('a handoff link includes copyable content and promises only what it surely does', () => {

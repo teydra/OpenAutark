@@ -22,6 +22,7 @@ Offers: Autark's own offers (take over the passwords saved in your browser, give
 Permissions: when an AI asks before it does something, the ask now starts with one plain sentence in your language; the exact command is under Details.
 Publish: say "put this online" and your AI puts the files on a public link, on your own free Cloudflare account – also before you have one: then the link works for 60 minutes until you claim it. No new setting.
 Watch: an AI can now wake up when something changes, not only at a time. Its reminder takes one more thing to look at: a web page or a price on it (read every 15 minutes), a folder (a new or changed file), mail with certain words in the sender or subject (bills from no-reply addresses too), or a link that another program calls on this PC. It wakes with its note and what changed, every time, until it cancels the watch. No new screen or setting; the AI lists and cancels watches like its other reminders. Nothing to check or fix on older PCs.
+Dictation: when a spoken request names something as if it already existed ("make the cube less colourful" for a new flyer) and the AI finds it nowhere, it now takes it for a misheard word (here "Entwurf", the draft) and says so. Before, it could search your files for a cube, find none and draw one.
 Nothing from an older version has to be repaired.
 
 ## 0.3.48
