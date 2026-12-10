@@ -240,7 +240,7 @@ test('both standards, identity, subconscious and every mode text: first person, 
     texts[`mode ${mode}`] = shipped(`modes/${mode}.md`).replace(/^---[\s\S]*?---/, '').replace('`human`', '');
   }
   for (const [name, text] of Object.entries(texts)) {
-    assert.doesNotMatch(text, voice, name);
+    assert.doesNotMatch(text.replace('as "you"', ''), voice, name); // 09.12.2026: the closing words are written to the person as "you"
     assert.doesNotMatch(text, /\bthe (human|owner|user)\b/i, `${name}: the person by name or "the person"`);
   }
   assert.doesNotMatch(shipped('prompts/onboarding.md'), /\bmay\b|allowed|allows|only if|\bmust\b|\bnever\b/i, 'onboarding');
