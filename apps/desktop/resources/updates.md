@@ -7,7 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.47
 
-Phone: the phone bubble’s "Chat for call" list now shows names (a chat with one AI goes by the AI’s name, as in the app) instead of chat numbers, and a line under the call button says whom a tap rings, for example "Call Lukas". After you pick a chat while typing, the bubble stays above the keyboard (Android app 0.3.47). The names come from your PC, so it needs 0.3.47 too: with an older Autark on the PC the list shows a chat’s own title, or "Chat".
+Phone: the phone bubble's "Chat for call" list now shows names (a chat with one AI goes by the AI's name, as in the app) instead of chat numbers, and a line under the call button says whom a tap rings, for example "Call Lukas". After you pick a chat while typing, the bubble stays above the keyboard (Android app 0.3.47). The names come from your PC, so it needs 0.3.47 too: with an older Autark on the PC the list shows a chat's own title, or "Chat".
 Nothing from an older version has to be repaired.
 
 ## 0.3.46
