@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import {
-  CARDS, TOUR_STEP, asksPaidUse, firstRunShown, hasCompany, libraryPatch, nextStep, noUsableModel, continueWithoutAi, previousStep, profilePatch, stepText,
+  CARDS, TOUR_STEP, asksPaidUse, firstRunShown, libraryPatch, nextStep, noUsableModel, continueWithoutAi, previousStep, profilePatch, stepText,
 } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
@@ -34,10 +34,20 @@ test('B-085: the choice, then two cards in order – AI, About you; AI goes back
   assert.deepEqual([stepText(TOUR_STEP), stepText('ai'), stepText('about')], ['', 'Step 1 of 2', 'Step 2 of 2'], 'no step text on the choice card');
 });
 
-test('About you requires a non-blank company to start', () => {
-  assert.equal(hasCompany(''), false);
-  assert.equal(hasCompany('   '), false);
-  assert.equal(hasCompany(' Studio North '), true);
+const aboutCard = () => readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');
+
+test('About you: Start never waits for something to type – the company is optional (10.12.2026: grey with no reason)', () => {
+  const about = aboutCard();
+  assert.match(about, /const canStart = busy === null;/);
+  assert.match(about, /Company <span class="first-run-access-note">\(optional\)<\/span>/);
+  assert.doesNotMatch(about, /<input[^>]*\srequired\b/);
+});
+
+test('About you: the language field says whose language it sets – the app stays English (10.12.2026)', () => {
+  const about = aboutCard();
+  assert.match(about, /LANGUAGE_LABEL = 'Your team\\'s language'/);
+  assert.match(about, /LANGUAGE_HELP = 'Menus stay in English\.'/);
+  assert.match(about, /aria-describedby="first-run-language-help"/);
 });
 
 test('About you writes the trimmed name and company, only what changed', () => {
