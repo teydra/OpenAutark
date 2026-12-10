@@ -3,7 +3,8 @@
 // The session the hub holds (renewable) forwards to the engine's session of now and keeps what a successor must stand on;
 // a WebRTC session that took a tell and started no answer MUTE_MS later is mute – VoiceCalls then asks its leg to offer
 // again, and swapIn moves the voice onto the new engine session: the standing rules, quiet, the keyed facts, and the
-// tells nobody answered. Only a tell arms it; nothing is opened ahead of need.
+// tells nobody answered. Only a tell arms it; nothing is opened ahead of need. While a new offer is asked for, the same
+// timer waits for it (RENEW_MS), so no second one is asked.
 // Owns: the watch, the forwarding and the swap. Never: opening an engine or asking a leg (voice-calls.ts).
 
 import type { LiveVoiceSession } from '../../../shared/model/call-live.ts';
@@ -13,8 +14,10 @@ import type { Held } from './voice-held.ts';
 
 /** A tell with no answer started this long after it: the session is mute (PROBE-A1: the slowest real answer took 2.4 s). */
 export const MUTE_MS = 3_000;
-/** Renewals of one voice for muteness; then it stays as it is and the log says so (0.2³ – a third mute session is rare). */
+/** Renewals of one voice for muteness; then the free voice takes over and the log says so (0.2³ – a third mute session is rare). */
 export const MUTE_RENEWS = 2;
+/** A renewal not done this long after the ask: the leg cannot offer – the free voice takes over (voice-calls.ts). */
+export const RENEW_MS = 10_000;
 /** Unanswered tells kept for the renewed session. */
 const PENDING_TELLS = 5;
 /** Keyed facts kept for it (status lines, the context pack). */
