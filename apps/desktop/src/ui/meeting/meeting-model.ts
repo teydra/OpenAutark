@@ -1,0 +1,188 @@
+// 3.1.184 (owner 10.12.2026: a meeting is its own space like Google Meet or Discord, not inside the chat): the meeting
+// screen's rules as plain functions over the call's roster and the pictures people show: who has a tile – from calls.live's
+// LiveCall.members, which every PC gets, so the holder and a PC that joined show the same ones; the holder's live state
+// (CallLiveState, only there) adds what its agents do – and in which order (this device's person first as "You", the other
+// people, then the agents, those in before those listening), which
+// shared screen takes the stage (the newest; any other one is a tile), how many columns the grid has and how large a tile
+// is (the layout chooses itself from the tile count and the stage's size – no layout menu), and the Meetings page's line
+// of a room ("Ava, Ben · 12 min").
+// Owns: these rules. Never: reads stores, signals or the clock (callers pass them), renders, touches media.
+
+import { HUMAN_ID } from '../../shared/ids.ts';
+import type { CallMember } from '../../shared/model/call.ts';
+import type { CallAgentState, CallLiveState } from '../../shared/model/call-live.ts';
+import { digestLine } from '../calls/in-call-model.ts';
+
+export type PictureKind = 'camera' | 'screen';
+
+/** One picture somebody shows: another person's (peopleVideo) or this device's own (callShare, personId HUMAN_ID). */
+export interface Picture<S = unknown> { personId: string; kind: PictureKind; stream: S }
+
+export interface MeetingTile<S = unknown> {
+  key: string;
+  kind: 'person' | 'agent' | 'screen';
+  /** Whose it is: HUMAN_ID for this device's person, another person's key (tileKey) or an agent's id. */
+  id: string;
+  name: string;
+  /** This device's own person (or its screen). */
+  self: boolean;
+  speaking: boolean;
+  /** Only ever known for this device's own person. */
+  muted: boolean;
+  /** An agent in the background: present, not speaking. */
+  listening: boolean;
+  /** An agent the floor picked to speak next. */
+  next?: true;
+  /** An agent's Digest line, while it does something. */
+  doing?: string;
+  /** The camera picture (a person's tile) or the shared screen (a screen tile). */
+  stream?: S;
+}
+
+export interface MeetingInput<S = unknown> {
+  /** Who is in the call (calls.live LiveCall.members): agents by id, people one entry per device. */
+  members: readonly CallMember[];
+  /** The key a person's pictures and speaking carry on this PC (people-call.ts tileKey). */
+  keyOf(member: CallMember): string;
+  /** Only on the PC that holds the call: what its agents do now. */
+  state: Pick<CallLiveState, 'agents' | 'stop' | 'floor'> | undefined;
+  /** This device talks in the meeting: its own tile is there even before the roster says so. */
+  joined: boolean;
+  /** This device's own name: its tile before the roster names it, and how the roster's entry is told. */
+  selfName: string;
+  pictures: ReadonlyArray<Picture<S>>;
+  /** Keys of the shared screens in the order they appeared (trackShares). */
+  shareOrder: readonly string[];
+  speakingPeople: ReadonlySet<string>;
+  selfSpeaking: boolean;
+  selfMuted: boolean;
+}
+
+export interface MeetingScene<S = unknown> {
+  /** The shared screen that takes the stage, if one is shown. */
+  stage?: MeetingTile<S>;
+  /** Everybody (and any further shared screen) – the grid, or the strip beside the stage. */
+  tiles: MeetingTile<S>[];
+  /** How many people and agents are in (screens do not count). */
+  count: number;
+}
+
+export const shareKey = (personId: string): string => `screen:${personId}`;
+
+/** The shared screens in the order they appeared: those still shown keep their place, new ones go last. */
+export function trackShares(before: readonly string[], now: readonly string[]): string[] {
+  return [...before.filter((key) => now.includes(key)), ...now.filter((key) => !before.includes(key))];
+}
+
+function agentTile<S>(member: CallMember, agent: CallAgentState | undefined, state: MeetingInput<S>['state']): MeetingTile<S> {
+  const id = member.id ?? member.name;
+  const busy = !!(agent && (agent.doing || agent.working || agent.held));
+  return {
+    key: `agent:${id}`, kind: 'agent', id, name: member.name, self: false,
+    speaking: !!agent?.speaking, muted: false, listening: agent?.role === 'listening',
+    ...(agent && !agent.speaking && state?.floor?.next?.agentId === id ? { next: true as const } : {}),
+    ...(agent && busy ? { doing: digestLine(agent, state?.stop?.doing[id]) } : {}),
+  };
+}
+
+/** The people of the roster once each (a person's devices are one tile), this device's own person first. */
+function personTiles<S>(input: MeetingInput<S>): MeetingTile<S>[] {
+  const tiles = new Map<string, MeetingTile<S>>();
+  const add = (id: string, name: string, self: boolean) => {
+    if (tiles.has(id)) return;
+    // this device's own camera wins over one of another device of the same person
+    const camera = input.pictures.find((picture) => picture.personId === id && picture.kind === 'camera');
+    tiles.set(id, {
+      key: `person:${id}`, kind: 'person', id, name: self ? 'You' : name, self,
+      speaking: self ? input.selfSpeaking && !input.selfMuted : input.speakingPeople.has(id),
+      muted: self && input.selfMuted, listening: false,
+      ...(camera ? { stream: camera.stream } : {}),
+    });
+  };
+  const people = input.members.filter((member) => member.kind === 'person').map((member) => ({ member, key: input.keyOf(member) }));
+  const own = (one: { member: CallMember; key: string }) => input.joined && (one.key === HUMAN_ID || one.member.name === input.selfName);
+  if (input.joined) add(HUMAN_ID, input.selfName, true);
+  for (const one of people) if (!own(one)) add(one.key, one.member.name, false);
+  return [...tiles.values()];
+}
+
+/** Who is on the screen: the stage (a shared screen) and the tiles, in their order. */
+export function meetingScene<S>(input: MeetingInput<S>): MeetingScene<S> {
+  const persons = personTiles(input);
+  const agents = input.members.filter((member) => member.kind === 'agent')
+    .map((member) => agentTile<S>(member, input.state?.agents.find((agent) => agent.agentId === member.id), input.state))
+    .sort((a, b) => Number(a.listening) - Number(b.listening));
+
+  const screens: MeetingTile<S>[] = [];
+  for (const key of input.shareOrder) {
+    const picture = input.pictures.find((one) => one.kind === 'screen' && shareKey(one.personId) === key);
+    if (!picture) continue;
+    const self = picture.personId === HUMAN_ID;
+    const owner = persons.find((person) => person.id === picture.personId)?.name ?? 'Someone';
+    screens.push({ key, kind: 'screen', id: picture.personId, name: self ? 'Your screen' : `${owner}'s screen`, self, speaking: false, muted: false, listening: false, stream: picture.stream });
+  }
+  const stage = screens.pop(); // the newest takes the stage
+  return { ...(stage ? { stage } : {}), tiles: [...persons, ...screens, ...agents], count: persons.length + agents.length };
+}
+
+// ------------------------------------------------------------------ the layout
+
+export const TILE_GAP = 8;
+/** On a phone tiles never get lower than this; past that the stage scrolls. */
+export const PHONE_MIN_HEIGHT = 150;
+
+export interface GridLayout { columns: number; width: number; height: number }
+
+/** Columns by tile count: PC 1 · 2 (2–4) · 3 (5–9) · 4; a phone 1 (up to 2) · 2. */
+export function gridColumns(count: number, phone: boolean): number {
+  if (phone) return count <= 2 ? 1 : 2;
+  if (count <= 1) return 1;
+  if (count <= 4) return 2;
+  return count <= 9 ? 3 : 4;
+}
+
+/**
+ * The grid in a stage of `width` × `height` pixels: on a PC tiles are 16:9, as large as all of them fit; on a phone they
+ * fill the width, at most 4:5 tall, squatter to fit and the stage scrolls once they would get lower than PHONE_MIN_HEIGHT.
+ */
+export function gridLayout(count: number, width: number, height: number, phone: boolean): GridLayout {
+  const columns = gridColumns(count, phone);
+  const rows = Math.max(1, Math.ceil(count / columns));
+  const columnWidth = Math.max(0, (width - TILE_GAP * (columns - 1)) / columns);
+  const rowHeight = Math.max(0, (height - TILE_GAP * (rows - 1)) / rows);
+  if (phone) {
+    return { columns, width: Math.floor(columnWidth), height: Math.floor(Math.min(columnWidth * 5 / 4, Math.max(PHONE_MIN_HEIGHT, rowHeight))) };
+  }
+  const tile = Math.min(columnWidth, rowHeight * 16 / 9);
+  return { columns, width: Math.floor(tile), height: Math.floor(tile * 9 / 16) };
+}
+
+// ------------------------------------------------------------------ the Meetings page
+
+/** "just started", "12 min", "1 h 5 min". */
+export function meetingLength(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 1) return 'just started';
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
+}
+
+export interface WhoIsIn { id: string; name: string; kind: 'person' | 'agent' }
+
+/** Who is in a meeting now, from its roster: a person once, however many devices. */
+export function whoIsIn(members: readonly CallMember[]): WhoIsIn[] {
+  const who = new Map<string, WhoIsIn>();
+  for (const member of members) {
+    const id = member.kind === 'agent' ? member.id ?? member.name : `leg:${member.name}`;
+    if (!who.has(id)) who.set(id, { id, name: member.name, kind: member.kind });
+  }
+  return [...who.values()];
+}
+
+/** A room's line on the Meetings page: "Ava, Ben +3 · 12 min", or "Nobody here". */
+export function roomLine(who: readonly WhoIsIn[], startedAt: number | undefined, now: number, shown = 3): string {
+  if (!who.length) return 'Nobody here';
+  const names = who.slice(0, shown).map((one) => one.name).join(', ');
+  const more = who.length > shown ? ` +${who.length - shown}` : '';
+  return `${names}${more}${startedAt !== undefined ? ` · ${meetingLength(now - startedAt)}` : ''}`;
+}

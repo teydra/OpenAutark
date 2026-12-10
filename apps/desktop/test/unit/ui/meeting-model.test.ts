@@ -1,0 +1,141 @@
+// 3.1.184: the meeting screen's rules (ui/meeting/meeting-model.ts, meeting-sound.ts): who has a tile and in which order –
+// on the PC holding the call and on one that joined it –, which shared screen takes the stage, how the grid lays out, the
+// Meetings page's line of a room, and when the join and leave tones are due.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { CallMember } from '../../../src/shared/model/call.ts';
+import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
+import { gridColumns, gridLayout, meetingLength, meetingScene, roomLine, shareKey, trackShares, whoIsIn, PHONE_MIN_HEIGHT, type MeetingInput } from '../../../src/ui/meeting/meeting-model.ts';
+import { cueGate, meetingCue } from '../../../src/ui/meeting/meeting-sound.ts';
+
+const NOW = 1_800_000_000_000;
+const person = (name: string, device = 'PC'): CallMember => ({ kind: 'person', name, device });
+const agent = (id: string, name: string): CallMember => ({ kind: 'agent', id, name });
+const MEMBERS: CallMember[] = [agent('ag_ben', 'Ben'), agent('ag_ava', 'Ava'), person('Cleo'), person('Mia'), person('Mia', 'Pixel')];
+const keyOf = (member: CallMember) => `leg:${member.name}`;
+const STATE: Pick<CallLiveState, 'agents' | 'stop' | 'floor'> = {
+  agents: [
+    { agentId: 'ag_ben', name: 'Ben', role: 'listening', by: 'start', since: NOW },
+    { agentId: 'ag_ava', name: 'Ava', role: 'in', by: 'start', since: NOW, speaking: true, working: true, doing: 'reading the calendar' },
+  ],
+};
+
+const input = (over: Partial<MeetingInput<string>> = {}): MeetingInput<string> => ({
+  members: MEMBERS, keyOf, state: STATE, joined: true, selfName: 'Mia', pictures: [], shareOrder: [], speakingPeople: new Set(), selfSpeaking: false, selfMuted: false, ...over,
+});
+const keys = (scene: ReturnType<typeof meetingScene>) => scene.tiles.map((tile) => tile.key);
+
+test('this device\'s person first as "You" (its devices are one tile), then the people, then the agents in before those listening', () => {
+  const scene = meetingScene(input());
+  assert.deepEqual(keys(scene), ['person:human', 'person:leg:Cleo', 'agent:ag_ava', 'agent:ag_ben']);
+  assert.deepEqual(scene.tiles.map((tile) => tile.name), ['You', 'Cleo', 'Ava', 'Ben']);
+  assert.equal(scene.count, 4);
+  assert.equal(scene.stage, undefined);
+});
+
+test('on the holder the live state adds speaking, listening and what an agent does', () => {
+  const [, , ava, ben] = meetingScene(input()).tiles;
+  assert.equal(ava.speaking, true);
+  assert.equal(ava.listening, false);
+  assert.match(ava.doing!, /reading the calendar/);
+  assert.equal(ben.listening, true);
+  assert.equal(ben.speaking, false);
+  assert.equal(ben.doing, undefined);
+});
+
+test('a PC that joined has no live state: the same tiles from the roster, without the agents\' extras', () => {
+  const scene = meetingScene(input({ state: undefined, speakingPeople: new Set(['leg:Cleo']) }));
+  assert.deepEqual(keys(scene), ['person:human', 'person:leg:Cleo', 'agent:ag_ben', 'agent:ag_ava']);
+  assert.ok(scene.tiles.filter((tile) => tile.kind === 'agent').every((tile) => !tile.speaking && !tile.listening && !tile.doing));
+  assert.equal(scene.tiles[1].speaking, true, 'people are heard through peopleSpeaking on every PC');
+});
+
+test('not joined: nobody is "You"; the own name\'s tile stays a person tile', () => {
+  const scene = meetingScene(input({ joined: false }));
+  assert.deepEqual(keys(scene), ['person:leg:Cleo', 'person:leg:Mia', 'agent:ag_ava', 'agent:ag_ben']);
+  assert.ok(scene.tiles.every((tile) => !tile.self));
+});
+
+test('joined before the roster names this device: its tile is there already, and only once after', () => {
+  assert.deepEqual(keys(meetingScene(input({ members: [], state: undefined }))), ['person:human']);
+  // the holder's own leg is keyed 'human' by tileKey
+  const own = meetingScene(input({ selfName: 'You', keyOf: (member) => (member.name === 'Mia' ? 'human' : keyOf(member)) }));
+  assert.deepEqual(keys(own).filter((key) => key.startsWith('person:')), ['person:human', 'person:leg:Cleo']);
+});
+
+test('own mute marks only the own tile and silences its speaking ring', () => {
+  const [self, cleo] = meetingScene(input({ selfMuted: true, selfSpeaking: true })).tiles;
+  assert.equal(self.muted, true);
+  assert.equal(self.speaking, false);
+  assert.equal(cleo.muted, false);
+  assert.equal(meetingScene(input({ selfSpeaking: true })).tiles[0].speaking, true);
+});
+
+test('a camera picture goes into its person\'s tile; the newest shared screen takes the stage, an older one is a tile', () => {
+  const pictures = [
+    { personId: 'leg:Cleo', kind: 'camera' as const, stream: 'cleo-cam' },
+    { personId: 'leg:Cleo', kind: 'screen' as const, stream: 'cleo-screen' },
+    { personId: 'human', kind: 'screen' as const, stream: 'my-screen' },
+  ];
+  const order = trackShares(trackShares([], [shareKey('leg:Cleo')]), [shareKey('human'), shareKey('leg:Cleo')]);
+  assert.deepEqual(order, ['screen:leg:Cleo', 'screen:human'], 'a share keeps its place, a new one goes last');
+  const scene = meetingScene(input({ pictures, shareOrder: order }));
+  assert.equal(scene.stage?.key, 'screen:human');
+  assert.equal(scene.stage?.name, 'Your screen');
+  assert.deepEqual(keys(scene), ['person:human', 'person:leg:Cleo', 'screen:leg:Cleo', 'agent:ag_ava', 'agent:ag_ben']);
+  assert.equal(scene.tiles[1].stream, 'cleo-cam');
+  assert.equal(scene.tiles[2].name, 'Cleo\'s screen');
+  assert.equal(scene.count, 4, 'screens are not people');
+  assert.deepEqual(trackShares(order, [shareKey('human')]), ['screen:human'], 'a stopped share leaves');
+});
+
+test('columns by tile count: PC 1 · 2 · 3 · 4, a phone 1 or 2', () => {
+  assert.deepEqual([1, 2, 4, 5, 9, 10, 20].map((n) => gridColumns(n, false)), [1, 2, 2, 3, 3, 4, 4]);
+  assert.deepEqual([1, 2, 3, 6].map((n) => gridColumns(n, true)), [1, 1, 2, 2]);
+});
+
+test('the grid is as large as the stage lets all tiles be: 16:9 on a PC, never past either side', () => {
+  for (const count of [1, 2, 3, 4, 5, 9, 10, 17]) {
+    for (const [width, height] of [[1200, 600], [500, 700], [900, 200]]) {
+      const grid = gridLayout(count, width, height, false);
+      const rows = Math.ceil(count / grid.columns);
+      assert.ok(grid.columns * grid.width + 8 * (grid.columns - 1) <= width, `width ${count} ${width}x${height}`);
+      assert.ok(rows * grid.height + 8 * (rows - 1) <= height, `height ${count} ${width}x${height}`);
+      assert.ok(Math.abs(grid.width * 9 / 16 - grid.height) <= 1);
+    }
+  }
+  assert.deepEqual(gridLayout(1, 1600, 900, false), { columns: 1, width: 1600, height: 900 });
+  assert.deepEqual(gridLayout(4, 1608, 908, false), { columns: 2, width: 800, height: 450 });
+});
+
+test('on a phone tiles fill the width, at most 4:5 tall, squat to fit and the stage scrolls below the smallest height', () => {
+  assert.deepEqual(gridLayout(2, 400, 1200, true), { columns: 1, width: 400, height: 500 });
+  assert.deepEqual(gridLayout(4, 408, 408, true), { columns: 2, width: 200, height: 200 });
+  assert.equal(gridLayout(10, 408, 400, true).height, PHONE_MIN_HEIGHT);
+});
+
+test('a room\'s line: who is in once each, how long, or nobody', () => {
+  const who = whoIsIn(MEMBERS);
+  assert.deepEqual(who.map((one) => one.name), ['Ben', 'Ava', 'Cleo', 'Mia']);
+  assert.equal(roomLine(who, NOW - 12 * 60_000, NOW), 'Ben, Ava, Cleo +1 · 12 min');
+  assert.equal(roomLine(who.slice(0, 2), undefined, NOW), 'Ben, Ava');
+  assert.equal(roomLine([], undefined, NOW), 'Nobody here');
+  assert.equal(meetingLength(20_000), 'just started');
+  assert.equal(meetingLength(65 * 60_000), '1 h 5 min');
+  assert.equal(meetingLength(120 * 60_000), '2 h');
+});
+
+test('the tones: none at first sight or for the own person, join wins over leave', () => {
+  const set = (...ids: string[]) => new Set(ids);
+  assert.equal(meetingCue(null, set('a'), 'human'), null);
+  assert.equal(meetingCue(set('a'), set('a', 'human'), 'human'), null);
+  assert.equal(meetingCue(set('a'), set('a', 'b'), 'human'), 'join');
+  assert.equal(meetingCue(set('a', 'b'), set('a'), 'human'), 'leave');
+  assert.equal(meetingCue(set('a'), set('b'), 'human'), 'join');
+  assert.equal(meetingCue(set('a'), set('a'), 'human'), null);
+});
+
+test('at most one tone a second', () => {
+  const gate = cueGate();
+  assert.deepEqual([0, 100, 999, 1000, 1500, 2100].map((at) => gate(at)), [true, false, false, true, false, true]);
+});

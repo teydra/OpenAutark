@@ -7,13 +7,16 @@
 // the screen back; a call that starts opens it once by itself. Of two conversations the bar shows the one that listens.
 // A ring accepted in the Android app's own call screen arrives as #/chat/<id>?answer=<callId>&autoAudio=1 and is answered
 // here – only after the app confirms that Accept and while the call still rings (accepted-call.ts).
+// 3.1.184 (owner 10.12.2026): a room's call is a meeting with its own screen (meeting/MeetingView.tsx) – never the in-call
+// screen or panel; elsewhere the pill leads back to it, and on the meeting and the room's chat nothing shows here.
 // Owns: the full screen / pill switch, answering an accepted ring. Never: starts or ends audio (CallHeader.tsx hangUp), changes the call.
 
 import { useEffect } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { addBackLayer } from '../lib/back-layers.ts';
-import { conversationMap, isMobile } from '../lib/store.ts';
+import { conversationMap, isMobile, shownConversationId } from '../lib/store.ts';
+import { isRoom, leaveMeeting, openMeeting } from '../meeting/open-meeting.ts';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerCall, hangUp, talking } from '../chat/call/CallHeader.tsx';
@@ -22,14 +25,14 @@ import { voiceSessions } from '../lib/shell-state.ts';
 import { realtimeChat } from '../chat/call/realtime-call.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { watchShare } from '../chat/call/share-link.ts';
-import { demo, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
+import { demo, demoHere, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
 import { mayAnswer } from './accepted-call.ts';
 import { InCall, useNow } from './InCall.tsx';
 import { pillLine } from './in-call-model.ts';
 
 /** The call this device is in (the demo's call counts), if its live state is known; of two, the one it listens in. */
 export function myCall(): CallLiveState | undefined {
-  const mine = liveStates.value.filter((state) => state.state === 'running' && (!!demo || talking(state.conversationId)));
+  const mine = liveStates.value.filter((state) => state.state === 'running' && (demo ? demoHere(state) : talking(state.conversationId)));
   const listens = realtimeChat.value ?? voiceSessions.value.find((chat) => chat.listening)?.conversationId;
   return mine.find((state) => state.conversationId === listens) ?? mine[0];
 }
@@ -57,6 +60,11 @@ export function CallLayer() {
     return addBackLayer({ open: () => inCallOpen.peek() !== null, close: () => { inCallOpen.value = null; } });
   }, [open]);
   if (!state) return null;
+  if (isRoom(state.conversationId)) {
+    // the phone's pill is CallPillRow's; the meeting screen and the room's chat (MeetingBar) already say it
+    if (mobile || shownConversationId.value === state.conversationId) return null;
+    return createPortal(<div class="global-call-bar"><CallPill state={state} onOpen={() => openMeeting(state.conversationId)} /></div>, document.body);
+  }
   const minimize = () => { inCallOpen.value = null; };
   if (mobile && !open) return null;
   return createPortal(
@@ -89,7 +97,10 @@ export function takeAnswer(ask: AnswerRequest): void {
 /** The pill's row under the phone's top row while the call screen is shrunk (MobileShell.tsx places it). */
 export function CallPillRow() {
   const state = isMobile.value ? myCall() : undefined;
-  if (!state || inCallOpen.value === state.callId) return null; // the Calls page shows the running call itself
+  if (!state) return null;
+  const id = state.conversationId;
+  if (isRoom(id)) return shownConversationId.value === id ? null : <div class="call-pill-row"><CallPill state={state} onOpen={() => openMeeting(id)} /></div>;
+  if (inCallOpen.value === state.callId) return null; // the Calls page shows the running call itself
   return <div class="call-pill-row"><CallPill state={state} onOpen={() => { inCallOpen.value = state.callId; }} /></div>;
 }
 
@@ -100,8 +111,9 @@ export function CallPill(props: { state: CallLiveState; onOpen(): void }) {
   const muted = callMuted.value;
   const chat = conversationMap.value.get(props.state.conversationId);
   const shown = callShare.value?.conversationId === props.state.conversationId ? callShare.value.kind : undefined;
+  const meeting = isRoom(props.state.conversationId);
   return (
-    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the call${stopped ? ' (work stopped)' : ''}${shown ? ` (sharing your ${shown})` : ''}`} onClick={props.onOpen}>
+    <div class="call-pill-controls"><button type="button" class={`call-pill${stopped ? ' stopped' : ''}`} aria-label={`Back to the ${meeting ? 'meeting' : 'call'}${stopped ? ' (work stopped)' : ''}${shown ? ` (sharing your ${shown})` : ''}`} onClick={props.onOpen}>
       <span class="call-pill-dot" aria-hidden="true" />
       <span class="tabular">{pillLine(props.state, now)}</span>
       {shown && <span class="call-pill-share" title={`Sharing your ${shown}`}><Icon name={shown === 'screen' ? 'monitor' : 'camera'} size={12} /></span>}
@@ -109,6 +121,6 @@ export function CallPill(props: { state: CallLiveState; onOpen(): void }) {
       {stopped && <><Icon name="stop" size={12} /><span>Stopped</span></>}
     </button>
     <button type="button" class="icon-button" aria-label={muted ? 'Unmute' : 'Mute'} aria-pressed={muted} onClick={() => setCallMuted(!muted)}><Icon name="microphone" size={18} /></button>
-    <button type="button" class="icon-button" aria-label="End call" onClick={() => hangUp(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>
+    <button type="button" class="icon-button" aria-label={meeting ? 'Leave meeting' : 'End call'} onClick={() => (meeting ? leaveMeeting : hangUp)(props.state.conversationId, props.state.callId)}><Icon name="phone-disconnect" size={18} /></button></div>
   );
 }

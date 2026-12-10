@@ -81,12 +81,12 @@ export function hasRoom(chat: ListChat): boolean {
 }
 
 /**
- * The Calls page's Rooms: the chats with a room that the person may come into – the rule of the runtime's door
- * (shared/model/call.ts personCanJoinCall), so an agents-only group is not offered. The default room first.
+ * The page's Meetings: the rooms (3.1.184: a meeting is a room's call) that the person may come into – the rule of the
+ * runtime's door (shared/model/call.ts personCanJoinCall), so an agents-only room is not offered. The default room first.
  */
 export function roomList<T extends ListChat>(chats: readonly T[], search: { query: string; title: (chat: T) => string }): T[] {
   const query = search.query.trim().toLowerCase();
-  return chats.filter((chat) => !chat.archivedAt && !chat.task && hasRoom(chat)
+  return chats.filter((chat) => !chat.archivedAt && !chat.task && chat.settings.room === true
     && personCanJoinCall(chat, chat.members.some((member) => member.memberId === HUMAN_ID && !member.leftAt))
     && (!query || search.title(chat).toLowerCase().includes(query)))
     .sort((a, b) => Number(!!b.settings.defaultRoom) - Number(!!a.settings.defaultRoom));
@@ -131,12 +131,12 @@ export function callSections(calls: readonly RecentCall[], chatOf: (id: string) 
   return sections;
 }
 
-/** The 1:1 chats with no call in the list – rows to call from (archived chats, system chats and task rooms stay out). */
+/** The person's 1:1s and groups with no call in the list – rows to call from (rooms, archived and system chats and task rooms stay out). */
 export function notCalledYet(chats: readonly ListChat[], calls: readonly RecentCall[], options: { query?: string; title: (chat: ListChat) => string }): ListChat[] {
   const called = new Set(calls.map((call) => call.conversationId));
   const query = options.query?.trim().toLowerCase() ?? '';
-  return chats.filter((chat) => !called.has(chat.id) && !chat.archivedAt && !chat.settings.system && variantOf(chat) === 'row'
-    && chat.members.some((member) => !member.leftAt && member.memberId === HUMAN_ID) // the person's own 1:1s, not an agents' room
+  return chats.filter((chat) => !called.has(chat.id) && !chat.archivedAt && !chat.settings.system && !chat.task && chat.settings.room !== true
+    && chat.members.some((member) => !member.leftAt && member.memberId === HUMAN_ID) // the person's own chats, not an agents' one
     && chat.members.some((member) => !member.leftAt && member.memberId !== HUMAN_ID)
     && (!query || options.title(chat).toLowerCase().includes(query)));
 }

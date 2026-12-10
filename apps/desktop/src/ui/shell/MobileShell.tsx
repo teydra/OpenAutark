@@ -70,7 +70,7 @@ interface Tab { key: RailKey; icon: IconName; route: Route; match: (r: Route) =>
 const TABS: Readonly<Record<RailKey, Tab>> = {
   tasks: { key: 'tasks', icon: 'list-checks', route: { view: 'tasks' }, match: (r) => r.view === 'tasks' },
   chats: { key: 'chats', icon: 'chat-circle', route: { view: 'chats' }, match: (r) => r.view === 'chats' || r.view === 'chat' },
-  calls: { key: 'calls', icon: 'phone', route: { view: 'calls' }, match: (r) => r.view === 'calls' }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
+  calls: { key: 'calls', icon: 'phone', route: { view: 'calls' }, match: (r) => r.view === 'calls' || r.view === 'meeting' }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
   team: { key: 'team', icon: 'users-three', route: { view: 'team' }, match: (r) => r.view === 'team' },
 };
 

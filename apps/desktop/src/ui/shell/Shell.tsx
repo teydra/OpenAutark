@@ -110,7 +110,7 @@ function Overlays() {
 
 function DesktopShell() {
   const prefs = preferences.value;
-  const sidebarShown = prefs.sidebarOpen;
+  const sidebarShown = prefs.sidebarOpen && route.value.view !== 'meeting'; // 3.1.184: a meeting takes the whole width
   const live = useSignal<number | null>(null);
   const paneLive = useSignal<number | null>(null);
   const stored = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, prefs.sidebarWidth || SIDEBAR_DEFAULT));

@@ -13,6 +13,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import type { CallLiveState, CallRole, CallScope, RecentCall, VoiceEngineId, VoiceEngineOffer } from '../../shared/model/call-live.ts';
 import type { Topic } from '../../shared/api/protocol.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { rpc } from '../lib/rpc.ts';
 import { RpcError, errorText } from '../lib/rpc-error.ts';
 import { bridge } from '../lib/platform.ts';
@@ -76,6 +77,16 @@ export function liveInChat(conversationId: string): CallLiveState | undefined {
 export const inCallOpen = signal<string | null>(null);
 
 if (demo?.state && DEMO_STATES.includes(demo.state)) putLive(fakeLive(demo.state, demo.chat, Date.now()));
+
+/** The demo's person is in this call unless its state says they are not (the meeting demo's "not joined"). */
+export function demoHere(state: CallLiveState): boolean {
+  return !!demo && !state.people.some((person) => person.id === HUMAN_ID && person.state !== 'in');
+}
+
+/** The demo's join and leave of a meeting: only this person's state in that copy. */
+export function demoSeat(callId: string, joined: boolean): void {
+  change(callId, (state) => ({ ...state, people: state.people.map((person) => (person.id === HUMAN_ID ? { ...person, state: joined ? 'in' : 'left', devices: joined ? ['PC'] : [] } : person)) }));
+}
 
 // ------------------------------------------------------------------ loading
 

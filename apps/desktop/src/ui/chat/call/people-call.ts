@@ -7,8 +7,8 @@
 // The first read of the peers is right at the start; refresh() follows every change of the call's devices.
 // Owns: that glue and its lifetime. Never: negotiation (people-audio.ts) or who is in the call (the runtime).
 
-import { effect, type ReadonlySignal } from '@preact/signals';
-import type { LiveCall } from '../../../shared/model/call.ts';
+import { effect, signal, type ReadonlySignal } from '@preact/signals';
+import type { CallMember, LiveCall } from '../../../shared/model/call.ts';
 import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
 import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
@@ -16,6 +16,16 @@ import { can } from '../../lib/session.ts';
 import { settings } from '../../lib/store.ts';
 import { callMuted } from './mute.ts';
 import { PeopleAudio, type PeerLike } from './people-audio.ts';
+
+/** The camera or screen pictures of the other people in a call, one per person and kind; filled by part C (Jonas). */
+export const peopleVideo: ReadonlySignal<ReadonlyArray<{ callId: string; personId: string; kind: 'camera' | 'screen'; stream: MediaStream }>> = signal([]);
+/** The ids of the other people who are heard right now (received audio level); filled by part C (Jonas). */
+export const peopleSpeaking: ReadonlySignal<ReadonlySet<string>> = signal(new Set<string>());
+
+/** The key peopleVideo and peopleSpeaking use for a person of a call's roster on this PC; part C (Jonas) replaces this stub. */
+export function tileKey(member: CallMember): string {
+  return member.kind === 'agent' ? member.id ?? member.name : `leg:${member.name}`;
+}
 
 function iceServers(): RTCIceServer[] {
   const devices = settings.peek()?.devices;

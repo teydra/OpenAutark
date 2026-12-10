@@ -1,6 +1,7 @@
 // The one route table (a fixed frame draws the surfaces and header rows, the views hand over content and cell
 // data): for every route what the desktop frame's side and main zones show and what the phone stack shows.
 // Shell.tsx, Sidebar.tsx and MobileShell.tsx draw the zones from it; nothing else switches on the route.
+//   (a meeting, #/meeting/<id>, takes the whole width: Shell.tsx draws no side zone for it)
 //   side  – the sidebar's content and its header as data (the navs: Chats, Team, the Tasks page's quests, Settings;
 //           the Calls page's list beside the chat it opened – 3.1.91)
 //   main  – the main zone's content; `header` when the route hands its header row over as data (the empty
@@ -46,6 +47,7 @@ import { PromptView } from '../team/PromptView.tsx'; // #/team/<agentId>/prompt
 import { Settings, settingsSectionTitle } from '../settings/Settings.tsx';
 import { SettingsNav, settingsNavHeader } from '../settings/SettingsNav.tsx';
 import { chatRouteAllowed } from './gates.ts';
+import { MeetingView } from '../meeting/MeetingView.tsx'; // 3.1.184: #/meeting/<chatId>
 import { CallsPage, callsListHeader } from '../calls/CallsPage.tsx'; // Calls rebuilt 07.12.2026: #/calls; 3.1.91: the list beside the chat it opens
 
 /** A zone's header row as data (lib/header.tsx props; the frame sets the zone). */
@@ -112,9 +114,17 @@ function teamBody(current: Extract<Route, { view: 'team' }>): { key: string; bod
 
 const EMPTY_CHATS: HeaderSource = () => ({ title: '' });
 
+/** 3.1.184: a room's meeting screen (the Tasks page where this connection may not read chats); a phone's meeting chat. */
+function meetingBody(current: Extract<Route, { view: 'meeting' }>, phone: boolean): { key: string; body: ComponentChildren } {
+  if (!chatRouteAllowed()) return { key: 'tasks', body: h(TasksPage, null) };
+  if (current.messages && phone) return chatBody(current.chat);
+  return { key: `meeting:${current.chat}`, body: h(MeetingView, { key: current.chat, conversationId: current.chat, phone }) };
+}
+
 function mainView(current: Route): ZoneView {
   switch (current.view) {
     case 'chat': return chatBody(current.id);
+    case 'meeting': return meetingBody(current, false);
     case 'chats': return { key: 'chats', body: h('div', { class: 'main-empty' }), header: EMPTY_CHATS };
     case 'team': return teamBody(current);
     case 'settings': return { key: 'settings', body: h(Settings, null) };
@@ -145,13 +155,14 @@ export function desktopViews(current: Route): DesktopViews {
 export function tabTitle(current: Route): string {
   if (current.view === 'settings') return 'Settings';
   if (current.view === 'tasks' && firstRunActive()) return FIRST_RUN_TITLE; // the computer's header says the same
-  const key: NavKey = current.view === 'chat' ? 'chats' : current.view;
+  const key: NavKey = current.view === 'chat' ? 'chats' : current.view === 'meeting' ? 'calls' : current.view;
   return DESTINATIONS[key];
 }
 
 /** Pushed screens: a chat, an open task (its chat), an agent, a person and Add person. */
 export function isPushed(current: Route): boolean {
   if (current.view === 'chat') return chatRouteAllowed();
+  if (current.view === 'meeting') return true; // 3.1.184: its own screen, no tab bar
   if (current.view === 'calls') return !!current.chat && chatRouteAllowed(); // 3.1.91: a chat opened from Calls, Back returns there
   if (current.view === 'tasks') return !!current.task && chatRouteAllowed();
   return current.view === 'team' && !!(current.agentId || current.personId || current.addPerson);
@@ -172,6 +183,7 @@ export function phoneView(current: Route): PhoneView {
       return { ...chat, pushed, title: pushed ? '' : tabTitle({ view: 'tasks' }), back: null, ownHeader: ownsTopRow(current) };
     }
     case 'chats': return { key: 'chats', body: h(ChatList, null), pushed, title: tabTitle(current), back: null, header: chatListHeader, ownHeader: false };
+    case 'meeting': return { ...meetingBody(current, true), pushed, title: '', back: null, ownHeader: true };
     case 'calls': return pushed && current.chat
       ? { ...chatBody(current.chat), pushed, title: '', back: null, ownHeader: true }
       : { key: 'calls', body: h(CallsPage, null), pushed, title: tabTitle(current), back: null, header: callsListHeader, ownHeader: false };

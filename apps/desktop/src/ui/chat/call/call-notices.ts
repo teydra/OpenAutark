@@ -17,10 +17,11 @@
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
-import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';import { navigate } from '../../lib/router.ts';
+import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
+import { navigate, route } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
-import { shownConversationId } from '../../lib/store.ts';
+import { conversationMap, shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
@@ -31,7 +32,7 @@ export const liveCalls = callList.items;
 /** Bumped when a ring's time is over (one armed timer), so the providers read the clock again. */
 const ringClock = signal(0);
 
-export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean }
+export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string }
 export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
@@ -62,7 +63,7 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
       { label: 'Decline', run: () => actions.decline(call.callId) },
     ],
   }));
-  const elsewhere = calls.filter((call) => call.state === 'running' && !context.talking(call.conversationId)).map((call): Notice => {
+  const elsewhere = calls.filter((call) => call.state === 'running' && !context.talking(call.conversationId) && call.conversationId !== context.meeting).map((call): Notice => {
     const join: NoticeAction = { label: 'Join', run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId, true); } };
     const last = call.last ? ` · ${call.last.name}: ${clip(call.last.text, 90)}` : '';
     // Team-Call: another person's call – this device joins them, it takes nobody's place
@@ -149,10 +150,12 @@ export function registerCallNotices(header: { answer: CallNoticeActions['answer'
   const actions: CallNoticeActions = {
     answer: header.answer,
     decline: (callId) => rpc.call('calls.decline', { callId }).catch((error: unknown) => toastError(error, 'Call not declined')),
-    open: (conversationId) => navigate({ view: 'chat', id: conversationId }),
+    // 3.1.184: a room's call is a meeting with its own screen
+    open: (conversationId) => navigate(conversationMap.value.get(conversationId)?.settings.room ? { view: 'meeting', chat: conversationId } : { view: 'chat', id: conversationId }),
   };
   return registerNotice(() => {
     void ringClock.value;
-    return callNotices(liveCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking }, actions);
+    const at = route.value;
+    return callNotices(liveCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}) }, actions);
   });
 }
