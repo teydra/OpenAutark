@@ -112,7 +112,8 @@
   if (COUNT) document.addEventListener('click', (e) => {
     try {
       const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
-      const m = a && DOWNLOADS.exec(new URL(a.href, location.href).pathname);
+      // The Linux .deb (/get/linux-deb) counts as Linux: the Firestore rules know one Linux counter.
+      const m = a && DOWNLOADS.exec(new URL(a.href, location.href).pathname.replace('/get/linux-deb', '/get/linux'));
       if (!m) return;
       const doc = `projects/${COUNT.p}/databases/(default)/documents/dl/${new Date().toISOString().slice(0, 10)}_${m[1]}`;
       fetch(`https://firestore.googleapis.com/v1/projects/${COUNT.p}/databases/(default)/documents:commit?key=${COUNT.k}`, {

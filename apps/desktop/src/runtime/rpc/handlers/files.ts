@@ -15,6 +15,7 @@ import { constants } from 'node:fs';
 import { copyFile, mkdir, readdir, realpath, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { isHtmlFile } from '../../../shared/files/html-page.ts';
 import type { FileRef } from '../../../shared/model/system.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { id, input, notFound, num, optBool, optNum, optText, text } from '../params.ts';
@@ -179,9 +180,6 @@ async function sweepOpenCopies(services: RuntimeServices, root: string, keep: st
   }
 }
 
-/** An HTML page by its type or its name (the Media tab's rule, ui/workspace/media-facts.ts textKind). */
-const isPage = (file: FileRef): boolean => file.mime.toLowerCase().split(';')[0]!.trim() === 'text/html' || /\.html?$/i.test(file.name);
-
 export function register(table: HandlerTable): void {
   table.add('files.upload', { agent: 'open', params: {
     type: 'object',
@@ -279,11 +277,11 @@ export function register(table: HandlerTable): void {
   // where Chromium's viewer prints. Owner scope on a secure transport like files.open; a readable stored HTML page up to the Media tab's text limit.
   table.add('files.print', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'owner scope: the PDF of a stored HTML page (A4, as files.write prints it), stored under its name',
+    description: 'owner scope: the PDF of a stored HTML page (as files.write prints it: A4 unless the page sets its own size), stored under its name',
     properties: { id: { type: ['string', 'null'], maxLength: 64 } },
   } }, async (params, ctx) => {
     const file = readable(ctx, params);
-    if (!isPage(file)) throw new WorkforceError('conflict', 'This file is not a web page (.html) that can be printed.');
+    if (!isHtmlFile(file.mime, file.name)) throw new WorkforceError('conflict', 'This file is not a web page (.html) that can be printed.');
     if (file.size > TEXT_MAX_BYTES) throw new WorkforceError('bad_request', 'This page is too large to print.', { details: { size: file.size, max: TEXT_MAX_BYTES } });
     if (!ctx.services.host.printPdf) throw new WorkforceError('unavailable', 'This PC cannot print pages: it runs without its window.');
     const name = path.basename(file.name).replace(/\.[^.]*$/, '') || 'page';

@@ -218,6 +218,16 @@ test('F3 4: held words wait past the person\'s final – the ear answers first, 
   assert.ok(!m.ben.session.said.includes('close'));
 });
 
+test('F3: a socket voice bound to Ava answers for Ben, whom the floor brought in – that answer uses up his turn', () => {
+  const m = meeting();
+  m.entry.state = { ...m.entry.state, voice: { ...VOICE, agentId: AVA } }; // the device's realtime session is Ava's
+  m.grant(BEN);
+  assert.equal(m.entry.state.floor?.next?.agentId, BEN, 'the floor did give him the turn');
+  m.sink.answerStarted();
+  assert.equal(m.entry.state.floor?.next, undefined, 'his turn is taken, not left up for 20 s');
+  m.sink.answerDone();
+});
+
 test('F3 5: no second voice while the only mouth has words to say – the shared voice speaks for Clara', async () => {
   const m = withMouth();
   m.ben.sink.answerStarted(); // his turn, and over

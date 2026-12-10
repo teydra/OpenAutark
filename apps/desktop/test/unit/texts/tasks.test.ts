@@ -111,3 +111,13 @@ test('a task with conditions waits until they hold here; with feedback allowed t
   assert.deepEqual(f.created.map((item) => item.input.title), ['Trust only'], 'an unknown condition is never given');
   assert.ok(String(f.created[0]!.input.notes).endsWith(FEED_REPORT));
 });
+
+test('a task that does not need feedback asks for no report, even where feedback may go', (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  f.setSecurity(securityDefaults('trust'));
+  f.ship('tasks/2026-12-03-plain.md', '# Plain', { needs: ['trust'] });
+  giveFeedTasks(f.s);
+  assert.deepEqual(f.created.map((item) => item.input.title), ['Plain']);
+  assert.ok(!String(f.created[0]!.input.notes).includes(FEED_REPORT), 'no feedback.report line');
+});
