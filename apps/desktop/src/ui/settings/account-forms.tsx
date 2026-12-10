@@ -25,8 +25,8 @@ const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 
 /** `failedTest`: Test could not reach the endpoint – Add is no longer the filled action until a field changes. */
 type Status = { text: string; tone?: 'error' | 'ok'; failedTest?: boolean };
+const EMPTY: Status = { text: '' };
 
-/** accounts.test in words: which model answered the test message, or why a chat would fail; a failed one marks Test as the next step. */
 /** accounts.test in words: which model answered the test message, or why a chat would fail; a failed one marks Test as the next step. */
 async function testText(params: { provider: ProviderId; baseUrl?: string; apiKey?: string }, named?: string): Promise<Status> {
   // 3.4.66: a failed key whose shape names no maker may be on the wrong provider – one line says what to do
