@@ -5,8 +5,8 @@
    "doc": "projects/autark-feedback-7/databases/(default)/documents/libshare/0a321b96-67d3-435f-88d3-022c1d42d620"
   },
   "libsig": {
-   "at": "2026-12-09T09:14:53.766Z",
-   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/d25ec992-6767-42e5-8571-f6a47a0932fe"
+   "at": "2026-12-10T16:12:23.949Z",
+   "doc": "projects/autark-feedback-7/databases/(default)/documents/libsig/6b7f1469-add0-45e5-98e8-70b9790fed04"
   }
  },
  "ratings": {
@@ -19,23 +19,22 @@
   }
  },
  "uses": {
+  "check-live-security-rules-before-you-change-them": [
+   "6040927832034b44"
+  ],
   "firebase--davila7": [
    "bc4cc20a7e2650f6"
   ],
   "openmotion-retro-print-poster": [
    "192bfae5fbf07abc"
   ],
+  "using-git-worktrees--ganyuanran": [
+   "6040927832034b44"
+  ],
   "write-video-ad-script": [
    "6040927832034b44"
   ]
  },
  "hidden": {},
- "days": {
-  "2026-12-08": {
-   "bc4cc20a7e2650f6": {
-    "share": 1,
-    "rate": 1
-   }
-  }
- }
+ "days": {}
 }
