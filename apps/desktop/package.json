@@ -21,7 +21,7 @@
     "build:mac-helper": "node scripts/build-mac-helper.mjs",
     "boundaries": "node scripts/check-boundaries.mjs",
     "test": "node --test --test-concurrency=2 \"test/unit/**/*.test.ts\"",
-    "test:ui": "node scripts/build.mjs && node --test --test-concurrency=1 \"test/ui/**/*.test.mjs\"",
+    "test:ui": "node scripts/build.mjs && node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs \"test/ui/**/*.test.mjs\"",
     "test:e2e": "node --test --test-concurrency=1 \"test/e2e/**/*.test.mjs\"",
     "test:real-rtc": "node --test --test-concurrency=1 test/native/rendezvous/rtc-guards.test.ts test/native/rendezvous/pc-rtc.test.ts",
     "test:native-tcp": "node --test --test-concurrency=1 test/native/http/listen-ports.test.ts test/native/http/listen-companies.test.ts",
