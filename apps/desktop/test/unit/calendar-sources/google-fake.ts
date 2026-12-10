@@ -41,6 +41,8 @@ export class FakeGoogle {
   private access = 0;
   validAccess = new Set<string>();
   revoked: string[] = [];
+  /** The revoke endpoint cannot be reached (offline, a server error): a removal is then not confirmed. */
+  revokeFails = false;
 
   /** Adds or changes an event of the main calendar (a new change in the log). */
   put(event: GoogleEvent): void {
@@ -151,7 +153,7 @@ export class FakeGoogle {
 
   private oauth(path: string, form: URLSearchParams) {
     this.tokenForms.push(form);
-    if (path === '/revoke') { this.revoked.push(form.get('token') ?? ''); return json(200, {}); }
+    if (path === '/revoke') { if (this.revokeFails) return json(503, {}); this.revoked.push(form.get('token') ?? ''); return json(200, {}); }
     if (form.get('grant_type') === 'authorization_code') {
       if (form.get('code') !== 'code-1' || !form.get('code_verifier')) return json(400, { error: 'invalid_grant' });
       return json(200, { access_token: this.grant(), expires_in: 3599, refresh_token: 'rt-1', scope: this.grantedScope, token_type: 'Bearer' });

@@ -1,6 +1,6 @@
 // B-041 track G (Quests round 20.11.2026): the Tasks page's own rows mirrored into the person's "Workforce" Google
 // calendar – a to-do with a time (its row read from the task: given a time, moved, done ✓, removed), an "Only me" to-do by its title like any other, an event made in the app with its title; the app's event id
-// and extendedProperties.private {eventId, taskId, pcId}; only the PC set as pc_device_id writes, and only with the
+// and extendedProperties.private {eventId, taskId, pcId}; only the confirmed writer PC writes (calendar-writer.test.ts), and only with the
 // app-calendar scope; a sync repairs writes that failed, deletes mirrors of rows that went and makes a deleted
 // Workforce calendar again.
 // Owns: checks of runtime/calendar/sources/google-mirror.ts (with google-events.ts mirrorBody / mirrorId).
@@ -62,21 +62,6 @@ test('an "Only me" to-do shows by its title (it hides nothing); an event made in
   assert.equal('taskId' in lunch.extendedProperties!.private!, false);
 });
 
-test('only the PC set as pc_device_id writes; another PC on the same account reads only', async () => {
-  const { google, w, connect } = await setup();
-  const { source } = await connect();
-  w.db.run('UPDATE calendar_sources SET pc_device_id = ? WHERE id = ?', ['dev_other', source.id]);
-  assert.equal(w.sources.list('human')[0].writable, true, 'the AI\'s entries may still be written from here (one-off writes); only the to-do mirror stays with its PC');
-  const writes = () => google.apiCalls().filter((call) => /^(PUT|POST|DELETE) /.test(call)).length;
-  const before = writes();
-  place(w, w.todo('Steuern').id, vienna(DAY, '16:00'), vienna(DAY, '17:00'));
-  for (let i = 0; i < 20; i++) await tick();
-  w.clock.advance(60_000);
-  await w.sources.sync(source.id);
-  assert.equal(writes(), before, 'nothing written from this PC');
-  assert.ok(google.apiCalls().at(-1)!.startsWith('GET /calendars/primary/events'), 'it still reads');
-});
-
 test('without the app-calendar scope nothing is written and the source is not writable', async () => {
   const { google, w, connect } = await setup();
   google.grantedScope = 'https://www.googleapis.com/auth/calendar.events.readonly';
@@ -116,14 +101,15 @@ test('creation is shared in flight and ambiguous outcomes survive a new mirror i
   const { source } = await connect();
   const repo = new SourcesRepo(w.db);
   repo.patch(source.id, { writeCalendarId: null });
-  const deps = { s: w.s, repo, google: {} as never, selfPc: () => PC, zone: () => 'Europe/Vienna', reconnect: () => {} };
+  const deps = { s: w.s, repo, writer: w.sources.pcWriter, google: {} as never, selfPc: () => PC, zone: () => 'Europe/Vienna', reconnect: () => {} };
   const row = repo.get(source.id)!;
   let calls = 0;
   let reject!: (error: Error) => void;
-  const api = { createCalendar: () => { calls++; return new Promise<string>((_, fail) => { reject = fail; }); } } as never;
+  const api = { listCalendars: async () => [], createCalendar: () => { calls++; return new Promise<string>((_, fail) => { reject = fail; }); } } as never;
   const mirror = new GoogleMirror(deps);
   const first = (mirror as any).calendarOf(row, api) as Promise<string>;
   const second = (mirror as any).calendarOf(row, api) as Promise<string>;
+  for (let i = 0; i < 10; i++) await tick(); // the account's calendars are listed first, then the one insert goes out
   assert.equal(calls, 1);
   reject(new Error('connection lost'));
   await Promise.all([assert.rejects(first, /may have succeeded/), assert.rejects(second, /may have succeeded/)]);
@@ -133,13 +119,16 @@ test('creation is shared in flight and ambiguous outcomes survive a new mirror i
 });
 
 
-test('confirmed create stores the id and clears its crash journal', async () => {
+test('confirmed create stores the id and clears its crash journal (kept per Google account, not per source row)', async () => {
   const { w, connect } = await setup();
   const { source } = await connect();
   const repo = new SourcesRepo(w.db);
   repo.patch(source.id, { writeCalendarId: null });
-  assert.equal(repo.beginMirrorCreate(source.id), true);
-  repo.finishMirrorCreate(source.id, 'confirmed-id');
+  const key = repo.mirrorKey(source)!;
+  assert.match(key, /robin@example\.com$/, 'the journal key names the account');
+  assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), true);
+  assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), false, 'a claim blocks a second insert');
+  repo.finishMirrorCreate(source.id, key, 'confirmed-id');
   assert.equal(repo.get(source.id)?.writeCalendarId, 'confirmed-id');
-  assert.equal(repo.beginMirrorCreate(source.id), true);
+  assert.equal(repo.beginMirrorCreate(key, w.s.clock.now()), true);
 });

@@ -142,12 +142,15 @@ export class CalendarWriter {
     if (!check.ok) throw new WriteRefused(check.reason);
   }
 
-  /** The account is gone from every linked PC and Google confirmed each token revoked – the only time a removal may be called done. */
-  removedEverywhere(source: SourceRecord): boolean {
-    const identity = this.identity(source);
+  /**
+   * The account is gone from every linked PC and Google confirmed each token revoked – the only time a removal may be called
+   * done everywhere. Takes the account itself (owner + address), not a source row: the row is gone by then.
+   */
+  removedEverywhere(owner: string, address: string): boolean {
+    const identity = identityOf(address);
     const pcs = linkedPcs(this.s);
     if (!identity || !pcs) return false;
-    const units = this.record.units(source.ownerId, identity);
+    const units = this.record.units(owner, identity);
     return pcs.all.every((pc) => units.some((unit) => unit.device === pc.key && unit.removed?.revoked === true));
   }
 
