@@ -60,7 +60,10 @@ export const ENTRIES = [
 ];
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
-export const KNOWN_ORPHANS = {};
+export const KNOWN_ORPHANS = {
+  'src/runtime/calls/meet/seat-audio.ts': 'F4 PR 1: the Meet place (PR 2, meet-place.ts) imports it; the live seat checks load it now',
+  'src/runtime/calls/meet/seat-page.ts': 'F4 PR 1: the Meet place (PR 2, meet-place.ts) imports it; the live seat checks load it now',
+};
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;
 // Statements only: an import or export at the start of a line, so import-like text in a string

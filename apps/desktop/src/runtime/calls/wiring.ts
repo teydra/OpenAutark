@@ -22,6 +22,7 @@ import { RealtimeCalls } from './realtime/session.ts';
 import { Rings } from './ring.ts';
 import { CallTalker } from './talker.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
+import { clearStaleSeats } from './meet/seat-browser.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
@@ -52,6 +53,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   talkers.set(services, talker);
   rings.set(services, ring);
   const parts: CallParts = { log, realtime, talker, rings: ring };
+  if (services.paths?.data) clearStaleSeats(services.paths.data); // F4: a crash leaves a seat's browser profile behind
   // Calls rebuilt (DESIGN 07.12.2026 §6): live state (P2), Gate and rings (P3), voice engines (P4), Audio Port (P4)
   wireLive(services, parts);
   wireGate(services, parts);
