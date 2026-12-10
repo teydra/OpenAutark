@@ -421,9 +421,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   fill the fields nobody changed on the page (`seedDrafts`), and the chat list's "Draft: …" reads the field itself. A
   `messages.send` `clientId` names the message (`chat/message-repo.ts messageIdFor`: a message id is the id, any other
   key is hashed with the chat), so the same line given twice – to one PC, or to two that sync later – is one row; the same
-  id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. A line stored
-  by 0.3.23 or older (a random id, its key in `client_id`) is still recognised when its sender repeats it
-  (`MessageRepo.sent`, bridge 0.3.24 `bridge/message-client-id.ts`). No answer is no
+  id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. No answer is no
   failure (Einfach-Runde 29.11.2026: the phone said "not on a PC yet" for lines the PC had): the line keeps its clock and
   goes again after every reconnect and, while connected, after 5 s doubling to a minute – no warning, no "Send again".
 * **A chat's lines on a device** (Einfach-Runde 29.11.2026, `ui/lib/store.ts`): one list per chat is the only place a view
@@ -693,8 +691,7 @@ reminder is an agent's only "look again later"; a repeat lives in its spec, a pe
 `routine` (tasks per fire, "Post as task") and `timer` are gone (migration 110 maps them: an agent's routine → a repeating reminder, a person's → a repeating message,
 a timer → its to-do's `at`). A spec is `at`, `cron` (croner, IANA zone, DST-safe) or `every`, plus times, window,
 exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`); an interval is stored anchored
-(`anchoredSpec`), so every PC computes the same runs – an older one without a start starts at its synced `createdAt`
-(bridge 0.3.24, the release it ships in, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?,
+(`anchoredSpec`), so every PC computes the same runs. Agents use `tasks.remind {text, at | repeat, about?, list?,
 cancel?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone) – their own time:
 a note once is how an agent waits (it wakes with "I am awake again – at <set> I set this note for <time>: <note>",
 `fire.ts reminderNote`); the check-in after a turn without `<idle/>` comes by itself (§4.1); each result echoes the next runs. A schedule another PC fires
@@ -3426,7 +3423,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool` → `runtime/tools/guest.ts`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
-| Bridges (one-time, named by release) | `runtime/bridge/*` (`homes-follow.ts`, `interval-start-1129.ts`, `message-client-id.ts`) |
+| Bridges (one-time, named by release) | `runtime/bridge/*` (`homes-follow.ts`) |
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*` (`TaskChat.tsx`, `TaskFacts.tsx`), `ui/chat/TaskStart.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
