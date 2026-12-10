@@ -87,8 +87,9 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
   try {
     if (homeElsewhere(s, agent.id)) return undefined; // its home PC makes it when that PC runs this version
     const asked = again !== undefined;
-    // No time yet in a company without a first answer: the task waits for that, not for the clock.
-    const start = firstAnswered(s) ? { until: s.clock.now() + startInMs } : {};
+    // Before the first answer there is no face task at all: the first-answer callback (main.ts) gives the whole team theirs.
+    if (!asked && !firstAnswered(s)) return undefined;
+    const start = { until: s.clock.now() + startInMs };
     const view = s.tasks.create({
       title: asked ? NEW_PORTRAIT_TITLE : !needsVoice(agent) ? FACE_ONLY_TITLE : !needsFace(agent) ? VOICE_ONLY_TITLE : FACE_TASK_TITLE,
       notes: faceTaskNotes(asked, agent), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent', assigneeId: agent.id,
@@ -96,10 +97,10 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
       ...(asked ? {} : { waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY, ...start, opens: true as const } }),
       origin: { source: 'system', label: 'Face and voice' },
     }, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
-    // A wait without a start gets one: made before the first answer, or by 0.3.44 without `opens` (its time passed, a
-    // follow-up note went out and the task stayed waiting). Staggered again, so a whole team does not draw at once.
+    // A 0.3.44 task without `opens` (its time passed, a follow-up note went out and the task stayed waiting) gets a start.
+    // Staggered again, so a whole team does not draw at once.
     const wait = view.status === 'waiting' ? view.waitingOn : undefined;
-    if (wait?.why === FACE_WAIT_WHY && (!wait.opens || (wait.until === undefined && start.until !== undefined))) s.tasks.update(view.id, { status: 'waiting', waitingOn: { on: wait.on, why: wait.why, ...start, opens: true } }, SYSTEM_ID);
+    if (wait?.why === FACE_WAIT_WHY && !wait.opens) s.tasks.update(view.id, { status: 'waiting', waitingOn: { on: wait.on, why: wait.why, ...start, opens: true } }, SYSTEM_ID);
     return view.id;
   } catch (error) {
     s.log.warn('face task not made', { agentId: agent.id, error: String(error) });

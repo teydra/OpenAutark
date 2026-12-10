@@ -11,7 +11,6 @@ import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
 import { followUpPass } from '../../../src/runtime/tasks/follow-up.ts';
-import { standstillSince } from '../../../src/runtime/tasks/stuck-escalation.ts';
 import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
@@ -300,26 +299,22 @@ test('a name that clearly reads as a man\'s or a woman\'s keeps its tone, even w
   assert.equal(freeVoice(offered, highs, () => 0)!.tone, 'low', 'no tone given: the one the team has less of');
 });
 
-test('in a new company the face task waits for the person\'s first answer, not for a clock', () => {
+test('in a new company there is no face task before the person\'s first answer; after it, the whole team gets theirs, staggered', () => {
   const { h, org, manager, faceTasks } = rig({ fresh: true });
   Object.assign(h.services, { settings: { get: () => ({ onboarding: { completed: true }, profile: { language: 'en' } }) }, prompts: { text: () => 'hello' } });
   const off = startFirstAnswer(h.services, () => giveTeamFaceTasks(h.services)); // as main.ts wires it
   giveTeamFaceTasks(h.services);
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
-  const ids = [manager.id, dev.id].map((agentId) => faceTasks(agentId)[0].id);
   const pass = () => followUpPass(h.tasks as never, () => true, true);
   h.clock.advance(3 * 24 * 3600_000);
   pass();
-  for (const id of ids) {
-    assert.equal(h.tasks.get(id)!.status, 'waiting', 'days later: still no answer, still not open');
-    assert.equal(h.tasks.get(id)!.waitingOn!.until, undefined, 'no time at all, not even a default one');
-    assert.equal(standstillSince(h.tasks as never, (h.tasks as never as { repo: { get(id: string): never } }).repo.get(id), h.clock.now()), undefined, 'not "stuck work" for a manager to look at');
-  }
+  for (const agentId of [manager.id, dev.id]) assert.equal(faceTasks(agentId).length, 0, 'days later, no answer yet: no task at all');
   const chat = h.chats.create({ title: 'First', agentIds: [manager.id], createdBy: 'human' });
   h.chats.send({ conversationId: chat.id, body: 'What is on my list?', authorId: 'human', authorKind: 'human' });
   pass();
-  assert.equal(h.tasks.get(ids[0])!.waitingOn!.until, undefined, 'asking is not enough');
+  assert.equal(faceTasks(manager.id).length, 0, 'asking is not enough');
   h.chats.postAgentMessage(chat.id, manager.id, 'run_1', { body: 'Here is your list.' });
+  const ids = [manager.id, dev.id].map((agentId) => faceTasks(agentId)[0].id);
   const starts = ids.map((id) => h.tasks.get(id)!.waitingOn!.until! - h.clock.now()).sort((a, b) => a - b);
   assert.deepEqual(starts, [FACE_START_MS, FACE_START_MS + FACE_STAGGER_MS], 'after the answer: the usual short wait, one after the other');
   h.clock.advance(FACE_START_MS + FACE_STAGGER_MS);

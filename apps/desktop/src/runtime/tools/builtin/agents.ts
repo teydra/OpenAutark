@@ -201,7 +201,9 @@ const updateAgent = defineTool<UpdateArgs>({
     if (args.look !== undefined) patch.look = args.look;
     if (args.voice !== undefined) {
       const { tone, ...voice } = args.voice; // tone only steers "auto"; it is not stored
-      patch.voice = voice.name === 'auto' ? { ...voice, name: pickVoice(ctx, targetId, tone) } : voice; // OrgService validates the name
+      const picked = voice.name === 'auto' ? pickVoice(ctx, targetId, tone) : undefined;
+      if (voice.name === 'auto' && !picked) return failure('No call voice is offered here yet – the task waits on a speech model.');
+      patch.voice = picked ? { ...voice, name: picked } : voice; // OrgService validates the name
     }
     let pin: { pin?: string; note?: string } | undefined;
     if (args.effort !== undefined || args.model !== undefined) {

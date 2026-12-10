@@ -30,7 +30,6 @@ export function standstillSince(t: TaskServiceImpl, task: Task, now: number): nu
   if (task.at !== undefined && task.at > now) return undefined;
   const wait = task.status === 'waiting' ? task.waitingOn : undefined;
   if (wait?.until !== undefined && wait.until > now) return undefined;
-  if (wait?.opens && wait.until === undefined) return undefined; // a delayed start whose time is not set yet (org/own-face.ts)
   if (wait?.on === 'task' && (wait.ids ?? []).some((id) => { const other = t.repo.get(id); return other !== undefined && !isFinished(other.status); })) return undefined;
   if (t.isRunning(task.id)) return undefined;
   let since = Math.max(movedAt(task), wait?.since ?? 0);
