@@ -63,6 +63,7 @@ import { hideLinks, preview, safeRedact } from '../tools/outputs.ts';
 import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
 import { accountFailure } from '../accounts/failure.ts';
+import { routeRequest } from './turn-prepare.ts';
 import { accountWatch } from './account-watch.ts';
 import { localRuntime, providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
 import { StallWatch } from './stall-watch.ts';
@@ -137,13 +138,12 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // this running turn at once (its next model request reads the line), not only to the next turn.
   const steer = turn.engine.steer?.bind(turn.engine);
   out?.attach(steer ? (line) => steer(request.runId, line).catch(() => false) : undefined);
-  // B-044: the engine and our calls run on the watch's signal (the turn's own abort, or the stall cut).
   const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account) });
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting
   // agents.split – ends 'stopped' then, so its parts wake the origin instead of counting as read.
   const ended = new AbortController();
   const callSignal = AbortSignal.any([watch.signal, ended.signal]);
-  const guard = accountWatch(services, turn, watch);
+  const guard = accountWatch(services, turn, routeRequest(plan), watch);
   const toolCtx: Omit<ToolContext, 'services'> = {
     agent: plan.agent, runId: request.runId, conversationId: plan.conversationId, taskId: plan.task?.id,
     mode: plan.mode.key, deviceId: plan.agent.deviceId, modelId: turn.route.modelId, signal: callSignal,

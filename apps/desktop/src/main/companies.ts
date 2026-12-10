@@ -148,12 +148,13 @@ export function openCompany(args: HostOps['company.open']['args'], deps: Company
 
 /**
  * After an update install – it ends every company, its relaunch starts only the company that pressed Update (`current`;
- * null = the first) – the other companies that were running (run-state 'running': no deliberate quit), the first one
- * included, start again in the background; one the person quit stays off. A company that still runs only gets a start
+ * null = the first) – the other companies that were running (run-state 'running': no deliberate quit; or quit by 'update':
+ * the installer's close of a company while the install ran, launcher.ts quitBy), the first one included, start again in the
+ * background; one the person quit stays off. A company that still runs only gets a start
  * that quits at once (its lock). Returns the ids it started (null = the first company).
  */
 export function wakeCompanies(companies: { first: string; dir: string }, current: string | null, start: (args: string[]) => void = spawnApp): Array<string | null> {
-  const running = (dir: string) => readRunState(dir)?.state === 'running' && !isRemoved(dir);
+  const running = (dir: string) => { const state = readRunState(dir); return (state?.state === 'running' || state?.by === 'update') && !isRemoved(dir); };
   const woken: Array<string | null> = [
     ...(current !== null && running(companies.first) ? [null] : []),
     ...folders(companies.dir).filter(id => isCompanyId(id) && id !== current && running(path.join(companies.dir, id))),

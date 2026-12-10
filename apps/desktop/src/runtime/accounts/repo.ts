@@ -8,6 +8,13 @@ import { bool, int, json, toJson } from '../db/database.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import type { Logger } from '../contracts.ts';
 
+// SQL reads effective state, not the legacy writable column. It contains no key, hash or proof in its result.
+const ACCOUNT_VIEW = `SELECT a.*,
+  EXISTS (SELECT 1 FROM account_credit_owner o WHERE o.account_id = a.id AND o.proof IS NOT NULL) AS credit_owner,
+  EXISTS (SELECT 1 FROM account_credit_owner o WHERE o.held = 1 AND (o.account_id = a.id OR
+    o.secret_id = CASE WHEN substr(a.secret_id, 1, 9) = 'secret://' THEN substr(a.secret_id, 10) ELSE a.secret_id END)) AS credit_held
+  FROM accounts a`;
+
 function toAccount(row: Row): Account {
   const opt = <T>(value: unknown): T | undefined => (value === null || value === undefined ? undefined : (value as T));
   return {
@@ -18,6 +25,8 @@ function toAccount(row: Row): Account {
     priority: Number(row.priority), enabled: bool(row.enabled), detected: bool(row.detected),
     deviceId: opt<string>(row.device_id), createdAt: Number(row.created_at), checkedAt: opt<number>(row.checked_at),
     ...(bool(row.credits) ? { credits: true } : {}), // B-083: holds a plan's monthly API credits
+    ...(bool(row.credit_owner) ? { prepaidOnly: true } : {}), // #504: effective owner approval, local to this PC
+    ...(bool(row.credit_held) ? { prepaidCreditHeld: true } : {}),
     ...(bool(row.extra_usage) ? { extraUsage: true } : {}), // 17.11.2026: the plan may go on past its limit on the provider's extra usage
     ...(bool(row.this_pc_only) ? { thisPcOnly: true } : {}), // 17.11.2026: stays on this PC (not synced)
     ...(bool(row.plan_voice) ? { planVoice: true } : {}), // 07.12.2026 calls P4b: its ChatGPT plan may speak in calls (unofficial)
@@ -32,11 +41,11 @@ export class AccountRepo {
   constructor(db: Db, log?: Logger) { this.db = db; this.log = log; }
 
   list(): Account[] {
-    return this.db.all('SELECT * FROM accounts ORDER BY priority, created_at').map(toAccount);
+    return this.db.all(`${ACCOUNT_VIEW} ORDER BY a.priority, a.created_at`).map(toAccount);
   }
 
   get(id: string): Account | undefined {
-    const row = this.db.get('SELECT * FROM accounts WHERE id = ?', [id]);
+    const row = this.db.get(`${ACCOUNT_VIEW} WHERE a.id = ?`, [id]);
     return row ? toAccount(row) : undefined;
   }
 
@@ -55,7 +64,7 @@ export class AccountRepo {
       a.hold ? toJson(a.hold) : null, int(a.planVoice === true), a.checkMessage ?? null,
     ]);
     if (added) this.log?.info('account added', { account: a.id, provider: a.provider });
-    return added ? this.get(a.id) ?? a : a; // a new row as stored: the database sets a default (migration 134: the plan voice)
+    return this.get(a.id)!; // effective flags after storage triggers; the DB also supplies defaults
   }
 
   remove(id: string): void {

@@ -87,6 +87,8 @@ export interface LimitResets {
 export interface AccountLimits {
   windows: LimitWindow[];
   readAt: number;
+  /** When each explicitly account-wide quota window was observed by a provider limit reader. Untagged/legacy windows are not proof for prepaid fallback. */
+  accountWideReadAt?: Record<string, number>;
   stale?: boolean;
   /** B-044: banked resets (Codex only; absent = never reported). */
   resets?: LimitResets;
@@ -119,6 +121,11 @@ export interface Account {
   /** B-083: an API key whose organisation holds the API credits a plan includes (Claude Max/Ultra, ChatGPT Pro/Business):
    *  prepaid and lost at the end of each billing month, so routing uses it like a plan while they last (charge.ts). */
   credits?: boolean;
+  /** #504: this PC's owner attested that the exact direct Anthropic key uses credits and cannot bill.
+   * Effective read bit only. It is an attestation, not provider enforcement. */
+  prepaidOnly?: boolean;
+  /** Anthropic refused an approved key for lack of credit. Block regardless of paid mode until owner reconfirms. */
+  prepaidCreditHeld?: true;
   /** 17.11.2026: a plan (Claude Code, Codex) whose owner allows the provider's extra usage once its window is used up (Claude
    *  "usage credits", ChatGPT "credits" – switched on at the provider, billed by it): routing keeps the account instead of
    *  waiting for the reset, behind every plan that has quota left (runtime/accounts/candidates.ts inOverage). Off until the
