@@ -39,6 +39,8 @@
 // B-057 (agents/split-turn.ts): a split's turn plans, routes, seeds its session and gets its parent's tool offer there (F26: a
 // 'fork' part's first start condenses its own copy of my record before it is seeded – splits/fork.ts); the
 // agent's own turn gets its settled splits' "Split results" block in its input (RoutedTurn.splitParts).
+// 09.12.2026 (task 3.4.46, the owner: agents wrote about him in his own 1:1): the input's last line names who gets the closing words
+// (closing-line.ts, turn-finish.ts personChat) – the model no longer guesses. A line folded in mid-turn that changes the target brings the same line (dispatch-steer.ts).
 // Never: starts the engine, posts chat messages (only TaskService.resume's quiet line) or
 // advances cursors (turn-finish does that).
 
@@ -85,6 +87,8 @@ import { noteLabel, scheduleSubject, taskSubject } from './note-label.ts';
 import { riderInput } from './turn-riders.ts'; // Runde „Halb“ 21.11.2026
 import { roomFor } from '../tasks/thread.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
+import { closingLine } from './closing-line.ts';
+import { hadTo } from './turn-types.ts';
 
 /** Runs read for the effort and kind of work of my newest done run on the model I am on. */
 const RETURN_WINDOW = 50;
@@ -405,12 +409,13 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (!lines.length && !riders.lines.length) lines.push(`${noteLabel(now, timezone)} Nothing new arrived since my last turn.`);
   lines.push(...riders.lines);
   if (plan.imagesHidden) lines.push(IMAGES_HIDDEN_NOTE);
+  const closing = closingLine(services, plan, request, Math.max(delta.lastSeq, plan.memberCursor, hadTo(request.control, plan.conversationId, plan.conversationId)));
   // For a session that cannot know them: the agent's latest answers that stayed in its run log – right after the <live> block.
   const answers = !history && (!session || !engine.caps.sessions) ? answersRecap(services, recapScope(plan), request.runId, timezone) : undefined;
   if (answers) lines.unshift(answers);
   const record = prefix ?? history; // a part's seed or my own record: what is new follows it under its own header
   if (record) lines.unshift(record, PROJECTION.fresh);
-  const input: RoutedTurn['input'] = [{ type: 'text', text: lines.join('\n\n') }];
+  const input: RoutedTurn['input'] = [{ type: 'text', text: [...lines, ...(closing ? [closing] : [])].join('\n\n') }];
   if (engine.caps.images && !plan.imagesHidden) input.push(...await visionInputs(services, [...delta.images, ...riders.images])); // B-058 G10: as they are, a converted copy or a media.view line
   // S2: the stable sections changed since the session's start (or since the change it last got), as changed lines first;
   // a session from before the start record counts against nothing, so every current section comes once.
