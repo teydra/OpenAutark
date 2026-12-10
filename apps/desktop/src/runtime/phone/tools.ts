@@ -310,7 +310,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       const unanswered = (line: string, more?: { answer: string } | { wrote: true }) => ({ ...text(line), structured: { held: true, ...more } }); // no ✓: a waitFor is skipped
       if (said.answer === 'no') return unanswered('The person answered ✕ – not now: they keep the phone for the moment. What I needed from it I ask them for in our chat, and I go on with other work.');
       // goes with the first phone-use minApp ≥ 0.3.49: the 'as a chat line' half of this text (an older app sends the line to the chat)
-      if (said.wrote) return unanswered('The person wrote in the bubble instead of tapping; their line follows (as a note to this run, from an older app as a chat line).', { wrote: true });
+      if (said.wrote) return unanswered('The person wrote in the bubble instead of tapping; their line follows.', { wrote: true });
       if (said.answer && said.answer !== 'none') return unanswered(`The person tapped "${said.answer}".`, { answer: said.answer });
       return unanswered('No answer within 60 s – the person did not tap. My phone steps run as usual.');
     },

@@ -1,6 +1,6 @@
 // 3.4.13: the person's line from the phone bubble goes at once, with dispatcher.tell, to the ONE run that holds the phone – the part
 // that does, never the main run beside it – and a line the run ended without reading is posted into the agent's 1:1; the answer is
-// that run's own phone.say (Sara's S9 run 10.12.2026: the line went to the main chat and the part holding the phone never read it).
+// that run's own phone.say (a test run on an S9 10.12.2026: the line went to the main chat and the part holding the phone never read it).
 // Owns: these assertions only. Never: a real phone, engine or dispatcher (a fake tell stands for dispatcher.tell).
 
 import { test } from 'node:test';
@@ -34,7 +34,7 @@ function rig(running: string[] = ['run_a', 'run_b'], stateResult: () => unknown 
       told.push({ agentId, runId, text, onLost });
       return 'all' as const;
     },
-    post: (chat: string, text: string) => { posted.push([chat, text]); },
+    post: (agentId: string, text: string) => { posted.push([agentId, text]); },
   };
   const phones = new AppPhones({ bus, devices: () => [{ id: PHONE, name: 'Pixel 8' }, { id: OTHER, name: 'Pixel 7' }] as never, lines });
   const requests: PhoneUseRequest[] = [];
@@ -53,8 +53,7 @@ function rig(running: string[] = ['run_a', 'run_b'], stateResult: () => unknown 
     return out.content.map((part) => (part as { text: string }).text).join('\n');
   };
   const ended = (id: string) => bus.emit('run.upserted', { id, status: 'done' } as never);
-  const chat = findOrCreateDirect(f.services, HUMAN_ID, f.vid.id);
-  return { f, phones, bus, requests, run, told, posted, ended, chat, say: () => requests.filter((request) => request.op === 'say') };
+  return { f, phones, bus, requests, run, told, posted, ended, say: () => requests.filter((request) => request.op === 'say') };
 }
 
 const tap = (r: ReturnType<typeof rig>, runId: string) => r.run(runId, 'phone.tap', { x: 1, y: 2, serial: PHONE });
@@ -77,7 +76,7 @@ test('MUST 1: the run ended without reading the line – it is posted as the per
   await tap(r, 'run_a');
   await accept(r, 'run_a', 'c1', 'are you done?');
   r.told[0].onLost();
-  assert.deepEqual(r.posted, [[r.chat, 'are you done?']]);
+  assert.deepEqual(r.posted, [[r.f.vid.id, 'are you done?']]);
 });
 
 test('MUST 1: no such run on this PC (a linked PC’s run) is not_found, so the bubble says not sent', async () => {
@@ -146,15 +145,17 @@ test('phone.wait ends when the app flags that the person wrote', async () => {
   assert.match(out, /Stopped waiting: the person wrote from the phone bubble\./);
 });
 
-test('lineDeps: tell is the dispatcher’s (held when it cannot tell); post is the person’s line with via phone', async () => {
+test('lineDeps: tell is the dispatcher’s (held when it cannot tell); post is the person’s line into their 1:1 with the agent, via phone', async () => {
+  const f = fixture();
+  const direct = findOrCreateDirect(f.services, HUMAN_ID, f.vid.id);
   const sent: unknown[] = [];
   const asked: unknown[][] = [];
-  const services = { dispatcher: { tell: async (...args: unknown[]) => { asked.push(args); return 'refused'; } }, chats: { send: (input: unknown) => { sent.push(input); } } } as unknown as RuntimeServices;
+  const services = Object.assign(f.services, { dispatcher: { tell: async (...args: unknown[]) => { asked.push(args); return 'refused'; } }, chats: { send: (input: unknown) => { sent.push(input); } } }) as unknown as RuntimeServices;
   const deps = lineDeps(() => services);
   const lost = () => undefined;
   assert.equal(await deps.tell('agent_1', 'run_1', 'hi', lost), 'refused');
   assert.deepEqual(asked, [['agent_1', 'run_1', 'hi', lost]]);
-  deps.post('ch_1', 'hello');
-  assert.deepEqual(sent, [{ conversationId: 'ch_1', body: 'hello', authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' } }]);
+  deps.post(f.vid.id, 'hello');
+  assert.deepEqual(sent, [{ conversationId: direct, body: 'hello', authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' } }]);
   assert.equal(await lineDeps(() => ({ dispatcher: {} }) as unknown as RuntimeServices).tell('a', 'r', 't', lost), 'held');
 });

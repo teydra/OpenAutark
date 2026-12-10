@@ -1,4 +1,4 @@
-// The person's line from the phone-use bubble (3.4.13, Sara's S9 run 10.12.2026: the line went to the agent's main chat, so the split
+// The person's line from the phone-use bubble (3.4.13, a test run on an S9 10.12.2026: the line went to the agent's main chat, so the split
 // part that held the phone never read it). A line is bound to ONE run: the run the bubble was showing (the step's `job`, which is the
 // run id) on the phone that sent it (the paired phone's own link, rpc/handlers/phone-use.ts deviceOf). It goes to that run at once
 // with dispatcher.tell – main lane or split part, at its next step, the way tasks/owners.ts tells a turn – so it is read even when
@@ -9,6 +9,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { findOrCreateDirect } from '../chat/direct.ts';
 import { PHONE_LINE_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
@@ -21,22 +22,25 @@ export interface BubbleInputDeps {
   ready(deviceId: string): boolean;
   /** Into the running turn `job` of `agentId` (dispatcher.tell): 'held' – no such run on this PC; `onLost` when that turn ends without reading it. */
   tell(agentId: string, job: string, text: string, onLost: () => void): Promise<'all' | 'held' | 'refused'>;
-  /** The person's line into the chat `chat` (their 1:1 with the agent). */
-  post(chat: string, text: string): void;
+  /** The person's line into their 1:1 with `agentId`, found or made when it runs. */
+  post(agentId: string, text: string): void;
 }
 
 /** What a phone step says about its run: the agent, the name its bubble shows and the person's 1:1 with it (phone/step.ts). */
-export interface BubbleHolder { agent?: string; by?: string; chat?: string }
+export interface BubbleHolder { agent?: string; by?: string }
 
 /** The steps the phone answers without showing the run's bubble (reads and maintenance); every other step makes its run the bubble's. */
 const NO_BUBBLE: ReadonlySet<string> = new Set(['state', 'status', 'logcat', 'files']);
 export const takesBubble = (op: string, passive: unknown): boolean => !NO_BUBBLE.has(op) && !passive;
 
-/** The dispatcher and the chat of this PC as the bubble's hand-over (devices/connect.ts); both are read when a line comes. */
+/** The dispatcher and the person's 1:1s of this PC as the bubble's hand-over (devices/connect.ts); both are read when a line comes. */
 export function lineDeps(services: () => RuntimeServices): Pick<BubbleInputDeps, 'tell' | 'post'> {
   return {
     tell: async (agentId, job, text, onLost) => (await services().dispatcher.tell?.(agentId, job, text, onLost)) ?? 'held',
-    post: (chat, text) => { services().chats.send({ conversationId: chat, body: text, authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' } }); },
+    post: (agentId, text) => {
+      const conversationId = findOrCreateDirect(services(), HUMAN_ID, agentId);
+      services().chats.send({ conversationId, body: text, authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' } });
+    },
   };
 }
 
@@ -55,7 +59,7 @@ export class BubbleInputs {
   hold(job: string, deviceId: string, who: BubbleHolder = {}): void {
     const held = this.holders.get(job) ?? { devices: new Set<string>() };
     held.devices.add(deviceId);
-    for (const key of ['agent', 'by', 'chat'] as const) if (who[key]) held[key] = who[key];
+    for (const key of ['agent', 'by'] as const) if (who[key]) held[key] = who[key];
     this.holders.delete(job);
     this.holders.set(job, held);
     if (this.holders.size > HOLDERS_KEPT) this.holders.delete(this.holders.keys().next().value as string);
@@ -76,9 +80,9 @@ export class BubbleInputs {
     if (!this.deps.ready(deviceId)) throw new WorkforceError('not_found', 'Phone use is off on this phone, so the line did not go to an AI.');
     const holder = this.holders.get(line.job);
     if (!holder?.devices.has(deviceId) || !holder.agent) throw new WorkforceError('not_found', 'The AI that was using the phone is finished, so the line did not go to it.');
-    const { agent, chat } = holder;
-    const handed = this.deps.tell(agent, line.job, lineNote(text, deviceId), () => { if (chat) this.deps.post(chat, text); }).then((result) => {
-      if (result === 'held') throw new WorkforceError('not_found', 'The AI that was using the phone is not working on this PC any more, so the line did not go to it.');
+    const { agent } = holder;
+    const handed = this.deps.tell(agent, line.job, lineNote(text, deviceId), () => this.deps.post(agent, text)).then((result) => {
+      if (result === 'held') throw new WorkforceError('not_found', 'The AI that was using the phone is not taking lines on this PC, so the line did not go to it.');
     });
     this.clients.set(key, handed);
     while (this.clients.size > REMEMBERED) this.clients.delete(this.clients.keys().next().value as string);

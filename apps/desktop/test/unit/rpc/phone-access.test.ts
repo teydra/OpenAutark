@@ -213,7 +213,7 @@ test('phone.log crosses the real RPC server with multiline fields', async (t) =>
 test('phoneUse.line (3.4.13): only the paired phone itself, for a run that holds it – once per client id, told to that run, never a chat', async () => {
   const told: unknown[][] = [];
   const inputs = new BubbleInputs({ ready: () => true, tell: async (...args) => { told.push(args); return 'all'; }, post: () => assert.fail('no chat line') });
-  inputs.hold('run_a', 'dev_phone0000001', { agent: 'agent_1', chat: 'ch_1' });
+  inputs.hold('run_a', 'dev_phone0000001', { agent: 'agent_1' });
   const { call } = setup({}, { phones: { inputs } });
   const line = { job: 'run_a', id: 'c1', text: 'take the second link' };
   await rejects(call('phoneUse.line', line, OWNER), 'forbidden');

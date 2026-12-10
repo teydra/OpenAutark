@@ -32,7 +32,6 @@ import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, 
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
 import { phoneGone, phoneLate } from './late.ts';
-export { phoneGone, phoneLate }; // the lines of a step that got no answer moved to late.ts (the 450-line cap)
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -44,6 +43,9 @@ export const FIELD_MAX = 300;
 
 /** What the phone says when phone use is not on yet (it shows the enable notification itself). */
 export const PHONE_USE_OFF = 'Phone use is off on this phone. The app showed the person a notification "Let the AI use this phone"; one tap opens Android\'s Accessibility settings (an app from outside the Play Store first needs Settings › Apps › Autark › ⋮ › Allow restricted settings). I try again once it is on.';
+
+/** Without `lines` no line is taken: the bubble says the PC is not taking them. */
+const NO_LINES: Pick<BubbleInputDeps, 'tell' | 'post'> = { tell: async () => 'held', post: () => undefined };
 
 /** How many running jobs the driver remembers per phone use (a run that never reports its end drops out first). */
 const JOBS_KEPT = 64;
@@ -89,7 +91,7 @@ export class AppPhones implements PhoneDriver {
   /** Runs that sent a step, and the phones they used: each hears 'done' when its run ends. */
   private readonly jobs = new Map<string, Set<string>>();
   /** The runs that hold a phone and the person's lines from its bubble (bubble-input.ts, 3.4.13). */
-  readonly inputs = new BubbleInputs({ ready: (deviceId) => this.useOf(deviceId) === 'on', tell: async (...args) => this.deps.lines?.tell(...args) ?? 'held', post: (chat, text) => this.deps.lines?.post(chat, text) });
+  readonly inputs: BubbleInputs;
   private readonly idle = new Map<string, unknown>();
   /** How often a socket of each phone ended (task_fcse84jh): a step that sees the count change while it waits names the drop. */
   private readonly drops = new Map<string, number>();
@@ -97,6 +99,7 @@ export class AppPhones implements PhoneDriver {
 
   constructor(deps: AppPhonesDeps) {
     this.deps = deps;
+    this.inputs = new BubbleInputs({ ready: (deviceId) => this.useOf(deviceId) === 'on', ...(deps.lines ?? NO_LINES) });
     this.steps = pendingCalls<Step>({
       timers: deps.timers ?? realTimers,
       timeout: (step, ms) => new WorkforceError('timeout', phoneLate(ms, (this.drops.get(step.deviceId) ?? 0) !== step.drops, step.acts)),
@@ -288,7 +291,7 @@ export class AppPhones implements PhoneDriver {
     const by = step?.by?.replace(/\s+/g, ' ').trim().slice(0, 60);
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
-      if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by, chat: step.chat }); this.unidle(step.job); }
+      if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by }); this.unidle(step.job); }
       this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) }); // goes with the first phone-use minApp ≥ 0.3.49: chat in the request (an older app sends the line there)
     }, {
       id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },

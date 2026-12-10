@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AppPhones, FIELD_MAX, PHONE_USE_OFF, phoneGone, phoneLate, safeNode } from '../../../src/runtime/phone/app-driver.ts';
+import { AppPhones, FIELD_MAX, PHONE_USE_OFF, safeNode } from '../../../src/runtime/phone/app-driver.ts';
+import { phoneGone, phoneLate } from '../../../src/runtime/phone/late.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
