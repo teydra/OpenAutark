@@ -23,7 +23,8 @@ export type IconName =
   | 'terminal-window' | 'brain' | 'file-text' | 'wrench' | 'eye-slash' // D5: run step lines (command, thought, read, tool, kept internal)
   | 'lock-simple' | 'speaker-slash' | 'dots-three-vertical' | 'clock-counter-clockwise' | 'browsers' // B-055: the browser's connection, a muted tab, its menu, history, the chat's browser
   | 'sign-out' // F-52: Leave chat (a person's app)
-  | 'cursor-click'; // B-081: the browser's Pin button
+  | 'cursor-click' // B-081: the browser's Pin button
+  | 'microphone-slash' | 'video-camera' | 'video-camera-slash' | 'monitor-arrow-up'; // 3.1.184: the meeting screen's controls
 
 export function Icon(props: { name: IconName; size?: number; class?: string; title?: string }) {
   const size = props.size ?? 18;

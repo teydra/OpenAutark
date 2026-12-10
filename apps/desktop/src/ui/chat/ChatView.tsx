@@ -29,6 +29,7 @@ import { AskStrip } from './AskStrip.tsx';
 import { LiveBar } from './LiveBar.tsx';
 import { ChatArea } from './ChatArea.tsx';
 import { ChatSidePanel } from './ChatSidePanel.tsx';
+import { MeetingBar } from '../meeting/MeetingBar.tsx';
 import { captureStart, type CatchUpStart } from './catch-up.ts';
 import { useSignal } from '@preact/signals';
 
@@ -42,8 +43,9 @@ export function ChatPlaceholder(props: { lead?: HeaderCell; children: ComponentC
   );
 }
 
-export function ChatView(props: { conversationId: string }) {
-  const { conversationId } = props;
+/** `embedded`: the column only (list and composer) – beside a meeting (meeting/MeetingView.tsx), which has its own head. */
+export function ChatView(props: { conversationId: string; embedded?: boolean }) {
+  const { conversationId, embedded } = props;
   const chat = conversationMap.value.get(conversationId);
   const list = messagesFor(conversationId);
   const loading = useSignal(true);
@@ -51,8 +53,8 @@ export function ChatView(props: { conversationId: string }) {
   const gone = useSignal(false);
   /** Catch-up start: undefined until the chat summary is there, null when there is nothing to catch up on. */
   const start = useSignal<CatchUpStart | null | undefined>(undefined);
-  const panel = chatPanel.value;
-  const area = chatAreaOpen.value;
+  const panel = embedded ? null : chatPanel.value;
+  const area = !embedded && chatAreaOpen.value;
 
   useEffect(() => {
     loading.value = true;
@@ -91,14 +93,16 @@ export function ChatView(props: { conversationId: string }) {
     return () => document.removeEventListener('visibilitychange', shown);
   }, [conversationId, lastSeq, chat?.unread, live]);
 
+  if (!chat && embedded) return <div class="chat-missing">{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</div>;
   if (!chat) return <ChatPlaceholder lead={chatLead()}>{gone.value ? <EmptyState>This chat is no longer available.</EmptyState> : <Spinner />}</ChatPlaceholder>;
 
   return (
     <div class={`chat-view${panel ? ' with-panel' : ''}`}>
-      <ChatHeader chat={chat} />
+      {!embedded && <ChatHeader chat={chat} />}
       <div class="chat-body">
         <section class={`chat-column${area && fullView.value === chatSpace(conversationId) ? ' area-full' : ''}`} aria-label={chatTitle(chat)}>
           {area && <ChatArea chat={chat} />}
+          {!embedded && <MeetingBar conversationId={conversationId} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
           <AskStrip conversationId={conversationId} />
           <LiveBar chat={chat} />

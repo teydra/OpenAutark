@@ -70,11 +70,13 @@ test('a running or ringing call heads Today, wherever its chat stood', () => {
   assert.deepEqual(sections([...CALLS, ringing])[0].entries.map((entry) => [entry.conversationId, entry.state]).slice(0, 1), [['d2', 'ringing']]);
 });
 
-test('the search filters by the chat\'s name; a 1:1 nobody called yet is a row to call from', () => {
+test('the search filters by the chat\'s name; a 1:1 or group nobody called yet is a row to call from', () => {
   assert.deepEqual(sections(CALLS, { query: 'G1' }).flatMap((section) => section.entries.map((entry) => entry.conversationId)), ['g1']);
   assert.deepEqual(sections(CALLS, { query: 'zzz' }), []);
   const rest = notCalledYet([...CHATS.values()], CALLS, { title: (one) => one.id });
-  assert.deepEqual(rest.map((one) => one.id), ['d3'], 'not a called 1:1, an archived one, a task room, a group or an agents\' room');
+  assert.deepEqual(rest.map((one) => one.id), ['d3'], 'not a called chat, an archived one, a task room or an agents\' chat');
+  const more = [chat('g9', ['ava', 'ben']), chat('r9', ['ava'], { settings: { room: true } })];
+  assert.deepEqual(notCalledYet(more, CALLS, { title: (one) => one.id }).map((one) => one.id), ['g9'], 'a group is called from here; a room is a meeting');
   assert.deepEqual(notCalledYet([...CHATS.values()], CALLS, { query: 'x', title: (one) => one.id }), []);
 });
 
@@ -103,15 +105,16 @@ test('the demo\'s calls spread over the chats the window test names', () => {
   assert.equal(list[0].entries[1].last.itemId, 'msg_1');
 });
 
-test('Rooms: only chats with a room the person may come into – their groups and the standalone rooms, not agents-only groups', () => {
+test('Meetings: the rooms the person may come into – not groups, not agents-only or archived rooms', () => {
   const without = (id: string, ids: string[], over: Partial<ListChat> = {}): ListChat => ({ ...chat(id, ids, over), members: ids.map((one) => member(id, one)) });
   const list = [
-    chat('ch_mine', ['ag_alex', 'ag_sam']),
+    chat('ch_group', ['ag_alex', 'ag_sam']),
+    chat('ch_mine', ['ag_alex', 'ag_sam'], { settings: { room: true } }),
     without('ch_theirs', ['ag_alex', 'ag_sam']),
     without('ch_room', ['ag_alex'], { settings: { room: true } }),
     chat('ch_default', [], { settings: { room: true, defaultRoom: true } }),
     chat('ch_one', ['ag_alex']),
-    chat('ch_gone', ['ag_alex', 'ag_sam'], { archivedAt: 1 }),
+    chat('ch_gone', ['ag_alex', 'ag_sam'], { archivedAt: 1, settings: { room: true } }),
     { ...chat('ch_left', ['ag_alex', 'ag_sam']), members: [member('ch_left', 'human', 5), member('ch_left', 'ag_alex'), member('ch_left', 'ag_sam')] },
   ];
   assert.deepEqual(roomList(list, { query: '', title: (one) => one.id }).map((one) => one.id), ['ch_default', 'ch_mine', 'ch_room']);
