@@ -3,10 +3,9 @@
 // attach, also after 20 s without one – real runs 10.12.2026) before the voice is given up. Why it is paced: five tries
 // without a pause are spent inside a short network cut; a call the provider has ended (the device's audio stopped) answers
 // 404 only after about 5 s, so a count inside a time window never filled and dialled for ever.
-// Owns: the socket, its queue, the redial and the event-loop delay while it lives. Never: what arrives on it
+// Owns: the socket, its queue, and the redial. Never: what arrives on it
 // (live-webrtc.ts), what a lost line means for the call (voice-calls.ts).
 
-import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { EngineSocket } from '../realtime/engine.ts';
 import type { Later } from './last-words.ts';
 
@@ -20,12 +19,12 @@ export const ATTACH_MS = 7_000;
 export const STEADY_MS = 10_000;
 
 /** What a successful redial says (the log's 'call voice sideband back'). */
-export interface Redialed { tries: number; ms: number; why: string; loopMaxMs: number }
+export interface Redialed { tries: number; ms: number; why: string }
 
 export interface SidebandLinkOptions {
   dial(): EngineSocket;
   message(data: unknown): void;
-  /** The line is gone for good: why, with the tries and the longest event-loop stall. */
+  /** The line is gone for good: why, with the tries. */
   lost(why: string): void;
   back?(info: Redialed): void;
   later: Later;
@@ -43,11 +42,9 @@ export class SidebandLink {
   /** The one pending timer: the pause before a try, a try's time limit, or the steady period. */
   private timer: { stop(): void } | null = null;
   private attached = false;
-  private readonly loop = monitorEventLoopDelay({ resolution: 20 });
 
   constructor(options: SidebandLinkOptions) {
     this.options = options;
-    this.loop.enable();
     this.dial();
   }
 
@@ -61,7 +58,6 @@ export class SidebandLink {
     if (this.done) return;
     this.done = true;
     this.stopTimer();
-    this.loop.disable();
     const socket = this.socket;
     this.socket = null;
     if (!socket) return;
@@ -102,8 +98,7 @@ export class SidebandLink {
     this.attached = true;
     if (this.gap) {
       const { tries, since, why } = this.gap;
-      this.options.back?.({ tries, ms: this.options.now() - since, why, loopMaxMs: this.loopMax() });
-      this.loop.reset();
+      this.options.back?.({ tries, ms: this.options.now() - since, why });
       this.timer = this.options.later(STEADY_MS, () => { this.timer = null; this.gap = null; });
     }
     for (const text of this.queue.splice(0)) socket.send(text);
@@ -124,10 +119,8 @@ export class SidebandLink {
   }
 
   private fail(why: string): void {
-    this.options.lost(`${why}, event loop stalled up to ${this.loopMax()} ms`);
+    this.options.lost(why);
   }
-
-  private loopMax(): number { return Math.round(this.loop.max / 1e6); }
 
   private stopTimer(): void {
     this.timer?.stop();

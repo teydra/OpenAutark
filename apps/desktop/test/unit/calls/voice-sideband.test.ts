@@ -60,7 +60,6 @@ test('sideband redial: a 1006 attaches again to the same call, what was sent mea
   assert.deepEqual(log, ['said:It is green.']);
   assert.equal(backs.length, 1);
   assert.deepEqual({ tries: backs[0].tries, ms: backs[0].ms, why: backs[0].why }, { tries: 1, ms: REDIAL_WAITS_MS[0], why: 'sideband closed (1006)' });
-  assert.equal(typeof backs[0].loopMaxMs, 'number');
   assert.deepEqual(waiting(), [STEADY_MS], 'the try\'s time limit is gone');
   session.close();
   assert.deepEqual(waiting(), []);
@@ -93,7 +92,7 @@ test('sideband redial: when every try fails the call gives up once, with the fir
   }
   assert.equal(sockets.length, 1 + REDIAL_WAITS_MS.length);
   assert.equal(closes(log).length, 1);
-  assert.match(closes(log)[0], /^closed:The call's control line was lost: sideband closed \(1006\), 4 tries \(last: getaddrinfo EAI_AGAIN .*\), event loop stalled up to \d+ ms$/);
+  assert.match(closes(log)[0], /^closed:The call's control line was lost: sideband closed \(1006\), 4 tries \(last: getaddrinfo EAI_AGAIN .*\)$/);
   assert.ok(!log.join(' ').includes(TOKEN));
   assert.deepEqual(waiting(), [], 'nothing dials on');
   assert.deepEqual(backs, []);
@@ -153,7 +152,8 @@ test('sideband redial: none after a proper close (1000), none after the call end
   const ended = sideband();
   ended.last().emit('open');
   ended.session.close();
-  assert.deepEqual(ended.last().sent.at(-1), { type: 'session.close' });
+  ended.session.close();
+  assert.deepEqual(ended.last().sent.filter((event) => event.type === 'session.close'), [{ type: 'session.close' }]);
   assert.equal(ended.last().closedWith, 1000);
   assert.deepEqual(ended.waiting(), []);
   assert.deepEqual(closes(ended.log), ['closed:']);

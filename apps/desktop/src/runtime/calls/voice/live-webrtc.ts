@@ -369,12 +369,14 @@ export class LiveSideband implements LiveVoiceSession {
 
   private end(reason?: string): void {
     if (this.closed) return;
+    this.closed = true;
     this.last.end();
     this.cutTimer?.stop();
-    if (this.codex) this.options.relay?.({ type: 'session.close' });
-    this.closed = true;
+    const farewell = this.codex ? { type: 'session.close' } : undefined;
+    if (this.options.relay) {
+      if (farewell) try { this.options.relay(farewell); } catch { /* best effort */ }
+    } else this.link?.close(farewell ? JSON.stringify(farewell) : undefined);
     try { this.options.hangup?.(); } catch { /* best effort */ }
-    this.link?.close(this.codex ? JSON.stringify({ type: 'session.close' }) : undefined);
     this.options.events.closed(reason);
   }
 }
