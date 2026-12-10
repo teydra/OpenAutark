@@ -44,7 +44,8 @@ function RequestRow(props: { request: ApprovalRequest; answerable: boolean; onAn
   // 3.4.26: the plain sentence first; the exact step (a command with its line breaks) behind Details
   const what = (
     <span class="sec-request-what">
-      <b>{request.agentName}</b> {request.sentence || request.summary}
+      {/* a phone ask names the agent itself ("Sara wants to tap …"): once is enough */}
+      {request.sentence?.startsWith(`${request.agentName} `) ? null : <><b>{request.agentName}</b> </>}{request.sentence || request.summary}
       <details class="ask-detail"><summary>{DETAILS_WORD}</summary><pre>{request.detail || request.summary}</pre></details>
     </span>
   );

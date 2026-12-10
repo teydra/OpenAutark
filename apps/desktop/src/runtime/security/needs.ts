@@ -10,12 +10,12 @@
 // changes things.
 // Owns: the declaration's shape, the need it yields and the default. Never: reads arguments (tool-gate.ts) or decides (policy.ts).
 
-import type { JobKind, SecuritySwitch } from '../../shared/model/security-settings.ts';
+import type { JobKind, JobScope, SecuritySwitch } from '../../shared/model/security-settings.ts';
 import type { SkillInfo } from '../../shared/model/knowledge.ts';
-import type { ActionCategory } from '../tools/types.ts';
+import type { ActionCategory, ToolContext } from '../tools/types.ts';
 
 /** One switch a call needs, with what it is about (web: its site, or what it is when it reaches none – policy.ts CheckInput). */
-export interface Need { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab'; job?: JobKind }
+export interface Need { capability: SecuritySwitch; path?: string; app?: string; site?: string; web?: 'search' | 'tab'; job?: JobKind; scope?: JobScope }
 
 /** What the gate knows of the caller: its agent, the PC it runs on, the skill a skills.save would write over and the data folder. */
 export interface NeedContext { agentId: string; deviceId?: string; skill?: (name: string) => SkillInfo | undefined; data?: string }
@@ -50,6 +50,12 @@ export interface ToolNeeds {
    * never for a step that types, installs, removes, changes a setting or copies files.
    */
   job?: JobKind | ((args: Record<string, unknown>) => JobKind | undefined);
+  /**
+   * With job 'use': the app this call acts in, which the person's yes is for. 'look': no app's own place (a home screen)
+   * – the step passes as a look. undefined: unknown – the step asks for itself and no yes is kept. Called only when the
+   * switch would ask.
+   */
+  scope?(args: Record<string, unknown>, ctx: ToolContext): Promise<JobScope | 'look' | undefined>;
   /** In Secure mode the step is the person's own: my refusal, with their name. */
   personal?(person: string): string;
   /** Needs that depend on the call itself, after the switch's own. */

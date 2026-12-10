@@ -6,11 +6,11 @@
 // call (agent + fingerprint), kept a day.
 // 10.12.2026 (Sara's scout round 2, S11 and S10): a request of a job kind (JobKind: a phone step that only looks, or one that
 // navigates) is answered for the whole run that asked – "once" becomes a job grant for that agent and run, in memory only,
-// ended with the run –, and a request lives only as long as its run: when the run ends (or the app restarts) nobody waits
+// ended with the run; a 'use' grant holds for one app only (JobScope) and covers 'look' –, and a request lives only as long as its run: when the run ends (or the app restarts) nobody waits
 // for it any more, so it leaves the person's to-dos (endRun, service.ts).
 // Owns: the pending list, the waiters, the once grants and the job grants. Never: decides, asks, writes settings or wakes (service.ts).
 
-import { jobCovers, type ApprovalAnswer, type JobKind } from '../../shared/model/security-settings.ts';
+import type { ApprovalAnswer, JobKind, JobScope } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 
 /** How long a call waits in place for the person's answer. */
@@ -33,6 +33,8 @@ export interface StoredRequest extends ApprovalRequest {
   runId?: string;
   /** What the step reached besides its switch (the request's capability), so a later settings change can look at it again (service.ts releaseOpened); absent on requests made before 0.3.42. */
   step?: { path?: string; app?: string; site?: string; web?: 'search' | 'tab' };
+  /** A 'use' job's app: "once" allows it there only. */
+  scope?: JobScope;
 }
 
 /** What the kv table needs to offer. */
@@ -52,11 +54,14 @@ type Waiter = (answer: WaitOutcome) => void;
 /** One grant per agent and step: another agent's identical call never uses it. */
 const grantKey = (agentId: string, fingerprint: string): string => `${agentId}\u0000${fingerprint}`;
 
+/** One job grant: agent, switch, kind and, for 'use', the app. */
+const jobKey = (agentId: string, capability: string, kind: JobKind, scope?: string): string => [agentId, capability, kind, kind === 'use' ? scope ?? '' : ''].join('\u0000');
+
 export class Approvals {
   private readonly pending = new Map<string, StoredRequest>();
   private readonly waiters = new Map<string, Set<Waiter>>();
   private grants = new Map<string, number>(); // grantKey(agent, fingerprint) → granted at
-  private readonly jobs = new Map<string, Map<string, JobKind>>(); // run → `${agent}\u0000${switch}` → the kind allowed for that run
+  private readonly jobs = new Map<string, Set<string>>(); // run → the job grants of that run (jobKey)
   private readonly deps: { kv?: ApprovalKv; now(): number };
 
   constructor(deps: { kv?: ApprovalKv; now(): number }) {
@@ -151,19 +156,17 @@ export class Approvals {
     return this.deps.now() - at <= GRANT_MS;
   }
 
-  /** The person allowed a job kind for this agent's run (a request's "once" with `job`). */
-  allowJob(runId: string, agentId: string, capability: string, kind: JobKind): void {
+  /** The person allowed a job kind for this agent's run (a request's "once" with `job`); 'use' for `scope`'s app, with looking. */
+  allowJob(runId: string, agentId: string, capability: string, kind: JobKind, scope?: string): void {
     let run = this.jobs.get(runId);
-    if (!run) this.jobs.set(runId, run = new Map());
-    const key = `${agentId}\u0000${capability}`;
-    const had = run.get(key);
-    if (!had || !jobCovers(had, kind)) run.set(key, kind);
+    if (!run) this.jobs.set(runId, run = new Set());
+    run.add(jobKey(agentId, capability, kind, scope));
+    run.add(jobKey(agentId, capability, 'look'));
   }
 
-  /** Whether this agent's run may take a step of `kind` on `capability` without asking (a grant of that kind or a wider one). */
-  jobAllowed(runId: string | undefined, agentId: string, capability: string, kind: JobKind): boolean {
-    const had = runId ? this.jobs.get(runId)?.get(`${agentId}\u0000${capability}`) : undefined;
-    return had !== undefined && jobCovers(had, kind);
+  /** Whether this agent's run may take a step of `kind` on `capability` (a 'use' step: in `scope`'s app) without asking. */
+  jobAllowed(runId: string | undefined, agentId: string, capability: string, kind: JobKind, scope?: string): boolean {
+    return Boolean(runId && this.jobs.get(runId)?.has(jobKey(agentId, capability, kind, scope)));
   }
 
   /**

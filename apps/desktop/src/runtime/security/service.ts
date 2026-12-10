@@ -24,14 +24,14 @@
 // 10.12.2026 (Sara's scout round 2 on 0.3.44: eleven asks, 22 clicks, for one read-only phone question; old asks still
 // under "Needs you" after a restart): the person is asked once per job, not per step. A step of a job kind (needs.ts job:
 // a phone step that only looks, or one that navigates) asks one plain question for the run, and "once" allows that kind
-// for the rest of the run (approvals.ts allowJob); a step a hard rule forbids is refused before the gate (tools/types.ts
+// for the rest of the run (approvals.ts allowJob) – a navigating one only in the app it named (Vera, same day; JobScope);a step a hard rule forbids is refused before the gate (tools/types.ts
 // refusedNow). A request lives as long as its run: when the run ends, or the app starts again, nobody waits for it, so
 // its to-do ends quietly ("No longer needed – the job has ended") and the agent, whose turn is over, is not woken.
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
-import type { Allow, ApprovalAnswer, ApprovalPlace, JobKind, SecurityMode, SecuritySettings, SecuritySwitch, WebScope } from '../../shared/model/security-settings.ts';
+import type { Allow, ApprovalAnswer, ApprovalPlace, JobKind, JobScope, SecurityMode, SecuritySettings, SecuritySwitch, WebScope } from '../../shared/model/security-settings.ts';
 import { effective, SECURITY_LABELS, webDomainsOf } from '../../shared/model/security-settings.ts';
 import { answerWords, askEndedWords, askStep, blockedWhy, blockedWords, detailOf, permissionLang, plainSentence, type AskAbout, type PermissionLang } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
@@ -63,6 +63,8 @@ export interface GateRequest {
   web?: 'search' | 'tab';
   /** A step of a kind the person allows once for the whole run (needs.ts job); its fingerprint names the kind, not the step. */
   job?: JobKind;
+  /** With job 'use': the app the yes is for (JobScope). */
+  scope?: JobScope;
   /** Same tool + same arguments → same fingerprint ("once" lets one later identical call through). */
   fingerprint: string;
   chatId?: string;
@@ -75,8 +77,8 @@ export interface GateRequest {
   /** The turn ends or is cancelled → stop waiting (the request stays while its run does). */
   signal?: AbortSignal;
 }
-/** `note` (ok): a step that was held for the person's permission and let through says so – first person, for the agent (tools/registry.ts puts it first in the step's result). */
-export type GateResult = { ok: true; note?: string } | { ok: false; text: string }; // text: first person, for the agent
+/** `note` (ok): a step that was held for the person's permission and let through says so – first person, for the agent (tools/registry.ts puts it first in the step's result). `held`: the call waited for the person's answer. */
+export type GateResult = { ok: true; note?: string; held?: true } | { ok: false; text: string }; // text: first person, for the agent
 export interface FileScope {
   mode: SecurityMode;
   /** 'all' or the absolute folders that are open (the company's own folders first, then the listed ones). */
@@ -156,16 +158,16 @@ export class Security implements SecurityService {
       return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
     const store = this.approvals();
-    if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job)) return { ok: true }; // allowed for this job already
+    if (req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true }; // allowed for this job already
     if (store.take(req.agentId, req.fingerprint)) return { ok: true, note: heldEarlierText(name) };
     const secure = this.bySecure(req, 'ask');
     const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
     if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), this.lang(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
-    if (answer === 'spent' && req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job)) return { ok: true }; // a job's "once" is for every step of it
+    if (answer === 'spent' && req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true, held: true }; // a job's "once" is for every step of it
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
-    return { ok: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer, this.lang())}"`) };
+    return { ok: true, held: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer, this.lang())}"`) };
   }
 
   fileScope(agentId: string): FileScope {
@@ -188,7 +190,7 @@ export class Security implements SecurityService {
 
   requests(): ApprovalRequest[] {
     const lang = this.lang();
-    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, ...shown }) => ({
+    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, scope: _p, ...shown }) => ({
       ...shown,
       // a request kept from before it had them (the kv table survives an update)
       sentence: shown.sentence || plainSentence({ capability: shown.capability }, lang), detail: shown.detail || shown.summary,
@@ -208,7 +210,7 @@ export class Security implements SecurityService {
       const patch = { security: opened(securityOf(s.settings.get()), request.capability, answer === 'place' ? request.place : undefined) } as Parameters<typeof s.settings.update>[0];
       actingAs({ kind: 'person', name: this.personName() }, patch, () => s.settings.update(patch)); // the change log names the person
     }
-    if (answer === 'once' && request.job && request.runId) store.allowJob(request.runId, request.agentId, request.capability, request.job); // before the waiting calls go on
+    if (answer === 'once' && request.job && request.runId) store.allowJob(request.runId, request.agentId, request.capability, request.job, request.scope?.id); // before the waiting calls go on
     const settled = store.settle(id, answer);
     if (!settled) return;
     if (answer === 'once' && !settled.waited && !request.job) store.grant(request.agentId, request.fingerprint);
@@ -305,7 +307,7 @@ export class Security implements SecurityService {
       sentence: this.sentence(req, capability, this.lang(), isFolder, place),
       detail: this.redact(detailOf(req.ask, summary)),
       ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
-      ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}),
+      ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}), ...(req.runId ? { runId: req.runId } : {}), ...(req.job ? { job: req.job } : {}), ...(req.scope ? { scope: req.scope } : {}),
     };
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');
@@ -324,7 +326,9 @@ export class Security implements SecurityService {
 
   /** The one sentence the person reads about a step (shared/text/permission-words.ts askStep). */
   private sentence(req: GateRequest, capability: SecuritySwitch, lang: PermissionLang, isFolder?: boolean, place?: ApprovalPlace): string {
-    return this.redact(plainSentence(askStep(req, capability, isFolder ?? (req.path ? folderExists(path.resolve(this.services().paths.workspace, req.path)) : false), place), lang));
+    const folder = isFolder ?? (req.path ? folderExists(path.resolve(this.services().paths.workspace, req.path)) : false);
+    const who = this.services().org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId;
+    return this.redact(plainSentence(askStep({ ...req, who }, capability, folder, place), lang));
   }
 
   /** Whether Secure mode itself holds this step: in Trust AI mode the same switches would let it through, or only ask where Secure refuses. */
@@ -354,7 +358,9 @@ export class Security implements SecurityService {
     const name = this.personName();
     const note = answer === 'decline'
       ? declinedText(request.summary, name)
-      :`${name} answered my request "${request.summary}": ${answerWords(request, answer, this.lang())}. The same step goes through now${answer === 'once' ? ' – once' : ''}.`;
+      :`${name} answered my request "${request.summary}": ${answerWords(request, answer, this.lang())}. ${request.scope && answer === 'once'
+        ? `My taps in "${request.scope.name}" go through for this job; if another app is in front now, I open "${request.scope.name}" first.`
+        : `The same step goes through now${answer === 'once' ? ' – once' : ''}.`}`;
     try {
       s.wakes?.wake({
         agentId: request.agentId, reason: 'answer', note, coalesceKey: `security:${request.id}`,

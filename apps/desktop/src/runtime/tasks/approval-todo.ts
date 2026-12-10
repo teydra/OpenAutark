@@ -39,9 +39,9 @@ export function approvalWidget(request: Pick<ApprovalRequest, 'agentName' | 'sen
   return { type: 'choice', question: questionOf(request), options: answers.map((value) => ({ value, label: answerWords(request, value, lang) })) } as unknown as UiBlock;
 }
 
-/** The question and the to-do's title: who asks, then the plain sentence. */
+/** The question and the to-do's title: who asks, then the plain sentence (one that already starts with the name stands alone). */
 export function questionOf(request: Pick<ApprovalRequest, 'agentName' | 'sentence'>): string {
-  return `${request.agentName}: ${request.sentence}`;
+  return request.sentence.startsWith(`${request.agentName} `) ? request.sentence : `${request.agentName}: ${request.sentence}`;
 }
 
 /**

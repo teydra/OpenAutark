@@ -1,6 +1,18 @@
 // Owns: interpreting the read-only ADB window and power dumps (which aren't a public API).
 // Never: treats an unknown keyguard or power state as unlocked.
-import type { PhoneState } from './driver.ts';
+import type { PhoneApp, PhoneState } from './driver.ts';
+
+const focusOf = (dump: string): string => /^\s*mCurrentFocus=(Window[^\r\n]+)/m.exec(dump)?.[1] ?? '';
+const packageOf = (focus: string): string | undefined => /\bu\d+\s+([A-Za-z0-9_.]+)\//.exec(focus)?.[1];
+
+/** The app in front for the security gate: the focus line, then the default home activity (`cmd package resolve-activity
+ *  --brief`, "pkg/.Activity"; Android's own chooser, package "android", means no default home). */
+export function parseFrontApp(dump: string): PhoneApp | undefined {
+  const pkg = packageOf(focusOf(dump));
+  if (!pkg) return undefined;
+  const home = /^([A-Za-z][A-Za-z0-9_.]*)\/\S+\s*$/m.exec(dump)?.[1];
+  return { pkg, ...(home === pkg && home !== 'android' ? { home: true as const } : {}) };
+}
 
 export function parseAdbState(serial: string, dump: string): PhoneState | undefined {
   const power = /\bmWakefulness=(Awake|Asleep|Dreaming|Dozing)\b/.exec(dump)?.[1];
