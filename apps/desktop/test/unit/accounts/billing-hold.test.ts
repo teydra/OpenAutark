@@ -13,17 +13,18 @@ import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../.
 import { holdState } from '../../../src/runtime/accounts/plan-hold.ts';
 import { billingError, billingText } from '../../../src/runtime/engines/billing.ts';
 import { orderText } from '../../../src/runtime/tools/builtin/account-steer.ts';
-import { BILLING_LABEL, billingHint, stateLabel } from '../../../src/ui/settings/providers.ts';
+import { billingHint, stateLabel } from '../../../src/ui/settings/providers.ts';
 import type { EngineTurnResult } from '../../../src/runtime/engines/types.ts';
 import { turnInput } from '../engines/fakes.ts';
 import { claudeAccount, claudeSetup } from '../engines/claude-fixture.ts';
+import { setup as acpSetup } from '../engines/acp-fixture.ts';
 import { harness, row } from './harness.ts';
 
 const NOW = Date.UTC(2026, 11, 6, 20, 40);
 const failed = (said: string) => ({ stop: 'error', text: '', error: billingError('Anthropic', said) }) as unknown as EngineTurnResult;
 
 test('billing words: narrow phrases only – a used-up limit, "billing" alone or a billing period are no payment problem', () => {
-  for (const yes of ['Your subscription is past due.', 'Payment failed for your plan', 'Your card was declined', 'Please update your payment method', 'Subscription paused', 'billing_error: billing issue']) {
+  for (const yes of ['Your subscription is past due.', 'Your subscription has expired', 'Payment failed for your plan', 'Your card was declined', 'Please update your payment method', 'Subscription paused', 'billing_error: billing issue']) {
     assert.equal(billingText(yes), true, yes);
   }
   for (const no of ['You have reached your usage limit for this billing period', 'billing', 'API Error: 500', 'Payment', '', undefined]) {
@@ -72,7 +73,7 @@ test('a payment problem switches the plan off with its hold, once a to-do; a tur
 
   assert.match(holdState(held, NOW)!, /^switched off: payment problem \(billing\) since .+ – Your subscription is past due\.$/, 'app.status');
   assert.match(orderText([held], {}, NOW), /switched off: payment problem \(billing\)/, 'accounts.update');
-  assert.equal(stateLabel(held, NOW), BILLING_LABEL, 'the Settings chip');
+  assert.equal(stateLabel(held, NOW), 'Off: payment problem', 'the Settings chip');
   assert.match(billingHint(held)!, /The provider said: "Your subscription is past due\."/);
 
   h.service.update('acc_plan', { enabled: true }); // the person paid and switched it on
@@ -84,6 +85,31 @@ test('a payment problem switches the plan off with its hold, once a to-do; a tur
 
   recordAccountFailure(deps as never, back, 'claude-opus-5-5', result);
   assert.equal(notes.length, 2, 'refused again after switching on: off again, a new to-do');
+});
+
+test('a CLI notice of a missing licence holds the plan: no cooling, one to-do naming the licence (10.12.2026)', async () => {
+  const notice = '\u26A0 You do not have a valid license of this product. Please contact your administrator to request a license. (#3501)';
+  const { engine } = acpSetup({ onPrompt: (t) => { t.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: notice } }); t.end(); } });
+  const result = await engine.run(turnInput().input);
+  await engine.dispose();
+
+  const h = harness();
+  h.repo.save(row('acc_acp', { provider: 'antigravity', auth: 'cli', label: 'Antigravity', state: 'ok', enabled: true }));
+  const notes: Array<{ title: string; body?: string }> = [];
+  const deps = { accounts: h.service, clock: { now: () => NOW }, notifications: { notify: (note: { title: string; body?: string }) => { notes.push(note); } } };
+  recordAccountFailure(deps as never, h.service.get('acc_acp')!, 'default', result);
+  recordAccountFailure(deps as never, h.service.get('acc_acp')!, 'default', result); // a second turn that ran beside it
+
+  const held = h.service.get('acc_acp')!;
+  assert.deepEqual([held.enabled, held.state, held.coolingUntil], [false, 'disabled', undefined], 'held, not cooling: routing does not pick it again');
+  assert.deepEqual([held.hold?.reason, held.hold?.why, h.repo.get('acc_acp')!.hold?.why], ['billing', 'licence', 'licence']);
+  assert.match(held.hold!.message!, /^You do not have a valid license of this product\..+\(#3501\)$/);
+  assert.deepEqual(notes.map((note) => note.title), ['No valid licence: Antigravity is switched off']);
+  assert.match(notes[0]!.body!, /for lack of a valid licence for this account.+ Sign in with an account that has a licence, or ask whoever manages it, then switch it on again in Settings › Models\./);
+  assert.match(holdState(held, NOW)!, /^switched off: no valid licence for this account since /, 'app.status');
+  assert.match(orderText([held], {}, NOW), /switched off: no valid licence for this account/, 'accounts.update');
+  assert.equal(stateLabel(held, NOW), 'Off: no licence', 'the Settings chip');
+  assert.match(billingHint(held)!, /refused this plan for lack of a valid licence.+The provider said: .+\. Sign in with an account that has a licence/);
 });
 
 test('a switch-off by the person is no hold: setHold never clears or marks a plan it did not hold', () => {

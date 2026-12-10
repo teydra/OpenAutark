@@ -34,6 +34,7 @@ const TIMEOUTS: Partial<Record<HostOp, number>> = {
   'media.analyze': ANALYZER_MS, 'media.audio': ANALYZER_MS, 'media.image': ANALYZER_MS,
   'media.preview': (PREVIEW_LIMITS.waiting + 1) * PREVIEW_LIMITS.jobMs + 15_000, // 17.11.2026: its own queue, every job at its own time
   'pdf.print': (PDF_LIMITS.waiting + 1) * PDF_LIMITS.jobMs + 15_000, // 08.12.2026: its own queue (main/print-pdf.ts)
+  trash: 10 * 60_000, // 10.12.2026: a big folder, or a Windows elevation question
   sideBrowser: SIDE_CALL_MAX_MS, // B-055: a browser.wait or a 20-step batch in the side browser (01.12.2026: an act stops itself after SIDE_ACT_BUDGET_MS)
 };
 
@@ -104,6 +105,7 @@ export function createElectronHost(bridge: HostBridgeClient, app: AppInfo): Host
       cast: (args) => bridge.call('sideCast', args), input: (args) => bridge.call('sideInput', args), nav: (args) => bridge.call('sideNav', args),
     },
     onPower: (listener) => bridge.onPower(listener),
+    trash: async (target) => { await bridge.call('trash', { path: target }); }, // 10.12.2026: files.delete
     idleSeconds: async () => (await bridge.call('idleSeconds', {})).seconds,
     memory: { // 08.12.2026 (system/memory-reading.ts, agents/memory-relief.ts); an older main answers neither – the callers catch
       info: () => bridge.call('memory.info', {}),

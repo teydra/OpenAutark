@@ -26,7 +26,7 @@
 // 04.12.2026 (A3 asks: one record, one line in a room): tasks.add {ask} gets its asker's line in its room and is anchored
 // to it (postAsk), so every ask runs the one chat-block path; a chat block's to-do keeps its why and the message's text
 // around it as notes (≤ 1,000 characters), and a block that would become a to-do without question and context is none
-// (catalog.ts askProblem – parse.ts repairNotesOf tells the agent); an agent's ask whose line could not be posted answers
+// (catalog.ts askProblem – agents/repair-notes.ts tells the agent); an agent's ask whose line could not be posted answers
 // into its room. 04.12.2026 (Q4): at start TaskWatcher.recover gives every open ask of an agent that has no line its line
 // (postAsk, quiet) – so an ask always has one and no view needs a case for an ask without it.
 // Owns: those flows. Never: puts agent work on the list.
@@ -137,7 +137,7 @@ export class HumanTodos {
       // B-078 D9: an ordinary quick reply stays in the message (blocks.answer answers it there); only an important
       // one, "todo": true or a timer becomes a to-do – and a block that updates an open to-do keeps it current.
       if (!previous && !becomesTodo(block)) return;
-      // A3 rule 3: a to-do needs its question and context – without them the block is invalid (parse.ts repairNotesOf tells the agent).
+      // A3 rule 3: a to-do needs its question and context – without them the block is invalid (agents/repair-notes.ts tells the agent).
       if (becomesTodo(block) && askProblem(block, context())) return;
       const notes = askNotes(block, context()); // A3 rule 2: the row holds the whole ask
       if (previous) {

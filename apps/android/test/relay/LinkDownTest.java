@@ -3,8 +3,9 @@
 // – which ends the bubble's call listening and tells the page its link is down – never came; the PC ended the call 68 s later).
 // Real PeerChannels (the handshake of link-v1.json) in a PhoneConnection: (1) a channel that ends is reported through its own
 // listener at once, no loop needed; (2) the loop reports it too when it fails before settle() – the meeting server is
-// unreachable (a refusing stand-in) and the channel's end was not announced; (3) another open channel carries the page: nothing
-// is reported down, the page moves; (4) a stopped connection (company switch, forget) never speaks; (5) once per drop;
+// unreachable (a refusing stand-in) and the channel's end was not announced; (3) another open channel carries the page: the app
+// is not unlinked, but the page hears down and up – it reconnects and reads that PC's name, version and data (#351, S9 10.12.2026:
+// Settings kept naming the PC that had restarted); (4) a stopped connection (company switch, forget) never speaks; (5) once per drop;
 // (6) Felix' review of 6e72e779: A's end, being reported while B is taken over, never sets B offline afterwards (the report and the
 // choice of the page's channel are one step – the page's state call is held mid-report, B's takeover waits behind it or the report
 // ends first, never B's "up" followed by A's late "down"); (7) stop() while ensureLink() is still running stays silent when it then fails.
@@ -156,7 +157,7 @@ public final class LinkDownTest {
         }
     }
 
-    /** (3): PC A's channel ends while PC B's is open – the page is not told its link is down; it moves. */
+    /** (3): PC A's channel ends while PC B's is open – no unlinked(), the page moves and starts a new session on PC B. */
     private static void anotherChannelCarriesThePage(Map<String, Object> h) throws Exception {
         Rig rig = new Rig(h, "ws://127.0.0.1:1/relay");
         rig.channelA(true);
@@ -167,6 +168,8 @@ public final class LinkDownTest {
         check(rig.down.get() == 0, "PC B still carries the page: nothing reported down");
         rig.connection.settleNow();
         check(rig.down.get() == 0 && rig.page.last().equals("true:PC B"), "the page moved to PC B: " + rig.page.states);
+        List<String> moved = rig.page.states.subList(rig.page.states.indexOf("true:PC A") + 1, rig.page.states.size());
+        check(moved.equals(Arrays.asList("false:null", "true:PC B")), "the page hears down, then PC B up – else it keeps showing PC A: " + rig.page.states);
         rig.pipes.get(1).drop();
         check(rig.down.get() == 1, "PC B's end was the last channel: reported once");
     }

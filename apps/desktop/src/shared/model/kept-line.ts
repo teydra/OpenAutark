@@ -1,8 +1,7 @@
 // A chat line kept in a task's room (runtime tasks/thread.ts keepLine): what both the runtime and the UI read from it.
-// "New task from this message" (08.12.2026: the message stood twice, once as the person's own words even when an agent
-// wrote it): its quote, under whoever wrote it, is the task's request and is written nowhere else. Nothing is stored for
-// that – the task's row names who asked. An agent's task quotes the person's line its turn started from the same way
-// (tools/builtin/tasks-util.ts keepPersonLine); that one is no request, so only a task a person made counts.
+// A quote of a chat line in a task made by a person is that person's request (the task's row names who asked). An agent's
+// task quotes the person's line its turn started from the same way (tools/builtin/tasks-util.ts keepPersonLine); that one
+// is no request, so only a task a person made counts. ("New task from this message" was removed 10.12.2026.)
 // Owns: the link-only text and reading a kept line as a request. Never: writes a line.
 
 import type { Message } from './chat.ts';

@@ -50,13 +50,16 @@ export const briefText = (sections: ReadonlyArray<{ text: string }>): string => 
 /** For the log: which sections went out and how long each is – never a word of them. */
 export const sectionSizes = (sections: ReadonlyArray<{ name: string; text: string }>): string => sections.map((section) => `${section.name} ${section.text.length}`).join(', ');
 
-/** The standing text of one voice of the call, as of now: the shared voice (SHARED_VOICE) or an agent's own mouth (its id). */
-export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED_VOICE, digest?: Digest): VoiceSection[] {
+/**
+ * The standing text of one voice of the call, as of now: the shared voice (SHARED_VOICE) or an agent's own mouth (its id). Its "I"
+ * is the agent the session speaks as – `as` while it opens, then the call's voice state – never one worked out here a second time.
+ */
+export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED_VOICE, digest?: Digest, as?: string): VoiceSection[] {
   const s = hub.services();
   const mouth = key === SHARED_VOICE ? undefined : key;
   // an agent's own mouth (M-1) speaks for that agent only; the shared voice for every agent in without a mouth of its own
   const mine = mouth ? [] : hub.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
-  const self = mouth ?? (mine.find((agent) => agent.agentId === entry.state.lead) ?? mine[0])?.agentId ?? entry.state.lead ?? '';
+  const self = mouth ?? as ?? (entry.voices.has(SHARED_VOICE) ? entry.state.voice?.agentId : undefined) ?? (mine.find((agent) => agent.agentId === entry.state.lead) ?? mine[0])?.agentId ?? entry.state.lead ?? '';
   const others = mine.filter((agent) => agent.agentId !== self).map((agent) => ({ name: agent.name, role: quiet(() => s.org.get(agent.agentId)?.role?.trim().slice(0, 120), undefined) }));
   const several = mouth !== undefined || [...entry.voices.keys()].some((other) => other !== SHARED_VOICE);
   const rules = several ? [SEVERAL_VOICES_RULE, ...VOICE_RULES.slice(1)] : VOICE_RULES;
