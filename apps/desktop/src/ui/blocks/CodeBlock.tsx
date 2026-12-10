@@ -10,9 +10,9 @@ import { Button, IconButton } from '../lib/ui.tsx';
 
 /**
  * Copies exactly `text`; a refused clipboard says so instead of doing nothing. The click stays here, not in a row around it.
- * `words`: a button that says "Copy" (the draft card) instead of the small icon.
+ * `words`: a button that says "Copy" in this weight (the draft card) instead of the small icon; `label` names the icon.
  */
-export function CopyButton(props: { text: string; words?: boolean }) {
+export function CopyButton(props: { text: string; words?: 'primary' | 'secondary'; label?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async (event: Event) => {
     event.stopPropagation();
@@ -22,8 +22,8 @@ export function CopyButton(props: { text: string; words?: boolean }) {
       setTimeout(() => setCopied(false), 1500);
     } catch (error) { toastError(error, 'Could not copy'); }
   };
-  const label = copied ? 'Copied' : 'Copy';
-  if (props.words) return <Button onClick={copy}>{label}</Button>;
+  const label = copied ? 'Copied' : props.label ?? 'Copy';
+  if (props.words) return <Button variant={props.words} onClick={copy}>{label}</Button>;
   return <IconButton icon={copied ? 'check' : 'copy'} label={label} size="small" onClick={copy} />;
 }
 

@@ -67,7 +67,13 @@ const KEY_WRONG = /"reason"\s*:\s*"API_KEY_INVALID"|"message"\s*:\s*"(?:Please p
 /** How much of a refused request's body is read to recognise them. */
 const ERROR_PEEK = 16 * 1024;
 
-/** B-083: a used-up prepaid credit is a limit of the account – it cools a day, and routing takes another model meanwhile. */
+/** The Anthropic response field (not arbitrary body text); never emit its original message. */
+export function anthropicCreditError(payload: unknown): boolean {
+  const error = (payload as { error?: { type?: unknown; message?: unknown } } | undefined)?.error;
+  return error?.type === 'invalid_request_error' && typeof error.message === 'string' && error.message.startsWith('Your credit balance is too low');
+}
+
+/** B-083: other accounts cool a day; #504's owner-approved Anthropic accounts latch a hold at the request boundary. */
 export function creditError(): WorkforceErrorData {
   return { code: 'rate_limited', message: 'The credit of this key is used up. Another model takes over; this key is tried again in a day.', retryAfterMs: CREDIT_EXHAUSTED_COOLDOWN_MS };
 }
@@ -140,7 +146,10 @@ export async function refusal(response: Response, local?: LocalServer): Promise<
   const peekable = response.status === 400 || response.status === 429 || overflowing;
   const text = peekable ? await peek(response) : '';
   if (!peekable) await response.body?.cancel().catch(() => {});
-  if (CREDIT_USED_UP.test(text)) return creditError();
+  if (CREDIT_USED_UP.test(text)) {
+    const data = creditError();
+    return anthropicCreditError(tryJson(text)) ? { ...data, details: { anthropicCreditExhausted: true } } : data;
+  }
   if (response.status === 400 && KEY_WRONG.test(text)) return statusError(401);
   const overflow = overflowing ? contextError(tryJson(text), local) : undefined;
   if (overflow) return overflow;

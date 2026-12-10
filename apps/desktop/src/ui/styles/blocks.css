@@ -234,13 +234,20 @@ figure.b-chart { margin-inline: 0; container-type: inline-size; }
 .b-file-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .b-file-actions .button { min-height: 32px; padding: 5px 12px; font-size: calc(12px * var(--ui-text, 1)); }
 
-/* draft: a mail to send – To and Subject, the text as written, two equal buttons */
+/* draft: a mail to send – To and Subject, the text as written (folded when long), Open in mail and Copy */
 .b-draft { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); overflow-wrap: anywhere; }
 .b-draft .b-title { margin-bottom: 0; }
 .b-draft-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; margin: 0; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
 .b-draft-head dt { color: var(--muted); }
 .b-draft-head dd { margin: 0; }
+.b-draft-muted { color: var(--muted); }
+.b-draft-subject { display: flex; align-items: flex-start; gap: 8px; }
+.b-draft-subject > span { min-width: 0; }
+.b-draft-subject .icon-button { margin: -4px 0; }
 .b-draft-text { white-space: pre-wrap; }
+.b-draft-text.folded { max-height: 12lh; overflow: hidden; }
+.b-draft-text.faded { -webkit-mask-image: var(--mask-fade-foot); mask-image: var(--mask-fade-foot); }
+.b-draft-note { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .b-draft-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* progress: label, thin bar (indeterminate hint), status, detail */

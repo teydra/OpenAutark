@@ -86,9 +86,6 @@ export function blockPrompt(opts: PromptOptions = {}): string {
 /** Display types the short line names as examples (each only when the tier's catalog has it). */
 const EXAMPLE_TYPES = ['table', 'chart', 'steps'];
 
-/** When to write a draft block: the card is only used if every prompt says so. */
-const DRAFT_LINE = ' For a mail they send themselves: a ```ui block draft{to?,subject?,text}.';
-
 /**
  * B-049 F5: the stable prompt's one rich-answer fact. With the help tool: Markdown first, that ```mermaid and ```ui
  * blocks exist (a few catalog types as examples) and that the help tool's "blocks" topic lists them all – the rest is
@@ -99,7 +96,9 @@ export function blockLine(opts: PromptOptions = {}): string {
   const app = opts.app ?? tier === 'full';
   const diagrams = tier === 'full' ? '```mermaid' : '```mermaid flowchart';
   const rare = app ? '; rarely an ```app mini-tool' : '';
-  const draft = specsFor('display', tier).some(spec => spec.type === 'draft') ? DRAFT_LINE : '';
+  // When to write a draft block: the card is only used if every prompt says so.
+  const card = specsFor('display', tier).find(spec => spec.type === 'draft');
+  const draft = card ? ` ${card.doc} Use \`\`\`ui ${card.signature}.` : '';
   if (opts.helpTool) {
     const examples = EXAMPLE_TYPES.filter(type => specsFor('display', tier).some(spec => spec.type === type));
     return ['## Rich answers', `Markdown is my default; a ${diagrams} or \`\`\`ui block (${examples.join(', ')}, quick replies to the person …) where it is faster to grasp than text – ${opts.helpTool} "blocks" lists every type with its fields${app ? ' and the ```app mini-tool' : ''}.${draft}`].join('\n');
@@ -167,6 +166,7 @@ function topicIndex(): string {
 }
 
 const LIMIT_NOTES: Record<string, string> = {
+  draft: 'With the person\'s mailbox connected, the mail draft tool puts it straight into Drafts.',
   timer: 'A timer or reminder the person would otherwise set themselves: "duration" ("PT10M") or "at" rings it.',
   table: `Max ${LIMITS.tableRows} rows; columns: [string | {key,label,align?}], rows: [[…]] or [{…}].`,
   chart: `Max ${LIMITS.chartPoints} points; "y" may be one key or a list of keys (several series).`,

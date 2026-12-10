@@ -11,6 +11,7 @@
 
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
+import { stripIdle } from '../../agents/chat-out.ts';
 import { lineTarget, postLine, type ChatLevel } from '../../agents/chat-line.ts';
 import { lineList, linesSince, seenOf, withPerson, type NewLine } from '../../agents/pre-send.ts';
 import { defineTool, internal } from './util.ts';
@@ -64,7 +65,7 @@ const sendMessage = defineTool<SendArgs>({
   needs: {},
   describe: (args, ctx) => internal('Send a message', Array.isArray(args.to) ? args.to.join(', ') : args.to ?? ctx.conversationId),
   async run(args, ctx) {
-    const body = args.text?.trim() ?? '';
+    const body = stripIdle(args.text ?? '').text.trim(); // 09.12.2026: the idle mark is never shown in a chat
     if (!body) return failure('Nothing to send: text is empty.');
     const targets = targetsOf(args.to, ctx.conversationId);
     if (typeof targets === 'string') return failure(targets);
