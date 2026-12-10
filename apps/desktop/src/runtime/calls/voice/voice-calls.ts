@@ -307,8 +307,7 @@ export class VoiceCalls {
     if (held.mouth) { this.drop(held, 'it stayed mute'); return; }
     const log = { callId: held.callId, engine: held.engine, renews: held.renews };
     if (held.renews >= MUTE_RENEWS) { try { this.s.log.warn('call voice stays mute', log); } catch { /* no log */ } this.giveUp(held); return; }
-    held.renews++;
-    held.muteTimer = this.timers.set(() => this.giveUp(held), RENEW_MS); // now it waits for the new offer
+    held.renews++; held.muteTimer = this.timers.set(() => this.giveUp(held), RENEW_MS); // now it waits for the new offer
     try { this.s.log.info('call voice mute: renewing its session', log); } catch { /* no log */ }
     if (held.leg === AUDIO_PORT_LEG) { for (const listener of this.renewers.get(held.callId) ?? []) { try { listener(); } catch { /* its own */ } } return; }
     this.control(held, { type: VOICE_RENEW });
@@ -400,7 +399,8 @@ export class VoiceCalls {
       // the device's leg closes every peer as it hands over, and the free voice speaks for everyone: no mouth stays
       for (const one of this.voices(held.callId)) if (one.mouth) this.endVoice(one, 'the free voice took over', false);
       try { this.deps.talker?.(held.conversationId, held.callId); } catch { /* its own */ }
-      this.voice(held.callId)?.pending.push(...unsaid); // the free voice says them once it is open (begin)
+      // all sync: talker() → CallTalker.started → open → holdTalker → begin() puts the voice (an await there loses these); again here for a talker that ran before
+      if (unsaid.length) { this.holdTalker(held.conversationId, held.callId); this.voice(held.callId)?.pending.push(...unsaid); }
     }
     if (held.own) return;
     if (takeover || reason) this.note(held, line);
