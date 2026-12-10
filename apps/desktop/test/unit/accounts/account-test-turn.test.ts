@@ -49,19 +49,34 @@ function form(kind: 'anthropic' | 'compatible', turn: Reply, over: Partial<Endpo
 test('a key that lists its models but is refused a chat turn is red, with the provider\'s own words and what to do', async () => {
   const h = form('anthropic', () => json(403, PROMO));
   await assert.rejects(testEndpoint({ provider: 'anthropic', apiKey: KEY }, h.deps), (error: Error) => {
-    assert.ok(error.message.startsWith(`A chat message to claude-opus-5-5 failed. This key is refused for chat – check its plan or credit at the provider, or use another key. The provider said: “Promotional credits of key `), error.message);
+    assert.ok(error.message.startsWith(`The model list loaded, but the provider rejected a test message to claude-opus-5-5. Check that your API key has access to this model and your API account has enough credit, or try another key. The provider said: “Promotional credits of key `), error.message);
     assert.ok(!error.message.includes(KEY), 'the key a provider echoes is removed');
     return true;
   });
   assert.equal(h.keys.size, 0, 'the key is gone after the test');
 });
 
-test('a used-up credit says so', async () => {
-  const h = form('compatible', () => json(402, { error: { code: 402, message: 'This request requires more credits.' } }));
+test('a rate limit does not claim that the key is out of credit', async () => {
+  const h = form('compatible', () => json(429, { error: { code: 429, message: 'Too many requests.' } }));
   await assert.rejects(testEndpoint({ provider: 'openrouter', apiKey: KEY }, h.deps), (error: Error) => {
-    assert.ok(error.message.includes('This key is out of credit or at its limit') && error.message.includes('“This request requires more credits.”'), error.message);
+    assert.ok(error.message.includes('Wait a moment and try again') && error.message.includes('“Too many requests.”'), error.message);
+    assert.ok(!error.message.includes('out of credit'), error.message);
+    assert.equal(h.sent.length, 1);
     return true;
   });
+});
+
+test('one click sends one inference request even when the model asks to call a tool', async () => {
+  const tool = () => sse([
+    { type: 'message_start', message: { usage: { input_tokens: 20 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_test', name: 'clock_now', input: {} } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 1 } },
+  ]);
+  const h = form('anthropic', tool);
+  await assert.rejects(testEndpoint({ provider: 'anthropic', apiKey: KEY }, h.deps), /stops after one request/);
+  assert.equal(h.sent.length, 1);
+  assert.equal(h.keys.size, 0);
 });
 
 test('green: the engine\'s own chat request – the chat\'s model, its auth, a system prompt and a tool', async () => {

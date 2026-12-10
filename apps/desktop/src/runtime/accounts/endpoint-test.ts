@@ -44,8 +44,8 @@ const HTTP_ENGINES: ReadonlySet<EngineId> = new Set<EngineId>(['openai', 'anthro
 export const TEST_MODELS = 200;
 /** A server on this PC loads its model first, which can take minutes on a small one. */
 const LOCAL_TIMEOUT_MS = 180_000;
-export const KEY_REFUSED = 'This key is refused for chat – check its plan or credit at the provider, or use another key.';
-export const KEY_LIMITED = 'This key is out of credit or at its limit – check its plan at the provider, or use another key.';
+const KEY_REFUSED = 'Check that your API key has access to this model and your API account has enough credit, or try another key.';
+const KEY_LIMITED = 'Wait a moment and try again, or check your API limits and credit with the provider.';
 
 export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestDeps): Promise<EndpointTestResult> {
   const engineId = engineFor(input.provider);
@@ -88,5 +88,7 @@ function failedText(model: string, result: EngineTurnResult, keyed: boolean): st
   const advice = !keyed ? error.message
     : error.code === 'rate_limited' ? KEY_LIMITED
     : error.code === 'forbidden' || error.code === 'bad_request' ? KEY_REFUSED : error.message;
-  return `A chat message to ${model} failed. ${advice}${said ? ` The provider said: “${said}”` : ''}`;
+  const refused = keyed && (error.code === 'forbidden' || error.code === 'bad_request' || !!said);
+  const outcome = refused ? 'the provider rejected' : 'Autark could not complete';
+  return `The model list loaded, but ${outcome} a test message to ${model}. ${advice}${said ? ` The provider said: “${said}”` : ''}`;
 }

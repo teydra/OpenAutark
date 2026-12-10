@@ -7,6 +7,10 @@ metadata:
     - manager
 ---
 
+<!--
+minApp: 0.3.48
+-->
+
 # Connecting AI providers and choosing models
 
 The person says "use DeepInfra for embeddings" or "here is my Mistral key", and that is usually enough: I can tell from

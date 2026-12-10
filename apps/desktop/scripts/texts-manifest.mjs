@@ -32,8 +32,9 @@ function walk(dir, rel, out) {
   }
 }
 
-/** The window a text names in its first HTML comment ("minApp: …", "maxApp: …"). */
-function windowOf(text) {
+/** The window a text names in its first HTML comment, after front matter for skills. */
+function windowOf(text, skill) {
+  if (skill) text = text.replace(/^﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '');
   const comment = /^﻿?\s*<!--([\s\S]*?)-->/.exec(text)?.[1] ?? '';
   const pick = (key) => new RegExp(`^\\s*${key}:\\s*(v?\\d+(?:\\.\\d+){0,3}(?:-[0-9a-z.-]+)?)\\s*$`, 'mi').exec(comment)?.[1];
   const needs = /^\s*needs:\s*(.+?)\s*$/mi.exec(comment)?.[1].split(/[\s,]+/).filter(Boolean).map((need) => need.toLowerCase());
@@ -51,7 +52,7 @@ export function build(previous) {
     const sha256 = createHash('sha256').update(plain, 'utf8').digest('hex');
     const task = rel.startsWith('tasks/');
     const before = (task ? previous?.tasks : previous?.texts)?.[rel];
-    const named = windowOf(bytes.toString('utf8'));
+    const named = windowOf(bytes.toString('utf8'), rel.startsWith('skills/'));
     const entry = before && before.sha256 === sha256
       ? { ...before }
       : { v: (before?.v ?? 0) + 1, sha256, minApp: named.minApp ?? version, ...(named.maxApp ? { maxApp: named.maxApp } : {}) };
