@@ -129,10 +129,6 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   // 26.11.2026 (owner): nothing picked reads "Auto" and nothing else – no routed model after it (a group chat's agents do not
   // all run on one); a picked effort stays beside it
   const after = sub;
-  // the efforts any copy of the picked model lists (an API copy lists only 'none'), in Low … Max order
-  const listed: readonly Effort[] = EFFORTS.filter((value) => models.value.some((model) => model.model === picked && model.efforts.includes(value)));
-  // a suggested effort the model lacks keeps its cell (lit, so a tap takes it back)
-  const efforts = listed.length && (!effort || listed.includes(effort)) ? listed : EFFORTS;
   const pick = (id: string) => { setOpen(false); void save(chat, pickPatch(settings, agentId, id)); };
   const saveTemperature = (value: number | undefined) => save(chat, {
     temperatures: value === undefined ? without(settings.temperatures, agentId) : { ...(settings.temperatures ?? {}), [agentId]: value },
@@ -147,7 +143,13 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   // Specialists (embeddings, decision, media) are no chat models – a stored choice stays visible; older versions only by search.
   const paidUse = appSettings.value ? appSettings.value.routing.allowPaidFallback === true : true;
   const isPicked = (row: PickerRow) => row.copies.some((model) => model.model === picked);
-  const list = pickerRows(models.value.filter((model) => isChatModel(model) || model.model === picked), accounts.value, Date.now(), paidUse)
+  const all = pickerRows(models.value.filter((model) => isChatModel(model) || model.model === picked), accounts.value, Date.now(), paidUse);
+  // the efforts any copy in the picked model's row lists (an API copy lists only 'none'), in Low … Max order
+  const copies = all.find(isPicked)?.copies ?? [];
+  const listed: readonly Effort[] = EFFORTS.filter((value) => copies.some((model) => model.efforts.includes(value)));
+  // a suggested effort the model lacks keeps its cell (lit, so a tap takes it back)
+  const efforts = listed.length && (!effort || listed.includes(effort)) ? listed : EFFORTS;
+  const list = all
     .filter((row) => isPicked(row) || ((q || !row.newer) && (!q || row.copies.some((model) => model.name.toLowerCase().includes(q)))));
   const rows = list.map((row) => <ModelRow key={row.model} row={row} selected={isPicked(row)} onPick={() => pick(row.model)} />);
   // the catalog lists the newest of each family first, the older versions after them (runtime/models/order.ts)

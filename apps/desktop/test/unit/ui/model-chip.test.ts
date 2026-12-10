@@ -91,6 +91,14 @@ test('23.1.47: one row per model – the copies of one model on five accounts an
   assert.match(chip, /onPick=\{\(\) => pick\(row\.model\)\}/, 'a pick stores the model; routing picks the account (routing/pins.ts modelMatches)');
 });
 
+test('23.1.47: models without a name stay apart, each shown by its model id', async () => {
+  const { pickerRows } = await import('../../../src/ui/lib/model-name.ts');
+  const bare = (model: string, name?: string) => ({ id: `own:${model}`, provider: 'own', model, name, engine: 'openai', efforts: [],
+    caps: {}, tier: 'frontier', strengths: {}, available: true, accounts: [] }) as unknown as ModelInfo;
+  const rows = pickerRows([bare('alpha', ''), bare('beta')], [], 0);
+  assert.deepEqual(rows.map((row) => [row.model, row.name, row.copies.length]), [['alpha', 'alpha', 1], ['beta', 'beta', 1]]);
+});
+
 test('23.1.47: a model no account can run now stays, greyed with why – the earliest an account comes back', async () => {
   const { pickerRows } = await import('../../../src/ui/lib/model-name.ts');
   const now = Date.parse('2026-12-09T17:26:00Z');
@@ -120,6 +128,6 @@ test('23.1.47: a model no account can run now stays, greyed with why – the ear
 
 test('effort cells: the model\'s own, else Low … Max with Very high (an API row lists only none, or the suggested effort is not among them); the chip names any suggested effort', () => {
   assert.match(chip, /const EFFORTS: readonly Effort\[\] = \['low', 'medium', 'high', 'xhigh', 'max'\];/);
-  assert.match(chip, /const listed: readonly Effort\[\] = EFFORTS\.filter\(\(value\) => models\.value\.some\(\(model\) => model\.model === picked && model\.efforts\.includes\(value\)\)\);\s*\/\/[^\n]*\n\s*const efforts = listed\.length && \(!effort \|\| listed\.includes\(effort\)\) \? listed : EFFORTS;/);
+  assert.match(chip, /const copies = all\.find\(isPicked\)\?\.copies \?\? \[\];\s*const listed: readonly Effort\[\] = EFFORTS\.filter\(\(value\) => copies\.some\(\(model\) => model\.efforts\.includes\(value\)\)\);\s*\/\/[^\n]*\n\s*const efforts = listed\.length && \(!effort \|\| listed\.includes\(effort\)\) \? listed : EFFORTS;/);
   assert.match(chip, /const sub = effort \? EFFORT_LABEL\[effort\] : undefined;/, 'also while the model is Auto');
 });

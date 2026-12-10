@@ -21,7 +21,7 @@ const infoOf = (id: string) => models.value.find((model) => model.id === id || m
 export function modelShortName(id: string | undefined): string | undefined {
   if (!id) return undefined;
   const info = infoOf(id);
-  return info ? shortModelName(info.name) : id.split(':').pop();
+  return (info && shortModelName(info.name ?? '')) || (info?.model ?? id.split(':').pop());
 }
 
 /** F05: where a catalog model runs ("Codex", "Claude Code", a connection's name); undefined when the catalog does not say. */
@@ -55,7 +55,7 @@ export interface PickerRow {
 
 /**
  * 23.1.47: the catalog as picker rows – the copies of one model (the same provider model id, or the same shown name) are one
- * row, at the first copy's place. A row waits when no copy can run now, by the router's own account rules
+ * row, at the first copy's place; a model without a name is keyed and shown by its model id. A row waits when no copy can run now, by the router's own account rules
  * (shared/model/account-order.ts; `paidUse` false: no account that bills per use, runtime accounts/paid-lock.ts): the
  * earliest reset of a used-up one, else not signed in, else paid use is off. An account this connection does not see
  * counts as able to run (a missing reading proves no outage).
@@ -64,10 +64,10 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
   const rows: PickerRow[] = [];
   const seen = new Map<string, PickerRow>();
   for (const info of list) {
-    const name = shortModelName(info.name);
-    const keys = [`id ${info.model}`, `name ${name.toLowerCase()}`];
-    let row = seen.get(keys[0]) ?? seen.get(keys[1]);
-    if (!row) rows.push(row = { model: info.model, name, copies: [], newer: Boolean(info.newer) });
+    const name = shortModelName(info.name ?? '');
+    const keys = [`id ${info.model}`, ...(name ? [`name ${name.toLowerCase()}`] : [])];
+    let row = keys.map((key) => seen.get(key)).find(Boolean);
+    if (!row) rows.push(row = { model: info.model, name: name || info.model, copies: [], newer: Boolean(info.newer) });
     row.copies.push(info);
     for (const key of keys) seen.set(key, row);
   }
