@@ -16,6 +16,7 @@ import '../contracts/open-fs.ts';
 import { dayText } from '../knowledge/age.ts';
 import { profileZone } from '../context/time.ts';
 import { newestLineChoice } from '../routing/policies.ts';
+import { asListed, resolvePin } from '../routing/pins.ts';
 import { standingWords } from './route-turn.ts';
 import type { FlowRun, FlowTool } from './tools.ts';
 
@@ -71,7 +72,8 @@ function safe<T>(read: () => T, fallback: T): T {
 
 /** A route's parts as one text: model · effort · temperature ('' when none is given). */
 function routeText(services: RuntimeServices, value: { model?: string; effort?: string; temperature?: number }): string {
-  const model = value.model ? safe(() => services.catalog.get(value.model!)?.name, undefined) ?? value.model : '';
+  // a pick names the model (23.1.47: "claude-opus-5-5"), a run its catalog copy – one lookup reads both (routing/pins.ts)
+  const model = value.model ? safe(() => resolvePin(services.catalog.list(), value.model!, asListed)?.name, undefined) ?? value.model : '';
   return [model, value.effort ? `effort ${value.effort}` : '', value.temperature !== undefined ? `temperature ${value.temperature}` : ''].filter(Boolean).join(' · ');
 }
 

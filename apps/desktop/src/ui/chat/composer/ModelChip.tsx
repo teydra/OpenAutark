@@ -3,9 +3,10 @@
 // do not all run on one). 26.11.2026 (owner): a pick applies to the NEXT message only – the runtime stamps it on that line
 // and takes it off the chat when the line is sent (chat/service.ts, sticky-model.ts withoutChoice), so the chip is
 // "Auto" again; the pick reaches the agent as a hint on that line and never changes the agent's own model (its agent page
-// does). Menu: first "Auto" (nothing picked,
-// the AI decides; hint "<routed model> now", only the name while a pick is set), one searchable list of the chat
-// models in catalog order – each row's display name, source and full catalog ID (F05) – only the newest of
+// does). Menu: first "Auto" (nothing picked, the AI decides) – its word alone, it is no
+// one model (23.1.47); then one searchable list of the chat models in catalog order, each model ONCE
+// whatever accounts and engines run it (lib/model-name.ts pickerRows; a pick stores the model, Autark picks the account),
+// a model no account can run now greyed with why ("Used up until 14:00") – only the newest of
 // each family (owner 09.11.: "immer die aktuellen Modelle"); an older
 // version shows when the search names it, or while it is the chosen one, under "Older versions" – the temperature
 // row (0.0–1.0 or Auto: settings.temperatures; its title says where a temperature reaches, B-083 live 09.11.) and the effort row.
@@ -17,15 +18,15 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
-import type { Effort, ModelInfo } from '../../../shared/model/providers.ts';
+import type { Effort } from '../../../shared/model/providers.ts';
 import { Icon, Popover } from '../../lib/ui.tsx';
-import { messagesFor, models } from '../../lib/store.ts';
+import { accounts, models, settings as appSettings } from '../../lib/store.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { isChatModel } from '../../lib/model-fit.ts';
-import { modelShortName as shortName, pickerDetails } from '../../lib/model-name.ts';
-import { AUTO, useRoutePreview } from '../../lib/route-preview.ts';
+import { modelShortName as shortName, pickedModel, pickerRows, type PickerRow } from '../../lib/model-name.ts';
+import { AUTO } from '../../lib/route-preview.ts';
 import { EFFORT_LABEL } from '../live-text.ts';
 
 type Patch = Pick<ConversationSettings, 'models' | 'modelHints' | 'efforts' | 'temperatures'>;
@@ -69,25 +70,13 @@ export function pickPatch(settings: ConversationSettings, agentId: string, model
   return patch;
 }
 
-/** Model the agent last used in this chat (the chip's name while nothing is chosen and the preview has not answered). */
-function lastUsed(chatId: string, agentId: string): string | undefined {
-  const list = messagesFor(chatId).value;
-  for (let i = list.length - 1; i >= 0; i--) {
-    if (list[i].authorId === agentId && list[i].meta.model) return list[i].meta.model;
-  }
-  return undefined;
-}
-
-function ModelRow(props: { model: ModelInfo; selected: boolean; onPick: () => void }) {
-  const { model } = props;
-  const details = pickerDetails(model);
+function ModelRow(props: { row: PickerRow; selected: boolean; onPick: () => void }) {
+  const { row } = props;
   return (
-    <button type="button" class={`menu-item model-option${model.available ? '' : ' unavailable'}`} role="menuitemradio" aria-checked={props.selected}
-      title={model.id} onClick={props.onPick}>
-      <span class="menu-label">
-        <span>{shortName(model.id) ?? model.name}</span>
-        <small class="model-option-details">{details}</small>
-      </span>
+    <button type="button" class={`menu-item model-option${row.wait ? ' unavailable' : ''}`} role="menuitemradio" aria-checked={props.selected}
+      onClick={props.onPick}>
+      <span class="menu-label"><span>{row.name}</span></span>
+      {row.wait && <span class="menu-hint">{row.wait}</span>}
       {props.selected && <Icon name="check" size={16} class="menu-check" />}
     </button>
   );
@@ -128,24 +117,20 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   const [query, setQuery] = useState('');
   useEffect(() => { if (props.openSignal) setOpen(true); }, [props.openSignal]);
   useEffect(() => { if (!open) setQuery(''); }, [open]); // the catalog comes with every (re)connect (store.loadAll)
-  const used = agentId ? lastUsed(chat.id, agentId) : undefined;
-  const route = useRoutePreview(agentId, chat.id, [used, models.value]); // asked anew after a turn on another model
   if (!agentId) return <span class="chip model-chip placeholder" aria-hidden="true" />;
 
   const { settings } = chat;
   const chosen = chosenModel(settings, agentId);
-  // what answers with nothing suggested: the routed model, its last run here until the preview answers
-  const routed = route?.modelId ?? (chosen ? undefined : used);
-  const routedName = shortName(routed);
+  const picked = chosen ? pickedModel(chosen) : undefined; // an older chat's full catalog id reads as its model
   const effort = settings.efforts?.[agentId] as Effort | undefined;
   const stored = settings.temperatures?.[agentId];
   const temperature = typeof stored === 'number' ? stored : undefined;
-  const chosenInfo = chosen ? models.value.find((model) => model.id === chosen) : undefined;
   const sub = effort ? EFFORT_LABEL[effort] : undefined;
   // 26.11.2026 (owner): nothing picked reads "Auto" and nothing else – no routed model after it (a group chat's agents do not
   // all run on one); a picked effort stays beside it
   const after = sub;
-  const listed: readonly Effort[] = chosenInfo?.efforts.filter((value) => value !== 'none') ?? [];
+  // the efforts any copy of the picked model lists (an API copy lists only 'none'), in Low … Max order
+  const listed: readonly Effort[] = EFFORTS.filter((value) => models.value.some((model) => model.model === picked && model.efforts.includes(value)));
   // a suggested effort the model lacks keeps its cell (lit, so a tap takes it back)
   const efforts = listed.length && (!effort || listed.includes(effort)) ? listed : EFFORTS;
   const pick = (id: string) => { setOpen(false); void save(chat, pickPatch(settings, agentId, id)); };
@@ -160,11 +145,13 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   if (!can('chats.update')) return <span class="chip model-chip static">{label}</span>;
   const q = query.trim().toLowerCase();
   // Specialists (embeddings, decision, media) are no chat models – a stored choice stays visible; older versions only by search.
-  const list = models.value.filter((model) => (model.id === chosen || (isChatModel(model) && (q || !model.newer)))
-    && (!q || model.name.toLowerCase().includes(q) || pickerDetails(model).toLowerCase().includes(q)));
-  const rows = list.map((model) => <ModelRow key={model.id} model={model} selected={chosen === model.id} onPick={() => pick(model.id)} />);
+  const paidUse = appSettings.value ? appSettings.value.routing.allowPaidFallback === true : true;
+  const isPicked = (row: PickerRow) => row.copies.some((model) => model.model === picked);
+  const list = pickerRows(models.value.filter((model) => isChatModel(model) || model.model === picked), accounts.value, Date.now(), paidUse)
+    .filter((row) => isPicked(row) || ((q || !row.newer) && (!q || row.copies.some((model) => model.name.toLowerCase().includes(q)))));
+  const rows = list.map((row) => <ModelRow key={row.model} row={row} selected={isPicked(row)} onPick={() => pick(row.model)} />);
   // the catalog lists the newest of each family first, the older versions after them (runtime/models/order.ts)
-  const older = list.findIndex((model) => model.newer);
+  const older = list.findIndex((row) => row.newer);
   if (older >= 0) rows.splice(older, 0, <p key="older" class="menu-title" role="presentation">Older versions</p>);
 
   return (
@@ -180,7 +167,6 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
           {!q && (
             <button type="button" class="menu-item" role="menuitemradio" aria-checked={!chosen} onClick={() => pick('auto')}>
               <span class="menu-label"><span>{AUTO}</span></span>
-              {routedName && <span class="menu-hint">{chosen ? routedName : `${routedName} now`}</span>}
               {!chosen && <Icon name="check" size={16} class="menu-check" />}
             </button>
           )}
