@@ -135,5 +135,6 @@ test('createListener: an engine failure carries whether a paid turn was billed',
     router: h.router, accounts: h.accounts, catalog: h.catalog, settings: h.settings, paths: { temp: HELPER_TEMP.dir }, clock: h.clock,
   });
   await assert.rejects(failing({ inputTokens: 900, outputTokens: 4096 })(ask), (error: any) => error.code === 'internal' && error.details.billed === true && error.details.paid === true);
-  await assert.rejects(failing()(ask), (error: any) => error.details.billed === false && error.details.modelId === 'openrouter:google/gemini-3.8-flash');
+  await assert.rejects(failing()(ask), (error: any) => error.details.billed === 'unknown' && error.details.modelId === 'openrouter:google/gemini-3.8-flash'); // #570: no usage reported is unknown, not 0
+  await assert.rejects(failing({ inputTokens: 0, outputTokens: 0 })(ask), (error: any) => error.details.billed === false && error.details.usage.inputTokens === 0);
 });

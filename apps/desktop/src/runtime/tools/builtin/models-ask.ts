@@ -1,5 +1,5 @@
 // models.ask (3.4.63): an agent asks another AI – any model the person has a login or key for (Grok, Gemini, GPT, a cheap
-// or local model) – one question, and its answer is the output. One tool-less turn (decision/engine-runner.ts runOn, shared
+// or local model) – one question, and its answer is the output. One tool-less turn (decision/run-on.ts runOn, shared
 // with media.listen) on the model the one lookup names (routing/pins.ts modelMatches: an id, a name, or a family word such
 // as "grok" or "gemini"), routed by the router as the agent's own request.
 // Review of #570 (owner's guards): only one neutral system line and the question leave the PC – `files` is refused before
@@ -20,7 +20,7 @@ import type { TokenUsage } from '../../models/pricing.ts';
 import { paidAllowed } from '../../accounts/paid-lock.ts';
 import { catalogModel } from '../../agents/next-route.ts';
 import { bookTurnCost, priceTurn } from '../../agents/turn-cost.ts';
-import { runOn, type RanOn } from '../../decision/engine-runner.ts';
+import { runOn, type RanOn } from '../../decision/run-on.ts';
 import { GENERAL_MODE } from '../../modes/service.ts';
 import { routeOrder } from '../../routing/pins.ts';
 import type { ToolContext } from '../types.ts';

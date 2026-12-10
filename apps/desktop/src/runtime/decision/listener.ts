@@ -1,4 +1,4 @@
-// MM10: createListener – the one-shot helper turn of engine-runner.ts (runOn, shared with models.ask) with one recording (media.listen) on a model
+// MM10: createListener – the one-shot helper turn of run-on.ts (runOn, shared with models.ask) with one recording (media.listen) on a model
 // that hears audio (caps.audioIn; while the catalog does not say, a known listening family).
 // Recordings go through the compatible chat adapter (input_audio): compatible models, and
 // OpenAI API models, whose API speaks the same chat completions. B-058 G7: a plan CLI model whose
@@ -20,7 +20,8 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PAID_HINT, paidAllowed, paidCause, paidOffError, paidOffText } from '../accounts/paid-lock.ts';
-import { routeHelper, runOn, type EngineRunnerDeps } from './engine-runner.ts';
+import { routeHelper, type EngineRunnerDeps } from './engine-runner.ts';
+import { runOn } from './run-on.ts';
 
 export const NO_LISTENER = 'No connected model can listen to recordings. Connect one that hears audio in Settings › Models – for example Gemini (a Google API key or OpenRouter) or GPT-4o audio (an OpenAI API key); a local server works when its model hears audio.';
 const ONLY_PAID = 'listening to this recording would cost money beyond a plan';
