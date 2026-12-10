@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileTools } from '../../../src/runtime/tools/builtin/files.ts';
@@ -18,7 +18,8 @@ import { planTree, removeTree } from '../../../src/runtime/files/delete-tree.ts'
 
 const link = (target: string, at: string) => symlinkSync(target, at, process.platform === 'win32' ? 'junction' : 'dir');
 
-function world(t: { after(fn: () => void): void }) {
+/** `host.trash`: what the world's stand-in bin does (default: moves into `bin`), or null for a host without one. */
+function world(t: { after(fn: () => void): void }, host: { trash?: null | ((target: string) => Promise<void>) } = {}) {
   const base = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'wf-delete guard-')));
   t.after(() => rmSync(base, { recursive: true, force: true })); // Node's rm removes links as links
   const first = path.join(base, 'X'); // the bait: the first company's folder, what the split path reached
@@ -26,6 +27,10 @@ function world(t: { after(fn: () => void): void }) {
   const data = path.join(companies, 'company-2');
   const workspace = path.join(data, 'workspace');
   const outside = path.join(base, 'outside target');
+  const bin = path.join(base, 'bin'); // the stand-in Recycle Bin: a move, as the real one is
+  mkdirSync(bin);
+  let binned = 0;
+  const trash = host.trash === null ? undefined : host.trash ?? (async (target: string) => renameSync(target, path.join(bin, `${++binned} ${path.basename(target)}`)));
   for (const dir of [first, workspace, path.join(data, 'tmp'), outside]) mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(first, 'sentinel.txt'), 'stays');
   writeFileSync(path.join(first, 'workforce.db'), 'x');
@@ -35,7 +40,7 @@ function world(t: { after(fn: () => void): void }) {
     agent: { id: 'ag_a', name: 'Ada' }, runId: 'r1', mode: 'general', signal: new AbortController().signal, status: () => undefined,
     services: {
       paths: { data, workspace, temp: path.join(data, 'tmp'), accounts: path.join(companies, 'logins') },
-      host: { app: { companies: { first, dir: companies }, packaged: false, executable: process.execPath, resourcesDir: path.join(base, 'resources'), dataDir: data, version: '0', } },
+      host: { app: { companies: { first, dir: companies }, packaged: false, executable: process.execPath, resourcesDir: path.join(base, 'resources'), dataDir: data, version: '0', }, trash },
       secrets: { redact: (value: string) => value },
     },
   } as unknown as ToolContext;
@@ -45,7 +50,7 @@ function world(t: { after(fn: () => void): void }) {
     const part = out.content[0];
     return { text: part.type === 'text' ? part.text : '', error: out.isError === true };
   };
-  return { base, first, companies, data, workspace, outside, run };
+  return { base, first, companies, data, workspace, outside, bin, run };
 }
 
 test('files.delete: the incident rebuilt – the path a split at the space reached ("…\\X") is refused, its sentinel stays', async (t) => {
@@ -113,7 +118,7 @@ test('files.delete: the cleanup it is for – a worktree with spaces, node_modul
   mkdirSync(scratch);
   const r = await w.run({ paths: [path.join(tree, 'dist'), tree, scratch] });
   assert.equal(r.error, false, r.text);
-  assert.equal(r.text.split('\n').filter((line) => line.startsWith('DELETED')).length, 3, r.text);
+  assert.equal(r.text.split('\n').filter((line) => line.startsWith('MOVED TO THE ')).length, 3, r.text);
   assert.ok(!existsSync(tree) && !existsSync(scratch) && existsSync(w.workspace));
 });
 
@@ -223,11 +228,11 @@ test('M5: dataCopy lifts nothing outside the temp folder and the workspaces (the
   mkdirSync(profile, { recursive: true });
   writeFileSync(path.join(profile, 'Local State'), '{}');
   const zones = deleteZones({ platform: process.platform, data: w.data, workspace: w.workspace, temp: path.join(w.data, 'tmp'), companies: { first: w.first, dir: w.companies }, home: elsewhere, env: {}, tmp: path.join(w.base, 'only-temp') });
-  const out = await runDelete([profile], false, zones, new AbortController().signal, true);
+  const out = await runDelete([profile], false, zones, new AbortController().signal, { dataCopy: true });
   const text = out.content[0].type === 'text' ? out.content[0].text : '';
   assert.match(text, /^REFUSED .* dataCopy only lifts this inside the temp folder or a workspace/);
   assert.ok(existsSync(path.join(profile, 'Local State')));
-  const dry = await runDelete([profile], true, zones, new AbortController().signal, false);
+  const dry = await runDelete([profile], true, zones, new AbortController().signal);
   assert.match(dry.content[0].type === 'text' ? dry.content[0].text : '', /does not go this way/);
 });
 
@@ -269,4 +274,77 @@ test('L5: a stopped call leaves the rest alone; the walk counts and deletes whol
   const done = await removeTree(tree);
   assert.deepEqual([done.failed, done.removed], [undefined, 631]);
   assert.ok(!existsSync(tree));
+});
+
+
+// ---- 10.12.2026: what is deleted goes into the Recycle Bin or Trash
+
+const BIN = process.platform === 'win32' ? 'RECYCLE BIN' : 'TRASH';
+
+test('files.delete moves a file and a folder into the Recycle Bin and says so; their content is still there', async (t) => {
+  const w = world(t);
+  const tree = path.join(w.workspace, 'work of a week');
+  mkdirSync(tree);
+  writeFileSync(path.join(tree, 'draft.txt'), 'the only copy');
+  link(w.outside, path.join(tree, 'link to outside'));
+  const note = path.join(w.workspace, 'note.txt');
+  writeFileSync(note, 'x');
+  assert.match((await w.run({ path: tree, dryRun: true })).text, new RegExp(`^WOULD DELETE .*; into the ${BIN}$`, 'i'));
+  const r = await w.run({ paths: [tree, note] });
+  assert.equal(r.error, false, r.text);
+  const lines = r.text.split('\n');
+  assert.ok(lines[0].startsWith(`MOVED TO THE ${BIN} ${tree} – 1 files in 1 folders`), r.text);
+  assert.ok(lines[1].startsWith(`MOVED TO THE ${BIN} ${note} – a file`), r.text);
+  assert.ok(!existsSync(tree) && !existsSync(note));
+  assert.deepEqual(readdirSync(w.bin).sort(), ['1 work of a week', '2 note.txt']);
+  assert.equal(readFileSync(path.join(w.bin, '1 work of a week', 'draft.txt'), 'utf8'), 'the only copy');
+  assert.equal(readFileSync(path.join(w.outside, 'sentinel.txt'), 'utf8'), 'stays');
+});
+
+test('files.delete: where the bin refuses, nothing is deleted and the line says why; permanent: true deletes for good', async (t) => {
+  const asked: string[] = [];
+  const w = world(t, { trash: async (target) => { asked.push(target); throw new Error('Operation was aborted'); } });
+  const tree = path.join(w.workspace, 'on a share');
+  mkdirSync(tree);
+  writeFileSync(path.join(tree, 'a.txt'), 'x');
+  const r = await w.run({ path: tree });
+  assert.equal(r.error, true);
+  assert.match(r.text, /^NOT DELETED .*on a share – the (Recycle Bin|Trash) refused: Operation was aborted\. To delete it for good, call again with permanent: true\.$/);
+  assert.ok(existsSync(path.join(tree, 'a.txt')));
+  const gone = await w.run({ path: tree, permanent: true });
+  assert.equal(gone.error, false, gone.text);
+  assert.match(gone.text, /^DELETED FOR GOOD .*on a share – 1 files in 1 folders/);
+  assert.ok(!existsSync(tree));
+  assert.deepEqual(asked, [tree], 'permanent does not ask the bin');
+});
+
+test('files.delete: a computer without a Recycle Bin (no app) deletes nothing unasked; a bin that moved nothing is not believed', async (t) => {
+  const headless = world(t, { trash: null });
+  const file = path.join(headless.workspace, 'kept.txt');
+  writeFileSync(file, 'x');
+  assert.match((await headless.run({ path: file })).text, /^NOT DELETED .* there is no (Recycle Bin|Trash) here .*permanent: true\.$/);
+  assert.match((await headless.run({ path: file, dryRun: true })).text, /only with permanent: true/);
+  assert.ok(existsSync(file));
+  assert.match((await headless.run({ path: file, permanent: true })).text, /^DELETED FOR GOOD /);
+  assert.ok(!existsSync(file));
+
+  const idle = world(t, { trash: async () => undefined });
+  const other = path.join(idle.workspace, 'still here.txt');
+  writeFileSync(other, 'x');
+  const r = await idle.run({ path: other });
+  assert.equal(r.error, true);
+  assert.match(r.text, /reported success, but it is still there/);
+});
+
+test('files.delete: Windows would read "name." as "name" – such a path never reaches the Recycle Bin', { skip: process.platform !== 'win32' }, async (t) => {
+  const asked: string[] = [];
+  const w = world(t, { trash: async (target) => { asked.push(target); } });
+  const odd = path.toNamespacedPath(w.workspace) + '\\report.';
+  mkdirSync(odd);
+  mkdirSync(path.join(w.workspace, 'report'));
+  const r = await w.run({ path: path.join(w.workspace, 'x') + '\\..\\report.' });
+  assert.match(r.text, /^NOT DELETED .* ends with a dot or a space/, r.text);
+  assert.deepEqual(asked, []);
+  assert.ok(existsSync(path.join(w.workspace, 'report')));
+  rmSync(odd, { recursive: true });
 });
