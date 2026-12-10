@@ -1,7 +1,10 @@
 // Copying text on the phone "wie überall" (17.11.2026, the owner twice, task_74h3part): a finger's long press on a message opens nothing of ours – the page's
 // own selection stays as the browser made it (it is not cleared, the event is not stopped), so the phone's handles and "Copy" copy exactly the marked part; the
 // message's menu is the "More" button in its meta row and still the mouse's right click; Select text is not needed. Photos (SCREENSHOTS=<dir>) at 390 px,
-// light and dark; the window really is that wide. A sideways drag that extends a selection is no swipe (unit test swipe-selection.test.ts).
+// light and dark; the window really is that wide. 09.12.2026: Android's WebView also fires `contextmenu` when a selection handle is
+// dragged or tapped (pointerType "mouse", button -1, no pointerdown): nothing of ours then either; the menu key still opens the menu,
+// and a phone's menu has no Copy selection.
+// A sideways drag that extends a selection is no swipe (unit test swipe-selection.test.ts).
 // Owns: this check. Never: a real phone's selection handles (Mika's device test).
 
 import { testNetworkEnv } from '../../scripts/test-network-env.mjs';
@@ -57,6 +60,41 @@ test('a long press on a message selects text natively; the menu is the More butt
   assert.ok(await page.evaluate(() => window.innerWidth) <= 400, 'the window really is phone wide');
   const menu = page.locator('.menu[aria-label="Context menu"]');
 
+  /** Marks `Second sentence ...` in the message, as the phone's handles leave it. */
+  const mark = () => message.locator('.message-content').evaluate((content) => {
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node && !node.textContent.includes('Second')) node = walker.nextNode();
+    const range = document.createRange();
+    range.setStart(node, node.textContent.indexOf('Second'));
+    range.setEnd(node, node.textContent.indexOf(', and a third'));
+    getSelection().removeAllRanges();
+    getSelection().addRange(range);
+    return getSelection().toString();
+  });
+  /** A `contextmenu` with no pointer press before it, as the WebView reports a handle drag. */
+  const handleEvent = () => message.locator('.message-content').evaluate((content) => {
+    const box = content.getBoundingClientRect();
+    const event = new PointerEvent('contextmenu', { bubbles: true, cancelable: true, pointerType: 'mouse', button: -1, clientX: box.left + 40, clientY: box.top + 10 });
+    content.dispatchEvent(event);
+    return { prevented: event.defaultPrevented, selection: getSelection().toString() };
+  });
+  const entries = async () => (await menu.getByRole('menuitem').allTextContents()).map((text) => text.trim());
+  const closeMenu = async () => { await page.keyboard.press('Escape'); await menu.waitFor({ state: 'detached', timeout: 5_000 }); };
+
+  // The handles first, on a row no pointer has touched (the S23 sheet of 09.12.2026).
+  const marked = await mark();
+  const dragged = await handleEvent();
+  assert.equal(await menu.count(), 0, 'a selection handle opens no menu of ours');
+  assert.deepEqual(dragged, { prevented: false, selection: marked }, "the event is the phone's: its handles and copy bar stay");
+
+  // The keyboard's menu key sends the same kind of event: it still opens the menu.
+  await message.locator('.message-content').evaluate((content) => content.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'F10', shiftKey: true })));
+  assert.equal((await handleEvent()).prevented, true, 'Shift+F10');
+  await menu.waitFor({ timeout: 5_000 });
+  await closeMenu();
+  await page.evaluate(() => getSelection().removeAllRanges());
+
   // The finger: pointerdown (touch); the long press selects text (here the second sentence); the browser's contextmenu event comes; the finger lifts.
   const selected = await message.locator('.message-content').evaluate((content) => {
     const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
@@ -103,9 +141,23 @@ test('a long press on a message selects text natively; the menu is the More butt
   await shot('copy-390-more-menu-light');
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => undefined);
-  await message.click({ button: 'right', position: { x: 20, y: 10 } });
+  // The mouse: its right click on marked text offers Copy selection.
+  await mark();
+  await message.locator('.message-content').click({ button: 'right', position: { x: 20, y: 10 } });
   await menu.waitFor({ timeout: 5_000 });
-  await page.keyboard.press('Escape');
+  assert.ok((await entries()).includes('Copy selection'), 'a mouse keeps Copy selection');
+  await closeMenu();
+  // A phone (a finger is its pointer): More on marked text offers no Copy selection – the phone's own bar copies.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  assert.equal(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), true, 'the emulated phone');
+  await mark();
+  await more.evaluate((button) => button.click());
+  await menu.waitFor({ timeout: 5_000 });
+  const phone = await entries();
+  assert.ok(phone.includes('Reply') && !phone.includes('Copy selection') && !phone.includes('New task from this message'), phone.join(' | '));
+  await closeMenu();
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false });
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('copy-390-dark');
   assert.deepEqual(errors.filter((text) => !/Autofill|DevTools|Electron Security Warning/i.test(text)), [], 'no renderer errors');

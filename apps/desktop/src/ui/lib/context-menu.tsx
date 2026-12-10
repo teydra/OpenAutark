@@ -9,7 +9,8 @@
 // under the finger, so only this menu shows (the phone's own copy bar does not stack on it).
 // 17.11.2026 (the owner twice, "soll einfach so sein, wie es normalerweise ist"): a row of text (a message) takes `{ touchByButton: true }` – a finger's
 // long press then opens nothing of ours and the phone's own selection (handles, its copy bar) works as everywhere; the menu is the row's own button
-// (message tools "More"). The mouse's right click still opens it.
+// (message tools "More"). The mouse's right click (and the keyboard's menu key) still opens it – and nothing else: Android's
+// WebView also fires `contextmenu` when a selection handle is dragged or tapped, with no pointerdown before it (09.12.2026).
 // Owns: where the menu opens, the touch long-press and its tick. Never: what an item does (the caller's builder).
 
 import { signal } from '@preact/signals';
@@ -52,6 +53,10 @@ export function buzz(): void {
 /** How a menu was opened: by touch (a long press), and on which row. */
 export interface MenuOpen { touch: boolean; at: HTMLElement | null }
 
+/** A `contextmenu` a mouse made on purpose: its right button, or the Mac's ctrl+click. A long press and Android's
+ *  selection handles (pointerType "mouse", button -1) are neither. */
+const rightClick = (event: MouseEvent) => event.button === 2 || (event.button === 0 && event.ctrlKey);
+
 /** The selection a long press made under the finger is the browser's, not a choice: gone once this menu opens. */
 function dropTouchSelection(): void {
   try { getSelection()?.removeAllRanges(); } catch { /* no selection here */ }
@@ -62,6 +67,7 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   const fired = useRef(false);
   const touch = useRef(false); // the last press on this row was a finger (a long press's own contextmenu event comes too)
+  const menuKey = useRef(false); // the keyboard asked: its contextmenu has no button, like a selection handle's
   const cancel = () => { if (press.current) clearTimeout(press.current.timer); press.current = null; };
   useEffect(() => cancel, []);
   const native = (event: Event) => Boolean((event.target as Element | null)?.closest?.(NATIVE));
@@ -73,15 +79,23 @@ export function useContextMenu(build: (open: MenuOpen) => MenuSection[], options
   return {
     onContextMenu: (event: MouseEvent) => {
       if (native(event)) return;
-      if (options.touchByButton && touch.current) return; // a finger's long press selects text natively: nothing of ours, and the event is not stopped
+      const keyed = menuKey.current;
+      menuKey.current = false;
+      // A row of text: a finger selects natively, handles and all – nothing of ours, and the event is not stopped.
+      if (options.touchByButton && (touch.current || !(keyed || rightClick(event)))) return;
       event.preventDefault();
       event.stopPropagation();
       cancel();
       if (fired.current) { if (touch.current) dropTouchSelection(); return; } // the long press already opened it
       open(event.clientX, event.clientY, event.currentTarget as HTMLElement | null, host(event));
     },
+    onKeyDown: (event: KeyboardEvent) => {
+      menuKey.current = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+      if (menuKey.current) touch.current = false;
+    },
     onPointerDown: (event: PointerEvent) => {
       fired.current = false;
+      menuKey.current = false;
       cancel();
       touch.current = event.pointerType === 'touch' || event.pointerType === ''; // adb's input events (the test phone) carry no pointer type: a finger all the same (S9, 27.11.2026)
       if (!touch.current || native(event) || options.touchByButton) return;
