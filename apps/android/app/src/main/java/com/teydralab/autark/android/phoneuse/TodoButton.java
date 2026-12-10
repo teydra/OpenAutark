@@ -2664,10 +2664,7 @@ final class TodoButton {
     private void checkCall() {
         DotCall.Over over = DotCall.PHONE.due(SystemClock.elapsedRealtime());
         if (over == DotCall.Over.NO) { callChanged(); return; }
-        if (over == DotCall.Over.ENDED) { // said over another app only: in Autark the page shows it
-            if (!appFront) Toast.makeText(service, "Call ended.", Toast.LENGTH_SHORT).show();
-            return;
-        }
+        if (over == DotCall.Over.ENDED) { callEnded(); return; }
         callFailure(callCompany, callChat, "call-not-started");
         if (root != null) { show(Look.PANEL); say(german ? "Der Anruf konnte nicht gestartet werden." : "The call could not start."); }
     }
@@ -2693,6 +2690,12 @@ final class TodoButton {
     private void endCall() {
         if (aiTap()) return;
         if (DotCall.PHONE.end()) KeepAlive.end(service);
+        callEnded(); // end() clears the call, so due() never reports this one
+    }
+
+    /** Said over another app only: in Autark the page shows it. */
+    private void callEnded() {
+        if (!appFront) Toast.makeText(service, "Call ended.", Toast.LENGTH_SHORT).show();
     }
 
     /** Keep a non-chat diagnostic for the next outbox retry; never include the draft. */
