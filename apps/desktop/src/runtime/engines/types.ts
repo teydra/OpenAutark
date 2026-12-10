@@ -179,7 +179,7 @@ export interface EngineTurnInput {
   signal: AbortSignal;
   /** A turn that changes nothing (helpers): Codex opens a read-only sandbox, ACP rejects permission requests. */
   readOnly?: boolean;
-  /** models.ask (#570): only this model – an engine that cannot confirm it is selected (acp/turn.ts) sends nothing. */
+  /** models.ask (#570): only this model. ACP confirms it is selected and sends nothing otherwise (acp/turn.ts); Claude Code, Codex and the HTTP engines send the exact id to their CLI or API without a confirmation. */
   exactModel?: true;
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one

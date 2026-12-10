@@ -104,6 +104,7 @@ test('acp: an exact turn (models.ask) on a model the agent did not offer, or wou
   const exact = await missing.engine.run(turnInput({ model: 'm-9', exactModel: true }).input);
   assert.equal(exact.stop, 'error');
   assert.match(String(exact.error?.message), /did not confirm the model m-9\. Nothing was sent\./);
+  assert.deepEqual(exact.error?.details, { sent: false }, 'nothing was sent, so nothing was billed (runOn: billed false)');
   assert.equal(missing.requests('session/prompt').length, 1, 'only the loose turn prompted');
   const switched = await missing.engine.run(turnInput({ model: 'm-2', exactModel: true }).input);
   assert.equal(switched.stop, 'done', 'an offered model it switched to runs');

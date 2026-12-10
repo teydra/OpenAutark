@@ -136,8 +136,8 @@ export async function runAcpTurn(args: {
   try {
     await applyConfig(proc, session, input, emit);
     // #570: an exact turn (models.ask) runs on the named model or not at all – one the agent did not offer, or did not
-    // switch to, is never answered by its current or default model.
-    if (input.exactModel && session.config.model !== input.model) return { text: '', stop: 'error', error: ERR.unavailable(`${name} did not confirm the model ${input.model}. Nothing was sent.`) };
+    // switch to, is never answered by its current or default model. Nothing was sent, so nothing was billed (details.sent).
+    if (input.exactModel && session.config.model !== input.model) return { text: '', stop: 'error', error: { ...ERR.unavailable(`${name} did not confirm the model ${input.model}. Nothing was sent.`), details: { sent: false } } };
     const prompt = await promptBlocks(input.input, proc.info.images, args.context, args.readFile, proc.info.audio);
     const base = (): EngineTurnResult => {
       const result: EngineTurnResult = { text: state.text.trim(), stop: 'done', session: { ref: session.id, generation: input.session?.generation ?? 1 } };

@@ -4,7 +4,8 @@
 // profile. #570 review guards: `files` is refused before anything is routed; exactly the named model answers (a route to
 // another model or provider sends nothing, the turn runs exactModel, a failed turn is not tried elsewhere); with paid use
 // off a pay-per-use key is refused before dispatch; a paid turn – answered, blank or failed after billing – is booked
-// through agents/turn-cost.ts, and one without reported usage is flagged unknown, never booked as 0.
+// through agents/turn-cost.ts, and one without reported usage (a 0-token record too) or without a price is flagged unknown,
+// never booked as 0; a refusal the engine marks not sent is not billed.
 // Owns: these assertions only. Never: real engines, network or the person's files.
 
 import { after, test } from 'node:test';
@@ -96,7 +97,7 @@ test('models.ask: only a neutral system line and the question reach the other AI
   assert.deepEqual(sent.system, { stable: ASK_SYSTEM, volatile: '' });
   assert.deepEqual(sent.tools, []);
   assert.deepEqual(sent.input, [{ type: 'text', text: 'Question: What is new on X about solar panels today?' }]);
-  assert.equal(sent.exactModel, true, 'the engine runs this model or sends nothing');
+  assert.equal(sent.exactModel, true, 'the engine is asked for this model only');
   assert.ok(!JSON.stringify(sent).includes(PRIVATE), 'nothing of the agent\'s own prompt or profile goes out');
 });
 
@@ -186,7 +187,7 @@ test('models.ask: a billed blank answer and a billed failure are booked; a failu
   const silent = await harness();
   silent.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The connection broke.' } as never });
   const unknown = await silent.run({ model: 'grok', question: 'Hello?' });
-  assert.match(textOf(unknown), /^The connection broke\. The provider reported no usage, so what it charged is unknown \(not booked\)\.$/);
+  assert.match(textOf(unknown), /^The connection broke\. The provider reported no usage or no price, so what it charged is unknown \(not booked\)\.$/);
   assert.deepEqual(silent.spent, [], 'no 0 entry');
   assert.deepEqual(silent.warned, ['models.ask usage unknown']);
 
@@ -194,4 +195,50 @@ test('models.ask: a billed blank answer and a billed failure are booked; a failu
   plan.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The connection broke.' } as never });
   assert.equal(textOf(await plan.run({ model: 'GPT-6 Luna', question: 'Hello?' })), 'The connection broke.');
   assert.deepEqual([plan.spent, plan.warned], [[], []]);
+});
+
+test('models.ask: a 0-token usage record is no usage – a failure and an answer from an HTTP engine that reported nothing are unknown, never 0', async () => {
+  const cut = await harness();
+  cut.answers({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The connection to the model was lost. Retry later.' } as never, usage: { inputTokens: 0, outputTokens: 0 } });
+  const lost = await cut.run({ model: 'grok', question: 'Hello?' });
+  assert.equal(lost.isError, true);
+  assert.equal(textOf(lost), 'The connection to the model was lost. Retry later. The provider reported no usage or no price, so what it charged is unknown (not booked).');
+  assert.deepEqual([cut.spent, cut.warned], [[], ['models.ask usage unknown']]);
+
+  const silent = await harness();
+  silent.answers({ text: 'An answer.', stop: 'done', usage: { inputTokens: 0, outputTokens: 0 } });
+  const answer = JSON.parse(textOf(await silent.run({ model: 'grok', question: 'Hello?' })));
+  assert.equal(answer.answer, 'An answer.');
+  assert.equal(answer.costUsd, undefined, 'not free');
+  assert.match(answer.paid, /unknown \(not booked\)/);
+  assert.deepEqual([silent.spent, silent.warned], [[], ['models.ask usage unknown']]);
+
+  const priced = await harness(); // a price alone counts as reported
+  priced.answers({ text: 'An answer.', stop: 'done', usage: { inputTokens: 0, outputTokens: 0, costUsd: 0.002 } });
+  assert.equal(JSON.parse(textOf(await priced.run({ model: 'grok', question: 'Hello?' }))).costUsd, 0.002);
+  assert.deepEqual(priced.spent.map((entry) => entry.amount), [0.002]);
+});
+
+test('models.ask: a paid answer or failure with tokens but no price is unknown, not booked as free', async () => {
+  const answered = await harness();
+  answered.answers({ text: 'An answer.', stop: 'done', usage: { inputTokens: 1000, outputTokens: 200 } }); // no provider price, no list price
+  const out = await answered.run({ model: 'grok', question: 'Hello?' });
+  const answer = JSON.parse(textOf(out));
+  assert.equal(answer.costUsd, undefined);
+  assert.match(answer.paid, /unknown \(not booked\)/);
+  assert.deepEqual([answered.spent, answered.warned], [[], ['models.ask turn unpriced']]);
+
+  const failed = await harness();
+  failed.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The answer was cut off.' } as never, usage: { inputTokens: 1000, outputTokens: 200 } });
+  assert.match(textOf(await failed.run({ model: 'grok', question: 'Hello?' })), /^The answer was cut off\. The provider reported no usage or no price, so what it charged is unknown/);
+  assert.deepEqual([failed.spent, failed.warned], [[], ['models.ask turn unpriced']]);
+});
+
+test('models.ask: a refusal the engine marks not sent (ACP did not confirm the model) is not billed – no unknown, no booking', async () => {
+  const { answers, run, spent, warned } = await harness();
+  answers({ text: '', stop: 'error', error: { code: 'unavailable', message: 'Gemini CLI did not confirm the model x-ai/grok-4.2. Nothing was sent.', details: { sent: false } } as never });
+  const out = await run({ model: 'grok', question: 'Hello?' });
+  assert.equal(out.isError, true);
+  assert.equal(textOf(out), 'Gemini CLI did not confirm the model x-ai/grok-4.2. Nothing was sent.');
+  assert.deepEqual([spent, warned], [[], []]);
 });

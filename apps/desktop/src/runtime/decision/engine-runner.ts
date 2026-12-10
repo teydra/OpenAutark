@@ -173,7 +173,7 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
     signal: AbortSignal.any([turn.signal, held.signal]),
     ...(turn.session ? { session: turn.session } : {}),
     ...(turn.keep ? { keep: turn.keep } : {}),
-    ...(turn.exact ? { exactModel: true as const } : {}), // models.ask: an engine that cannot confirm the model sends nothing
+    ...(turn.exact ? { exactModel: true as const } : {}), // models.ask: ACP confirms the model (types.ts exactModel)
     ...temperatureOf(turn.temperature), // B-078 D14: an engine that takes a temperature reads it, the others ignore the field
   });
   return refused && result.stop !== 'done' ? { ...result, stop: 'error', error: refused.toData() } : result;
