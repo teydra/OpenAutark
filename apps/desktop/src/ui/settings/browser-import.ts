@@ -42,7 +42,7 @@ export function fileLine(file: ExportedFile): string {
 export function deletedLine({ deleted, left, cloud }: DeletedLeft): { text: string; tone: 'ok' | 'error' } {
   const still = leftLine(left, cloud);
   if (still) return { text: still, tone: 'error' };
-  return { text: deleted.length && cloud ? `Deleted. ${deletedCloudLine(cloud)}` : 'Deleted.', tone: 'ok' };
+  return { text: deleted.length && cloud ? `Deleted. ${deletedCloudLine(cloud)}` : 'Deleted', tone: 'ok' };
 }
 
 /** What a browser said about rows it could not open (browser-import.ts): in its own words, else "<name>: <reason>"; at most three. */
