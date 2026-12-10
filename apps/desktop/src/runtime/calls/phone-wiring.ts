@@ -3,10 +3,12 @@
 // one signature check, the org's chosen agent, a WebRTC voice (the same engine choice and cost lock as calls, no socket
 // engine – it would treat a caller as the person), and the fixed note publisher: one normal line by the chosen agent in
 // its 1:1 with the person, caller words as plain data, no @mention, no task, no agent wake, deduplicated by the call key.
-// The phone port (127.0.0.1) listens while the provider setup is complete and follows settings at once; answering off
-// still answers Twilio with the fixed unavailable sentence. createCalls calls wirePhone; stopCalls calls stopPhone.
+// The phone port (127.0.0.1, picked once by the tool's first set) listens once a route exists – so a tunnel can be set up
+// to it before the address is known – and follows settings at once; until the provider setup is complete nothing passes
+// the signature check, and answering off still answers Twilio with the fixed unavailable sentence. createCalls calls wirePhone; stopCalls calls stopPhone.
 // Owns: that composition and the status the tool shows. Never: a signature, a slot or a note rule (phone/).
 
+import { createServer } from 'node:net';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { LiveVoiceConfig } from '../../shared/model/call-live.ts';
 import { E164, ROUTE_ID, SECRET_HANDLE, TWILIO_ACCOUNT_SID, type PhoneAnswerSettings, type PhoneLanguage } from '../../shared/model/phone-answer.ts';
@@ -15,6 +17,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import { RuntimeLeg } from './audio-port/rtc-leg.ts';
 import { admit, type Admission } from './phone/admit.ts';
 import { LocalIngress } from './phone/local-ingress.ts';
+import { reachOf, type Reach } from './phone/reach.ts';
 import type { CallerNote } from './phone/note.ts';
 import { PHONE_QUEUE_MS, PHONE_SOURCE, PhoneCall } from './phone/phone-call.ts';
 import { emptyStats, type PhoneStats } from './phone/provider.ts';
@@ -123,7 +126,7 @@ function startCall(phone: Phone, session: Parameters<Parameters<typeof attachTwi
 function follow(phone: Phone): void {
   const s = phone.services;
   const set = phoneSettings(s);
-  const ready = !('missing' in routeConfig(s, set));
+  const ready = !!set.routeId && ROUTE_ID.test(set.routeId);
   const wanted = set.port ?? 0;
   const listening = phone.ingress && (wanted === 0 || phone.port === wanted);
   if (ready && (listening || phone.starting)) return;
@@ -158,6 +161,23 @@ export function stopPhone(services: object): void {
   phone.off();
   phone.ingress?.close();
   phones.delete(services);
+}
+
+/** Whether the saved public address still ends at this PC's phone port (one probe through it). */
+export async function phoneReach(services: object): Promise<Reach> {
+  const phone = phones.get(services);
+  await phone?.starting;
+  const set = phone ? phoneSettings(phone.services) : {};
+  return reachOf({ publicUrl: set.publicUrl, routeId: set.routeId, ingress: phone?.ingress ?? null });
+}
+
+/** A free port on 127.0.0.1 – the tool's first set keeps it, so a tunnel to it holds across restarts. */
+export function freePhonePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => { const address = server.address(); server.close(() => (address && typeof address === 'object' ? resolve(address.port) : reject(new Error('no port')))); });
+  });
 }
 
 /** What the tool shows: the port, the stats (no numbers, no content) and an error of the port. */

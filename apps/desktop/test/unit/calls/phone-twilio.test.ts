@@ -3,7 +3,8 @@
 // wrong route, account or number, duplicates and retries, a second concurrent call, admission refusals with one fixed
 // TwiML, the single-use stream path, its signature, expiry; the stream: START must match call, account and format, no
 // media before it, oversized frames and floods end the call, stop and close free only this slot, send/clear framing;
-// and the real 127.0.0.1 phone port end to end with a fake Twilio signing its requests.
+// and the real 127.0.0.1 phone port end to end with a fake Twilio signing its requests; the reach probe: no address,
+// an address that ends here, one that ends elsewhere or nowhere, a quick tunnel's warning, and a token used only once.
 // Owns: these checks. Never: a real Twilio account, number or token (the token here is a test string).
 
 import assert from 'node:assert/strict';
@@ -12,6 +13,7 @@ import WebSocket from 'ws';
 import { streamPath, voicePath } from '../../../src/shared/model/phone-answer.ts';
 import type { Admission } from '../../../src/runtime/calls/phone/admit.ts';
 import { LocalIngress } from '../../../src/runtime/calls/phone/local-ingress.ts';
+import { reachOf } from '../../../src/runtime/calls/phone/reach.ts';
 import { emptyStats, type PhoneSession } from '../../../src/runtime/calls/phone/provider.ts';
 import { DISCLOSURE, UNAVAILABLE } from '../../../src/runtime/calls/phone/twiml.ts';
 import { expectedSignature, formFields, signedData, urlForms, validTwilioSignature } from '../../../src/runtime/calls/phone/twilio-signature.ts';
@@ -216,5 +218,29 @@ test('the phone port: only its two paths on 127.0.0.1, Twilio-signed over the co
     ws.close();
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.equal(route.busy, false, 'the caller hung up: slot free');
+  } finally { ingress.close(); }
+});
+
+test('reach: no address says so with the one fix; the probe proves the address ends at this port, once per token', async () => {
+  const { route } = setup();
+  const ingress = new LocalIngress({ route: () => route, stream: () => undefined });
+  await ingress.listen(0);
+  const local = `http://127.0.0.1:${ingress.port}`;
+  try {
+    const none = await reachOf({ routeId: CONFIG.routeId, ingress });
+    assert.equal(none.ok, false);
+    assert.match((none as { say: string }).say, new RegExp(`^No public address yet.*Fix: .*Cloudflare Tunnel with a fixed name.*127\\.0\\.0\\.1:${ingress.port}`));
+    assert.deepEqual(await reachOf({ publicUrl: local, routeId: CONFIG.routeId, ingress }), { ok: true, url: local });
+    const elsewhere = await reachOf({ publicUrl: local, routeId: CONFIG.routeId, ingress: { port: ingress.port, expectProbe: () => undefined } });
+    assert.match((elsewhere as { say: string }).say, /no longer reaches this PC \(it answered 404 – it ends somewhere else\).*Fix: start the tunnel again/);
+    const gone = await reachOf({ publicUrl: 'http://127.0.0.1:9', routeId: CONFIG.routeId, ingress });
+    assert.equal(gone.ok, false);
+    let used = '';
+    const quick = await reachOf({ publicUrl: 'https://four-words-here.trycloudflare.com', routeId: CONFIG.routeId, ingress, fetch: (async (url: string) => { used = url.replace('https://four-words-here.trycloudflare.com', local); return fetch(used); }) as typeof fetch });
+    assert.equal(quick.ok, true);
+    assert.match((quick as { warn: string }).warn, /changes on every restart/);
+    assert.equal((await fetch(used)).status, 404, 'a used token answers no more');
+    assert.equal((await fetch(`${local}/t/${CONFIG.routeId}/probe/${'A'.repeat(22)}`)).status, 404);
+    assert.equal((await reachOf({ publicUrl: local, routeId: CONFIG.routeId, ingress: null })).ok, false);
   } finally { ingress.close(); }
 });

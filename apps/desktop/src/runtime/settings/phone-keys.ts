@@ -22,7 +22,7 @@ export const PHONE_KEY: KeyDef = {
     { key: 'authTokenRef', type: 'string', pattern: SECRET_HANDLE.source, about: 'Twilio Auth Token as a secret:// handle of the secrets catalog' },
     { key: 'publicUrl', type: 'string', maxLength: 200, about: 'The public HTTPS origin in front of this PC\'s phone port' },
     { key: 'routeId', type: 'string', pattern: ROUTE_ID.source, about: 'Made by Autark: the route in the webhook address' },
-    { key: 'port', type: 'integer', min: PORT_MIN, max: PORT_MAX, about: 'The phone port on 127.0.0.1', allowed: 'null = a free port' },
+    { key: 'port', type: 'integer', min: PORT_MIN, max: PORT_MAX, about: 'Generated: the phone port on 127.0.0.1, picked once' },
   ],
 };
 

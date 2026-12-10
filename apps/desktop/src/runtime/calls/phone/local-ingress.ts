@@ -3,6 +3,8 @@
 // the design, or for a pilot a tunnel) forwards these two paths unchanged; this port trusts none of its headers – the
 // signature over this PC's configured public URL decides (twilio-route.ts). No other path, no Autark RPC, no Audio Port.
 // Bounds before any work: 16 KiB form bodies, request rate per minute, 8 KiB WebSocket frames, one socket per call.
+// One more path for the status: GET /t/<route>/probe/<token> answers 204 only for the one token reach.ts expects now,
+// so a request through the public address proves that address still ends here.
 // Owns: that listener and its bounds. Never: a decision about a call (TwilioRoute), the voice or the note.
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -36,10 +38,14 @@ export class LocalIngress {
   private readonly wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_FRAME, perMessageDeflate: false });
   private readonly deps: LocalIngressDeps;
   private window = { at: 0, count: 0 };
+  private probeToken: string | undefined;
 
   constructor(deps: LocalIngressDeps) { this.deps = deps; }
 
   get port(): number | undefined { const address = this.server?.address(); return address && typeof address === 'object' ? address.port : undefined; }
+
+  /** The one probe token answered now (reach.ts); undefined: none. */
+  expectProbe(token: string | undefined): void { this.probeToken = token; }
 
   private allowed(): boolean {
     const now = (this.deps.now ?? Date.now)();
@@ -63,6 +69,8 @@ export class LocalIngress {
     const done = (status: number, body = '', type = 'text/plain') => { if (!response.headersSent) { response.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' }); response.end(body); } };
     const route = this.deps.route();
     const { path, query } = pathAndQuery(request.url);
+    const probe = /^\/t\/[A-Za-z0-9_-]+\/probe\/([A-Za-z0-9_-]{22})$/.exec(path);
+    if (probe && request.method === 'GET') { request.resume(); done(this.probeToken && probe[1] === this.probeToken && this.allowed() ? 204 : 404); return; }
     if (!route || request.method !== 'POST' || !/^\/t\/[A-Za-z0-9_-]+\/voice$/.test(path)) { request.resume(); done(404); return; }
     if (!this.allowed()) { request.resume(); done(429); return; }
     if (!/^application\/x-www-form-urlencoded\b/i.test(header(request, 'content-type') ?? '')) { request.resume(); done(415); return; }

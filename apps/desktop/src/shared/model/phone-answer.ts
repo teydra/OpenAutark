@@ -34,13 +34,13 @@ export interface PhoneAnswerSettings {
   publicUrl?: string;
   /** Generated, read-only: the route in the webhook's path (128 bit, base64url). */
   routeId?: string;
-  /** This PC's phone port on 127.0.0.1; absent: a free one. */
+  /** Generated, read-only: this PC's phone port on 127.0.0.1, picked once on the first set so a tunnel to it holds. */
   port?: number;
 }
 
 /** The fields the person's setup gives (the skill fills these), and the ones Autark makes. */
-export const PHONE_INPUT_FIELDS = ['provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl', 'agentId', 'hours', 'language', 'on', 'port'] as const;
-export const PHONE_GENERATED_FIELDS = ['routeId'] as const;
+export const PHONE_INPUT_FIELDS = ['provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl', 'agentId', 'hours', 'language', 'on'] as const;
+export const PHONE_GENERATED_FIELDS = ['routeId', 'port'] as const;
 
 export const E164 = /^\+[1-9]\d{6,14}$/;
 export const TWILIO_ACCOUNT_SID = /^AC[0-9a-fA-F]{32}$/;
@@ -51,6 +51,12 @@ export const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** The webhook path Twilio posts a call to, and the stream path prefix of one call. */
 export const voicePath = (routeId: string): string => `/t/${routeId}/voice`;
 export const streamPath = (routeId: string, binding: string): string => `/t/${routeId}/stream/${binding}`;
+
+/** The probe path that proves the public address reaches this PC's phone port (one-time token). */
+export const probePath = (routeId: string, token: string): string => `/t/${routeId}/probe/${token}`;
+
+/** A quick tunnel's address changes on every restart – the webhook then dies without a sign. */
+export const QUICK_TUNNEL = /\.trycloudflare\.com$/i;
 
 /** No-answer timer the carrier waits before it forwards (GSM: 5–30 s in 5 s steps). */
 export const RING_SECONDS_DEFAULT = 20;

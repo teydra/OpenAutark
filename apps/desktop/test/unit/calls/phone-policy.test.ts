@@ -2,7 +2,7 @@
 // overnight, both DST transitions as the PC's wall-clock minutes, half-set or equal windows fail closed, the chosen agent
 // only (gone or archived: no substitute), no voice or provider: refused; calls.phone is checked strictly and never
 // travels to another PC; the carrier codes; and call.answer_phone: status names what is missing, set makes the route id
-// once, refuses an unknown agent or handle, and changes need the setup switch while reading does not.
+// and the port once, says plainly when there is no public address yet, refuses an unknown agent or handle, and changes need the setup switch while reading does not.
 // Owns: these checks. Never: a real settings file, secret or phone.
 
 import assert from 'node:assert/strict';
@@ -107,6 +107,7 @@ test('call.answer_phone: status says what is missing; set makes the route once, 
   assert.deepEqual(before.value.missing, ['provider', 'receivingNumber', 'accountSid', 'authTokenRef', 'publicUrl', 'routeId']);
   assert.deepEqual(before.value.answersNow, { no: 'answering is off' });
   assert.equal(before.value.forwarding, null);
+  assert.match((before.value.publicAddress as { say: string }).say, /^No public address yet – Twilio cannot reach this PC\. Fix: /);
   assert.equal((await run({ action: 'set', agentId: 'old' }, fresh.services)).error, true);
   assert.equal((await run({ action: 'set', authTokenRef: 'secret://nope' }, fresh.services)).error, true);
   const { routeId: _r, on: _o, ...fields } = valid;
@@ -114,12 +115,16 @@ test('call.answer_phone: status says what is missing; set makes the route once, 
   assert.equal(set.error, undefined);
   const route = (fresh.services.settings.get().calls.phone as PhoneAnswerSettings).routeId!;
   assert.match(route, /^[A-Za-z0-9_-]{22}$/);
+  const port = (fresh.services.settings.get().calls.phone as PhoneAnswerSettings).port!;
+  assert.ok(Number.isInteger(port) && port >= 1024 && port !== valid.port, 'Autark picks the port; set takes none');
   assert.equal(set.value.missing, undefined);
   assert.deepEqual(set.value.webhook, { url: `https://phone.example.org/t/${route}/voice`, method: 'POST', setOn: 'the receiving number: Voice › A call comes in › Webhook (Twilio API: VoiceUrl, VoiceMethod=POST)' });
   assert.deepEqual(set.value.answersNow, { no: 'no live voice can open now (a ChatGPT plan with Live voice on, or GPT-Live on an OpenAI key)' });
   assert.equal(((set.value.forwarding as { codes: Array<{ setLink: string }> }).codes[0].setLink), 'tel:**61*0012025550100**20%23');
   await run({ action: 'set', on: false }, fresh.services);
   assert.equal((fresh.services.settings.get().calls.phone as PhoneAnswerSettings).routeId, route, 'the route stays');
+  assert.equal((fresh.services.settings.get().calls.phone as PhoneAnswerSettings).port, port, 'and so does the port');
+  assert.equal('port' in (callAnswerPhone.inputSchema.properties as object), false);
   const needs = callAnswerPhone.needs!;
   assert.deepEqual(needs.more!({ action: 'set' }, { agentId: 'a' }), [{ capability: 'setup' }]);
   assert.deepEqual(needs.more!({}, { agentId: 'a' }), []);
