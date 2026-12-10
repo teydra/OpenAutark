@@ -39,9 +39,9 @@ function runningHere(s: RuntimeServices, conversationId: string, callId: string)
 }
 
 /** A join or leave of a device here for a call another person's PC (`pc`) holds goes there by the mesh; false: it is written here. */
-export function noteByPeer(s: RuntimeServices, pc: string | undefined, conversationId: string, callId: string, device: CallJoin, left: boolean): boolean {
+export function noteByPeer(s: RuntimeServices, pc: string | undefined, conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false): boolean {
   if (!pc || pc === thisPc(s) || !otherPerson(s, pc)) return false;
-  void Promise.resolve().then(() => s.devices.call(pc, PEER_METHOD, { op: 'note', conversationId, callId, device, left }, undefined, SEND_MS))
+  void Promise.resolve().then(() => s.devices.call(pc, PEER_METHOD, { op: 'note', conversationId, callId, device, left, ...(hungUp ? { hungUp } : {}) }, undefined, SEND_MS))
     .catch((error: unknown) => s.log.warn('call note did not reach the PC holding the call', { callId, error: String(error) }));
   return true;
 }
@@ -73,7 +73,7 @@ export async function sendSignal(s: RuntimeServices, conversationId: string, cal
   }
 }
 
-interface PeerParams { op?: unknown; conversationId?: unknown; callId?: unknown; device?: unknown; left?: unknown; from?: unknown; to?: unknown; data?: unknown }
+interface PeerParams { op?: unknown; conversationId?: unknown; callId?: unknown; device?: unknown; left?: unknown; hungUp?: unknown; from?: unknown; to?: unknown; data?: unknown }
 
 /** 'calls.peer' from the linked PC `from` (see the header). */
 export function servePeer(s: RuntimeServices, params: unknown, from: string): { ok: true } {
@@ -85,9 +85,9 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string): { 
   if (link?.kind === 'employee' && !quiet(() => membership(s.db, link.personId, o.conversationId as string), undefined)) throw new WorkforceError('forbidden', 'That person is not in this chat.');
   const pc = thisPc(s);
   if (o.op === 'note') {
-    const noted = notedDevice({ kind: 'status', meta: { status: { type: 'note', text: '', details: { callId: o.callId, device: o.device, left: o.left } } } } as unknown as Message);
+    const noted = notedDevice({ kind: 'status', meta: { status: { type: 'note', text: '', details: { callId: o.callId, device: o.device, left: o.left, hungUp: o.hungUp } } } } as unknown as Message);
     if (!noted || noted.device.pc !== from || record.pc !== pc) throw new WorkforceError('forbidden', 'Only the device\'s own PC tells its join, to the PC holding the call.');
-    s.chats.send(deviceNote(o.conversationId, o.callId, noted.device, noted.left));
+    s.chats.send(deviceNote(o.conversationId, o.callId, noted.device, noted.left, noted.hungUp));
     return { ok: true };
   }
   const data = o.op === 'signal' ? callSignal(o.data) : undefined;

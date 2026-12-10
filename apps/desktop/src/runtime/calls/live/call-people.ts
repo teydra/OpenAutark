@@ -1,6 +1,6 @@
 // Calls v3 (08.12.2026): who is in a call, as its row says – the live hub's people (hub.ts refresh: one entry per person
-// with that person's devices, never every device under one person), the agents in now (`present`, written here for the hub
-// when its roles change) and the display roster calls.live publishes (ring.ts: one entry per agent in and per leg, also of
+// with that person's devices, never every device under one person), the agents in now (`present`, and in a meeting those
+// `listening`, written here for the hub when its roles change) and the display roster calls.live publishes (ring.ts: one entry per agent in and per leg, also of
 // a call another PC holds, read from its synced row). Display only: nothing here decides who may answer or move a call
 // (call-attach.ts does, by the proven person).
 // Owns: those readings of a row and its `present`. Never: the rest of the row, the hub's state or a call's transport.
@@ -10,6 +10,7 @@ import { callDevices, type CallJoin, type CallMember, type CallRecord } from '..
 import type { CallAgentState, CallPersonState } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { callRowId, writeCallRow } from '../call-row.ts';
+import { isRoomChat } from './calls-chat.ts';
 
 /** CallPersonState.id prefix of another person's legs in a call (their PC's profile name; display only). */
 export const LEG_PERSON = 'leg:';
@@ -35,22 +36,24 @@ export function callPeople(record: CallRecord, fallbackName: string, me: { perso
 }
 
 /**
- * The hub's roles changed: the agents in now go onto the call's row (the lead first), so the row syncs them to the other
- * PCs. Written only when they differ.
+ * The hub's roles changed: the agents in now go onto the call's row (the lead first) – in a meeting also those listening,
+ * who are there too (3.1.184) –, so the row syncs them to the other PCs. Written only when they differ.
  */
 export function writePresent(s: RuntimeServices, state: { conversationId: string; callId: string; lead: string; agents: readonly CallAgentState[] }): void {
   const present = state.agents.filter((agent) => agent.role === 'in').map((agent) => agent.agentId).sort((a, b) => Number(b === state.lead) - Number(a === state.lead));
   const rowId = callRowId(s, state.conversationId, state.callId);
-  if (rowId) writeCallRow(s, rowId, (record) => (record.present?.join() === present.join() ? record : { ...record, present }));
+  const listening = isRoomChat(s, state.conversationId) ? state.agents.filter((agent) => agent.role === 'listening').map((agent) => agent.agentId) : undefined;
+  if (rowId) writeCallRow(s, rowId, (record) => (record.present?.join() === present.join() && record.listening?.join() === listening?.join() ? record : { ...record, present, ...(listening ? { listening } : {}) }));
 }
 
 /**
- * The roster of a running call: the agents in (`live`: this PC's hub entry; without one – another PC holds the call – the
- * row's `present`) and one entry per leg – the person's name (this PC's owner: `ownName`) and the device.
+ * The roster of a running call: the agents there – in, in a meeting also listening (`live`: this PC's hub entry; without
+ * one – another PC holds the call – the row's `present` and `listening`) – and one entry per leg – the person's name (this PC's owner: `ownName`) and the device.
  */
 export function callRoster(record: CallRecord, live: readonly CallAgentState[] | undefined, nameOf: (agentId: string) => string, ownName: string): CallMember[] {
-  const agents = live ? live.filter((agent) => agent.role === 'in').map((agent) => ({ id: agent.agentId, name: agent.name }))
-    : (record.present ?? []).map((id) => ({ id, name: nameOf(id) }));
+  const there = (agent: CallAgentState) => agent.role === 'in' || (agent.role === 'listening' && record.listening?.includes(agent.agentId) === true);
+  const agents = live ? live.filter(there).map((agent) => ({ id: agent.agentId, name: agent.name }))
+    : [...(record.present ?? []), ...(record.listening ?? [])].map((id) => ({ id, name: nameOf(id) }));
   return [
     ...agents.map((agent) => ({ kind: 'agent' as const, id: agent.id, name: agent.name })),
     ...callDevices(record).map((leg) => ({ kind: 'person' as const, name: leg.person || ownName, device: leg.name })),

@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.48
 
 Calls: there is no "Move call here" any more – Join on another of your own devices brings your voice there, and your other device stays in the call quietly (mic off, no sound, its screen or camera still shown); its Join brings the sound back.
+Calls: a call between two people now ends for both when one of them hangs up. A room's meeting never ends for the others when someone leaves, and the room's AI colleagues are there from the first join, listening until they are called on.
 Nothing from an older version has to be repaired.
 
 ## 0.3.47

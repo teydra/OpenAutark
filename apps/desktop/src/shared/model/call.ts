@@ -74,6 +74,8 @@ export interface CallRecord extends CallLineMeta {
   agents?: string[];
   /** Calls v3: the agents in the call now, the lead first – written for the holding PC's live hub; another PC's roster reads it. */
   present?: string[];
+  /** 3.1.184: a meeting's (room's) agents listening now – there, beside `present`; absent in other calls. */
+  listening?: string[];
   /** Owner 19.11.2026: the person's other devices in the call beside the holder (participant, name, pc), in the order they joined. */
   joined?: CallJoin[];
   /** Team-Call: the person on the holder's device (its PC's profile name). */
@@ -206,7 +208,7 @@ export function callDeviceNames(record: Pick<CallRecord, 'name' | 'joined'> & Pa
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 }
 
-/** One display entry of a running call's roster (LiveCall.members): an agent by id, a person's leg by name and device label. */
+/** One display entry of a running call's roster (LiveCall.members; in a room an agent listening is listed too): an agent by id, a person's leg by name and device label. */
 export interface CallMember { kind: 'agent' | 'person'; id?: string; name: string; device?: string }
 
 /** B-081: a ringing or running call as every device lists it (calls.live): the status line's Accept / Join. */
