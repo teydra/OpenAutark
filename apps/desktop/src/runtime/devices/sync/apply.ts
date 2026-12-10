@@ -129,7 +129,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
       if (source in claim) claim[source] = Math.min(claim[source], parts.counter - 1);
     }
     if (engine.vectors.raise(self.device.n, claim)) engine.gossip.grew();
-    engine.onClaim?.(id);
+    for (const listener of engine.claims) { try { listener(id); } catch (error) { s.log.warn('claim listener failed', { peer: id, error: errorText(error) }); } }
   }
   return { seen: engine.own(self), ...(failed.length ? { failed } : {}) };
 }

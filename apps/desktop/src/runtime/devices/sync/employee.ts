@@ -120,8 +120,8 @@ export function markOrigin(db: Db, item: Unit, peer: string, now: number): void 
 const cameFrom = (db: Db, key: string) => new KvRepo(db).get<string>(ORIGIN, key);
 
 /** 22.11.2026: the PC of the company a plan here came from (on an employee's PC and their other PCs); undefined for a plan of this company's own. */
-export function planFrom(db: Db, accountId: string): string | undefined {
-  try { return cameFrom(db, `accounts/${accountId}`); } catch { return undefined; }
+export function planFrom(db: Db, accountId: string, strict = false): string | undefined {
+  try { return cameFrom(db, `accounts/${accountId}`); } catch (error) { if (strict) throw error; return undefined; }
 }
 
 /**
@@ -138,8 +138,8 @@ export function takeSetup(s: Pick<RuntimeServices, 'agentCore'>, item: Unit, sel
  * 21.11.2026: on an employee's PC (and their other PCs), an agent of the company they work for: it came from there. It
  * runs only on the company's PCs – never here, and a wake for it here is void (the company delivers the person's line).
  */
-export function fromEmployer(db: Db, agentId: string): boolean {
-  try { return cameFrom(db, `agents/${agentId}`) !== undefined; } catch { return false; }
+export function fromEmployer(db: Db, agentId: string, strict = false): boolean {
+  try { return cameFrom(db, `agents/${agentId}`) !== undefined; } catch (error) { if (strict) throw error; return false; }
 }
 
 /** A to-do of the person's own on their PC that their company sees too: open (an "Only me" one too). */

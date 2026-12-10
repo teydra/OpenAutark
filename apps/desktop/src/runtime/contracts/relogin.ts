@@ -10,6 +10,8 @@ import type { Account } from '../../shared/model/providers.ts';
 export interface ReloginService {
   /** A plan agents use was just found signed out (accounts/failure.ts, once per sign-out): create the sign-in work. */
   signedOut(account: Account): void;
+  /** 3.1.167: a linked PC's claim arrived – all it had is here (main.ts, from the sync engine's claims); ends that PC's part of a sign-out's wait. */
+  claimed?(peer: string): void;
 }
 
 declare module '../contracts.ts' {
