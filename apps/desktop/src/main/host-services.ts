@@ -47,7 +47,7 @@ export interface HostServicesDeps extends TimerHooks {
   safeStorage: SafeStorageLike;
   /** Linux: whether the Secret Service's default keyring is missing or locked (linux-keyring.ts). */
   keyringStillClosed?(): Promise<boolean>;
-  shell: { openExternal(url: string): Promise<void>; openPath(path: string): Promise<string>; showItemInFolder(path: string): void; beep(): void };
+  shell: { openExternal(url: string): Promise<void>; openPath(path: string): Promise<string>; showItemInFolder(path: string): void; beep(): void; /** files.delete: Recycle Bin / Trash. */ trashItem?(path: string): Promise<void> };
   idleSeconds(): number; // powerMonitor.getSystemIdleTime
   powerSaveBlocker: { start(type: 'prevent-app-suspension'): number; stop(id: number): unknown };
   /** null when the OS has no notification service. */
@@ -167,6 +167,7 @@ export class HostServices {
       case 'keepAwake': return this.keepAwake(args as Args<'keepAwake'>);
       case 'releaseAwake': return this.releaseAwake(args as Args<'releaseAwake'>);
       case 'setBadge': return this.setBadge(args as Args<'setBadge'>);
+      case 'trash': return this.trash(args as Args<'trash'>); // 10.12.2026: files.delete
       case 'media.analyze': return this.analyze(args as Args<'media.analyze'>);
       // B-058 (T2): decoding any recording/video and normalizing images on the media analyzer.
       case 'media.audio': return this.decodeAudio(args as Args<'media.audio'>);
@@ -342,6 +343,18 @@ export class HostServices {
     }
     const error = await this.deps.shell.openPath(target);
     if (error) throw new WorkforceError('unavailable', 'The file could not be opened.');
+    return { ok: true };
+  }
+
+  /**
+   * 10.12.2026 (files.delete): into the Recycle Bin or Trash. Electron's trashItem rejects what cannot go there (a network
+   * drive, an item too big for the bin) instead of deleting it for good; its words go back to the agent.
+   */
+  private async trash(args: Args<'trash'>): Promise<Result<'trash'>> {
+    const target = args.path as unknown;
+    if (typeof target !== 'string' || !target || target.length > 4096 || target.includes('\0') || !isAbsolute(target)) bad('Invalid path.');
+    if (!this.deps.shell.trashItem) throw new WorkforceError('unavailable', 'This build of the app has no Recycle Bin call.');
+    try { await this.deps.shell.trashItem(target); } catch (error) { throw new WorkforceError('unavailable', error instanceof Error ? error.message : String(error)); }
     return { ok: true };
   }
 
