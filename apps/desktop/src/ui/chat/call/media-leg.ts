@@ -338,8 +338,8 @@ export class MediaLeg {
     micMeter.push(mic, now);
     // the loudest voice playing: the shared one or a mouth
     const voice = Math.max(this.cut ? 0 : (this.voiceLevel?.() ?? 0), this.mouths.level());
-    playMeter.queue(voice, now, METER_MS);
     if (voice >= SPEAKER_FLOOR) { this.loudAt = now; this.speak(true); } else if (this.speaking && now - this.loudAt >= QUIET_MS) this.speak(false);
+    if (this.speaking) playMeter.queue(voice, now, METER_MS); // queued audio reads as "Speaking" (playMeter.playing): silence queues nothing
   }
 
   private speak(on: boolean): void {

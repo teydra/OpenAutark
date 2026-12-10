@@ -12,6 +12,7 @@ import { TAKEN_OVER, type LiveCall } from '../../../src/shared/model/call.ts';
 import { AUDIO_KEY, audioChoice, inputConstraints, rememberAudio, type ChoiceStore } from '../../../src/ui/chat/call/audio-devices.ts';
 import { VOICE_ENDED, VOICE_RENEW } from '../../../src/shared/model/call-live.ts';
 import { MOUTH, OUTPUT_CUT } from '../../../src/shared/model/call-voice-keys.ts';
+import { playMeter } from '../../../src/ui/chat/call/levels.ts';
 import { MediaLeg, type LegAudio, type LegChannel, type LegPeer, type MediaLegDeps } from '../../../src/ui/chat/call/media-leg.ts';
 import { callMuted, setCallMuted } from '../../../src/ui/chat/call/mute.ts';
 import { LiveFailed, legConnecting, realtimeChat, realtimePhase, startLive, stopRealtime } from '../../../src/ui/chat/call/realtime-call.ts';
@@ -168,9 +169,12 @@ test('media leg: Mute disables the microphone track, the meters drive the phase'
   assert.equal(track.enabled, false);
   setCallMuted(false);
   assert.equal(track.enabled, true);
+  h.tick();
+  assert.equal(playMeter.playing(h.clock.now), false, 'silence is no audio playing: the card says Listening, not Speaking');
   h.levels.voice = 0.6;
   h.tick();
   assert.equal(e.phases.at(-1), 'speaking');
+  assert.equal(playMeter.playing(h.clock.now), true);
   h.levels.voice = 0;
   h.clock.now += 300;
   h.tick();
@@ -178,6 +182,7 @@ test('media leg: Mute disables the microphone track, the meters drive the phase'
   h.clock.now += 400;
   h.tick();
   assert.equal(e.phases.at(-1), 'listening');
+  assert.equal(playMeter.playing(h.clock.now), false);
   leg.stop();
   assert.equal(callMuted.peek(), false);
 });
