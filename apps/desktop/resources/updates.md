@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.45
+
+Calls: an AI can choose a quiet or audible ring, its volume, and vibration. You hear a softer chime; unanswered calls stop after 45 seconds.
+On a phone, the older ring channel with the system ringtone is removed with the first call after the update; nothing has to be repaired.
+
 ## 0.3.44
 
 Phone: while an AI uses the phone, you can tap its bubble and type to it. Your line goes to that AI at once and shows in the bubble. This needs the Android app 0.3.44; an older app shows no field. If a line cannot go out, your words come back into the field.
@@ -17,7 +22,6 @@ Phone: recording a code or pattern for the AI is now your own Start and Stop. A 
 Settings › Calendar: a calendar added by link shows a "Read only" tag and says how to let the team add appointments (connect Google, Microsoft or iCloud). When no connected calendar can take an appointment, the AI says so in one line and names the fix; it no longer hands out a Save link.
 Faces and voices: every AI gives itself its own face and its own voice. A new AI and, after this update, every AI that still has initials, an emoji or no voice gets one quiet task, "Give yourself a face and a voice" (one per AI, no chat line, no ping). It makes a cut-paper portrait and picks a voice no teammate has, from the voices this company's calls can speak (about 18 across OpenAI and Google). Settings › the AI › Voice shows it with a Play button, and Make a new portrait asks for a fresh face. A photo or voice you chose stays. On a call that runs on the other provider, the AI speaks with the voice of the same tone there.
 Calls: an AI may ring you as often as it needs. The limits of 3 rings an hour and one ring per AI every 30 minutes are gone. An AI still rings only once at a time, and your own "Display only" device setting and the night hours still keep a ring quiet.
-Calls: an AI can choose a quiet or audible ring, its volume, and vibration. You hear a softer chime; unanswered calls stop after 45 seconds.
 Mac: some older Mac installs show two macOS Keychain prompts once, when Autark moves its saved key to its own name. Choose Allow for both.
 Nothing from an older version has to be repaired; an unlock recording made before this still replays. An AI that already has a portrait and a voice keeps both, and one whose face-and-voice task was dropped does not get it again.
 
