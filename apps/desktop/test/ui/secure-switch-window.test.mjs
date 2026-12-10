@@ -79,7 +79,7 @@ test('a step held by Secure mode alone: its card switches to Trust AI in two tap
     await button.waitFor({ timeout: 15_000 });
     await button.scrollIntoViewIfNeeded();
     const box = await button.boundingBox();
-    const decline = await card.getByRole('radio', { name: 'Decline' }).boundingBox();
+    const decline = await card.getByRole('radio', { name: 'No', exact: true }).boundingBox();
     const frame = await card.locator('.ask-answers').boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= width && box.x + box.width <= frame.x + frame.width + 1, `the button is not cut off at ${width}: ${JSON.stringify({ box, frame })}`);
     assert.ok(box.y >= decline.y + decline.height || box.x >= decline.x + decline.width, 'it never covers an answer');
