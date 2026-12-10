@@ -24,6 +24,8 @@ Faces and voices: every AI gives itself its own face and its own voice. A new AI
 Calls: an AI may ring you as often as it needs. The limits of 3 rings an hour and one ring per AI every 30 minutes are gone. An AI still rings only once at a time, and your own "Display only" device setting and the night hours still keep a ring quiet.
 Mac: some older Mac installs show two macOS Keychain prompts once, when Autark moves its saved key to its own name. Choose Allow for both.
 Nothing from an older version has to be repaired; an unlock recording made before this still replays. An AI that already has a portrait and a voice keeps both, and one whose face-and-voice task was dropped does not get it again.
+Sign-in: after a PC wakes, starts or is online again, Autark waits up to 3 minutes for your other PCs to bring a newer sign-in before it asks anyone to sign in to Codex or Claude Code again – no sign-in task and no woken agent when the login arrives by itself. A PC without a linked PC asks at once, as before.
+Nothing from an older version has to be repaired.
 
 ## 0.3.43
 
