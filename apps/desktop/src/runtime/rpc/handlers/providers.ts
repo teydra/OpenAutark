@@ -40,6 +40,7 @@ import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
+import { registerCreditApproval } from './credit-approval.ts';
 import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
@@ -166,6 +167,7 @@ function mayRefresh(params: unknown): boolean {
 }
 
 export function register(table: HandlerTable): void {
+  registerCreditApproval(table);
   // ---------------------------------------------------------------- accounts
   table.add('accounts.list', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.accounts.list());
   table.add('accounts.running', { agent: 'open', secure: true, params: { type: 'object', properties: {} } }, (_params, ctx) => ctx.services.dispatcher.accountsInUse?.() ?? {});

@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.45
+
+Models: the owner can approve a direct Anthropic API key for prepaid credits on this PC after checking that its Anthropic account has a credit balance, no payment method, and no auto-reload. With paid fallback off, Autark uses the approved key only when all eligible plans report their included quota is exhausted. If the key changes or its credits run out, Autark waits for the owner to check and confirm it again. Other API keys stay blocked.
+
 ## 0.3.44
 
 Phone: while an AI uses the phone, you can tap its bubble and type to it. Your line goes to that AI at once and shows in the bubble. This needs the Android app 0.3.44; an older app shows no field. If a line cannot go out, your words come back into the field.

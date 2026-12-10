@@ -40,6 +40,8 @@ export function setupNotes(account: { id: string; label: string; plan?: string; 
     `Before every step that cannot be undone ${steps}, check that this to-do is still open (tasks.list) and that claude.ai and the Console are signed in as ${who}. If the to-do is no longer open or another account is signed in, stop and ask me instead of going on.`,
     `Store the key straight from the page into the secrets catalog with browser.save_secret, so its value never appears in plain text. Sign in with the stored login of ${who} and the 2FA code from the authenticator app on my phone; if no such login is stored, ask me rather than using another account.`,
     `Then add it: accounts.add {provider: "anthropic", label: "${keyName}", apiKey: "secret://<its id>"}${monthly ? ', and switch on its plan credits (accounts.update {credits: true})' : ''}.`,
+    // 09.12.2026 (task 3.4.47): a credits key whose organisation cannot pay more serves once every plan is out of quota, with paid use off
+    ...(monthly ? ['The owner alone can verify this exact key and authorise credit-only use in Settings › Models (#504). Leave this switched off until then.'] : []),
     'Only a step only I can do becomes a short to-do for me, with what you already tried.',
   ].join('\n');
 }

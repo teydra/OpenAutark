@@ -33,14 +33,20 @@ export class CheckReadings {
   after(account: Account, result: AccountCheck, background: boolean, now: number): Account | undefined {
     const reason = result.state === 'error' ? checkReason(result.message) : undefined;
     this.note(account.id, reason);
+    // Quota display may retain its last reading; the fallback lock cannot treat a failed or incomplete probe as fresh proof.
+    const last = account.limits;
+    const unverified = last?.accountWideReadAt ? { ...last, accountWideReadAt: undefined } : last;
     if (background && result.state === 'error' && !planBlocked(result) && !result.missing) {
-      return account.state === 'error' && reason && reason !== account.checkMessage ? { ...account, checkMessage: reason } : undefined;
+      if (account.state === 'error' && reason && reason !== account.checkMessage) return { ...account, checkMessage: reason, limits: unverified };
+      return last !== unverified ? { ...account, limits: unverified } : undefined;
     }
+    const merged = result.limits ? mergeLimits(last, result.limits) : undefined;
+    const limits = merged ? (result.state === 'ok' ? merged : { ...merged, accountWideReadAt: undefined }) : unverified;
     const cooling = account.coolingUntil !== undefined && account.coolingUntil > now;
     return {
       ...account, state: !account.enabled ? 'disabled' : cooling && result.state === 'ok' ? 'cooling' : result.state,
       plan: result.plan ?? account.plan, email: result.email ?? account.email,
-      limits: result.limits ? mergeLimits(account.limits, result.limits) : account.limits,
+      limits,
       coolingUntil: cooling ? account.coolingUntil : undefined, checkedAt: now, checkMessage: reason,
     };
   }

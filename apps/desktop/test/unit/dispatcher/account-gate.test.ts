@@ -369,3 +369,30 @@ test('the cost lock (main 0.3.27): while paid use is off a used-up plan with onl
   await flush();
   await h.dispatcher.stop();
 });
+
+test('prepaid fallback does not claim work until a fresh account-wide exhaustion reading comes in', async () => {
+  const h = rig(['ag_tom']);
+  h.paid.allowed = false;
+  h.state.models[0] = { ...h.state.models[0]!, accounts: ['acc_cc'] };
+  h.state.models.push(model('anthropic:sonnet', 'anthropic', 'claude-sonnet-5', { accounts: ['acc_key', 'acc_credits'] }));
+  const now = h.clock.now();
+  const reset = now + 10 * HOUR;
+  const plan = account('acc_cc', 'claude', { state: 'cooling', coolingUntil: reset, ...usedUp(reset) });
+  const key = account('acc_key', 'anthropic');
+  const prepaid = account('acc_credits', 'anthropic', { credits: true, prepaidOnly: true });
+
+  h.state.accounts = [plan, key, prepaid];
+  h.dispatcher.start();
+  try {
+    h.wakes.wake({ agentId: 'ag_tom', reason: 'schedule', note: 'Morning round' });
+    await flush();
+    assert.equal(h.executor.calls.length, 0, 'cooldown and an unverified window cannot open the gate');
+    assert.ok(openWakes(h.db).every((wake) => wake.claimed_at === null));
+    const limits = { readAt: now, windows: [{ name: 'weekly', windowMinutes: 10_080, usedPercent: 100, resetsAt: reset }], accountWideReadAt: { weekly: now } };
+    h.upsert([{ ...plan, limits }, key, prepaid]);
+    await flush();
+    assert.equal(h.executor.calls.length, 1, 'positive current evidence opens the wake gate');
+    h.executor.last().finish();
+    await flush();
+  } finally { await h.dispatcher.stop(); }
+});

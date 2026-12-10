@@ -129,7 +129,7 @@ const refused = (status: number, body: string, headers?: Record<string, string>)
 
 test('errors: the providers\' "credit used up" answers are a limit with a day of cooling; other refusals stay as they were', async () => {
   const anthropic = await refused(400, '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}');
-  assert.deepEqual(anthropic, creditError());
+  assert.deepEqual(anthropic, { ...creditError(), details: { anthropicCreditExhausted: true } });
   assert.deepEqual([anthropic.code, anthropic.retryAfterMs], ['rate_limited', CREDIT_EXHAUSTED_COOLDOWN_MS]);
   assert.equal(CREDIT_EXHAUSTED_COOLDOWN_MS, DAY);
   assert.ok(!/Plans & Billing|invalid_request/.test(anthropic.message), 'the provider\'s body never reaches the error');
