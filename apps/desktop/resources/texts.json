@@ -147,9 +147,9 @@
    "minApp": "0.3.36"
   },
   "skills/agent-portrait/SKILL.md": {
-   "v": 6,
-   "sha256": "c8d6f4f4059db1d3393728e5fbb22b93a23319b11efb90efe339a2ebef0f2e5d",
-   "minApp": "0.3.44"
+   "v": 8,
+   "sha256": "80adc37453fda7b1981c2a684f654f6af43af36e7dd9090ec246edcc01274fc7",
+   "minApp": "0.3.45"
   },
   "skills/ai-providers/SKILL.md": {
    "v": 2,

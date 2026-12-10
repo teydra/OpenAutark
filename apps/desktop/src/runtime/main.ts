@@ -131,7 +131,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offOldData = startOldData(s);
   // Task 3.1.152: the person's answer to "star OpenAutark?" (greeting or task from Autark) – read by code, a star only on
   // their yes (github/star.ts); after a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
-  const offFirstAnswer = startFirstAnswer(s, () => giveFeedTasks(s)); // 09.12.2026: the cards and the star task wait for the first useful answer
+  const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); }); // 09.12.2026: the cards, the star task and the face tasks' start wait for the first useful answer
   const offStar = startStar(s, { token: async () => s.github?.token() });
   const offGitHub = s.github?.observe((view) => { if (view.state === 'signed-in') useSignInForGitHubApps(s); });
   // 07.12.2026: every few hours a cheap model writes who is on what into <data>/company-picture.md, for the task router and
