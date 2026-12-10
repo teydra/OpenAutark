@@ -4,7 +4,7 @@
 // with the answer form GATE_SCHEMA. While Decisions is "auto" or names Luna, and a ChatGPT plan can answer, an ask is one
 // direct request (engines/lean-codex.ts leanDecides): no thread, nothing but our text. Otherwise – another chosen Decisions model, no plan, a refused
 // request – it goes on the helper lane, the talker's (decision/engine-runner.ts createChatOpener): one kept conversation
-// per call, opened at the first ask that needs it, anew every GATE_SESSION_ASKS asks (each ask is whole by itself and a
+// per call, opened ahead (openGateChat), anew every GATE_SESSION_ASKS asks (each ask is whole by itself and a
 // kept one grows with every ask), closed with the call. Measured 08.12.2026 on gpt-6-luna, 120 asks each, same moments:
 // kept conversation p95 3.7 s, 9 % over 2.5 s (every ask on a new thread among them: 2.5–6.2 s);
 // direct request p95 2.1 s, max 2.8 s, on 500 input tokens instead of 2,700–5,000. The direct request's own slow tail (p99 3.6–4.0 s,
@@ -25,6 +25,7 @@ import { isCallsChat, joinCallsChat, mayJoin } from './calls-chat.ts';
 import { Gate, GATE_HEDGE_MS, GATE_TIMEOUT_MS, type GateAsk } from './gate.ts';
 import { GATE_SCHEMA, GATE_SYSTEM, gateLine } from './gate-prompt.ts';
 import { callHub } from './hub-of.ts';
+import type { CallLiveState } from '../../../shared/model/call-live.ts';
 import { floorOf, liveOf } from './live-wiring.ts';
 import { rosterCard } from './roster-cards.ts';
 
@@ -49,25 +50,42 @@ export function directLuna(services: RuntimeServices, deps: LeanDeps = {}, hedge
   };
 }
 
+/**
+ * A call's kept gate conversation, opened now: its process starts before an ask needs it. 10.12.2026 (F3 on teydra-linux,
+ * Haiku 5.5 on Claude Code, 138 decisions): 13 of the 14 asks that ran into GATE_TIMEOUT_MS were the first ask on a new
+ * conversation – a call's first, or the first after a GATE_SESSION_ASKS renewal – because the Claude Code process started
+ * inside the ask (≈ 3 s on a loaded PC, plus the answer). So it is opened when the call has listening agents (wireGate) and
+ * the next one right after the last ask on the old one, in the quiet before the next sentence.
+ */
+export function openGateChat(opener: () => ChatOpener, chats: Map<string, KeptChat>, callId: string): KeptChat {
+  chats.get(callId)?.close();
+  const kept = opener()({ purpose: GATE_PURPOSE, system: GATE_SYSTEM, effort: 'low', schema: GATE_SCHEMA, history: { lines: 0, chars: 0 }, label: 'call gate' });
+  kept.open();
+  chats.set(callId, kept);
+  return kept;
+}
+
 /** One call's Luna as the Gate asks it: the direct request, else the kept conversation (structured answer, else the text). */
 export function lunaAsk(opener: () => ChatOpener, chats: Map<string, KeptChat>, callId: string, direct?: DirectAsk): GateAsk {
   let asked = 0;
+  let on: KeptChat | undefined;
   return async (input, signal) => {
     const line = gateLine(input);
     const answer = await direct?.(line, signal);
     if (answer !== undefined) return answer;
     signal.throwIfAborted(); // the call ended meanwhile: no conversation is opened for it
     let kept = chats.get(callId);
-    if (!kept || asked >= GATE_SESSION_ASKS) {
-      kept?.close();
-      kept = opener()({ purpose: GATE_PURPOSE, system: GATE_SYSTEM, effort: 'low', schema: GATE_SCHEMA, history: { lines: 0, chars: 0 }, label: 'call gate' });
-      kept.open();
-      chats.set(callId, kept);
-      asked = 0;
+    // none yet, or the session's last ask is still stopping (the Gate's deadline passed) and the next sentence is already here
+    if (!kept || (kept === on && asked >= GATE_SESSION_ASKS)) kept = openGateChat(opener, chats, callId);
+    if (kept !== on) { on = kept; asked = 0; } // opened ahead (at the call's start or after the last ask), or now
+    const nth = (asked += 1); // this ask's own number: a late end of an earlier one must not close under a later one
+    try {
+      const said = await kept.say({ input: line, signal, deadlineMs: GATE_TIMEOUT_MS });
+      return said.structured ?? said.text;
+    } finally {
+      // the session's last ask: the next one opens now, not inside the next ask; a call that ended took its conversation already
+      if (nth >= GATE_SESSION_ASKS && chats.get(callId) === kept) openGateChat(opener, chats, callId);
     }
-    asked += 1;
-    const said = await kept.say({ input: line, signal, deadlineMs: GATE_TIMEOUT_MS });
-    return said.structured ?? said.text;
   };
 }
 
@@ -79,9 +97,10 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
   const chats = new Map<string, KeptChat>();
   let opener = options.opener;
   const direct = directLuna(s, options.lean, options.hedgeMs);
+  const openerOf = () => opener ??= createChatOpener(s);
   const gate = new Gate({
     hub,
-    ask: (callId) => lunaAsk(() => opener ??= createChatOpener(s), chats, callId, direct),
+    ask: (callId) => lunaAsk(openerOf, chats, callId, direct),
     close: (callId) => { chats.get(callId)?.close(); chats.delete(callId); },
     card: (state, agentId) => rosterCard(s, state, agentId),
     mayJoin: (state, agentId) => mayJoin(s, state, agentId, 'gate'),
@@ -90,6 +109,12 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
     timers: realTimers,
     log: s.log,
   });
+  /** A running call with listening agents whose asks go to the kept conversation gets it now (openGateChat). */
+  const warm = (state: CallLiveState) => {
+    if (state.state !== 'running' || gate.isOver(state.callId) || chats.has(state.callId) || !state.agents.some((agent) => agent.role === 'listening')) return;
+    if (leanDecides(s, GATE_PURPOSE)) return; // the direct request needs no conversation
+    try { openGateChat(openerOf, chats, state.callId); } catch (error) { s.log.warn('gate: conversation not opened ahead', { error: String(error) }); }
+  };
   const off = [
     hub.onUtterance((callId, text, source) => {
       void gate.utterance(callId, text, source)
@@ -108,9 +133,11 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
       void gate.answered(callId, agentId).catch((error: unknown) => s.log.warn('gate failed', { callId, error: String(error) }));
     }),
     hub.onChange((state) => {
+      warm(state);
       if (!isCallsChat(s, state.conversationId)) return;
       for (const agent of state.agents) if (agent.role === 'in') { try { joinCallsChat(s, state.conversationId, agent.agentId); } catch (error) { s.log.warn('calls chat: member not added', { error: String(error) }); } }
     }),
+    calls.log.onStart((_conversationId, callId) => gate.start(callId)), // a call that left this PC and comes back
     calls.log.onEnd((_conversationId, callId) => gate.end(callId)),
   ];
   wired.set(services, { gate, off, chats });

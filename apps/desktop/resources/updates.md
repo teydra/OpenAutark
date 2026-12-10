@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.46
+
+Meetings: when the model that decides who speaks up does not run on a ChatGPT plan (for example Claude Haiku), Autark now gets it ready as the meeting starts instead of on your first sentence. Before, that first sentence and now and then a later one took too long, so nobody besides the one already talking joined in.
+Nothing from an older version has to be repaired.
+
 ## 0.3.45
 
 Models: the owner can approve a direct Anthropic API key for prepaid credits on this PC after checking that its Anthropic account has a credit balance, no payment method, and no auto-reload. With paid fallback off, Autark uses the approved key only when all eligible plans report their included quota is exhausted. If the key changes or its credits run out, Autark waits for the owner to check and confirm it again. Other API keys stay blocked.
