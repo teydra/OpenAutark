@@ -307,7 +307,7 @@ export class SchedulerImpl implements Scheduler {
       // A stored spec that no longer computes (e.g. restored from another version) must not
       // stop the single timer or the runtime start: switch it off, visibly.
       this.s.log?.error('schedule fire failed', { scheduleId: schedule.id, error: String(error) });
-      if (this.repo.take(schedule.id, occurrence, { lastAt: schedule.lastAt ?? now, addRuns: 0, active: false, lease: `${this.lease}:${now}`, spec })) {
+      if (this.repo.take(schedule.id, occurrence, { lastAt: schedule.lastAt ?? now, addRuns: 0, active: false, lease: `${this.lease}:${now}` })) {
         this.publishRuns(schedule.id, [{ plannedAt: occurrence, handledAt: now, status: 'failed', reason: 'Invalid schedule rule' }]);
       }
       return;
@@ -316,7 +316,7 @@ export class SchedulerImpl implements Scheduler {
     const active = next !== undefined && (spec.maxRuns === undefined || runs < spec.maxRuns);
     const taken = this.repo.take(schedule.id, occurrence, {
       nextAt: active ? next : undefined, lastAt: occurrences.length ? now : schedule.lastAt ?? now,
-      addRuns: occurrences.length, active, lease: `${this.lease}:${now}`, spec, // bridge 0.3.21: an old interval's start is stored with it
+      addRuns: occurrences.length, active, lease: `${this.lease}:${now}`,
     });
     if (!taken) return; // another process (or a re-entrant tick) fired this occurrence
     const history: ScheduleRun[] = [];
