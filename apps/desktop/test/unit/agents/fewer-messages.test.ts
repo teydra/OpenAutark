@@ -43,7 +43,7 @@ test('pre-send look: a block into a chat where a colleague just answered is held
   assert.deepEqual(g.tomsLines(), [], 'held: nothing posted');
   assert.equal(g.told.length, 1);
   assert.match(g.told[0], /^\[chat delivery\] My <chat to="[^"]+"> block is held: since my turn began, others wrote there – Mara at \d\d:\d\d \(#\d+\): "I take the invoice\."/);
-  assert.ok(out.addressedChat(g.room.id), 'a held block addresses its chat: no closing words post in its place');
+  assert.ok(out.blocksClosing(g.room.id), 'no closing words post in place of a held block');
   out.segment(`<chat to="${g.room.id}">I can look at the invoice.</chat>`, true); // the final text repeats what the stream brought
   await out.done();
   assert.deepEqual(g.tomsLines(), [], 'the final text\'s re-scan of the held block does not send it');
