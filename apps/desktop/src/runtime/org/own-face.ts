@@ -39,7 +39,7 @@ export const FACE_WAIT_WHY = 'it starts in a few minutes, so my first chat is no
  * The portrait's dice (skill agent-portrait step 2): its lists and how many sparks each has. The app rolls them – a model
  * picks the same few by itself, and a shell roll asks the person for permission in Secure mode.
  */
-export const PORTRAIT_DICE = { hair: 18, clothing: 16, artefact: 16, vibe: 16, age: 12, build: 12 } as const;
+export const PORTRAIT_DICE = { hair: 36, clothing: 32, artefact: 32, vibe: 16, age: 12, build: 12 } as const;
 
 const rollDice = (): string => Object.entries(PORTRAIT_DICE).map(([list, sparks]) => `${list} ${1 + Math.floor(Math.random() * sparks)}`).join(', ');
 
