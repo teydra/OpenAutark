@@ -321,3 +321,82 @@ test('#503: a fence at the start of the rendered chat body protects its contents
     assert.equal(chatBlocks(text, { final: true }).idle, false);
   }
 });
+
+// 10.12.2026 (#503, Vera's round 3): code is what marked renders as code, so quotes, lists, headings and escapes count as
+// they show. Each case lands the same whole and one character at a time. `real` posts at the latest with the final text.
+const chat = (body: string) => `<chat to="@@">${body}</chat>`;
+const q = chat('quoted');
+const real = chat('real');
+const CASES: Array<[name: string, text: string, posts: string[]]> = [
+  ['an escaped backtick opens no span: the span after it quotes (F1)', `Escape: \\\` and \` ${q} \` end.`, []],
+  ['an escaped backtick pairs with no later one (F1)', `Escape \\\` here.\n${real} and \`x\`.`, ['real']],
+  ['a fence in a list item (F2)', `- ${TICKS}\n  ${q}\n  ${TICKS}\nafter`, []],
+  ['a fence in a numbered item (F2)', `1. ${TICKS}\n   ${q}\n   ${TICKS}`, []],
+  ['a ~~~ fence in a star item (F2)', `* ~~~\n  ${q}\n  ~~~`, []],
+  ['a fence in a list in a quote (F2)', `> - ${TICKS}\n>   ${q}\n>   ${TICKS}`, []],
+  ['a fence indented four in a nested item, a blank line in it (F2)', `Steps:\n- a\n  - b:\n    ${TICKS}\n    x\n\n    ${q}\n    ${TICKS}`, []],
+  ['after a fence in a list item a block is real (F2)', `- ${TICKS}\n  x\n  ${TICKS}\n${real}`, ['real']],
+  ['the same example in a list item and at the top level, a real block between', `- ${TICKS}\n  ${q}\n  ${TICKS}\n\n${real}\n\n${TICKS}\n${q}\n${TICKS}`, ['real']],
+  ['a stray backtick stays in its list item (F3)', `- a \` b\n- ${real} \`c\``, ['real']],
+  ['… in its heading (F3)', `# Use \` here\n${real} and \`x\``, ['real']],
+  ['… above a quote (F3)', `a \` b\n> ${real} \`c\``, ['real']],
+  ['… above a thematic break (F3)', `a \` b\n***\n${real} \`c\``, ['real']],
+  ['a span runs on into the lines of its list item', `- a \`b\n  ${q} c\``, []],
+  ['an indented code block', `Example:\n\n    ${q}\n\nend`, []],
+  ['an HTML line hides no fence under it', `<br>\n${TICKS}\n${q}\n${TICKS}`, []],
+  ['line breaks with carriage returns', `- ${TICKS}\r\n  ${q}\r\n  ${TICKS}\r\n\r\n${real}`, ['real']],
+  ['a closing fence before the real tag, in a list item', `<chat to="@@">- ${TICKS}\n  x\n  ${TICKS}</chat>`, [`- ${TICKS}\n  x\n  ${TICKS}`]],
+  ['a body that begins with a fence in a list item', `<chat to="@@">- ${TICKS}\n  </chat>\n  ${TICKS}\ndone</chat>`, [`- ${TICKS}\n  </chat>\n  ${TICKS}\ndone`]],
+  ['a run right before the real tag opens no fence', `<chat to="@@">end:\n${TICKS}</chat>`, [`end:\n${TICKS}`]],
+  // "#" alone is a heading, "#1" goes on with the paragraph above: no split may post before that is known.
+  ['an unfinished line may still continue the paragraph', `a \` ${q}\n#1 \``, []],
+];
+
+test('#503: what Markdown shows as code posts nothing, a block outside it is not lost', async () => {
+  for (const [name, text, posts] of CASES) {
+    for (const split of ['whole', 'chars'] as const) {
+      const { streamed, final } = await landed(text, split);
+      assert.deepEqual(final, posts, `${name} (${split})`);
+      assert.ok(streamed.every((body) => posts.includes(body)), `${name}: nothing else posts in the stream (${split})`);
+    }
+  }
+});
+
+test('#503: a stray backtick in an earlier block holds no real block back in the stream (F3)', async () => {
+  for (const text of [`- a \` b\n- ${real} \`c\``, `# Use \` here\n${real} and \`x\``, `a \` b\n> ${real} \`c\``]) {
+    assert.deepEqual((await landed(text, 'chars')).streamed, ['real'], text);
+  }
+});
+
+test('#503: the idle mark is read as Markdown shows it – escapes, headings, lists, indented code', () => {
+  const marks: Array<[text: string, idle: boolean]> = [
+    [`- ${TICKS}\n  <idle/>\n  ${TICKS}`, false],
+    [`Steps:\n- a\n  - b:\n    ${TICKS}\n    x\n\n    <idle/>\n    ${TICKS}`, false],
+    [`- ${TICKS}\n  x\n  ${TICKS}\nDone. <idle/>`, true],
+    ['\\` <idle/> `x`', true],
+    ['\\` ` <idle/> `', false],
+    ['# a ` b\n<idle/> `c`', true],
+    ['Text\n\n    <idle/>', true], // a lone indented mark is still the mark (idle/mark.test.ts)
+    ['Text\n\n    Write this:\n    <idle/>', false],
+  ];
+  for (const [text, idle] of marks) {
+    assert.equal(chatBlocks(text, { final: true }).idle, idle, text);
+    assert.equal(stripIdle(text).idle, idle, text);
+  }
+});
+
+// F4: a quoted closing tag in an open block had every later delta read the whole reply again – 2.4 s of CPU at 40 KB.
+test('#503: a long reply with a quoted closing tag streams in 4-character deltas without reading it all each time (F4)', async () => {
+  const h = room();
+  const line = 'Write `x` to end a block, use `code` and **bold** words in a normal sentence here.\n';
+  const body = `Use \`</chat>\` once.\n${line.repeat(500)}`;
+  const text = `<chat to="${h.mine.id}">${body}</chat>`;
+  assert.ok(text.length > 40_000);
+  const out = new ChatOutbox(h.services, { agentId: 'ag_tom', runId: 'run_1' });
+  const before = process.cpuUsage();
+  for (let at = 0; at < text.length; at += 4) out.text(text.slice(at, at + 4));
+  const { user, system } = process.cpuUsage(before);
+  await out.done();
+  assert.equal(h.tom(h.mine.id).length, 1, 'the block posts');
+  assert.ok(user + system < 500_000, `${(user + system) / 1000} ms of CPU`);
+});

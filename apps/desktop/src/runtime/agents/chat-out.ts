@@ -9,7 +9,7 @@
 // A block to a chat the agent is no member of is not posted; the run log notes it in one line and the agent's next turn
 // reads it (its repair notes). A block posts once per run into each chat (by its addresses and text), however often it is
 // seen again; one that did not arrive gets another chance when it is written again after the text it came in (30.11.2026).
-// Owns: the block format (chatBlocks), the idle mark's reading (stripIdle), the outbox of one run (ChatOutbox) and what it posted. Never: decides who is woken
+// Owns: the block format (chatBlocks), the outbox of one run (ChatOutbox) and what it posted. Never: decides who is woken
 // or notified (delivery does), posts a block before its closing tag (but the final text's last open block, at the end).
 // 17.11.2026 (runtime fixes, BEFUND-RUNTIME-JAN §1): a whole text – a commentary segment before a tool call, or the final
 // text – ends its blocks: an open last block closes at its end, a block left open before the next opener closes there
@@ -59,13 +59,14 @@ import type { RuntimeServices } from '../contracts.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
 import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
-import { codeRanges, quoted, type CodeRange } from './chat-code-ranges.ts';
-export { codeRanges } from './chat-code-ranges.ts';
+import { quotedTags, type InlineSeen } from './chat-quoted.ts';
+import { idleMarks, markedAt, stripIdle, tidy } from './idle-mark.ts';
 
 import { lineList, linesSince, type NewLine } from './pre-send.ts';
 
 export { asks, todos, type ChatLevel } from './chat-line.ts';
 export type { NewLine } from './pre-send.ts';
+export { stripIdle };
 
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
 export interface ChatBlock { to: string[]; level: ChatLevel; files: string[]; body: string }
@@ -84,45 +85,14 @@ function attributes(raw: string): Pick<ChatBlock, 'to' | 'level' | 'files'> {
 }
 
 /** The closing tags of `text` outside code, in order – matched in the text as written, a tag counts when it starts in no quote. */
-const closingTags = (text: string, ranges: readonly CodeRange[]): Array<{ at: number; length: number }> =>
-  [...text.matchAll(CLOSE)].filter((match) => !quoted(ranges, match.index ?? 0)).map((match) => ({ at: match.index ?? 0, length: match[0].length }));
+const closingTags = (text: string, quoted: ReadonlySet<number>): Array<{ at: number; length: number }> =>
+  [...text.matchAll(CLOSE)].filter((match) => !quoted.has(match.index ?? 0)).map((match) => ({ at: match.index ?? 0, length: match[0].length }));
 
-/** The idle marks of `text` (`<idle/>`, `<idle>`, `<idle />`, `<idle></idle>`) outside code. */
-const IDLE = /<idle\s*\/?>(?:\s*<\/idle>)?/gi;
-const idleMarks = (text: string, ranges: readonly CodeRange[]): Array<{ at: number; length: number }> =>
-  [...text.matchAll(IDLE)].filter((match) => !quoted(ranges, match.index ?? 0)).map((match) => ({ at: match.index ?? 0, length: match[0].length }));
-
-const GONE = '\u0000';
-
-/** `text[from, to)` with each of `marks` in it replaced by GONE – tidy() then takes the marks out line by line. */
-function markedAt(text: string, marks: ReadonlyArray<{ at: number; length: number }>, from = 0, to = text.length): string {
-  let out = '';
-  let at = from;
-  for (const mark of marks) {
-    if (mark.at < at || mark.at + mark.length > to) continue;
-    out += text.slice(at, mark.at) + GONE;
-    at = mark.at + mark.length;
-  }
-  return out + text.slice(at, to);
-}
-
-/** A text with GONE where marks were: a line the mark leaves empty goes, one with words keeps them without the space at its end. */
-function tidy(text: string): { text: string; idle: boolean } {
-  if (!text.includes(GONE)) return { text, idle: false };
-  const kept = text.split('\n').flatMap((line) => {
-    if (!line.includes(GONE)) return [line];
-    const bare = line.split(GONE).join('');
-    return bare.trim() ? [bare.trimEnd()] : [];
-  });
-  return { text: kept.join('\n').trimEnd(), idle: true }; // the blank line before the mark goes with it
-}
-
-/** `text` without its idle marks (outside fences and inline code) and whether one was there; unchanged when none. */
-export function stripIdle(text: string): { text: string; idle: boolean } {
-  if (!/<idle/i.test(text)) return { text, idle: false };
-  const marks = idleMarks(text, codeRanges(text));
-  return marks.length ? tidy(markedAt(text, marks)) : { text, idle: false };
-}
+/** Whether a closing tag was completed past `before`: it begins at the last `<` before it at the earliest. */
+const closesTag = (text: string, before: number): boolean => {
+  const from = Math.max(0, text.lastIndexOf('<', before - 1));
+  return [...text.slice(from).matchAll(CLOSE)].some((match) => from + match.index + match[0].length > before);
+};
 
 /** An opener that addresses chats: it names to= and is no quote in prose (`<chat …>` right after a backtick). */
 const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=/.test(match[1] ?? '') && text[(match.index ?? 0) - 1] !== '`';
@@ -133,11 +103,11 @@ const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=
  * Otherwise (a stream buffer) the last open block stays out of `blocks` (`open` is true), and an opener left open before
  * the next one is skipped: its own whole text posts it, it never takes a later block's closing tag.
  * 04.12.2026: idle marks leave `rest` and the bodies; `idle` – one was there – only for a whole text (`final`).
- * 09.12.2026 (#503): tags and marks are matched in the text as written; codeRanges only says which of them are quoted. A
+ * 09.12.2026 (#503): tags and marks are matched in the text as written; quotedTags only says which of them are code. A
  * stream buffer is always read from its start (`from`: only openers at or after it count) – a cut-off remainder would not know
  * whether its first line begins inside a fence or a code span – and `through` is where the last real closing tag ends.
  */
-export function chatBlocks(text: string, options: { final?: boolean; from?: number } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean; through: number } {
+export function chatBlocks(text: string, options: { final?: boolean; from?: number; seen?: InlineSeen } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean; through: number; waiting: boolean } {
   const blocks: ChatBlock[] = [];
   const outside: string[] = [];
   const first = options.from ?? 0;
@@ -148,10 +118,10 @@ export function chatBlocks(text: string, options: { final?: boolean; from?: numb
     leadingSpace.exec(text);
     return { tag: match.index, body: leadingSpace.lastIndex };
   });
-  const ranges = codeRanges(text, { streaming: !options.final, bodies });
-  const openers = candidates.filter((match) => match.index >= first && !quoted(ranges, match.index)); // quoted: prose
-  const closes = closingTags(text, ranges).filter((tag) => tag.at >= first);
-  const marks = idleMarks(text, ranges).filter((mark) => mark.at >= first);
+  const { at: quoted, waiting } = quotedTags(text, { streaming: !options.final, bodies, seen: options.seen });
+  const openers = candidates.filter((match) => match.index >= first && !quoted.has(match.index)); // quoted: prose
+  const closes = closingTags(text, quoted).filter((tag) => tag.at >= first);
+  const marks = idleMarks(text, quoted).filter((mark) => mark.at >= first);
   let at = first;
   let open = false;
   for (const [index, match] of openers.entries()) {
@@ -174,7 +144,7 @@ export function chatBlocks(text: string, options: { final?: boolean; from?: numb
   outside.push(markedAt(text, marks, at, text.length));
   const rest = tidy(outside.join('')).text;
   const last = closes.at(-1);
-  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), open, idle: options.final === true && marks.length > 0, through: Math.max(at, last ? last.at + last.length : 0) };
+  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), open, idle: options.final === true && marks.length > 0, through: Math.max(at, last ? last.at + last.length : 0), waiting };
 }
 
 /** The repair note of a block to a chat I am no member of (the agent's next turn reads it). */
@@ -219,6 +189,10 @@ export class ChatOutbox {
   private buffer = '';
   /** Where in `buffer` the last real closing tag ends: what lies before it is posted (the buffer itself is kept whole – see chatBlocks). */
   private consumed = 0;
+  /** Whether the last reading of `buffer` left a tag waiting on an open code span. */
+  private waiting = false;
+  /** What its readings keep for the next one (chat-quoted.ts). */
+  private readonly inline: InlineSeen = new Map();
   private queue: Promise<void> = Promise.resolve();
   private readonly services: RuntimeServices;
   private readonly agentId: string;
@@ -259,19 +233,29 @@ export class ChatOutbox {
   /** A new attempt (runAttempt): its engine's steer, and a stream buffer without the last attempt's leftovers. */
   attach(tell?: (line: string) => unknown): void {
     this.tell = tell;
+    this.restart();
+    this.toldUnseen = false;
+  }
+
+  private restart(): void {
     this.buffer = '';
     this.consumed = 0;
-    this.toldUnseen = false;
+    this.waiting = false;
+    this.inline.clear();
   }
 
   /** A streamed text delta: complete blocks post now, an open one waits for its closing tag (or its whole text). */
   text(delta: string): void {
+    const before = this.buffer.length;
     this.buffer += delta;
-    if (!/<\/chat/i.test(this.buffer.slice(this.consumed))) return; // no closing tag on its way: nothing to read yet
+    // Only a new closing tag can make a block ready – or a new line, when one waits on an open code span. Reading the
+    // buffer at every delta cost seconds of CPU on a long reply that quotes the tag (#503).
+    if (!(this.waiting && delta.includes('\n')) && !(delta.includes('>') && closesTag(this.buffer, before))) return;
     // 09.12.2026 (#503): the buffer is read whole, from its start – cutting it after each block made a remainder that begins
     // mid-line ("</chat> ```") look like the start of a fence, so one reply posted differently by where the stream split.
-    const { blocks, through } = chatBlocks(this.buffer, { from: this.consumed });
+    const { blocks, through, waiting } = chatBlocks(this.buffer, { from: this.consumed, seen: this.inline });
     this.consumed = through;
+    this.waiting = waiting;
     this.take(blocks, false, true);
   }
 
@@ -280,8 +264,7 @@ export class ChatOutbox {
    * at its end (nothing more of this text comes). The stream buffer starts over after it.
    */
   segment(text: string, final = false, noteId?: string): ChatBlock[] {
-    this.buffer = '';
-    this.consumed = 0;
+    this.restart();
     const blocks = this.take(chatBlocks(text, { final: true }).blocks, true, !final);
     this.queue = this.queue.then(() => this.release());
     // The run note `noteId` (a commentary segment's 'Update') names the messages its blocks became – also those its stream
@@ -297,8 +280,7 @@ export class ChatOutbox {
   cut(): void {
     const left = this.buffer;
     const from = this.consumed;
-    this.buffer = '';
-    this.consumed = 0;
+    this.restart();
     if (!chatBlocks(left, { from }).open) return;
     const to = chatBlocks(left, { final: true, from }).blocks.at(-1)?.to ?? [];
     this.note(`My <chat to="${to.join(' ')}"> block was cut off when the turn ended and was not posted.`);
