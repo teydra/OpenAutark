@@ -1,8 +1,9 @@
 // Owns: the phone's way back from the tunnel to direct (08.12.2026: the owner's S23 fell to the tunnel at 01:22 after a
 // short Wi-Fi drop and stayed there for the night) on a host JVM – DirectAgain's steps; a page on the tunnel moving to a
 // direct channel with no resume and no network change (a real pinned handshake against a loopback stand-in of the PC's
-// /peer/phone, the tunnel closed after); and the phone's own network first in the PC's address list (DirectPipe.nearFirst),
-// so a live LAN address behind six that never answer still wins inside the 1.5 s window.
+// /peer/phone, the tunnel closed after, the page told nothing: no reload for a better way to the same PC); and the phone's
+// own network first in the PC's address list (DirectPipe.nearFirst), so a live LAN address behind six that never answer
+// still wins inside the 1.5 s window.
 // Never: a test against a real PC, Wi-Fi or mobile data (a phone does that).
 package com.teydralab.autark.android.relay;
 
@@ -134,6 +135,11 @@ public final class DirectAgainTest {
                 @Override public void closed() {}
             }, new byte[][] { eph, x25519Public(eph) }, hex(Json.str(h, "nonce")));
             connection.adopt(fp, tunnel);
+            List<String> states = Collections.synchronizedList(new ArrayList<>());
+            connection.pageLink().attach(new PageLink.Page() {
+                @Override public void frame(Map<String, Object> frame) {}
+                @Override public void state(boolean up, String name) { states.add(up + ":" + name); }
+            });
             connection.settleNow();
             check(connection.used() == tunnel && !tunnel.direct(), "the page rides the tunnel");
             connection.front(false);
@@ -145,6 +151,8 @@ public final class DirectAgainTest {
                 check(used != null && used.direct() && !used.isClosed(), "without a resume the page moved to a direct channel (" + used + ")");
                 for (int i = 0; i < 100 && !tunnelPipe.closed; i++) Thread.sleep(50); // the tunnel closes just after the page moves: a loaded runner is slower than the loop above
                 check(tunnelPipe.closed, "the tunnel closed once the direct channel passed its handshake");
+                Thread.sleep(300); // anything the loop still tells the page after the move would be here by now
+                check(states.equals(Arrays.asList("false:null", "true:PC A")), "a better way to the same PC says nothing to the page – no reload: " + states);
                 check("ok".equals(seen.poll(5, TimeUnit.SECONDS)), "the PC's LAN listener ran the pinned handshake");
             } finally {
                 connection.stop();

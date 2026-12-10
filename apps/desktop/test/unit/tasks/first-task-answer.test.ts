@@ -55,48 +55,6 @@ test('the failing case: a Tasks-page task closed quietly – the closing words s
   assert.notEqual(startOf(h.tasks.get(task.id)!, task.id), null, 'a room without that line still starts with the task');
 });
 
-test('a task made from an agent\'s message holds no line of the person – its quote is their request, answered in the room', async () => {
-  const h = rig();
-  const ida = h.org.add(agent('ag_ida', 'Ida'));
-  const chat = h.chats.create({ title: 'Bakery', agentIds: [ida.id], createdBy: HUMAN_ID });
-  const line = h.chats.send({ conversationId: chat.id, authorId: ida.id, body: ASK });
-  const [task] = (await addLine(h.services, { text: '', clientId: 'q1', from: { message: line.id } }, HUMAN_ID)).tasks;
-  if (h.tasks.get(task.id)!.assigneeId !== h.tom.id) await h.tasks.give(task.id, h.tom.id, HUMAN_ID); // the router's pick may be the writer: "Give to…"
-  assert.deepEqual(h.lines(task.id), [], 'nothing stands under the person\'s name');
-  await h.turn(h.tom.id, task.id, LIST);
-  assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => [message.body, message.silent]), [[LIST, false]]);
-});
-
-test('a task made from the owner\'s own message: the quote is not its own line there – the person\'s request is still unread and answered', async () => {
-  const h = rig();
-  const chat = h.chats.create({ title: 'Bakery', agentIds: [h.tom.id], createdBy: HUMAN_ID });
-  const line = h.chats.send({ conversationId: chat.id, authorId: h.tom.id, body: ASK });
-  const [task] = (await addLine(h.services, { text: '', clientId: 'q1', from: { message: line.id } }, HUMAN_ID)).tasks;
-  assert.equal(h.tasks.get(task.id)!.assigneeId, h.tom.id);
-  await h.turn(h.tom.id, task.id, LIST);
-  assert.deepEqual(h.lines(task.id, h.tom.id).map((message) => [message.body, message.silent]), [[LIST, false]]);
-});
-
-test('a status line takes no answer: the router\'s "→ Tom" line after the quoted request never outranks the person\'s newer line elsewhere', async () => {
-  const h = rig();
-  const ida = h.org.add(agent('ag_ida', 'Ida'));
-  const chat = h.chats.create({ title: 'Bakery', agentIds: [ida.id], createdBy: HUMAN_ID });
-  const line = h.chats.send({ conversationId: chat.id, authorId: ida.id, body: ASK });
-  const [task] = (await addLine(h.services, { text: '', clientId: 'q1', from: { message: line.id } }, HUMAN_ID)).tasks;
-  if (h.tasks.get(task.id)!.assigneeId !== h.tom.id) await h.tasks.give(task.id, h.tom.id, HUMAN_ID);
-  h.clock.advance(1000);
-  const asked = h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, authorKind: 'human', body: 'Where is the key?', deliver: false });
-  markAddressed(h.services, asked, [h.tom.id]);
-  h.clock.advance(1000);
-  const routed = h.chats.status(task.id, { type: 'note', text: 'You → Tom', details: { taskId: task.id } }, { taskId: task.id });
-  // marks are kept by seq: one on the status line's seq must not make it a line that awaits an answer
-  markAddressed(h.services, { conversationId: task.id, seq: routed.seq, authorKind: 'human', authorId: HUMAN_ID }, [h.tom.id]);
-  const plan = { agent: h.tom, conversationId: task.id, memberCursor: 0 };
-  const control = { lastSeq: 0, steeredSeq: 0 };
-  assert.equal(personChat(h.services, plan, { control, notes: [] }, routed.seq), task.id, 'the quote alone is a request');
-  assert.equal(personChat(h.services, plan, { control: { ...control, others: new Map([[h.chat.id, { seq: asked.seq }]]) }, notes: [] }, routed.seq), h.chat.id);
-});
-
 test('owner change: after Tom hands the person\'s task to Ida, Ida owes the answer in its room; Tom\'s closing words there stay in his run log', async () => {
   const h = rig();
   const { task } = await quickCreate(h.services, { text: ASK }, HUMAN_ID); // Tom, the only agent so far

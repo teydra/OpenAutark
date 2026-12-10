@@ -2,22 +2,26 @@
 // hidden-window jobs (hidden-jobs.ts) whose window runs no script, loads nothing but inline styles and data: pictures and
 // fonts (HTML_PAGE_CSP, a header), navigates nowhere and reaches only the one page it prints (wf-file://print/job/<n>).
 // A fresh window per job. A page of any author makes it ask for no host (measured with netLog; held by
-// test/ui/file-tab-window.test.mjs): the CSP and the session refuse loads, print() makes <link> and <iframe> inert, and an
+// test/ui/file-tab-window.test.mjs): the CSP and the session refuse loads, print() removes <iframe> and makes <link> inert, and an
 // <a href> is not looked up – so the PDF keeps its links clickable.
 // Owns: the print job, its route and its limits. Never: imports electron values (hidden-windows.ts injects the window),
 // serves anything but the running job's HTML, or writes a file (the runtime does).
 
 import { PDF_LIMITS } from '../shared/api/host-bridge.ts';
-import { HTML_PAGE_CSP } from '../shared/files/html-page.ts';
+import { HTML_PAGE_CSP, PRINT_INERT } from '../shared/files/html-page.ts';
 import { WorkforceError } from '../shared/errors.ts';
 import { body, HiddenJobs, status, type HiddenJobsDeps } from './hidden-jobs.ts';
 
 export const PRINT_ORIGIN = 'wf-file://print';
 
-/** 10.12.2026 (22.4.6): what still reaches out of the locked window: a <link rel=dns-prefetch> is looked up although the
- *  header says off, and an <iframe srcdoc> can carry one as escaped text. Neither belongs on paper: both become a <meta>
- *  that does nothing. */
-const inert = (html: string): string => html.replace(/<(link|iframe)(?=[\s/>])/gi, '<meta data-off-$1');
+/** An <iframe> up to its closing tag: what stands between is fallback text that would print as words. The body stops at the
+ *  next '<iframe', so a page full of unclosed ones still takes linear time. */
+const IFRAME = /<iframe(?=[\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>(?:(?!<iframe)[\s\S])*?<\/iframe(?=[\s/>])[^>]*>/gi;
+// Complete: the HTML tokenizer only makes an element from '<'+name followed by whitespace, '/' or '>' ('<link\0' becomes 'link\uFFFD').
+const INERT = new RegExp(`<(${PRINT_INERT.join('|')})(?=[\\s/>])`, 'gi');
+/** Neither belongs on paper (PRINT_INERT): an iframe goes whole; a <link>, or an <iframe> left without its end, becomes a
+ *  <meta> that does nothing. That runs last, so nothing the removal leaves or joins stays live. */
+const inert = (html: string): string => html.replace(IFRAME, '').replace(INERT, '<meta data-off-$1');
 
 export class PdfPrinter {
   private readonly jobs: HiddenJobs;

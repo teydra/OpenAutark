@@ -52,14 +52,10 @@ import type { EngineTurnResult } from '../engines/types.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
 import type { AnswerVisibility, Message } from '../../shared/model/chat.ts';
 import { shownTemperature, type RunStatus } from '../../shared/model/runs.ts';
-import { repairNotesOf } from '../../shared/blocks/parse.ts';
+import { repairNotesOf } from './repair-notes.ts';
 import { takeTurnRead } from '../chat/turn-reads.ts';
-import { awaitsAnswer, journalAnswer } from './publishing.ts';
-import { addressedSeqs } from '../chat/addressed.ts';
-import { roomOf } from '../tasks/thread.ts';
-import { isHumanActor } from '../../shared/model/people.ts';
-import { requestOf } from '../../shared/model/kept-line.ts';
-import type { Task } from '../../shared/model/tasks.ts';
+import { journalAnswer } from './publishing.ts';
+import { awaitedLine } from './awaited-line.ts';
 import { chatBlocks, stripIdle, todos, type ChatOutbox } from './chat-out.ts';
 import { answeredAlready, MIMICKED_NOTE, silentNote, WRITTEN_CALL_LINE } from './net-repeat.ts';
 import { writtenCall } from '../engines/rebuild-text.ts';
@@ -374,7 +370,7 @@ export type ClosingPlan = { agent: Pick<TurnPlan['agent'], 'id'> } & Pick<TurnPl
  * The safety net's chat: where the newest person's line this turn received stands – a new line of its wake's chat
  * (memberCursor, cursor] – every unseen one when the input moved no cursor – or one folded in from another chat – when the
  * agent is a member there; undefined: none. Only a line delivery gave this agent as its own counts (chat/addressed.ts), or
- * the person's request in a task's room for that task's current agent owner (taskRequest): one it merely read – to the
+ * the person's request in a task's room for that task's current agent owner (awaited-line.ts): one it merely read – to the
  * manager before it joined, to another responder, to a colleague – never makes its text public.
  * 08.12.2026 (task 3.4.25, Secure mode: after "Allow once" the answer stayed in the run log): an answer to this agent's
  * own request – a wake with reason 'answer': the person's approval (security/service.ts wake), or the person's or a
@@ -399,36 +395,10 @@ export function personLine(services: RuntimeServices, plan: ClosingPlan, request
   let newest: Message | undefined;
   for (const [chatId, from, to] of ranges) {
     if (to <= from || !isMember(services, chatId, agentId)) continue;
-    const own = addressedSeqs(services, agentId, chatId);
-    const asked = taskRequest(services, agentId);
-    const line = services.chats.messages(chatId, { afterSeq: from, limit: 200 }).filter((message) => message.seq <= to && (own.has(message.seq) || asked(message)) && (awaitsAnswer(message, agentId) || (message.kind === 'status' && asked(message)))).at(-1);
+    const line = awaitedLine(services, agentId, chatId, from, to);
     if (line && (!newest || line.createdAt >= newest.createdAt)) newest = line; // a tie: the line folded in later
   }
   return newest;
-}
-
-/**
- * 07.12.2026 (Sara's first-task test on 0.3.35: a task typed on the Tasks page ended "Done" with its answer only in the run
- * log): the person's request in a task's room is its current agent owner's own. Their words stand there without a delivery
- * (tasks/quick.ts firstLine – the owner hears of the task once), so no addressed mark names them. Read here, from what every
- * PC holds (the task row and the line – a stored mark is local and would not follow an owner change or a turn on another
- * PC): a text line carrying task T (Message.taskId) in T's room, by the person who made or gave T, is the line of T's agent
- * owner now – after a hand-over too: that owner owes the answer there. Other people's lines stay out (15.11.2026). A task
- * made from a chat message has no such text line: its quote there is that request (shared/model/kept-line.ts requestOf).
- */
-function taskRequest(services: Pick<RuntimeServices, 'tasks'>, agentId: string): (message: Message) => boolean {
-  const tasks = new Map<string, Task | undefined>();
-  const taskOf = (id: string) => {
-    if (!tasks.has(id)) { try { tasks.set(id, services.tasks?.get(id)); } catch { tasks.set(id, undefined); } }
-    return tasks.get(id);
-  };
-  return (message) => {
-    const task = message.taskId ? taskOf(message.taskId) : undefined;
-    if (!task) return false;
-    const by = message.kind === 'text' ? message.authorId : requestOf(task, message);
-    return isHumanActor(by) && roomOf(task) === message.conversationId && task.assigneeKind === 'agent' && task.assigneeId === agentId
-      && (by === task.createdBy || by === task.assignedBy);
-  };
 }
 
 /** This agent's failed line with this error already stands after `asked`: a retry that fails the same way adds nothing, whatever was posted in between. */

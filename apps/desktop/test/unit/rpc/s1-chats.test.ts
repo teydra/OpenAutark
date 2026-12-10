@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
-import type { Conversation, Message } from '../../../src/shared/model/chat.ts';
+import type { Conversation, ConversationSummary, Message } from '../../../src/shared/model/chat.ts';
 import type { Schedule } from '../../../src/shared/model/tasks.ts';
 import { SANDBOX_URL_TTL_MS, sandboxTokens } from '../../../src/runtime/http/sandbox-token.ts';
 import { OWNER, PHONE, TODO_ONLY, TestClient, rpcFixture, settle } from './s1-helpers.ts';
@@ -258,6 +258,23 @@ test('bubble line: a screenshot and a question from the phone become one chat li
   assert.equal(lines.filter((message) => message.authorId === 'human').length, 1, 'one line, not two');
   assert.equal(f.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tasks')?.n ?? 0, tasksBefore, 'no to-do was made');
   assert.ok(f.wakeRows().some((wake) => wake.agent_id === 'ag_ava' && wake.reason === 'message'), 'the agent of that chat is woken by the line');
+});
+
+// 10.12.2026 (S9): the phone bubble listed chat ids and built names of its own – the PC names them for it.
+test('chats.list and chats.get carry the name the app shows for each chat (displayTitle)', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const room = f.chats.create({ agentIds: ['ag_ava', 'ag_ben'], createdBy: 'human' });
+  const direct = f.chats.create({ agentIds: ['ag_ava'], createdBy: 'human', settings: { direct: true } });
+  const gone = f.chats.create({ title: 'Old pricing', agentIds: ['ag_ben'], createdBy: 'human' });
+  f.db.run('UPDATE members SET member_id = ? WHERE conversation_id = ? AND member_id = ?', ['ag_deleted', gone.id, 'ag_ben']);
+  const list = await f.phone.call<ConversationSummary[]>('chats.list');
+  const shown = (chatId: string) => list.find((chat) => chat.id === chatId)?.displayTitle;
+  assert.equal(shown(room.id), 'Ava, Ben', 'a room without a title: its members');
+  assert.equal(shown(direct.id), 'Ava', 'a 1:1: the agent');
+  assert.equal(shown(gone.id), 'Old pricing', 'a 1:1 whose agent is gone keeps its stored title');
+  assert.equal((await f.phone.call<ConversationSummary>('chats.get', { id: room.id })).displayTitle, 'Ava, Ben');
+  assert.equal((await f.phone.call<ConversationSummary>('chats.get', { id: direct.id })).displayTitle, 'Ava');
 });
 
 test('chat events reach a phone subscribed to the chat topic', async (t) => {

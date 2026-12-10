@@ -115,7 +115,7 @@ test('commands are argument arrays with the selected device; text and keys are e
   assert.equal(inputText('a b'), "'a%sb'");
   await phone.open(undefined, { url: 'https://example.com/x?y=1' });
   assert.deepEqual(calls.find((call) => call.includes('am'))!.slice(3), ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', "'https://example.com/x?y=1'"]);
-  await assert.rejects(phone.open(undefined, { url: 'intent://evil' }), /Only http and https/);
+  await assert.rejects(phone.open(undefined, { url: 'intent://evil' }), /Only http, https and tel/);
   await assert.rejects(phone.open(undefined, { package: 'rm -rf /' }), /package name/);
   await assert.rejects(phone.tap('R58N123', 1, 1), (error: unknown) => error instanceof WorkforceError && /accept the debugging prompt/.test(error.message));
 });

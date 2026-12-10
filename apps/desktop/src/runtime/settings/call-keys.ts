@@ -6,6 +6,7 @@
 
 import { FLOOR_SETTINGS_DEFAULT } from '../../shared/model/call-floor.ts';
 import { CALL_SETTINGS_DEFAULT, type CallSettings, type VoiceEngineId } from '../../shared/model/call-live.ts';
+import { PHONE_KEY, validatePhone } from './phone-keys.ts';
 import type { KeyDef, SectionDef } from './schema.ts';
 
 /** voice.engine's choices: auto = the first that can run; codex-live is unofficial (DESIGN §0.1). */
@@ -48,6 +49,7 @@ export const CALLS_SECTION: SectionDef = {
     { key: 'floor', type: 'object', about: 'Turn-taking in calls with several agents', keys: [
       { key: 'mode', type: 'string', options: FLOOR_MODES, default: FLOOR_SETTINGS_DEFAULT.mode, about: 'on: everyone sees who speaks and who wants to, and a waiting agent speaks when the floor is free' },
     ] },
+    PHONE_KEY,
   ],
 };
 
@@ -77,4 +79,5 @@ export function validateCalls(calls: CallSettings, bad: (path: string, expected:
     if (!plain(floor) || Object.keys(floor).some((key) => key !== 'mode')) bad('calls.floor', 'an object with mode');
     if (floor.mode !== undefined && !(FLOOR_MODES as readonly unknown[]).includes(floor.mode)) bad('calls.floor.mode', 'off | on');
   }
+  if (calls.phone !== undefined) validatePhone(calls.phone, bad);
 }

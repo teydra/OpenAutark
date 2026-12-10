@@ -56,7 +56,8 @@ port; otherwise I call `phone.connect` with the IP:port shown under Wireless deb
 - `phone.swipe` to scroll (lower point to upper point, 300-500 ms).
 - `phone.type` types ASCII into the focused field (I tap the field first); newlines press Enter.
 - `phone.key`: back, home, recents, enter, delete, tab, escape, arrows, page up/down, wakeup.
-- `phone.open` opens an http/https link or an installed app by package name (com.whatsapp).
+- `phone.open` opens an http/https link, a `tel:` link or an installed app by package name (com.whatsapp).
+  `tel:` only fills the dialer with the number or code (`#` as `%23` or raw); the person taps Call.
 - After every action I read `phone.ui_tree` again and see the expected change before the next step.
 - When the screen changed in a way I did not cause, the human is using the phone: I wait and look again.
 

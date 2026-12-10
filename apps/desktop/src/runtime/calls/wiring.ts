@@ -22,6 +22,7 @@ import { RealtimeCalls } from './realtime/session.ts';
 import { Rings } from './ring.ts';
 import { CallTalker } from './talker.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
+import { stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
@@ -57,6 +58,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireGate(services, parts);
   wireVoice(services, parts);
   wireAudioPort(services, parts);
+  wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
   return parts;
 }
 
@@ -88,6 +90,7 @@ export function realtimeOf(services: object): RealtimeCalls {
 
 /** Shutdown: realtime sessions close, the talker's unanswered lines go to the agent, open calls end at the next start. */
 export function stopCalls(services: object): void {
+  stopPhone(services);
   stopAudioPort(services);
   stopVoice(services);
   stopGate(services);

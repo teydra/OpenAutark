@@ -274,6 +274,7 @@ is everything that is sent:
 - **Always on:** since 02.12.2026 there is no switch on the desktop: the count is part of using Autark. An old
   `usage.count: false` in `settings.json` is still read but ignored. The Android app still has its own switch in its
   first-start screen and Settings until it is rebuilt without one.
+  A test setup can switch the count off with the environment variable AUTARK_NO_COUNT.
 - **Where in the code:** desktop [`apps/desktop/src/runtime/usage/`](apps/desktop/src/runtime/usage) (`signal.ts` is the
   whole request, `service.ts` decides when), Android
   [`apps/android/app/src/main/java/com/teydralab/autark/android/usage/`](apps/android/app/src/main/java/com/teydralab/autark/android/usage)

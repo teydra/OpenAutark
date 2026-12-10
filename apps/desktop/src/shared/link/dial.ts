@@ -69,8 +69,24 @@ function nextText(wire: Wire, signal: Deadline | undefined, skip?: string, raw?:
   });
 }
 
+/**
+ * A wire tells each close once, to those listening then: a channel made over a wire that closed during the handshake would
+ * never hear it and stay "open" for good – a PC stalled past the other's time limit reads the welcome and the close
+ * together (10.12.2026: 6 minutes of a link only one PC had, no retry). Watched from the start; asked once the channel exists.
+ */
+function closedMeanwhile(wire: Wire): (channel: SecureChannel) => SecureChannel {
+  let gone = false;
+  wire.onClose(() => { gone = true; });
+  return (channel) => {
+    if (!gone) return channel;
+    channel.close();
+    throw new Error('Handshake: the other side closed the connection');
+  };
+}
+
 /** The dialing side: proves this device and checks the other is the one expected; resolves with the open channel. */
 export async function dial(wire: Wire, self: Signer, options: DialOptions): Promise<SecureChannel> {
+  const stillOpen = closedMeanwhile(wire);
   const reply = nextText(wire, options.signal);
   reply.catch(() => undefined); // awaited below; a close while the hello is made is not unhandled meanwhile
   const hello = await clientHello(self, options.fresh ?? FRESH);
@@ -91,11 +107,12 @@ export async function dial(wire: Wire, self: Signer, options: DialOptions): Prom
   }
   const channel = new SecureChannel(wire, done.keys, { id: done.peerId, pub: done.peerPub, version: done.peer }); // before auth: no frame is missed
   wire.send(JSON.stringify(done.message));
-  return channel;
+  return stillOpen(channel);
 }
 
 /** The dialed side: answers a hello from a trusted device; resolves with the open channel. */
 export async function answer(wire: Wire, self: Signer, options: AnswerOptions): Promise<SecureChannel> {
+  const stillOpen = closedMeanwhile(wire);
   let helloText: string | undefined;
   const hello = (await nextText(wire, options.signal, undefined, (text) => { helloText = text; })) as HelloMessage;
   const server = await serverWelcome(self, hello, options.fresh ?? FRESH);
@@ -124,5 +141,5 @@ export async function answer(wire: Wire, self: Signer, options: AnswerOptions): 
   const channel = new SecureChannel(wire, keys, { id: deviceId, pub: server.peerPub, version: server.peer });
   ready = true;
   channel.feed(early);
-  return channel;
+  return stillOpen(channel);
 }

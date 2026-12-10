@@ -154,6 +154,21 @@ test('a find for a person\'s name shows no public skill; a skill copied across r
   } finally { w.done(); }
 });
 
+test('a skill that passes the bar on the query\'s common words but carries none of its telling ones is not shown (PUBLIC_FIT, 10.12.2026)', async () => {
+  const w = world();
+  try {
+    const common = Array.from({ length: 8 }, (_, i) => row({ id: `filler-${i}`, description: 'Build and release tools.' })); // below the bar: they only make the words common
+    w.net.entries([
+      ...common,
+      row({ id: 'rc-1', name: 'release-checklist', description: 'Release checklist before an Electron build ships.', repo: 'one/skills', path: 'a', commit: COMMIT, ghStars: 3000 }),
+      row({ id: 'ship-it', description: 'Build and release anything.', repo: 'big/skills', path: 'b', commit: COMMIT, ghStars: 90_000 }), // 2 of 4 words: passes the bar
+    ]);
+    await syncCatalog(w.services);
+    const ids = (await w.find.find(caller, { query: 'release checklist electron build' })).filter((one) => one.kind === 'public-skill').map((one) => one.id);
+    assert.deepEqual(ids, ['library:rc-1'], 'ship-it carries only "build" and "release", which every row has');
+  } finally { w.done(); }
+});
+
 test('open of library:<id> gives the stranger-marked text from the pinned commit (scripts sentence, no hidden characters) and says a newer version', async () => {
   const w = world();
   try {

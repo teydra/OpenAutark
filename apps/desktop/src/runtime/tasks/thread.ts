@@ -167,9 +167,8 @@ export function readQuote(s: Pick<RuntimeServices, 'db' | 'chats'>, people: read
  * Chat line `line` kept as a quoted entry in task `taskId`'s room (a quiet system line linked to the original, its writer
  * named in the quote – never the writer's own line there: that would count as read by an agent that owns the task):
  * whole when every person of that room reads the chat it was written in, else only its link – its words stay where they
- * were written. Used for the person's line an agent's turn started from (tools/builtin/tasks-util.ts keepPersonLine) and
- * for "New task from this message" (tasks/quick.ts firstLine; there it is the task's request – shared/model/kept-line.ts
- * requestOf). Answers whether the words stand there. Never throws (threadEvent logs a failure).
+ * were written. Used for the person's line an agent's turn started from (tools/builtin/tasks-util.ts keepPersonLine).
+ * Answers whether the words stand there. Never throws (threadEvent logs a failure).
  */
 export function keepLine(s: ThreadDeps, taskId: string, line: Pick<Message, 'id' | 'conversationId' | 'seq' | 'authorId' | 'createdAt' | 'body'>): boolean {
   const quote: KeptQuote = { conversationId: line.conversationId, messageId: line.id, seq: line.seq, authorId: line.authorId, at: line.createdAt };

@@ -20,8 +20,13 @@ const MAX_QUEUED = 8_000 * 300;
 const GATHER_MS = 1_500;
 
 export interface RuntimeLegOptions {
-  /** Answer audio, PCM16 LE mono 24 kHz, in arrival order. */
+  /** Answer audio, PCM16 LE mono 24 kHz, in arrival order (raw: μ-law 8 kHz as it came in the RTP). */
   onAudio(pcm: Uint8Array): void;
+  /**
+   * 3.1.161 phone calls: bytes in and out are μ-law 8 kHz already (a phone network's PCMU) – no 24 kHz round trip, and a
+   * short queue of `maxQueuedMs` (a phone line plays live; old caller audio is dropped first). Same pacing and RTP.
+   */
+  raw?: { maxQueuedMs: number };
   /** The peer failed or closed. */
   onClosed?(why: string): void;
   /** Tests: the timer that paces packets, and the clock (ms, monotonic) that counts how many are due. */
@@ -78,7 +83,7 @@ export class RuntimeLeg {
     const track = new werift.MediaStreamTrack({ kind: 'audio' });
     this.track = track;
     const transceiver = pc.addTransceiver(track, { direction: 'sendrecv' });
-    transceiver.onTrack.subscribe((remote) => { remote.onReceiveRtp.subscribe((rtp) => { if (!this.closed && !this.outputCut && rtp.header.payloadType === 0) this.options.onAudio(this.up.push(rtp.payload)); }); });
+    transceiver.onTrack.subscribe((remote) => { remote.onReceiveRtp.subscribe((rtp) => { if (!this.closed && !this.outputCut && rtp.header.payloadType === 0) this.options.onAudio(this.options.raw ? new Uint8Array(rtp.payload) : this.up.push(rtp.payload)); }); });
     pc.createDataChannel('oai-events', { ordered: true });
     pc.connectionStateChange.subscribe((state) => { if ((state === 'failed' || state === 'closed') && !this.closed) { this.close(); this.options.onClosed?.(`media ${state}`); } });
     await pc.setLocalDescription(await pc.createOffer());
@@ -105,11 +110,12 @@ export class RuntimeLeg {
   /** The port's audio, PCM16 LE mono 24 kHz, any length. */
   send(pcm: Uint8Array): void {
     if (this.closed) return;
-    const ulaw = this.down.push(pcm);
+    const ulaw = this.options.raw ? pcm.slice() : this.down.push(pcm);
     if (!ulaw.byteLength) return;
     this.queue.push(ulaw);
     this.queued += ulaw.byteLength;
-    while (this.queued > MAX_QUEUED && this.queue.length > 1) this.queued -= this.queue.shift()!.byteLength;
+    const max = this.options.raw ? Math.max(PACKET, this.options.raw.maxQueuedMs * 8) : MAX_QUEUED;
+    while (this.queued > max && this.queue.length > 1) this.queued -= this.queue.shift()!.byteLength;
   }
 
   setMuted(on: boolean): void { this.muted = on; }

@@ -30,12 +30,23 @@ export const installSteps = {
       <li><strong>Open the app</strong> from Applications. If macOS blocks it, stop and contact us rather than disabling security checks.</li>
     </ol>
     <p>The DMG and ZIP contain the same app, notarized by Apple. If macOS blocks it, stop and contact us.</p>`,
+  // Ubuntu and Mint first with the .deb (0.3.44 by mouse on an Ubuntu 24.04 VM, 10.12.2026; Mint 22.2 with 0.3.37), then the AppImage.
+  // The App Center line about a stuck "Installing" is from that run: automatic updates held the package lock.
   // Mouse first, the terminal closed. Labels: Linux Mint Cinnamon read from a German system; Ubuntu/Fedora (GNOME Files)
   // and KDE read from their translation files, not tried on a desktop. Keep inline elements away from sentence starts and
   // word joins: page translation glued "Close" and "Properties" together.
-  linux: () => `
+  linux: (h = 'h3') => `
+    <${h}>Ubuntu and Linux Mint: the .deb</${h}>
     <ol>
-      <li>Download ${app.name}. Then open this folder: ${ui('Downloads')}</li>
+      <li>Download the .deb file. Then open this folder: ${ui('Downloads')}</li>
+      <li>Double-click this file: ${ui(files.linuxDeb)}</li>
+      <li>Install it. Type your password when asked.<br><strong>Ubuntu:</strong> In App Center, click ${ui('Install', 'Installieren')} and confirm with ${ui('Install', 'Installieren')}. App Center says ${ui('Potentially unsafe', 'Möglicherweise unsicher')} about any package that is not from its own store, also about this one.<br><strong>Linux Mint:</strong> Click ${ui('Install Package', 'Paket installieren')}</li>
+      <li>Open your apps and click ${app.name}.<br><strong>Ubuntu:</strong> ${ui('Show Apps', 'Anwendungen anzeigen')}<br><strong>Linux Mint:</strong> ${ui('Menu', 'Menü')}</li>
+    </ol>
+    <p><strong>Ubuntu still says “Installing” after a few minutes?</strong> Click ${ui('Cancel', 'Abbrechen')}, then click ${ui('Install', 'Installieren')} again.</p>
+    <${h}>Fedora, KDE and other Linux: the AppImage</${h}>
+    <ol>
+      <li>Download the AppImage. Then open this folder: ${ui('Downloads')}</li>
       <li>Right-click this file: ${ui(files.linux)}<br>Then choose: ${ui('Properties', 'Eigenschaften')}</li>
       <li>Allow the file to run.<br><strong>Linux Mint:</strong> Open the tab ${ui('Permissions', 'Zugriffsrechte')}<br>Then tick the box ${ui('Allow executing file as program', 'Der Datei erlauben sie als Programm auszuführen')}<br><strong>Ubuntu or Fedora:</strong> Turn on the switch ${ui('Executable as Program', 'Als Programm ausführbar')}<br><span class="step-aside">KDE: Open the tab ${ui('Permissions', 'Berechtigungen')} and tick ${ui('Allow executing file as program', 'Die Ausführung als Programm erlauben')}</span></li>
       <li>Close the window. Then double-click the file.</li>
@@ -44,7 +55,7 @@ export const installSteps = {
     <p>Still nothing? <a href="${maker.contactUrl}">Get help with ${app.name} on Linux</a>. Tell us which Linux version you use.</p>
     <details class="more-ways">
       <summary>Other ways to install</summary>
-      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads ${app.name}, checks it, adds it to your app menu and starts it. It may ask for your password: to add a missing system package and, on Ubuntu 24.04 and newer, to set up the browser sandbox.</p>
+      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads the ${app.name} AppImage, checks it, adds it to your app menu and starts it. It may ask for your password: to add a missing system package and, on Ubuntu 24.04 and newer, to set up the browser sandbox.</p>
       <p><code>${linuxInstallLine}</code></p>
       <p><button class="btn btn--sm btn--ghost" type="button" data-copy="${linuxInstallLine}">Copy</button></p>
     </details>`,
