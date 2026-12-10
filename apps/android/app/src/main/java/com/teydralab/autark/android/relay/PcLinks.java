@@ -9,7 +9,7 @@
 // the page stays on it for as long as it is open, and when it drops the page goes to the next open one at once. A PC
 // that refused the page (refuse) is passed over for as long as another linked PC has not refused – each PC
 // refuses at most once per connection, so the page never circles; with every linked PC refused, the page stays where
-// it is (it says 'Not paired').
+// it is (it says 'Not paired'). One exception to staying: a ring is answered on the PC that rang (want).
 // Never: opens or closes a channel itself (PhoneConnection does), or knows what a channel is beyond "closed".
 package com.teydralab.autark.android.relay;
 
@@ -45,6 +45,8 @@ final class PcLinks<C> {
     }
     private final Set<String> refused = new HashSet<>();
     private String used;
+    /** Where the page goes at the next pick, when that PC's channel is up (want). */
+    private String wanted;
 
     PcLinks(Predicate<C> closed) { this.closed = closed; }
 
@@ -131,10 +133,16 @@ final class PcLinks<C> {
         retryAt.keySet().removeIf(fp -> !flaps.containsKey(fp));
     }
 
+    /** The page goes to `fp` at the next pick – a ring is answered on the PC that rang. A PC without a usable channel then
+     *  is forgotten: the page never jumps later, in the middle of something else. */
+    synchronized void want(String fp) { wanted = fp; }
+
     /** Settles the page's PC (see the header) and returns its channel, or null when none is up. */
     synchronized C pick(List<String> order) {
         boolean willing = false; // a linked PC that has not refused the page
         for (String fp : order) willing |= live(fp) && !refused.contains(fp);
+        if (wanted != null && usable(wanted, willing)) used = wanted;
+        wanted = null;
         if (used != null && usable(used, willing)) return channels.get(used); // the page stays on an open channel
         used = null;
         for (String fp : order) if (usable(fp, willing)) { used = fp; break; }

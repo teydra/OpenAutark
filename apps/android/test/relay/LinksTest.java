@@ -25,6 +25,7 @@ public final class LinksTest {
     public static void main(String[] args) throws Exception {
         allOnlineLinked();
         firstStays();
+        wanted();
         failover();
         refusals();
         cap();
@@ -73,6 +74,22 @@ public final class LinksTest {
         both.put("b", b);
         both.put("a", a);
         check(both.pick(Arrays.asList("a", "b")) == a, "two channels up at once: the first in the phone's order");
+    }
+
+    /** 21.1.69: a ring is answered on the PC that rang – the one exception to staying, once, and only onto an open channel. */
+    private static void wanted() {
+        PcLinks<Fake> links = links();
+        List<String> order = Arrays.asList("notebook", "server");
+        Fake notebook = new Fake("notebook"), server = new Fake("server");
+        links.put("notebook", notebook);
+        check(links.pick(order) == notebook, "the page is on the notebook");
+        links.want("server");
+        check(links.pick(order) == notebook, "no channel to the wanted PC: the page stays");
+        links.put("server", server);
+        check(links.pick(order) == notebook, "and that wish is gone: the page never jumps later, in the middle of something else");
+        links.want("server");
+        check(links.pick(order) == server && "server".equals(links.usedPc()), "an open channel to the wanted PC takes the page");
+        check(links.pick(order) == server, "and keeps it");
     }
 
     private static void failover() {

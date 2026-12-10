@@ -234,6 +234,8 @@ export interface LiveCall {
   alert?: RingAlert;
   also?: string[];
   say?: string;
+  /** A ring rung on another of the person's PCs than the one that lists it: that PC – only it can hold the call live. */
+  pc?: string;
 }
 
 /** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). */

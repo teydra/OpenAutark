@@ -11,7 +11,8 @@
 // in a 1:1, a group and a room; the runtime's answer decides, no rule about the chat's members lives here.
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
-import { TAKEN_OVER } from '../../../shared/model/call.ts';
+import { TAKEN_OVER, type LiveCall } from '../../../shared/model/call.ts';
+import { atRingingPc } from '../../calls/accepted-call.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { settings } from '../../lib/store.ts';
@@ -50,6 +51,12 @@ const DEPS: TalkDeps = {
 export async function startCall(conversationId: string, callId?: string, deps: TalkDeps = DEPS, first?: () => Promise<unknown>): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   await talk(conversationId, callId, deps, deps.prepare(), first); // inside the tap: mobile browsers keep a later output suspended
+}
+
+/** B-081: answers the ring `callId` from the tap: at the PC that rang (`calls` names it, accepted-call.ts), then like any start. */
+export function answerRing(conversationId: string, callId: string, calls: readonly Pick<LiveCall, 'callId' | 'pc'>[], deps: TalkDeps = DEPS): Promise<void> {
+  const rang = calls.find((call) => call.callId === callId)?.pc;
+  return startCall(conversationId, callId, deps, () => atRingingPc(rang));
 }
 
 /** startCall from the point where the audio output exists. */

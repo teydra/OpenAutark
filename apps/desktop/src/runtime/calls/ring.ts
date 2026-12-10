@@ -257,6 +257,7 @@ export class Rings {
         ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record) } : {}), // owner 19.11.2026: with the devices joined beside it
         ...(last ? { last: { name: last.name, text: flat(last.text, LAST_TEXT) } } : {}),
         ...(state === 'running' && record.pc && record.pc !== pc && otherPerson(s, record.pc) ? { others: true as const } : {}),
+        ...(state === 'ringing' && record.pc && record.pc !== pc ? { pc: record.pc } : {}), // the phone's page moves there to answer
       });
     }
     return out;

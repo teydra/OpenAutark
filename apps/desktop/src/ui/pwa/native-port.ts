@@ -29,6 +29,8 @@
 // UPDATE: app → page update.idle {id}; page → app update.idle {id, ready}, a fresh readiness reply before a silent update.
 // CLIP 01.12.2026: page → app clip {id} (the clipboard's picture, read at a tap), app → page clip {id, name, mime, data} or
 // {id, problem}; 'status' says clip:true (pwa/clip-picture.ts).
+// 21.1.69: page → app call.pc {pc} (move the page to the PC that rang, before the ring is answered), app → page call.pc {pc}
+// once it did, or gave up; 'status' says callPc:true (calls/accepted-call.ts).
 // FILES 08.12.2026: 'status' says saveMax (bytes) – the most one 'download' may bring (pwa/phone-download.ts appSaveMax).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 

@@ -191,6 +191,19 @@ public final class PhoneConnection {
         if (links.refuse(links.usedPc())) nudge();
     }
 
+    /** 21.1.69: a ring is answered by the PC that rang (its company device id) – only that one holds the call live. True when
+     *  the page rides it, or this phone has no such PC (it answers where it is); else the next round moves the page there if
+     *  that PC's channel is up, and the caller asks again. */
+    public boolean pageTo(String deviceId) {
+        String fp = null;
+        for (Pc pc : paired.pcs) if (deviceId.equals(pc.deviceId)) fp = pc.fingerprint;
+        if (fp == null) return true;
+        synchronized (pageGate) { if (shown != null && !shown.isClosed() && fp.equals(shownPc)) return true; }
+        links.want(fp);
+        nudge();
+        return false;
+    }
+
     /** Try now instead of after the pause. */
     public void nudge() {
         synchronized (lock) { wake = true; lock.notifyAll(); }

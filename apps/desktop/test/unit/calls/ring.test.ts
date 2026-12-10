@@ -244,3 +244,15 @@ test('an employee\'s seat PC neither rings nor lists the owner\'s calls; at star
   assert.equal(h.alerts.length, 1, 'no second alert for a ring read at start');
   again.stop();
 });
+
+test('a ring from another PC is listed with that PC – the phone answers it there; this PC\'s own ring names none', async () => {
+  const h = setup();
+  const far: CallRecord = { id: 'call_far', participant: 'agent:ag_ben', name: 'Ben', pc: 'dev_server', startedAt: h.clock.now(), lines: [], ring: { by: 'ag_ben', why: 'Deploy', until: h.clock.now() + RING_MS } };
+  h.chats.send({ conversationId: h.chat.id, body: 'Ben calls: Deploy', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Ben calls: Deploy' }, call: far } });
+  assert.deepEqual(h.lives().at(-1)?.map((live) => [live.callId, live.state, live.pc]), [['call_far', 'ringing', 'dev_server']]);
+
+  const here = setup();
+  await here.rings.ring({ conversationId: here.chat.id, agentId: 'ag_ava', why: 'Logo decision' });
+  assert.deepEqual(here.lives().at(-1)?.map((live) => [live.state, live.pc]), [['ringing', undefined]]);
+  h.rings.stop(); here.rings.stop();
+});

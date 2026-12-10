@@ -37,6 +37,8 @@
 // 'voice.live' also tells CallSession (MainActivity.voiceLive) – the Accept's route, #/chat/<id>?answer=<call>&autoAudio=1, is the page's cue.
 // The page takes that cue only after asking {t:'call.accepted'}, answered {t:'call.accepted', callId} with the ring whose Accept was
 // tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026).
+// 21.1.69: before it answers a ring another PC made, the page says {t:'call.pc', pc}; the app moves it to that PC and answers
+// the same message (movePage); 'status' says callPc:true.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -46,6 +48,7 @@ import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Base64;
 import android.util.Log;
 import android.view.HapticFeedbackConstants;
@@ -123,6 +126,8 @@ final class NativePort {
     private String crash;
     /** The page reported live voice (and has not ended it yet). */
     private boolean voice;
+    /** The longest the page waits to be moved to the PC that rang (movePage); the page gives up a little later. */
+    private static final long MOVE_MS = 5_000;
     /** The page's dictation take with the phone's sound (main thread), and the latest 'mix.start' (an older answer is dropped). */
     private MixedMic mix;
     private int mixRound;
@@ -177,6 +182,14 @@ final class NativePort {
     private void sendAccepted() {
         String id = CallSession.callId();
         try { send(new JSONObject().put("t", "call.accepted").put("callId", id == null ? "" : id)); } catch (JSONException ignored) { /* never for a string */ }
+    }
+
+    /** The page answers a ring from another PC: it moves there first (PhoneConnection.pageTo) and hears {t:'call.pc'} once it
+     *  did, or after MOVE_MS. A page with live voice stays where it is. */
+    private void movePage(String pc, long until) {
+        PhoneConnection current = connection.get();
+        if (current == null || voice || current.pageTo(pc) || SystemClock.uptimeMillis() >= until) { send(message("call.pc", "pc", pc)); return; }
+        main.postDelayed(() -> movePage(pc, until), 100);
     }
 
     /** 28.11.2026: the phone's "Include phone audio" switch and its words to the page (Settings › General), in English like the page. */
@@ -286,7 +299,7 @@ final class NativePort {
      */
     void status(String pc, boolean connected, int online, int total, long limitUntil, com.teydralab.autark.android.relay.PhoneFloor floor) {
         try {
-            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("saveMax", PhoneDownloads.LIMIT);
+            status = new JSONObject().put("t", "status").put("connected", connected).put("wake", true).put("hear", true).put("clip", true).put("audioRoute", true).put("callPc", true).put("saveMax", PhoneDownloads.LIMIT);
             if (pc != null) status.put("pc", pc);
             if (total > 0) status.put("online", online).put("total", total);
             if (limitUntil > 0) status.put("limit", limitUntil);
@@ -399,6 +412,7 @@ final class NativePort {
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;
             case "call.audioRoutes": send(CallAudioRoute.message(activity, null)); break;
             case "call.accepted": sendAccepted(); break;
+            case "call.pc": { String pc = text(in, "pc"); if (pc != null) movePage(pc, SystemClock.uptimeMillis() + MOVE_MS); break; }
             case "update.idle": listener.updateIdle(in.optLong("id"), Boolean.TRUE.equals(in.opt("ready"))); break;
             case "phoneAudio": if (in.has("on")) PhoneAudio.set(activity, in.optBoolean("on")); sendPhoneAudio(); break;
             case "mix.start": mixStart(text(in, "id")); break;
