@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.48
 
 Secure mode: the app's own guides for the AI now use its tools directly where they went through a shell command before, so it asks you to allow a step less often. The AI can also read the list of call voices without one.
+Nothing from an older version has to be repaired.
 
 ## 0.3.47
 
