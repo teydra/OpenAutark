@@ -61,6 +61,19 @@ export function offeredVoices(accounts: ReadonlyArray<{ provider: string; enable
 }
 
 /**
+ * The voice for an agent that has none (agents.update voice "auto"): one the fewest teammates have, of the tone the team has
+ * less of, by chance among those – so two voices side by side are told apart blind, and no two companies sound the same.
+ */
+export function freeVoice(offered: readonly CatalogVoice[], teamVoices: ReadonlyArray<string | undefined>, random: () => number = Math.random): CatalogVoice | undefined {
+  const holders = (entry: CatalogVoice) => teamVoices.filter((name) => voiceOn(entry.provider, name) === entry.id).length;
+  const ofTone = (tone: CatalogVoice['tone']) => teamVoices.filter((name) => catalogVoice(name)?.tone === tone).length;
+  const rank = (entry: CatalogVoice) => holders(entry) * 1000 + ofTone(entry.tone);
+  const best = Math.min(...offered.map(rank));
+  const free = offered.filter((entry) => rank(entry) === best);
+  return free[Math.floor(random() * free.length)];
+}
+
+/**
  * The voice `name` has on `provider`: itself when it is one of that provider's, else the voice of the same tone there – the
  * n-th low voice of one list is the n-th low voice of the other (wrapping), so neighbours of one team stay apart while the
  * provider has enough. A name the catalog does not know (an older setting, a speaker number): undefined – the caller's default.

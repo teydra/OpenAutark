@@ -45,6 +45,7 @@ export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from 
 export function notMineLine(name: string): string {
   return `SYSTEM.md is ${name}'s own – they write it themselves. I tell ${name} in a chat what I would change there (chat.direct, or the group we work in), and they take in what fits.`;
 }
+import { freeVoice, offeredVoices } from '../../../shared/model/voice-catalog.ts';
 import { avatarPatch, portraitLine, type AvatarArgs } from './agent-avatar.ts';
 import { HOME_ARG, applyHome, homeAction } from './agent-home.ts';
 import { pinFor } from './agent-pin.ts';
@@ -112,6 +113,12 @@ function placementPatch(args: UpdateArgs, ctx: ToolContext): Partial<Agent> | st
   return patch;
 }
 
+/** A voice of this company's calls for `agentId` that no teammate has (shared/model/voice-catalog.ts freeVoice). */
+function pickVoice(ctx: ToolContext, agentId: string): string | undefined {
+  const team = ctx.services.org.list().filter((agent) => agent.id !== agentId).map((agent) => agent.voice?.name);
+  return freeVoice(offeredVoices(ctx.services.accounts.list()), team)?.id;
+}
+
 const updateAgent = defineTool<UpdateArgs>({
   name: 'agents.update',
   description: 'Changes an agent or myself: name, role, instructions, mode, model, effort, PC, manager. Each agent writes its own SYSTEM.md; to a colleague I say in a chat what I would change.',
@@ -132,7 +139,7 @@ const updateAgent = defineTool<UpdateArgs>({
         description: "emoji ('' = initials), color, or fileId of a portrait my run made; a photo the person chose stays.",
       },
       look: { type: 'string', maxLength: 240, description: "My look line: at least two things visible at thumbnail size (hair outline, face shape or age, collar). '' clears it. Skill agent-portrait." },
-      voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 } }, additionalProperties: false, description: 'Voice name and speed; {} restores defaults. Names depend on the engine. Speed is supported by OpenAI Realtime (0.25–1.5, clamped); Live, Gemini and Talker ignore it. Shared voices speak with the session owner’s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
+      voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 } }, additionalProperties: false, description: 'Voice name and speed; name "auto": the app picks one no teammate has; {} restores defaults. Names depend on the engine. Speed is supported by OpenAI Realtime (0.25–1.5, clamped); Live, Gemini and Talker ignore it. Shared voices speak with the session owner’s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
     },
     additionalProperties: false,
   },
@@ -192,7 +199,7 @@ const updateAgent = defineTool<UpdateArgs>({
     if (args.skills !== undefined) patch.skills = args.skills;
     if (args.team !== undefined) patch.team = args.team;
     if (args.look !== undefined) patch.look = args.look;
-    if (args.voice !== undefined) patch.voice = args.voice; // OrgService validates the name
+    if (args.voice !== undefined) patch.voice = args.voice.name === 'auto' ? { ...args.voice, name: pickVoice(ctx, targetId) } : args.voice; // OrgService validates the name
     let pin: { pin?: string; note?: string } | undefined;
     if (args.effort !== undefined || args.model !== undefined) {
       const checked = args.model === undefined ? undefined : await pinFor(ctx, args.model);

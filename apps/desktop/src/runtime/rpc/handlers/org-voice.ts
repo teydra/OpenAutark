@@ -1,5 +1,5 @@
 // RPC handlers for an agent's own voice (3.4.24 faces & voices, PR B): agents.voices – the voices this company's calls can speak,
-// each with who has it now (the agent's own pick reads it: skill agent-portrait, `wf call agents.voices`) – and agents.voiceSample, the
+// each with who has it now (an agent gets its own with agents.update voice "auto") – and agents.voiceSample, the
 // play button of Settings › agent › Voice: one short English line in the voice, made by the company's speech model and kept in memory
 // per voice, so a second play costs nothing.
 // Owns: these two methods. Never: sets a voice (agents.update does) or stores a sound file.

@@ -9,21 +9,28 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
+import { giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
 import { followUpPass } from '../../../src/runtime/tasks/follow-up.ts';
+import { standstillSince } from '../../../src/runtime/tasks/stuck-escalation.ts';
+import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { needsOf } from '../../../src/runtime/security/tool-gate.ts';
+import { generationTools } from '../../../src/runtime/tools/builtin/media-generate.ts';
 import { personPhoto, avatarPatch } from '../../../src/runtime/tools/builtin/agent-avatar.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
-import { VOICE_CATALOG } from '../../../src/shared/model/voice-catalog.ts';
+import { VOICE_CATALOG, freeVoice, offeredVoices } from '../../../src/shared/model/voice-catalog.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { RESOURCES } from '../store/helpers.ts';
 import { peopleRig } from '../people/rig.ts';
 
 const PHOTO = 'b'.repeat(64);
 
-function rig(options: { hook?: boolean } = {}) {
+/** A company that already had its first answer (the usual one here); `fresh`: a new company that had none. */
+function rig(options: { hook?: boolean; fresh?: boolean } = {}) {
   const h = harness();
+  if (!options.fresh) new KvRepo(h.db).set('onboarding', 'first-answer', { at: h.clock.now() }, h.clock.now());
   const org: Org = new Org({
     db: h.db, bus: h.bus, clock: h.clock, templatesDir: path.join(RESOURCES, 'agents'),
     ...(options.hook === false ? {} : { hired: (agent: Agent) => { giveOwnFaceTask(h.services, agent); } }),
@@ -45,7 +52,7 @@ test('a hire gets its own face task: its own, once, and no ping to the person', 
   assert.equal(rows[0].created_by, dev.id, 'the agent made it for itself');
   const view = h.tasks.get(rows[0].id)!;
   assert.equal(view.title, FACE_TASK_TITLE);
-  assert.equal(view.notes, 'Open the skill agent-portrait and follow it.\nI have no face and voice of my own yet; this task is mine, the person is not asked.', 'the skill holds the steps; the note holds only the way in and the reason');
+  assert.match(view.notes, /^Open the skill agent-portrait and follow it\.\nI have no face and voice of my own yet; this task is mine, the person is not asked\.\nDice the app rolled for my portrait: [^\n]+\.$/, 'the skill holds the steps; the note holds only the way in, the reason and the dice');
   assert.deepEqual(h.notified, [], 'the person hears nothing');
   assert.equal(view.status, 'waiting', 'it starts in a short wait: the first chat is not held up behind a portrait');
   assert.equal(view.waitingOn?.until, h.clock.now() + FACE_START_MS);
@@ -131,7 +138,7 @@ test('"Make a new portrait" twice: two tasks (fresh keys), each starting now, ea
   for (const view of asked) {
     assert.equal(view.title, NEW_PORTRAIT_TITLE);
     assert.equal(view.assigneeId, dev.id);
-    assert.equal(view.notes, 'Open the skill agent-portrait and follow it.\nThe person asked me for a new portrait.');
+    assert.match(view.notes, /^Open the skill agent-portrait and follow it\.\nThe person asked me for a new portrait\.\nDice the app rolled for my portrait: [^\n]+\.$/);
     assert.equal(view.waitingOn, undefined, 'no wait: it starts now');
   }
   assert.equal(new Set(h.db.all<{ client_id: string }>("SELECT client_id FROM tasks WHERE client_id LIKE 'new-portrait:%'").map((row) => row.client_id)).size, 2);
@@ -232,10 +239,81 @@ test('a hire gets face and voice in ONE task, once; an agent that picked its voi
   assert.equal(faceTasks(dev.id).length, 1, 'no second task');
 });
 
-test('the skill picks the voice from agents.voices and sets it with agents.update – the list lives only in the catalog', () => {
+test('the skill leaves the voice to the app (agents.update voice "auto") – the list lives only in the catalog', () => {
   const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
-  assert.match(skill, /wf call agents\.voices/);
-  assert.match(skill, /`agents\.update` with `voice: \{ name:/);
+  assert.match(skill, /`agents\.update` with `voice: \{ name: "auto" \}`/);
   assert.doesNotMatch(skill, /\bnever\b/i);
   for (const entry of VOICE_CATALOG) assert.doesNotMatch(skill, new RegExp(`\\b${entry.id}\\b`, 'i'), entry.id);
+});
+
+// ----------------------------------------------------------------------- 10.12.2026: the first answer never waits on a face
+
+test('no step of the face and voice path needs a shell or a permission', async () => {
+  const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
+  assert.doesNotMatch(skill, /shuf|Get-Random|shell roll|wf call|shell\.exec/i);
+  // the dice the app rolls fit the lists the skill holds
+  for (const [list, sparks] of Object.entries(PORTRAIT_DICE)) {
+    const line = skill.split('\n').find((entry) => entry.trim().startsWith(`**${list}** (${sparks}):`));
+    assert.ok(line, `${list} (${sparks})`);
+    assert.deepEqual([...line.matchAll(/(?:: | · )(\d+) /g)].map((match) => Number(match[1])), Array.from({ length: sparks }, (_, i) => i + 1), list);
+  }
+  const { h, org, manager, faceTasks } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const dice = /Dice the app rolled for my portrait: (.+)\./.exec(h.tasks.get(faceTasks(dev.id)[0].id)!.notes)![1].split(', ').map((one) => one.split(' '));
+  assert.deepEqual(dice.map(([list]) => list), Object.keys(PORTRAIT_DICE));
+  for (const [list, number] of dice) assert.ok(Number(number) >= 1 && Number(number) <= PORTRAIT_DICE[list as keyof typeof PORTRAIT_DICE], `${list} ${number}`);
+  // its tools ask the gate for nothing
+  const ctx = { services: h.services, agent: org.get(dev.id)!, conversationId: undefined } as never;
+  const calls: Array<[string, Record<string, unknown>]> = [['agents.list', {}], ['agents.update', { look: 'x', avatar: { fileId: 'c'.repeat(64) } }], ['agents.update', { voice: { name: 'auto' } }], ['media.image', { prompt: 'a face' }]];
+  for (const [name, args] of calls) {
+    const tool = [...agentTools, ...generationTools].find((entry) => entry.name === name)!;
+    assert.deepEqual(needsOf(tool, args, tool.describe!(args as never, ctx), { agentId: dev.id }), [], name);
+  }
+  // voice "auto": a real voice of the company's calls that no teammate has
+  org.update(manager.id, { voice: { name: 'cedar' } });
+  Object.assign(h.services, { accounts: { list: () => [] }, modes: { get: () => ({ key: 'manager', name: 'Manager', tools: ['*'] }) }, permissions: { check: async () => ({ effect: 'allow' }) }, runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined }, secrets: { redact: (text: string) => text } });
+  const registry = new Registry({ services: () => h.services });
+  for (const tool of agentTools) registry.register(tool);
+  const out = await registry.call('agents.update', { voice: { name: 'auto' } }, { agent: org.get(dev.id)!, runId: 'run_now', mode: 'manager', signal: new AbortController().signal, status: () => {} }, 'call_1');
+  assert.ok(!out.isError, JSON.stringify(out.content));
+  const picked = VOICE_CATALOG.find((entry) => entry.id === org.get(dev.id)!.voice!.name);
+  assert.equal(picked?.provider, 'openai');
+  assert.equal(picked?.tone, 'high', 'the tone the team has less of');
+});
+
+test('a free voice is one nobody has; with all taken, one the fewest have', () => {
+  const offered = offeredVoices([]);
+  const all = offered.map((entry) => entry.id);
+  const last = all[all.length - 1];
+  assert.equal(freeVoice(offered, all.slice(0, -1))!.id, last);
+  assert.equal(freeVoice(offered, [...all, ...all.slice(0, -1)])!.id, last);
+  assert.notEqual(freeVoice(offered, [], () => 0)!.id, freeVoice(offered, [], () => 0.99)!.id, 'by chance: companies do not all sound the same');
+});
+
+test('in a new company the face task waits for the person\'s first answer, not for a clock', () => {
+  const { h, org, manager, faceTasks } = rig({ fresh: true });
+  Object.assign(h.services, { settings: { get: () => ({ onboarding: { completed: true }, profile: { language: 'en' } }) }, prompts: { text: () => 'hello' } });
+  const off = startFirstAnswer(h.services, () => giveTeamFaceTasks(h.services)); // as main.ts wires it
+  giveTeamFaceTasks(h.services);
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const ids = [manager.id, dev.id].map((agentId) => faceTasks(agentId)[0].id);
+  const pass = () => followUpPass(h.tasks as never, () => true, true);
+  h.clock.advance(3 * 24 * 3600_000);
+  pass();
+  for (const id of ids) {
+    assert.equal(h.tasks.get(id)!.status, 'waiting', 'days later: still no answer, still not open');
+    assert.equal(h.tasks.get(id)!.waitingOn!.until, undefined, 'no time at all, not even a default one');
+    assert.equal(standstillSince(h.tasks as never, (h.tasks as never as { repo: { get(id: string): never } }).repo.get(id), h.clock.now()), undefined, 'not "stuck work" for a manager to look at');
+  }
+  const chat = h.chats.create({ title: 'First', agentIds: [manager.id], createdBy: 'human' });
+  h.chats.send({ conversationId: chat.id, body: 'What is on my list?', authorId: 'human', authorKind: 'human' });
+  pass();
+  assert.equal(h.tasks.get(ids[0])!.waitingOn!.until, undefined, 'asking is not enough');
+  h.chats.postAgentMessage(chat.id, manager.id, 'run_1', { body: 'Here is your list.' });
+  const starts = ids.map((id) => h.tasks.get(id)!.waitingOn!.until! - h.clock.now()).sort((a, b) => a - b);
+  assert.deepEqual(starts, [FACE_START_MS, FACE_START_MS + FACE_STAGGER_MS], 'after the answer: the usual short wait, one after the other');
+  h.clock.advance(FACE_START_MS + FACE_STAGGER_MS);
+  pass();
+  for (const id of ids) assert.equal(h.tasks.get(id)!.status, 'open');
+  off();
 });

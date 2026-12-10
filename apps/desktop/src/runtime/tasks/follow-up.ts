@@ -1,5 +1,6 @@
 // A deadline on a wait is a one-shot follow-up, not an appointment or an automatic reopening. The one exception is a delayed
-// start (`opens`): nothing is awaited but the time itself, so the task opens then.
+// start (`opens`): nothing is awaited but the time itself, so the task opens then. A delayed start without a time waits for
+// whoever sets it (org/own-face.ts) – it gets no default one.
 // Owns: the default deadline and the persisted one-shot delivery of dated waits. Never: ends a wait on something outside.
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -43,7 +44,7 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
       const wait = task?.waitingOn;
       if (!task || task.status !== 'waiting' || !wait || wait.followedUp) continue;
       let at = wait.until;
-      if (at === undefined && wait.on === 'outside') {
+      if (at === undefined && wait.on === 'outside' && !wait.opens) {
         const until = nextFollowUp(now, dayZone(s));
         t.emit(t.mutate(id, (draft) => { draft.waitingOn = { ...wait, until }; }));
         at = until;

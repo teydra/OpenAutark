@@ -17,6 +17,7 @@ Nothing from an older version has to be repaired.
 
 ## 0.3.45
 
+Faces and voices: an AI making its face and voice no longer asks you for any permission (before, Secure mode asked to run a shell command, and your first question could wait behind that question). The app now rolls the portrait's dice and picks the voice itself. In a new company these tasks start only after an AI has finished its first reply to you, and the task now opens by itself when its short wait ends. A face task that an older version left waiting starts by itself; nothing to repair.
 Models: the owner can approve a direct Anthropic API key for prepaid credits on this PC after checking that its Anthropic account has a credit balance, no payment method, and no auto-reload. With paid fallback off, Autark uses the approved key only when all eligible plans report their included quota is exhausted. If the key changes or its credits run out, Autark waits for the owner to check and confirm it again. Other API keys stay blocked.
 Models: one failed connection to a cloud AI provider no longer pauses that account for 5 minutes. The work is tried again after about a minute; only three unanswered requests in a row count as an outage and pause the account.
 Sign-in: after a PC wakes, starts or is online again, Autark waits up to 3 minutes for your other PCs to bring a newer sign-in before it asks anyone to sign in to Codex or Claude Code again – no sign-in task and no woken agent when the login arrives by itself. A PC without a linked PC asks at once, as before.
