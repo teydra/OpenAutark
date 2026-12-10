@@ -86,6 +86,6 @@ test("the first run's card lists these connections, with both ways out on a fail
 
 test('why Continue is grey stands on the card, not in a tooltip', () => {
   const card = source('onboarding/AiCard.tsx');
-  assert.match(card, /<StatusLine text=\{silent \? CONTINUE_WAITS : unsigned \? CONTINUE_UNSIGNED : undefined\} \/>/);
+  assert.match(card, /<StatusLine text=\{silent \? CONTINUE_WAITS : unpaid \? CONTINUE_UNPAID : unsigned \? CONTINUE_UNSIGNED : undefined\} \/>/);
   assert.doesNotMatch(card, /title=\{silent/);
 });
