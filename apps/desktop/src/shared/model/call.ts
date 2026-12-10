@@ -237,8 +237,7 @@ export interface LiveCall {
 }
 
 /** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). */
-export type CallSignal = { op: 'hello' } | { op: 'bye' } | { op: 'offer' | 'answer'; sdp: string }
-  /** Meetings v2: what the sender sends beside its microphone – the agents' live voice, its camera or screen (people-media.ts). */;
+export type CallSignal = { op: 'hello' } | { op: 'bye' } | { op: 'offer' | 'answer'; sdp: string };
 /** Team-Call: a PC window this window hears and is heard by in a call (callHolder form) and its person's name. */
 export interface CallPeer { id: string; name: string }
 /** CallPersonState.id prefix of another person's legs in a call (their PC's profile name; display only). */
@@ -248,7 +247,7 @@ export const MAX_CALL_SDP = 12 * 1024;
 
 /** Team-Call: the signal a value is, else undefined (checked on both PCs). */
 export function callSignal(value: unknown): CallSignal | undefined {
-  const o = value as { op?: unknown; sdp?: unknown; voice?: unknown; video?: unknown } | null;
+  const o = value as { op?: unknown; sdp?: unknown } | null;
   if (o?.op === 'hello' || o?.op === 'bye') return { op: o.op };
   if ((o?.op === 'offer' || o?.op === 'answer') && typeof o.sdp === 'string' && o.sdp.length > 0 && o.sdp.length <= MAX_CALL_SDP) return { op: o.op, sdp: o.sdp };
   return undefined;

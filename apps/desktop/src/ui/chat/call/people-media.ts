@@ -82,10 +82,13 @@ export class PeerSlots {
     if (codecs.length) for (const slot of [this.camera, this.screen]) try { slot?.setCodecPreferences?.(codecs); } catch { /* use browser defaults */ }
   }
 
-  /** Which of the connection's tracks this is. */
-  role(slot: SlotLike | undefined): 'mic' | 'voice' | 'camera' | 'screen' {
-    const at = slot ? this.pc.getTransceivers().filter((other) => other.mid !== null).indexOf(slot) : 0;
-    return at === 1 ? 'voice' : at === 2 ? 'camera' : at === 3 ? 'screen' : 'mic';
+  /** Which of the connection's tracks this is (a `kind` track of that slot); null: a fifth m-line or a kind that does not fit the slot. */
+  role(slot: SlotLike | undefined, kind: string | undefined): 'mic' | 'voice' | 'camera' | 'screen' | null {
+    if (!slot) return 'mic';
+    const at = this.pc.getTransceivers().filter((other) => other.mid !== null).indexOf(slot);
+    if (at === 0) return 'mic';
+    const role = at === 1 ? 'voice' : at === 2 ? 'camera' : at === 3 ? 'screen' : null;
+    return role && (kind === 'audio') === (role === 'voice') && (kind === 'audio' || kind === 'video') ? role : null;
   }
 
   /** Puts `out` on the slots (null: that slot sends nothing); resolves once it is there. */
@@ -126,7 +129,7 @@ export class PeerSlots {
     });
   }
 
-  /** A remote slot; tracks report their current activity through mute/unmute. */
+  /** The stream of a remote slot; what shows is what the peer's media-state message says (select), nothing else. */
   got(role: 'voice' | 'camera' | 'screen', stream: MediaStream): void { this.heard[role] = stream; }
 
   select(value: 'camera' | 'screen' | 'off', voiceOn: boolean): void {
@@ -135,15 +138,14 @@ export class PeerSlots {
   }
 
   media(): PeerMedia {
-    const active = (stream?: MediaStream): boolean => !!stream?.getTracks().some((track) => !track.muted && track.readyState !== 'ended');
     const { camera, screen } = this.heard;
     const voice = this.voiceOn ? this.heard.voice : undefined;
     const kind = this.selected === 'off' ? null : this.selected;
     const video = kind === 'screen' ? screen : camera;
     return {
       ...(voice ? { voice } : {}),
-      voiced: active(voice),
-      ...(video && kind && active(video) ? { video: { kind, stream: video } } : {}),
+      voiced: !!voice,
+      ...(video && kind ? { video: { kind, stream: video } } : {}),
     };
   }
 }

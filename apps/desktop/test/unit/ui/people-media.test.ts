@@ -12,7 +12,7 @@ import { callSignal, type CallRecord, type CallSignal } from '../../../src/share
 import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
 import { PeopleSeen, peopleSpeaking, peopleVideo, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
 import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
-import { scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
+import { PeerSlots, scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
 import { SPEAKING_HOLD_MS } from '../../../src/ui/chat/call/people-speaking.ts';
 import { callShare } from '../../../src/ui/chat/call/call-view.ts';
 import { openVoiceOut, peerVoiced, voiceOut } from '../../../src/ui/chat/call/voice-out.ts';
@@ -277,6 +277,7 @@ test('media control starts off, ignores invalid data and clears on close without
   channel.send('{"kind":"screen","id":"other"}');
   assert.equal(h.b.media.at(-1)?.video?.kind, 'camera');
   h.alex.setVideo(null);
+  await settle();
   assert.equal(h.b.media.at(-1)?.video, undefined);
   h.alex.setVideo({ kind: 'screen', track: track('video') });
   await settle();
@@ -294,4 +295,59 @@ test('an already-open answerer channel publishes its current video state without
   await h.connect();
   assert.equal(h.a.media.at(-1)?.video?.kind, 'screen');
   await h.close();
+});
+
+test('a message on the channel of a connection that a hello replaced changes nothing', async () => {
+  const h = pair();
+  h.alex.setVideo({ kind: 'screen', track: track('video') });
+  await h.connect();
+  assert.equal(h.b.media.at(-1)?.video?.kind, 'screen');
+  const old = h.a.peers.at(-1)!.channel!;
+  const offered = h.a.peers.length;
+  h.alex.receive(B, { op: 'hello' });
+  await settle();
+  assert.equal(h.a.peers.length, offered + 1, 'a hello makes A offer anew');
+  const seen = h.b.media.length;
+  const before = h.b.media.at(-1);
+  old.send('1:camera');
+  old.send('0:off');
+  assert.equal(h.b.media.length, seen);
+  assert.equal(h.b.media.at(-1), before);
+  await h.close();
+});
+
+test('the agents\' voice that is on before the connection opens shows as voiced once the channel opens', async () => {
+  const h = pair();
+  h.alex.setVoice(track('audio'));
+  await h.connect();
+  await settle();
+  assert.equal(h.b.media.at(-1)?.voiced, true);
+  await h.close();
+});
+
+test('a connection that failed or closed stops showing what its peer sent', async () => {
+  const h = pair();
+  h.alex.setVideo({ kind: 'camera', track: track('video') });
+  h.alex.setVoice(track('audio'));
+  await h.connect();
+  await settle();
+  assert.equal(h.b.media.at(-1)?.video?.kind, 'camera');
+  assert.equal(h.b.media.at(-1)?.voiced, true);
+  const receiver = h.b.peers.at(-1)!;
+  receiver.connectionState = 'failed';
+  receiver.onconnectionstatechange?.();
+  assert.equal(h.b.media.at(-1)?.video, undefined);
+  assert.equal(h.b.media.at(-1)?.voiced, false);
+  await h.close();
+});
+
+test('a slot knows its role only by place and kind: a fifth m-line and a wrong kind belong to no role', () => {
+  const peer = new FakePeer();
+  const kinds = ['audio', 'audio', 'video', 'video', 'video'] as const;
+  const slots = kinds.map((kind) => { const slot = peer.addTransceiver(kind, { direction: 'sendrecv' }); slot.mid = String(peer.slots.length - 1); return slot; });
+  const media = new PeerSlots(peer);
+  assert.deepEqual(slots.map((slot, at) => media.role(slot, kinds[at])), ['mic', 'voice', 'camera', 'screen', null]);
+  assert.equal(media.role(slots[1], 'video'), null);
+  assert.equal(media.role(slots[2], 'audio'), null);
+  assert.equal(media.role(undefined, undefined), 'mic');
 });

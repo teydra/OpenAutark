@@ -12,8 +12,8 @@
 // again by the offerer, up to RETRIES times on the one waiting rule (shared/flow/again.ts). Mute (mute.ts) disables the microphone track; leaving closes every
 // connection and the microphone.
 // Meetings v2 (10.12.2026): audio and video. The same connection also carries the agents' live voice this window plays and
-// its camera or screen (people-media.ts: three slots made with the first offer, swapped without negotiating again; what
-// camera and screen use distinct slots). Mute stays the microphone's alone.
+// its camera or screen (people-media.ts: three slots made with the first offer, swapped without negotiating again;
+// camera and screen each have their own slot). Mute stays the microphone's alone.
 // Owns: the peer connections of this window's call and their negotiation. Never: who is in the call (the runtime), what
 // goes on the slots (people-call.ts hands it in) or the voice a live engine hears (media-leg.ts: its own microphone only).
 
@@ -153,8 +153,7 @@ export class PeopleAudio {
     this.sending = next;
     if (this.closed) return;
     for (const link of this.links.values()) {
-      this.publish(link);
-      void link.slots.send(next);
+      void link.slots.send(next).then(() => this.publish(link));
     }
   }
 
@@ -181,7 +180,7 @@ export class PeopleAudio {
       channel.onmessage = (event) => {
         if (this.links.get(id) !== link || link.channel !== channel) return;
         const state = typeof event.data === 'string' ? /^([01]):(off|camera|screen)$/.exec(event.data) : null;
-        if (!state || state[0] !== event.data) return;
+        if (!state) return;
         link.slots.select(state[2] as VideoState, state[1] === '1');
         this.deps.media?.(id, link.slots.media());
       };
@@ -197,17 +196,21 @@ export class PeopleAudio {
     if (!offerer) pc.ondatachannel = (event) => bind(event.channel);
     pc.ontrack = (event) => {
       if (this.links.get(id) !== link) return;
-      const role = link.slots.role(event.transceiver);
+      const role = link.slots.role(event.transceiver, event.track?.kind);
+      if (!role) return;
       if (role === 'mic') { if (event.streams[0]) this.deps.play(id, event.streams[0]); return; }
       if (!event.track) return;
       link.slots.got(role, this.deps.stream?.(event.track) ?? new MediaStream([event.track]));
-      const update = () => { if (this.links.get(id) === link) this.deps.media?.(id, link.slots.media()); };
-      event.track.addEventListener('mute', update);
-      event.track.addEventListener('unmute', update);
-      event.track.addEventListener('ended', update);
-      update();
+      this.deps.media?.(id, link.slots.media());
     };
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && this.links.get(id) === link) void this.again(id, link).catch(() => undefined); };
+    pc.onconnectionstatechange = () => {
+      if (this.links.get(id) !== link) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        link.slots.select('off', false);
+        this.deps.media?.(id, link.slots.media());
+      }
+      if (pc.connectionState === 'failed') void this.again(id, link).catch(() => undefined);
+    };
     const stream = await this.microphone();
     if (this.links.get(id) !== link) return undefined;
     const track = stream?.getAudioTracks()[0];

@@ -31,15 +31,16 @@ let open: VoiceOut | null = null;
 /** The mix for the voice of `conversationId`'s call, on `context` (the one that opened before closes); null: not possible here. */
 export function openVoiceOut(conversationId: string, context: AudioContext | null): VoiceOut | null {
   open?.close();
+  if (!context) return null;
   let destination: MediaStreamAudioDestinationNode;
-  try { destination = context!.createMediaStreamDestination(); } catch { return null; }
+  try { destination = context.createMediaStreamDestination(); } catch { return null; }
   const track = destination.stream.getAudioTracks()[0];
   if (!track) return null;
   const mix: VoiceOut = {
     tap: (stream) => {
       try {
-        const source = context!.createMediaStreamSource(stream);
-        const gain = context!.createGain();
+        const source = context.createMediaStreamSource(stream);
+        const gain = context.createGain();
         source.connect(gain);
         gain.connect(destination);
         return { mute: (on) => { gain.gain.value = on ? 0 : 1; }, off: () => { source.disconnect(); gain.disconnect(); } };

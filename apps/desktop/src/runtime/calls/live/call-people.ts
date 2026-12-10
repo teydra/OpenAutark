@@ -11,8 +11,6 @@ import type { CallAgentState, CallPersonState } from '../../../shared/model/call
 import type { RuntimeServices } from '../../contracts.ts';
 import { callRowId, writeCallRow } from '../call-row.ts';
 
-export { LEG_PERSON };
-
 /**
  * The people on a call row's legs: this PC owner's legs (their proven person, else – an older row – their profile name or
  * none) as HUMAN_ID, every other person by their name – each with their own devices, the holder's first. The owner without
