@@ -230,14 +230,14 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   const shared = syncedSettings(settings as unknown as Settings);
   assert.equal(shared['preferences.memoryAwareTurns'], undefined, 'the memory switch stays on each PC');
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'preferences.memoryAwareTurns': false }), {});
-  for (const key of ['calls.audioPort', 'calls.audioPortNumber']) assert.equal(shared[key], undefined, `${key}: a door into one PC stays there`);
+  for (const key of ['calls.audioPort', 'calls.audioPortNumber', 'calls.phone']) assert.equal(shared[key], undefined, `${key}: a door into one PC stays there`);
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'calls.audioPort': true, 'calls.audioPortNumber': 5555 }), {}, "another PC's port switch is not taken");
   const units: string[] = [];
   for (const section of SECTIONS) {
     if (['devices', 'pwa', 'security', 'usage'].includes(section.key)) { assert.equal(shared[section.key], undefined, `${section.key} stays on each PC`); continue; }
     if (section.free) { assert.deepEqual(shared[section.key], { prv_1: { kind: 'openai' } }, `${section.key} travels whole`); continue; }
     assert.deepEqual(Object.keys((shared[section.key] ?? {}) as object).sort(), [...(SECTION_FORM[section.key] ?? [])].sort(), `${section.key}: the frozen form (a section added later: units only)`);
-    for (const key of section.keys) if (!SECTION_FORM[section.key]?.includes(key.key) && !(section.key === 'preferences' && LOCAL_PREFERENCE_KEYS.includes(key.key)) && !(section.key === 'calls' && key.key.startsWith('audioPort'))) units.push(`${section.key}.${key.key}`);
+    for (const key of section.keys) if (!SECTION_FORM[section.key]?.includes(key.key) && !(section.key === 'preferences' && LOCAL_PREFERENCE_KEYS.includes(key.key)) && !(section.key === 'calls' && (key.key.startsWith('audioPort') || key.key === 'phone'))) units.push(`${section.key}.${key.key}`);
   }
   assert.deepEqual(Object.keys(shared).filter((name) => name.includes('.')).sort(), units.sort(), 'each other key as its own unit');
   assert.ok(units.includes('profile.notes') && units.includes('notifications.computerUse'), 'the two keys older PCs know as units');

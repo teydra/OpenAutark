@@ -9,6 +9,7 @@ import type { FloorSettings, FloorState } from './call-floor.ts';
 import type { CallShare } from './call-share.ts';
 import type { CallRing, CallState } from './call.ts';
 import type { VoiceMouth } from './call-voice-keys.ts';
+import type { PhoneAnswerSettings } from './phone-answer.ts';
 
 // ------------------------------------------------------------------ who is in the call
 
@@ -388,6 +389,7 @@ export interface CallSettings {
   audioPort: boolean;
   audioPortNumber?: number;
   floor?: Partial<FloorSettings>; // turn-taking between agents (call-floor.ts); absent = FLOOR_SETTINGS_DEFAULT
+  phone?: PhoneAnswerSettings; // 3.1.161: the AI answers the person's phone calls (phone-answer.ts); this PC's own
 }
 export const CALL_SETTINGS_DEFAULT: CallSettings = { ringNight: 'display', audioPort: false };
 /** "stop" counts at the start of an utterance, "stop" and phrases as a clause of their own, the rest when nothing else is said (stop-detector.ts). */
