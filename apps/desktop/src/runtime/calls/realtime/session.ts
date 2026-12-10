@@ -134,7 +134,7 @@ export class RealtimeCalls {
     }
     if (signal?.aborted) throw new WorkforceError('unavailable', 'The device left.');
     // B-081: a call it takes is taken once the provider is open – a start that fails leaves the ring ringing for the voice conversation.
-    const callId = take ?? this.deps.log.start(conversationId, device, signal);
+    const callId = take ?? this.deps.log.start(conversationId, device, signal, undefined, { handoff: true }); // calls.realtimeOpen is the call button's tap (call-start.ts): an explicit Join
     const session: Session = { id: newId('rts', this.s.clock.now()), conversationId, device, callId, holder: take ? undefined : this.deps.log.holder(callId), agentId, model: choice.model, queue: [], seq: 0, waiters: new Set(), off: [], told: new Set() };
     this.sessions.set(session.id, session);
     // From now on the device leaving ends it – also while the key is read and the provider connects.
@@ -250,7 +250,7 @@ export class RealtimeCalls {
    */
   private taken(session: Session, callId: string, signal: AbortSignal | undefined): Taken | undefined {
     try {
-      const attached = this.deps.log.attach(session.conversationId, callId, session.device, signal ? { signal } : {});
+      const attached = this.deps.log.attach(session.conversationId, callId, session.device, { ...(signal ? { signal } : {}), handoff: true }); // the call button's tap: its own call comes here with its sound
       session.holder = attached.holder; // only the holder gets this far with a voice (openSocket): a later take ends this session
       return attached.taken;
     } catch (error) {
