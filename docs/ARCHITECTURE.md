@@ -2503,10 +2503,11 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   answers what the field reads afterwards (masked; a password field is not read back). A line the person types into the
   bubble (3.4.13) is the reverse of `phone.say`: the app sends `phoneUse.line {job, id, text}` for the exact run the bubble
   showed (paired phone only; refused `not_found` when phone use is off or that run no longer holds this phone; `id` is the
-  app's durable client id, a resend is the same line); `phone/bubble-input.ts` keeps it until that run's next `phone.*` result,
-  which names it with an opaque one-use `pb_…` id and ends a pending `phone.wait`/question – no chat line. The answer is a
-  `<chat to="pb_…">` block or `chat.send` to that id, from that run only, once: it shows in the same bubble through the
-  `phone.say` transport and never reaches a chat. Setup over adb (installing it
+  app's durable client id, a resend is the same line); `phone/bubble-input.ts` hands it over at once with `dispatcher.tell` to
+  that exact running turn (main lane or split part, read at its next step; `not_found` when no such run works on this PC; a turn
+  that ends without reading it posts the line as the person's line into the agent's 1:1) – no chat line otherwise. The answer is
+  the run's own `phone.say`, which shows in the same bubble. A PC from before `phoneUse.line` answers "Unknown method.": the app
+  then sends the same words with `messages.send` into the step's `chat`. Setup over adb (installing it
   through the shell, pairing, `adb tcpip`) is the skill `phone-adb`; the app phone's facts are the skill `phone-access`.
 * **Computer use** (`runtime/computer`): a persistent Windows helper (PowerShell with UI Automation,
   `resources/computer/windows-helper.ps1`) and a Linux AT-SPI helper. Tools: screenshot, windows, ui_tree, act (by

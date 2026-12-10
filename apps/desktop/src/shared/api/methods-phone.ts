@@ -48,9 +48,6 @@ export const PHONE_SAY_MAX = 120;
 /** The longest line the person can type into the bubble (the app's field keeps the same cap). */
 export const PHONE_LINE_MAX = 8000;
 
-/** What a reply to a bubble line is addressed to: `<chat to="pb_…">`, a one-use destination the line's tool result names. */
-export const BUBBLE_REPLY_PREFIX = 'pb_';
-
 /** The most buttons one question carries, and the longest label (the app keeps the same). */
 export const PHONE_SAY_BUTTONS_MAX = 8;
 export const PHONE_BUTTON_MAX = 40;
@@ -112,11 +109,11 @@ declare module '../api/methods.ts' {
     'phoneUse.attach': { params: PhoneUseAttach; result: { pcs: PhonePc[] } };
     /**
      * 3.4.13: the person's line from the use bubble, for the ONE run that holds this phone (`job` = the run id the bubble was
-     * showing; `id` = the app's durable client id, so a resend after a lost answer delivers once). It reaches that run in the
-     * next phone.* result – no chat line. Refused with `not_found` (final) when that run does not hold this phone any more or
-     * phone use is off; `input` is the opaque id a reply is addressed to.
+     * showing; `id` = the app's durable client id, so a resend after a lost answer delivers once). It goes to that run's
+     * running turn at once (dispatcher.tell, main lane or part), read at its next step – no chat line; its answer is that run's phone.say. Refused
+     * with `not_found` (final) when that run does not hold this phone, is not running on this PC or phone use is off.
      */
-    'phoneUse.line': { params: { job: string; id: string; text: string }; result: { ok: true; input: string } };
+    'phoneUse.line': { params: { job: string; id: string; text: string }; result: { ok: true } };
     /** A diagnostic event from the paired phone. */
     'phone.log': { params: { id: string; at: string; event: string; fields: Record<string, string | number | boolean> }; result: { ok: true } };
     /** The paired phone itself (the iPhone web app, which has no phone use): my PCs it pins and tunnels to. */

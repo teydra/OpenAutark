@@ -109,7 +109,7 @@ final class BubbleChat {
         return german ? "An: Deine Aufgaben" : "To: Your tasks";
     }
 
-    /** phoneUse.line: the person's line for the exact run that holds the phone (the PC puts it into that run's next phone.* result,
+    /** phoneUse.line: the person's line for the exact run that holds the phone (the PC tells it to that running turn at once,
      *  no chat line). `job` is the run id the bubble showed, `id` the outbox entry's durable client id (the PC answers a repeat
      *  with the first, so a resend after a lost answer delivers once), `text` trimmed and at most TEXT_MAX. */
     static Map<String, Object> holdLine(String job, String words, String clientId) {
@@ -154,6 +154,11 @@ final class BubbleChat {
         String text = words == null ? "" : words.replaceAll("\\s+$", "");
         if (note == null || note.isEmpty()) return text;
         return text.isEmpty() ? note : text + " " + note;
+    }
+
+    /** True when a PC refused a call because it has no such method (a PC from before it: not_found "Unknown method."). */
+    static boolean unknownMethod(String refusal) {
+        return refusal != null && refusal.startsWith("Unknown method");
     }
 
     /** True when a PC refused the send only for not knowing `from` (a PC from before rebuild tasks P7: "Invalid parameter "params.from""). */

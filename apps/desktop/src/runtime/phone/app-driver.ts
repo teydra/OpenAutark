@@ -30,7 +30,9 @@ import { phoneLink } from './link.ts';
 import type { PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
 import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
-import { BubbleInputs, takesBubble } from './bubble-input.ts';
+import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
+import { phoneGone, phoneLate } from './late.ts';
+export { phoneGone, phoneLate }; // the lines of a step that got no answer moved to late.ts (the 450-line cap)
 
 export const APP_PHONE_TIMEOUT_MS = 20_000;
 /** A question in the bubble: the phone waits 60 s for ✓ or ✕, plus the way there and back. */
@@ -51,6 +53,8 @@ export interface AppPhonesDeps {
   bus: Pick<Bus, 'on' | 'emit'>;
   /** The device list (names of phones). */
   devices(): Device[];
+  /** Where a line typed into the bubble goes: the run's turn, else the chat (bubble-input.ts lineDeps); without it no line is taken. */
+  lines?: Pick<BubbleInputDeps, 'tell' | 'post'>;
   timeoutMs?: number;
   idleMs?: number;
   timers?: { set(fn: () => void, ms: number): unknown; clear(handle: unknown): void };
@@ -65,31 +69,6 @@ interface Step { deviceId: string; job?: string; drops: number; acts: boolean; f
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
 const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat']);
-
-/** After a step was sent and no answer came (task_cjh2j9p3, 0.3.28): the PC cannot tell whether the phone ran it, so an
- *  acting step says it may have run and to look before repeating it – a second tap or a second typed text is real. */
-const MAY_HAVE_RUN = 'The step was sent, so it may have run: look at the phone with phone.ui_tree or phone.screenshot before repeating it.';
-
-/** What I read when a step got no answer in `ms` (task_fcse84jh, S9 01.12.2026: the link dropped while the app was in
- *  front and the screen on, yet the line guessed "closed by the system, or the screen locked"): a socket of that phone
- *  that ended while the step waited is named as the likely cause; without one, the connection comes first among the guesses.
- *  `acts` (default): the step changes the phone (tap, type, open …) – it was sent, so it may have run (task_cjh2j9p3). */
-export function phoneLate(ms: number, dropped: boolean, acts = true): string {
-  const s = Math.round(ms / 1000);
-  const why = dropped
-    ? `The phone did not answer within ${s} s: its connection to this PC dropped while the step waited.`
-    : `The phone did not answer within ${s} s: its connection may have dropped, or the system closed the app, or the screen is locked.`;
-  return acts
-    ? `${why} ${MAY_HAVE_RUN} phone.devices shows whether it is connected.`
-    : `${why} phone.devices shows whether it is connected; then I read it again.`;
-}
-
-/** What I read when the phone's last socket ended while a step of it waited (task_cjh2j9p3). */
-export function phoneGone(acts = true): string {
-  return acts
-    ? `The phone went offline before it answered this step. ${MAY_HAVE_RUN} phone.devices shows when it is back.`
-    : 'The phone went offline before it answered this step. phone.devices shows when it is back; then I read it again.';
-}
 
 const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
 
@@ -109,8 +88,8 @@ export class AppPhones implements PhoneDriver {
   private readonly steps: PendingCalls<Step>;
   /** Runs that sent a step, and the phones they used: each hears 'done' when its run ends. */
   private readonly jobs = new Map<string, Set<string>>();
-  /** The person's lines from the bubble and the answers to them (bubble-input.ts); phone/tools.ts reads them into results. */
-  readonly inputs = new BubbleInputs({ ready: (deviceId) => this.useOf(deviceId) === 'on', show: async (deviceId, job, text, by) => { await this.say(deviceId, text, undefined, { job, by }); } });
+  /** The runs that hold a phone and the person's lines from its bubble (bubble-input.ts, 3.4.13). */
+  readonly inputs = new BubbleInputs({ ready: (deviceId) => this.useOf(deviceId) === 'on', tell: async (...args) => this.deps.lines?.tell(...args) ?? 'held', post: (chat, text) => this.deps.lines?.post(chat, text) });
   private readonly idle = new Map<string, unknown>();
   /** How often a socket of each phone ended (task_fcse84jh): a step that sees the count change while it waits names the drop. */
   private readonly drops = new Map<string, number>();
@@ -309,8 +288,8 @@ export class AppPhones implements PhoneDriver {
     const by = step?.by?.replace(/\s+/g, ' ').trim().slice(0, 60);
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
-      if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, by); this.unidle(step.job); }
-      this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) });
+      if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by, chat: step.chat }); this.unidle(step.job); }
+      this.deps.bus.emit('phoneUse.request', { deviceId, id: id as string, op, args, deadlineMs: deadline, ...(step?.job ? { job: step.job } : {}), ...(by ? { by } : {}), ...(step?.chat ? { chat: step.chat } : {}) }); // goes with the first phone-use minApp ≥ 0.3.49: chat in the request (an older app sends the line there)
     }, {
       id: `pu_${randomBytes(8).toString('hex')}`, meta: { deviceId, ...(step?.job ? { job: step.job } : {}), drops: this.drops.get(deviceId) ?? 0, files: op === 'files', acts: op === 'files' ? args.action === 'finish' && typeof args.sha256 === 'string' : !READS.has(op) },
       deadline, signal: step?.signal, stopped: () => new WorkforceError('cancelled', 'Cancelled.'),

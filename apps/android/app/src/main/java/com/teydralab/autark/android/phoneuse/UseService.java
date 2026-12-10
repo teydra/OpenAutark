@@ -251,7 +251,7 @@ public final class UseService extends AccessibilityService {
         synchronized (state) { holds = state.ownsBubble(holder); open = asking; openRun = askRun; }
         Runnable lost = () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); };
         if (button == null || !holds || holder.job == null) { lost.run(); return; }
-        button.line(holder.job, words, () -> {
+        button.line(holder.job, holder.chat, words, () -> {
             boolean answers;
             synchronized (state) {
                 answers = open != null && asking == open && holder.equals(openRun);
@@ -264,13 +264,13 @@ public final class UseService extends AccessibilityService {
     interface Step { Object run() throws UseError; }
 
     /** Admit a step while UseLink still holds its channel lock. Only short state/UI updates here, never wait on Android. */
-    Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by) throws UseError {
+    Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by, String chat) throws UseError {
         boolean say = "say".equals(op);
         boolean ask = say && Boolean.TRUE.equals(args.get("ask"));
         List<String> buttons = say ? SayChoices.of(args.get("buttons"), ask) : Collections.emptyList();
         boolean question = say && SayChoices.asks(args.get("buttons"), ask);
         String line = say ? sayLine(Json.str(args, "text")) : null;
-        UseState.Run step = new UseState.Run(owner, job);
+        UseState.Run step = new UseState.Run(owner, job, chat);
 
         synchronized (state) {
             if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {

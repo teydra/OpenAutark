@@ -13,5 +13,6 @@ export function phoneStep(ctx: ToolContext): PhoneStepOptions {
   let chat: string | undefined;
   // findOrCreateDirect makes the person's 1:1 with this agent when it does not exist yet.
   try { chat = findOrCreateDirect(ctx.services, HUMAN_ID, ctx.agent.id); } catch { /* no 1:1 here */ }
-  return { signal: ctx.signal, job: ctx.runId, by: ctx.agent?.name, ...(chat ? { chat } : {}) };
+  // goes with the first phone-use minApp ≥ 0.3.49: the chat (an older app sends the line there) and findOrCreateDirect above
+  return { signal: ctx.signal, job: ctx.runId, agent: ctx.agent?.id, by: ctx.agent?.name, ...(chat ? { chat } : {}) };
 }

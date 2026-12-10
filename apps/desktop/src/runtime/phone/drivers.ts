@@ -15,7 +15,6 @@ import { WorkforceError } from '../../shared/errors.ts';
 import type { PhoneDevice } from './uiautomator.ts';
 import type { PhoneFileStep } from './files.ts';
 import type { AppPhones } from './app-driver.ts';
-import type { BubbleInputs } from './bubble-input.ts';
 import type { AdbPhone } from './adb.ts';
 import type { CheckPhone, MaintainPhone } from './maintenance.ts';
 import { appMaintenance } from './app-maintenance.ts';
@@ -38,7 +37,7 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wakeup', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'fileStep' | 'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'inputs'>>): Adb & PhonesHere & MaintenancePhone & { fileStep?: PhoneFileStep; inputs?: BubbleInputs } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'fileStep' | 'record' | 'gesture' | 'hardwareModel' | 'maintainStep'>>): Adb & PhonesHere & MaintenancePhone & { fileStep?: PhoneFileStep } {
   /**
    * The app phone that is the same phone as this ADB serial, when its phone use is on – and only then (06.12.2026, S23: no
    * bubble, flicker). Only the app has a bubble, and it carries the person's Pause and ✕. Worse, `uiautomator dump` (every
@@ -118,7 +117,6 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
     disconnect: (serial) => adb.disconnect(serial),
     discover: () => adb.discover(),
     fileStep: app.fileStep?.bind(app),
-    inputs: app.inputs,
     here: () => ({ app: app.serials(), adb: adb.attached() }),
     adbInstalled: () => adb.installed(),
   };

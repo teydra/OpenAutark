@@ -276,7 +276,7 @@ public final class UseLink {
     }
 
     /** One step's admission and run (the deadline's worker): refused once its run finished or the service changed meanwhile. */
-    private Object runStep(UseService service, String op, Map<String, Object> params, StepOrder.Ticket ticket, String by) throws UseService.UseError {
+    private Object runStep(UseService service, String op, Map<String, Object> params, StepOrder.Ticket ticket, String by, String chat) throws UseService.UseError {
         if (!UpdatePhoneGate.beginStep())
             throw new UseService.UseError("unavailable", "Autark is installing its update. Try again when the phone reconnects.");
         try {
@@ -285,7 +285,7 @@ public final class UseLink {
                 if (stopped || service != UseService.current()) throw new UseService.UseError("cancelled", "Phone use stopped on the phone.");
                 if (!UseConsent.agreed(context)) throw new UseService.UseError("off", "The person has not yet agreed to the phone-use disclosure in the app.");
                 if (!order.take(ticket)) throw new UseService.UseError("cancelled", FINISHED);
-                step = service.beginStep(owner, op, params, ticket.job, by);
+                step = service.beginStep(owner, op, params, ticket.job, by, chat);
             }
             return step.run();
         } finally { UpdatePhoneGate.endStep(); }
@@ -310,7 +310,7 @@ public final class UseLink {
         }
         // StepDeadline: the step runs on its worker within its limit, so one app that hangs never holds the later steps
         long limit = StepDeadline.limitMs(op, Boolean.TRUE.equals(params.get("ask")), UseService.ASK_MS, Json.num(params, "durationMs", 0));
-        try { reply.result(deadline.run(() -> runStep(service, op, params, ticket, Json.str(request, "by")), limit)); }
+        try { reply.result(deadline.run(() -> runStep(service, op, params, ticket, Json.str(request, "by"), Json.str(request, "chat")), limit)); }
         catch (StepDeadline.Late late) { reply.error("timeout", StepDeadline.lateMessage(op, late.ms)); }
         catch (UseService.UseError error) { reply.error(error.code, String.valueOf(error.getMessage())); }
         catch (InterruptedException stopped) { Thread.currentThread().interrupt(); reply.error("cancelled", "Phone use stopped on the phone."); }

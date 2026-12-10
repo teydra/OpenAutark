@@ -210,24 +210,23 @@ test('phone.log crosses the real RPC server with multiline fields', async (t) =>
   assert.ok((await phone.request('phone.log', { ...item, fields: { nested: {} } })).error);
 });
 
-test('phoneUse.line (3.4.13): only the paired phone itself, for a run that holds it – once per client id, never a chat', async () => {
-  const shown: unknown[][] = [];
-  const inputs = new BubbleInputs({ ready: () => true, show: async (...args) => { shown.push(args); } });
-  inputs.hold('run_a', 'dev_phone0000001');
+test('phoneUse.line (3.4.13): only the paired phone itself, for a run that holds it – once per client id, told to that run, never a chat', async () => {
+  const told: unknown[][] = [];
+  const inputs = new BubbleInputs({ ready: () => true, tell: async (...args) => { told.push(args); return 'all'; }, post: () => assert.fail('no chat line') });
+  inputs.hold('run_a', 'dev_phone0000001', { agent: 'agent_1', chat: 'ch_1' });
   const { call } = setup({}, { phones: { inputs } });
   const line = { job: 'run_a', id: 'c1', text: 'take the second link' };
   await rejects(call('phoneUse.line', line, OWNER), 'forbidden');
   await rejects(call('phoneUse.line', line, LAN), 'forbidden');
   await rejects(call('phoneUse.line', line, { ...PHONE, deviceId: 'dev_browser0001' }), 'forbidden');
-  const first = await call('phoneUse.line', line, PHONE);
-  assert.match(first.input, /^pb_/);
-  assert.equal(first.ok, true);
-  assert.equal((await call('phoneUse.line', line, PHONE)).input, first.input, 'a resend is the same line');
+  assert.deepEqual(await call('phoneUse.line', line, PHONE), { ok: true });
+  assert.deepEqual(await call('phoneUse.line', line, PHONE), { ok: true }, 'a resend is the same line');
+  assert.deepEqual([told.length, told[0].slice(0, 2)], [1, ['agent_1', 'run_a']]);
   await rejects(call('phoneUse.line', { ...line, id: 'c2', job: 'run_other' }, PHONE), 'not_found'); // a run that does not hold this phone
   inputs.finished('run_a');
   await rejects(call('phoneUse.line', { ...line, id: 'c3' }, PHONE), 'not_found'); // the run ended
   for (const invalid of [{ ...line, id: '' }, { ...line, job: '' }, { ...line, text: '' }, { ...line, extra: 1 }, { job: 'run_a', id: 'x' }, { ...line, text: 'x'.repeat(8001) }]) await rejects(call('phoneUse.line', invalid, PHONE), 'bad_request');
-  assert.deepEqual(shown, []);
+  assert.equal(told.length, 1);
 });
 
 test('phoneUse.line without a phone service on this PC is not_found', async () => {

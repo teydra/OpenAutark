@@ -13,7 +13,6 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { stripIdle } from '../../agents/chat-out.ts';
 import { lineTarget, postLine, type ChatLevel } from '../../agents/chat-line.ts';
-import { BubbleInputs } from '../../phone/bubble-input.ts';
 import { lineList, linesSince, seenOf, withPerson, type NewLine } from '../../agents/pre-send.ts';
 import { defineTool, internal } from './util.ts';
 
@@ -52,7 +51,7 @@ const sendMessage = defineTool<SendArgs>({
     properties: {
       to: {
         anyOf: [{ type: 'string', minLength: 1, maxLength: 200 }, { type: 'array', items: { type: 'string', minLength: 1, maxLength: 100 }, minItems: 1, maxItems: MAX_TARGETS }],
-        description: 'A chat id (ch_…) or a task id (its thread), or a list; default this chat. pb_… answers a line the person typed in the phone bubble (the id a phone result gave me).',
+        description: 'A chat id (ch_…) or a task id (its thread), or a list; default this chat.',
       },
       text: { type: 'string', minLength: 1, maxLength: 60_000 },
       level: { type: 'string', enum: ['normal', 'push', 'quiet'], description: 'push: a notification on phone and PC; quiet: history only, wakes nobody.' },
@@ -74,18 +73,7 @@ const sendMessage = defineTool<SendArgs>({
     const failed: Array<{ to: string; why: string }> = [];
     const heldIn: Array<{ chatId: string; newLines: string }> = [];
     const fileNotes = new Set<string>();
-    const shown: string[] = [];
     for (const to of targets) {
-      // 3.4.13: `pb_…` answers a line the person typed in the phone bubble – shown there once, no chat line (phone/bubble-input.ts).
-      if (BubbleInputs.addresses(to)) {
-        try {
-          const inputs = ctx.services.phones?.inputs;
-          if (!inputs) throw new Error('No phone is connected to this PC.');
-          await inputs.reply(to, ctx.runId, body);
-          shown.push(to);
-        } catch (error) { failed.push({ to, why: error instanceof Error ? error.message : String(error) }); }
-        continue;
-      }
       const where = lineTarget(ctx.services, ctx.agent.id, to);
       if (!('conversationId' in where)) {
         failed.push({ to, why: 'refused' in where ? where.refused : `I am no member of a chat ${to} (chat.list shows mine; chat.direct opens my 1:1 with a colleague).` });
@@ -105,9 +93,9 @@ const sendMessage = defineTool<SendArgs>({
       }
     }
     const files = fileNotes.size ? { files: `${[...fileNotes].join(' ')} The text went out without them.` } : {};
-    const rest = { ...(shown.length ? { shownInBubble: shown } : {}), ...(failed.length ? { failed } : {}), ...files };
+    const rest = { ...(failed.length ? { failed } : {}), ...files };
     if (heldIn.length) return json({ ok: false, held: true, heldIn, next: HELD_NEXT, ...(sent.length ? { sent } : {}), ...rest });
-    if (!sent.length && !shown.length) return { ...failure(`Nothing was sent. ${failed.map((item) => `${item.to}: ${item.why}`).join(' ')}`), structured: { ok: false, sent, failed } };
+    if (!sent.length) return { ...failure(`Nothing was sent. ${failed.map((item) => `${item.to}: ${item.why}`).join(' ')}`), structured: { ok: false, sent, failed } };
     return json({ ok: failed.length === 0, sent, ...rest });
   },
 });

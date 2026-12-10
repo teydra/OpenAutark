@@ -2351,17 +2351,17 @@ final class TodoButton {
 
     /**
      * The line written into the use bubble (UseBubble, main thread): through this same outbox, so a dead link loses nothing,
-     * but as one phoneUse.line for the run `job` that holds the phone, never a task or a chat line. `taken` runs on the main
+     * but as one phoneUse.line for the run `job` that holds the phone, never a task (`chat`: for a PC from before phoneUse.line). `taken` runs on the main
      * thread once the PC has it; `lost` when the PC says that run no longer holds the phone (or refuses it for good).
      */
-    void line(String job, String words, Runnable taken, Runnable lost) {
+    void line(String job, String chat, String words, Runnable taken, Runnable lost) {
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
         String company = company();
         run(() -> {
             Outbox.Entry entry;
             try {
-                entry = outbox.putLine(company, job, BubbleLock.body(words, BubbleLock.noted(choice, wasLocked)), System.currentTimeMillis());
+                entry = outbox.putLine(company, job, chat, BubbleLock.body(words, BubbleLock.noted(choice, wasLocked)), System.currentTimeMillis());
             } catch (IOException | RuntimeException error) {
                 android.util.Log.w("autark", "bubble line failed: " + error.getClass().getName());
                 main.post(() -> {

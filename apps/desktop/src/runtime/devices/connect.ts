@@ -52,6 +52,7 @@ import { browserReader } from '../browser/read-page.ts';
 import { AdbPhone, adbOverride, type AdbDeps } from '../phone/adb.ts';
 import '../contracts/phones.ts';
 import { AppPhones } from '../phone/app-driver.ts';
+import { lineDeps } from '../phone/bubble-input.ts';
 import { mergedPhones } from '../phone/drivers.ts';
 import { DiscoveryResponder, discover, loopbackOnly } from './discovery.ts';
 import type { DeviceIdentity } from './identity.ts';
@@ -279,7 +280,7 @@ export function createDevices(input: DevicesInput): Devices {
   remote.refresh();
 
   // Hands, eyes and the phone for agents (executed here or on a linked PC).
-  const appPhones = new AppPhones({ bus: s.bus, devices: () => s.devices.list() });
+  const appPhones = new AppPhones({ bus: s.bus, devices: () => s.devices.list(), lines: lineDeps(() => s) });
   // The ADB phones attached here changed (seen whenever adb runs – no tracking of its own): my other PCs hear it.
   const adbChanged = () => { void announceCaps().catch(() => undefined); };
   const phone = mergedPhones(new AdbPhone({ ...input.adb, log: s.log, ...adbOverride(), changed: adbChanged }), appPhones);

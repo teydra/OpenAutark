@@ -7,7 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.49
 
-Phone bubble: a line you type in the bubble now goes to the exact agent run that holds your phone – also a split part – and its answer to that line shows in the same bubble, without the agent having to use phone.say. Other chat replies are not mirrored there. An older phone app still sends the line to the chat as before.
+Phone bubble: a line you type in the bubble now goes to the exact agent run that holds your phone – also a split part – at once, even when the run makes no more phone calls; the answer shows in the same bubble when the agent answers with phone.say. Other chat replies are not mirrored there. An older phone app, or an older PC, still gets the line as a chat line as before.
 Nothing from an older version has to be repaired.
 
 ## 0.3.48

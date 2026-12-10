@@ -1,27 +1,42 @@
-// 3.4.13: the person's line from the phone bubble reaches the ONE run that holds the phone, in its next phone.* result, and only
-// the answer addressed to that line (pb_…) shows in the same bubble – once, from that run, no chat line either way
-// (Sara's S9 run 10.12.2026: the line went to the main chat and the part holding the phone never read it).
-// Owns: these assertions only. Never: a real phone, engine or dispatcher.
+// 3.4.13: the person's line from the phone bubble goes at once, with dispatcher.tell, to the ONE run that holds the phone – the part
+// that does, never the main run beside it – and a line the run ended without reading is posted into the agent's 1:1; the answer is
+// that run's own phone.say (Sara's S9 run 10.12.2026: the line went to the main chat and the part holding the phone never read it).
+// Owns: these assertions only. Never: a real phone, engine or dispatcher (a fake tell stands for dispatcher.tell).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from '../context/fixture.ts';
 import { recordingBus } from '../devices/fakes.ts';
 import { AppPhones } from '../../../src/runtime/phone/app-driver.ts';
+import { lineDeps } from '../../../src/runtime/phone/bubble-input.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
-import { ChatOutbox } from '../../../src/runtime/agents/chat-out.ts';
-import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
+import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolContext, ToolOutput } from '../../../src/runtime/tools/types.ts';
 
 const PHONE = 'dev_phone0000001';
 const OTHER = 'dev_phone0000002';
 const SEEN = { interactive: true, locked: false, biometric: false, pkg: 'org.example.notes', title: 'Notes' };
 
-function rig(stateResult: () => unknown = () => SEEN) {
+interface Told { agentId: string; runId: string; text: string; onLost: () => void }
+
+/** `running`: the runs this PC works on now (main lane and parts) – dispatcher.tell answers 'held' for any other. */
+function rig(running: string[] = ['run_a', 'run_b'], stateResult: () => unknown = () => SEEN) {
   const f = fixture();
   const { bus } = recordingBus();
-  const phones = new AppPhones({ bus, devices: () => [{ id: PHONE, name: 'Pixel 8' }, { id: OTHER, name: 'Pixel 7' }] as never });
+  const told: Told[] = [];
+  const posted: Array<[string, string]> = [];
+  const lines = {
+    tell: async (agentId: string, runId: string, text: string, onLost: () => void) => {
+      if (!running.includes(runId)) return 'held' as const;
+      told.push({ agentId, runId, text, onLost });
+      return 'all' as const;
+    },
+    post: (chat: string, text: string) => { posted.push([chat, text]); },
+  };
+  const phones = new AppPhones({ bus, devices: () => [{ id: PHONE, name: 'Pixel 8' }, { id: OTHER, name: 'Pixel 7' }] as never, lines });
   const requests: PhoneUseRequest[] = [];
   bus.on('phoneUse.request', (request) => {
     requests.push(request);
@@ -37,120 +52,109 @@ function rig(stateResult: () => unknown = () => SEEN) {
     const out = await tools.find((tool) => tool.name === name)!.run(args, ctxOf(runId)) as ToolOutput;
     return out.content.map((part) => (part as { text: string }).text).join('\n');
   };
-  const said = () => requests.filter((request) => request.op === 'say');
-  const inputOf = (text: string) => /pb_[A-Za-z0-9_-]+/.exec(text)?.[0];
   const ended = (id: string) => bus.emit('run.upserted', { id, status: 'done' } as never);
-  return { f, phones, bus, requests, run, said, inputOf, ended, ctxOf };
-}
-
-/** A `<chat to>` block of a run goes through the real outbox. */
-async function blockFrom(r: ReturnType<typeof rig>, runId: string, to: string, body: string): Promise<void> {
-  const out = new ChatOutbox(r.f.services, { agentId: r.f.vid.id, runId });
-  out.text(`<chat to="${to}">${body}</chat>`);
-  await out.done();
+  const chat = findOrCreateDirect(f.services, HUMAN_ID, f.vid.id);
+  return { f, phones, bus, requests, run, told, posted, ended, chat, say: () => requests.filter((request) => request.op === 'say') };
 }
 
 const tap = (r: ReturnType<typeof rig>, runId: string) => r.run(runId, 'phone.tap', { x: 1, y: 2, serial: PHONE });
+const accept = (r: ReturnType<typeof rig>, job: string, id: string, text: string, device = PHONE) => r.phones.inputs.accept(device, { job, id, text });
 
-test('a line reaches only the run that holds the phone, in its next phone result, once', async () => {
+test('MUST 1: a line is told to the run at once – no further phone call needed – and nothing goes to a chat', async () => {
   const r = rig();
   await tap(r, 'run_a');
-  await tap(r, 'run_b');
-  const first = r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c1', text: ' take the second link ' });
-  assert.match(first.input, /^pb_/);
-  assert.doesNotMatch(await tap(r, 'run_b'), /second link/, 'another run on the same phone never reads it');
-  const forA = await tap(r, 'run_a');
-  assert.match(forA, /The person wrote from the phone bubble: "take the second link"/);
-  assert.equal(r.inputOf(forA), first.input);
-  assert.doesNotMatch(await tap(r, 'run_a'), /second link/, 'given out once');
+  await accept(r, 'run_a', 'c1', ' take the second link ');
+  assert.equal(r.told.length, 1, 'handed over without a next phone.* result');
+  assert.deepEqual([r.told[0].agentId, r.told[0].runId], [r.f.vid.id, 'run_a']);
+  assert.match(r.told[0].text, /The person wrote from the phone bubble: "take the second link"/);
+  assert.match(r.told[0].text, new RegExp(`phone\\.say \\{text\\} \\(serial ${PHONE}\\)`));
+  assert.deepEqual(r.posted, [], 'the line was told, so no chat line');
+  assert.doesNotMatch(await tap(r, 'run_a'), /second link/, 'a phone result carries no line any more');
 });
 
-test('a resend of the same client id is the same line: the same id, nothing queued twice', async () => {
+test('MUST 1: the run ended without reading the line – it is posted as the person’s line into the agent’s 1:1', async () => {
   const r = rig();
   await tap(r, 'run_a');
-  const one = r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c1', text: 'hello' });
-  assert.equal(r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c1', text: 'hello' }).input, one.input);
-  const out = await tap(r, 'run_a');
-  assert.equal(out.split('"hello"').length - 1, 1, out);
-  assert.equal(r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c1', text: 'hello' }).input, one.input, 'also after it was read');
-  assert.doesNotMatch(await tap(r, 'run_a'), /hello/);
+  await accept(r, 'run_a', 'c1', 'are you done?');
+  r.told[0].onLost();
+  assert.deepEqual(r.posted, [[r.chat, 'are you done?']]);
 });
 
-test('a run that never used this phone, another phone and an ended run get no line', async () => {
+test('MUST 1: no such run on this PC (a linked PC’s run) is not_found, so the bubble says not sent', async () => {
+  const r = rig(['run_other']);
+  await tap(r, 'run_a');
+  await assert.rejects(accept(r, 'run_a', 'c1', 'hi'), { code: 'not_found' });
+  assert.deepEqual([r.told.length, r.posted.length], [0, 0]);
+});
+
+test('SHOULD 2: main run and its part both run, the part holds the phone: only the part gets the line', async () => {
+  const r = rig(['run_main', 'run_part']);
+  await r.phones.state(PHONE, { job: 'run_main' }, true); // the main run only reads the phone – it does not hold it
+  await tap(r, 'run_part');
+  await accept(r, 'run_part', 'c1', 'use the other app');
+  assert.deepEqual(r.told.map((item) => item.runId), ['run_part'], 'tell called with the part’s run id, never the main’s');
+  await assert.rejects(accept(r, 'run_main', 'c2', 'x'), { code: 'not_found' });
+  assert.equal(r.told.length, 1);
+});
+
+test('lines for a run that holds another phone, never held one, or ended are refused; a read does not hold', async () => {
   const r = rig();
   await tap(r, 'run_a');
-  const refuse = (device: string, job: string) => assert.throws(() => r.phones.inputs.accept(device, { job, id: `${device}${job}`, text: 'x' }), { code: 'not_found' });
-  refuse(PHONE, 'run_never');
-  refuse(OTHER, 'run_a'); // run_a holds PHONE, not OTHER
-  r.ended('run_a');
-  refuse(PHONE, 'run_a');
-});
-
-test('a read of the phone does not make its run the holder', async () => {
-  const r = rig();
   await r.phones.state(PHONE, { job: 'run_state' }, true);
-  assert.throws(() => r.phones.inputs.accept(PHONE, { job: 'run_state', id: 'c', text: 'x' }), { code: 'not_found' });
-});
-
-test('with phone use off nothing is accepted', async () => {
-  const r = rig();
-  await tap(r, 'run_a');
-  r.bus.emit('phoneUse.attached', { deviceId: PHONE, on: false, model: 'Pixel 8', ready: true });
-  assert.throws(() => r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c', text: 'x' }), { code: 'not_found' });
-});
-
-test('an empty or too long line is refused', async () => {
-  const r = rig();
-  await tap(r, 'run_a');
-  assert.throws(() => r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'e', text: '  ' }), { code: 'bad_request' });
-  assert.throws(() => r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'l', text: 'x'.repeat(8001) }), { code: 'bad_request' });
-});
-
-test('the answer to the line shows in the same bubble once, from the run that read it', async () => {
-  const r = rig();
-  await tap(r, 'run_a');
-  r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c1', text: 'which link?' });
-  const input = r.inputOf(await tap(r, 'run_a'))!;
-  await blockFrom(r, 'run_a', input, 'The second one.');
-  assert.equal(r.said().length, 1);
-  assert.deepEqual([r.said()[0].args.text, r.said()[0].job, r.said()[0].deviceId], ['The second one.', 'run_a', PHONE]);
-  await blockFrom(r, 'run_a', input, 'Again.');
-  assert.equal(r.said().length, 1, 'one-use');
-});
-
-test('an answer from another run, to a guessed or unread id, or after the run ended shows nothing', async () => {
-  const r = rig();
-  await tap(r, 'run_a');
-  await tap(r, 'run_b');
-  r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c1', text: 'hi' });
-  await blockFrom(r, 'run_a', 'pb_notyetread', 'early');
-  const input = r.inputOf(await tap(r, 'run_a'))!;
-  await blockFrom(r, 'run_b', input, 'from b');
-  await blockFrom(r, 'run_a', 'pb_guessed12345', 'guess');
-  assert.equal(r.said().length, 0);
+  const refuse = (device: string, job: string) => assert.rejects(accept(r, job, `${device}${job}`, 'x', device), { code: 'not_found' });
+  await refuse(PHONE, 'run_never');
+  await refuse(PHONE, 'run_state');
+  await refuse(OTHER, 'run_a'); // run_a holds PHONE, not OTHER
   r.ended('run_a');
-  await blockFrom(r, 'run_a', input, 'too late');
-  assert.equal(r.said().length, 0);
+  await refuse(PHONE, 'run_a');
+  assert.equal(r.told.length, 0);
 });
 
-test('chat.send to the line id answers in the bubble; another run or a second try is refused', async () => {
+test('a resend of the same client id is handed over once – also while the first is under way', async () => {
   const r = rig();
   await tap(r, 'run_a');
-  r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c1', text: 'hi' });
-  const input = r.inputOf(await tap(r, 'run_a'))!;
-  const send = (runId: string, to: string) => chatTools.find((tool) => tool.name === 'chat.send')!.run({ to, text: 'Hello there' } as never, r.ctxOf(runId));
-  assert.equal((await send('run_b', input)).isError, true);
-  assert.equal(r.said().length, 0);
-  assert.notEqual((await send('run_a', input)).isError, true);
-  assert.equal(r.said().length, 1);
-  assert.equal((await send('run_a', input)).isError, true, 'one-use');
+  await Promise.all([accept(r, 'run_a', 'c1', 'hello'), accept(r, 'run_a', 'c1', 'hello')]);
+  await accept(r, 'run_a', 'c1', 'hello');
+  assert.equal(r.told.length, 1);
+  await accept(r, 'run_a', 'c2', 'hello');
+  assert.equal(r.told.length, 2, 'another client id is another line');
 });
 
-test('phone.wait ends when the app flags the line, and the line is in that very result', async () => {
-  const r = rig(() => ({ ...SEEN, wrote: true }));
+test('with phone use off, and for an empty or too long line, nothing is handed over', async () => {
+  const r = rig();
   await tap(r, 'run_a');
-  r.phones.inputs.accept(PHONE, { job: 'run_a', id: 'c1', text: 'stop, use the other app' });
+  await assert.rejects(accept(r, 'run_a', 'e', '  '), { code: 'bad_request' });
+  await assert.rejects(accept(r, 'run_a', 'l', 'x'.repeat(8001)), { code: 'bad_request' });
+  r.bus.emit('phoneUse.attached', { deviceId: PHONE, on: false, model: 'Pixel 8', ready: true });
+  await assert.rejects(accept(r, 'run_a', 'c', 'x'), { code: 'not_found' });
+  assert.equal(r.told.length, 0);
+});
+
+test('SHOULD 1: the answer is the run’s own phone.say – it shows in that run’s bubble; there is no pb_ route', async () => {
+  const r = rig();
+  await tap(r, 'run_a');
+  await accept(r, 'run_a', 'c1', 'which link?');
+  await r.run('run_a', 'phone.say', { text: 'The second one.', serial: PHONE });
+  assert.deepEqual([r.say()[0].args.text, r.say()[0].job, r.say()[0].deviceId], ['The second one.', 'run_a', PHONE]);
+  assert.doesNotMatch(r.told[0].text, /pb_/);
+});
+
+test('phone.wait ends when the app flags that the person wrote', async () => {
+  const r = rig(['run_a'], () => ({ ...SEEN, wrote: true }));
+  await tap(r, 'run_a');
   const out = await r.run('run_a', 'phone.wait', { for: 'app', value: 'org.example.other', timeoutS: 30, serial: PHONE });
   assert.match(out, /Stopped waiting: the person wrote from the phone bubble\./);
-  assert.match(out, /stop, use the other app/);
+});
+
+test('lineDeps: tell is the dispatcher’s (held when it cannot tell); post is the person’s line with via phone', async () => {
+  const sent: unknown[] = [];
+  const asked: unknown[][] = [];
+  const services = { dispatcher: { tell: async (...args: unknown[]) => { asked.push(args); return 'refused'; } }, chats: { send: (input: unknown) => { sent.push(input); } } } as unknown as RuntimeServices;
+  const deps = lineDeps(() => services);
+  const lost = () => undefined;
+  assert.equal(await deps.tell('agent_1', 'run_1', 'hi', lost), 'refused');
+  assert.deepEqual(asked, [['agent_1', 'run_1', 'hi', lost]]);
+  deps.post('ch_1', 'hello');
+  assert.deepEqual(sent, [{ conversationId: 'ch_1', body: 'hello', authorId: HUMAN_ID, authorKind: 'human', meta: { via: 'phone' } }]);
+  assert.equal(await lineDeps(() => ({ dispatcher: {} }) as unknown as RuntimeServices).tell('a', 'r', 't', lost), 'held');
 });

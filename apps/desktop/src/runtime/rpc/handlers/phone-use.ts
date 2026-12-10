@@ -92,21 +92,21 @@ export function register(table: HandlerTable): void {
     return { pcs: myPcs(ctx.services) };
   });
 
-  // 3.4.13: the person's line from the bubble, for the ONE run that holds this phone (phone/bubble-input.ts): it reaches that run in
-  // its next phone.* result, never a chat. The phone is the paired phone itself (deviceOf), the run must have used exactly this phone.
+  // 3.4.13: the person's line from the bubble, for the ONE run that holds this phone (phone/bubble-input.ts): it goes to that run at
+  // once (dispatcher.tell), never a chat. The phone is the paired phone itself (deviceOf), the run must have used exactly this phone.
   table.add('phoneUse.line', { agent: 'phone', params: {
     type: 'object',
     description: 'The paired phone itself: what the person typed into the bubble, for the run that holds this phone (job) – once per client id.',
     properties: { job: { type: 'string', minLength: 1, maxLength: 128 }, id: { type: 'string', minLength: 1, maxLength: 128 }, text: { type: 'string', minLength: 1, maxLength: PHONE_LINE_MAX } },
     required: ['job', 'id', 'text'], additionalProperties: false,
-  } }, (params, ctx) => {
+  } }, async (params, ctx) => {
     const deviceId = deviceOf(ctx);
     const o = input(params);
     onlyKeys(o, ['job', 'id', 'text']);
     const inputs = ctx.services.phones?.inputs;
     if (!inputs) throw new WorkforceError('not_found', 'Phone use is not available on this PC.');
-    const accepted = inputs.accept(deviceId, { job: text(o, 'job', { max: 128 }), id: text(o, 'id', { max: 128 }), text: text(o, 'text', { max: PHONE_LINE_MAX, multiline: true }) });
-    return { ok: true as const, input: accepted.input };
+    await inputs.accept(deviceId, { job: text(o, 'job', { max: 128 }), id: text(o, 'id', { max: 128 }), text: text(o, 'text', { max: PHONE_LINE_MAX, multiline: true }) });
+    return { ok: true as const };
   });
 
   table.add('phone.pcs', { agent: 'open', params: {

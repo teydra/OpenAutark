@@ -41,10 +41,15 @@ final class UseState {
     static final class Run {
         final Object link;
         final String job;
+        /** The person's 1:1 with the agent (the step's `chat`), only for a PC from before phoneUse.line; not part of the identity. */
+        final String chat;
 
-        Run(Object link, String job) {
+        Run(Object link, String job) { this(link, job, null); }
+
+        Run(Object link, String job, String chat) {
             this.link = link;
             this.job = job != null && !job.isEmpty() ? job : null;
+            this.chat = chat != null && !chat.isEmpty() ? chat : null;
         }
 
         @Override public boolean equals(Object other) {
