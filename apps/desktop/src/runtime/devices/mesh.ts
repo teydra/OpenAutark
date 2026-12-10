@@ -310,8 +310,7 @@ export class DeviceMesh implements DeviceService {
     // mapped address would reach this PC itself first, and the real socket would close as the loser
     const own = new Set((this.repo.get(this.deps.identity.deviceId)?.addresses ?? []).filter(validAddress).map(originOf));
     const direct = [...new Set([...record.addresses, ...(this.meeting?.addresses(record) ?? [])])].filter((address) => validAddress(address) && !own.has(originOf(address)));
-    let way = 'direct'; // the route opened last: the one the link runs over (its log line)
-    const routes: Array<() => Promise<SocketLike>> = [];
+    const routes: Array<() => Promise<SocketLike>> = []; let way = 'direct'; // way: the route opened last, the link's (its log line)
     if (direct.length) routes.push(() => firstOpen(direct.map((address) => () => this.deps.dial(address, record.fingerprint))));
     routes.push(() => { way = 'rtc'; return this.meeting?.rtc?.(record) ?? Promise.reject(new Error('no direct path')); }, () => { way = 'tunnel'; return this.meeting?.tunnel(record) ?? Promise.reject(new Error('not at the meeting server')); });
     const live = () => { const link = this.links.get(deviceId); return link && !link.peer.channel.closed ? link.peer : undefined; };
