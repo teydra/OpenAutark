@@ -1,7 +1,7 @@
 // The one connection form ModelSetup.tsx opens inline under its buttons – "API key" and "Local server" open the same
 // small form with their Provider list (endpoint.ts): Provider → Protocol (only "Other" can change it) → API key (with
 // "Get a key") → URL (fixed for a named service) → Test → Add, which writes settings.json's providers. Test
-// lists the models before saving (accounts.test); a failed test makes Test the filled button until a field changes.
+// sends one tiny chat message before saving (accounts.test); a failed test makes Test the filled button until a field changes.
 // A server the PC scan found fills the local form; "Enter again" on a connection that did not answer fills it with what
 // that one had, never its key. "… added" is said once the new connection answered (connection-check.ts).
 // Owns: this form. Never: keeps a typed key after the form closes or echoes it anywhere.
@@ -25,11 +25,12 @@ const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
 type Status = { text: string; tone?: 'error' | 'ok'; failedTest?: boolean };
 const EMPTY: Status = { text: '' };
 
-/** accounts.test in words: "3 models: a, b, c, …", or why not; a failed one marks Test as the next step. */
+/** accounts.test in words: which model answered the test message, or why a chat would fail; a failed one marks Test as the next step. */
 async function testText(params: { provider: ProviderId; baseUrl?: string; apiKey?: string }): Promise<Status> {
   try {
-    const { models } = await rpc.call('accounts.test', params);
-    return models.length ? { text: modelsText(models), tone: 'ok' } : { text: modelsText(models), tone: 'error', failedTest: true };
+    // the person's own click: it sends one tiny message, also with a key billed per use (the hint below says so)
+    const { models, answered } = await rpc.call('accounts.test', { ...params, allowPaid: true });
+    return models.length ? { text: answered ? `Works – ${answered} answered. ${modelsText(models)}` : modelsText(models), tone: 'ok' } : { text: modelsText(models), tone: 'error', failedTest: true };
   } catch (error) { return { text: errorText(error), tone: 'error', failedTest: true }; }
 }
 
@@ -73,7 +74,7 @@ export function ConnectionForm(props: { kind: FormKind; onDone: () => void; foun
     whenItAnswers(added.id, accounts, () => pushToast({ title: `${label} added` }));
   });
   const id = `add-${props.kind}`;
-  const hint = props.kind === 'api' ? 'The key is stored encrypted on this PC' : 'A model server on this PC or in your network';
+  const hint = props.kind === 'api' ? 'Test sends one tiny message, billed to the key. The key is stored encrypted on this PC' : 'A model server on this PC or in your network';
   return (
     <div class="add-account inline-form">
       <span class="field-label">Provider</span>

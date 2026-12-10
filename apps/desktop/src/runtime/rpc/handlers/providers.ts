@@ -29,7 +29,7 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
-import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
+import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
@@ -40,6 +40,7 @@ import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
+import { chatModelFor } from '../../routing/test-model.ts';
 import { registerCreditApproval } from './credit-approval.ts';
 import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
@@ -302,7 +303,7 @@ export function register(table: HandlerTable): void {
   // B-051: one tiny real turn on exactly this account (accounts/try-turn.ts) – never a routing change.
   table.add('accounts.try', { agent: 'accounts', secure: true, params: {
     type: 'object',
-    description: 'one tiny real tool-less turn on this account (first run\'s "Works – answered in 2 s").',
+    description: 'one tiny real chat turn on this account, on the model a chat would take ("Works – answered in 2 s").',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -311,7 +312,8 @@ export function register(table: HandlerTable): void {
     const s = ctx.services;
     const decision = s.accounts.get(id(o));
     if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision); // no engine: one question of its own protocol
-    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o));
+    const chatModel = (account: Account) => chatModelFor(s, account, s.catalog.list().filter((model) => model.accounts.includes(account.id)));
+    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications, chatModel }, id(o));
   });
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
   table.add('accounts.useReset', { agent: 'accounts', secure: true, params: {
@@ -328,7 +330,7 @@ export function register(table: HandlerTable): void {
   // B-044: the API key form's Test – the key reaches the engine for this one call, never storage or logs.
   table.add('accounts.test', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'lists an API endpoint\'s model ids before it is saved; the key (typed, or a handle secret://<id>) is used for this call only.',
+    description: 'before an API endpoint is saved: lists its model ids and sends one tiny chat message on the model a chat would take; fails with the provider\'s reason. A key billed per use gets no message while paid use is off (untried). The key (typed, or a handle secret://<id>) is used for this call only.',
     properties: {
       provider: {
         type: 'string',
@@ -336,11 +338,15 @@ export function register(table: HandlerTable): void {
       },
       baseUrl: { type: ['string', 'null'] },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
+      allowPaid: { type: ['boolean', 'null'] },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }) }) ?? notFound('Endpoint test');
+    // the cost lock (accounts/paid-lock.ts): only the person's own click on Test pays for its one message while paid use is off
+    const allowPaid = optBool(o, 'allowPaid') === true;
+    if (allowPaid) personOnly(ctx, 'A test that costs money');
+    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }), ...(allowPaid ? { allowPaid } : {}) }) ?? notFound('Endpoint test');
   });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
   table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params)));

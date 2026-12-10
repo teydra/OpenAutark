@@ -105,7 +105,7 @@ export class AnthropicEngine extends HttpEngine {
         hold?.();
         throw new HttpEngineError({ code: 'forbidden', message: 'Anthropic credits ran out. Check the balance and confirm it in Settings › Models.' });
       };
-      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal)
+      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal, undefined, input.explain && { key })
         .catch((error: unknown) => {
           if (hold && error instanceof HttpEngineError && error.data.details?.anthropicCreditExhausted === true) refuseCredit();
           throw error;

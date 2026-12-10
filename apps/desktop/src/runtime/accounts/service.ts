@@ -50,7 +50,7 @@ import { loginIn } from './login-file.ts';
 import { twinMerges, type HomeLogin } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
 import { Resets } from './resets.ts';
-import { testEndpoint, type EndpointTestInput } from './endpoint-test.ts';
+import { testEndpoint, type EndpointTestInput, type EndpointTestResult } from './endpoint-test.ts';
 import { mediaKeyState } from '../media/providers/key-check.ts'; // B-058 i1
 import { reportSignedOut } from './failure.ts';
 import { KeyPresence } from './key-presence.ts';
@@ -330,8 +330,9 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 
-  test(input: EndpointTestInput): Promise<{ models: string[] }> {
-    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo });
+  test(input: EndpointTestInput): Promise<EndpointTestResult> {
+    const { secrets, demo, settings, chatModel } = this.deps;
+    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets, now: () => this.now(), demo, settings, chatModel });
   }
 
   candidates(engine: EngineId, model?: string): Account[] {

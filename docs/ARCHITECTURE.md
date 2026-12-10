@@ -1572,7 +1572,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   a key from an environment variable). Detection scans installed CLIs, their login state, ACP probes and local model
   servers (`detect.ts`); sign-in and sign-out run the official CLIs (browser, or a visible terminal for Copilot and
   Kimi – `sign-in.ts`, `terminal-login.ts`); a status command that gives no answer (a CLI that crashed on a loaded PC)
-  leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn.
+  leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn, and `accounts.test` (the key form, `endpoint-test.ts`) one on a not yet saved endpoint – both on the model a chat would take (`routing/test-model.ts`), a plan on its cheapest.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
   sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s

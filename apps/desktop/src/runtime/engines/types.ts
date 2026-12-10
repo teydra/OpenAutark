@@ -177,6 +177,8 @@ export interface EngineTurnInput {
   /** Rechecks live dispatch policy after engine preparation, immediately before sending inference. */
   beforeDispatch?: () => void;
   signal: AbortSignal;
+  /** A connection test: a refused request keeps the provider's own words, the key removed (`error.details.providerSaid`; the HTTP engines). */
+  explain?: true;
   /** A turn that changes nothing (helpers): Codex opens a read-only sandbox, ACP rejects permission requests. */
   readOnly?: boolean;
   /**
