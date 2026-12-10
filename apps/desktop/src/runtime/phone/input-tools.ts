@@ -52,7 +52,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
 
   const record = defineTool<{ name: string; description: string; serial?: string }>({
     name: 'phone.record_input',
-    description: `Records the person's own private taps or swipes on the phone (a lock pattern, a PIN keypad, a drawing) as a secret I never see. A small red bar shows; the person gets the screen in front of them (an unlock code: phone locked first), taps Start (${RECORD_SECONDS} s), enters it, taps Stop (fresh ${RECORD_SECONDS} s; ↺ redoes, not on the lock screen; ✕ discards). Only Start to Stop is recorded. I get the secret:// handle and a description; phone.enter_input replays it, waking and swiping up itself. Text secrets: secrets.save.`,
+    description: `Records the person's own private taps or swipes on the phone (a lock pattern, a PIN keypad, a drawing) as a secret I never see. A small red bar shows; the person gets the screen in front of them (an unlock code: phone locked first), taps Start (${RECORD_SECONDS} s), enters it, taps Stop (fresh ${RECORD_SECONDS} s; ✕ discards; "Try again" goes back to Start, not on the lock screen). Only Start to Stop is recorded. I get the secret:// handle and a description; phone.enter_input replays it, waking and swiping up itself. Text secrets: secrets.save.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -83,7 +83,7 @@ export function phoneInputTools(adb: PhoneDriver): ToolDef[] {
           return failure(`${/^Cancelled\.?$/.test(error.message) ? 'The recording was stopped by the task or the link, not by the person.' : error.message.slice(0, 300)} Nothing was recorded.`);
         }
         if (error instanceof WorkforceError && error.code === 'timeout') {
-          const said = /^No (Start|Stop) within \d+ s\./.exec(error.message)?.[0] ?? `No Start or Stop within ${RECORD_SECONDS} s.`;
+          const said = /^No (Start|Stop) within \d+ s(?: in all)?\./.exec(error.message)?.[0] ?? `No Start or Stop within ${RECORD_SECONDS} s.`;
           return failure(`${said} Nothing was recorded; I ask the person once more only if they still want it.`);
         }
         // The phone kept nothing: ✓ without a touch, or a touch the app got and the recording missed (review 06.12.2026).

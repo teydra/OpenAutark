@@ -78,14 +78,15 @@ takes taps, a signature drawn with a finger. The person makes it once on their o
 - Use it when a step needs such input again and again. Text goes with `secrets.save` and `phone.type`, a 2FA code with a
   stored TOTP key. Drawing a pattern myself with `phone.swipe` from what I saw is wrong: then I know it.
 - Recording: I ask the person once, then call `phone.record_input {name, description}`. The phone shows a small red bar
-  in their language (they can drag it up or down). It records nothing until they tap Start when the code is in front of
-  them; then they enter it and tap Stop (↺ redoes it, ✕ cancels). They have 90 s to tap Start and a fresh 90 s from Start
-  to tap Stop. For an unlock pattern or PIN I ask them to
-  lock the phone first: it is drawn on the lock screen, and the bar shows over it. There the bar has no ↺: a second
-  try on the real lock screen would count against the lock, so a slip there is ✕ and a new recording. Each touch also reaches the app, so
-  the screen reacts as usual. I get the handle and the description, nothing else. One recording per phone: a second
+  in English (they can drag it up or down). It records nothing until they tap Start when the code is in front of
+  them; then they enter it and tap Stop ("Try again" goes back to Start, ✕ cancels). They have 90 s to tap Start and a
+  fresh 90 s from Start to tap Stop (180 s in all). For an unlock pattern or PIN I ask them to lock the phone first: it
+  is entered on the lock screen, and the bar shows over it. There the bar has no "Try again". A wrong pattern, or a wrong PIN sent with the
+  keypad's OK, needs no new recording, because only the last try is kept; on a keypad without OK a wrong number is ✕
+  and a new recording. Each
+  touch also reaches the app, so the screen reacts as usual. I get the handle and the description, nothing else. One recording per phone: a second
   call is refused while one is open, so I never start another until the first ended – and the end says why (✕, the
-  task stopped, no Start within 90 s, no Stop within 90 s). The phone shows the person "Zeit ist um. Nichts wurde gespeichert." first.
+  task stopped, no Start within 90 s, no Stop within 90 s, or 180 s in all after "Try again"). The phone shows the person "Time is up. Nothing was saved." first.
 - The description is how a later replay finds the right screen: the app or screen and the layout in words ("S9 lock
   screen, 3×3 pattern dots in the lower half"). Never the input, and no hint like "4 digits" (it narrows the guess).
   Autark adds the layout's fingerprint.
