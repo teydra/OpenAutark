@@ -14,6 +14,7 @@ import type { RuntimeServices } from './contracts.ts';
 import type { Host } from './host.ts';
 import type { RpcConnection } from './rpc/connection.ts';
 import { createPaths, ensurePaths } from './system/paths.ts';
+import { clearBrowserTmp } from './secrets/browser-copy.ts';
 import { FileLogger } from './system/log.ts';
 import { systemClock } from './system/clock.ts';
 import { createCore, type Core } from './compose/services.ts';
@@ -87,6 +88,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   // A restore staged by system.restore replaces the data now – before createCore opens the
   // database; a v2 backup's skills go back into the workspace (MM8).
   await restoreAtStart(paths, log, options.host);
+  clearBrowserTmp(paths.temp); // a Login Data copy a crash left behind (secrets/browser-copy.ts)
 
   let port = 0;
   const core = await createCore({ host: options.host, paths, log, version: options.version, fakeEngine: options.fakeEngine, launchToken: options.launchToken, baseUrl: () => `http://127.0.0.1:${port}` });
@@ -188,6 +190,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
     attach: (connection, scope = { kind: 'owner' }) => network.rpc.attach(connection, scope),
     shutdown: (reason) => (closing ??= (async () => {
       log.info('runtime stopping', { reason });
+      clearBrowserTmp(paths.temp);
       powerOff();
       offCliUpdate();
       s.texts?.stop();

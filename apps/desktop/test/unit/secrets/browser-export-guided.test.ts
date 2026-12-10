@@ -6,18 +6,18 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { launchCommand, runGuidedExport } from '../../../src/runtime/secrets/browser-export-guided.ts';
+import { launchCommand, leftExports, runGuidedExport } from '../../../src/runtime/secrets/browser-export-guided.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { registerBrowserImport } from '../../../src/runtime/rpc/handlers/browser-import.ts';
-import { exportAddress, exportInstruction } from '../../../src/shared/model/browser-export.ts';
-import type { ParsedExport } from '../../../src/runtime/secrets/import-parse.ts';
+import { exportAddress, exportInstruction, type BrowserKind } from '../../../src/shared/model/browser-export.ts';
+import { MAX_IMPORT_CHARS, type ParsedExport } from '../../../src/runtime/secrets/import-parse.ts';
 
 const CSV = (user: string, pass: string) => `name,url,username,password,note\nexample.test,https://example.test/,${user},${pass},\n`;
 
@@ -39,7 +39,7 @@ test('only the CSV written after the click is taken, imported and deleted; the o
     const taken: Array<{ parsed: ParsedExport; name: string }> = [];
     const fresh = path.join(t.downloads, 'Chrome Passwords.csv');
     const outcome = await runGuidedExport({
-      downloads: t.downloads, since: Date.now(), settleMs: 50,
+      downloads: t.downloads, browser: 'chrome', since: Date.now(), settleMs: 50,
       launch: async () => { setTimeout(() => writeFileSync(fresh, CSV('probe-user', 'probe-pass-2')), 30); }, // the person clicks Export
       take: async (parsed, name) => { taken.push({ parsed, name }); assert.ok(existsSync(fresh), 'the file is still there while it is imported'); },
     });
@@ -58,7 +58,7 @@ test('the file is deleted even when the import fails; a file that is no password
   try {
     const file = path.join(t.downloads, 'logins.csv');
     await assert.rejects(runGuidedExport({
-      downloads: t.downloads, since: Date.now(), settleMs: 50,
+      downloads: t.downloads, browser: 'chrome', since: Date.now(), settleMs: 50,
       launch: async () => { setTimeout(() => writeFileSync(file, CSV('u', 'p-1')), 20); },
       take: async () => { throw new Error('the vault is closed'); },
     }), /vault is closed/);
@@ -68,7 +68,7 @@ test('the file is deleted even when the import fails; a file that is no password
     const real = path.join(t.downloads, 'Edge Passwords.csv');
     let count = 0;
     const outcome = await runGuidedExport({
-      downloads: t.downloads, since: Date.now(), settleMs: 50,
+      downloads: t.downloads, browser: 'chrome', since: Date.now(), settleMs: 50,
       launch: async () => { setTimeout(() => writeFileSync(notOurs, 'title,year\nA book,2020\n'), 10); setTimeout(() => writeFileSync(real, CSV('u2', 'p-2')), 200); },
       take: async () => { count++; },
     });
@@ -86,13 +86,97 @@ test('cancel and timeout end the wait; an old file alone never imports', async (
     writeFileSync(old, CSV('o', 'p-3'));
     ago(old, 120_000);
     const take = async () => { assert.fail('nothing newer than the click exists'); };
-    assert.equal(await runGuidedExport({ downloads: t.downloads, since: Date.now(), launch: async () => undefined, take, timeoutMs: 120 }), 'timeout');
+    assert.equal(await runGuidedExport({ downloads: t.downloads, browser: 'chrome', since: Date.now(), launch: async () => undefined, take, timeoutMs: 120 }), 'timeout');
     const stop = new AbortController();
-    const waiting = runGuidedExport({ downloads: t.downloads, since: Date.now(), launch: async () => undefined, take, signal: stop.signal });
+    const waiting = runGuidedExport({ downloads: t.downloads, browser: 'chrome', since: Date.now(), launch: async () => undefined, take, signal: stop.signal });
     setTimeout(() => stop.abort(), 30);
     assert.equal(await waiting, 'cancelled');
     assert.ok(existsSync(old));
-    await assert.rejects(runGuidedExport({ downloads: t.downloads, since: Date.now(), launch: async () => { throw new Error('Chrome could not be opened'); }, take }), /could not be opened/);
+    await assert.rejects(runGuidedExport({ downloads: t.downloads, browser: 'chrome', since: Date.now(), launch: async () => { throw new Error('Chrome could not be opened'); }, take }), /could not be opened/);
+  } finally { t.done(); }
+});
+
+/** One wait over a Downloads folder into which `write` puts files after the click; how it ended and what was taken. */
+async function wait(downloads: string, browser: BrowserKind, write: () => void, during: () => void = () => undefined) {
+  const taken: string[] = [];
+  const outcome = await runGuidedExport({
+    downloads, browser, since: Date.now() - 5, settleMs: 30, timeoutMs: 400,
+    launch: async () => { setTimeout(write, 10); },
+    take: async (_parsed, name) => { taken.push(name); during(); },
+  });
+  return { outcome, taken };
+}
+
+test('a symlink is never imported or deleted, and neither is its target', async () => {
+  const t = folder();
+  try {
+    const target = path.join(t.base, 'elsewhere.csv');
+    const link = path.join(t.downloads, 'Chrome Passwords.csv');
+    writeFileSync(target, CSV('u', 'p-s'));
+    assert.deepEqual(await wait(t.downloads, 'chrome', () => symlinkSync(target, link)), { outcome: 'timeout', taken: [] });
+    assert.ok(lstatSync(link).isSymbolicLink());
+    assert.ok(existsSync(target));
+  } finally { t.done(); }
+});
+
+test('only the chosen browser\'s exact export header is taken; any other password CSV stays where it is', async () => {
+  const t = folder();
+  try {
+    const firefox = '"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"\n"https://example.test","u","p-f","","","{g}","1","1","1"\n';
+    const others: Record<string, string> = {
+      'my passwords.csv': 'url,username,password\nexample.test,u,p-1\n',
+      'more passwords.csv': 'name,url,username,password,note,otpauth\nx,https://example.test,u,p-2,,\n',
+      'Title passwords.csv': 'Name,URL,Username,Password\nx,https://example.test,u,p-3\n',
+      'logins.csv': firefox,
+    };
+    const done = await wait(t.downloads, 'chrome', () => { for (const [name, text] of Object.entries(others)) writeFileSync(path.join(t.downloads, name), text); });
+    assert.deepEqual(done, { outcome: 'timeout', taken: [] });
+    assert.deepEqual(readdirSync(t.downloads).sort(), Object.keys(others).sort());
+    rmSync(path.join(t.downloads, 'logins.csv'));
+    assert.deepEqual(await wait(t.downloads, 'firefox', () => writeFileSync(path.join(t.downloads, 'logins.csv'), firefox)), { outcome: 'imported', taken: ['logins.csv'] });
+    const short = () => writeFileSync(path.join(t.downloads, 'Edge Passwords.csv'), '﻿name,url,username,password\r\nx,https://example.test,u,p-4\r\n');
+    assert.deepEqual(await wait(t.downloads, 'edge', short), { outcome: 'imported', taken: ['Edge Passwords.csv'] });
+  } finally { t.done(); }
+});
+
+test('a file over the size limit is left alone; a file put in the taken one\'s place is not deleted', async () => {
+  const t = folder();
+  try {
+    const big = path.join(t.downloads, 'Chrome Passwords big.csv');
+    assert.deepEqual(await wait(t.downloads, 'chrome', () => writeFileSync(big, CSV('u', 'x'.repeat(MAX_IMPORT_CHARS)))), { outcome: 'timeout', taken: [] });
+    assert.ok(existsSync(big));
+    rmSync(big);
+    const file = path.join(t.downloads, 'Chrome Passwords.csv');
+    const other = path.join(t.downloads, 'keep.txt');
+    writeFileSync(other, 'someone else\'s file');
+    const done = await wait(t.downloads, 'chrome', () => writeFileSync(file, CSV('u', 'p-5')), () => renameSync(other, file));
+    assert.equal(done.outcome, 'imported');
+    assert.equal(readFileSync(file, 'utf8'), 'someone else\'s file');
+  } finally { t.done(); }
+});
+
+test('cancelling an export whose CSV had already arrived names it, so the person can delete it', async () => {
+  const t = folder();
+  try {
+    const firefox = path.join(t.base, 'home', '.mozilla', 'firefox');
+    mkdirSync(firefox, { recursive: true });
+    writeFileSync(path.join(firefox, 'profiles.ini'), '[Profile0]\n');
+    writeFileSync(path.join(t.downloads, 'old passwords.csv'), 'a');
+    ago(path.join(t.downloads, 'old passwords.csv'), 60_000);
+    const table = new HandlerTable();
+    const ctx = { scope: { kind: 'owner', person: true }, services: {}, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+    registerBrowserImport(table, () => ({
+      home: path.join(t.base, 'home'), platform: 'linux', downloads: t.downloads, tmp: path.join(t.base, 'tmp'),
+      // the file lands (a moment after the click – file times are coarser than the clock) and the person cancels before it has settled
+      launch: async () => {
+        setTimeout(() => writeFileSync(path.join(t.downloads, 'logins.csv'), 'url,username,password\n'), 20);
+        setTimeout(() => void table.get('secrets.browserCancel')!.handler(undefined as never, ctx), 60);
+      },
+    }));
+    const answer = await table.get('secrets.browserExport')!.handler({ id: 'firefox' } as never, ctx);
+    assert.deepEqual(answer, { outcome: 'cancelled', left: ['logins.csv'] });
+    assert.ok(existsSync(path.join(t.downloads, 'logins.csv')), 'named, not deleted');
+    assert.deepEqual(leftExports(path.join(t.base, 'missing'), 0), []);
   } finally { t.done(); }
 });
 
@@ -109,7 +193,7 @@ test('secrets.browserExport: opens the page, imports the CSV into the catalog, d
     const opened: string[] = [];
     const table = new HandlerTable();
     registerBrowserImport(table, () => ({
-      home: path.join(t.base, 'home'), platform: 'linux', downloads: t.downloads,
+      home: path.join(t.base, 'home'), platform: 'linux', downloads: t.downloads, tmp: path.join(t.base, 'tmp'),
       launch: async (source) => { opened.push(source.page!); setTimeout(() => writeFileSync(path.join(t.downloads, 'logins.csv'), 'url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://example.test,probe-user,probe-pass-4,,,{g},1,1,1\n'), 20); },
     }));
     const ctx = { scope: { kind: 'owner', person: true }, services: { secrets: vault, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;

@@ -15,7 +15,7 @@ import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
-import { withCopy } from '../../../src/runtime/secrets/browser-copy.ts';
+import { browserTmpDir, clearBrowserTmp, withCopy } from '../../../src/runtime/secrets/browser-copy.ts';
 import { decryptValue, deriveKey, PEANUTS, type KeyLookup } from '../../../src/runtime/secrets/browser-keys.ts';
 import { readChromium } from '../../../src/runtime/secrets/browser-read.ts';
 import { scanBrowsers } from '../../../src/runtime/secrets/browser-scan.ts';
@@ -92,13 +92,16 @@ test('scan: every Chromium profile of Local State is its own direct source, name
   } finally { t.done(); }
 });
 
-test('listing counts logins without any key and leaves no copy behind', async () => {
+test('listing opens and copies no Login Data: names from the folders only, until the person picks one', async () => {
   const t = chromeHome();
   try {
-    const listed = await listBrowserSources({ home: t.home, platform: 'linux', tmp: t.tmp, keys: async () => { throw new Error('a count needs no key'); } });
-    assert.deepEqual(listed.map((s) => [s.label, s.logins]), [['Chrome (Person 1)', 2], ['Chrome (Work)', 1]]);
-    assert.ok(listed.every((s) => !('loginData' in s)), 'no file path leaves the runtime');
-    assert.deepEqual(readdirSync(t.tmp), []);
+    // not a database: a listing that opened or counted it would fail or drop the profile
+    writeFileSync(path.join(t.home, '.config', 'google-chrome', 'Default', 'Login Data'), 'never opened by a listing');
+    const tmp = path.join(t.tmp, 'copies');
+    const listed = await listBrowserSources({ home: t.home, platform: 'linux', tmp, keys: async () => { throw new Error('a list needs no key'); } });
+    assert.deepEqual(listed.map((s) => s.label), ['Chrome (Person 1)', 'Chrome (Work)']);
+    assert.ok(listed.every((s) => !('loginData' in s) && !('logins' in s)), 'no file path and no count leaves the runtime');
+    assert.equal(existsSync(tmp), false, 'nothing was copied');
   } finally { t.done(); }
 });
 
@@ -178,17 +181,131 @@ test('the browser rows go through the one import path: stored once, a second tak
   } finally { t.done(); }
 });
 
-test('the browser RPCs are the person\'s own: person-secure, secure – and no agent tool exists for them', () => {
+test('the browser RPCs are the person\'s own: person, secure – and no agent tool exists for them', () => {
   const table = new HandlerTable();
   registerBrowserImport(table, () => ({ home: '/nowhere', platform: 'linux' }));
   for (const method of ['secrets.browserSources', 'secrets.browserImport', 'secrets.browserExport', 'secrets.browserCancel']) {
-    assert.equal(table.needOf(method), 'person-secure', method);
+    assert.equal(table.needOf(method), 'person', method);
     assert.equal(table.get(method)?.rule.secure, true, `${method} is secure`);
     assert.ok(!secretTools.some((tool) => tool.name === method), `${method} is no agent tool`);
   }
   assert.ok(!secretTools.some((tool) => tool.name.startsWith('secrets.browser')));
   const facts = readFileSync(path.join(import.meta.dirname, '..', 'tools', 'tool-facts.table.json'), 'utf8');
   assert.ok(!facts.includes('secrets.browser'), 'not in the agent tool table');
+});
+
+test('an agent\'s call is refused in Trust AI and in Secure mode, a runtime.json token too – the person\'s own call runs', async () => {
+  const table = new HandlerTable();
+  registerBrowserImport(table, () => ({ home: '/nowhere', platform: 'linux', tmp: '/nowhere/tmp' }));
+  const call = (method: string, params: unknown, scope: object, mode: string) => Promise.resolve().then(() => table.get(method)!.handler(params as never, {
+    scope, services: { security: { current: () => ({ mode }), gate: async () => ({ ok: true }), check: () => 'open' }, settings: { get: () => ({ profile: { name: 'Ada' } }) } }, signal: new AbortController().signal,
+  } as never));
+  const methods: Array<[string, unknown]> = [['secrets.browserSources', undefined], ['secrets.browserImport', { ids: [] }], ['secrets.browserExport', { id: 'firefox' }], ['secrets.browserCancel', undefined]];
+  for (const mode of ['trust', 'secure']) {
+    for (const [method, params] of methods) {
+      await assert.rejects(call(method, params, { kind: 'owner', agentId: 'ag_1' }, mode), /own step/, `${method}, an agent, ${mode}`);
+      await assert.rejects(call(method, params, { kind: 'owner' }, mode), /own step/, `${method}, no name, ${mode}`);
+    }
+    assert.deepEqual(await call('secrets.browserSources', undefined, { kind: 'owner', person: true }, mode), []);
+  }
+});
+
+/** The browser RPCs over a vault, with the Manager's review task and wake caught. */
+function rpcRig(env: { home: string; tmp?: string }, temp?: string) {
+  const v = vault();
+  const tasks: Array<{ notes: string; plan: string[] }> = [];
+  const table = new HandlerTable();
+  registerBrowserImport(table, () => ({ platform: 'linux' as const, keys, ...env }));
+  const services = {
+    secrets: v, clock: new ManualClock(), paths: temp ? { temp } : undefined,
+    org: { list: () => [{ id: 'ag_m', name: 'Manager', template: 'manager', createdAt: 1 }] },
+    tasks: { create: (input: { notes: string; plan: string[] }) => { tasks.push(input); return { id: 'task_1' }; } },
+    wakes: { wake: () => undefined },
+  };
+  const ctx = { scope: { kind: 'owner', person: true }, services, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+  const call = (method: string, params: unknown) => Promise.resolve(table.get(method)!.handler(params as never, ctx)) as Promise<any>;
+  return { v, tasks, call, catalog: () => JSON.stringify([v.list(), v.groups()]) };
+}
+
+test('a browser login is stored under its host only: no path or query reaches the catalog or the review task', async () => {
+  const t = chromeHome();
+  try {
+    const db = new DatabaseSync(path.join(t.home, '.config', 'google-chrome', 'Default', 'Login Data'));
+    db.exec('DELETE FROM logins');
+    db.prepare('INSERT INTO logins VALUES (?, ?, ?, ?, ?)').run('https://www.shop.example.test/reset/tok-SECRET-1?session=tok-SECRET-2', 'https://www.shop.example.test/', 'probe-user', lock('probe-pass-6', PEANUT_KEY), 0);
+    db.close();
+    const rig = rpcRig({ home: t.home, tmp: t.tmp });
+    await rig.call('secrets.browserImport', { ids: ['chrome:Default'] });
+    assert.equal(rig.v.groups()[0]!.label, 'www.shop.example.test');
+    assert.doesNotMatch(rig.catalog() + JSON.stringify(rig.tasks), /tok-SECRET|\/reset|session=/);
+  } finally { t.done(); }
+});
+
+test('a browser\'s titles, paths, tags and folders are dropped on the way in; a file the person chose keeps them', async () => {
+  const items = () => ({ format: 'Chrome', skipped: 0, skippedEntries: [], items: [
+    { type: 'login' as const, name: 'Reset token-SECRET-title', url: 'https://example.test:8443/invite/tok-SECRET-3', username: 'probe-user', password: 'probe-pass-7', tags: ['tag-SECRET'], folder: 'folder-SECRET' },
+    { type: 'login' as const, url: 'android app com.example.app', password: 'probe-pass-8' },
+    { type: 'value' as const, name: 'a key SECRET', value: 'k-1', kind: 'api_key' as const },
+  ] });
+  const mine = vault();
+  const done = await importParsed(mine, items(), { now: 0, fromBrowser: true });
+  assert.deepEqual([done.added, done.keys, done.skipped], [2, 0, 1], 'a browser holds logins only');
+  assert.deepEqual(mine.groups().map((g) => g.label).sort(), ['android app com.example.app', 'example.test:8443']);
+  assert.doesNotMatch(JSON.stringify([mine.list(), mine.groups()]), /SECRET|\/invite/);
+  const file = vault();
+  await importParsed(file, items(), { now: 0 });
+  assert.match(JSON.stringify(file.groups()), /Reset token-SECRET-title/, 'a chosen file keeps its own names');
+});
+
+test('no sign-in check unless the person opts in: the review task only names and describes', async () => {
+  for (const check of [undefined, false, true]) {
+    const t = chromeHome();
+    try {
+      const rig = rpcRig({ home: t.home, tmp: t.tmp });
+      await rig.v.saveGroup({ id: 'old', label: 'example.test', kind: 'login', source: 'example.test', fields: [{ field: 'username', kind: 'text', value: 'probe-user' }, { field: 'password', kind: 'password', value: 'another' }] });
+      await rig.call('secrets.browserImport', { ids: ['chrome:Default'], ...(check === undefined ? {} : { check }) });
+      const [task] = rig.tasks;
+      assert.equal(task!.plan.includes('Check the logins the team will use'), check === true, `check: ${check}`);
+      if (check === true) assert.match(task!.notes, /one sign-in per site/);
+      else {
+        assert.match(task!.notes, /I do not sign in anywhere with these logins/);
+        assert.match(task!.notes, /without trying either/);
+        assert.doesNotMatch(task!.notes, /one sign-in per site|which one works/);
+      }
+    } finally { t.done(); }
+  }
+});
+
+test('the copies live in the app\'s own tmp folder, and what a crash left there is emptied at start and on quit', async () => {
+  const t = chromeHome();
+  try {
+    const temp = path.join(t.home, '..', 'data-tmp');
+    const dir = browserTmpDir(temp);
+    const rig = rpcRig({ home: t.home }, temp);
+    await rig.call('secrets.browserImport', { ids: ['chrome:Default'] });
+    assert.deepEqual(readdirSync(dir), [], 'copied there and deleted again');
+    mkdirSync(path.join(dir, 'copy-left'), { recursive: true });
+    writeFileSync(path.join(dir, 'copy-left', 'copy.sqlite'), 'left by a crash');
+    writeFileSync(path.join(temp, 'other'), 'not ours');
+    clearBrowserTmp(temp);
+    assert.equal(existsSync(dir), false);
+    assert.ok(existsSync(path.join(temp, 'other')));
+    clearBrowserTmp(temp); // nothing there: fine
+    const main = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'runtime', 'main.ts'), 'utf8');
+    assert.equal(main.match(/clearBrowserTmp\(paths\.temp\)/g)?.length, 2, 'at start and in shutdown');
+  } finally { t.done(); }
+});
+
+test('two imports at the same time never write one id: the second takes another one, nothing is overwritten', async () => {
+  const v = vault();
+  const parsed = (password: string) => ({ format: 'Chrome', skipped: 0, skippedEntries: [], items: [{ type: 'login' as const, url: 'https://example.test', username: 'probe-user', password }] });
+  const [a, b] = await Promise.all([importParsed(v, parsed('probe-pass-a'), { now: 0 }), importParsed(v, parsed('probe-pass-b'), { now: 0 })]);
+  assert.deepEqual([a.added, b.added, a.failed, b.failed], [1, 1, 0, 0]);
+  assert.equal(v.groups().length, 2, 'both logins are there');
+  const keyOf = (value: string) => ({ format: 'Env', skipped: 0, skippedEntries: [], items: [{ type: 'value' as const, name: 'API_KEY', value, kind: 'api_key' as const }] });
+  const [c, d] = await Promise.all([importParsed(v, keyOf('key-one'), { now: 0 }), importParsed(v, keyOf('key-two'), { now: 0 })]);
+  assert.deepEqual([c.keys, d.keys], [1, 1]);
+  assert.equal(v.list().filter((s) => s.label === 'API_KEY').length, 2);
 });
 
 test('secrets.browserImport: reads the ticked direct sources only, one summary each, and refuses an id this PC does not have', async () => {

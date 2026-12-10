@@ -30,6 +30,16 @@ export function exportInstruction(browser: BrowserKind): string {
     : 'In the window that opened, click Export passwords. Autark does the rest.';
 }
 
+/**
+ * The exact first line a browser's own password export starts with, as the column names (a file with anything else is not
+ * taken – and never deleted – by the guided export). Chrome and the Chromium family: name,url,username,password and an
+ * optional note column; Firefox: its logins.csv columns. Checked after unquoting, case as written.
+ */
+export function exportHeaders(browser: BrowserKind): string[][] {
+  if (browser === 'firefox') return [['url', 'username', 'password', 'httpRealm', 'formActionOrigin', 'guid', 'timeCreated', 'timeLastUsed', 'timePasswordChanged']];
+  return [['name', 'url', 'username', 'password'], ['name', 'url', 'username', 'password', 'note']];
+}
+
 /** One browser (or one profile of a Chromium browser) the person can take passwords from. */
 export interface BrowserSource {
   /** Stable: "chrome:Profile 1" for a profile that is read directly, "firefox" for a guided one. */
@@ -39,11 +49,12 @@ export interface BrowserSource {
   label: string;
   /** direct: read from the browser's own files here; guided: the browser exports a file and Autark takes it from Downloads. */
   method: 'direct' | 'guided';
-  /** direct: how many saved logins (counted without unlocking anything). */
-  logins?: number;
   /** guided: the page Export… opens. */
   page?: string;
 }
 
 /** What the guided export came to (secrets.browserExport): the import's results, or why none. */
 export type GuidedOutcome = 'imported' | 'cancelled' | 'timeout';
+
+/** The answer of secrets.browserExport: how it ended, the import's summary, and – when no import happened – the export files still in Downloads (names only). */
+export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; left?: string[] }

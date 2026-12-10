@@ -35,7 +35,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { Redactor } from './redact.ts';
 import { RuntimeValues, type RuntimeValuesOptions } from './runtime-values.ts';
 import {
-  cleanRoute, cleanTags, deleteGroup, fieldRows, generatedLogin, groupList, groupRow, planGroup, redactionOf, SECRET_KINDS,
+  claimId, cleanRoute, cleanTags, deleteGroup, fieldRows, generatedLogin, groupList, groupRow, planGroup, redactionOf, SECRET_KINDS,
   storedForm, textHint, toGroup, toInfo, writeGroup, type GroupRow, type SecretRow,
 } from './groups.ts';
 import { autoSecretRoute } from '../../shared/model/security.ts';
@@ -238,6 +238,7 @@ export class SecretVault implements SecretService {
     if (!SECRET_KINDS.includes(input.kind)) throw new WorkforceError('bad_request', `Unknown secret kind: ${String(input.kind).slice(0, 20)}.`);
     const db = this.options.db;
     const existing = input.id ? db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [input.id]) : undefined;
+    if (input.createOnly) claimId(db, input.id);
     const description = this.redact(input.description ?? existing?.description ?? '').trim();
     if (description.length > 4000) throw new WorkforceError('bad_request', 'A secret description may have at most 4000 characters.');
     if (existing && existing.kind !== input.kind && !input.value && (RESHAPED.has(existing.kind) || RESHAPED.has(input.kind))) {
@@ -252,6 +253,7 @@ export class SecretVault implements SecretService {
     const id = existing?.id ?? input.id ?? newEntryId(this.list(), this.groups(), label); // owner 29.10.2026: generated from the name
     const form = input.value ? storedForm(input.kind, input.value) : undefined;
     const cipher = form ? await this.options.host.encrypt(form.stored) : existing?.cipher ?? null;
+    if (input.createOnly) claimId(db, id); // taken while this one encrypted
     const hint = input.hint ?? form?.hint ?? existing?.hint ?? null;
     const source = input.source ?? existing?.source ?? null;
     const route = cleanRoute(input.route) ?? existing?.route ?? autoSecretRoute(input.kind, `${label} ${description}`);
@@ -274,10 +276,10 @@ export class SecretVault implements SecretService {
     return groupList(this.options.db).map(toGroup);
   }
 
-  /** X05: creates or edits a group and its fields – every field is checked before anything is encrypted or written (groups.ts). `createdBy`: the agent creating it. */
-  async saveGroup(input: SecretGroupInput, options: { createdBy?: string } = {}): Promise<SecretGroupSaved> {
+  /** X05: creates or edits a group and its fields – every field is checked before anything is encrypted or written (groups.ts); a known value in the name or purpose is stored as its handle, like save(). `createdBy`: the agent creating it. */
+  async saveGroup(input: SecretGroupInput, options: { createdBy?: string; createOnly?: boolean } = {}): Promise<SecretGroupSaved> {
     const now = this.options.clock.now();
-    // A known value in the name or purpose (typed, a file edit) is stored as its handle, like save().
+    if (options.createOnly) claimId(this.options.db, input.id);
     const text = {
       ...(input.label !== undefined ? { label: this.redact(input.label) } : {}), ...(input.description !== undefined ? { description: this.redact(input.description) } : {}),
       ...(input.tags !== undefined ? { tags: input.tags.map((tag) => this.redact(String(tag ?? ''))) } : {}),
@@ -285,6 +287,7 @@ export class SecretVault implements SecretService {
     const plan = planGroup(this.options.db, { ...input, ...text }, now, options.createdBy);
     const ciphers = new Map<string, Uint8Array>();
     for (const field of plan.fields) if (field.stored !== undefined) ciphers.set(field.id, await this.options.host.encrypt(field.stored));
+    if (options.createOnly) claimId(this.options.db, input.id); // another import wrote it while this one encrypted (no await from here to the write)
     writeGroup(this.options.db, plan, ciphers, now);
     for (const id of plan.remove) this.forget(id);
     for (const field of plan.fields) if (field.stored !== undefined) this.teach(field.id, field.kind, field.stored);

@@ -1,6 +1,6 @@
 // "Find browser passwords" (owner 09.12.2026: one button that finds the saved passwords of the browsers on this PC and takes
 // them into the catalog, "so my agents can sign in without asking me"): the list of browsers (secrets.browserSources) – a
-// browser Autark can read here with a tick and its login count, one that exports a file (every browser on Windows,
+// browser Autark can read here with a tick, one that exports a file (every browser on Windows,
 // Firefox everywhere) with an Export… button – and Take all / Take selected / Cancel. One component for Settings › Secrets
 // (SecretRows.tsx, in the band's slot) and the first-run card (onboarding/BrowsersCard.tsx), so the list and its words exist once.
 // Export…: the browser's own export page opens, the panel says in one line what to click there, then Autark takes the file
@@ -12,7 +12,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { exportInstruction, type BrowserSource } from '../../shared/model/browser-export.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
-import { directSources, sourceText, startTicks, takeIds, takenLines } from './browser-import.ts';
+import { directSources, leftLine, sourceText, startTicks, takeIds, takenLines, timeoutLine } from './browser-import.ts';
 import { importLine } from './secret-groups.ts';
 
 interface Line { text: string; tone: 'muted' | 'error' | 'ok' }
@@ -20,6 +20,9 @@ interface Line { text: string; tone: 'muted' | 'error' | 'ok' }
 export const FIND_TITLE = 'Browser passwords found on this PC';
 export const NONE_FOUND = 'No browser with saved passwords was found on this PC. If you have an export file, close this and use Choose file….';
 export const MERGE_NOTE = 'Duplicates with what you already have are merged automatically';
+/** Said before the import: imported logins are catalog entries like any other, so they go to the linked PCs (devices/sync/kinds/secrets.ts). */
+export const SYNC_NOTE = 'Imported logins are also copied to your other linked PCs, like every saved login.';
+export const CHECK_LABEL = 'Also let my agents test these logins by signing in (optional)';
 
 export function BrowserImportPanel(props: {
   /** Cancel (Settings): leaves the panel. Absent: no Cancel button (the first-run card has its own "Skip for now"). */
@@ -33,6 +36,7 @@ export function BrowserImportPanel(props: {
   const [waiting, setWaiting] = useState<string | undefined>(undefined); // the guided export that waits for its file
   const [exported, setExported] = useState<Set<string>>(() => new Set());
   const [lines, setLines] = useState<Line[]>([]);
+  const [check, setCheck] = useState(false); // sign-in checks of the imported logins: off unless the person ticks it
 
   useEffect(() => {
     let live = true;
@@ -50,7 +54,7 @@ export function BrowserImportPanel(props: {
     setBusy(true);
     setLines([{ text: 'Importing…', tone: 'muted' }]);
     try {
-      const { results } = await rpc.call('secrets.browserImport', { ids });
+      const { results } = await rpc.call('secrets.browserImport', { ids, check });
       setLines(takenLines(results).map((text) => ({ text, tone: 'ok' as const })));
       props.onImported();
     } catch (error) { setLines([{ text: errorText(error), tone: 'error' }]); } finally { setBusy(false); }
@@ -61,13 +65,18 @@ export function BrowserImportPanel(props: {
     setWaiting(source.id);
     setLines([{ text: exportInstruction(source.browser), tone: 'muted' }]);
     try {
-      const { outcome, result } = await rpc.call('secrets.browserExport', { id: source.id });
+      const { outcome, result, left } = await rpc.call('secrets.browserExport', { id: source.id, check });
+      const stray = leftLine(left);
       if (outcome === 'imported' && result) {
         setExported((now) => new Set(now).add(source.id));
         setLines([{ text: importLine(result, 'exported'), tone: 'ok' }]);
         props.onImported();
-      } else if (outcome === 'timeout') setLines([{ text: `No export file from ${source.label} arrived. Click Export… to try again.`, tone: 'error' }]);
-      else setLines([]);
+      } else {
+        setLines([
+          ...(outcome === 'timeout' ? [{ text: timeoutLine(source.label, Boolean(stray)), tone: 'error' as const }] : []),
+          ...(stray ? [{ text: stray, tone: 'error' as const }] : []),
+        ]);
+      }
     } catch (error) { setLines([{ text: errorText(error), tone: 'error' }]); } finally { setBusy(false); setWaiting(undefined); }
   };
   const flip = (id: string) => setTicked((now) => { const next = new Set(now); if (!next.delete(id)) next.add(id); return next; });
@@ -94,7 +103,8 @@ export function BrowserImportPanel(props: {
         ))}
       </ul>
       {sources === undefined && <p class="browser-line muted" role="status">Looking…</p>}
-      {Boolean(sources?.length) && <p class="browser-note">{MERGE_NOTE}</p>}
+      {Boolean(sources?.length) && <p class="browser-note">{MERGE_NOTE}. {SYNC_NOTE}</p>}
+      {Boolean(sources?.length) && <label class="secret-pick browser-check"><input type="checkbox" checked={check} disabled={busy} onChange={() => setCheck((now) => !now)} /> {CHECK_LABEL}</label>}
       <div class="browser-lines" role="status">
         {lines.map((line, at) => <p key={at} class={`browser-line ${line.tone}`}>{line.text}</p>)}
       </div>
