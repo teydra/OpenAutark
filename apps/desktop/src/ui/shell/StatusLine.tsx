@@ -25,6 +25,7 @@ import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
 import { answerCall, moveCallHere, talking } from '../chat/call/CallHeader.tsx';
 import { registerCallNotices } from '../chat/call/call-notices.ts';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
+import { replaceKey } from '../settings/account-actions.ts';
 import { registerSpeechPullNotice } from '../settings/speech-models.ts';
 import { registerComputerNotice } from './computer-notice.ts';
 import { NOTICE_PRIORITY, connectionNotice, registerNotice, visibleNotices } from './notices.ts';
@@ -99,7 +100,7 @@ export function registerShellNotices(): () => void {
     registerNotice(realtimeNotice),
     registerComputerNotice(),
     registerNotice(toastNotices),
-    registerAiNotice(),
+    registerAiNotice((account) => void replaceKey(account)),
     registerSpeechPullNotice(),
   ];
   return () => off.forEach((unregister) => unregister());

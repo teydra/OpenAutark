@@ -147,6 +147,8 @@ export interface AccountService {
   logout(id: string): Promise<void>;
   /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */
   remove(id: string, options?: { synced?: boolean }): Promise<void>;
+  /** 24.4.82: a new key for a key connection – the same account, checked at once. */
+  replaceKey?(id: string, apiKey: string): Promise<Account>;
   install(provider: InstallableCli): Promise<void>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];

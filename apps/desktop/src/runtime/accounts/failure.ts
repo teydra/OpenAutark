@@ -6,6 +6,9 @@
 //     e.g. weekly-opus, only keeps that model away until its reset – the account stays). AF-024 (Autark-Plus): a daily
 //     quota the provider named (engines/quota-wait.ts) is kept as a used-up "1d" window until its reset, "1d-<model>"
 //     when it is the model's own;
+//   10.12.2026 a refused key (HTTP 401: details.keyRefused, engines/http/common.ts) → needs_login, no cooling: trying again
+//     cannot help, so routing, the waiting banner and Settings › Models say "key refused" until the key is replaced
+//     (AccountService.replaceKey) or the account is switched off and on again;
 //   a Codex/Claude Code plan signed out → needs_login, and once per sign-out (B-047 D10) the sign-in work
 //     (accounts/relogin.ts: a task for an agent, or the person's to-do) – without that service one notification
 //     when the caller can send one. The service comes from the deps or, for callers whose deps do not carry it
@@ -101,8 +104,9 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   if (isPaidLock(result.error)) return failure; // 30.11.2026 (feedback 3EF84743): the person's setting refused – nothing about the account changed
   // Only Codex/Claude Code plans have a sign-in to repeat (Settings › Sign in), so only they get needs_login.
   const signIn = failure === 'signed_out' && account.auth === 'cli' && isPlanProvider(account.provider);
-  if (signIn || failure === 'missing') {
-    const changed = deps.accounts.markUnavailable(account.id, signIn ? 'needs_login' : 'error');
+  const refusedKey = failure === 'signed_out' && account.auth !== 'cli' && result.error?.details?.keyRefused === true;
+  if (signIn || refusedKey || failure === 'missing') {
+    const changed = deps.accounts.markUnavailable(account.id, signIn || refusedKey ? 'needs_login' : 'error');
     if (changed && signIn) reportSignedOut(deps, account);
     return failure;
   }

@@ -16,6 +16,7 @@
 // first request – the whole projection is one user message, so the calls follow it and the model's next turn follows them.
 // Never: stores keys, puts them in events/errors, or retries a tool call.
 
+import { KEY_MISSING } from '../../../shared/model/providers.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
@@ -197,7 +198,7 @@ export abstract class HttpEngine implements Engine {
 
   async checkAccount(account: Account): Promise<AccountCheck> {
     const key = await this.deps.apiKey(account).catch(() => undefined);
-    if (!key && this.keyRequired(account)) return { state: 'needs_login', message: 'Add an API key for this connection.' };
+    if (!key && this.keyRequired(account)) return { state: 'needs_login', message: KEY_MISSING };
     try {
       const models = await this.listModels(account);
       return models.length ? { state: 'ok', plan: LOCAL_PROVIDERS.has(account.provider) ? 'local' : 'api' } : { state: 'error', message: 'The server is reachable, but no models are available.' };

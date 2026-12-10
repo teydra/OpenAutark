@@ -306,3 +306,10 @@ test("other apps' private stores are not searched for facts, and \"I found nothi
     assert.equal(text.split('"I found nothing" only once I also looked at the photos and scans that could hold it').length, 2, `${name}: once`);
   }
 });
+
+test('a password comes only through the app’s own secret field, never as chat text (24.4.82, Sara: "send me your mailbox password")', async () => {
+  for (const [name, text] of BOTH) assert.ok(text.includes('- Secrets: secret:// handles; I ask by `secret` form field, not chat.'), name);
+  assert.match(skill('connect-apps'), /The password never comes as chat text: I ask with a `ui` form's `secret` field, or they type it in Settings › Apps › Add email/);
+  const catalog = (await import('../../../src/runtime/tools/builtin/apps.ts')).appsTools.find((tool) => tool.name === 'apps.catalog')!;
+  assert.match(catalog.description, /secret field \(a mailbox also: Settings › Apps › Add email\), never as chat text/);
+});

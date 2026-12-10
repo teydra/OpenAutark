@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { connectionProblem, formAgain, KEY_NOT_ANSWERING, SERVER_NOT_ANSWERING, whenItAnswers } from '../../../src/ui/settings/connection-check.ts';
+import { connectionProblem, formAgain, KEY_NOT_ANSWERING, KEY_WAS_REFUSED, SERVER_NOT_ANSWERING, whenItAnswers } from '../../../src/ui/settings/connection-check.ts';
 import type { Account, AccountState } from '../../../src/shared/model/providers.ts';
 
 const account = (patch: Partial<Account>): Account => ({ id: 'a', provider: 'openai', auth: 'api_key', label: 'OpenAI', enabled: true, state: 'unknown', ...patch }) as Account;
@@ -57,7 +57,8 @@ test('the form says nothing about "added" before the answer', () => {
 });
 
 test('a failed connection says one plain line; a working, checked or switched-off one says none', () => {
-  assert.equal(connectionProblem(account({ state: 'needs_login' })), KEY_NOT_ANSWERING);
+  assert.equal(connectionProblem(account({ state: 'needs_login' })), KEY_WAS_REFUSED, 'the provider refused it (24.4.82)');
+  assert.equal(connectionProblem(account({ state: 'needs_login', checkMessage: 'Add an API key for this connection.' })), KEY_NOT_ANSWERING, 'a missing key was not refused');
   assert.equal(connectionProblem(account({ state: 'error' })), KEY_NOT_ANSWERING);
   assert.equal(connectionProblem(account({ state: 'error', auth: 'local', provider: 'ollama' })), SERVER_NOT_ANSWERING);
   assert.equal(connectionProblem(account({ state: 'needs_login', auth: 'none', provider: 'compatible' })), SERVER_NOT_ANSWERING);

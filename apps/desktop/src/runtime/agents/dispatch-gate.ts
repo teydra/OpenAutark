@@ -24,8 +24,9 @@
 // Owns: the held agents, why they wait, that listener and timer. Never: claims or changes a wake, routes, writes into a chat, or polls.
 
 import type { RuntimeServices } from '../contracts.ts';
+import { engineFor } from '../accounts/candidates.ts';
 import type { HeldWork } from '../../shared/api/events.ts';
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import { keyRefused, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { turnAccountFreeAt, turnAccountUsable } from '../accounts/failure.ts';
 import { allApplicablePlansExhausted, paidAllowed, paidCause } from '../accounts/paid-lock.ts';
 import { isChatModel } from '../../shared/model/models-uses.ts';
@@ -141,7 +142,9 @@ export class AccountGate {
     const busy = !paid && connected.length > 0 && pausedOnly(backAt({ accounts: { list: () => read.accounts } }, connected, now), now);
     // 09.12.2026: no model is connected because a server on this PC (Ollama …) does not answer – "not running", the person starts it (accounts/failure.ts 'unreachable')
     const stopped = !paid && !connected.length ? read.accounts.find((account) => account.enabled && account.state === 'unreachable') : undefined;
-    return { why, taskIds, ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}), ...(busy ? { busy: true as const } : {}), ...(stopped ? { notRunning: stopped.label?.trim() || stopped.provider } : {}) };
+    // 10.12.2026 (task 24.4.82): nothing frees an account by itself and a provider refused a key – the line says so and offers a new one
+    const refused = !paid && until === undefined ? read.accounts.find((account) => account.enabled && keyRefused(account) && engineFor(account.provider)) : undefined;
+    return { why, taskIds, ...(refused ? { keyRefused: { accountId: refused.id, name: refused.label?.trim() || refused.provider } } : {}), ...(until !== undefined ? { until } : {}), ...(paid ? { paid: true as const } : {}), ...(busy ? { busy: true as const } : {}), ...(stopped ? { notRunning: stopped.label?.trim() || stopped.provider } : {}) };
   }
 
   /** Says it once, after the caller is through; not after stop(). */

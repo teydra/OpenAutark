@@ -4,7 +4,7 @@
 // What a connection is added with (Provider list, addresses, key pages) is shared/model/providers-connect.ts.
 // Owns: labels and these display rules. Never: model lists or account state (the runtime).
 
-import { foundHere, INSTALLABLE_CLIS, isAcpPlan, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
+import { foundHere, INSTALLABLE_CLIS, isAcpPlan, keyRefused, PROVIDER_NAMES, type Account, type DetectionReport, type ProviderId } from '../../shared/model/providers.ts';
 
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { accountOrder } from '../../shared/model/account-order.ts';
@@ -52,6 +52,15 @@ export function claudeFreePlan(account: Account | undefined): boolean {
   return account?.provider === 'claude' && account.state === 'error' && account.plan?.trim().toLowerCase() === 'free';
 }
 
+/** 10.12.2026 (task 24.4.82): the chip of a connection whose key the provider refused. */
+export const KEY_REFUSED_LABEL = 'Key refused';
+
+/** The one line under a key connection that needs a new key; undefined while its key works. */
+export function keyHint(account: Pick<Account, 'enabled' | 'auth' | 'state' | 'checkMessage'>): string | undefined {
+  if (!account.enabled || account.auth !== 'api_key' || account.state !== 'needs_login') return undefined;
+  return keyRefused(account) ? 'The provider refused this key. Replace it to use this connection again.' : 'The saved key is gone. Replace it to use this connection again.';
+}
+
 /** 06.12.2026: a plan switched off by itself because the provider refused it for a payment problem (Account.hold). */
 export const BILLING_LABEL = 'Off: payment problem';
 
@@ -68,6 +77,7 @@ export function stateLabel(account: Account, now = Date.now()): string {
   if (claudeFreePlan(account)) return FREE_PLAN_LABEL;
   const quota = isUsableState(account) ? quotaLabel(account.limits, now, extraUsageAllowed(account)) : undefined;
   if (quota) return quota;
+  if (account.auth === 'api_key' && keyRefused(account)) return KEY_REFUSED_LABEL;
   if (account.state !== 'cooling') return STATE_LABELS[account.state];
   const usedUp = account.limits?.windows.some((window) => window.usedPercent >= 100 && (window.resetsAt === undefined || window.resetsAt > now));
   return usedUp ? STATE_LABELS.cooling : SHORT_PAUSE_LABEL;
