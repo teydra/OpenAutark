@@ -340,7 +340,10 @@ export class Rings {
     if (state === 'running' || state === 'ended') return; // answered
     const about = ring.why.replace(/"/g, "'");
     const note = state === 'declined' ? declinedNote(about, ring.declined?.name) : missedNote(about);
-    quiet(() => s.wakes.wake({ agentId: ring.by, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId), note }), undefined);
+    // the one who rang and every agent that joined this ring (joinRing: ring.also) hear the same end – the join promised them the result
+    for (const agentId of [ring.by, ...(ring.also ?? []).filter((one) => one !== ring.by)]) {
+      quiet(() => s.wakes.wake({ agentId, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId), note }), undefined);
+    }
   }
 
   /**

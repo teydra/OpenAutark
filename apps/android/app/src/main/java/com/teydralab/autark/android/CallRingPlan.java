@@ -23,8 +23,11 @@ import java.util.Map;
 public final class CallRingPlan {
     private CallRingPlan() {}
 
-    /** The channel of a sound ring ("Calls"): silent itself – the tone and the vibration come from CallRinger, so the agent's volume and vibrate choice can follow each call. */
-    public static final String CHANNEL_SOUND = "calls-ring";
+    /** The channel of a sound ring ("Calls"): silent itself – the tone and the vibration come from CallRinger, so the agent's volume and vibrate choice can follow each call.
+     *  A fresh id on purpose: Android keeps a channel's sound and vibration when an app creates it again under the same id, so the ids below keep their old system ringtone. */
+    public static final String CHANNEL_SOUND = "calls-silent-ring";
+    /** Channels of older versions that were created WITH the system ringtone and vibration; CallNotice deletes them (once, the delete is a no-op after). */
+    public static final String[] LEGACY_SOUND_CHANNELS = {"calls", "calls-ring"};
     /** The channel of a display-only ring ("Calls – quiet": a heads-up notice without sound or vibration). */
     public static final String CHANNEL_QUIET = "calls-quiet";
     public static final String SOUND = "sound";

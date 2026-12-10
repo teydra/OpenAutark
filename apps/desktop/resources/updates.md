@@ -5,11 +5,17 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.45
+
+Calls: an AI can choose a quiet or audible ring, its volume, and vibration. You hear a softer chime; unanswered calls stop after 45 seconds.
+On a phone, the older ring channel with the system ringtone is removed with the first call after the update; nothing has to be repaired.
+
 ## 0.3.44
 
 Phone: when Android allows it, AI calls wake the locked screen. Minimise without ending the ring, or return to it from the in-app card or notification.
 Phone: while an AI uses the phone, you can tap its bubble and type to it. Your line goes to that AI at once and shows in the bubble. This needs the Android app 0.3.44; an older app shows no field. If a line cannot go out, your words come back into the field.
 Phone: the call button in the phone bubble no longer waits for the chat's name. With a chat chosen it starts the call right away; before, a slow or missing name could leave "the chat for the call is still loading" under the input, and the call never started (Android app 0.3.44).
+Phone: the bubble's call button also works on the first tap when the bubble has no chat yet: it takes your last chat and starts the call instead of saying "pick it here". The bubble's and the call's own words (buttons, notices, lines) are now English like the rest of the app (Accept, Decline, Calls); before, they came in German when your Autark profile language was German. The profile language still decides how agents speak with you and how your dictation is heard, and a change of it now reaches the phone without linking it again.
 Permissions: while an AI's step waits for your Allow once, Always or Decline, its task says "Waits for you: allow a step" in the Tasks list and at the top of the task. One tap opens the question. After you allow a step, the result starts with a line that says it waited and which button you pressed. This line also wins over an older "This model is too small for this task" line.
 Tasks: a new short list “Asked by you” shows what you gave to others – with who has it and what it is doing – until it is done (today’s done ones stay, faded). It no longer drowns in the long lists of everyone’s work.
 First setup: the AI card names a plan row as its button ("ChatGPT plan", "Claude plan", "Google plan"), with the program's name as the small grey line. Installing says "Installing the ChatGPT connection… (1–2 min)". While a plan sign-in is open and nothing else can answer, Continue reads "Continue without AI". The Manager's first greeting no longer asks about a password and a GitHub star; Autark asks once, after an AI's first finished reply. A company that already had replies counts as asked, so nothing is asked again. The Secure-mode line no longer shows over an open chat.
@@ -17,7 +23,6 @@ Phone: recording a code or pattern for the AI is now your own Start and Stop. A 
 Settings › Calendar: a calendar added by link shows a "Read only" tag and says how to let the team add appointments (connect Google, Microsoft or iCloud). When no connected calendar can take an appointment, the AI says so in one line and names the fix; it no longer hands out a Save link.
 Faces and voices: every AI gives itself its own face and its own voice. A new AI and, after this update, every AI that still has initials, an emoji or no voice gets one quiet task, "Give yourself a face and a voice" (one per AI, no chat line, no ping). It makes a cut-paper portrait and picks a voice no teammate has, from the voices this company's calls can speak (about 18 across OpenAI and Google). Settings › the AI › Voice shows it with a Play button, and Make a new portrait asks for a fresh face. A photo or voice you chose stays. On a call that runs on the other provider, the AI speaks with the voice of the same tone there.
 Calls: an AI may ring you as often as it needs. The limits of 3 rings an hour and one ring per AI every 30 minutes are gone. An AI still rings only once at a time, and your own "Display only" device setting and the night hours still keep a ring quiet.
-Calls: an AI can choose a quiet or audible ring, its volume, and vibration. You hear a softer chime; unanswered calls stop after 45 seconds.
 Mac: some older Mac installs show two macOS Keychain prompts once, when Autark moves its saved key to its own name. Choose Allow for both.
 Nothing from an older version has to be repaired; an unlock recording made before this still replays. An AI that already has a portrait and a voice keeps both, and one whose face-and-voice task was dropped does not get it again.
 

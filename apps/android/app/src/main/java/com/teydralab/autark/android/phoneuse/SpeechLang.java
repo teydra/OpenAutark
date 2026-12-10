@@ -1,6 +1,6 @@
 // Owns: which language the PC hears the to-do bubble's speech in (Dictation, BubbleCall: voice.transcribe's hint) – the
 // language of the Autark profile (the person's own, one validated field of the PC's answer) before the phone's – and
-// where the panel sits when the lock screen laid it out too far right; whether the app's own words are German (UiLang). Pure, so a host test pins it. Never: Android
+// where the panel sits when the lock screen laid it out too far right  (the app's own words are UiLang's, never the profile's). Pure, so a host test pins it. Never: Android
 // classes, or a profile's free text as the language.
 package com.teydralab.autark.android.phoneuse;
 
@@ -12,6 +12,12 @@ final class SpeechLang {
 
     /** A BCP 47 tag as the profile keeps it ("de", "de-AT", "en_US"): a language of 2–3 letters, then up to three parts of 2–8. */
     private static final Pattern LANGUAGE = Pattern.compile("[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8}){0,3}");
+
+    /** How long the profile language stays as asked: a change on the PC reaches the phone at the next look change after this (not only at a new link). */
+    static final long STALE_MS = 30_000;
+
+    /** Whether the profile language is due to be asked again: never asked (0) or older than STALE_MS. */
+    static boolean due(long askedAt, long now) { return askedAt <= 0 || now - askedAt >= STALE_MS || now < askedAt; }
 
     /** Whether the answering link is still the one the language was asked for (a late answer of an earlier link is not). */
     static boolean isActive(Object asked, Object answering) { return asked != null && asked == answering; }
@@ -28,18 +34,6 @@ final class SpeechLang {
         if (!(answer instanceof Map)) return null;
         Object language = ((Map<?, ?>) answer).get("language");
         return language instanceof String ? valid((String) language) : null;
-    }
-
-    /**
-     * Whether the app's own words are German (UiLang): only when the profile language is German ("de", "de-AT", "de_DE");
-     * anything else, nothing or a non-tag is English – the phone's own language never counts (owner 18.11.2026).
-     */
-    static boolean german(String profileLanguage) {
-        String language = valid(profileLanguage);
-        if (language == null) return false;
-        String base = language.replace('_', '-');
-        int dash = base.indexOf('-');
-        return (dash < 0 ? base : base.substring(0, dash)).equalsIgnoreCase("de");
     }
 
     /**

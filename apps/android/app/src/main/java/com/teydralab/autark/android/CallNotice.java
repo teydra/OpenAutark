@@ -134,6 +134,7 @@ public final class CallNotice extends BroadcastReceiver {
         long left = in.left();
         if (manager == null || left <= 0) return;
         String channel = in.foreground ? CHANNEL_FOREGROUND : in.plan.channel;
+        for (String legacy : CallRingPlan.LEGACY_SOUND_CHANNELS) manager.deleteNotificationChannel(legacy); // an upgraded phone: the old channel's system ring would play on top of CallRinger
         manager.createNotificationChannel(channel(channel));
         String id = in.ring.callId;
         PendingIntent open = CallScreen.pending(app, id);
