@@ -1,18 +1,19 @@
 // 3.4.53 Watch: tasks.remind's `when` – the one optional argument that makes a note fire on a change instead of at a time
 // (runtime/watch). Exactly one source: {page, part?} (a page, or the value right after `part` on it – a price), {folder},
 // {mail: {from?, subject?}} or {hook: true} (the answer names the URL to call). `repeat` may only end it (count, until);
-// without them it wakes me at every change until I cancel it. In Secure mode a page watch needs the site open for me
-// (the web gate, like web.fetch).
+// without them it wakes me at every change until I cancel it. A page watch needs the site open for me (the web gate,
+// web.ts webSiteOpen – asked again at every read), a folder watch the folder open to read (asked again at every listing).
 // Owns: reading `when` into a watch spec and its answer. Never: looks at a source (the watch service does).
 
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { ToolContext } from '../types.ts';
 import type { Schedule, ScheduleSpec, WatchSource } from '../../../shared/model/tasks.ts';
-import { siteOf } from '../../../shared/model/security-settings.ts';
 import { profileZone } from '../../context/time.ts';
 import { ruleWords, untilOf, type RepeatArgs } from '../../schedules/when.ts';
 import { hookUrl, newHookToken } from '../../watch/hook.ts';
+import { folderVerdict } from '../../watch/folder.ts';
+import { webSiteOpen } from './web.ts';
 import { PAGE_EVERY_MS } from '../../watch/page.ts';
 
 export interface WhenWatch { page?: string; part?: string; folder?: string; mail?: { from?: string; subject?: string }; hook?: boolean }
@@ -31,18 +32,6 @@ export const WATCH_SCHEMA = {
   },
 } as const;
 
-/** Secure mode with the web not open everywhere: whether the gate lets me read this site now (like web.fetch). */
-function siteOpen(ctx: ToolContext, url: URL): boolean {
-  const security = ctx.services.security;
-  if (!security) return true;
-  try {
-    const now = security.current();
-    if (now.mode !== 'secure' || now.web === 'yes') return true;
-    const site = siteOf(url.hostname);
-    return Boolean(site) && security.check({ agentId: ctx.agent.id, capability: 'web', site: site!, fingerprint: '' }) === 'open';
-  } catch { return false; }
-}
-
 function source(when: WhenWatch, ctx: ToolContext): WatchSource | string {
   const given = (['page', 'folder', 'mail', 'hook'] as const).filter((key) => when[key] !== undefined);
   if (given.length !== 1) return 'when names one thing to watch: page, folder, mail or hook.';
@@ -51,14 +40,15 @@ function source(when: WhenWatch, ctx: ToolContext): WatchSource | string {
     let url: URL;
     try { url = new URL(when.page.trim()); } catch { return `Cannot read the URL "${when.page}".`; }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'A page watch reads http or https pages.';
-    if (!siteOpen(ctx, url)) return 'In Secure mode this site is not open for me yet: web.fetch it once (the person can allow it), then set the watch.';
+    if (!webSiteOpen(ctx.services.security, ctx.agent.id, url.hostname)) return 'In Secure mode this site is not open for me yet: web.fetch it once (the person can allow it), then set the watch.';
     return { page: url.href, ...(when.part?.trim() ? { part: when.part.trim() } : {}) };
   }
   if (when.folder !== undefined) {
-    const folder = when.folder.trim();
-    if (!path.isAbsolute(folder)) return 'The folder is an absolute path.';
+    if (!path.isAbsolute(when.folder.trim())) return 'The folder is an absolute path.';
+    const folder = path.normalize(when.folder.trim());
+    if (folderVerdict(ctx.services.security, ctx.agent.id, folder) !== 'open') return `Reading ${folder} is not open for me yet: read a file in it once (the person can open the folder for me), then set the watch.`;
     try { if (!statSync(folder).isDirectory()) return `${folder} is not a folder.`; } catch { return `No folder at ${folder}.`; }
-    return { folder: path.normalize(folder) };
+    return { folder };
   }
   if (when.mail !== undefined) {
     const from = when.mail.from?.trim();
@@ -103,7 +93,7 @@ export function watchMade(schedule: Schedule, ctx: ToolContext): Record<string, 
     ok: true, noteId: schedule.id, rule: ruleWords(schedule.spec),
     ...('page' in watch ? { checks: `every ${PAGE_EVERY_MS / 60_000} min; the first read only keeps the value` } : {}),
     ...('folder' in watch ? { checks: 'top level, files added or changed; the first look only keeps the list' } : {}),
-    ...(url ? { url, reach: 'this PC, and phones or PCs the app\'s network setting lets in (LAN or tailnet); not the public internet' } : {}),
+    ...(url ? { url, reach: 'this PC only (127.0.0.1) – not phones, other PCs or the internet' } : {}),
     ...(schedule.taskId ? { about: schedule.taskId } : {}),
   };
 }

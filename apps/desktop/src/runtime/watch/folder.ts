@@ -3,11 +3,16 @@
 // last saw (name → size and mtime, kv 'watch' / 'folder:<id>', at most MAX_FILES), so a file that came while the PC was
 // off still fires at the next start. Files still being written (.crdownload, .part, .tmp, ~$…) and hidden ones count only
 // once they have their final name. The first listing only keeps it. File names reach the note quoted (untrusted).
+// Vera's review: listing the folder is a read of it – the gate is asked for the watch's owner at creation (tasks-watch.ts)
+// and before every listing, with waitFor.file's own need (waits/condition.ts fileNeed); while it is not open, no listing.
 // Owns: listing a folder and the change. Never: reads a file's content, or looks below the top level.
 
 import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { KvRepo } from '../store/kv.ts';
+import { ScheduleRepo } from '../schedules/repo.ts';
+import type { SecurityService } from '../security/service.ts';
+import { fileNeed } from '../waits/condition.ts';
 import { UNTRUSTED, fireWatch, quoted, type WatchDeps } from './fire.ts';
 import { WATCH_NS } from './page.ts';
 
@@ -32,8 +37,19 @@ export async function listFolder(folder: string): Promise<Seen> {
   return out;
 }
 
-/** Lists the watch's folder, compares, keeps what it saw and fires on added or changed files. */
+/** The gate's answer now on `agentId` reading `folder`, without asking anyone – the need waitFor.file asks before each look. */
+export function folderVerdict(security: SecurityService | undefined, agentId: string, folder: string): 'open' | 'ask' | 'closed' {
+  if (!security) return 'open';
+  try { return security.check({ agentId, ...fileNeed(folder), fingerprint: '' }); } catch { return 'closed'; }
+}
+
+/** Lists the watch's folder, compares, keeps what it saw and fires on added or changed files; skipped while the gate keeps the folder closed to its owner. */
 export async function seeFolder(s: WatchDeps, id: string, folder: string, list: (folder: string) => Promise<Seen> = listFolder): Promise<void> {
+  const owner = new ScheduleRepo(s.db).get(id)?.ownerId;
+  if (!owner || folderVerdict(s.security, owner, folder) !== 'open') {
+    s.log?.info('watch: folder not open to its owner, not listed', { scheduleId: id });
+    return;
+  }
   const now = await list(folder);
   const kv = new KvRepo(s.db);
   const key = `folder:${id}`;

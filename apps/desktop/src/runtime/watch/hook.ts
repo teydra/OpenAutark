@@ -3,8 +3,8 @@
 // the port is the one <data>/runtime.json names). GET or POST; a POST body (up to 64 KB read, 600 characters kept)
 // reaches the note quoted as untrusted data. The token is 24 random bytes (base64url) kept in the watch's spec and
 // compared in constant time; a wrong one answers 404 like a missing watch. One call per watch every MIN_GAP_MS
-// (else 429). The URL is reached on this PC, and from phones and PCs where the server's bind lets them (LAN or tailnet);
-// a public URL for services on the internet needs the relay (not built yet).
+// (else 429). The URL names 127.0.0.1, so it is said to reach this PC only; a URL for phones, other PCs or services on
+// the internet needs the relay (not built yet). Logs cut the path after the watch id (http/request.ts safePath).
 // Owns: the token, the URL and that request. Never: logs the token or the body.
 
 import { randomBytes } from 'node:crypto';

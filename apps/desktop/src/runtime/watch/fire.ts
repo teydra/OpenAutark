@@ -13,10 +13,21 @@ import { fireSchedule } from '../schedules/fire.ts';
 import { ScheduleRepo } from '../schedules/repo.ts';
 
 export type WatchDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'org' | 'chats' | 'tasks' | 'wakes' | 'scheduler'>
-  & Partial<Pick<RuntimeServices, 'devices' | 'log'>>;
+  & Partial<Pick<RuntimeServices, 'devices' | 'log' | 'security'>>;
 
 type Kind = 'page' | 'folder' | 'mail' | 'hook';
 export type WatchOf<K extends Kind> = Schedule & { spec: { watch: Extract<WatchSource, Record<K, unknown>> } };
+
+/** The watches that run on this PC and are past their `until` – no change came in time (Watches.sync ends them). */
+export function watchesOver(s: WatchDeps): string[] {
+  let all: Schedule[];
+  try { all = new ScheduleRepo(s.db).watches(); } catch { return []; }
+  const now = s.clock.now();
+  return all.filter((schedule) => {
+    if (schedule.spec.until === undefined || schedule.spec.until >= now) return false;
+    try { return firesHere(s, schedule.ownerId); } catch { return false; }
+  }).map((schedule) => schedule.id);
+}
 
 /** The watches of one kind that run on this PC. */
 export function watchesHere<K extends Kind>(s: WatchDeps, kind: K): Array<WatchOf<K>> {
@@ -43,6 +54,7 @@ export function fireWatch(s: WatchDeps, id: string, changed: string): boolean {
   const active = maxRuns === undefined || runs < maxRuns;
   if (!repo.countWatch(id, schedule.runs, now, active)) return false; // another source or process fired it meanwhile
   let status: 'wake-queued' | 'failed' = 'wake-queued';
+  // coalesceKey sch:<id>: changes before the owner wakes fold into one wake that carries the latest change text.
   try { fireSchedule({ ...schedule, runs, lastAt: now }, now, s, changed); } catch (error) {
     status = 'failed';
     s.log?.error('watch fire failed', { scheduleId: id, error: String(error) });

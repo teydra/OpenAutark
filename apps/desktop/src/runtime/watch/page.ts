@@ -1,32 +1,32 @@
 // 3.4.53 Watch, page source: {page: url, part?} fires when the page's text changes – with `part` only when the value
 // right after those words changes (e.g. part "Preis" → "1.299,00 €"; words, not a CSS selector: they survive a redesign
 // and need no HTML parser). Pages are read every PAGE_EVERY_MS (15 min) on the scheduler's one timer (service.ts); one
-// fetch per URL serves every watch on it. A failed read waits longer each time (15 min doubling up to 6 h) and never
+// fetch per owner and URL serves every watch on it. A failed read waits longer each time (15 min doubling up to 6 h) and never
 // fires. The first read only keeps the value; a value that disappears (the words no longer on the page) keeps the old one.
 // What the watch last saw lives in the kv table ('watch', 'page:<id>'), so a change while the PC was off still fires.
 // Page text reaches the note quoted as untrusted data, old → new.
+// Vera's review: a page is read on web.fetch's own path (tools/builtin/web.ts readPageFor) for the watch's owner – the web
+// gate asked at every read and every redirect hop, so a site the person closes in Secure mode is no longer read (a failed
+// read). Reads are grouped per owner and URL, as the gate's answer is the owner's.
 // Owns: reading a page, its part and the change. Never: fires on a failed read, or runs a page's scripts.
 
-import { htmlToText } from '../tools/builtin/web.ts';
+import { readPageFor } from '../tools/builtin/web.ts';
+import type { SecurityService } from '../security/service.ts';
 import { KvRepo } from '../store/kv.ts';
 import { UNTRUSTED, fireWatch, quoted, watchesHere, type WatchDeps, type WatchOf } from './fire.ts';
 
 export const PAGE_EVERY_MS = 15 * 60_000;
 export const PAGE_MAX_WAIT_MS = 6 * 60 * 60_000;
-const MAX_BYTES = 2 * 1024 * 1024;
 const VALUE_MAX = 80;
 const TEXT_MAX = 20_000;
 export const WATCH_NS = 'watch';
 
-export type PageFetch = (url: string, signal: AbortSignal) => Promise<string>;
+/** Who a page is read for: the watch's owner and the gate that decides for them. */
+export interface Reader { agentId: string; security?: SecurityService }
+export type PageFetch = (url: string, signal: AbortSignal, by: Reader) => Promise<string>;
 
-/** Reads a page as text (HTML stripped), at most 2 MB, within 30 s. */
-export const fetchPageText: PageFetch = async (url, signal) => {
-  const response = await fetch(url, { signal, redirect: 'follow', headers: { 'user-agent': 'Mozilla/5.0 (Autark watch)', accept: 'text/html,application/json,text/plain;q=0.9,*/*;q=0.5' } });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  const raw = Buffer.from(await response.arrayBuffer()).subarray(0, MAX_BYTES).toString('utf8');
-  return /html/i.test(response.headers.get('content-type') ?? '') || /^\s*</.test(raw) ? htmlToText(raw) : raw;
-};
+/** Reads a page as text (HTML stripped), at most 2 MB, within 30 s – web.fetch's path, gated for its owner. */
+export const fetchPageText: PageFetch = (url, signal, by) => readPageFor(by.security, by.agentId, url, signal);
 
 const flat = (text: string) => text.replace(/\s+/g, ' ').trim();
 
@@ -76,20 +76,24 @@ export class PageReader {
 
   async check(): Promise<void> {
     const now = this.s.clock.now();
-    const byUrl = new Map<string, Array<WatchOf<'page'>>>();
-    for (const watch of watchesHere(this.s, 'page')) byUrl.set(watch.spec.watch.page, [...(byUrl.get(watch.spec.watch.page) ?? []), watch]);
-    for (const url of this.due.keys()) if (!byUrl.has(url)) this.due.delete(url);
-    await Promise.all([...byUrl].map(async ([url, watches]) => {
-      const due = this.due.get(url) ?? { at: now, tries: 0 };
+    const byKey = new Map<string, Array<WatchOf<'page'>>>(); // owner + URL: the gate decides per owner
+    for (const watch of watchesHere(this.s, 'page')) {
+      const key = `${watch.ownerId}\n${watch.spec.watch.page}`;
+      byKey.set(key, [...(byKey.get(key) ?? []), watch]);
+    }
+    for (const key of this.due.keys()) if (!byKey.has(key)) this.due.delete(key);
+    await Promise.all([...byKey].map(async ([key, watches]) => {
+      const { ownerId, spec: { watch: { page: url } } } = watches[0];
+      const due = this.due.get(key) ?? { at: now, tries: 0 };
       if (due.at > now) return;
-      this.due.set(url, { at: Infinity, tries: due.tries }); // one read at a time per URL
+      this.due.set(key, { at: Infinity, tries: due.tries }); // one read at a time per owner and URL
       try {
-        const text = await this.read(url, AbortSignal.timeout(30_000));
-        this.due.set(url, { at: now + PAGE_EVERY_MS, tries: 0 });
+        const text = await this.read(url, AbortSignal.timeout(30_000), { agentId: ownerId, ...(this.s.security ? { security: this.s.security } : {}) });
+        this.due.set(key, { at: now + PAGE_EVERY_MS, tries: 0 });
         seePage(this.s, watches, text);
       } catch (error) {
         const tries = due.tries + 1;
-        this.due.set(url, { at: now + Math.min(PAGE_EVERY_MS * 2 ** tries, PAGE_MAX_WAIT_MS), tries });
+        this.due.set(key, { at: now + Math.min(PAGE_EVERY_MS * 2 ** tries, PAGE_MAX_WAIT_MS), tries });
         this.s.log?.info('watch: page read failed', { tries, error: String(error).slice(0, 200) });
       }
     }));
