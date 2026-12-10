@@ -21,6 +21,8 @@ Nothing from an older version has to be repaired.
 Calendar: before an AI reads your calendar, connected calendars older than 2 minutes are read again (it waits 8 seconds at most and otherwise says from when the entries are). Google refusals and a lost network during the sign-in now say their cause.
 Easier to read after the first start: the chat list shows a question's own words instead of "[choice]"; a task you asked for that is finished is no longer struck through and says "Answer ready" with the time (struck through now means dropped only); and your Waiting list no longer shows the team's own setup chore (for example "Give yourself a face and a voice").
 Nothing from an older version has to be repaired.
+Chat: when a small or slow model writes a broken message block (code-like text such as "<chat> <id>…") instead of an answer, you now see the short line "nothing ran – press Retry or pick a model that can use tools" instead of the raw text. Nothing from an older version has to be repaired.
+Local models: Autark skips the helper when it would run alongside your turn on a local model. If the helper starts before your turn and takes too long, Autark stops it so your turn can start.
 
 
 ## 0.3.48
