@@ -198,7 +198,8 @@ test('a hire gets face and voice in ONE task, once; an agent that picked its voi
 
 test('the skill picks the voice from agents.voices and sets it with agents.update – the list lives only in the catalog', () => {
   const skill = readFileSync(path.join(RESOURCES, 'skills', 'agent-portrait', 'SKILL.md'), 'utf8');
-  assert.match(skill, /`agents\.voices` \(a tool call, no shell\)/);
+  assert.match(skill, /The tool `agents\.voices` lists/);
+  assert.doesNotMatch(skill, /wf call/);
   assert.match(skill, /`agents\.update` with `voice: \{ name:/);
   assert.doesNotMatch(skill, /\bnever\b/i);
   for (const entry of VOICE_CATALOG) assert.doesNotMatch(skill, new RegExp(`\\b${entry.id}\\b`, 'i'), entry.id);

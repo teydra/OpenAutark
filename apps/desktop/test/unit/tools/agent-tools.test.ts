@@ -14,6 +14,7 @@ import { Org } from '../../../src/runtime/org/service.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { agentOrgTools } from '../../../src/runtime/tools/builtin/agents-org.ts';
+import { metaTools } from '../../../src/runtime/tools/builtin/tools-meta.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import type { Agent } from '../../../src/shared/model/org.ts';
@@ -27,6 +28,7 @@ function rig() {
   const summaries: string[] = [];
   const services = {
     org,
+    accounts: { list: () => [{ provider: 'codex', enabled: true, status: 'ready' }] },
     modes: { get: () => MODE },
     runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined },
     db: { get: () => undefined },
@@ -39,7 +41,7 @@ function rig() {
     log: { debug() {}, info() {}, warn() {}, error() {} },
   } as unknown as RuntimeServices;
   const registry = new Registry({ services: () => services });
-  for (const tool of [...agentTools, ...agentOrgTools]) registry.register(tool);
+  for (const tool of [...agentTools, ...agentOrgTools, ...metaTools]) registry.register(tool);
   let call = 0;
   /** Calls a tool as `agent`; returns the parsed JSON (or the error text) and whether it failed. */
   const run = async (agent: Agent, name: string, args: unknown) => {
@@ -181,3 +183,13 @@ test('the secretary reports to the person, keeps her template and is hired once 
   assert.equal(org.list().filter((agent) => agent.template === 'secretary').length, 1);
 });
 
+
+test('tools.call agents.voices lists the voices and who has each – no shell step', async () => {
+  const { org, manager, run } = rig();
+  org.update(manager.id, { voice: { name: 'cedar' } });
+  const out = await run(manager, 'tools.call', { name: 'agents.voices' });
+  assert.equal(out.failed, false, out.text);
+  const voices = out.data as unknown as Array<{ id: string; tone: string; takenBy: string[] }>;
+  assert.deepEqual(voices.find((voice) => voice.id === 'cedar')!.takenBy, [manager.name]);
+  assert.ok(voices.every((voice) => voice.tone === 'low' || voice.tone === 'high'));
+});
