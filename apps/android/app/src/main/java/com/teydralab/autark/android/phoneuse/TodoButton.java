@@ -2558,7 +2558,7 @@ final class TodoButton {
      *  The draft stays in the bubble. */
     private void call() {
         if (busy) return;
-        if (DotCall.PHONE.active()) { say(german ? "Ein Anruf läuft schon." : "A call is already running."); return; }
+        if (DotCall.PHONE.active()) { say("A call is already running."); return; }
         if (!BubbleLock.calls(lockChoiceNow(), locked())) {
             say(german ? "Anrufen geht auf dem Sperrbildschirm nicht – entsperre das Handy." : "Unlock the phone before calling.");
             return;
@@ -2665,7 +2665,7 @@ final class TodoButton {
         DotCall.Over over = DotCall.PHONE.due(SystemClock.elapsedRealtime());
         if (over == DotCall.Over.NO) { callChanged(); return; }
         if (over == DotCall.Over.ENDED) { // said over another app only: in Autark the page shows it
-            if (!appFront) Toast.makeText(service, german ? "Anruf beendet." : "Call ended.", Toast.LENGTH_SHORT).show();
+            if (!appFront) Toast.makeText(service, "Call ended.", Toast.LENGTH_SHORT).show();
             return;
         }
         callFailure(callCompany, callChat, "call-not-started");
@@ -2681,7 +2681,7 @@ final class TodoButton {
         if (!on && !callShown) return;
         callShown = on;
         dot.setAlpha(on ? 1f : 0.72f);
-        dot.setContentDescription(on ? (german ? "Anruf beenden" : "End call") : (german ? "Autark-Aufgabe" : "Autark to-do"));
+        dot.setContentDescription(on ? "End call" : (german ? "Autark-Aufgabe" : "Autark to-do"));
         dotRound.setStroke(on ? dp(3) : 0, !on ? Color.TRANSPARENT : state == DotCall.Dot.LIVE ? ORANGE : Color.WHITE);
         dotCheck.setText(!on ? "✓" : callInitial != null ? callInitial : DotCall.initial(null));
         dotCheck.setVisibility(on ? View.VISIBLE : View.GONE);
