@@ -94,6 +94,17 @@ test('a WebRTC live voice: told of the tool call, takes an injected line, a spok
   s.voices.stop();
 });
 
+test('a WebRTC shared voice in a call Ben rang (chat lead Ava) opens as Ben, the agent the hub gets for the session', async () => {
+  let opened = '';
+  const live: EngineCandidate = { offer: { id: 'codex-live', label: 'ChatGPT Live', paid: 'plan', available: true }, model: 'live' } as EngineCandidate;
+  const s = setup({ engine: () => ({ id: 'codex-live', open: async (config, _sink) => { opened = config.instructions; return { session: fakeSession(), answer: 'v=0' }; } }) }, () => [live]);
+  s.hub.configure(CALL, { scope: 'chat', lead: 'ag_ben' });
+  await s.voices.connect(CALL, 'pc', 'v=0');
+  assert.match(opened, /speak as Ben/, 'the voice opens as Ben');
+  assert.doesNotMatch(opened, /speak as Ava/, 'not as the chat\'s lead');
+  s.voices.stop();
+});
+
 test('a socket realtime voice: told of the tool call, takes an injected line, a spoken stop ends the turn and cuts provider and device', async () => {
   const did: string[] = [];
   let provider: VoiceEngineEvents | undefined;

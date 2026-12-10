@@ -64,7 +64,7 @@ export function mouthVoice(own: string | undefined, agentId: string, shared: str
 export function standingConfig(s: RuntimeServices, hub: CallLiveHub | undefined, held: Held, candidate: EngineCandidate, config: LiveVoiceConfig): LiveVoiceConfig {
   if (candidate.offer.id === 'talker' || !personSource(held.source)) return config;
   try {
-    const sections = hub?.brief(held.callId, held.mouth?.agentId, held.mouth ? undefined : held.agentId); // the shared voice: the agent it opens as
+    const sections = hub?.brief(held.callId, held.mouth?.agentId, voiceState(held, candidate).agentId); // the agent the hub gets for this session: one rule
     if (sections) {
       held.sections = sectionSizes(sections);
       // a socket engine's word list also hints its transcription; a Live session would only read it twice
