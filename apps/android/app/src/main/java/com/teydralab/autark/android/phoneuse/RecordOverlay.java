@@ -209,8 +209,8 @@ final class RecordOverlay {
         bar.removeAllViews();
         // No "Try again" is the lock screen: a keypad that checks a PIN by itself shows no end of a wrong try (RecordSession.startsOver).
         addWords(recording ? "Enter your code or pattern, then tap Stop." + (listener.redoAllowed() ? "" : " Typed a wrong number? Tap ✕ and start again.")
-                : again ? "Open the code screen again, then tap Start. " + session.secondsLeftInAll(System.nanoTime()) + " seconds left."
-                : "Lock the phone, open the code screen, then tap Start.");
+                : again ? "Open the unlock screen again, then tap Start. " + session.secondsLeftInAll(System.nanoTime()) + " seconds left."
+                : "Lock the phone, open the unlock screen, then tap Start.");
         List<TextView> buttons = new ArrayList<>();
         String cancelWord = "Cancel";
         if (recording) {
