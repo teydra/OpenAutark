@@ -20,7 +20,6 @@ import { DEFAULT_RELAY, DEFAULT_STUN } from '../../shared/model/relay.ts';
 import { PACE_MAX, PACE_MIN } from '../../shared/model/pointer-pace.ts';
 import { MAX_WORDS } from '../../shared/voice/vocabulary.ts';
 import { SECURITY_SECTION } from './security-keys.ts';
-import { CALENDAR_PATTERNS, CALENDAR_SECTION } from './calendar-keys.ts';
 import { CALLS_SECTION, VOICE_ENGINE_KEY } from './call-keys.ts';
 
 type Plain = Record<string, unknown>;
@@ -86,8 +85,8 @@ export const PATTERNS = {
   clock: '^([01]\\d|2[0-3]):[0-5]\\d$',
   language: '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$',
   provider: '^[a-z][a-z0-9-]{1,39}$',
-  googleClientId: CALENDAR_PATTERNS.googleClientId,
-  microsoftClientId: CALENDAR_PATTERNS.microsoftClientId,
+  googleClientId: '^[A-Za-z0-9._-]{1,200}$',
+  microsoftClientId: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
   navKey: '^[a-z][a-z0-9-]{0,39}$',
   speaker: SPEAKER_NUMBER.source,
   stun: '^stun:([A-Za-z0-9.-]{1,253}|\\[[0-9A-Fa-f:.]{2,45}\\])(:[0-9]{1,5})?$',
@@ -183,7 +182,11 @@ export const SECTIONS: readonly SectionDef[] = [
     clock('planAt', 'End of the night: from workEnd until then the PC stays awake while agent work is queued (with preferences.keepPcAwake)', DEFAULT_DAY_SETTINGS.planAt),
     flag('aiHelps', 'Autark picks who does each line of the Tasks page that names nobody – a line with a time you confirmed stays yours (false: every line is "Only me" – yours, never handed to an agent)', DEFAULT_DAY_SETTINGS.aiHelps),
   ] },
-  CALENDAR_SECTION,
+  { key: 'calendar', title: 'Calendar – your own Google or Microsoft app (calendars are connected with the tool calendar.connect)', optional: true, keys: [
+    text('googleClientId', 'Your own Google OAuth client id for Google Calendar', 'a client id, or null (none)', { pattern: PATTERNS.googleClientId }),
+    text('googleSecretId', 'The vault id of that client\'s secret – never the secret itself', 'a secret id, or null (none)', { maxLength: 80 }),
+    text('microsoftClientId', 'Your own Microsoft app (client) id for Outlook / Microsoft 365 calendars (a public client, no secret)', 'a GUID, or null (none)', { pattern: PATTERNS.microsoftClientId }),
+  ] },
   { key: 'devices', title: 'Linked PCs', keys: [
     choice('peer', 'Where this PC listens for linked PCs: lan = every network, tailscale = the tailnet only, off = never', ['lan', 'tailscale', 'off'], 'lan'),
     int('peerPort', 'Port for linked PCs (with a router forward of it, PCs connect directly over the internet)', 0, 65535, 47812, '0 = any free port'),

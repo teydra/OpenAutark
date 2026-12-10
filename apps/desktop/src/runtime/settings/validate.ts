@@ -199,8 +199,6 @@ export function validateSettings(s: Settings): void {
     if (!isPlain(s.calendar)) bad('calendar', 'an object');
     if (s.calendar.googleClientId !== undefined && (typeof s.calendar.googleClientId !== 'string' || !GOOGLE_CLIENT_ID.test(s.calendar.googleClientId))) bad('calendar.googleClientId', 'a Google OAuth client id');
     optStr(s.calendar.googleSecretId, 'calendar.googleSecretId', 80);
-    const writers: unknown = s.calendar.googleWriters;
-    if (writers !== undefined && (!Array.isArray(writers) || writers.length > 8 || writers.some((one) => typeof one !== 'string' || one.length > 400))) bad('calendar.googleWriters', 'up to 8 "<account>|<PC id>" entries');
     if (s.calendar.microsoftClientId !== undefined && (typeof s.calendar.microsoftClientId !== 'string' || !MICROSOFT_CLIENT_ID.test(s.calendar.microsoftClientId))) bad('calendar.microsoftClientId', 'a Microsoft app (client) id, a GUID');
   }
 }

@@ -171,7 +171,6 @@ export class CalendarSourcesImpl implements CalendarSources {
   async remove(id: string, _by: string): Promise<void> {
     const record = this.require(id);
     try { await this.providers[record.kind]?.disconnect?.(record); } catch { /* best effort: the source goes anyway */ }
-    if (record.kind === 'google') this.mirror.release(record); // another linked PC may write the to-do blocks now
     this.rows.clear(record);
     if (record.secretId) { try { this.s.secrets.remove(record.secretId); } catch (error) { this.s.log?.warn('calendar source secret not removed', { sourceId: id, error: String(error).slice(0, 120) }); } }
     this.repo.delete(id);
@@ -287,7 +286,7 @@ export class CalendarSourcesImpl implements CalendarSources {
   private needsReconnect(id: string, announce = true): void {
     const record = this.repo.get(id);
     this.repo.patch(id, { status: 'reconnect', error: signInExpired(record?.kind ?? '') });
-    if (record?.kind === 'google') { this.googleClient.tokens.forget(id); this.mirror.release(record); }
+    if (record?.kind === 'google') this.googleClient.tokens.forget(id);
     if (announce) this.changed();
   }
 

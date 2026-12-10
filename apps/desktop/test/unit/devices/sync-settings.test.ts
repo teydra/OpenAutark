@@ -14,7 +14,6 @@ import type { Settings } from '../../../src/shared/model/system.ts';
 import { settingsPatch, syncedSettings } from '../../../src/runtime/devices/sync/settings.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SECTIONS } from '../../../src/runtime/settings/schema.ts';
-import { defaultSettings } from '../../../src/runtime/settings/defaults.ts';
 import { link, makePc, Net, relink, settle, type Pc } from './sync-net.ts';
 import { withSettings } from './sync-kinds-rig.ts';
 
@@ -256,13 +255,4 @@ test('review 07.12.2026 P4-4: switching the Audio Port on here opens nothing on 
   await send(b, a, [unit(a, 'calls.audioPort', true, 900, 99_000)]); // a PC on an older build still sends it
   assert.equal((b.store.current as unknown as { calls: Record<string, unknown> }).calls.audioPort, undefined);
   assert.equal(await heldOf(b, 'calls.audioPort'), undefined, 'and it goes no further');
-});
-
-test('the PC that writes to-dos into a Google account travels as its own unit, also the first time and when given back', () => {
-  const base = defaultSettings({ locale: 'en-US', timezone: 'Europe/Vienna' });
-  const writes = { ...base, calendar: { googleWriters: ['robin@example.com|dev_pc1'] } };
-  const sent = syncedSettings(writes);
-  assert.deepEqual(sent['calendar.googleWriters'], ['robin@example.com|dev_pc1']);
-  assert.deepEqual(settingsPatch(base, { 'calendar.googleWriters': sent['calendar.googleWriters'] }), { calendar: { googleWriters: ['robin@example.com|dev_pc1'] } });
-  assert.deepEqual(settingsPatch(writes, { 'calendar.googleWriters': [] }), { calendar: { googleWriters: [] } });
 });

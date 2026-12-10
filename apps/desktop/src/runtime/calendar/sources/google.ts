@@ -133,11 +133,7 @@ export class GoogleCalendar implements SignInProvider {
         }
         for (const row of this.d.rows.calendar.bySource(source.id)) if (row.endAt <= window.from && row.externalId) removals.push(row.externalId); // aged out
         const next = changes.nextSyncToken;
-        const keep = () => {
-          if (next) this.d.repo.patch(source.id, { syncToken: next });
-          if (changes.summary && changes.summary !== state.account) this.d.repo.setState(source.id, { ...this.d.repo.state(source.id), account: changes.summary }, this.d.s.clock.now());
-        };
-        return { upserts, removals, keep };
+        return { upserts, removals, keep: () => { if (next) this.d.repo.patch(source.id, { syncToken: next }); } };
       } catch (error) {
         if (!(error instanceof HttpFailure) || error.status !== 410) throw error; // 410: the token expired – read everything again
       }
@@ -147,7 +143,7 @@ export class GoogleCalendar implements SignInProvider {
     const full = all.items.map((event) => occurrenceOf(event, zone)).filter((item): item is SourceOccurrence => Boolean(item && item.endAt > window.from && item.startAt < horizon));
     const keep = () => {
       this.d.repo.patch(source.id, { syncToken: all.complete && all.nextSyncToken ? all.nextSyncToken : null, ...(all.summary && source.label === GOOGLE_PRESET.label ? { label: all.summary.slice(0, 80) } : {}) });
-      this.d.repo.setState(source.id, { ...state, horizon, ...(all.summary ? { account: all.summary } : {}) }, this.d.s.clock.now());
+      this.d.repo.setState(source.id, { ...state, horizon }, this.d.s.clock.now());
     };
     return { full, keep };
   }

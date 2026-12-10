@@ -4,25 +4,22 @@
 // writes the row as it is then (gone or no longer a local row → its mirror is deleted), one call at a time. A sync
 // reconciles the window (−7 … +60 days): missing or changed mirrors are written, mirrors of rows that went are
 // deleted – so a write that failed offline is repaired at the next sync, never by a timer. Only the PC set as
-// pc_device_id writes, and only with the app-calendar scope. Linked PCs of the person each hold their own source row, so
-// the one that writes into a Google account also names itself in settings.calendar.googleWriters (it travels between
-// them): the others read only and take their own blocks out again, until that PC is unlinked or disconnects.
+// pc_device_id writes (a second PC connected to the same account reads only), and only with the app-calendar scope.
 // Owns: the write side of Google. Never: writes into the person's main calendar.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CalendarEvent } from '../../../shared/model/calendar.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { isCeoPc } from '../../devices/sync/home.ts';
 import { CalendarRepo } from '../repo.ts';
 import type { GoogleApi } from './google-api.ts';
 import { ReconnectNeeded } from './google-auth.ts';
 import { mirrorBody, mirrored, mirrorId, sameMirror, WORKFORCE_CALENDAR, type GoogleEvent, type GoogleEventBody } from './google-events.ts';
-import { SCOPE_READ, type GoogleCalendar, type SyncWindow } from './google.ts';
+import type { GoogleCalendar, SyncWindow } from './google.ts';
 import { HttpFailure } from './http.ts';
 import type { SourceRecord, SourcesRepo } from './repo.ts';
 
 export interface MirrorDeps {
-  s: Pick<RuntimeServices, 'db' | 'clock' | 'settings'> & Partial<Pick<RuntimeServices, 'log' | 'tasks'>>;
+  s: Pick<RuntimeServices, 'db' | 'clock'> & Partial<Pick<RuntimeServices, 'log' | 'tasks'>>;
   repo: SourcesRepo;
   google: GoogleCalendar;
   selfPc(): string;
@@ -30,11 +27,6 @@ export interface MirrorDeps {
   /** A write found the sign-in gone. */
   reconnect(source: SourceRecord): void;
 }
-
-/** Linked PCs' Google writers kept at most (one per account). */
-const MAX_WRITERS = 8;
-/** A writer entry is "<account>|<PC id>". */
-const accountOf = (entry: string) => entry.slice(0, entry.lastIndexOf('|'));
 
 export class GoogleMirror {
   readonly d: MirrorDeps;
@@ -55,59 +47,7 @@ export class GoogleMirror {
 
   /** Whether this PC writes to-do blocks into `source`. */
   writes(source: SourceRecord): boolean {
-    if (!this.mayWrite(source) || this.otherWriter(source)) return false;
-    const { account, scopes } = this.d.repo.state(source.id);
-    // before the first read the account is not known: nothing is created until it is (a granted read scope tells it)
-    return Boolean(account || source.writeCalendarId || (scopes && !scopes.includes(SCOPE_READ)));
-  }
-
-  /** The connection is gone or signed out here: this PC no longer counts as the account's writer. */
-  release(source: SourceRecord): void {
-    const { account } = this.d.repo.state(source.id);
-    const mine = `${account}|${this.d.selfPc()}`;
-    if (account && this.writers().includes(mine)) this.saveWriters(this.writers().filter((entry) => entry !== mine));
-  }
-
-  private mayWrite(source: SourceRecord): boolean {
     return source.kind === 'google' && source.status !== 'reconnect' && Boolean(source.secretId) && source.pcDeviceId === this.d.selfPc() && this.d.google.canWriteScope(source);
-  }
-
-  private writers(): string[] {
-    try { return this.d.s.settings.get().calendar?.googleWriters ?? []; } catch { return []; }
-  }
-
-  private saveWriters(writers: string[]): void {
-    try { this.d.s.settings.update({ calendar: { googleWriters: writers } }); } catch (error) {
-      this.d.s.log?.warn('google calendar: the writing PC was not noted', { error: error instanceof Error ? error.message.slice(0, 120) : 'error' });
-    }
-  }
-
-  /** The other linked PC of the person that writes into this account already (an unlinked one no longer counts). */
-  private otherWriter(source: SourceRecord): string | undefined {
-    const { account } = this.d.repo.state(source.id);
-    const entry = account ? this.writers().find((one) => accountOf(one) === account) : undefined;
-    const pc = entry?.slice(entry.lastIndexOf('|') + 1);
-    return pc && pc !== this.d.selfPc() && isCeoPc(this.d.s.db, pc) ? pc : undefined;
-  }
-
-  private claim(source: SourceRecord): void {
-    const { account } = this.d.repo.state(source.id);
-    if (!account) return;
-    const mine = `${account}|${this.d.selfPc()}`;
-    if (this.writers().includes(mine)) return;
-    const others = this.writers().filter((entry) => accountOf(entry) !== account && !entry.endsWith(`|${this.d.selfPc()}`)); // a PC writes into one account
-    this.saveWriters([...others, mine].slice(-MAX_WRITERS));
-  }
-
-  /** Another linked PC writes: the blocks this PC wrote before leave Google again (its calendar stays, empty). */
-  private async stepBack(source: SourceRecord, api: GoogleApi): Promise<void> {
-    if (!source.writeCalendarId) return;
-    try {
-      const own = await api.listEvents(source.writeCalendarId, { privateExtendedProperty: `pcId=${this.d.selfPc()}` });
-      for (const event of own.items) if (event.status !== 'cancelled') await api.deleteEvent(source.writeCalendarId, event.id);
-    } catch (error) {
-      if (!(error instanceof HttpFailure && error.status === 404)) throw error; // the person deleted the calendar
-    }
   }
 
   /** onLocalChange: queues the row (its mirror is written as the row is when its turn comes). */
@@ -131,9 +71,7 @@ export class GoogleMirror {
 
   /** Writes the window's mirrors (called by the source's sync after reading). */
   async reconcile(source: SourceRecord, api: GoogleApi, window: SyncWindow, again = true): Promise<void> {
-    if (this.mayWrite(source) && this.otherWriter(source)) return this.stepBack(source, api);
     if (!this.writes(source)) return;
-    this.claim(source);
     const pc = this.d.selfPc();
     const calendarId = await this.calendarOf(source, api);
     let remote: GoogleEvent[];

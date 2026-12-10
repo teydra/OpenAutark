@@ -1,17 +1,14 @@
 // Connected calendars an agent is about to read (task 24.4.73): old sources are synced first with a short cap, Google's
-// refusals and a lost network say their cause, and of two linked PCs on one Google account only one writes to-do blocks.
-// Owns: checks of freshen, googleFailureText, the sign-in sentences and settings.calendar.googleWriters. Never: the network.
+// refusals and a lost network say their cause, and sign-in failures say their cause.
+// Owns: checks of freshen, googleFailureText, the sign-in sentences. Never: the network.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { googleFailureText } from '../../../src/runtime/calendar/sources/google-api.ts';
 import { HttpFailure, type FetchFn } from '../../../src/runtime/calendar/sources/http.ts';
-import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
-import { record } from '../devices/sync-net.ts';
-import { answer, tick, world } from './fixture.ts';
+import { answer, tick } from './fixture.ts';
 import { setup, timed, until, CLIENT } from './google-world.ts';
-import { vienna } from './ics-fixtures.ts';
 
 const MIN = 60_000;
 
@@ -93,55 +90,3 @@ test('a network drop during the token exchange says so, without the own-app hint
   assert.equal(w.sources.google().error, "Google could not be reached to finish the sign-in. Check this PC's internet connection and connect again.");
 });
 
-/** A second linked PC of the person, known to this one. */
-function linkPc(w: ReturnType<typeof world>, id: string): void {
-  new DevicesRepo(w.s.db).upsert(record(id, { name: 'Desk' }));
-}
-
-function writableSettings(w: ReturnType<typeof world>): void {
-  (w.s.settings as unknown as { update: (patch: { calendar?: object }) => unknown }).update = (patch) => Object.assign(w.settings.calendar, patch.calendar);
-}
-
-const writersOf = (w: ReturnType<typeof world>) => (w.settings.calendar as { googleWriters?: string[] }).googleWriters;
-
-test('one Google account on two linked PCs: the first writer keeps it, the other creates no calendar and no blocks', async () => {
-  const { google, w, connect } = await setup();
-  writableSettings(w);
-  linkPc(w, 'dev_pc2');
-  (w.settings.calendar as { googleWriters?: string[] }).googleWriters = ['robin@example.com|dev_pc2'];
-  w.todo('Tax', { at: vienna('2026-10-27', '09:00') });
-  const { source } = await connect();
-  w.todo('Rent', { at: vienna('2026-10-28', '09:00') });
-  await tick();
-  await w.sources.sync(source.id);
-  assert.equal(google.calendars.size, 0, 'no second Workforce calendar');
-  assert.equal(google.mirrors().length, 0);
-  assert.equal(w.sources.mirror.writes(w.sources.repo.get(source.id)!), false);
-});
-
-test('the writing PC names itself; when another linked one holds the account, its own blocks leave Google again', async () => {
-  const { google, w, connect } = await setup();
-  writableSettings(w);
-  w.todo('Tax', { at: vienna('2026-10-27', '09:00') });
-  const { source } = await connect();
-  await until(() => google.mirrors().length === 1);
-  assert.deepEqual(writersOf(w), ['robin@example.com|dev_pc1']);
-  linkPc(w, 'dev_pc2');
-  (w.settings.calendar as { googleWriters?: string[] }).googleWriters = ['robin@example.com|dev_pc2']; // it came with the settings sync
-  w.clock.advance(5 * MIN);
-  await w.sources.sync(source.id);
-  assert.equal(google.mirrors().length, 0);
-  assert.deepEqual(writersOf(w), ['robin@example.com|dev_pc2']);
-});
-
-test('an unlinked writer no longer counts, and removing the connection gives the account back', async () => {
-  const { google, w, connect } = await setup();
-  writableSettings(w);
-  (w.settings.calendar as { googleWriters?: string[] }).googleWriters = ['robin@example.com|dev_gone'];
-  w.todo('Tax', { at: vienna('2026-10-27', '09:00') });
-  const { source } = await connect();
-  await until(() => google.mirrors().length === 1);
-  assert.deepEqual(writersOf(w), ['robin@example.com|dev_pc1']);
-  await w.sources.remove(source.id, HUMAN_ID);
-  assert.deepEqual(writersOf(w), []);
-});

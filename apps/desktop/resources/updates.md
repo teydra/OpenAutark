@@ -7,8 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.48
 
-Calendar: before an AI reads your calendar, connected calendars older than 2 minutes are read again (it waits 8 seconds at most and otherwise says from when the entries are). Google refusals and a lost network during the sign-in now say their cause. With two linked PCs on the same Google account only one writes your to-dos into Google.
-From an older version: two linked PCs on one Google account may each have made their own "Workforce" calendar with the same to-dos. After both PCs are updated one of them takes its entries out at its next sync; the empty second "Workforce" calendar can be deleted in Google Calendar (check that it holds no entries).
+Calendar: before an AI reads your calendar, connected calendars older than 2 minutes are read again (it waits 8 seconds at most and otherwise says from when the entries are). Google refusals and a lost network during the sign-in now say their cause.
 
 ## 0.3.47
 
