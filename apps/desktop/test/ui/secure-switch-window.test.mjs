@@ -87,7 +87,8 @@ test('a step held by Secure mode alone: its card switches to Trust AI in two tap
     return button;
   };
   const listCard = page.locator('.ask-card', { hasText: /run a command/i });
-  const askView = page.locator('.todo-tool', { hasText: /run a command/i });
+  // the ask's page shows the plain sentence as its title (the block does not repeat it); the exact step sits behind Details inside the tool
+  const askView = page.locator('.todo-tool', { hasText: 'echo moved' });
   const askPage = () => page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, request.todoId);
 
   await page.evaluate(() => { location.hash = '#/tasks'; });
