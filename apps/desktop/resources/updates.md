@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.48
+
+Secure mode: the app's own guides for the AI now use its tools directly where they went through a shell command before, so it asks you to allow a step less often. The AI can also read the list of call voices without one.
+
 ## 0.3.47
 
 Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.
