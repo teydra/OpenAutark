@@ -395,18 +395,20 @@ public final class PhoneConnection {
         long now = System.currentTimeMillis();
         directAgain.onTunnel(now);
         if (!directAgain.begin(now)) return;
-        if (tryDirect()) { directAgain.reset(); settle(order, current, null); }
+        if (tryDirect(order, current)) directAgain.reset();
         else directAgain.failed(System.currentTimeMillis());
     }
 
-    /** F29: the page's PC, reached through the tunnel, tried directly once; true when a direct channel took its place –
-     *  the tunnel closes (P8: the page's frames moved, the PC answers on its newest channel). */
-    private boolean tryDirect() {
+    /** F29: the page's PC, reached through the tunnel, tried directly once; true when a direct channel took its place: the
+     *  page's frames move (P8: the PC answers on its newest channel), then the tunnel closes – closed first, it reads as a lost
+     *  channel and the page reconnects and reloads. */
+    private boolean tryDirect(List<String> order, RelayLink current) {
         String fp = links.usedPc();
         PeerChannel used = links.used();
         if (fp == null || used == null || used.direct() || addressesOf(fp).isEmpty()) return false;
         try { openChannel(fp, true); } catch (IOException | RuntimeException error) { return false; } // it stays on the tunnel
-        used.close(); // P8: the page's frames moved to the direct channel (the PC answers on its newest one)
+        settle(order, current, null);
+        used.close();
         return true;
     }
 
