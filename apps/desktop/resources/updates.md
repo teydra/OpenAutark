@@ -11,6 +11,7 @@ Updates on Linux (.deb): the password window now says "Autark needs your passwor
 Updates on Linux (.deb): when you close the password window, nothing changes and nothing counts as failed: the button shows "Update" again (no check mark) and one line says "Update cancelled". The next click asks again.
 These three work from 0.3.48 on: the update from 0.3.47 to 0.3.48 still shows the old password window once.
 Nothing from an older version has to be repaired.
+Calls show Connecting, Listening, or Speaking to match what the call is actually doing.
 
 
 ## 0.3.48

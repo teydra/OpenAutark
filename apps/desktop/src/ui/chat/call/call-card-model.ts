@@ -10,13 +10,13 @@
 import { callLength, callRecord, callState, type CallLine, type CallRecord } from '../../../shared/model/call.ts';
 import type { CallSummary } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
-import { andList, engineBadge } from '../../calls/in-call-model.ts';
+import { andList, CONNECTING, engineBadge } from '../../calls/in-call-model.ts';
 import { listTime, plainPreview, time } from '../../lib/format.ts';
 
 export type CallPhase = 'connecting' | 'listening' | 'speaking' | 'working' | 'held' | 'waiting' | 'lost';
 
 const PHASE_TEXT: Record<CallPhase, string> = {
-  connecting: 'Connecting…', listening: 'Listening', speaking: 'Speaking', working: 'Working…', held: 'On hold', waiting: 'Reply waiting', lost: 'Connection lost',
+  connecting: CONNECTING, listening: 'Listening', speaking: 'Speaking', working: 'Working…', held: 'On hold', waiting: 'Reply waiting', lost: 'Connection lost',
 };
 const CAPTION_MAX = 160;
 

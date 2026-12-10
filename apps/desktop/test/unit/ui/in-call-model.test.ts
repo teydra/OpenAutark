@@ -67,7 +67,7 @@ test('the engine badge and its details: "unofficial" for the plan voice, the mon
   const plan = fakeLive('normal', 'c1', NOW).voice!;
   assert.equal(engineBadge(plan), 'ChatGPT Live');
   assert.equal(engineBadge({ ...plan, mode: 'quiet' }), 'ChatGPT Live · quiet');
-  assert.equal(engineBadge(undefined), 'Connecting…');
+  assert.equal(engineBadge(undefined), 'Voice');
   assert.equal(costLine(plan, 0), 'your plan · unofficial');
   const api = fakeLive('api', 'c1', NOW).voice!;
   assert.equal(costLine(api, 250_000, 0.05), 'API key · ~$0.05/min · 4:10 so far ≈ $0.21');
@@ -87,8 +87,8 @@ test('title, the pill and the green bar', () => {
   assert.equal(runningLine(state, NOW), 'In call · Ava, Ben · 3:12');
 });
 
-test('no voice named by the runtime: connecting, or the voice chat this device runs', () => {
-  assert.equal(engineBadge(undefined), 'Connecting…');
+test('no voice named by the runtime: just "Voice" (the title says Connecting…), or the voice chat this device runs', () => {
+  assert.equal(engineBadge(undefined), 'Voice');
   assert.equal(engineBadge(undefined, true), 'Voice chat');
   assert.equal(engineBadge({ engine: 'talker', mode: 'live' }, true), 'Free voice', 'a named voice wins');
 });

@@ -39,7 +39,7 @@ test('a running call is followed on its chat from any screen, and its voice show
   setCalls([running]);
   assert.deepEqual(subscribed, [`chat:${CHAT}`], 'the call\'s chat is followed without a share and without the chat on screen');
   for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(engineBadge(store.liveInChat(CHAT)?.voice), 'Connecting…', 'the first state: the voice is not up yet');
+  assert.equal(engineBadge(store.liveInChat(CHAT)?.voice), 'Voice', 'the first state: the voice is not up yet');
   handlers.get('calls.state')!(state({ seq: 2, voice: { engine: 'codex-live', model: 'm', transport: 'webrtc', paid: 'plan', mode: 'live', wordsSpoken: 0 } }));
   assert.equal(engineBadge(store.liveInChat(CHAT)?.voice), 'ChatGPT Live', 'the agent\'s voice is up: the screen says so');
   setCalls([]);
