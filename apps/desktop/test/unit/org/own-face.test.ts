@@ -23,6 +23,7 @@ import { VOICE_CATALOG, freeVoice, offeredVoices } from '../../../src/shared/mod
 import type { ModeInfo } from '../../../src/shared/model/knowledge.ts';
 import { RESOURCES } from '../store/helpers.ts';
 import { peopleRig } from '../people/rig.ts';
+import { pageLists } from '../../../src/ui/tasks/page-model.ts';
 
 const PHOTO = 'b'.repeat(64);
 
@@ -91,6 +92,20 @@ test('a face task 0.3.44 left waiting after its follow-up opens after the next c
   followUpPass(h.tasks as never, () => true, true);
   assert.equal(h.tasks.get(stuckId)!.status, 'open');
   assert.equal(h.tasks.get(ownId)!.status, 'waiting', 'what the agent waits on stays its own call');
+});
+
+test('waiting for an image model it does not stand in the person\'s Waiting list – it read as their job; the agent\'s tasks keep it', () => {
+  const { h, org, manager, faceTasks } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const id = faceTasks(dev.id)[0].id;
+  h.tasks.update(id, { status: 'waiting', waitingOn: { on: 'outside', why: 'an image model (Settings › Models: OpenAI/Gemini key or Codex)' } }, dev.id);
+  const task = h.tasks.get(id)!;
+  assert.equal(task.status, 'waiting');
+  const now = h.clock.now();
+  const lists = (owner?: string) => pageLists({ index: new Map([[id, task]]), todos: [], finished: [], cards: [], running: new Set(), schedules: [], now, dayStart: now - 3_600_000, dayEnd: now + 3_600_000, ...(owner ? { owner } : {}) });
+  assert.deepEqual(lists().waiting, []);
+  assert.deepEqual(lists().working, []);
+  assert.deepEqual(lists(dev.id).waiting.map((row) => row.task.id), [id]);
 });
 
 test('run twice, one task: the key is stable per agent, and a finished task is not made again', () => {

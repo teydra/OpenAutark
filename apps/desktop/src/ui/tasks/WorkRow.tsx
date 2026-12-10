@@ -17,14 +17,14 @@ import { dayZone } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { heldTask } from '../lib/working.ts';
-import { doerOf, isMine, isOpen, questHue, questProgress, type WorkRow as Row } from './page-model.ts';
+import { doerOf, finishedText, isMine, isOpen, questHue, questProgress, type WorkRow as Row } from './page-model.ts';
 import { askFor } from './asks.ts';
 import { AskLine } from './AskLine.tsx';
 import { openTask } from './jump.ts';
 import { MoreButton } from './parts.tsx';
 import { taskMenu } from './task-menu.ts';
 import { ageOf, waitingLine, WAITS_FOR_YOU } from './waiting.ts';
-import { doneText, whenOf } from './when-text.ts';
+import { whenOf } from './when-text.ts';
 import { asView } from './work-model.ts';
 
 /** A doer's name (page-model.ts doerOf): "You", "Team" while Autark has not picked one, else the agent's or colleague's. */
@@ -47,7 +47,7 @@ function focusOf(row: Row): Task {
 function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): string {
   const { task } = row;
   const zone = dayZone.value;
-  if (task.status === 'done') return doneText(task.completedAt ?? task.updatedAt, now, zone);
+  if (task.status === 'done') return finishedText(row, doerName(row.who), now, zone);
   const focus = focusOf(row);
   const whose = focus === task ? '' : ` · ${excerpt(focus.title, 60)}`;
   if (askFor(focus.id)) return `${WAITS_FOR_YOU}${whose}`;
@@ -94,7 +94,7 @@ export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now
   const done = task.status === 'done';
   const asking = !done && askFor(focusOf(row).id) !== undefined; // its agent's step waits for the person's click on a card (asks.ts)
   return (
-    <li class={`work-row${done ? ' done' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
+    <li class={`work-row${done ? ' done' : ''}${task.status === 'dropped' ? ' dropped' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
       <button type="button" class="ai-line work-open" aria-current={props.selected ? 'true' : undefined} onClick={() => openTask(task.id)}>
         <span class="ai-who">{doerName(row.who)}</span>
         <span class="ai-what">
@@ -105,7 +105,7 @@ export function WorkRow(props: { row: Row; index: ReadonlyMap<string, Task>; now
           </span>
           {asking
             ? <AskLine taskId={focusOf(row).id} text={stateOf(row, props.index, now)} class="ai-state ai-ask" />
-            : <span class="ai-state">{row.running && <span class="ai-live on" aria-hidden="true" />}{stateOf(row, props.index, now)}</span>}
+            : <span class="ai-state">{row.running ? <span class="ai-live on" aria-hidden="true" /> : done && <Icon name="check" size={12} class="ai-done" />}{stateOf(row, props.index, now)}</span>}
           <RowFacts row={row} now={now} noCreated={props.noCreated} />
           {row.note && <span class="work-note"><Icon name="bell" size={12} />{noteLine(row.note, now)}</span>}
         </span>
