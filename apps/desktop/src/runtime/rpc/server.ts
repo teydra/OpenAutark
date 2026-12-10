@@ -36,6 +36,7 @@ import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
+import { callSignalFor } from './call-signal.ts';
 import { parseFrame } from './connection.ts';
 import type { RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
@@ -315,6 +316,11 @@ export class RpcServer {
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
+    if (event === 'calls.signal') {
+      const visible = callSignalFor(this.deps.services(), client.scope, data);
+      if (visible) this.send(client, { event, data: visible });
+      return;
+    }
     if (!mayReceive(client.scope, topic, event, data)) return;
     const visible = visibleData(client.scope, event, data); // per-scope payload (an external agent's messages)
     this.send(client, visible === data ? (shared.frame ??= { event, data }) : { event, data: visible });
@@ -322,7 +328,8 @@ export class RpcServer {
 
   /** F-52: an event for a person's device – only what they may see, from their perspective. */
   private forwardPerson(client: Client, topic: Topic, event: EventName, data: unknown): void {
-    if (client.scope.kind !== 'person') return;
+    // A non-owner person's scope cannot attach a call leg on this runtime.
+    if (client.scope.kind !== 'person' || event === 'calls.signal') return;
     const services = this.deps.services();
     if (!personMayReceive(services, client.scope, topic, event, data)) {
       const removal = personRemoval(services, client.scope, topic, event, data); // a chat they left: the row goes

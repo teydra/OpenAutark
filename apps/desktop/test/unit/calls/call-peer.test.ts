@@ -60,7 +60,7 @@ test('the CEO\'s PC: Momo\'s join note by the mesh is written there, peers are t
   assert.deepEqual(h.sent.at(-1), { pc: 'dev_momo', method: PEER_METHOD, params: { op: 'signal', conversationId: h.chat.id, callId: id, from: 'dev_ceo/device:pc', to: 'dev_momo/device:pc', data: { op: 'offer', sdp: 'v=0' } } });
 
   servePeer(h.s, { op: 'signal', conversationId: h.chat.id, callId: id, from: 'dev_momo/device:pc', to: 'dev_ceo/device:pc', data: { op: 'answer', sdp: 'v=0' } }, 'dev_momo');
-  assert.deepEqual(h.signals, [{ conversationId: h.chat.id, callId: id, from: 'dev_momo/device:pc', data: { op: 'answer', sdp: 'v=0' } }]);
+  assert.deepEqual(h.signals, [{ conversationId: h.chat.id, callId: id, from: 'dev_momo/device:pc', to: 'dev_ceo/device:pc', data: { op: 'answer', sdp: 'v=0' } }]);
   assert.throws(() => servePeer(h.s, { op: 'signal', conversationId: h.chat.id, callId: id, from: 'dev_momo/device:pc', to: 'dev_ceo/device:pc', data: { op: 'answer', sdp: 'v=0' } }, 'dev_laptop'), /Not a call signal/, 'a PC speaks only for its own devices');
   assert.throws(() => servePeer(h.s, { op: 'note', conversationId: h.chat.id, callId: id, device: { ...momo, pc: 'dev_laptop' }, left: false }, 'dev_momo'), /own PC/);
   h.db.run("UPDATE members SET left_at = 1 WHERE member_id = 'per_momo'");
