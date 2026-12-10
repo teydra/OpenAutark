@@ -124,7 +124,7 @@ jobs:
           xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -euo pipefail -c '
             openssl rand -hex 32 | tr -d "\n" | gnome-keyring-daemon --daemonize --unlock --components=secrets
             printf window-fixture | timeout 20 secret-tool store --label=Autark-CI-Window app autark-ci-window
-            node --test --test-concurrency=1 --test-shard="$SHARD/4" --test-reporter=spec "test/ui/**/*.test.mjs"
+            node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs --test-shard="$SHARD/4" --test-reporter=spec "test/ui/**/*.test.mjs"
           '
 
   native-tcp-windows:
