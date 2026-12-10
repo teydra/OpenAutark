@@ -11,7 +11,8 @@
 //      no agent besides the lead) each bid brings its agent in (by 'gate', why = the first bid's about) – today's pick.
 //      With a floor the bids go to it (calls/floor, F1) and wait as "wants to speak" until the floor is open; the bids
 //      carry the person's newest final the pass read, so a pass older than what the ear heard since is dropped there.
-//   3. Luna slow, failing or answering nonsense: the lead keeps speaking, nobody new (by 'fallback').
+//   3. Luna slow, failing or answering nonsense: the lead keeps speaking, nobody new (by 'fallback'; logged as outcome
+//      'timeout' when the answer missed GATE_TIMEOUT_MS, else 'error').
 // Meetings with AIs F2 (workspace dev/meetings/SIMPLICITY.md §3): with a floor the pass also runs when the voice finished
 // an answer (answered) – does a listening agent have something new to add? Its live is not asked; only bids count.
 // Only the person's own voice reaches it (stop-detector.ts personSource): a caller's words and another app's audio are
@@ -67,6 +68,8 @@ export interface GateDecision {
   why: string;
   by: 'name' | 'luna' | 'fallback';
   ms: number;
+  /** A fallback because Luna's answer was not there by the deadline (logged as outcome 'timeout', not 'error'). */
+  late?: boolean;
   /** Agents the person addressed by name with this utterance (the Bridge wakes them if idle). */
   addressed?: string[];
   /** With a call floor: the wishes handed to it instead of a pick. */
@@ -130,6 +133,8 @@ export class Gate {
   private readonly picked = new Map<string, { at: number; pick: string[] }>();
   /** The ask of each call that runs now (one in flight per call). */
   private readonly running = new Map<string, AbortController>();
+  /** The calls whose end the Gate heard: no model is asked for them – a conversation opened then would never be closed. */
+  private readonly over = new Set<string>();
 
   /** Each call's newest moment and newest sentence, by one running number. */
   private readonly newest = new Map<string, { moment: number; sentence: number }>();
@@ -153,8 +158,19 @@ export class Gate {
     return this.queue(callId, () => this.newest.get(callId)?.moment === number, () => this.after(callId, agentId, number));
   }
 
+  /** The call opened here (again). */
+  start(callId: string): void {
+    this.over.delete(callId);
+  }
+
+  /** The call ended here, or left this PC, and has not opened again. */
+  isOver(callId: string): boolean {
+    return this.over.has(callId);
+  }
+
   /** The call ended: the ask that runs stops and its Luna conversation goes. */
   end(callId: string): void {
+    this.over.add(callId);
     this.running.get(callId)?.abort();
     this.running.delete(callId);
     this.asks.delete(callId);
@@ -234,11 +250,13 @@ export class Gate {
   private async pass(callId: string, number: number, state: CallLiveState, candidates: CallAgentState[], started: number, moment: Pick<GateInput, 'utterance' | 'lines' | 'answered'>): Promise<GateDecision | undefined> {
     const { hub, clock } = this.deps;
     const sentence = moment.answered === undefined;
+    // the person's last words reach the hub after the end (the voice drains them): the name rule has run, no model is asked
+    if (this.over.has(callId)) return this.unasked(callId, number, 'not asked');
     hub.setGate(callId, { pending: true });
     const lead = state.agents.find((agent) => agent.agentId === state.lead);
     const input: GateInput = { ...moment, lead: { agentId: state.lead, name: lead?.name ?? state.lead }, cards: candidates.map((agent) => this.deps.card(state, agent.agentId)) };
     const heard = heardOf(state);
-    const answer = await this.withTimeout(callId, input);
+    const { answer, late } = await this.withTimeout(callId, input);
     if (!this.newest.has(callId)) return undefined; // the call ended while Luna thought
     // the person said more while Luna thought: that sentence has its own decision, this answer has no effect
     if ((this.newest.get(callId)?.sentence ?? 0) > number) {
@@ -247,7 +265,7 @@ export class Gate {
     }
     const read = answer === undefined ? undefined : readListenerAnswer(answer, candidates);
     const ms = clock.now() - started;
-    if (!read) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'fallback', ms }, sentence);
+    if (!read) return this.settle(callId, number, { pick: [], live: true, why: '', by: 'fallback', ms, ...(late ? { late } : {}) }, sentence);
     const now = hub.state(callId);
     const bids = read.bids.filter(({ agentId }) => now?.agents.find((agent) => agent.agentId === agentId)?.role === 'listening' && !this.deps.mayJoin(now, agentId));
     const why = read.bids[0]?.about ?? '';
@@ -261,18 +279,19 @@ export class Gate {
     return this.settle(callId, number, { pick: bids.map((bid) => bid.agentId), live: read.live, why, by: 'luna', ms }, true);
   }
 
-  /** Luna's answer, or undefined after the timeout or an error (logged). */
-  private async withTimeout(callId: string, input: GateInput): Promise<unknown> {
+  /** Luna's answer, or none after the deadline (`late`) or an error (logged). */
+  private async withTimeout(callId: string, input: GateInput): Promise<{ answer?: unknown; late?: boolean }> {
     const cut = new AbortController();
     this.running.set(callId, cut);
     let timer: unknown;
-    const timeout = new Promise<undefined>((resolve) => {
-      timer = this.deps.timers.set(() => { cut.abort(); resolve(undefined); }, this.deps.timeoutMs ?? GATE_TIMEOUT_MS);
+    const timeout = new Promise<{ late: true }>((resolve) => {
+      timer = this.deps.timers.set(() => { cut.abort(); resolve({ late: true }); }, this.deps.timeoutMs ?? GATE_TIMEOUT_MS);
     });
     try {
       let ask = this.asks.get(callId);
       if (!ask) { ask = this.deps.ask(callId); this.asks.set(callId, ask); }
-      return await Promise.race([ask(input, cut.signal).catch((error: unknown) => { this.deps.log.info('gate: luna failed', { callId, error: String(error) }); return undefined; }), timeout]);
+      const asked = ask(input, cut.signal).then((answer) => ({ answer }), (error: unknown) => { if (!cut.signal.aborted) this.deps.log.info('gate: luna failed', { callId, error: String(error) }); return {}; });
+      return await Promise.race([asked, timeout]);
     } finally {
       this.deps.timers.clear(timer);
     }
@@ -291,7 +310,8 @@ export class Gate {
     hub.setGate(callId, { pending: false });
     const picked = decision.pick.length > 0 ? decision.pick : (decision.bids ?? []).map((bid) => bid.agentId);
     if (decision.by === 'luna' && picked.length > 0) this.picked.set(callId, { at: this.deps.clock.now(), pick: picked });
-    const outcome = decision.by === 'fallback' ? 'error' : decision.pick.length ? 'joins' : decision.bids?.length ? 'asks to speak' : 'nobody';
+    // the deadline's safe default (the lead keeps the floor, nobody new) is an outcome of its own; 'error' is a failed ask
+    const outcome = decision.by === 'fallback' ? (decision.late ? 'timeout' : 'error') : decision.pick.length ? 'joins' : decision.bids?.length ? 'asks to speak' : 'nobody';
     log.info('gate', {
       callId, turn, outcome, by: decision.by, pick: decision.pick, live: decision.live, ms: decision.ms, ...(sentence ? {} : { after: 'answer' }),
       ...(decision.bids ? { bids: decision.bids.map((bid) => bid.agentId) } : {}), ...(decision.addressed ? { addressed: decision.addressed } : {}),

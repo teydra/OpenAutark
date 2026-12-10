@@ -171,7 +171,7 @@ test('urgent with steer: unseen lines are steered into the running turn, no abor
   assert.equal(steered.length, 1);
   assert.equal(steered[0].runId, call.request.runId);
   assert.match(steered[0].text, /^\[ch_\w+ [^\]]*· Lena \(CEO\) · \d\d:\d\d #\d+\] \(important\) Use the blue logo!$/m, 'in the delta form');
-  assert.doesNotMatch(steered[0].text.replace(/^\[[^\]]*\] /gm, ''), /make the intro/, 'the earlier line is not steered again (its chat title may name it)');
+  assert.doesNotMatch(steered[0].text.replace(/^\[[^\]]*\] /gm, '').replace(/^→ My closing words go to .*$/m, ''), /make the intro/, 'the earlier line is not steered again (its chat title may name it, in the line labels and the closing cue)');
   assert.equal(call.request.control.steeredSeq, urgent.seq);
   assert.equal(call.request.signal.aborted, false);
   assert.ok(h.runItems.some((item) => item.kind === 'note' && 'steered' in item.data));
