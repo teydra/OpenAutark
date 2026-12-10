@@ -53,5 +53,5 @@ test('3.4.60 a start model whose account is paused: the route\'s reason says unt
   const pinned = agent('ag_1', { modelPolicy: { pin: SOL, pinBy: { name: 'Person', at: T0 } } });
   const route = await h.router.route({ agent: pinned, mode: mode('chat'), conversationId: 'ch_1' });
   assert.equal(route.modelId, QWEN);
-  assert.match(route.reason, /^pinned model unavailable \(GPT-6\.1 Sol: no account of it can run now \(paused until 09:05\)\) · /, route.reason);
+  assert.match(route.reason, /^pinned model unavailable \(GPT-6\.1 Sol: no account of it can run now \(acc_codex paused until 09:05\)\) · /, route.reason);
 });

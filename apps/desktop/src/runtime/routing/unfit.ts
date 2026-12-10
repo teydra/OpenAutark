@@ -200,7 +200,10 @@ interface AskedInput { s: RuntimeServices; request: RouteRequest; pool: Pool; na
 
 /** Why a model named or pinned cannot run now – one reason without " · " (router.ts names it for a pin that cannot run). */
 export function missWhy({ s, request, pool, named, category, now, settled }: AskedInput): string {
-  if (!named || !named.available) return 'no account of it is connected';
+  if (!named) return 'no account of it is connected';
+  // 3.4.60: what holds its accounts is accountsReason's to say (signed out, key refused, paused until …) – one wording
+  const accountsWhy = () => accountsReason({ settings: s.settings, accounts: { list: () => s.accounts.list().filter((account) => account.provider === named.provider && (!named.accounts.length || named.accounts.includes(account.id))) } }, [named], now)?.replaceAll(' · ', ', ');
+  if (!named.available) return accountsWhy() ?? 'no account of it is connected';
   const exclude = new Set(request.exclude ?? []);
   if (exclude.has(named.id) || named.accounts.some((id) => exclude.has(id))) return 'it just failed in this turn';
   const why = pool.unusable(named) ?? (pool.inBand(named) ? undefined : 'policy');
@@ -208,7 +211,6 @@ export function missWhy({ s, request, pool, named, category, now, settled }: Ask
   if (!settled && !pool.tiered.some((model) => model.id === named.id)) return 'below the tier this mode asks for';
   const locked = pool.accountsFor(named).length ? [] : pool.lockedFor(named);
   if (locked.length) return `${lockedWhy(locked.map((item) => item.cause))} while paid use is off`;
-  const back = backAt(s, [named], now);
-  const when = back.until !== undefined ? ` (${pausedOnly(back, now) ? 'paused' : 'limited'} until ${stampText(back.until, profileZone(s), now)})` : '';
-  return `no account of it can run now${when}`;
+  const held = accountsWhy();
+  return `no account of it can run now${held ? ` (${held})` : ''}`;
 }

@@ -458,7 +458,7 @@ test('B-083: the person\'s suggestion is information – my effort is stored and
   (h.services.accounts as unknown as FakeAccounts).markLimited('acc_claude', h.clock.now() + 3600_000);
   const limited = ok(await h.ask({ model: OPUS }, undefined, tipped.id)) as unknown as { modelId: string; suggestion?: string; instead?: string };
   assert.deepEqual([limited.modelId, limited.suggestion], [SOL, undefined], 'the preview stays on the model I am on');
-  assert.match(limited.instead ?? '', /^Asked for Claude Opus 5\.5 – no account of it can run now \(limited until .+\)\. I go on with GPT-6\.1 Sol · \w+; Claude Opus 5\.5 stays my model and runs from my next context once it can run\.$/, 'D1: the answer says why');
+  assert.match(limited.instead ?? '', /^Asked for Claude Opus 5\.5 – no account of it can run now \(\S+ used up until .+\)\. I go on with GPT-6\.1 Sol · \w+; Claude Opus 5\.5 stays my model and runs from my next context once it can run\.$/, 'D1: the answer says why');
   assert.equal(h.stored('next_model')?.modelId, OPUS, 'stored as asked');
   takeNextRoute(h.db, AGENT);
 
@@ -519,10 +519,10 @@ test('B-083 D1: a model I name with now that cannot run – the answer says why,
   assert.deepEqual([h.stored('next_model')?.modelId, h.stored('next_model')?.now], [OPUS, true], 'the request stays as asked');
   // The texts and the turn's model below come from the router's D1 rule (routing/router.ts, routing/unfit.ts askedMiss).
   assert.equal(answer.modelId, SOL);
-  assert.match(answer.instead ?? '', /^Asked for Claude Opus 5\.5 – no account of it can run now \(limited until .+\)\. I go on with GPT-6\.1 Sol · high; Claude Opus 5\.5 stays my model and runs from my next context once it can run\.$/);
+  assert.match(answer.instead ?? '', /^Asked for Claude Opus 5\.5 – no account of it can run now \(\S+ used up until .+\)\. I go on with GPT-6\.1 Sol · high; Claude Opus 5\.5 stays my model and runs from my next context once it can run\.$/);
   const next = await h.turn();
   assert.deepEqual([next.modelId, next.effort, next.by], [SOL, 'high', 'request']);
-  assert.match(next.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(limited until .+\) · continues on my model/);
+  assert.match(next.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(\S+ used up until .+\) · continues on my model/);
   assert.equal(h.stored('next_model'), undefined, 'it had its turn');
   h.clock.advance(3 * 24 * 3600_000);
   const later = await h.turn();
