@@ -5,6 +5,11 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.46
+
+Phone: the phone bubble's "Chat for call" list now shows names (a chat with one AI goes by the AI's name, as in the app) instead of chat numbers, and a line under the call button says whom a tap rings, for example "Call Lukas". After you pick a chat while typing, the bubble stays above the keyboard (Android app 0.3.46). The names come from your PC, so it needs 0.3.46 too: with an older Autark on the PC the list shows a chat's own title, or "Chat".
+Nothing from an older version has to be repaired.
+
 ## 0.3.45
 
 Models: the owner can approve a direct Anthropic API key for prepaid credits on this PC after checking that its Anthropic account has a credit balance, no payment method, and no auto-reload. With paid fallback off, Autark uses the approved key only when all eligible plans report their included quota is exhausted. If the key changes or its credits run out, Autark waits for the owner to check and confirm it again. Other API keys stay blocked.
@@ -15,7 +20,6 @@ Phone: an agent can read the status of a phone linked through the Autark app (ba
 Chat: a "</chat>" that an AI writes inside code no longer cuts its message off there, and a closing tag with a space or line break in it now closes the message too. A message an AI sends into a chat no longer shows the internal "<idle/>" mark.
 Mac: at the first start after the rename, when the one-time Keychain prompt is not answered within 2 minutes, Autark now shows what to do and keeps that one prompt open: click Allow to continue, or Don’t Allow to cancel (to quit, click Don’t Allow first). It opens no second request while the first one is waiting, so password windows no longer pile up. When the copy was refused or failed, the box offers Try again (Autark starts anew and macOS asks again) and Quit Autark, and both really close Autark – also Quit from the menu or the Dock. Nothing is changed before the copy: the data stays where it is and the original key stays untouched, so no new key is made. A data folder that holds only the key-name note is no longer set aside before the copy.
 Phone: a call from the phone bubble runs in the background again. The app comes up only until the call is connected, then steps back to where you were; the dot shows the agent's initial in a ring (white while connecting, orange when live) and one tap on it ends the call. Tapped inside the open app, the app stays open (Android app 0.3.45).
-Phone: the phone bubble's "Chat for call" list now shows names (a chat with one AI goes by the AI's name, as in the app) instead of chat numbers, and a line under the call button says whom a tap rings, for example "Call Lukas". After you pick a chat while typing, the bubble stays above the keyboard (Android app 0.3.45). The names come from your PC, so update it too: with an older Autark on the PC the list shows a chat's own title, or "Chat".
 Nothing from an older version has to be repaired.
 
 ## 0.3.44
