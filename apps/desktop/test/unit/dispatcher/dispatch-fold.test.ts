@@ -98,7 +98,8 @@ test('an important line from another chat goes into the running turn instead of 
   h.chats.send({ conversationId: a.id, body: 'Call me now', authorId: 'human', priority: 'important' });
   await flush();
   assert.equal(texts.length, 1);
-  assert.match(texts[0], /^New lines while I work:[\s\S]*\(important\) Call me now$/);
+  assert.match(texts[0], /^New lines while I work:[\s\S]*\(important\) Call me now\n\n→ My closing words go to Lena in ch_\w+ [^\n]*$/);
+  assert.ok(texts[0].includes(`→ My closing words go to Lena in ${a.id} `), '09.12.2026 (task 3.4.46): the closing words move to the chat of the folded line');
   assert.doesNotMatch(texts[0], /after this turn/, 'nothing tells it to wait');
   assert.equal(running.request.signal.aborted, false, 'not cut');
   running.finish();
@@ -118,7 +119,7 @@ test('an important line for a turn not bound to its engine yet is not cut for: i
   const texts = steerable(tom); // the engine is bound now
   await wait(2200); // the retry (STEER_RETRY_MS)
   assert.equal(texts.length, 1);
-  assert.match(texts[0], /\(important\) Call me now$/);
+  assert.match(texts[0], /\(important\) Call me now\n\n→ My closing words go to Lena in ch_\w+ [^\n]*$/);
   tom.finish();
   await flush();
 });

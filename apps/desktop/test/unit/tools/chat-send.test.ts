@@ -2,7 +2,7 @@
 // chat, number and id –, the same rooms and levels as a <chat> block (agents/chat-line.ts): a member chat, a task's id as
 // its room (quiet by default, a part's line names the part), push = important, quiet = silent; the turn's chat by default;
 // a chat the agent is no member of is refused by name and gets nothing, the others still do; posted with the run's id so
-// the closing-text safety net counts the chat as answered (agents/net-repeat.ts saidThisRun). The pre-send look: in a chat
+// the closing-text safety net counts the chat as answered (agents/net-repeat.ts answeredAlready). The pre-send look: in a chat
 // with a person, lines others wrote since I last saw it hold the line (held: true, nothing posted) unless force: true;
 // agent-only rooms and task threads post without it.
 // Owns: these assertions only. Never: real engines, timers or network.
@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import { saidThisRun } from '../../../src/runtime/agents/net-repeat.ts';
+import { answeredAlready } from '../../../src/runtime/agents/net-repeat.ts';
 import { noteSeen, seenOf } from '../../../src/runtime/agents/pre-send.ts';
 import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
@@ -44,7 +44,7 @@ test('chat.send posts into a member chat and answers with its chat, number and i
   const message = h.chats.message(sent!.messageId)!;
   assert.deepEqual([sent!.chatId, sent!.seq], [chat.id, message.seq]);
   assert.deepEqual([message.body, message.authorId, message.authorKind, message.priority, message.silent], ['Draft is ready.', 'ag_ava', 'agent', 'normal', false]);
-  assert.equal(saidThisRun(h.services as RuntimeServices, { runId: 'run_ava', agentId: 'ag_ava', chatId: chat.id }), true, 'the run\'s id: the safety net sees the chat answered');
+  assert.equal(answeredAlready(h.services as RuntimeServices, { runId: 'run_ava', agentId: 'ag_ava', chatId: chat.id }), true, 'the run\'s id: the safety net sees the chat answered');
 
   const push = await h.send({ to: chat.id, text: 'Build is broken', level: 'push' });
   assert.equal(h.chats.message(push.data.sent![0]!.messageId)!.priority, 'important');
