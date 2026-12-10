@@ -176,6 +176,6 @@ test('settings view: defaults before the runtime answers, change notification af
 });
 
 test('runtime env: inherited, but never runs the runtime as plain node or with injected options', () => {
-  const env = runtimeEnv({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--require evil.js', WORKFORCE_FAKE_ENGINE: '1' });
+  const env = runtimeEnv({ PATH: '/bin', ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--require evil.js', NO_AT_BRIDGE: '1', WORKFORCE_FAKE_ENGINE: '1' });
   assert.deepEqual(env, { PATH: '/bin', WORKFORCE_FAKE_ENGINE: '1' });
 });

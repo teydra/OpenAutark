@@ -113,6 +113,44 @@ class Accessible(object):
     def get_value_iface(self): return None
 
 
+class _Reply(object):
+    def __init__(self, address): self.address = address
+    def unpack(self): return (self.address,)
+
+
+class _Bus(object):
+    def __init__(self, guid=None): self.guid = guid
+    def call_sync(self, *args): return _Reply('unix:path=/run/user/1000/at-spi/bus')  # as dbus-broker: no guid in it
+    def get_guid(self): return self.guid
+    def close_sync(self, cancellable): return True
+
+
+def _bus_guid():
+    if os.environ.get('FAKE_ATSPI_BUS') != 'restarted':
+        return '1'
+    marker = os.environ['FAKE_ATSPI_LOG'] + '.restarted'  # restarted once, between the first connection and the next
+    guid = '2' if os.path.exists(marker) else '1'
+    open(marker, 'a').close()
+    return guid
+
+
+class Gio(object):
+    """The session bus and the accessibility bus; FAKE_ATSPI_BUS=gone: the latter's socket is gone."""
+    BusType = _Enum(['SESSION'])
+    DBusCallFlags = _Enum(['NONE'])
+    DBusConnectionFlags = _Enum(['NONE', 'AUTHENTICATION_CLIENT', 'MESSAGE_BUS_CONNECTION'])
+
+    @staticmethod
+    def bus_get_sync(kind, cancellable): return _Bus()
+
+    class DBusConnection(object):
+        @staticmethod
+        def new_for_address_sync(address, flags, observer, cancellable):
+            if os.environ.get('FAKE_ATSPI_BUS') == 'gone':
+                raise OSError('No such file or directory')
+            return _Bus(_bus_guid())
+
+
 class Atspi(object):
     StateType = _Enum(['ACTIVE', 'SHOWING', 'SENSITIVE', 'ENABLED', 'FOCUSED', 'CHECKABLE', 'CHECKED', 'EXPANDABLE', 'EXPANDED', 'SELECTED', 'ICONIFIED'])
     CoordType = _Enum(['SCREEN', 'WINDOW'])
@@ -137,6 +175,8 @@ class Atspi(object):
             apps = [Accessible('application', 'gedit', pid=4242, kids=[editor])]
             if os.environ.get('FAKE_ATSPI_HIDE') != 'workforce':
                 apps.append(Accessible('application', 'workforce', pid=999, kids=[workforce]))
+            if os.environ.get('FAKE_ATSPI_BUS') in ('gone', 'empty'):  # gone, or a headless desktop without applications
+                apps = []
             Atspi._desktop = Accessible('desktop frame', 'main', kids=apps)
             for app in Atspi._desktop.kids:
                 for window in app.kids:

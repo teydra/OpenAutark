@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.47
 
 Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.
+Computer use on Linux: GTK apps started by Autark or an agent now show to computer use (they inherited NO_AT_BRIDGE=1 from the app and stayed invisible). When the desktop's accessibility bus cannot be reached or was restarted, listing windows now says so instead of showing none. Left over from an older version: an app an agent started that is still open stays invisible. How I check: it shows on a screenshot but not in the window list. How I fix it: close it and open it again (ask first if it may hold the person's unsaved work).
 
 ## 0.3.46
 
