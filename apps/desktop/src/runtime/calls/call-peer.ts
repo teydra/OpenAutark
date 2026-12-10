@@ -25,7 +25,7 @@ import { membership } from '../people/access.ts';
 import { audioEpoch, audioLegs } from '../../shared/model/call-audio.ts';
 import { isRoomChat as isRoom } from './live/calls-chat.ts';
 import type { CallLog } from './call-log.ts';
-import { callRowId, deviceNote, notedDevice, quiet, thisPc, type AudioHandoff } from './call-row.ts';
+import { callRowId, deviceNote, notedDevice, personOfPc, quiet, thisPc, type AudioHandoff } from './call-row.ts';
 
 export const PEER_METHOD = 'calls.peer';
 /** How long a note or signal may take to reach the other PC. */
@@ -110,7 +110,8 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
   if (typeof o.conversationId !== 'string' || typeof o.callId !== 'string') throw new WorkforceError('bad_request', 'A call and its chat are needed.');
   const record = runningHere(s, o.conversationId, o.callId);
   if (!record) throw new WorkforceError('not_found', 'That call does not run here.');
-  const link = quiet(() => links(s.db).find(({ record: peer }) => peer.id === from)?.link, undefined);
+  const peer = quiet(() => links(s.db).find(({ record }) => record.id === from), undefined);
+  const link = peer?.link;
   if (link?.kind === 'employee' && !quiet(() => membership(s.db, link.personId, o.conversationId as string), undefined)) throw new WorkforceError('forbidden', 'That person is not in this chat.');
   const pc = thisPc(s);
   if (o.op === 'note') {
@@ -118,7 +119,7 @@ export function servePeer(s: RuntimeServices, params: unknown, from: string, log
     if (!noted || noted.device.pc !== from || record.pc !== pc) throw new WorkforceError('forbidden', 'Only the device\'s own PC tells its join, to the PC holding the call.');
     const fromPc = callDevices(record).filter((device) => device.pc === from && device.participant.startsWith('device:'));
     if (!noted.left && !fromPc.some((device) => callHolder(device) === callHolder(noted.device)) && fromPc.length >= LEGS_PER_PC) throw new WorkforceError('forbidden', `One PC adds at most ${LEGS_PER_PC} devices to a call.`);
-    const device = { ...noted.device, personId: link?.kind === 'employee' ? link.personId : `pc:${from}` }; // the person comes from the link, never from the note: a PC tells only its own people's legs
+    const device = { ...noted.device, personId: personOfPc(peer?.record ?? { id: from }) }; // the person comes from that PC's record (the id its own calls use), never from the note: a PC tells only its own people's legs
     s.chats.send(deviceNote(o.conversationId, o.callId, device, noted.left, noted.hungUp, noted.handoff));
     return { ok: true };
   }

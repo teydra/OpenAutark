@@ -5,6 +5,7 @@
 // Owns: these functions. Never: keeps state or decides who is in a call.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { heldBy } from './call-attach.ts';
 import { grantAudio, pinAudio, settleAudio, soundLeg } from '../../shared/model/call-audio.ts';
 import { CALL_LINE_TEXT, callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallLine, type CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -34,9 +35,29 @@ export function withoutDevices(record: CallRecord, out: readonly string[]): Call
 /**
  * Meetings 10.12.2026: a join that asks for its person's sound (the explicit handoff). `from`: the leg that had this person's
  * sound when it asked (none: nobody) – the PC holding the row applies it only while that is still so for this person, whatever
- * other people joined or left meanwhile; a late, repeated or out-of-order note never moves the sound back.
+ * other people joined or left meanwhile: a repeated note, or one that saw the sound elsewhere than it is now, does nothing.
  */
 export interface AudioHandoff { from?: string }
+
+/** The handoff a joining `device` asks for: its person's sound as `record` has it now (only the explicit Join asks, call-attach.ts askedKind). */
+export const handoffOf = (record: CallRecord, device: Pick<CallDevice, 'personId'>, asked: boolean): AudioHandoff | undefined =>
+  asked && device.personId ? { from: soundLeg(record, device.personId) } : undefined;
+
+/**
+ * The row once `device` (named `who` in the row) has taken the call: it holds, the earlier holder stays in as `quiet`, a ring is
+ * answered at `answeredAt`, and the holder's person has the sound (a take or an answer brings it).
+ */
+export function takenRow(s: RuntimeServices, record: CallRecord, device: CallDevice, who: string, quiet: CallJoin | undefined, answeredAt: number | undefined): CallRecord {
+  const rest = withoutDevices(record, [who]), pc = thisPc(s);
+  const joined = [...(rest.joined ?? []), ...(quiet ? [quiet] : [])];
+  const built: CallRecord = heldBy({ ...rest, ...(joined.length ? { joined } : {}), participant: `device:${device.key}`, name: device.name, ...(pc ? { pc } : {}), ...personHere(s), ...(answeredAt !== undefined && record.ring ? { ring: { ...record.ring, answeredAt } } : {}) }, device);
+  if (!pc) delete built.pc;
+  delete built.holderOut;
+  return soundToHolder(built);
+}
+
+/** The row with its holder's person's sound on the holder (a take or an answer brings it, so does the holder asking again). */
+export const soundToHolder = <T extends CallRecord>(record: T): T => grantAudio(record, callHolder(record));
 
 /** Owner 19.11.2026: a device's join or leave as a quiet note of the call in its chat – a transcript line, and what the holder PC writes into the row. */
 export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff): Parameters<RuntimeServices['chats']['send']>[0] {
@@ -115,8 +136,14 @@ export const personHere = (s: RuntimeServices): { person?: string } => { const n
  */
 export function ownerPersonId(s: Pick<RuntimeServices, 'db'>): string {
   const self = quiet(() => new DevicesRepo(s.db).self(), undefined);
-  return self?.user !== undefined ? `user:${self.user}` : `pc:${self?.id ?? 'here'}`;
+  return self ? personOfPc(self) : 'pc:here';
 }
+
+/**
+ * The one rule for a PC's person id, on the PC itself (ownerPersonId) and on every PC that hears of it (call-peer.ts: the
+ * note's leg is named by the linked PC's own record, never by the note): its user number, else the PC alone.
+ */
+export const personOfPc = (pc: { id: string; user?: number }): string => (pc.user !== undefined ? `user:${pc.user}` : `pc:${pc.id}`);
 
 /** This PC's device id (CallRecord.pc), undefined without a device record. */
 export const thisPc = (s: Pick<RuntimeServices, 'db'>) => quiet(() => new DevicesRepo(s.db).self()?.id, undefined);

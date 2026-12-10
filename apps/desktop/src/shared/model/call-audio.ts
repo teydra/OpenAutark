@@ -37,11 +37,6 @@ export function audioLegs(row: AudioRow): Set<string> {
   return owners;
 }
 
-/** Whether the leg `who` (callHolder form) may send and play call audio by this row; no row, or a row it is not in: no. */
-export function audioHeldBy(row: AudioRow | undefined, who: string): boolean {
-  return row !== undefined && audioLegs(row).has(who);
-}
-
 /** The leg that has the sound of the person `personId` in this row, else undefined (the person has no leg in it). */
 export function soundLeg(row: AudioRow, personId: string): string | undefined {
   const mine = new Set(legs(row).filter((leg) => leg.personId === personId).map((leg) => leg.id));
@@ -61,9 +56,10 @@ export function pinAudio<T extends AudioRow>(row: T, personId: string): T {
 }
 
 /**
- * A row written (`before` → `after`): a sound whose leg is gone goes to the person's newest remaining leg, or its entry goes with
- * the last one – in the same write –, and when who has a sound changed, the epoch moves. A holder change touches nothing: the leg
- * is the same leg. Rows from before the field read as they did (call-audio header).
+ * A row written (`before` → `after`): a sound whose leg is gone goes to the person's holder when that leg is still in the call (a
+ * leave never splits holder and sound), else to their newest remaining leg, or its entry goes with the last one – in the same
+ * write –, and when who has a sound changed, the epoch moves. A holder change touches nothing: the leg is the same leg.
+ * Rows from before the field read as they did (call-audio header).
  */
 export function settleAudio<T extends AudioRow>(before: T, after: T): T {
   if (after === before) return after;
@@ -72,7 +68,8 @@ export function settleAudio<T extends AudioRow>(before: T, after: T): T {
     const person = legs(before).find((leg) => leg.id === owner)?.personId;
     if (!person || now.some((leg) => leg.id === owner)) continue;
     const rest = now.filter((leg) => leg.personId === person);
-    if (rest.length) sound[person] = rest[rest.length - 1].id; else delete sound[person];
+    const next = rest.find((leg) => leg.holder) ?? rest[rest.length - 1];
+    if (next) sound[person] = next.id; else delete sound[person];
   }
   for (const person of Object.keys(sound)) if (!now.some((leg) => leg.personId === person)) delete sound[person];
   const same = JSON.stringify(sound) === JSON.stringify(after.sound ?? {});

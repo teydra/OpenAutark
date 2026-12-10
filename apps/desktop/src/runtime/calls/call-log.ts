@@ -9,16 +9,17 @@
 // note of the call (details {callId, device, left}) the holding PC writes into the row. A device of this PC in a call another
 // PC holds is a guest here (its plain lines marked relay). A line naming a running call its device is not in (connection
 // closed) joins it again – not one that left with calls.end (`gone`). Team-Call 21.11.2026: a device names its person
-// (personHere); a note for another person's PC goes by the mesh (call-peer.ts); the holder leaving while only other people are in leaves the call with this PC (holderOut) until the last one is out, or it is back (again).
-// Calls v3 (08.12.2026): start()/attach() are the one door (call-door.ts) asking the one rule (call-attach.ts); 3.1.182: a take keeps the earlier holder in as its person's quiet leg, the holder's hang-up takes them along (hushOut).
+// (personHere); a note for another person's PC goes by the mesh (call-peer.ts); the holder leaving while only other people
+// are in leaves the call with this PC (holderOut) until the last one is out, or it is back (again).
+// Calls v3 (08.12.2026): start()/attach() are the one door (call-door.ts) asking the one rule (call-attach.ts); 3.1.182: a
+// take keeps the earlier holder in as its person's quiet leg, the holder's hang-up takes them along (hushOut).
 // Owns: open calls, their rows, lines, devices, takes and who is told of an end. Never: audio, pictures, wakes, rings.
 
 import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
-import { grantAudio, soundLeg } from '../../shared/model/call-audio.ts';
 import { CALL_LINES, callHolder, callMember, callRecord, callState, type CallDevice, type CallJoin, type CallRecord, type CallState } from '../../shared/model/call.ts';
-import { attachOrRefuse, heldBy, quietHolder, quietLegs, type AttachKind } from './call-attach.ts';
+import { askedKind, attachOrRefuse, heldBy, quietHolder, quietLegs, type AttachKind } from './call-attach.ts';
 import { admit, isRunning, runningCall, type ListedCall } from './call-door.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
 import { liveLeg, release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
@@ -26,7 +27,7 @@ import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { callRowId, deviceNote, applyNote, followLines, type AudioHandoff, lineOf, notedDevice, personHere, quiet, thisPc, withoutDevices, writeCallRow } from './call-row.ts';
+import { applyNote, callRowId, deviceNote, followLines, handoffOf, lineOf, notedDevice, personHere, quiet, soundToHolder, takenRow, thisPc, withoutDevices, writeCallRow, type AudioHandoff } from './call-row.ts';
 import { noteByPeer, otherPerson } from './call-peer.ts';
 
 /** KI-Runde 17.11.2026: a call running on this PC right now – its chat, so the fold and the voice can read the live state. */
@@ -106,8 +107,8 @@ export class CallLog {
   attach(conversationId: string, callId: string, device: CallDevice, options: { signal?: AbortSignal; handoff?: boolean } = {}): Attached {
     admit(this.s, conversationId);
     const { record, state } = this.row(conversationId, callId);
-    const asked = attachOrRefuse(record, state, device, callId), kind = asked === 'take' && options.handoff === false ? 'join' : asked;
-    if (kind === 'join') return { kind, callId, holder: this.joinDevice(conversationId, callId, device, options.signal, options.handoff === true) }; // only the explicit Join brings a person's sound along (a speech line, a reconnect, the audio port do not)
+    const kind = askedKind(attachOrRefuse(record, state, device, callId), options.handoff);
+    if (kind === 'join') return { kind, callId, holder: this.joinDevice(conversationId, callId, device, options.signal, options.handoff === true) };
     const taken = this.take(conversationId, callId, device, options.signal);
     return { kind, callId, holder: taken.holder, taken };
   }
@@ -124,9 +125,12 @@ export class CallLog {
     const { row, record, state } = this.row(conversationId, callId);
     if (state !== 'ringing' && state !== 'running') throw new WorkforceError('conflict', 'The call already ended.', { details: { callId } });
     const now = s.clock.now();
-    const pc = thisPc(s);
     const participant = `device:${device.key}`;
-    if (held && held.holder.device.key === device.key && record.participant === participant) { this.again(callId, device, signal); writeCallRow(s, row.id, (now) => grantAudio(now, callHolder(now))); return { callId, holder: callHolder(record), answered: false, record }; } // the holder asking again brings its person's sound back
+    if (held && held.holder.device.key === device.key && record.participant === participant) {
+      this.again(callId, device, signal);
+      writeCallRow(s, row.id, soundToHolder); // asking again brings its person's sound back
+      return { callId, holder: callHolder(record), answered: false, record };
+    }
     const answered = state === 'ringing';
     const quiet = !answered && record.participant !== participant ? quietHolder(record) : undefined; // 3.1.182: it stays in, quiet
     const mine = this.member(callId, device, signal); // a device that comes in again keeps what it shows
@@ -135,12 +139,7 @@ export class CallLog {
     if (held) { if (kept.length) this.calls.delete(callId); else { held.joined = []; this.letGo(held); } } // another device of this PC had it (kept: in, quiet)
     this.guests.delete(callId);
     this.back(callId, device.key);
-    const rest = withoutDevices(record, [this.who(device.key)]);
-    const joined = [...(rest.joined ?? []), ...(quiet ? [quiet] : [])];
-    const taking: CallRecord = heldBy({ ...rest, ...(joined.length ? { joined } : {}), participant, name: device.name, ...(pc ? { pc } : {}), ...personHere(s), ...(answered && record.ring ? { ring: { ...record.ring, answeredAt: now } } : {}) }, device);
-    if (!pc) delete taking.pc;
-    delete taking.holderOut;
-    const next = grantAudio(taking, callHolder(taking)); // a take brings its person's sound
+    const next = takenRow(s, record, device, this.who(device.key), quiet, answered ? now : undefined);
     writeCallRow(s, row.id, () => next);
     this.open({ id: callId, rowId: row.id, conversationId, seq: row.seq, holder: mine, joined: stay }, signal);
     return { callId, holder: callHolder(next), answered, record: next };
@@ -148,7 +147,8 @@ export class CallLog {
 
   /**
    * Owner 19.11.2026: this device joins the running call `callId` beside the devices already in it (another person's
-   * device, call-attach.ts); only it leaves again (calls.end, its connection closing). Returns how the call names it (callHolder form). 10.12.2026: a person's first leg has the sound, a later one only with `handoff` (attach()'s explicit Join, asked against the leg that had it).
+   * device, call-attach.ts); only it leaves again (calls.end, its connection closing). Returns how the call names it (callHolder form).
+   * 10.12.2026: a person's first leg has the sound, a later one only with `handoff` (the explicit Join, asked against the leg that had it).
    */
   joinDevice(conversationId: string, callId: string, device: CallDevice, signal?: AbortSignal, handoff = false): string {
     const { row, record, state } = this.row(conversationId, callId);
@@ -164,7 +164,7 @@ export class CallLog {
       keepOpenRow(this.s, row.id, true);
     }
     this.back(callId, device.key);
-    const asked = handoff && device.personId ? { from: soundLeg(record, device.personId) } : undefined; // the leg that has this person's sound in the row as this PC reads it
+    const asked = handoffOf(record, device, handoff);
     if (!callMember(record, me) || (asked && asked.from !== me)) this.note(conversationId, callId, this.entry(device), false, false, asked);
     if (signal?.aborted) this.end(callId, device.key, true);
     return me;

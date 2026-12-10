@@ -27,6 +27,13 @@ export function attachKind(record: Pick<CallRecord, 'personId' | 'holderOut'>, s
   return mine ? 'take' : 'join';
 }
 
+/**
+ * Meetings 10.12.2026: a take moves the call and the person's sound, so only the explicit Join may ask it (`handoff: true` – the call
+ * button's tap, calls.start). Without it – a speech line, a reconnect, the Audio Port – a device of the holder's person comes in as a
+ * join and the sound stays where it is.
+ */
+export const askedKind = (kind: AttachKind, handoff: boolean | undefined): AttachKind => (kind === 'take' && handoff !== true ? 'join' : kind);
+
 /** What a device of another person hears when it asks for the voice the call already runs: it is in the call beside it. */
 export const VOICE_ELSEWHERE = 'This call\'s voice runs on another device: you are in the call beside it.';
 
