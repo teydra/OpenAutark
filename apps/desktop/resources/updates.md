@@ -7,7 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.48
 
-macOS: the small guide that shows how to allow Autark's keychain access now sits below the macOS password prompt instead of covering it.
+macOS: the small guide that explains the keychain request now opens below the macOS password window; before, that window hid it.
 Nothing from an older version has to be repaired.
 
 ## 0.3.47
