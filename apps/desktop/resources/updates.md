@@ -8,6 +8,7 @@ here before it ships (the release check looks for it).
 ## 0.3.47
 
 Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.
+Nothing from an older version has to be repaired.
 
 ## 0.3.46
 
