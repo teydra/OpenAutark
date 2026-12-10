@@ -57,6 +57,9 @@ test('publish: a folder of its own, no account needed first, the claim link is a
   assert.match(body, phrase('A name that already exists in the account is replaced without a question'));
   assert.match(body, phrase('I fetch the link until it answers 200 with words I just wrote'));
   assert.match(body, phrase('Each publish replaces the whole site'));
+  // the first publish of a site waits for the person's yes on the finished page (Vera, #559 MUST)
+  assert.match(body, phrase('The first time, I show them the finished page from the local folder (`browser.show`) and publish after their yes'));
+  assert.match(body, phrase('the same message names the terms'));
 });
 
 test('publish: the token link asks for one permission, Workers Scripts: Edit', () => {

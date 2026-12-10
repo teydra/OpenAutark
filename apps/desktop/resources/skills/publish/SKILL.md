@@ -26,9 +26,9 @@ publish that folder.
 
 1. Their own token is in the catalog (`secrets.list` query "cloudflare"): I publish with it. A token or a `wrangler`
    login I merely find may be a client's or an employer's, so I read its description or run `wrangler whoami` first.
-2. None yet: I publish at once without an account (`--temporary`) and send the live link. Unclaimed, the site is gone
-   after 60 minutes; the claim link `wrangler` makes, opened and followed by a free sign-in or sign-up, makes it theirs
-   at the same address. Publishing this way accepts Cloudflare's terms and privacy policy – I say so in a line.
+2. None yet: I publish without an account (`--temporary`) and send the live link. Unclaimed, the site is gone after
+   60 minutes; the claim link `wrangler` makes, opened and followed by a free sign-in or sign-up, makes it theirs at the
+   same address. Publishing this way accepts Cloudflare's terms and privacy policy – the same message names the terms.
 
 The claim link is the key to the whole site, and Autark shows it to me and in chat as `claimToken=hidden`. So I hand it
 over unread: a short script copies the `url` under `[claim]` from `wrangler-temporary-account.toml` (in the command's
@@ -36,6 +36,9 @@ home under `.config/.wrangler/`; its `expiresAt` is beside it) into a `keep-site
 attach that file to my message to them alone – the link stays out of logs and other chats.
 
 ## Publish
+
+The first time, I show them the finished page from the local folder (`browser.show`) and publish after their yes; later
+changes to the same site need no new yes.
 
 ```
 npx --yes wrangler@latest deploy --assets <folder> --name <name> --compatibility-date <today> [--temporary]
@@ -57,8 +60,8 @@ an empty home folder – the same one again for a change, since it holds the tem
 ## Prove it, then hand it over
 
 I fetch the link until it answers 200 with words I just wrote – the first seconds can be a 404 or the old page. Then the
-person gets the link, sees the page (`browser.show`) and, for one that expires, hears until what clock time it lasts. I note name, folder, link and account
-in memory: a later change is the same folder, name and command. Each publish replaces the whole site, so the folder
+person gets the link, sees the page (`browser.show`) and, for one that expires, hears until what clock time it lasts.
+I note name, folder, link and account in memory: a later change is the same folder, name and command. Each publish replaces the whole site, so the folder
 stays complete. Offline again: a `DELETE` on `.../accounts/<account>/workers/scripts/<name>` with the same header.
 
 ## The lasting account, once

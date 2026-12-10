@@ -332,9 +332,9 @@
    "minApp": "0.3.27"
   },
   "skills/publish/SKILL.md": {
-   "v": 1,
-   "sha256": "d57036a393e858d7c9e28d1d8510a6a003ea8a1058c2c313c6a25ae852c95426",
-   "minApp": "0.3.46"
+   "v": 2,
+   "sha256": "fd1e63a22a6ab644a9f845484010ee7f8091d31d40da739c69f7c62ff469be5f",
+   "minApp": "0.3.47"
   },
   "skills/reference-curator/SKILL.md": {
    "v": 1,
