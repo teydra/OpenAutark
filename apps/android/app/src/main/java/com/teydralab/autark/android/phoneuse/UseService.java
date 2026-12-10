@@ -13,8 +13,9 @@
 // with the tapped label (SayChoices); KI-Runde 17.11.2026: the question also vibrates once and, with the screen off or
 // the app not in front, is a notification whose buttons answer it the same way – AskNotice, answerAsk) and done (owner
 // 19.11.2026: the PC's run is over – the bubble goes at once instead of lingering).
-// Each step shows the bubble (UseBubble, naming the request's agent `by`; what the person types there goes into their chat
-// `chat` with that agent and ends its open question or its phone.wait – personWrote); the AI's screenshot leaves it out and its own
+// Each step shows the bubble (UseBubble, naming the request's agent `by`; what the person types there goes to the exact run
+// that holds the phone (UseState.Run, the step's `job`) as one phoneUse.line – no chat line – and ends that run's open question
+// or its phone.wait – personWrote); the AI's screenshot leaves it out and its own
 // gestures pass through it – unless it asks for the screen as the person sees it (`bubble`, to check Autark's own
 // overlays): then screenshot keeps the bubble and the to-do button, ui_tree lists both first (ScreenTree.withOverlays)
 // and bubble_tap lets the to-do button take the finger. The AI's bubble never takes one: Pause, ✕ and the answers to its
@@ -83,6 +84,8 @@ public final class UseService extends AccessibilityService {
     private volatile UseBubble bubble;
     /** The running question's answer (phone.say ask), for a tap on its notification; null while none runs. */
     private volatile Consumer<String> asking;
+    /** The run that asked `asking` (set with it, under the state lock): only a line for that run answers it. */
+    private volatile UseState.Run askRun;
     private volatile TodoButton todo;
     private final Object shooting = new Object();
     private volatile Awake awake;
@@ -178,7 +181,7 @@ public final class UseService extends AccessibilityService {
             @Override public void resume() { synchronized (state) { if (state.resume()) show(); } }
             @Override public void end() { synchronized (state) { state.end(); bubble.close(); } }
             @Override public boolean mayWrite() { return todo != null && todo.mayWrite(); }
-            @Override public void wrote(String chat, String words) { personWrote(chat, words); }
+            @Override public void wrote(UseState.Run holder, String words) { personWrote(holder, words); }
             @Override public void moved() { TodoButton button = todo; if (button != null) button.dodgeAgent(); }
         });
         current = this;
@@ -236,15 +239,26 @@ public final class UseService extends AccessibilityService {
 
     @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
 
-    /** The person's line from the use bubble: it goes into their chat with that agent. Once Autark has it, it ends the AI's
-     *  open question (SayChoices.reply, no words of its own), else the agent's phone.wait (UseState.wrote). */
-    private void personWrote(String chat, String words) {
+    /** The person's line from the use bubble: it goes to `holder`, the exact run the bubble showed (one phoneUse.line, never a
+     *  chat line). A holder that no longer has the bubble (done, ✕, another agent's run) gets nothing: the words go back into
+     *  the field. Once the PC has the line, it ends that run's open question (SayChoices.reply, no words of its own), else
+     *  that run's phone.wait (UseState.wrote) – no other run's. */
+    private void personWrote(UseState.Run holder, String words) {
         TodoButton button = todo;
-        Consumer<String> open = asking; // the question open when they wrote: a line that waited out a dead link ends no newer one
-        if (button != null) button.line(chat, words, () -> {
-            if (open != null && asking == open) open.accept(null);
-            else synchronized (state) { state.wrote(); }
-        }, () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); });
+        Consumer<String> open; // the question open when they wrote: a line that waited out a dead link ends no newer one
+        UseState.Run openRun;
+        boolean holds;
+        synchronized (state) { holds = state.ownsBubble(holder); open = asking; openRun = askRun; }
+        Runnable lost = () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); };
+        if (button == null || !holds || holder.job == null) { lost.run(); return; }
+        button.line(holder.job, holder.chat, words, () -> {
+            boolean answers;
+            synchronized (state) {
+                answers = open != null && asking == open && holder.equals(openRun);
+                if (!answers) state.wrote(holder);
+            }
+            if (answers) open.accept(null);
+        }, lost);
     }
 
     interface Step { Object run() throws UseError; }
@@ -256,7 +270,7 @@ public final class UseService extends AccessibilityService {
         List<String> buttons = say ? SayChoices.of(args.get("buttons"), ask) : Collections.emptyList();
         boolean question = say && SayChoices.asks(args.get("buttons"), ask);
         String line = say ? sayLine(Json.str(args, "text")) : null;
-        UseState.Run step = new UseState.Run(owner, job);
+        UseState.Run step = new UseState.Run(owner, job, chat);
 
         synchronized (state) {
             if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
@@ -274,7 +288,7 @@ public final class UseService extends AccessibilityService {
                 if (say) throw new UseError("ended", "The person ended my phone use for this task with ✕, so the bubble stays closed for it; I tell them in the chat.");
                 throw new UseError(refused.code, refused.message);
             }
-            state.present(step, sameJob -> bubble.stepFrom(by, chat, sameJob));
+            state.present(step, sameJob -> bubble.stepFrom(by, step, sameJob));
             Awake hold = awake;
             if (hold != null) hold.step();
             if (say) {
@@ -332,6 +346,7 @@ public final class UseService extends AccessibilityService {
         CountDownLatch done = new CountDownLatch(1);
         // a tapped label, or null: they wrote into the bubble instead
         Consumer<String> reply = (label) -> { if (answer.compareAndSet(null, SayChoices.reply(label))) done.countDown(); };
+        askRun = step;
         asking = reply;
         bubble.ask(line, buttons, reply);
         return () -> {

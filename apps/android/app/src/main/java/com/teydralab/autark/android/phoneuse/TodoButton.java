@@ -2351,16 +2351,17 @@ final class TodoButton {
 
     /**
      * The line written into the use bubble (UseBubble, main thread): through this same outbox, so a dead link loses nothing,
-     * but as a message in `chat`, never a task. `taken` runs on the main thread once Autark has it.
+     * but as one phoneUse.line for the run `job` that holds the phone, never a task (`chat`: for a PC from before phoneUse.line). `taken` runs on the main
+     * thread once the PC has it; `lost` when the PC says that run no longer holds the phone (or refuses it for good).
      */
-    void line(String chat, String words, Runnable taken, Runnable lost) {
+    void line(String job, String chat, String words, Runnable taken, Runnable lost) {
         boolean wasLocked = locked(); // as the person sent it
         String choice = lockChoiceNow();
         String company = company();
         run(() -> {
             Outbox.Entry entry;
             try {
-                entry = outbox.putLine(company, chat, BubbleLock.body(words, BubbleLock.noted(choice, wasLocked)), System.currentTimeMillis());
+                entry = outbox.putLine(company, job, chat, BubbleLock.body(words, BubbleLock.noted(choice, wasLocked)), System.currentTimeMillis());
             } catch (IOException | RuntimeException error) {
                 android.util.Log.w("autark", "bubble line failed: " + error.getClass().getName());
                 main.post(() -> {
@@ -2448,7 +2449,8 @@ final class TodoButton {
         showClock();
     }
 
-    /** The link's calls for the outbox: Autark's refusal for good (a bad request, not allowed) ends the entry; no socket, no
+    /** The link's calls for the outbox: Autark's refusal for good (a bad request, not allowed; for phoneUse.line also that its run
+     *  no longer holds the phone) ends the entry; no socket, no
      *  answer or a passing refusal waits – a socket that answered nothing in time is dropped and connects anew (20.11.: six
      *  recordings arrived after 14 hours on a dead socket), instead of a ping before every send. */
     private Outbox.Wire wire(UseLink link) {
@@ -2456,7 +2458,7 @@ final class TodoButton {
             try { return link.request(method, params, CALL_MS); }
             catch (UseLink.Refused refused) {
                 if (refused.late) link.reconnect();
-                if (!refused.late && Outbox.forGood(refused.code)) throw new Outbox.Refused(refused.getMessage());
+                if (!refused.late && Outbox.forGood(method, refused.code)) throw new Outbox.Refused(refused.getMessage());
                 throw new Outbox.Waiting();
             }
         };

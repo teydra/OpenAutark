@@ -11,8 +11,8 @@
 // picture: SHOT. The plus menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
 // photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
 // Pure, so a host test pins it.
-// Never: Android classes, or a chat line for a send from the to-do bubble – that is a task. Only the line written into the
-// use bubble while an agent uses the phone is a chat line, to that agent.
+// Never: Android classes, or a chat line for a send from the to-do bubble – that is a task. The line written into the use
+// bubble while an agent uses the phone is no chat line either: it is one phoneUse.line for the run that holds the phone.
 package com.teydralab.autark.android.phoneuse;
 
 import java.util.ArrayList;
@@ -109,6 +109,21 @@ final class BubbleChat {
         return german ? "An: Deine Aufgaben" : "To: Your tasks";
     }
 
+    /** phoneUse.line: the person's line for the exact run that holds the phone (the PC tells it to that running turn at once,
+     *  no chat line). `job` is the run id the bubble showed, `id` the outbox entry's durable client id (the PC answers a repeat
+     *  with the first, so a resend after a lost answer delivers once), `text` trimmed and at most TEXT_MAX. */
+    static Map<String, Object> holdLine(String job, String words, String clientId) {
+        String text = words.trim();
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("job", job);
+        params.put("id", clientId);
+        params.put("text", text.length() > TEXT_MAX ? text.substring(0, TEXT_MAX) : text);
+        return params;
+    }
+
+    /** The PC's call that takes a line for a run (see holdLine). */
+    static final String HOLD_LINE = "phoneUse.line";
+
     /** tasks.addLine's params: the person's words (at most TEXT_MAX), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
     static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
         Map<String, Object> params = addLineAsBefore(text, clientId, attachments);
@@ -139,6 +154,11 @@ final class BubbleChat {
         String text = words == null ? "" : words.replaceAll("\\s+$", "");
         if (note == null || note.isEmpty()) return text;
         return text.isEmpty() ? note : text + " " + note;
+    }
+
+    /** True when a PC refused a call because it has no such method (a PC from before it: not_found "Unknown method."). */
+    static boolean unknownMethod(String refusal) {
+        return refusal != null && refusal.startsWith("Unknown method");
     }
 
     /** True when a PC refused the send only for not knowing `from` (a PC from before rebuild tasks P7: "Invalid parameter "params.from""). */

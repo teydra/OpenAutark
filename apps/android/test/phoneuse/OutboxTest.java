@@ -154,6 +154,7 @@ public final class OutboxTest {
     /** A refusal for good (bad request, not allowed) ends the entry; a passing one (rate limited, no code) waits. */
     private static void refusals(File folder) throws Exception {
         check(Outbox.forGood("forbidden") && Outbox.forGood("bad_request") && !Outbox.forGood("rate_limited") && !Outbox.forGood("conflict") && !Outbox.forGood(null), "which refusals are for good");
+        check(Outbox.forGood("phoneUse.line", "not_found") && !Outbox.forGood("tasks.addLine", "not_found") && !Outbox.forGood("messages.send", "not_found") && Outbox.forGood("tasks.addLine", "forbidden"), "not_found is final for phoneUse.line only");
         Outbox outbox = new Outbox(folder);
         outbox.put(HERE, "one", List.of(), 1);
         Link link = new Link();
