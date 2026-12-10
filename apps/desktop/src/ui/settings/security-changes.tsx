@@ -98,7 +98,7 @@ export function ChangesGroup(props: { token: string; topics: Partial<Record<stri
   const evicted = list.find((entry) => entry.evictedTotal !== undefined)?.evictedTotal ?? 0;
   const shown = all ? list : list.slice(0, SHOWN_CHANGES);
   return (
-    <Group title="Changes" hint={`Who changed which security setting or text, and when This local history keeps the latest ${SECURITY_LOG_MAX} entries and up to ${SECURITY_LOG_TEXT} characters per value. This covers security switches, library sharing and agreement texts, not every security event. File edits are not attributed to a person or agent; a person entry identifies the session, not who operated it. Quick edits may appear as one. The history is not tamper-proof.`}>
+    <Group title="Changes" hint={`Who changed which security setting or text, and when This local history keeps the latest ${SECURITY_LOG_MAX} entries and up to ${SECURITY_LOG_TEXT} characters per value. This covers security switches, library sharing, agreement texts and credit-only approvals of API keys, not every security event. File edits are not attributed to a person or agent; a person entry identifies the session, not who operated it. Quick edits may appear as one. The history is not tamper-proof.`}>
       {shown.length === 0
         ? <Row label="" stack><Note>{changes ? 'No changes yet.' : ''}</Note></Row>
         : shown.map((change, index) => <ChangeRow key={`${change.at}-${change.field}-${list.length - index}`} change={change} />)}

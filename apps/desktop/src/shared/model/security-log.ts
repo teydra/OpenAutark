@@ -1,6 +1,6 @@
 // The change log of Settings › Security (owner 16.11.2026: every change is written down – who, when, old → new – and can
 // be read in the tab). Since 19.11.2026 it records the security mode, each of its switches and lists (settings.json
-// section `security`), each topic text (the files <data>/security/<mode>/<topic>.md) and sharing in the public library.
+// section `security`), each topic text (the files <data>/security/<mode>/<topic>.md), sharing in the public library and the credit-only approvals of API keys.
 // Owns: the shape of one entry, the field names and the limits. Never: logic (runtime/settings/security-log.ts).
 
 import type { SecurityMode, SecuritySettings, SecurityTopic } from './security-settings.ts';
@@ -14,6 +14,7 @@ export type SecurityField =
   | `security.${keyof SecuritySettings & string}`
   | `security/${SecurityMode}/${SecurityTopic}.md`
   | 'libraryPublish'
+  | 'accounts.creditOnly' // #504: a key's credit-only approval given or removed
   | 'pcAccess'
   | 'forEveryAgent';
 

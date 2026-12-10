@@ -121,9 +121,11 @@ export interface Account {
   /** B-083: an API key whose organisation holds the API credits a plan includes (Claude Max/Ultra, ChatGPT Pro/Business):
    *  prepaid and lost at the end of each billing month, so routing uses it like a plan while they last (charge.ts). */
   credits?: boolean;
-  /** #504: this PC's owner attested that the exact direct Anthropic key uses credits and cannot bill.
-   * Effective read bit only. It is an attestation, not provider enforcement. */
+  /** #504: the owner, or in Trust AI mode an agent after checking Anthropic Console, attested that the exact direct
+   * Anthropic key uses credits and cannot bill. Effective read bit of this PC only; not provider enforcement. */
   prepaidOnly?: boolean;
+  /** Who gave that approval and when; absent for one given before 0.3.48. */
+  prepaidApproval?: { by: 'person' | 'agent'; name: string; at: number };
   /** Anthropic refused an approved key for lack of credit. Block regardless of paid mode until owner reconfirms. */
   prepaidCreditHeld?: true;
   /** 17.11.2026: a plan (Claude Code, Codex) whose owner allows the provider's extra usage once its window is used up (Claude

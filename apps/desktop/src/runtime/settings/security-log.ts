@@ -1,7 +1,8 @@
 // The change log of Settings › Security (owner 16.11.2026: every change is written down – who, when, old → new – and can
 // be read in the tab). Since 19.11.2026: the security mode, each switch and list of settings.json's section `security`,
 // sharing in the public library, and each topic text (runtime/security/topics.ts hands its changes over with
-// noteSecurityChanges: the person's save with their name, an edit of the file or a linked PC's copy as 'other').
+// noteSecurityChanges: the person's save with their name, an edit of the file or a linked PC's copy as 'other'). Since 10.12.2026 also a key's credit-only approval given or removed
+// (accounts/credit-owner.ts, with who did it; on a linked PC when it takes it).
 // The settings part listens to `settings.updated` – the bus is synchronous – so a change counts however it
 // came: the RPC handler names its caller around settings.update (actingAs), anything else (an edit of settings.json, a
 // linked PC's sync) is recorded as 'other'. A caller is named only for the fields its own patch carries: an update also

@@ -69,7 +69,7 @@ export function guestContext(services: RuntimeServices, call: GuestCall, guest: 
   const pc = guest.kind === 'pc';
   return {
     agent, runId: openRun(services, call, guest, agent.id), mode: call.mode ?? (pc ? 'computer' : 'general'), deviceId: safeSelfId(services), signal, status: () => undefined,
-    ...(pc ? { fromPc: guest.name, ...(call.conversationId ? { conversationId: call.conversationId } : {}), ...(call.taskId ? { taskId: call.taskId } : {}) } : {}),
+    ...(pc ? { fromPc: guest.name, ...(call.conversationId ? { conversationId: call.conversationId } : {}), ...(call.taskId ? { taskId: call.taskId } : {}) } : { fromCompany: guest.name }),
   };
 }
 

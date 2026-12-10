@@ -1,16 +1,21 @@
-// #504: the owner attests to the exact direct Anthropic API credential. The provider does not enforce this declaration.
+// #504: the owner – or in Trust AI mode a named agent that checked Anthropic Console (the RPC, accounts.credit_only) –
+// attests to the exact direct Anthropic API credential. The provider does not enforce this declaration.
 // One click counts on every PC of the company (credit-grant.ts travels); each PC makes its own durable proof, an HMAC
 // over its own sealed bytes, only while its key is the one the owner approved. No plaintext key, no magic switch.
-// Owns: approval and credit hold lifecycle and the final preflight. Never: exports a key or its proof.
+// Owns: approval and credit hold lifecycle, its security log line and the final preflight. Never: decides who may
+// approve (its callers do), exports a key or its proof.
 
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import type { Account } from '../../shared/model/providers.ts';
+import type { SecurityActor } from '../../shared/model/security-log.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
+import { noteSecurityChanges } from '../settings/security-log.ts';
+import { KvRepo } from '../store/kv.ts';
 import { vaultId } from './connect.ts';
-import { fingerprintOf, grantIds, readGrant, writeGrant } from './credit-grant.ts';
+import { fingerprintOf, grantIds, readGrant, writeGrant, type Approver } from './credit-grant.ts';
 
 const ANTHROPIC_BASE = 'https://api.anthropic.com/v1';
 export const CREDIT_MESSAGES_URL = ANTHROPIC_BASE + '/messages';
@@ -43,6 +48,12 @@ function directTransport(env: NodeJS.ProcessEnv): boolean {
     && env.NODE_TLS_REJECT_UNAUTHORIZED !== '0';
 }
 
+/** The log's actor where nobody asked for the removal itself. */
+const ACCOUNT_CHANGE: SecurityActor = { kind: 'other', name: 'The account was removed or its plan credits switched off' };
+/** The grant names the person or an agent; their phone is the person. */
+const approverOf = (by: SecurityActor): Approver => ({ kind: by.kind === 'agent' ? 'agent' : 'person', name: by.name, ...(by.id ? { id: by.id } : {}) });
+const actorFrom = (by: Approver | undefined): SecurityActor => by ?? { kind: 'other', name: 'A linked PC' };
+
 export class CreditOwner {
   private readonly pending = new Map<string, Confirmation>();
   private readonly blocked = new Set<string>(); // even a failed hold write cannot permit further requests in this process
@@ -74,7 +85,12 @@ export class CreditOwner {
     return { confirmation: token };
   }
 
-  async confirm(id: string, token: string): Promise<void> {
+  /** Both steps in one, for a caller with no dialog between them (an agent's tool). */
+  async approve(id: string, by: SecurityActor): Promise<void> {
+    await this.confirm(id, this.prepare(id).confirmation, by);
+  }
+
+  async confirm(id: string, token: string, by: SecurityActor): Promise<void> {
     const pending = this.pending.get(id);
     if (!pending || pending.token !== token || pending.until <= this.deps.now()) throw new WorkforceError('forbidden', CHANGED);
     const matches = () => {
@@ -88,8 +104,11 @@ export class CreditOwner {
         if (!key || pending.until <= this.deps.now() || !matches()) throw new WorkforceError('forbidden', CHANGED);
         const revision = randomUUID();
         const salt = randomBytes(32).toString('hex');
+        const at = this.deps.now();
+        const was = this.approvedHere(id);
         this.approveHere(id, pending, key, revision);
-        writeGrant(this.deps.db, id, { secretId: pending.secret, revision, salt, fingerprint: fingerprintOf(salt, pending.secret, key) });
+        writeGrant(this.deps.db, id, { secretId: pending.secret, revision, salt, fingerprint: fingerprintOf(salt, pending.secret, key), by: approverOf(by), at });
+        this.record(id, by, at, was, true);
       });
       this.blocked.delete(id);
       this.deps.notify(id);
@@ -121,14 +140,29 @@ export class CreditOwner {
 
   private announce(id: string): void { for (const listener of this.watchers) listener(id); }
 
+  private approvedHere(id: string): boolean {
+    return Boolean(this.deps.db.get('SELECT 1 FROM account_credit_owner WHERE account_id = ? AND proof IS NOT NULL', [id]));
+  }
+
+  /** One line in this PC's security log: who gave or removed which account's approval. */
+  private record(id: string, by: SecurityActor, at: number, from: boolean, to: boolean): void {
+    const label = this.deps.get(id)?.label ?? id;
+    const value = (approved: boolean) => `${label}: ${approved ? 'approved for credit-only use' : 'not approved'}`;
+    noteSecurityChanges(new KvRepo(this.deps.db), [{ at, field: 'accounts.creditOnly', by, from: value(from), to: value(to) }]);
+  }
+
   /** Removes the approval on this PC and every linked one. */
-  revoke(id: string): void {
+  revoke(id: string, by: SecurityActor = ACCOUNT_CHANGE): void {
     this.pending.delete(id);
     const account = this.deps.get(id);
     const secretId = readGrant(this.deps.db, id)?.secretId ?? (account?.secretId ? vaultId(account.secretId) : undefined);
     this.deps.db.tx(() => {
+      const was = this.approvedHere(id) || Boolean(readGrant(this.deps.db, id)?.fingerprint);
+      const at = this.deps.now();
       this.deps.db.run('UPDATE account_credit_owner SET proof = NULL WHERE account_id = ?', [id]);
-      if (secretId) writeGrant(this.deps.db, id, { secretId, revision: randomUUID(), salt: null, fingerprint: null });
+      const actor = by === ACCOUNT_CHANGE ? {} : { by: approverOf(by) };
+      if (secretId) writeGrant(this.deps.db, id, { secretId, revision: randomUUID(), salt: null, fingerprint: null, ...actor, at });
+      if (was) this.record(id, by, at, true, false);
     });
     this.deps.notify(id);
     if (secretId) this.announce(id);
@@ -160,7 +194,11 @@ export class CreditOwner {
       this.deps.db.run('UPDATE account_credit_owner SET proof = NULL WHERE account_id = ?', [id]);
       this.deps.notify(id);
     }
-    if (!grant.salt || !grant.fingerprint) { this.pending.delete(id); return; }
+    if (!grant.salt || !grant.fingerprint) {
+      this.pending.delete(id);
+      if (before?.proof) this.record(id, actorFrom(grant.by), grant.at ?? this.deps.now(), true, false);
+      return;
+    }
     const identity = this.identity(this.deps.get(id));
     if (!identity || identity.secret !== grant.secretId) return;
     const compared = `${grant.revision}:${identity.cipher}`;
@@ -173,6 +211,7 @@ export class CreditOwner {
       if (readGrant(this.deps.db, id)?.revision !== grant.revision || local()?.revision === grant.revision
         || current?.secret !== identity.secret || current.cipher !== identity.cipher) return false;
       this.approveHere(id, identity, key, grant.revision);
+      this.record(id, actorFrom(grant.by), grant.at ?? this.deps.now(), Boolean(before?.proof), true);
       return true;
     });
     if (!taken) return;

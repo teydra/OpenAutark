@@ -9,6 +9,8 @@ import { CREDIT_MESSAGES_URL } from '../../../src/runtime/accounts/credit-owner.
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import { forgetCreditApproval } from '../../../src/runtime/portability/machine-bound.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
+import { readSecurityChanges } from '../../../src/runtime/settings/security-log.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { harness, row } from '../accounts/harness.ts';
 import { fakeHost } from './fakes.ts';
 import { link, makePc, Net, settle } from './sync-net.ts';
@@ -49,7 +51,7 @@ function pcWith(net: Net, id: string) {
   return Object.assign(pc, {
     vault, owner, account, accounts: accounts.service, host,
     approved: () => account()?.prepaidOnly === true,
-    approve: async () => owner.confirm(ID, owner.prepare(ID).confirmation),
+    approve: async () => owner.approve(ID, { kind: 'person', name: 'Owner' }),
     /** The last check before a request; throws when this PC may not send it. */
     send: () => owner.request(account()!, KEY, CREDIT_MESSAGES_URL),
   });
@@ -201,4 +203,23 @@ test('a restored or imported copy carries no approval, and keeps a hold', async 
   assert.equal(a.h.db.get("SELECT 1 FROM sync_units WHERE kind = 'credit-grants'"), undefined);
   assert.equal(a.approved(), false);
   assert.equal(a.account()!.prepaidCreditHeld, true);
+});
+
+test("a Trust AI agent's approval names it on every PC, in Settings and the security log", async () => {
+  const { a, b } = await two();
+  const ben = { kind: 'agent', id: 'ag_ben', name: 'Ben' } as const;
+  await a.owner.approve(ID, ben);
+  await rounds();
+  const said = { by: 'agent', name: 'Ben', at: a.account()!.prepaidApproval!.at };
+  assert.deepEqual(a.account()!.prepaidApproval, said);
+  assert.deepEqual(b.account()!.prepaidApproval, said);
+  const lines = () => readSecurityChanges(new KvRepo(b.h.db)).filter((entry) => entry.field === 'accounts.creditOnly');
+  assert.deepEqual(lines().map((entry) => [entry.by, entry.at]), [[ben, said.at]]);
+  b.h.bus.emit('secrets.changed', {});
+  await rounds();
+  assert.equal(lines().length, 1, 'taken once, logged once');
+  a.owner.revoke(ID, ben);
+  await rounds();
+  assert.equal(b.approved(), false);
+  assert.deepEqual(lines().map((entry) => entry.to.split(': ')[1]), ['not approved', 'approved for credit-only use']);
 });

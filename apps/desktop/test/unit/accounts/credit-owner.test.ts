@@ -17,6 +17,7 @@ import { harness, row } from './harness.ts';
 const id = 'credit-account';
 const secret = 'credit-slot';
 const linked = 'linked-credit-account';
+const ME = { kind: 'person', name: 'Owner' } as const;
 
 function world(db?: Db) {
   const h = harness({ db });
@@ -32,7 +33,7 @@ function world(db?: Db) {
     h.repo.save(row(id, { provider: 'anthropic', secretId: `secret://${secret}`, credits: true, baseUrl: 'https://api.anthropic.com/v1' }));
   }
   const owner = h.service.creditOwner;
-  const approve = async () => owner.confirm(id, owner.prepare(id).confirmation);
+  const approve = async () => owner.approve(id, ME);
   const engine = (fetch: FetchFn, apiKey = (account: Account) => h.service.apiKey(account.id)) => new AnthropicEngine({
     apiKey, fetch, creditRequest: (account, key, url) => owner.request(account, key, url),
   });
@@ -54,25 +55,42 @@ test('migration ignores an ordinary grant from a pre-release build; updates and 
   assert.throws(() => h.service.update(id, patch), { code: 'bad_request' });
 });
 
-test('RPC: only the trusted and secure owner session, including in Trust AI', async () => {
+test('RPC: the person in every mode, a named agent only in Trust AI, a session without a name never', async () => {
   const h = world();
   const table = new HandlerTable();
   register(table);
+  let mode = 'trust';
   const context = (scope: ClientScope) => ({
-    scope, secure: secureScope(scope), services: { accounts: h.service, security: { current: () => ({ mode: 'trust' }) } },
+    scope, secure: secureScope(scope), signal: new AbortController().signal, services: {
+      accounts: h.service, security: { current: () => ({ mode }) },
+      settings: { get: () => ({ security: { mode }, profile: { name: 'Stan' } }) },
+      org: { get: (agentId: string) => (agentId === 'ag_ben' ? { id: agentId, name: 'Ben' } : agentId === 'ag_old' ? { id: agentId, name: 'Old', archivedAt: 1 } : undefined) },
+    },
   }) as unknown as HandlerContext;
   const handler = table.get('accounts.creditApproval')!.handler;
-  for (const scope of [{ kind: 'owner' }, { kind: 'owner', agentId: 'ag_test' }, { kind: 'owner', agentId: 'ag_test', person: true },
-    { kind: 'device', secure: false }] as ClientScope[]) {
-    await assert.rejects(async () => handler({ id, action: 'prepare' }, context(scope)), { code: 'forbidden' });
-  }
+  const refused = async (scope: ClientScope, message?: RegExp) => assert.rejects(async () => handler({ id, action: 'prepare' }, context(scope)),
+    (error: { code?: string; message: string }) => error.code === 'forbidden' && (message === undefined || message.test(error.message)));
+  const ben: ClientScope = { kind: 'owner', agentId: 'ag_ben' };
+  for (const scope of [{ kind: 'owner' }, { kind: 'owner', agentId: 'ag_gone' }, { kind: 'owner', agentId: 'ag_old' },
+    { kind: 'owner', agentId: 'ag_ben', person: true }, { kind: 'owner', agentId: 'ag_ben', main: true },
+    { kind: 'device', secure: false }] as ClientScope[]) await refused(scope);
+  mode = 'secure';
+  await refused(ben, /In Secure mode only Stan confirms credit-only use, in Settings › Models\./);
+  await refused({ kind: 'owner' });
   const owner = context({ kind: 'owner', person: true });
   assert.throws(() => table.get('accounts.update')!.handler({ id, prepaidOnly: true } as never, owner), { code: 'bad_request' });
   const prepared = await handler({ id, action: 'prepare' }, owner) as { confirmation: string };
   assert.equal(h.snapshot().prepaidOnly, undefined);
   await handler({ id, action: 'confirm', confirmation: prepared.confirmation }, owner);
   assert.equal(h.snapshot().prepaidOnly, true);
+  assert.equal(h.snapshot().prepaidApproval?.by, 'person');
   await assert.rejects(async () => handler({ id, action: 'confirm', confirmation: prepared.confirmation }, owner), { code: 'forbidden' });
+  await handler({ id, action: 'revoke' }, owner);
+  assert.equal(h.snapshot().prepaidOnly, undefined);
+  mode = 'trust'; // the agent's own wf
+  const mine = await handler({ id, action: 'prepare' }, context(ben)) as { confirmation: string };
+  await handler({ id, action: 'confirm', confirmation: mine.confirmation }, context(ben));
+  assert.deepEqual(h.snapshot().prepaidApproval, { by: 'agent', name: 'Ben', at: h.clock.now() });
 });
 
 test('current bytes are checked at the final URL and rotated or edited approvals never return', async () => {
@@ -115,7 +133,7 @@ test('a rotation or revocation before confirmation never approves', async () => 
   const h = world();
   const old = h.owner.prepare(id).confirmation;
   h.putVault(true);
-  await assert.rejects(h.owner.confirm(id, old), { code: 'forbidden' });
+  await assert.rejects(h.owner.confirm(id, old, ME), { code: 'forbidden' });
   const pending = h.approve();
   h.owner.revoke(id); // while key resolution yields
   await assert.rejects(pending, { code: 'forbidden' });
@@ -155,7 +173,7 @@ test('a provider refusal holds durably, also by handle alias; owner alone can re
   assert.match(result.error?.message ?? '', /Check the balance/);
   assert.equal(h.snapshot().prepaidCreditHeld, true);
   assert.equal(h.repo.get(linked)?.prepaidCreditHeld, true);
-  await assert.rejects(h.owner.confirm(id, preparedBeforeExhaustion), { code: 'forbidden' });
+  await assert.rejects(h.owner.confirm(id, preparedBeforeExhaustion, ME), { code: 'forbidden' });
   h.service.update(id, { enabled: false, credits: false });
   h.repo.save({ ...h.snapshot(), state: 'ok', enabled: true, credits: true });
   const restarted = world(h.db);

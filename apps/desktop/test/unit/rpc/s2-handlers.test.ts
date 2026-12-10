@@ -117,7 +117,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.list', 'accounts.detect', 'accounts.add', 'accounts.update', 'accounts.login', 'accounts.logout', 'accounts.remove', 'accounts.install',
     'accounts.loginCode', // B-091: the Claude page's code from the phone (handler: rpc/phone-access.test.ts)
     'accounts.setupCredits', // 23.11.2026: "Let the AI set it up" for a plan's API credits (accounts/api-credits.test.ts)
-    'accounts.creditApproval', // #504: the owner's credit-only approval of one exact Anthropic key – never an agent (accounts/credit-owner.test.ts)
+    'accounts.creditApproval', // #504: credit-only approval of one exact Anthropic key – the person, in Trust AI also a named agent (accounts/credit-owner.test.ts)
     'accounts.useFound', 'accounts.declineFound', // 17.11.2026: the person's "Use" / "Not here" for a found plan login (accounts/consent.test.ts)
     'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
     'accounts.useReset', 'accounts.test', // B-044 (owner)
@@ -152,7 +152,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     const want = method === 'theme.get' ? { person: 'member' } : PLAIN.has(method) ? {} : { secure: true }; // theme.get: also an employee's device
     assert.deepEqual(table.get(method)!.rule, want, method);
   }
-  assert.equal(table.needOf('accounts.creditApproval'), 'person', "#504: an agent's wf never approves a key, also in Trust AI");
+  assert.equal(table.needOf('accounts.creditApproval'), 'person-secure', "#504: the person's own step in Secure; a Trust AI agent's wf may");
 });
 
 test('a phone on plain LAN http reaches the plain methods; secrets and accounts need a secure transport', async () => {

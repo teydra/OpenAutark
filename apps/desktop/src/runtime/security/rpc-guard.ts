@@ -17,7 +17,7 @@
 // in Demo Workshop the key went into the vault and the account was added by `wf call` after the to-do was dropped.
 // rpc/table.ts wraps every method's handler with checkCall. answerAs() is the one rule for an answer to a security request
 // (security.answer and the request's to-do, tasks/human.ts): 'setting'/'place' only from the owner's window or phone, else 'once'.
-// Owns: the person test, the refusals' words and answerAs. Never: a method's need (its registration declares it) or a
+// Owns: the person test, the named-agent tests (Trust agreements, #504 credit-only), the refusals' words and answerAs. Never: a method's need (its registration declares it) or a
 // decision (policy.ts).
 
 import type { ClientScope } from '../../shared/api/protocol.ts';
@@ -30,6 +30,7 @@ import { fingerprintOf } from './policy.ts';
 import { resolveNeed, type RpcNeed } from './rpc-needs.ts';
 import { approvalIdOf } from '../tasks/approval-todo.ts';
 import { takenTurnLine } from '../tasks/taken.ts';
+import { actorOf } from '../settings/security-log.ts';
 
 /** The tasks/todos methods that only read a to-do (an approval to-do stays readable). */
 const TODO_READS: ReadonlySet<string> = new Set(['tasks.get', 'tasks.list', 'todos.list']);
@@ -48,16 +49,38 @@ export function isPersonScope(scope: ClientScope): boolean {
 /** An owner session that is not the person (an agent's wf, a runtime.json token) – the only sessions this guard looks at. */
 const notPerson = (scope: ClientScope): boolean => scope.kind === 'owner' && !isPersonScope(scope);
 
-/** A Trust agreement's actor must come from the bound local owner session, never the request body. */
-export function requireTrustAgreementActor(ctx: Pick<HandlerContext, 'scope' | 'services'>): SecurityActor {
-  const scope = ctx.scope;
+/** The named local agent behind an owner session in Trust AI mode, from the bound session, never the request body. */
+function trustActor(services: HandlerContext['services'], scope: ClientScope | undefined, refusal: string): SecurityActor {
   if (!scope || scope.kind !== 'owner' || scope.person || scope.main || !scope.agentId
-      || !ctx.services.security || securityOf(ctx.services.settings.get()).mode !== 'trust') {
-    throw new WorkforceError('forbidden', 'A named local agent session changes agreements only in Trust AI mode.');
+      || !services.security || securityOf(services.settings.get()).mode !== 'trust') {
+    throw new WorkforceError('forbidden', refusal);
   }
-  const agent = ctx.services.org.get(scope.agentId);
+  return trustAgent(services, scope.agentId);
+}
+
+/** A known, not archived agent of this company as an actor. */
+export function trustAgent(services: HandlerContext['services'], agentId: string): SecurityActor {
+  const agent = services.org.get(agentId);
   if (!agent || agent.archivedAt !== undefined) throw new WorkforceError('forbidden', 'The local agent is archived or no longer known.');
-  return { kind: 'agent', id: scope.agentId, name: agent.name };
+  return { kind: 'agent', id: agentId, name: agent.name };
+}
+
+/** A Trust agreement's actor. */
+export function requireTrustAgreementActor(ctx: Pick<HandlerContext, 'scope' | 'services'>): SecurityActor {
+  return trustActor(ctx.services, ctx.scope, 'A named local agent session changes agreements only in Trust AI mode.');
+}
+
+/** #504: why an agent's call may not confirm a key as credit-only here. */
+export function creditRefusal(services: HandlerContext['services']): string {
+  return securityOf(services.settings.get()).mode === 'trust'
+    ? `Credit-only use is confirmed by ${personName({ services })} or, in Trust AI mode, by a named agent of this company.`
+    : `In Secure mode only ${personName({ services })} confirms credit-only use, in Settings › Models.`;
+}
+
+/** #504: who confirms credit-only use – the person themselves, or in Trust AI mode a named local agent session. */
+export function creditApprover(services: HandlerContext['services'], scope: ClientScope | undefined): SecurityActor {
+  if (scope && isPersonScope(scope)) return actorOf(scope, { person: () => personName({ services }), agent: () => undefined });
+  return trustActor(services, scope, creditRefusal(services));
 }
 
 /**
@@ -114,6 +137,7 @@ function approvalTodo(method: string, p: Record<string, unknown>, ctx: Pick<Hand
 /** The refusal of one of the person's own methods, in the calling agent's voice. */
 export function personOnlyText(method: string, name: string): string {
   if (method === 'security.answer') return `Answering a security request is ${name}'s own step; their answer reaches me as a wake.`;
+  if (method === 'accounts.creditApproval') return `In Secure mode only ${name} confirms credit-only use, in Settings › Models.`;
   if (method === 'security.saveTopic') return `${name} saves the security texts in Settings › Security. In Trust AI mode I change an agreement in its file under security/trust/ when ${name} clearly wants that change.`;
   if (method === 'settings.update') return `The security mode and its switches are ${name}'s; they change them in Settings › Security.`;
   return `${method} is ${name}'s own step: the app takes it only from ${name} themselves – Autark's window or their phone –, never from a wf or a script. I tell ${name} what it is for, and they do it there.`;

@@ -11,6 +11,9 @@ import type { Logger } from '../contracts.ts';
 // SQL reads effective state, not the legacy writable column. It contains no key, hash or proof in its result.
 const ACCOUNT_VIEW = `SELECT a.*,
   EXISTS (SELECT 1 FROM account_credit_owner o WHERE o.account_id = a.id AND o.proof IS NOT NULL) AS credit_owner,
+  (SELECT json_object('by', json_extract(g.approver, '$.kind'), 'name', json_extract(g.approver, '$.name'), 'at', g.at)
+    FROM account_credit_grant g JOIN account_credit_owner o ON o.account_id = g.account_id AND o.revision = g.revision
+    WHERE g.account_id = a.id AND o.proof IS NOT NULL AND g.approver IS NOT NULL AND g.at IS NOT NULL) AS credit_approval,
   EXISTS (SELECT 1 FROM account_credit_owner o WHERE o.held = 1 AND (o.account_id = a.id OR
     o.secret_id = CASE WHEN substr(a.secret_id, 1, 9) = 'secret://' THEN substr(a.secret_id, 10) ELSE a.secret_id END)) AS credit_held
   FROM accounts a`;
@@ -25,7 +28,8 @@ function toAccount(row: Row): Account {
     priority: Number(row.priority), enabled: bool(row.enabled), detected: bool(row.detected),
     deviceId: opt<string>(row.device_id), createdAt: Number(row.created_at), checkedAt: opt<number>(row.checked_at),
     ...(bool(row.credits) ? { credits: true } : {}), // B-083: holds a plan's monthly API credits
-    ...(bool(row.credit_owner) ? { prepaidOnly: true } : {}), // #504: effective owner approval, local to this PC
+    ...(bool(row.credit_owner) ? { prepaidOnly: true } : {}), // #504: effective approval on this PC
+    ...(row.credit_approval ? { prepaidApproval: json<Account['prepaidApproval']>(row.credit_approval, undefined) } : {}),
     ...(bool(row.credit_held) ? { prepaidCreditHeld: true } : {}),
     ...(bool(row.extra_usage) ? { extraUsage: true } : {}), // 17.11.2026: the plan may go on past its limit on the provider's extra usage
     ...(bool(row.this_pc_only) ? { thisPcOnly: true } : {}), // 17.11.2026: stays on this PC (not synced)

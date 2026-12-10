@@ -13,6 +13,7 @@ import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, text } from '../types.ts';
 import { defineTool } from './util.ts';
 import { accountSteerTools } from './account-steer.ts';
+import { accountCreditTools } from './account-credit.ts';
 import { cleanLabel } from '../../context/setup-facts.ts';
 
 type SignInArgs = { accountId?: string };
@@ -78,4 +79,4 @@ const signIn = defineTool<SignInArgs>({
   },
 });
 
-export const accountTools: ToolDef[] = [signIn, ...accountSteerTools]; // accounts.update: account-steer.ts
+export const accountTools: ToolDef[] = [signIn, ...accountSteerTools, ...accountCreditTools]; // accounts.update: account-steer.ts, accounts.credit_only: account-credit.ts

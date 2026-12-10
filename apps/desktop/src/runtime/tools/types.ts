@@ -86,6 +86,8 @@ export interface ToolContext {
   modelId?: string;
   /** X08: set when this PC runs the call for a linked PC (its name; devices/tools.ts runRemoteTool). */
   fromPc?: string;
+  /** Set when this company runs the call for an agent of another company on this PC (its name; tools/guest.ts). */
+  fromCompany?: string;
   /** The registry's id of this call (set by ToolRegistry.call): a tool that waits names it to the turn's tool boundary. */
   callId?: string;
   /** B-054: what started the run (the turn's wake group); a chat-free tool call creates its work with this origin. */

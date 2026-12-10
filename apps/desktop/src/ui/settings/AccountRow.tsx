@@ -20,7 +20,8 @@
 // first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
 // 07.12.2026: the address is no longer masked – with two plans of a provider the mask did not say which login a row is, so a
 // person took the wrong one; this is their own settings page. Sign out asks first: it signs the login out for the whole PC.
-// #504: direct Anthropic credits require their owner's explicit confirmation in Settings.
+// #504: direct Anthropic credits require an explicit confirmation (the person here, in Trust AI mode also an agent);
+// the row names who and when.
 // AF-024 (Autark-Plus): why an agent's own sign-in was refused (until it works), and a used-up daily quota with its reset.
 // Owns: the row. Never: shows tokens or invents limits (unknown = '–').
 
@@ -34,6 +35,7 @@ import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceSwitchName } 
 import { isDashScopeBaseUrl } from '../../shared/model/dashscope-host.ts';
 import { askText, confirm } from '../lib/dialog.tsx';
 import { dailyLines, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
+import { creditApprovedLine } from './credit-approval.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { models, signInFailures } from '../lib/store.ts';
@@ -232,7 +234,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
           (!account.baseUrl || account.baseUrl === 'https://api.anthropic.com/v1') && (
           <div class="account-prepaid">
             {account.prepaidCreditHeld ? <div class="account-billing-hint account-failing">Paused: Anthropic reported no credits left.</div> :
-              account.prepaidOnly ? <div class="account-share-hint">Credit-only approved for all your PCs.</div> : null}
+              account.prepaidOnly ? <div class="account-share-hint">{creditApprovedLine(account.prepaidApproval)}</div> : null}
             <ActionButton disabled={busy} label={account.prepaidCreditHeld ? 'Confirm new balance' : account.prepaidOnly ? 'Remove approval' : 'Confirm credit-only use'} onClick={() => void run(async () => {
               if (account.prepaidOnly && !account.prepaidCreditHeld) {
                 await rpc.call('accounts.creditApproval', { id: account.id, action: 'revoke' });

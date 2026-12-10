@@ -250,7 +250,7 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   /** `credits` (B-083) marks a plan's monthly API credits; it grants no exemption from the paid lock. */
   update(id: string, patch: Partial<Pick<Account, 'label' | 'priority' | 'enabled' | 'credits' | 'extraUsage' | 'thisPcOnly'>> & { planVoice?: boolean }): Account {
-    if (Object.hasOwn(patch, 'prepaidOnly')) throw new WorkforceError('bad_request', 'Credit-only approval is the owner’s confirmation in Settings › Models.');
+    if (Object.hasOwn(patch, 'prepaidOnly')) throw new WorkforceError('bad_request', 'Credit-only approval is its own confirmation (Settings › Models, accounts.credit_only), not an account update.');
     const account = this.require(id);
     const next: Account = { ...account };
     if (typeof patch.label === 'string' && patch.label.trim()) {

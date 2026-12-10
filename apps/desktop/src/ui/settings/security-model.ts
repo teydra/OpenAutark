@@ -234,7 +234,7 @@ export function placeName(place: NonNullable<ApprovalRequest['place']>): string 
 const FIELD_NAMES: Readonly<Record<string, string>> = {
   securityMode: 'Mode', mode: 'Mode', pcAccess: 'Access to this PC', forEveryAgent: 'For every agent',
   libraryPublish: 'Share in the public library', readFolders: 'Chosen folders for reading', writeFolders: 'Chosen folders for changes',
-  computerApps: 'Chosen apps', webDomains: 'Chosen sites',
+  computerApps: 'Chosen apps', webDomains: 'Chosen sites', 'accounts.creditOnly': 'Credit-only approval',
 };
 const VALUE_WORDS: Readonly<Record<string, string>> = {
   trust: 'Trust AI', secure: 'Secure', yes: 'Yes', ask: 'Ask', all: 'Everywhere', chosen: 'Chosen', on: 'On', off: 'Off',
