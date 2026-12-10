@@ -129,7 +129,7 @@ test('Linux AT-SPI helper: an accessibility bus that is gone or restarted is an 
   const empty = rig('x11', { FAKE_ATSPI_BUS: 'empty' });
   const restarted = rig('x11', { FAKE_ATSPI_BUS: 'restarted' });
   try {
-    for (const op of ['windows', 'tree'] as const) await assert.rejects(gone.helper.call(op), code('unavailable', /cannot be reached.*stay invisible until reopened/));
+    for (const op of ['windows', 'tree'] as const) await assert.rejects(gone.helper.call(op), code('unavailable', /cannot be reached.*ask the person to log out and in.*stay invisible until they are reopened/));
     assert.deepEqual(await empty.helper.call('windows'), [], 'a headless desktop without applications stays an empty list');
     await assert.rejects(restarted.helper.call('windows'), code('unavailable', /accessibility bus restarted/));
     for (let i = 0; i < 100 && restarted.helper.running(); i++) await new Promise((resolve) => setTimeout(resolve, 20));

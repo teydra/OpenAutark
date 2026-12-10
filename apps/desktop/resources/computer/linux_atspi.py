@@ -358,8 +358,8 @@ def require_bus():
         if children(Atspi.get_desktop(0)):
             return
         raise Fail('unavailable', "The desktop's accessibility bus cannot be reached, so no window can be listed or read (screenshots still work). "
-                   'Log out and in, or end at-spi-bus-launcher and run "systemctl --user restart at-spi-dbus-bus.service". '
-                   'Then reopen the apps to read: ones already open stay invisible until reopened. (%s)' % str(error)[:160])
+                   'Run "systemctl --user restart at-spi-dbus-bus.service", or ask the person to log out and in: never close their apps '
+                   'or session yourself. Apps already open stay invisible until they are reopened. (%s)' % str(error)[:160])
     if _BUS and current != _BUS[0]:
         failure = Fail('unavailable', "The desktop's accessibility bus restarted. List the windows again. Apps that were already open "
                        'stay invisible until they are reopened.')
