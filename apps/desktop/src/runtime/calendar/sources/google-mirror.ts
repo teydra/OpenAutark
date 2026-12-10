@@ -1,8 +1,8 @@
 // The calendar's own rows mirrored into Google (B-041 track G, contract §5.6 "Sources mirror via onLocalChange"): the
 // to-do blocks and events made in the app go into the person's "Workforce" calendar (created on first use). Every local change (CalendarService.onLocalChange) queues its row id; one worker
 // writes the row as it is then (gone or no longer a local row → its mirror is deleted), one call at a time. A sync
-// reconciles the window (−7 … +60 days): missing or changed mirrors are written, mirrors of rows that went are
-// deleted – so a write that failed offline is repaired at the next sync, never by a timer. Only the confirmed writer PC of
+// reconciles the window (−7 … +60 days): missing or changed mirrors are written, mirrors of to-do blocks whose task went are
+// deleted (an event made in the app is another PC's local row, never deleted by a sync) – so a write that failed offline is repaired at the next sync, never by a timer. Only the confirmed writer PC of
 // the account writes (calendar/writer.ts canWrite – any other PC reads only), and only with the app-calendar scope.
 // The calendar itself is made once: its create is journaled under the account's identity (never a source row id) before the
 // POST, and a lost answer is reconciled by listing the account's calendars before any new insert. A mirror's id belongs to
@@ -96,7 +96,9 @@ export class GoogleMirror {
       if (!events.some((event) => event.id === id && sameMirror(event, body))) await api.putEvent(calendarId, id, body);
       for (const event of events) if (event.id !== id) await api.deleteEvent(calendarId, event.id); // a copy of a former writer
     }
-    for (const events of byRow.values()) for (const event of events) await api.deleteEvent(calendarId, event.id); // rows that went
+    // Rows that went: only a to-do block (it carries taskId) – tasks sync, so its row is gone on every PC. An event made in the app is
+    // a local row of the PC that made it and is not synced: its absence here proves nothing, its own writer removes it (changed).
+    for (const events of byRow.values()) for (const event of events) if (event.extendedProperties?.private?.taskId) await api.deleteEvent(calendarId, event.id);
   }
 
   private bodyOf(row: CalendarEvent): GoogleEventBody {

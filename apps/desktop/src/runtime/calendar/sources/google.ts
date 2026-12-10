@@ -193,12 +193,12 @@ export class GoogleCalendar implements SignInProvider {
     return occurrenceOf(await api.patchEvent('primary', row.externalId, { attendees }, { sendUpdates: 'all' }), this.d.zone());
   }
 
-  /** Removing the connection: the token leaves memory and Google is told to drop the sign-in; true when Google confirmed it revoked (best effort). */
-  async disconnect(source: SourceRecord): Promise<boolean> {
+  /** Removing the connection: the token leaves memory and Google is told to drop the sign-in (best effort). */
+  async disconnect(source: SourceRecord): Promise<void> {
     this.tokens.forget(source.id);
-    if (!source.secretId) return false;
+    if (!source.secretId) return;
     const token = await this.tokens.refreshToken(source.secretId);
-    return token ? revokeToken(this.d.fetch, GOOGLE_PRESET, token) : false;
+    if (token) await revokeToken(this.d.fetch, GOOGLE_PRESET, token);
   }
 
   stop(): void {

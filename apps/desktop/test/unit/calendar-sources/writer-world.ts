@@ -73,3 +73,6 @@ export function place(w: Pc, title: string, hhmm: string) {
 
 export const changes = (google: FakeGoogle): string[] => google.apiCalls().filter((call) => /^(PUT|POST|PATCH|DELETE) /.test(call));
 export const settle = async (): Promise<void> => { for (let i = 0; i < 20; i++) await tick(); };
+
+/** The key of the writer-record unit a PC holds of the PC named device (the record's keys end with the device). */
+export const unitKeyOf = (w: Pc, device: string): string => [...w.sources.pcWriter.record.keys()].find((key) => key.endsWith(device))!;

@@ -30,8 +30,8 @@ export interface WriterUnit {
   proposal?: Proposal;
   ack?: string;
   cleared?: string[];
-  /** This PC dropped its Google connection (`revoked`: Google confirmed the access token is revoked). */
-  removed?: { at: number; revoked: boolean };
+  /** This PC dropped its Google connection. */
+  removed?: { at: number };
 }
 
 /** What the units of one account say, seen from a PC that knows the `required` PCs (public keys). */
@@ -39,13 +39,13 @@ export type Summary =
   | { state: 'none' }
   | { state: 'conflict'; nonces: string[] }
   | { state: 'gone'; writer: string }
-  | { state: 'handover'; writer: string; nonce: string; old: string[] }
+  | { state: 'handover'; writer: string; old: string[] }
   | { state: 'unconfirmed'; writer: string; nonce: string; missing: string[] }
   | { state: 'confirmed'; writer: string; nonce: string };
 
 /** The canonical identity of a Google connection: a hash of the owner and Google's stable account id (`sub`); undefined: not known. */
 export function accountKeyOf(owner: string, subject: string | undefined): string | undefined {
-  return subject ? createHash('sha256').update(`${owner}\n${subject}`).digest('hex').slice(0, 32) : undefined;
+  return subject ? createHash('sha256').update(`calendar-writer:${owner}\n${subject}`).digest('hex').slice(0, 32) : undefined;
 }
 
 const enc = (part: string) => encodeURIComponent(part);
@@ -71,14 +71,14 @@ export function unitOf(key: string, state: Record<string, unknown>): WriterUnit 
     && (proposal === undefined || (text(proposal.writer) && text(proposal.nonce) && finite(proposal.at) && (proposal.released === undefined || (Array.isArray(proposal.released) && proposal.released.length <= MAX_LIST && proposal.released.every(text)))))
     && (state.ack === undefined || text(state.ack))
     && (cleared === undefined || (Array.isArray(cleared) && cleared.length <= MAX_LIST && cleared.every(text)))
-    && (removed === undefined || (finite(removed.at) && typeof removed.revoked === 'boolean'));
+    && (removed === undefined || finite(removed.at));
   if (!ok) throw new Error('not a calendar writer unit');
   return {
     owner: named.owner, identity: named.identity, device: named.device, rev: state.rev as number,
     ...(proposal ? { proposal: { writer: proposal.writer, nonce: proposal.nonce, at: proposal.at, ...(proposal.released?.length ? { released: [...proposal.released] } : {}) } } : {}),
     ...(state.ack !== undefined ? { ack: state.ack as string } : {}),
     ...(cleared ? { cleared: [...(cleared as string[])] } : {}),
-    ...(removed ? { removed: { at: removed.at, revoked: removed.revoked } } : {}),
+    ...(removed ? { removed: { at: removed.at } } : {}),
   };
 }
 
@@ -107,7 +107,7 @@ export function summarize(units: readonly WriterUnit[], required: readonly strin
   const proposal = found[0];
   if (!required.includes(proposal.writer)) return { state: 'gone', writer: proposal.writer };
   const old = unlinkedWriters(units, required, proposal.released);
-  if (old.length) return { state: 'handover', writer: proposal.writer, nonce: proposal.nonce, old };
+  if (old.length) return { state: 'handover', writer: proposal.writer, old };
   const byDevice = new Map(units.map((unit) => [unit.device, unit]));
   const missing = required.filter((device) => { const unit = byDevice.get(device); return !unit?.removed && unit?.ack !== proposal.nonce; });
   return missing.length ? { state: 'unconfirmed', writer: proposal.writer, nonce: proposal.nonce, missing } : { state: 'confirmed', writer: proposal.writer, nonce: proposal.nonce };
@@ -190,9 +190,9 @@ export class WriterRecord {
     return true;
   }
 
-  /** This PC dropped its Google connection: its proposal and ack go, a tombstone stays (`revoked`: Google confirmed the token is revoked). */
-  withdraw(owner: string, identity: string, device: string, revoked: boolean): WriterUnit {
-    return this.mine(owner, identity, device, ({ proposal: _proposal, ack: _ack, ...unit }) => ({ ...unit, removed: { at: this.s.clock.now(), revoked } }));
+  /** This PC dropped its Google connection: its proposal and ack go, a tombstone stays. */
+  withdraw(owner: string, identity: string, device: string): WriterUnit {
+    return this.mine(owner, identity, device, ({ proposal: _proposal, ack: _ack, ...unit }) => ({ ...unit, removed: { at: this.s.clock.now() } }));
   }
 
   /** This PC connected the account again: its tombstone ends (it acks the proposal it sees next). */

@@ -24,7 +24,7 @@ import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CalendarSources } from '../../contracts/calendar.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
-import { CalendarWriter } from '../writer.ts';
+import { CalendarWriter, CONNECT_ONCE } from '../writer.ts';
 import { SourceRows } from './apply.ts';
 import { CaldavCalendar } from './caldav/index.ts';
 import { GoogleMirror } from './google-mirror.ts';
@@ -174,9 +174,8 @@ export class CalendarSourcesImpl implements CalendarSources {
 
   async remove(id: string, _by: string): Promise<void> {
     const record = this.require(id);
-    let revoked = false;
-    try { revoked = (await this.providers[record.kind]?.disconnect?.(record)) === true; } catch { /* best effort: the source goes anyway */ }
-    if (record.kind === 'google') this.pcWriter.withdraw(record, revoked); // a tombstone in the writer record (its account is read from the source's state, so before the delete)
+    try { await this.providers[record.kind]?.disconnect?.(record); } catch { /* best effort: the source goes anyway */ }
+    if (record.kind === 'google') this.pcWriter.withdraw(record); // a tombstone in the writer record (its account is read from the source's state, so before the delete)
     this.rows.clear(record);
     if (record.secretId) { try { this.s.secrets.remove(record.secretId); } catch (error) { this.s.log?.warn('calendar source secret not removed', { sourceId: id, error: String(error).slice(0, 120) }); } }
     this.repo.delete(id);
@@ -197,7 +196,7 @@ export class CalendarSourcesImpl implements CalendarSources {
   async freshen(ownerIds: readonly string[]): Promise<{ since?: number } | undefined> {
     const limit = this.s.clock.now() - READ_FRESH_MS;
     const behind = () => [...new Set(ownerIds)].flatMap((ownerId) => this.repo.list(ownerId)).filter((record) => record.lastSyncAt === undefined || record.lastSyncAt <= limit);
-    const runs = behind().filter((record) => record.status !== 'reconnect').map((record) => this.syncOne(record.id, 'read').catch(() => undefined));
+    const runs = behind().filter((record) => record.status !== 'reconnect' || this.readsOn(record)).map((record) => this.syncOne(record.id, 'read').catch(() => undefined));
     if (runs.length) {
       let cap: unknown;
       await Promise.race([Promise.all(runs), new Promise<void>((done) => { cap = this.timers.set(done, READ_WAIT_MS); })]);
@@ -289,12 +288,14 @@ export class CalendarSourcesImpl implements CalendarSources {
       const provider = this.providers[record.kind];
       if (!provider) throw new WorkforceError('unavailable', 'This kind of calendar is not known to this version of Autark.');
       this.apply(record, await provider.read(record, window, this.zone()));
+      let unknown = false; // a Google connection made before accounts were told apart: read, but it connects again once before any PC writes
       if (record.kind === 'google') {
         const known = this.repo.get(record.id) ?? record;
         this.pcWriter.settle(known); // the account is known now: end an old removal here, ack what is proposed
+        unknown = !this.pcWriter.identity(known);
         await this.mirror.reconcile(known, this.googleClient.api(known), window);
       }
-      this.repo.patch(record.id, { status: 'ok', error: null, lastSyncAt: this.s.clock.now() });
+      this.repo.patch(record.id, { ...(unknown ? { status: 'reconnect' as const, error: CONNECT_ONCE } : { status: 'ok' as const, error: null }), lastSyncAt: this.s.clock.now() });
     } catch (error) {
       if (error instanceof ReconnectNeeded) { this.needsReconnect(record.id, false); return; }
       this.repo.patch(record.id, { status: 'error', error: failureText(error, record.kind, 'read') });
@@ -313,6 +314,11 @@ export class CalendarSourcesImpl implements CalendarSources {
     let url: string;
     try { url = await this.s.secrets.use(record.secretId, SYSTEM_ID); } catch { throw new WorkforceError('not_found', 'The calendar link is no longer stored. Remove the calendar and add it again.'); }
     return { full: readIcs(await fetchIcs(this.fetchFn, url), window.from, window.to, zone).occurrences };
+  }
+
+  /** A source that asks to connect again and still reads: a Google connection whose account is not known yet (run). */
+  private readsOn(record: SourceRecord): boolean {
+    return record.kind === 'google' && !this.pcWriter.identity(record);
   }
 
   private needsReconnect(id: string, announce = true): void {

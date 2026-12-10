@@ -71,7 +71,7 @@ test('without the app-calendar scope nothing is written and the source is not wr
   google.grantedScope = BOTH_SCOPES;
 });
 
-test('a sync repairs failed writes, deletes mirrors of rows that went and preserves the calendar id on 404', async () => {
+test('a sync repairs failed writes, deletes the mirrors of to-do blocks that went (never an app event) and preserves the calendar id on 404', async () => {
   const { google, w, connect } = await setup();
   const { source } = await connect();
   const calendarId = [...google.calendars.keys()][0];
@@ -82,12 +82,16 @@ test('a sync repairs failed writes, deletes mirrors of rows that went and preser
   google.down = false;
   google.calendars.get(calendarId)!.set('stray', {
     id: 'stray', status: 'confirmed', summary: 'Old block', start: { dateTime: iso(DAY, '08:00') }, end: { dateTime: iso(DAY, '09:00') },
-    extendedProperties: { private: { eventId: 'cev_gone', pcId: 'dev_old' }  /* an older version's mirror */ },
+    extendedProperties: { private: { eventId: 'tsk_gone', taskId: 'tsk_gone', pcId: 'dev_old' }  /* an older version's mirror of a to-do that is gone */ },
+  });
+  google.calendars.get(calendarId)!.set('other-pc-event', {
+    id: 'other-pc-event', status: 'confirmed', summary: 'Lunch', start: { dateTime: iso(DAY, '12:00') }, end: { dateTime: iso(DAY, '13:00') },
+    extendedProperties: { private: { eventId: 'cev_other', autark: '1' }  /* an event another PC made: not a row here, not this sync's to judge */ },
   });
   w.clock.advance(60_000);
   const [repaired] = await w.sources.sync(source.id);
   assert.equal(repaired.status, 'ok');
-  assert.deepEqual(google.mirrors().map((mirror) => mirror.extendedProperties!.private!.eventId), [block.id]);
+  assert.deepEqual(google.mirrors().map((mirror) => mirror.extendedProperties!.private!.eventId).sort(), [block.id, 'cev_other'].sort(), 'the gone to-do block is deleted, the other PC event stays');
   google.calendars.clear(); // the person deleted the Workforce calendar in Google
   w.clock.advance(60_000);
   await w.sources.sync(source.id);

@@ -46,8 +46,8 @@ export interface Provider {
   reply?(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string): Promise<SourceOccurrence | undefined>;
   /** Other people's busy times by address in [from, to) (Microsoft getSchedule; undefined: not offered). */
   freeBusy?(source: SourceRecord, addresses: readonly string[], from: number, to: number): Promise<FreeBusy[]>;
-  /** The source is being removed: drop its sign-in (best effort, never throws). True: the provider confirmed the token revoked (Google). */
-  disconnect?(source: SourceRecord): Promise<boolean | void>;
+  /** The source is being removed: drop its sign-in (best effort, never throws). */
+  disconnect?(source: SourceRecord): Promise<void>;
 }
 
 /** A provider whose account connects through the system browser (Google, Microsoft). */

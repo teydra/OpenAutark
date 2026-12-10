@@ -2,7 +2,7 @@
 // the writer record travels between them the way the sync kind carries it (take + ack). Checks: two proposals made before
 // the PCs saw each other leave both read-only until one is chosen again; one confirmed proposal makes exactly one PC the
 // writer; an offline writer is not replaced; a lost create answer is reconciled, not repeated; a removal's tombstone beats a
-// stale copy and "removed everywhere" needs Google's revocation on every PC.
+// stale copy, and a PC that connects again takes part again (its tombstone ends, it acks).
 // Owns: checks of runtime/calendar/writer.ts + writer-record.ts through GoogleMirror / GoogleApi. Never: the sync wire.
 
 import { test } from 'node:test';
@@ -13,7 +13,7 @@ import type { Peer } from './fixture.ts';
 import { FakeGoogle } from './google-fake.ts';
 import { setup, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
-import { changes, DAY, exchange, pcsOf, place, settle, type Pc } from './writer-world.ts';
+import { changes, DAY, exchange, unitKeyOf, pcsOf, place, settle, type Pc } from './writer-world.ts';
 
 interface Two { google: FakeGoogle; a: Pc; b: Pc; aSees: Peer; bSees: Peer; connectA: () => Promise<string>; connectB: () => Promise<string> }
 
@@ -136,6 +136,26 @@ test('a removal: its tombstone stands against a stale copy of the unit it ended'
   exchange(a, b);
   const recordA = a.sources.pcWriter.record;
   assert.equal(recordA.take(keyB, stale as never), false, 'the stale copy does not bring b back');
-  assert.ok(recordA.get(keyB)!.removed?.revoked, 'a keeps the tombstone');
+  assert.ok(recordA.get(keyB)!.removed, 'a keeps the tombstone');
   assert.equal(a.sources.writerStatus(sourceA).state, 'confirmed', 'a PC that dropped its connection no longer has to ack');
+});
+
+test('a PC that dropped its connection and connected again takes part again: its tombstone ends and it acks the proposal', async () => {
+  const pcs = await pcsOf(2);
+  const [a, b] = pcs.all;
+  const [sa, sb] = [await pcs.connect(0), await pcs.connect(1)];
+  a.sources.chooseWriter(sa);
+  exchange(a, b);
+  await b.sources.remove(sb, 'human');
+  exchange(a, b);
+  const gone = b.sources.pcWriter.record.get(unitKeyOf(b, 'key_b'))!;
+  assert.ok(gone.removed && !gone.ack && !gone.proposal, 'a tombstone, no ack');
+  assert.equal(a.sources.writerStatus(sa).canWrite, true, 'the writer needs no ack from a PC that dropped its connection');
+  const back = await pcs.connect(1);
+  const unit = b.sources.pcWriter.record.get(unitKeyOf(b, 'key_b'))!;
+  assert.equal(unit.removed, undefined, 'the reconnect ends the tombstone');
+  assert.ok(unit.rev > gone.rev && unit.ack, 'with a newer unit that acks the proposal');
+  exchange(a, b);
+  assert.equal(a.sources.pcWriter.record.get(unitKeyOf(a, 'key_b'))!.removed, undefined, 'the writer takes the newer unit');
+  assert.deepEqual([a.sources.writerStatus(sa).state, b.sources.writerStatus(back).state], ['confirmed', 'confirmed']);
 });

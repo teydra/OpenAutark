@@ -35,9 +35,11 @@ export const waiting = (names: readonly string[]): string => `Waiting for ${name
 export const CONFLICT = 'Two PCs chose a writer at once – choose the writer again.';
 const NONE = 'No PC is chosen yet to write to Google Calendar. Choose one PC (calendar.connect, action writer).';
 /** What the person does before another PC may write when the old writer is not linked any more (the rule's way out; the tool says it too). */
-export const CUT_OFF = "A PC that wrote to Google Calendar before is not linked any more and has not handed over. First cut it off: remove Autark's access in your Google account (myaccount.google.com/permissions) or wipe that PC. Then choose the writer again and confirm that (cutOff).";
+export const CUT_OFF = "A PC that wrote to Google Calendar before is not linked any more and has not handed over. First cut it off: remove Autark's access in your Google account (myaccount.google.com/permissions) or wipe that PC. Then choose the writer again and confirm that (cutOff). Removing Autark's access in Google also ends the new writer's sign-in, so that PC has to connect Google Calendar again before it writes (the same Google account: nothing else changes).";
 const GONE = `The PC chosen to write to Google Calendar is not linked any more. ${CUT_OFF}`;
 const UNKNOWN_ACCOUNT = 'Autark does not know which Google account this is, so it only reads. Connect Google Calendar again once (calendar.connect, action google).';
+/** The source's own status line while its account is unknown (a connection made before accounts were told apart): reading stays on. */
+export const CONNECT_ONCE = 'Connect Google again once: Autark has to learn which Google account this is before this PC can write to it. Reading still works.';
 const UNKNOWN_PCS = 'This PC cannot tell which of your PCs writes to Google Calendar yet, so it only reads.';
 
 interface Pcs { self: WriterPc; all: WriterPc[] }
@@ -61,6 +63,12 @@ export function linkedPcs(s: WriterDeps): Pcs | undefined {
 
 /** Google changes of each account that are on their way (by the account's key): the old writer's ack waits for them. */
 const flights = new WeakMap<object, Map<string, number>>();
+const inFlight = (s: WriterDeps, identity: string): number => flights.get(s.db)?.get(identity) ?? 0;
+
+/** The one place this PC acks a proposal: not while a change of its own to the account is in flight (the ack would hand the writing over). */
+function ackOwn(s: WriterDeps, record: WriterRecord, self: string, owner: string, identity: string): boolean {
+  return inFlight(s, identity) === 0 && record.ack(owner, identity, self);
+}
 
 /** Acks the one proposal this PC sees for each account it has units of (a unit arrived, or this PC came up); not while a change of its own to that account is in flight. */
 export function ackSeen(s: WriterDeps): number {
@@ -69,8 +77,7 @@ export function ackSeen(s: WriterDeps): number {
   const record = new WriterRecord(s);
   let acked = 0;
   for (const { owner, identity } of record.accounts()) {
-    if (flights.get(s.db)?.get(identity)) continue;
-    if (record.ack(owner, identity, pcs.self.key)) { acked++; s.bus?.emit('calendar.sources', { ownerId: owner }); }
+    if (ackOwn(s, record, pcs.self.key, owner, identity)) { acked++; s.bus?.emit('calendar.sources', { ownerId: owner }); }
   }
   return acked;
 }
@@ -127,6 +134,7 @@ export class CalendarWriter {
     if (source.kind !== 'google') throw new WorkforceError('bad_request', 'Only a Google calendar has a writer PC.');
     if (!pcs) throw new WorkforceError('unavailable', UNKNOWN_PCS);
     if (!identity) throw new WorkforceError('unavailable', UNKNOWN_ACCOUNT);
+    if (inFlight(this.s, identity)) throw new WorkforceError('unavailable', 'A change is still on its way, try again.'); // choosing acks the new writer at once
     const writer = writerKey ? pcs.all.find((pc) => pc.key === writerKey || pc.name === writerKey) : pcs.self;
     if (!writer) throw new WorkforceError('bad_request', `No linked PC of yours is called "${writerKey}".`);
     const off = pcs.all.filter((pc) => !pc.online);
@@ -136,6 +144,7 @@ export class CalendarWriter {
     const gone = unlinkedWriters(units, required, activeProposals(units).flatMap((proposal) => proposal.released ?? []));
     if (gone.length && !cutOff) throw new WorkforceError('unavailable', CUT_OFF);
     this.record.propose(source.ownerId, identity, pcs.self.key, writer.key, randomUUID(), cutOff ? gone : []);
+    if (cutOff && gone.length) this.s.log?.info('calendar writer: cut-off confirmed', { released: gone.length });
     this.s.log?.info('calendar writer chosen', { sourceId: source.id });
     return this.status(source);
   }
@@ -150,7 +159,7 @@ export class CalendarWriter {
     if (source.kind !== 'google' || !identity || !pcs) return;
     this.record.reinstate(source.ownerId, identity, pcs.self.key);
     if (pcs.all.length === 1 && summarize(this.record.units(source.ownerId, identity), [pcs.self.key]).state === 'none') this.record.propose(source.ownerId, identity, pcs.self.key, pcs.self.key, randomUUID());
-    this.record.ack(source.ownerId, identity, pcs.self.key);
+    ackOwn(this.s, this.record, pcs.self.key, source.ownerId, identity);
   }
 
   /** Throws WriteRefused when this PC may not change the Google account of `source`. */
@@ -175,10 +184,10 @@ export class CalendarWriter {
     };
   }
 
-  /** This PC dropped the connection: a tombstone against any stale copy; `revoked`: Google confirmed the token is revoked. */
-  withdraw(source: SourceRecord, revoked: boolean): void {
+  /** This PC dropped the connection: a tombstone against any stale copy. */
+  withdraw(source: SourceRecord): void {
     const identity = this.identity(source);
     const pcs = linkedPcs(this.s);
-    if (source.kind === 'google' && identity && pcs) this.record.withdraw(source.ownerId, identity, pcs.self.key, revoked);
+    if (source.kind === 'google' && identity && pcs) this.record.withdraw(source.ownerId, identity, pcs.self.key);
   }
 }

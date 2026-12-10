@@ -1,7 +1,7 @@
 // Task 24.4.85, Vera's review of the calendar writer: a writer is never replaced without its own ack, one Google account is
 // one Google `sub` (never an address), and changing the writer leaves one event per row in Google. PCs are separate worlds
 // that share one fake Google (writer-world.ts). Each test fails with the guard it is named after taken out.
-// Owns: checks of writer-record.ts (summarize, ack), writer.ts (choose, enter), google-mirror.ts reconcile, the account id.
+// Owns: checks of writer-record.ts (summarize, ack), writer.ts (choose, settle, enter), google-mirror.ts reconcile, the account id.
 // Never: the sync wire, the UI.
 
 import { test } from 'node:test';
@@ -12,11 +12,11 @@ import { ackSeen } from '../../../src/runtime/calendar/writer.ts';
 import { summarize, type WriterUnit } from '../../../src/runtime/calendar/writer-record.ts';
 import { ALL_SCOPES } from './google-fake.ts';
 import { setup, until } from './google-world.ts';
-import { carry, changes, exchange, pcsOf, place, settle, type Pc } from './writer-world.ts';
+import { vienna } from './ics-fixtures.ts';
+import { carry, changes, DAY, exchange, unitKeyOf, pcsOf, place, settle, type Pc } from './writer-world.ts';
 
 const source = (id: string) => ({ id, ownerId: HUMAN_ID, kind: 'google' }) as never;
 const unitOf = (device: string, rest: Partial<WriterUnit> = {}): WriterUnit => ({ owner: 'o', identity: 'i', device, rev: 1, ...rest });
-const keyOf = (w: Pc, device: string): string => [...w.sources.pcWriter.record.keys()].find((key) => key.endsWith(device))!;
 const heldNonces = (w: Pc): Set<string> => new Set([...w.sources.pcWriter.record.keys()].flatMap((key) => w.sources.pcWriter.record.get(key)!.proposal?.nonce ?? []));
 
 test('a writer that is not linked any more cannot be replaced until the person confirms it is cut off (handover)', async () => {
@@ -49,11 +49,11 @@ test('summarize: a writer named by a held proposal that is not linked any more i
   const chosen = { writer: 'key_b', nonce: 'n2', at: 2 };
   const b = unitOf('key_b', { proposal: chosen, ack: 'n2', cleared: ['n1'] });
   const c = unitOf('key_c', { ack: 'n2' });
-  assert.deepEqual(summarize([old, b, c], ['key_b', 'key_c']), { state: 'handover', writer: 'key_b', nonce: 'n2', old: ['key_a'] });
+  assert.deepEqual(summarize([old, b, c], ['key_b', 'key_c']), { state: 'handover', writer: 'key_b', old: ['key_a'] });
   const released = unitOf('key_b', { proposal: { ...chosen, released: ['key_a'] }, ack: 'n2', cleared: ['n1'] });
   assert.equal(summarize([old, released, c], ['key_b', 'key_c']).state, 'confirmed');
   assert.deepEqual(summarize([old, b, c], ['key_a', 'key_b', 'key_c']), { state: 'unconfirmed', writer: 'key_b', nonce: 'n2', missing: ['key_a'] });
-  assert.equal(summarize([{ ...old, removed: { at: 3, revoked: true } }, b, c], ['key_b', 'key_c']).state, 'confirmed', 'a writer that dropped its Google connection needs no cut-off word');
+  assert.equal(summarize([{ ...old, removed: { at: 3 } }, b, c], ['key_b', 'key_c']).state, 'confirmed', 'a writer that dropped its Google connection needs no cut-off word');
 });
 
 test('the old writer acks a new nonce: its own proposal is gone, it cannot write, and the new writer waits for that ack (and for a change still in flight)', async () => {
@@ -70,16 +70,19 @@ test('the old writer acks a new nonce: its own proposal is gone, it cannot write
   const done = a.sources.pcWriter.enter(source(sa)); // Desk is in the middle of a Google change
   carry(b, a);
   assert.equal(ackSeen(a.s), 0, 'a PC does not hand over while its own change is on its way');
-  assert.ok(a.sources.pcWriter.record.get(keyOf(a, 'key_a'))!.proposal, 'still its own proposal');
+  a.sources.pcWriter.settle(source(sa)); // the other way to ack: the account read again
+  assert.ok(a.sources.pcWriter.record.get(unitKeyOf(a, 'key_a'))!.proposal, 'settle does not ack while the change is on its way either');
+  assert.throws(() => a.sources.chooseWriter(sa), /still on its way/, 'and choosing here would ack at once: refused');
+  assert.ok(a.sources.pcWriter.record.get(unitKeyOf(a, 'key_a'))!.proposal, 'still its own proposal');
   done();
-  assert.equal(a.sources.pcWriter.record.get(keyOf(a, 'key_a'))!.proposal, undefined, 'acking the other nonce ends its own proposal');
+  assert.equal(a.sources.pcWriter.record.get(unitKeyOf(a, 'key_a'))!.proposal, undefined, 'acking the other nonce ends its own proposal');
   assert.equal(a.sources.writerStatus(sa).canWrite, false);
   assert.throws(() => a.sources.pcWriter.assertWrite(source(sa)), /Calendar changes run on Laptop/);
   exchange(a, b);
   assert.deepEqual([b.sources.writerStatus(sb).state, b.sources.writerStatus(sb).canWrite], ['confirmed', true]);
   b.sources.chooseWriter(sb); // chosen again: a cleared nonce that no unit holds any more is dropped, so the list cannot grow
   exchange(a, b);
-  assert.deepEqual(b.sources.pcWriter.record.get(keyOf(b, 'key_b'))!.cleared ?? [], [], 'nothing is left that no unit holds');
+  assert.deepEqual(b.sources.pcWriter.record.get(unitKeyOf(b, 'key_b'))!.cleared ?? [], [], 'nothing is left that no unit holds');
   for (const w of [a, b]) for (const key of w.sources.pcWriter.record.keys()) for (const nonce of w.sources.pcWriter.record.get(key)!.cleared ?? []) assert.ok(heldNonces(w).has(nonce));
 });
 
@@ -131,7 +134,12 @@ test('a reconnect clears the Google account id: nothing is written until the new
   const again = (await connect()).source;
   const unknown = w.sources.writerStatus(again.id);
   assert.deepEqual([unknown.state, unknown.canWrite], ['unknown', false], 'the old account id did not survive the reconnect');
-  assert.match(w.sources.whyNot(again.id)!, /does not know which Google account/);
+  assert.match(w.sources.whyNot(again.id)!, /learn which Google account/);
+  const line = w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!;
+  assert.deepEqual([line.status, /Connect Google again once/.test(line.error ?? '')], ['reconnect', true], 'the source\'s own status line says what to do, once');
+  w.clock.advance(5 * 60_000);
+  assert.equal(await w.sources.freshen([HUMAN_ID]), undefined, 'and reading stays on: an agent\'s read still syncs it');
+  assert.equal(w.sources.list(HUMAN_ID).find((one) => one.id === again.id)!.lastSyncAt, w.clock.now());
   place(w, 'Wäsche', '11:00');
   w.clock.advance(60_000);
   await w.sources.sync(again.id);
@@ -141,27 +149,29 @@ test('a reconnect clears the Google account id: nothing is written until the new
   google.sub = '220000000000000000001'; // another Google account
   w.clock.advance(60_000);
   const other = (await connect()).source;
+  assert.equal(w.sources.list(HUMAN_ID).find((one) => one.id === other.id)!.status, 'ok', 'connecting again with the account known clears the line');
   assert.deepEqual([w.sources.writerStatus(other.id).state, w.sources.writerStatus(other.id).canWrite], ['confirmed', true]);
   assert.equal(w.sources.pcWriter.record.accounts().length, 2, 'each Google account has its own record, named by its id');
   assert.ok(w.sources.pcWriter.record.accounts().every(({ identity }) => !identity.includes('@') && !identity.includes(google.sub)), 'neither an address nor the id itself is stored');
 });
 
-test('a PC that dropped its connection and connected again takes part again: its tombstone ends and it acks the proposal', async () => {
+test('an event made in the app on the old writer is not deleted when another PC becomes the writer (app events are local rows, not synced)', async () => {
   const pcs = await pcsOf(2);
   const [a, b] = pcs.all;
   const [sa, sb] = [await pcs.connect(0), await pcs.connect(1)];
   a.sources.chooseWriter(sa);
   exchange(a, b);
-  await b.sources.remove(sb, 'human');
+  const { event } = await a.calendar.add({ text: 'Lunch with Tom', startAt: vienna(DAY, '12:00'), endAt: vienna(DAY, '13:00'), kind: 'event' }, 'human');
+  place(a, 'Steuern', '10:00');
+  await until(() => pcs.google.mirrors().length === 2);
+  await settle();
+  b.sources.chooseWriter(sb); // Laptop takes over; it has no row for Desk's event
   exchange(a, b);
-  const gone = b.sources.pcWriter.record.get(keyOf(b, 'key_b'))!;
-  assert.ok(gone.removed && !gone.ack && !gone.proposal, 'a tombstone, no ack');
-  assert.equal(a.sources.writerStatus(sa).canWrite, true, 'the writer needs no ack from a PC that dropped its connection');
-  const back = await pcs.connect(1);
-  const unit = b.sources.pcWriter.record.get(keyOf(b, 'key_b'))!;
-  assert.equal(unit.removed, undefined, 'the reconnect ends the tombstone');
-  assert.ok(unit.rev > gone.rev && unit.ack, 'with a newer unit that acks the proposal');
-  exchange(a, b);
-  assert.equal(a.sources.pcWriter.record.get(keyOf(a, 'key_b'))!.removed, undefined, 'the writer takes the newer unit');
-  assert.deepEqual([a.sources.writerStatus(sa).state, b.sources.writerStatus(back).state], ['confirmed', 'confirmed']);
+  assert.equal(b.sources.writerStatus(sb).canWrite, true);
+  b.clock.advance(60_000);
+  const before = changes(pcs.google).length;
+  await b.sources.sync(sb);
+  await settle();
+  assert.ok(pcs.google.mirrors().some((one) => one.id === mirrorId(event.id)), 'the event of the former writer is still in Google');
+  assert.equal(changes(pcs.google).slice(before).filter((call) => call.startsWith('DELETE') && call.includes(mirrorId(event.id))).length, 0, 'the new writer did not delete it: a missing local row proves nothing for an event (its to-do block mirror is another matter: tasks sync)');
 });
