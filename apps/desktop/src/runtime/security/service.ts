@@ -171,7 +171,8 @@ export class Security implements SecurityService {
   }
 
   requests(): ApprovalRequest[] {
-    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, todoId: _d, bySecure: _b, step: _s, ...shown }) => shown);
+    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, ...shown }) => (
+      step && this.trustVerdict({ agentId: shown.agentId, capability: shown.capability, ...step }) === 'open' ? { ...shown, trustOpens: true as const } : shown));
   }
 
   answer(id: string, answer: ApprovalAnswer): void {
@@ -270,10 +271,14 @@ export class Security implements SecurityService {
 
   /** Whether Secure mode itself holds this step: in Trust AI mode the same switches would let it through, or only ask where Secure refuses. */
   private bySecure(req: GateRequest, verdict: 'ask' | 'closed'): boolean {
+    const trust = this.trustVerdict(req);
+    return trust !== undefined && STRICT[trust] < STRICT[verdict];
+  }
+
+  /** While Secure mode is on: what Trust AI mode would say to this step (undefined in Trust AI mode). */
+  private trustVerdict(req: Parameters<typeof decide>[2]): 'open' | 'ask' | 'closed' | undefined {
     const raw = securityOf(this.services().settings.get());
-    if (raw.mode !== 'secure') return false;
-    const trust = decide(effective({ ...raw, mode: 'trust' }), this.places(), req).verdict;
-    return STRICT[trust] < STRICT[verdict];
+    return raw.mode === 'secure' ? decide(effective({ ...raw, mode: 'trust' }), this.places(), req).verdict : undefined;
   }
 
   /** The chat and task the step belongs to: given with the request, else its run's (an engine's own tool passes only the run). */
