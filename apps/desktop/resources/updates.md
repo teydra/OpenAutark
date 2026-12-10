@@ -25,6 +25,7 @@ Calls: an AI may ring you as often as it needs. The limits of 3 rings an hour an
 Mac: some older Mac installs show two macOS Keychain prompts once, when Autark moves its saved key to its own name. Choose Allow for both.
 Nothing from an older version has to be repaired; an unlock recording made before this still replays. An AI that already has a portrait and a voice keeps both, and one whose face-and-voice task was dropped does not get it again.
 Sign-in: after a PC wakes, starts or is online again, Autark waits up to 3 minutes for your other PCs to bring a newer sign-in before it asks anyone to sign in to Codex or Claude Code again – no sign-in task and no woken agent when the login arrives by itself. A PC without a linked PC asks at once, as before.
+Updates on Windows: when a PC runs several companies, every company that was running starts again after an update. Before, the installer's close looked like the person quitting, so another company stayed off until something woke it (its linked PCs could not reach it, 23 minutes on 09.12.2026).
 Nothing from an older version has to be repaired.
 
 ## 0.3.43
