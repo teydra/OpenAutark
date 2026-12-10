@@ -64,34 +64,33 @@ final class BubbleLock {
     /** The three choices in the order the panel and the settings show them. */
     static final String[] ORDER = { OFF, ON, NOTE };
 
-    /** A choice's words (German on a German phone). */
-    static String label(String value, boolean german) {
-        if (ON.equals(value)) return german ? "An" : "On";
-        if (NOTE.equals(value)) return german ? "An, mit Hinweis an die KI" : "On, with a note to the AI";
-        return german ? "Aus" : "Off";
+    /** A choice's words. */
+    static String label(String value) {
+        if (ON.equals(value)) return "On";
+        if (NOTE.equals(value)) return "On, with a note to the AI";
+        return "Off";
     }
 
     /** One line under each choice. */
-    static String explain(String value, boolean german) {
-        if (ON.equals(value)) return german ? "Die Blase funktioniert auch bei gesperrtem Handy wie sonst." : "The bubble works on the lock screen as usual.";
-        if (NOTE.equals(value)) return german ? "Wie An – die KI erfährt aber, dass es vom Sperrbildschirm kam und nicht du sein musst."
-                : "Like On – but the AI is told it came from the lock screen and may not be you.";
-        return german ? "Bei gesperrtem Handy ist die Blase weg." : "No bubble while the phone is locked.";
+    static String explain(String value) {
+        if (ON.equals(value)) return "The bubble works on the lock screen as usual.";
+        if (NOTE.equals(value)) return "Like On – but the AI is told it came from the lock screen and may not be you.";
+        return "No bubble while the phone is locked.";
     }
 
     /** The question's title. */
-    static String title(boolean german) {
-        return german ? "Blase auf dem Sperrbildschirm" : "Bubble on the lock screen";
+    static String title() {
+        return "Bubble on the lock screen";
     }
 
     /** A choice in a few words, for the quick area's narrow row (S9 check 27.11.2026: the long label hid its ›). */
-    static String brief(String value, boolean german) {
-        if (NOTE.equals(value)) return german ? "An + Hinweis" : "On + note";
-        return label(value, german);
+    static String brief(String value) {
+        if (NOTE.equals(value)) return "On + note";
+        return label(value);
     }
 
     /** The quick area's row: "Lock screen" and the current choice, short enough for the 264 dp panel. */
-    static String row(String stored, boolean german) {
-        return (german ? "Sperrbildschirm" : "Lock screen") + ": " + brief(mode(stored), german);
+    static String row(String stored) {
+        return "Lock screen: " + brief(mode(stored));
     }
 }

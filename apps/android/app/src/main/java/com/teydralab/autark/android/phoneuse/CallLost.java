@@ -9,9 +9,7 @@ package com.teydralab.autark.android.phoneuse;
 final class CallLost {
     private CallLost() {}
 
-    static String line(boolean german) {
-        return german
-                ? "Verbindung verloren – die Bubble hört nicht mehr zu. Ob der Anruf am PC noch läuft, ist unbekannt."
-                : "Connection lost – the bubble no longer listens. Whether the call still runs on the PC is unknown.";
+    static String line() {
+        return "Connection lost – the bubble no longer listens. Whether the call still runs on the PC is unknown.";
     }
 }

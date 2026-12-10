@@ -1,6 +1,6 @@
 // Owns: which language the PC hears the to-do bubble's speech in (Dictation, BubbleCall: voice.transcribe's hint) – the
 // language of the Autark profile (the person's own, one validated field of the PC's answer) before the phone's – and
-// where the panel sits when the lock screen laid it out too far right  (the app's own words are UiLang's, never the profile's). Pure, so a host test pins it. Never: Android
+// where the panel sits when the lock screen laid it out too far right  (the app's own words are English, never the profile's). Pure, so a host test pins it. Never: Android
 // classes, or a profile's free text as the language.
 package com.teydralab.autark.android.phoneuse;
 

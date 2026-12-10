@@ -31,14 +31,14 @@ public final class CallScreen extends Activity {
     private static final String CALL_ID = "callId", TITLE = "title", WHY = "why", WITH = "with", ROUTE = "route", UNTIL = "until";
     private static CallScreen current;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private String callId, route, german;
+    private String callId, route;
 
     /** The full-screen intent of this ring's notice. */
-    static PendingIntent pending(Context app, CallNotice.Incoming in, boolean german) {
+    static PendingIntent pending(Context app, CallNotice.Incoming in) {
         Intent intent = new Intent(app, CallScreen.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_USER_ACTION)
                 .putExtra(CALL_ID, in.ring.callId).putExtra(TITLE, in.title).putExtra(WHY, in.why)
-                .putExtra(WITH, CallRingPlan.withLine(in.ring.with, german)).putExtra(ROUTE, in.acceptRoute == null ? in.chatRoute : in.acceptRoute)
-                .putExtra(UNTIL, in.ring.until).putExtra("german", german);
+                .putExtra(WITH, CallRingPlan.withLine(in.ring.with)).putExtra(ROUTE, in.acceptRoute == null ? in.chatRoute : in.acceptRoute)
+                .putExtra(UNTIL, in.ring.until);
         return PendingIntent.getActivity(app, in.ring.callId.hashCode() + 2, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -53,8 +53,6 @@ public final class CallScreen extends Activity {
         current = this;
         callId = getIntent().getStringExtra(CALL_ID);
         route = getIntent().getStringExtra(ROUTE);
-        boolean de = getIntent().getBooleanExtra("german", false);
-        german = de ? "de" : "en";
         if (Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true); setTurnScreenOn(true); }
         else getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -76,8 +74,8 @@ public final class CallScreen extends Activity {
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.CENTER);
-        Button decline = button(de ? "Ablehnen" : "Decline", 0xFFB3261E);
-        Button accept = button(de ? "Annehmen" : "Accept", 0xFF1B7F3B);
+        Button decline = button("Decline", 0xFFB3261E);
+        Button accept = button("Accept", 0xFF1B7F3B);
         decline.setOnClickListener(v -> declined());
         accept.setOnClickListener(v -> accepted());
         buttons.addView(decline, new LinearLayout.LayoutParams(0, -2, 1));
@@ -113,7 +111,7 @@ public final class CallScreen extends Activity {
 
     private void declined() {
         if (callId == null || CallNotice.decline(getApplicationContext(), callId)) { finish(); return; }
-        Toast.makeText(this, "de".equals(german) ? "Keine Verbindung – öffne die App zum Ablehnen." : "No connection – open the app to decline.", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "No connection – open the app to decline.", Toast.LENGTH_LONG).show();
     }
 
     /** Accept: Android unlocks first (the person's own PIN or finger), then the app opens on the call. */

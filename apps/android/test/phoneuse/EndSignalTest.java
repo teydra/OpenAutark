@@ -1,6 +1,6 @@
 // Owns: host checks of EndSignal – the PC's end of a run shows the short "done" line in the bubble (task_wz8y4krs; S9
 // check 27.11.2026: the bubble went, no "done" came), not for another job, not while a question waits, nothing when the
-// bubble is already gone (✕); its German and English line with and without a name; and UseBubble's wiring to it (the
+// bubble is already gone (✕); its line with and without a name; and UseBubble's wiring to it (the
 // done and the 2-minute end take the same way, ✕ stays silent, the done line has no buttons). Never: a device test.
 package com.teydralab.autark.android.phoneuse;
 
@@ -25,11 +25,9 @@ public final class EndSignalTest {
         duringQuestion();
         check(EndSignal.SHOW_MS >= 1_500 && EndSignal.SHOW_MS <= 3_000, "about 2 s");
 
-        check("✓ Mika ist fertig mit dem Handy".equals(EndSignal.line(true, "Mika")), "German with the name");
-        check("✓ Mika is done with your phone".equals(EndSignal.line(false, "Mika")), "English with the name");
-        check("✓ Die KI ist fertig mit dem Handy".equals(EndSignal.line(true, null)), "German without a name");
-        check("✓ Die KI ist fertig mit dem Handy".equals(EndSignal.line(true, "  ")), "a blank name is no name");
-        check("✓ The AI is done with your phone".equals(EndSignal.line(false, null)), "English without a name");
+        check("✓ Mika is done with your phone".equals(EndSignal.line("Mika")), "the line with the name");
+        check("✓ The AI is done with your phone".equals(EndSignal.line(null)), "the line without a name");
+        check("✓ The AI is done with your phone".equals(EndSignal.line("  ")), "a blank name is no name");
 
         String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
         check(bubble.contains("void finished() { main.post(() -> end(true)); }"), "the PC's end goes the done way");
@@ -37,10 +35,9 @@ public final class EndSignalTest {
         check(bubble.contains("void close() { main.post(() -> { main.removeCallbacks(hide); remove(); }); }"), "✕ closes at once, silently");
         check(bubble.contains("endSignal.ending(question != null, view != null, confirmed)"), "UseBubble asks EndSignal");
 
-        check("Keine Verbindung zu Autark – Mika kann gerade nichts tun".equals(EndSignal.lost(true, "Mika")), "German lost line");
-        check("No connection to Autark – the AI can't do anything right now".equals(EndSignal.lost(false, " ")), "English lost line without a name");
+        check("No connection to Autark – the AI can't do anything right now".equals(EndSignal.lost(" ")), "lost line without a name");
         check(!bubble.contains("setAlpha(0.85f)") && bubble.contains("background.setColor(Color.rgb(32, 36, 34));") && !bubble.contains("Color.argb(235"), "opaque bubble");
-        check(bubble.contains("if (lost) set(EndSignal.lost(german, by), \"Pause\");"), "the active line says the link is gone");
+        check(bubble.contains("if (lost) set(EndSignal.lost(by), \"Pause\");"), "the active line says the link is gone");
         check(!bubble.substring(bubble.indexOf("void active()"), bubble.indexOf("void held()")).contains("lost = false"), "a redraw (including the end of an old step) must not clear the socket loss");
         String link = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
         // identity-sync P8: UseLink rides the page's link (PageLink) – its end and its attach answers are the link's own

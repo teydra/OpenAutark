@@ -111,10 +111,10 @@ final class BubbleQuick {
     }
 
     /** The lock screen's line: how many important messages wait (no words). */
-    static String waiting(int count, boolean german) {
-        if (count <= 0) return german ? "Nichts Wichtiges ungelesen." : "Nothing important unread.";
-        if (count == 1) return german ? "1 wichtige Nachricht – entsperren zum Lesen." : "1 important message – unlock to read it.";
-        return german ? count + " wichtige Nachrichten – entsperren zum Lesen." : count + " important messages – unlock to read them.";
+    static String waiting(int count) {
+        if (count <= 0) return "Nothing important unread.";
+        if (count == 1) return "1 important message – unlock to read it.";
+        return count + " important messages – unlock to read them.";
     }
 
     private static long number(Object value) {

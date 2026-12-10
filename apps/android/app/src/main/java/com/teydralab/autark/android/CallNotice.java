@@ -17,7 +17,6 @@
 // Never: answers or declines by itself, or rings past the ring's time.
 package com.teydralab.autark.android;
 
-import com.teydralab.autark.android.phoneuse.UiLang;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -71,8 +70,7 @@ public final class CallNotice extends BroadcastReceiver {
         CallRingPlan.Plan plan = CallRingPlan.plan(ring, phone(app));
         String title = Json.str(data, "title");
         String why = Json.str(data, "body");
-        boolean german = UiLang.german(app);
-        Incoming incoming = new Incoming(ring, plan, title == null || title.isEmpty() ? (german ? "Anruf" : "Call") : title, why == null ? "" : why, chatRoute, acceptRoute);
+        Incoming incoming = new Incoming(ring, plan, title == null || title.isEmpty() ? "Call" : title, why == null ? "" : why, chatRoute, acceptRoute);
         Log.i(TAG, "ring " + ring.callId + " alert=" + ring.alert + " channel=" + plan.channel + " telecom=" + plan.telecom + " fullScreen=" + plan.fullScreen + " callStyle=" + plan.callStyle);
         if (plan.telecom && CallConnectionService.ring(app, incoming)) return; // Telecom's onShowIncomingCallUi posts the notice
         post(app, plan.telecom ? new Incoming(ring.display(), CallRingPlan.plan(ring.display(), phone(app)), incoming.title, incoming.why, chatRoute, acceptRoute) : incoming);
@@ -97,17 +95,16 @@ public final class CallNotice extends BroadcastReceiver {
         if (manager == null) return;
         long left = CallRingPlan.left(in.ring, System.currentTimeMillis());
         if (left <= 0) return;
-        boolean german = UiLang.german(app);
-        manager.createNotificationChannel(channel(in.plan.sound, german));
+        manager.createNotificationChannel(channel(in.plan.sound));
         String callId = in.ring.callId;
         PendingIntent open = PendingIntent.getActivity(app, callId.hashCode(), new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, in.chatRoute).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent accept = PendingIntent.getActivity(app, callId.hashCode() + 1, acceptIntent(app, in), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent decline = PendingIntent.getBroadcast(app, callId.hashCode(), new Intent(app, CallNotice.class).putExtra(CALL_ID, callId), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         try {
-            notify(manager, callId, build(app, in, left, german, open, accept, decline, in.plan.callStyle), in.plan.sound);
+            notify(manager, callId, build(app, in, left, open, accept, decline, in.plan.callStyle), in.plan.sound);
         } catch (RuntimeException styleRefused) {
             Log.w(TAG, "CallStyle not taken (" + styleRefused.getMessage() + "): the plain call notice");
-            try { notify(manager, callId, build(app, in, left, german, open, accept, decline, false), in.plan.sound); }
+            try { notify(manager, callId, build(app, in, left, open, accept, decline, false), in.plan.sound); }
             catch (RuntimeException error) { /* notifications not allowed: the page rings when opened */ }
         }
     }
@@ -133,27 +130,27 @@ public final class CallNotice extends BroadcastReceiver {
         catch (RuntimeException refused) { Log.w(TAG, "Accept could not open the app from here: the notice stays"); return false; }
     }
 
-    private static Notification build(Context app, Incoming in, long left, boolean german, PendingIntent open, PendingIntent accept, PendingIntent decline, boolean callStyle) {
+    private static Notification build(Context app, Incoming in, long left, PendingIntent open, PendingIntent accept, PendingIntent decline, boolean callStyle) {
         Notification.Builder builder = AppNotices.branded(new Notification.Builder(app, in.plan.channel));
-        String withLine = CallRingPlan.withLine(in.ring.with, german);
+        String withLine = CallRingPlan.withLine(in.ring.with);
         // Konrad 27.11.2026: the call's voice is machine-generated, said in the notice's header line – on every ring, with who rings along
         builder.setContentTitle(in.title).setContentText(in.why).setSubText(withLine == null ? CallVoiceNote.TEXT : CallVoiceNote.TEXT + " · " + withLine)
                 .setCategory(Notification.CATEGORY_CALL).setOngoing(true).setShowWhen(true).setTimeoutAfter(left)
                 .setContentIntent(open).setAutoCancel(true);
-        if (in.plan.fullScreen) builder.setFullScreenIntent(CallScreen.pending(app, in, german), true);
+        if (in.plan.fullScreen) builder.setFullScreenIntent(CallScreen.pending(app, in), true);
         if (callStyle && Build.VERSION.SDK_INT >= 31) {
             builder.setStyle(Notification.CallStyle.forIncomingCall(new Person.Builder().setName(in.title).setImportant(true).build(), decline, accept));
         } else {
-            builder.addAction(new Notification.Action.Builder(null, german ? "Annehmen" : "Accept", accept).build())
-                    .addAction(new Notification.Action.Builder(null, german ? "Ablehnen" : "Decline", decline).build());
+            builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build())
+                    .addAction(new Notification.Action.Builder(null, "Decline", decline).build());
         }
         return builder.build();
     }
 
     /** "Calls": the ring tone and vibration; "Calls – quiet": a heads-up notice, nothing to hear or feel. */
-    private static NotificationChannel channel(boolean sound, boolean german) {
+    private static NotificationChannel channel(boolean sound) {
         NotificationChannel channel = new NotificationChannel(sound ? CallRingPlan.CHANNEL_SOUND : CallRingPlan.CHANNEL_QUIET,
-                sound ? (german ? "Anrufe" : "Calls") : (german ? "Anrufe – leise" : "Calls – quiet"), NotificationManager.IMPORTANCE_HIGH);
+                sound ? "Calls" : "Calls – quiet", NotificationManager.IMPORTANCE_HIGH);
         if (sound) {
             channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());

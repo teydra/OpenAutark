@@ -43,7 +43,7 @@ public final class UseLineTest {
         }, here);
         check(calls.size() == 1 && "messages.send".equals(calls.get(0)), "one message, no task");
         check(round.sent.size() == 1 && "line".equals(round.sent.get(0).kind) && restarted.isEmpty(), "delivered and gone");
-        check("To: Agent A".equals(BubbleChat.destination(false, "Agent A")) && "An: Agent A".equals(BubbleChat.destination(true, "Agent A")), "the empty field names who reads");
+        check("To: Agent A".equals(BubbleChat.destination("Agent A")), "the empty field names who reads");
         Map<String, Object> longest = BubbleChat.line("ch_a", "x".repeat(200_000), "id");
         check(((String) longest.get("body")).length() < 200_000, "never more than a send takes");
     }

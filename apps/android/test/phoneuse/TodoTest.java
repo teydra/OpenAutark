@@ -130,15 +130,8 @@ public final class TodoTest {
         // 9.12.2026: the app's own words (bubble, call screen, call notices) are in the app's language – English, like the rest of it –
         // never the Autark profile's (that is what agents speak and how dictation hears) and never the phone's
         String base = "app/src/main/java/com/teydralab/autark/android/";
-        for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java",
-                "phoneuse/BubblePick.java", "phoneuse/BubbleSettings.java", "phoneuse/Dictation.java", "phoneuse/TodoButton.java",
-                "phoneuse/UseBubble.java", "phoneuse/UseDisclosure.java"}) {
-            String text = source(base + file);
-            check(text.contains("UiLang.german(") && !text.contains("Locale.getDefault().getLanguage()"));
-        }
-        String ui = source(base + "phoneuse/UiLang.java"), button = source(base + "phoneuse/TodoButton.java");
-        check(ui.contains("public static boolean german() { return false; }") && !ui.contains("SharedPreferences") && !ui.contains("speech_lang"));
-        check(button.contains("this.german = UiLang.german();") && !button.contains("german = UiLang.german(found)") && button.contains("putString(\"speech_lang\", found)"));
+        String button = source(base + "phoneuse/TodoButton.java");
+        check(button.contains("putString(\"speech_lang\", found)"));
     }
 
     /** Owner 29.11.2026: on the lock screen the display went off 3 s after a touch, in the middle of a hold. */
@@ -257,10 +250,9 @@ public final class TodoTest {
         check(BubbleChat.receiverId(map("tasks", Arrays.asList(map("id", "t1", "assigneeKind", "human")))) == null && BubbleChat.receiverId(null) == null);
         check("Schrauben bestellen".equals(BubbleChat.taskTitle(map("tasks", Arrays.asList(map("id", "t1", "title", " Schrauben bestellen ")))))
                 && BubbleChat.taskTitle(map("tasks", new ArrayList<>())) == null);
-        check("✓ Aufgabe „Schrauben bestellen“ → Mia".equals(BubbleChat.sentLine("Schrauben bestellen", "Mia", true)));
-        check("✓ Task “Order screws” → Mia".equals(BubbleChat.sentLine("Order screws", "Mia", false)));
-        check("✓ Task “Order screws” added".equals(BubbleChat.sentLine("Order screws", null, false)) && "✓ Aufgabe → Mia".equals(BubbleChat.sentLine(null, "Mia", true)));
-        String cut = BubbleChat.sentLine("x".repeat(80), "Mia", false);
+        check("✓ Task “Order screws” → Mia".equals(BubbleChat.sentLine("Order screws", "Mia")));
+        check("✓ Task “Order screws” added".equals(BubbleChat.sentLine("Order screws", null)) && "✓ Task → Mia".equals(BubbleChat.sentLine(null, "Mia")));
+        String cut = BubbleChat.sentLine("x".repeat(80), "Mia");
         check(cut.contains("…") && cut.length() < 80);
         // the call's shots: one silent line before the call
         Map<String, Object> callShots = BubbleChat.shotsLine("ch_1", files, "cid");
@@ -303,7 +295,7 @@ public final class TodoTest {
             check(round.sent.size() == 1 && round.refused.isEmpty() && !round.waiting && outbox.size() == 0);
             check(sends.size() == 2 && "phone".equals(sends.get(0).get("from")) && !sends.get(1).containsKey("from")
                     && entry.clientId.equals(sends.get(0).get("clientId")) && entry.clientId.equals(sends.get(1).get("clientId")));
-            check("✓ Task “Schrauben bestellen” added".equals(BubbleChat.sentLine(BubbleChat.taskTitle(round.results.get(0)), BubbleChat.receiverId(round.results.get(0)), false)));
+            check("✓ Task “Schrauben bestellen” added".equals(BubbleChat.sentLine(BubbleChat.taskTitle(round.results.get(0)), BubbleChat.receiverId(round.results.get(0)))));
             outbox.put("place", "Schrauben bestellen", new ArrayList<>(), 2L);
             sends.clear();
             Outbox.Round refused = outbox.round((method, params) -> { sends.add(params); throw new Outbox.Refused("Invalid parameter \"params.text\": expected text."); }, "place");
@@ -330,7 +322,7 @@ public final class TodoTest {
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
         check(button.contains("put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked)")
                 && button.contains("put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked)")
-                && button.contains("Nicht gesendet – kein Screenshot möglich."));
+                && button.contains("Not sent – no screenshot possible. Tap Send again."));
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
         // The AI's screenshot and the button's both go through capture(), which hides the bubble and the button for the frame.
@@ -369,8 +361,8 @@ public final class TodoTest {
         // chats.list only feeds the quick area (BubbleQuick), never a send or the call's chat
         check(!sendPath.contains("chats.list") && button.split("\"chats.list\"", -1).length == 3 && button.substring(button.indexOf("private void loadQuick()"), button.indexOf("private void renderQuickLater()")).contains("\"chats.list\"")
                 && button.substring(button.indexOf("private void loadPick()"), button.indexOf("private void renderPick(")).contains("\"chats.list\"")); // and the call's chat chooser (task_244tjyzf)
-        check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1], german);"));
-        check(BubbleChat.destination(false).equals("To: Your tasks") && BubbleChat.destination(true).equals("An: Deine Aufgaben") && button.contains("headLabel.setText(BubbleChat.destination(german));")); // main 94892f5b: the head names Tasks
+        check(button.contains("String line = BubbleChat.sentLine(taken == null ? null : taken[2], taken == null ? null : taken[1]);"));
+        check(BubbleChat.destination().equals("To: Your tasks") && button.contains("headLabel.setText(BubbleChat.destination());")); // main 94892f5b: the head names Tasks
         check(button.contains("sentTo(taken.get(i))") && button.contains("BubbleChat.shotName(attachments.size() + 1)") && button.contains("BubbleChat.shotName(parts.size() + 1)"));
         // no user-facing string of the bubble says "PC" (the company is a set of equal devices): every string literal of the files
         for (String file : new String[] {"TodoButton", "Dictation", "UseLink"}) {
@@ -588,16 +580,16 @@ public final class TodoTest {
         Map<String, Object> line = BubbleChat.addLine(BubbleLock.body("Wie spät?", BubbleLock.noted("note", true)), "cid", new ArrayList<>());
         check(((String) line.get("text")).contains(BubbleLock.NOTE_TEXT) && line.keySet().equals(new java.util.LinkedHashSet<>(Arrays.asList("text", "clientId", "from"))));
         check(!((String) BubbleChat.addLine(BubbleLock.body("Wie spät?", BubbleLock.noted("note", false)), "cid", new ArrayList<>()).get("text")).contains("lock screen"));
-        // the words, both languages, in the order shown; the quick area's row names the choice
+        // the words, in the order shown; the quick area's row names the choice
         check(Arrays.equals(BubbleLock.ORDER, new String[] {"off", "on", "note"}));
-        check("Aus".equals(BubbleLock.label("off", true)) && "On".equals(BubbleLock.label("on", false)) && BubbleLock.label("note", true).contains("Hinweis an die KI")
-                && BubbleLock.label("note", false).contains("note to the AI") && "Off".equals(BubbleLock.label(null, false)));
-        check(BubbleLock.row(null, true).equals("Sperrbildschirm: Aus") && BubbleLock.row("note", false).equals("Lock screen: On + note")
-                && BubbleLock.row("note", true).equals("Sperrbildschirm: An + Hinweis") && BubbleLock.row("on", true).equals("Sperrbildschirm: An"));
+        check("On".equals(BubbleLock.label("on")) && BubbleLock.label("note").contains("note to the AI") && "Off".equals(BubbleLock.label(null)));
+        check(BubbleLock.row(null).equals("Lock screen: Off")
+                && BubbleLock.row("note").equals("Lock screen: On + note") && BubbleLock.row("on").equals("Lock screen: On"));
         // S9 check 27.11.2026: the row fits the 264 dp panel (its › cut off with the long label) – every row short
-        for (String value : BubbleLock.ORDER) for (boolean german : new boolean[] {true, false}) check(BubbleLock.row(value, german).length() <= 30);
-        check(BubbleLock.brief("note", true).equals("An + Hinweis") && BubbleLock.brief("off", false).equals(BubbleLock.label("off", false)));
-        for (String value : BubbleLock.ORDER) check(!BubbleLock.explain(value, true).isEmpty() && !BubbleLock.explain(value, false).isEmpty() && !BubbleLock.explain(value, true).equals(BubbleLock.explain(value, false)));
+        for (String value : BubbleLock.ORDER) check(BubbleLock.row(value).length() <= 30);
+        check(BubbleLock.brief("note").equals("On + note") && BubbleLock.brief("off").equals(BubbleLock.label("off")));
+        for (String value : BubbleLock.ORDER) check(!BubbleLock.explain(value).isEmpty());
+        check(java.util.Arrays.stream(BubbleLock.ORDER).map(BubbleLock::explain).distinct().count() == BubbleLock.ORDER.length);
         check(!BubbleLock.readable(true) && BubbleLock.readable(false)); // a locked phone shows no message words
     }
 
@@ -638,7 +630,7 @@ public final class TodoTest {
         check("Felix · neu".equals(BubbleQuick.row(chats.get(0), null)) && "Ruhig".equals(BubbleQuick.row(new BubbleQuick.Chat("c", "Ruhig", 1, 0, null), null)));
         check("x".equals(BubbleQuick.row(new BubbleQuick.Chat("c", "", 1, 0, null), "x")));
         // the lock screen: how many, never the words
-        check(BubbleQuick.waiting(0, true).equals("Nichts Wichtiges ungelesen.") && BubbleQuick.waiting(1, false).startsWith("1 important message") && BubbleQuick.waiting(3, true).startsWith("3 wichtige Nachrichten"));
+        check(BubbleQuick.waiting(0).equals("Nothing important unread.") && BubbleQuick.waiting(1).startsWith("1 important message") && BubbleQuick.waiting(3).startsWith("3 important messages"));
         // the places a tap opens are the phone UI's own
         check("#/chat/ch_new".equals(com.teydralab.autark.android.PhoneRoutes.chat("ch_new")) && com.teydralab.autark.android.PhoneRoutes.chat("a b") == null);
     }
@@ -668,7 +660,7 @@ public final class TodoTest {
         String render = button.substring(button.indexOf("private void renderQuick()"), button.indexOf("private TextView quickHeading("));
         check(render.contains("PhoneRoutes.chat(row[0])") && render.contains("openRoute(\"#/tasks\")") && render.contains("this::lockSettings") && render.contains("!quickReadable"));
         // S9 check 27.11.2026: Tasks and the lock-screen row keep their › – it is its own view, only the words are cut
-        check(render.contains("quickLink(german ? \"Aufgaben\" : \"Tasks\"") && render.contains("quickLink(BubbleLock.row(") && !render.contains("›"));
+        check(render.contains("quickLink(\"Tasks\"") && render.contains("quickLink(BubbleLock.row(") && !render.contains("›"));
         String link = button.substring(button.indexOf("private LinearLayout quickLink("), button.indexOf("private void openRoute("));
         check(link.contains("new LinearLayout.LayoutParams(0, -2, 1)") && link.contains("quickRow(\"›\"") && link.contains("new LinearLayout.LayoutParams(-2, -2)"));
         // S9 check 27.11.2026: the panel is opaque – the home screen showed through behind + and the field
@@ -677,7 +669,7 @@ public final class TodoTest {
                 && panel.contains("box.setColor(FIELD_BG)") && !panel.contains("setAlpha(") && !panel.contains("background.setColor(BG)"));
         // S9 check 27.11.2026: One UI names the App info entry "In-App notification settings" – the question names only the arrow
         String askText = button.substring(button.indexOf("private LinearLayout makeAsk()"), button.indexOf("private void chooseLock("));
-        check(askText.contains("über den Pfeil oben in der Blase.\"") && askText.contains("with the arrow at the top of the bubble.\"")
+        check(askText.contains("with the arrow at the top of the bubble.\"")
                 && !askText.contains("App-Info") && !askText.contains("App info"));
         check(manifest.contains("android.intent.action.APPLICATION_PREFERENCES")); // the entry itself stays
         check(button.contains("R.drawable.ic_todo_up") && button.contains("this::toggleQuick") && button.contains("putExtra(PhoneRoutes.EXTRA, route)"));

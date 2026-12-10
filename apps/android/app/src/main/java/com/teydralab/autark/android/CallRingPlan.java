@@ -161,9 +161,9 @@ public final class CallRingPlan {
         return "#/chat/" + conversationId + "?answer=" + callId + "&autoAudio=1";
     }
 
-    /** "With: Paula, Clara" (German "Mit: …"), or null for a ring alone. */
-    public static String withLine(List<String> with, boolean german) {
+    /** "With: Paula, Clara", or null for a ring alone. */
+    public static String withLine(List<String> with) {
         if (with == null || with.isEmpty()) return null;
-        return (german ? "Mit: " : "With: ") + String.join(", ", with);
+        return "With: " + String.join(", ", with);
     }
 }

@@ -92,7 +92,7 @@ public final class RecordSessionTest {
         check(record.split("session\\.arm\\(", -1).length - 1 == 2, "the clock is armed when the bar shows and again at Start");
         check(!record.contains("finish.await(seconds"), "no single wait of `seconds` for both steps");
         check(overlay.contains("if (listener.redoAllowed())") && service.contains("return screen != null && !screen.locked;"), "no Nochmal on the lock screen: a second try there counts against the lock");
-        check(overlay.contains("Zeit ist um. Nichts wurde gespeichert.") && overlay.contains("Nichts wurde gespeichert.") && record.contains("overlay.say(true)") && record.contains("overlay.say(false)"), "a timeout or a refusal says so on the phone before the bar goes");
+        check(overlay.contains("Time is up. Nothing was saved.") && overlay.contains("\"Nothing was saved.\"") && record.contains("overlay.say(true)") && record.contains("overlay.say(false)"), "a timeout or a refusal says so on the phone before the bar goes");
         check(!record.contains("interactive()") && !record.contains("ACTION_SCREEN_OFF"), "the recorder does not end or refuse for a dark screen");
 
         // one recording per phone: the second is refused and the first is left alone

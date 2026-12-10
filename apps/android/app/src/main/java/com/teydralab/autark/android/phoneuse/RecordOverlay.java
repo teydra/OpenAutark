@@ -12,8 +12,7 @@
 // a touch on the bar (drag, buttons) is never a stroke (RecordSession.takes). Buttons sit side by side when their words,
 // measured at the phone's real font size, fit the bar's width, else stacked – "✓ Fertig" broke in two at 1.3× font (Sara,
 // 09.12.2026). The window keeps the screen on and sits in the accessibility layer, which shows over the lock screen: a
-// pattern can only be drawn there, and the recording must not end when the screen would time out. Its words are in the
-// profile language (UiLang), held here only. A finger Android cancels part-way is reported (Listener.lost), never dropped
+// pattern can only be drawn there, and the recording must not end when the screen would time out. Its words are English. A finger Android cancels part-way is reported (Listener.lost), never dropped
 // in silence; a touch from a virtual device (adb's `input tap`, another service) is neither recorded nor passed on.
 // Never: shows the agent anything, keeps a stroke after close, or records a touch on its own bar.
 package com.teydralab.autark.android.phoneuse;
@@ -69,7 +68,6 @@ final class RecordOverlay {
     private final Handler main = new Handler(Looper.getMainLooper());
     private final RecordSession session;
     private final Listener listener;
-    private final boolean german;
     private FrameLayout root;
     private boolean saying; // main thread
     private WindowManager.LayoutParams params;
@@ -85,10 +83,7 @@ final class RecordOverlay {
         this.windows = context.getSystemService(WindowManager.class);
         this.session = session;
         this.listener = listener;
-        this.german = UiLang.german(context);
     }
-
-    private String t(String de, String en) { return german ? de : en; }
 
     /** Puts the small bar up; false when Android refused it (nothing is recorded then). Any thread. */
     boolean show() throws InterruptedException {
@@ -137,7 +132,7 @@ final class RecordOverlay {
             if (root == null || bar == null) return;
             saying = true;
             bar.removeAllViews();
-            addWords(timeUp ? t("Zeit ist um. Nichts wurde gespeichert.", "Time is up. Nothing was saved.") : t("Nichts wurde gespeichert.", "Nothing was saved."));
+            addWords(timeUp ? "Time is up. Nothing was saved." : "Nothing was saved.");
             main.postDelayed(this::remove, SAY_MS);
         });
     }
@@ -186,13 +181,13 @@ final class RecordOverlay {
     /** The words and buttons of the look the recording is in. */
     private void fillBar(boolean recording) {
         bar.removeAllViews();
-        addWords(recording ? t("Gib deinen Code ein oder zeichne dein Muster, dann tippe Stopp.", "Enter your code or pattern, then tap Stop.")
-                : t("Tippe Start, wenn dein Code vor dir ist.", "Tap Start when your code is in front of you."));
+        addWords(recording ? "Enter your code or pattern, then tap Stop."
+                : "Tap Start when your code is in front of you.");
         List<TextView> buttons = new ArrayList<>();
-        String cancelWord = t("Abbrechen", "Cancel");
+        String cancelWord = "Cancel";
         if (recording) {
-            buttons.add(button(t("Stopp", "Stop"), t("Stopp", "Stop"), true, listener::stop));
-            if (listener.redoAllowed()) buttons.add(button(t("↺ Nochmal", "↺ Redo"), t("Nochmal", "Redo"), false, listener::redo));
+            buttons.add(button("Stop", "Stop", true, listener::stop));
+            if (listener.redoAllowed()) buttons.add(button("↺ Redo", "Redo", false, listener::redo));
         } else {
             buttons.add(button("Start", "Start", true, this::start));
         }
@@ -265,7 +260,7 @@ final class RecordOverlay {
     private TextView button(String label, String spoken, boolean primary, Runnable action) {
         TextView button = new TextView(context);
         button.setText(label);
-        button.setContentDescription(spoken); // TalkBack: "Abbrechen", not "Kreuz"
+        button.setContentDescription(spoken); // TalkBack: "Cancel", not "cross"
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         button.setTypeface(Typeface.DEFAULT_BOLD);
         button.setGravity(Gravity.CENTER);
