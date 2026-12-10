@@ -13,9 +13,9 @@
 // and the holder's place goes to the next device when it leaves (call-log.ts). callMember says whether a device is in.
 // Team-Call 21.11.2026 (owner: "wenn zwei Menschen in der Gruppe sind, müssen die joinen können"): the people of a chat
 // share its call – every member's PC window sees Join (LiveCall.others: another person's PC holds it) and gets in beside
-// the others; each device names its person (CallJoin.person). People hear each other live over WebRTC between their PC
-// windows (ui/chat/call/people-audio.ts): calls.peers names whom a window talks to, calls.signal carries the SDP to that
-// PC (runtime/calls/call-peer.ts; the event calls.signal there). The holder's device leaving while another person is
+// the others; each device names its person (CallJoin.person). People hear each other live over WebRTC between their devices
+// (ui/chat/call/people-audio.ts; in a meeting room phones too): calls.peers names whom a device talks to, calls.signal carries
+// the SDP to that device's PC (runtime/calls/call-peer.ts; the event calls.signal there). The holder's device leaving while another person is
 // still in keeps the call with its PC (holderOut) until the last one is out.
 // Owns: the shapes shared by runtime and clients (augmenting Methods like model/remote.ts). Never: carries audio beyond the
 // realtime chunks or provider keys; a call's lines are copies of its chat rows (text capped at CALL_LINE_TEXT), written and
@@ -327,7 +327,7 @@ declare module '../api/methods.ts' {
     /** The person talked over the answer on this device: the model stops it. */
     'calls.realtimeInterrupt': { params: { sessionId: string; playedMs?: number }; result: { ok: true } };
     'calls.realtimeClose': { params: { sessionId: string }; result: { ok: true } };
-    /** Team-Call: whom this PC window hears in its call – the other people's PC windows in it – and how the call names it. */
+    /** Team-Call: whom this device talks to in its call – the other people's PC windows; in a meeting room every joined leg – and how the call names it. */
     'calls.peers': { params: { conversationId: string; callId: string }; result: { me: string; peers: CallPeer[] } };
     /** Team-Call: a WebRTC signal to one of those peers (its PC's window hears the event calls.signal); sent false: not a peer now. */
     'calls.signal': { params: { conversationId: string; callId: string; to: string; data: CallSignal }; result: { sent: boolean } };
