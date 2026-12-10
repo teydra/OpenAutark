@@ -27,6 +27,8 @@ Offers: Autark's own offers (take over the passwords saved in your browser, give
 Nothing from an older version has to be repaired.
 A refused API key says so now: the banner and Settings › Models name it and offer "Replace key", which keeps the connection's place. Before, it said "slow or busy" and never recovered. Agents ask for passwords and keys only in a secret form field, never in the chat.
 Nothing from an older version has to be repaired.
+Permissions: when an AI asks before it does something, the ask now starts with one plain sentence in your language; the exact command is under Details.
+Nothing from an older version has to be repaired.
 
 
 ## 0.3.48

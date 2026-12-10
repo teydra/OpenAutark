@@ -6,7 +6,7 @@
 //   (owner 19.11.2026: Join brings this device in beside the others – CallHeader.tsx answerCall with join – and opens the
 //   call's chat first when another one is open, so its call card shows; calls v3: Move only where LiveCall.move says so)
 //   Team-Call 21.11.2026 – another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
-// While a call rings here a ring tone plays: one WebAudio two-tone pattern scheduled once on the audio timeline for the
+// While a call rings here a ring tone plays: one soft WebAudio bell phrase scheduled once on the audio timeline for the
 // ring's remaining time (no JS interval); it stops when the ring leaves the list or this device talks in that chat. The
 // only timer is one armed for the ring's end, so the line goes even before the runtime's next list.
 // It rings whatever the chat's notification level says: the call is the agent's own decision.
@@ -79,7 +79,14 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
 
 let tone: { context: AudioContext; until: number } | null = null;
 
-/** One two-tone ring (440 + 480 Hz, two short bursts every 3 s) scheduled until `until` on the audio timeline. */
+// the ring: [seconds into the phrase, Hz, level, ring-out in seconds] – a soft E4 under a rising E5 G#5 B5 E6 – and
+// the partials of each note: [multiple of its pitch, level, share of its ring-out]
+const RING_NOTES = [[0, 329.63, 0.55, 1.4], [0, 659.25, 1, 0.8], [0.16, 830.61, 1, 0.8], [0.32, 987.77, 1, 0.8], [0.56, 1318.51, 1, 1.1]] as const;
+const RING_PARTIALS = [[1, 1, 1], [2, 0.18, 0.55], [4, 0.05, 0.2]] as const;
+const RING_EVERY = 2.8;
+const RING_PEAK = 0.12;
+
+/** One soft bell ring (a rising E major phrase, about 1.7 s, every 2.8 s) scheduled until `until` on the audio timeline. */
 function playTone(until: number): void {
   if (tone?.until === until) return;
   stopTone();
@@ -88,23 +95,30 @@ function playTone(until: number): void {
   try {
     const context = new AudioContext();
     void context.resume?.().catch(() => undefined);
-    const gain = context.createGain();
-    gain.gain.value = 0;
-    gain.connect(context.destination);
     const start = context.currentTime + 0.05;
     const end = start + seconds;
-    for (const frequency of [440, 480]) {
-      const oscillator = context.createOscillator();
-      oscillator.frequency.value = frequency;
-      oscillator.connect(gain);
-      oscillator.start(start);
-      oscillator.stop(end);
-    }
-    for (let at = start; at < end; at += 3) {
-      for (const [on, off] of [[0, 0.4], [0.6, 1]]) {
-        if (at + on >= end) break;
-        gain.gain.setTargetAtTime(0.08, at + on, 0.01);
-        gain.gain.setTargetAtTime(0, Math.min(at + off, end), 0.01);
+    // fades the last 30 ms, so a note cut by the ring's end does not click
+    const master = context.createGain();
+    master.gain.setValueAtTime(1, Math.max(start, end - 0.03));
+    master.gain.linearRampToValueAtTime(0, end);
+    master.connect(context.destination);
+    for (let phrase = start; phrase < end; phrase += RING_EVERY) {
+      for (const [offset, frequency, level, ringOut] of RING_NOTES) {
+        const at = phrase + offset;
+        if (at >= end) break;
+        for (const [multiple, share, length] of RING_PARTIALS) {
+          const decay = ringOut * length;
+          const gain = context.createGain();
+          gain.gain.setValueAtTime(0, at);
+          gain.gain.linearRampToValueAtTime(RING_PEAK * level * share, at + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+          gain.connect(master);
+          const oscillator = context.createOscillator();
+          oscillator.frequency.value = frequency * multiple;
+          oscillator.connect(gain);
+          oscillator.start(at);
+          oscillator.stop(Math.min(at + decay, end));
+        }
       }
     }
     tone = { context, until };
@@ -112,7 +126,6 @@ function playTone(until: number): void {
     tone = null; // no audio here: the line and the OS notice still ring
   }
 }
-
 function stopTone(): void {
   const playing = tone;
   tone = null;
