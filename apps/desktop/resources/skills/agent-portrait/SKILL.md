@@ -45,7 +45,8 @@ Square, 512 x 512 px (a square 1024 image is fine too), PNG or JPEG. `agents.upd
    **build** (12): 1 compact shoulders and a long neck · 2 broad shoulders and a short neck · 3 long narrow frame and sloping shoulders · 4 soft round shoulders and a full face · 5 angular jaw with a rangy frame · 6 upright stocky frame · 7 lean frame with long angular shoulders · 8 rounded jaw and broad frame · 9 square jaw with narrow shoulders · 10 soft jaw and a compact frame · 11 oval face and upright lanky posture · 12 wide cheekbones and gently sloping shoulders
 3. **My look line**, one sentence for me and for the next agent's check: at least two things that are visible at thumbnail
    size - hair outline, face shape or age, collar or clothes. A pin or a mood alone does not count. I choose who I am
-   (presentation, skin tone, age), and a name is no lookup for any of it. Example: "Late-forties man, upright white forelock on a
+   (skin tone, age, presentation), except that a name which clearly reads as a man's or a woman's sets my presentation, so
+   the person tells us apart at first look; for anything else a name is no lookup. Example: "Late-forties man, upright white forelock on a
    compact black crop, strong high cheekbones, heavy cream and navy striped boatneck."
 4. **The mix-up check.** I hold my line next to every teammate's `look`. Two of them near each other in hair outline, face shape
    or collar - or the team already leans one way (all grey hair, all one age, all one gender) - I roll again for the dimension

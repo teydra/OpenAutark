@@ -9,12 +9,13 @@
 // one with a photo and no voice gets the task for its voice only. The voice is the last step of the same skill (agents.voices lists what
 // this company's calls can speak and who has which; agents.update voice sets it).
 // The task starts in a short wait (FACE_START_MS, staggered for a whole team): a portrait takes minutes, and the person's first chat
-// with a new agent must not stand behind it; the follow-up at the end of the wait wakes the agent, which sets the task open.
+// with a new agent must not stand behind it. It is a delayed start (`opens`, tasks/follow-up.ts): at the end of the wait the task
+// is open by itself and the agent is woken – a plain follow-up left it waiting, and agents read that as "not yet" (10.12.2026).
 // "Make a new portrait" (Settings › agent) is the SAME task, made by the same function with an `again` stamp: a fresh key, no wait.
 // Owns: when an agent needs the task, its words and its key. Never: draws a portrait, changes an avatar or a look, or wakes
 // an agent that lives on another PC.
 
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
@@ -24,6 +25,9 @@ export type FaceServices = Pick<RuntimeServices, 'tasks' | 'org' | 'db' | 'log' 
 /** How long the task waits before the agent starts, and the step between agents when a whole team gets it (the company open). */
 export const FACE_START_MS = 5 * 60_000;
 export const FACE_STAGGER_MS = 90_000;
+
+/** Why the task waits before its start – and how a task from 0.3.44, made without `opens`, is told apart from a wait the agent set. */
+export const FACE_WAIT_WHY = 'it starts in a few minutes, so my first chat is not held up';
 
 /** The one key of an agent's face-and-voice task (tasks.client_id): never a second task for the same agent. */
 export const faceTaskKey = (agentId: string): string => `face-voice:${agentId}`;
@@ -71,9 +75,13 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
       title: asked ? NEW_PORTRAIT_TITLE : !needsVoice(agent) ? FACE_ONLY_TITLE : !needsFace(agent) ? VOICE_ONLY_TITLE : FACE_TASK_TITLE,
       notes: faceTaskNotes(asked, agent), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent', assigneeId: agent.id,
       doneWhen: asked || !needsVoice(agent) ? 'agents.list shows my avatar as image and my look line.' : needsFace(agent) ? 'agents.list shows my avatar as image, my look line and my voice.' : 'agents.list shows my voice.',
-      ...(asked ? {} : { waitingOn: { on: 'outside' as const, why: 'it starts in a few minutes, so my first chat is not held up', until: s.clock.now() + startInMs } }),
+      ...(asked ? {} : { waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY, until: s.clock.now() + startInMs, opens: true as const } }),
       origin: { source: 'system', label: 'Face and voice' },
     }, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
+    // 0.3.44 made this wait without `opens`: its time passed, a follow-up note went out and the task stayed waiting. It starts
+    // now like a new one (staggered again, so a whole team does not draw at once).
+    const wait = view.status === 'waiting' ? view.waitingOn : undefined;
+    if (wait?.why === FACE_WAIT_WHY && !wait.opens) s.tasks.update(view.id, { status: 'waiting', waitingOn: { on: wait.on, why: wait.why, until: s.clock.now() + startInMs, opens: true } }, SYSTEM_ID);
     return view.id;
   } catch (error) {
     s.log.warn('face task not made', { agentId: agent.id, error: String(error) });

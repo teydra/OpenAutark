@@ -9,7 +9,8 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS } from '../../../src/runtime/org/own-face.ts';
+import { giveOwnFaceTask, giveTeamFaceTasks, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
+import { followUpPass } from '../../../src/runtime/tasks/follow-up.ts';
 import { personPhoto, avatarPatch } from '../../../src/runtime/tools/builtin/agent-avatar.ts';
 import { agentTools } from '../../../src/runtime/tools/builtin/agents.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
@@ -49,6 +50,41 @@ test('a hire gets its own face task: its own, once, and no ping to the person', 
   assert.equal(view.status, 'waiting', 'it starts in a short wait: the first chat is not held up behind a portrait');
   assert.equal(view.waitingOn?.until, h.clock.now() + FACE_START_MS);
   assert.ok(!h.wakeRows().some((row) => row.task_id === rows[0].id), 'no wake now');
+});
+
+test('the wait before its start ends by itself: the task is open and its agent is woken once', () => {
+  const { h, org, manager, faceTasks } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const id = faceTasks(dev.id)[0].id;
+  const pass = () => followUpPass(h.tasks as never, () => true, true);
+  const wakes = () => h.wakeRows().filter((row) => row.task_id === id).length;
+  pass();
+  assert.equal(h.tasks.get(id)!.status, 'waiting', 'not before its time');
+  h.clock.advance(FACE_START_MS);
+  pass();
+  assert.equal(h.tasks.get(id)!.status, 'open');
+  assert.equal(h.tasks.get(id)!.waitingOn, undefined);
+  assert.equal(wakes(), 1);
+  pass();
+  assert.equal(wakes(), 1, 'once');
+});
+
+test('a face task 0.3.44 left waiting after its follow-up opens after the next company open; a wait the agent set stays', () => {
+  const { h, org, manager, faceTasks } = rig();
+  const make = (name: string) => org.create({ name, role: 'Writer', managerId: manager.id, createdBy: manager.id });
+  const stuck = make('Stuck');
+  const noModel = make('NoModel');
+  const stuckId = faceTasks(stuck.id)[0].id;
+  const ownId = faceTasks(noModel.id)[0].id;
+  // as 0.3.44 stored it: no `opens`, the follow-up already sent
+  h.db.run('UPDATE tasks SET waiting_on = ? WHERE id = ?', [JSON.stringify({ on: 'outside', why: FACE_WAIT_WHY, since: h.clock.now(), until: h.clock.now(), followedUp: true }), stuckId]);
+  h.tasks.update(ownId, { status: 'waiting', waitingOn: { on: 'outside', why: 'an image model' } }, noModel.id);
+  h.clock.advance(60 * 60_000);
+  giveTeamFaceTasks(h.services);
+  h.clock.advance(60 * 60_000);
+  followUpPass(h.tasks as never, () => true, true);
+  assert.equal(h.tasks.get(stuckId)!.status, 'open');
+  assert.equal(h.tasks.get(ownId)!.status, 'waiting', 'what the agent waits on stays its own call');
 });
 
 test('run twice, one task: the key is stable per agent, and a finished task is not made again', () => {

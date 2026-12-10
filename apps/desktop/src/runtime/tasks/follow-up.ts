@@ -1,6 +1,7 @@
-// A deadline on a wait is a one-shot follow-up, not an appointment or an automatic reopening.
-// Owns: the default deadline and the persisted one-shot delivery of dated waits. Never: ends an outside wait.
-import { HUMAN_ID } from '../../shared/ids.ts';
+// A deadline on a wait is a one-shot follow-up, not an appointment or an automatic reopening. The one exception is a delayed
+// start (`opens`): nothing is awaited but the time itself, so the task opens then.
+// Owns: the default deadline and the persisted one-shot delivery of dated waits. Never: ends a wait on something outside.
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Task } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
@@ -12,6 +13,18 @@ import { ownerOf } from '../../shared/model/tasks.ts';
 
 export function nextFollowUp(now: number, zone: string): number {
   return wallTime(addDays(wallOf(now, zone).date, 1), 9 * 60, zone);
+}
+
+/** A delayed start whose time came: the task is open and its agent is woken to do it – both in one transaction. */
+function start(t: TaskServiceImpl, task: Task, owner: string): void {
+  const { s } = t;
+  const opened = s.db.tx(() => {
+    const next = t.mutate(task.id, (draft) => { draft.status = 'open'; delete draft.waitingOn; draft.ledger = { ...draft.ledger, movedAt: s.clock.now() }; });
+    tell(s, owner, { reason: 'task', taskId: task.id, note: `"${excerpt(task.title, 80)}" (${task.id}) is open now: the wait before its start is over, and I do it now.` });
+    return next;
+  });
+  t.emit(opened);
+  t.line(opened, { type: 'note', text: `Open: ${excerpt(task.title, 60)}`, details: { taskId: task.id, status: 'open' } }, SYSTEM_ID);
 }
 
 /** Recover old waits, enqueue each owner's due work, and return the next instant to check. */
@@ -40,6 +53,7 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
       const owner = ownerOf(task);
       if (!owner) continue;
       if (task.assigneeKind === 'agent' && s.org?.get(owner)?.archivedAt !== undefined) continue;
+      if (wait.opens && task.assigneeKind === 'agent') { start(t, task, owner); continue; }
       const group = groups.get(owner) ?? [];
       group.push(task);
       groups.set(owner, group);
