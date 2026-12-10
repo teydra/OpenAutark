@@ -71,11 +71,14 @@ export function imitatedCall(text: string): boolean {
  * llama3.2:3b): besides a call record or "[ran …]" (imitatedCall), our tool's name as a tag at its start (`<files.delete>…`) or the
  * JSON shape `{"name": "<tool>", "arguments"|"parameters": …}` (alone, or in a code fence). Returns the tool's name ('record' when a
  * record names none), else undefined. `isTool`: the registry's own names, no list here. A sentence that merely names a tool is no call.
+ * 10.12.2026 (3.4.32, Sara on 0.3.44): our own `<chat` markup at its start is one too ('chat'): the turn's text reaches here after
+ * chatBlocks took every well-formed block, so what still starts with it is a broken block (no to=, child tags) – posted, it was raw markup.
  */
 export function writtenCall(text: string, isTool: (name: string) => boolean): string | undefined {
   const head = text.trimStart();
   if (imitatedCall(head)) return /^\[ran ([\w.-]+)/.exec(head)?.[1] ?? 'record';
   const tag = /^<([a-z][a-z0-9_.-]{0,63})[\s>/]/.exec(head)?.[1];
+  if (tag === 'chat') return 'chat';
   if (tag && !CALL_WRAPPERS.has(tag)) return isTool(tag) ? tag : undefined;
   if (tag) { // Qwen/Hermes `<tool_call>{json}</tool_call>`, and our own trace shape `<tool_call name="…" args='…'>` (trace-text.ts)
     const named = /^<[^>]*?\bname\s*=\s*["']([^"']+)["']/.exec(head)?.[1];
