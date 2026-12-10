@@ -260,7 +260,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     inputSchema: {
       type: 'object',
       properties: {
-        url: { type: 'string', maxLength: 4000, description: 'http(s) or tel: (app 0.3.47+). A private link as its secret:// handle works.' },
+        url: { type: 'string', maxLength: 4000, description: 'http(s) or tel: (app 0.3.48+). A private link as its secret:// handle works.' },
         app: { type: 'string', maxLength: 100, description: 'The name under the icon, e.g. WhatsApp (Autark app).' },
         package: { type: 'string', maxLength: 200, description: 'e.g. com.whatsapp.' },
         serial: SERIAL,
