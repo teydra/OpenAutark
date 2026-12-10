@@ -445,20 +445,18 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await shot('first-run-08-manager-welcome-light');
   await page.locator('.composer-input').last().fill('Sag nur ok.');
   await page.keyboard.press('Enter');
-  await page.waitForFunction(() => document.querySelectorAll('article.message.agent').length >= 3, undefined, { timeout: 90_000 }); // the Manager's turn, then its cards
+  await page.waitForFunction(() => document.querySelectorAll('article.message.agent').length >= 2, undefined, { timeout: 90_000 }); // the Manager's turn
+  for (let i = 0; i < 100 && (await rpc.call('agents.activity')).length; i++) await page.waitForTimeout(200);
+  await page.waitForTimeout(1500);
   messages = await rpc.call('messages.list', { conversationId: chatId, limit: 20 });
   const own = messages.filter((message) => message.authorKind === 'human');
   assert.deepEqual(own.map((message) => message.id).slice(0, 1), [startLine.id], 'the start line stays first');
   assert.equal(own.length, 2, "the start line and the person's answer");
   const answer = messages.filter((message) => message.authorId === manager.id && message.runId).at(-1);
   assert.ok(answer && answer.id !== welcome[0].id, 'the Manager answered');
-  const cards = messages.filter((message) => message.authorId === manager.id && !message.runId).at(-1);
-  assert.ok(cards && cards.seq > answer.seq && /Passwörter/.test(cards.body), 'the cards come after the first useful answer');
-  const consent = page.locator('article.message.agent').last();
-  const yes = consent.getByRole('radio', { name: /^Ja, Passwörter übernehmen$/ });
-  const no = consent.getByRole('radio', { name: /^Nein, keine Passwörter$/ });
-  await no.scrollIntoViewIfNeeded();
-  assert.ok(await yes.isVisible() && await no.isVisible(), 'both choices are shown after the answer');
+  // 3.1.176: no card under the answer – the password and star questions come later, one at a time (runtime/offers/offers.ts).
+  assert.deepEqual(messages.filter((message) => message.authorId === manager.id && !message.runId).map((message) => message.id), [welcome[0].id], 'nothing is offered under the first answer');
+  assert.equal(await page.locator('article.message.agent').getByRole('radio').count(), 0, 'no card under the answer');
   await shot('first-run-08-manager-chat-light');
 
   // The Tasks page after the first run while no model can answer – the status line says so with Connect (the signals

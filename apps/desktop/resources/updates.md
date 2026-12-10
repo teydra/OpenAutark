@@ -23,6 +23,10 @@ Easier to read after the first start: the chat list shows a question's own words
 Nothing from an older version has to be repaired.
 Chat: when a small or slow model writes a broken message block (code-like text such as "<chat> <id>…") instead of an answer, you now see the short line "nothing ran – press Retry or pick a model that can use tools" instead of the raw text. Nothing from an older version has to be repaired.
 Local models: Autark skips the helper when it would run alongside your turn on a local model. If the helper starts before your turn and takes too long, Autark stops it so your turn can start.
+Offers: Autark's own offers (take over the passwords saved in your browser, give OpenAutark a star) no longer stand under an answer. They come one at a time, at most one a day, when you open the app or a new chat and nothing else is going on.
+Nothing from an older version has to be repaired.
+A refused API key says so now: the banner and Settings › Models name it and offer "Replace key", which keeps the connection's place. Before, it said "slow or busy" and never recovered. Agents ask for passwords and keys only in a secret form field, never in the chat.
+Nothing from an older version has to be repaired.
 
 
 ## 0.3.48

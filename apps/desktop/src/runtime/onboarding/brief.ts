@@ -47,8 +47,8 @@ export function setupLines(s: RuntimeServices): { start: string; answer: string 
 }
 
 /**
- * 09.12.2026: the two questions that wait for the first useful answer (password import, GitHub star) – the `{{#cards}}`
- * part of the prompt, '' when an own prompt has none. The greeting renders without them (`cards` empty).
+ * The two questions Autark offers later (password import, GitHub star) – the `{{#cards}}` part of the prompt, '' when an
+ * own prompt has none; offers/offers.ts shows one block at a time. The greeting renders without them (`cards` empty).
  */
 export function cardsText(s: RuntimeServices): string {
   const template = (() => { try { return s.prompts?.text('onboarding') ?? ''; } catch { return ''; } })();

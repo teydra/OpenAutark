@@ -25,6 +25,7 @@ import { startPhoneShell } from './pwa/phone-companies.ts';
 import { startDesktopBridge } from './boot/desktop.ts';
 import { startChatOutbox } from './chat/pending-sends.ts';
 import { App } from './App.tsx';
+import { reportAppOpened } from './lib/app-opened.ts';
 
 /** Keeps the browser/OS chrome color (PWA title bar, Android task switcher) on the theme. */
 function syncThemeColor(): void {
@@ -70,6 +71,7 @@ async function boot(): Promise<void> {
   startRepairWatch(); // desktop: repair.state on every connect – the repair screen while the runtime runs in repair mode
   applyThemeCss();
   rememberLastChat();
+  reportAppOpened(); // an offer may follow, in a quiet moment (runtime/offers/offers.ts)
   startDesktopBridge(); // updates, notification clicks, pre-restart flush, restart readiness
   startChatOutbox(); // lines a reload left on this device show again and go to the PC (chat/pending-sends.ts)
   rpc.start();

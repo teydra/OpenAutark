@@ -23,7 +23,7 @@ import { KvRepo } from '../store/kv.ts';
 import { fitsApp, sha256, type TaskEntry, type TaskNeed } from './manifest.ts';
 import { feedbackOf } from '../../shared/model/security-settings.ts';
 import { decode, FEED_NS, FEED_TEXTS_APPLY } from './standard.ts';
-import { cardsAsked, firstAnswered } from '../onboarding/first-answer.ts';
+import { firstAnswered } from '../onboarding/first-answer.ts';
 import '../contracts/texts.ts';
 
 const GIVEN_KEY = 'given';
@@ -36,7 +36,7 @@ type Services = Pick<RuntimeServices, 'db' | 'clock' | 'log' | 'org' | 'paths' |
 function holding(s: Services): ReadonlySet<TaskNeed> {
   try {
     const security = s.security?.current();
-    return new Set<TaskNeed>([...(security?.mode === 'trust' ? ['trust' as const] : []), ...(feedbackOf(security) !== 'no' ? ['feedback' as const] : []), ...(firstAnswered(s) && !cardsAsked(s) ? ['reply' as const] : [])]);
+    return new Set<TaskNeed>([...(security?.mode === 'trust' ? ['trust' as const] : []), ...(feedbackOf(security) !== 'no' ? ['feedback' as const] : []), ...(firstAnswered(s) ? ['reply' as const] : [])]);
   } catch { return new Set(); }
 }
 
