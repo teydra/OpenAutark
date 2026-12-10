@@ -166,6 +166,12 @@ function callingAgent(scope: ClientScope): string | undefined {
   return scope.kind === 'owner' && scope.agentId ? scope.agentId : 'unnamed-caller';
 }
 
+/** The add options' caller, only when it is not the person (the person's own click carries no `as`). */
+function asCaller(scope: ClientScope): { as?: string } {
+  const as = callingAgent(scope);
+  return as ? { as } : {};
+}
+
 function personOnly(ctx: HandlerContext, what: string): void {
   if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
 }
@@ -209,7 +215,7 @@ export function register(table: HandlerTable): void {
       baseUrl: baseUrlOf(o),
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
-    }, { away: ctx.scope.kind === 'device', as: callingAgent(ctx.scope) }).then((added) => openOnPc(ctx, added));
+    }, { away: ctx.scope.kind === 'device', ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',
