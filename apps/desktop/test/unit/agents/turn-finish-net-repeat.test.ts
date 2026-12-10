@@ -7,8 +7,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
-import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE, wordOverlap } from '../../../src/runtime/agents/net-repeat.ts';
+import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from '../../../src/runtime/agents/net-repeat.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import { postLine } from '../../../src/runtime/agents/chat-line.ts';
 import type { ManualClock } from '../fakes.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { setup } from './fixture.ts';
@@ -20,7 +21,7 @@ async function turn() {
   const plan = (await planTurn(h.services, request))!;
   h.db.run(`INSERT INTO runs (id, agent_id, conversation_id, trigger, status, started_at) VALUES (?, ?, ?, 'message', 'running', ?)`, [request.runId, h.tom.id, h.chat.id, h.clock.now()]);
   let seq = 0;
-  const wfSend = (chatId: string, body: string) => h.chats.send({ conversationId: chatId, authorId: h.tom.id, authorKind: 'agent', runId: request.runId, body });
+  const wfSend = (chatId: string, body: string, silent = false) => h.chats.send({ conversationId: chatId, authorId: h.tom.id, authorKind: 'agent', runId: request.runId, body, silent });
   const toolCalls = (count: number) => {
     for (let i = 0; i < count; i++) {
       (h.clock as ManualClock).advance(1_000);
@@ -49,12 +50,53 @@ test('§2: a different wording right after the send (no work between) stays in t
   assert.deepEqual(mine(h.chat.id), ['Ja, Liquid d1 ist genau so ein Entscheidungsmodell.']);
 });
 
-test('§2 kept (Mika 17.11 10:40): real work after an early send – the final text is news and still posts', async () => {
+// 09.12.2026 (task 3.4.46, two agents on one day): chat.send, then 3–7 tool calls, then a report as closing words – the report also
+// reached the owner. One rule now: a line the run posted into the chat replaces the closing words, however much work follows.
+test('3.4.46: chat.send, then 7 tool calls, then closing words – nothing more is posted (stays in the run log)', async () => {
   const { h, wfSend, toolCalls, finish, mine } = await turn();
   wfSend(h.chat.id, 'Passwort ist eingetragen, Stripe lädt gerade die Anmeldung.');
-  toolCalls(12);
+  toolCalls(7);
+  (h.clock as ManualClock).advance(300_000);
   finish('Bei Stripe ist noch nichts eingetragen: der Server ist überlastet, ich mache weiter, sobald Speicher frei ist.');
-  assert.equal(mine(h.chat.id).length, 2);
+  assert.deepEqual(mine(h.chat.id), ['Passwort ist eingetragen, Stripe lädt gerade die Anmeldung.']);
+});
+
+test('3.4.46 kept: a quiet post is no answer – the closing words still post', async () => {
+  const { h, wfSend, finish, mine } = await turn();
+  wfSend(h.chat.id, 'Ich suche gerade.', true);
+  finish('Gefunden: Stripe ist eingetragen.');
+  assert.deepEqual(mine(h.chat.id), ['Ich suche gerade.', 'Gefunden: Stripe ist eingetragen.']);
+});
+
+test('3.4.46 kept: a person\'s line folded in after my post re-opens the answer – the closing words post', async () => {
+  const { h, wfSend, finish, mine } = await turn();
+  wfSend(h.chat.id, 'Stripe ist eingetragen.');
+  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Und der Discord-Server?' });
+  finish('Der Discord-Server bleibt beim Firmenkonto.');
+  assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.', 'Der Discord-Server bleibt beim Firmenkonto.']);
+});
+
+test('3.4.46 kept: a chat.send that was held posted nothing – the closing words post', async () => {
+  const { h, finish, mine } = await turn(); // a held send leaves no message (chat-send.ts held: true)
+  finish('Stripe ist eingetragen.');
+  assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.']);
+});
+
+// 09.12.2026 (Felix, #502): a task's room stores a normal line silent (chat-line.ts); it is still an answer – only a line asked quiet is not.
+test('3.4.46: in a task\'s room a normal line (stored silent) is the answer – the closing words stay in the run log', async () => {
+  const { h, request, finish, mine } = await turn();
+  const line = (level: 'normal' | 'quiet', body: string) => postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level, body, files: [] });
+  const { message } = await line('normal', 'Stripe ist eingetragen.');
+  assert.equal(message.silent, true);
+  finish('Ich habe Stripe eingetragen und die Aufgabe abgeschlossen.');
+  assert.deepEqual(mine(h.chat.id), ['Stripe ist eingetragen.']);
+});
+
+test('3.4.46 kept: in a task\'s room a line asked quiet is no answer – the closing words post', async () => {
+  const { h, request, finish, mine } = await turn();
+  await postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level: 'quiet', body: 'Ich suche gerade.', files: [] });
+  finish('Gefunden: Stripe ist eingetragen.');
+  assert.deepEqual(mine(h.chat.id), ['Ich suche gerade.', 'Gefunden: Stripe ist eingetragen.']);
 });
 
 test('§2 kept: a send only into another chat leaves the person\'s chat its answer', async () => {
@@ -123,13 +165,11 @@ test('3.4.32 kept: a normal answer that names a tool in a sentence still posts',
   assert.ok(h.chats.messages(h.chat.id, { limit: 50 }).every((message) => message.state !== 'failed'));
 });
 
-test('net-repeat: overlap and the work rule in isolation', async () => {
-  assert.ok(wordOverlap('Die Bots bekommen wieder eine Internetsuche', 'Die Bots bekommen wieder eine Internetsuche, sauber') > 0.6);
-  assert.ok(wordOverlap('Stripe ist eingetragen', 'Der Discord-Server bleibt beim Firmenkonto') < 0.1);
+test('net-repeat: answeredAlready is true only once the run posted into that chat', async () => {
   const { h, request, wfSend } = await turn();
-  const ask = (body: string) => answeredAlready(h.services, { runId: request.runId, agentId: h.tom.id, chatId: h.chat.id, body });
-  assert.equal(ask('Etwas ganz anderes.'), false, 'nothing posted yet');
+  const ask = () => answeredAlready(h.services, { runId: request.runId, agentId: h.tom.id, chatId: h.chat.id });
+  assert.equal(ask(), false, 'nothing posted yet');
   wfSend(h.chat.id, 'Erster Stand.');
-  (h.clock as ManualClock).advance(121_000);
-  assert.equal(ask('Etwas ganz anderes nach langer Arbeit.'), false, 'more than two minutes later: news');
+  (h.clock as ManualClock).advance(3_600_000);
+  assert.equal(ask(), true, 'whatever follows: the closing words stay in the run log');
 });

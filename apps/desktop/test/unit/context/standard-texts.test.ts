@@ -136,7 +136,8 @@ test('what reaches the person is a result, a question only they can answer or a 
     const chats = writing(text);
     assert.ok(chats.includes('What reaches them is a result, a question only they can answer, or a step only they can take'), name);
     assert.ok(chats.includes('`quiet` for what happens on the way'), name);
-    assert.ok(chats.includes("My closing words answer the person whose line to me started the turn – a 1:1, an @mention, my task – when I wrote no block to that chat, else they reach nobody"), name);
+    assert.ok(chats.includes('My closing words go where the newest "→ My closing words go to …" line in my input says, else they reach nobody'), name); // task 3.4.46: the cue says who and how ("as you", only what they need); the standard only points to it
+    assert.ok(chats.includes('a block that was held or refused I do not route around with them.'), name);
     assert.ok(chats.includes('Each line stands on its own – no "see below": what came out'), name);
     assert.ok(chats.includes('silence means it stands in the chat'), name);
     assert.doesNotMatch(text, /say in a line what I started|say so in a line and act|`quiet` for the record|I write when something changed for them/, name);
@@ -282,7 +283,7 @@ test('the reminder is one clause; the model is settled; a part pays for time or 
 
 test('own voice, the person by name, abilities instead of tools – and not longer than on 17.11.', () => {
   for (const [name, text] of BOTH) {
-    assert.doesNotMatch(text, /\byou\b|\byour\b|yourself|allowed|allows|only if|ask only|\bmust\b|\bnever\b/i, name);
+    assert.doesNotMatch(text.replace('as "you"', ''), /\byou\b|\byour\b|yourself|allowed|allows|only if|ask only|\bmust\b|\bnever\b/i, name); // 09.12.2026: the closing words are written to the person as "you"
     assert.doesNotMatch(text, /\bthe (human|owner|user)\b/i, name);
     assert.doesNotMatch(text, /always runs through|agents\.split|human\.ask|model\.set|schedules\.|wf send/, name);
     assert.ok(!text.includes('{{'), `${name}: {{user_name}} only`);

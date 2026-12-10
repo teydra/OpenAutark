@@ -190,7 +190,7 @@ test('real turns: Stop in [[hang:…]], the next message runs only its own direc
   assert.match(renewed.includes(PROJECTION.history) ? renewed.slice(renewed.indexOf(PROJECTION.fresh)) : renewed, /And the devices\? \[\[tool:devices\.list/);
   assert.deepEqual(calls, ['agents.list', 'devices.list'], 'no old tool and no old hang');
   // The reply answers only the new message.
-  assert.match(reply() ?? '', /^Echo: \[[^\]]+ · Alex \(CEO\) · 11:00 #\d+\] And the devices\?\n\ndevices\.list → devices\.list ok$/);
+  assert.match(reply() ?? '', /^Echo: \[[^\]]+ · Alex \(CEO\) · 11:00 #\d+\] And the devices\? ?\n\n→ My closing words go to Alex in ch_\w+ [^\n]*\n\ndevices\.list → devices\.list ok$/); // 09.12.2026 (task 3.4.46): the fake echoes the input, its closing cue too
 });
 
 test('a helper turn (with an output schema) reads [[hang:…]] in what it was given as data and does not hang', async () => {
