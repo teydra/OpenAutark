@@ -15,6 +15,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { STAR_BLOCK_ID } from '../../shared/model/github.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
 import { todos } from '../agents/chat-line.ts';
+import { MessageRepo } from '../chat/message-repo.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { starConsent } from '../github/star.ts';
 import { cardsText } from '../onboarding/brief.ts';
@@ -77,10 +78,21 @@ export function offerMoment(s: Services): string | undefined {
     if (!first || first.cards || !s.settings.get().onboarding.completed) return undefined; // cards: 0.3.43–0.3.45 showed both at once
     const kv = new KvRepo(s.db);
     const shown = kv.get<Shown>(NS, KEY) ?? { ids: [], at: 0 };
-    const open = OFFERS.filter((offer) => !shown.ids.includes(offer.id));
+    // Offer messages sync between PCs; the local KV does not. Reconstruct history from the
+    // deterministic message IDs in every chat, including a previous manager's chat.
+    const repo = new MessageRepo(s.db);
+    const history = s.db.all<{ id: string }>('SELECT id FROM conversations').flatMap((chat) =>
+      OFFERS.flatMap((offer) => {
+        const message = repo.sent(chat.id, `offer:${offer.id}`);
+        return message ? [{ offerId: offer.id, message }] : [];
+      }));
+    const open = OFFERS.filter((offer) => !shown.ids.includes(offer.id) && !history.some((item) => item.offerId === offer.id));
     if (!open.length) return undefined;
     const now = s.clock.now();
-    if (now - shown.at < DAY_MS) return undefined;
+    if (now - Math.max(shown.at, ...history.map((item) => item.message.createdAt)) < DAY_MS) return undefined;
+    const latest = history.reduce<(typeof history)[number] | undefined>((a, b) =>
+      !a || b.message.createdAt > a.message.createdAt ? b : a, undefined);
+    if (latest && newestLine(s, latest.message.conversationId) === latest.message.id) return undefined;
     if (s.dispatcher.activity().length || lineSince(s, now - QUIET_MS)) return undefined;
     const manager = managerAgent(s.org.list().filter((agent) => agent.archivedAt === undefined));
     const chat = manager ? managerFirstChat(s.chats.list(), manager.id) : undefined;

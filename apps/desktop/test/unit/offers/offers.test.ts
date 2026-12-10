@@ -88,6 +88,31 @@ test('one a day, never under an unanswered card, each once; the star card become
   assert.equal(f.cards().length, 2);
 });
 
+test('takeover on another PC reconstructs offer history from synced cards without its local KV', (t) => {
+  const source = setup(t);
+  source.answered();
+  assert.equal(offerMoment(source.s), 'browser-passwords');
+  const card = source.cards()[0];
+
+  // A second PC receives the same deterministic message, but not the source PC's offers KV.
+  const successor = setup(t);
+  successor.answered();
+  successor.s.chats.send({ conversationId: successor.chat, body: card.body, authorId: 'ag_boss', authorKind: 'agent', clientId: 'offer:browser-passwords' });
+  assert.equal(new KvRepo(successor.s.db).get('offers', 'shown'), undefined);
+  successor.later(DAY + 1);
+  assert.equal(offerMoment(successor.s), undefined, 'even next day the card is still newest');
+  successor.say('Skip passwords');
+  successor.later();
+  assert.equal(offerMoment(successor.s), 'github-star', 'once a later line exists and a day has passed');
+
+  const sameDay = setup(t);
+  sameDay.answered();
+  sameDay.s.chats.send({ conversationId: sameDay.chat, body: card.body, authorId: 'ag_boss', authorKind: 'agent', clientId: 'offer:browser-passwords' });
+  sameDay.say('Skip passwords');
+  sameDay.later();
+  assert.equal(offerMoment(sameDay.s), undefined, 'a later line does not bypass the one-a-day rule');
+});
+
 test('a company with replies from before gets no password card again, and the star only where nobody asked yet', (t) => {
   const asked: Array<[string, (f: ReturnType<typeof setup>) => void]> = [
     ['nobody', () => undefined],
