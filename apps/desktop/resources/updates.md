@@ -10,6 +10,8 @@ here before it ships (the release check looks for it).
 Chat: when an AI finishes work you asked for, it is now told that its closing words are a message to you, so it writes them to you as "you", with only the result, a question only you can answer or a step only you can take – not a report about you or team news. When it already posted a normal message to that chat after your line, the closing words are not posted a second time; a quiet note or a message into another chat no longer counts as your answer.
 First start: the Manager's greeting now says you can type your first small job, or press the microphone below and say it.
 Models: switching an account off in Settings › Models (or asking an agent to pause it) is clearly for this company only. Other companies on the same PC keep their own switch for that sign-in, so a plan that belongs to one company (for example a customer's) can be switched off in all the others. It already worked like this; now the switch and the agents' tool say so.
+Letters: a finished letter now always comes with its PDF to print, also when you did not ask for a file, and it says only what you asked it to say. A letter shown as a web page (.html) now has a Print button too.
+Models: when an AI plan's program (Google's Antigravity, for example) answers only with its own ⚠ notice that the quota is used up or the licence is not valid, Autark now treats that as a failed account, not as the AI's answer: the notice is no longer posted as the AI's message, and with a used-up quota the work goes on with another model.
 Nothing from an older version has to be repaired.
 
 ## 0.3.45
