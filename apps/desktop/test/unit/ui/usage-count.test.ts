@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COUNT_HINT, COUNT_LABEL, USAGE_LINE } from '../../../src/ui/settings/usage-count.ts';
-import { usageMoves } from '../../../src/ui/pwa/usage-sync.ts';
+import { appUsage, usageMoves } from '../../../src/ui/pwa/usage-sync.ts';
 import { SECTIONS } from '../../../src/runtime/settings/schema.ts';
 
 test('settings.json keeps section usage, key count, default on – the one value every device reads', () => {
@@ -28,6 +28,13 @@ test('the app follows the PC\'s value; a value the person set on the phone is wr
   assert.deepEqual(usageMoves({ on: true, pending: false }, false), { tell: false }, 'off on the PC (or another device): the phone follows');
   assert.deepEqual(usageMoves({ on: false, pending: false }, true), { tell: true }, 'on again on the PC: the phone follows');
   assert.deepEqual(usageMoves({ on: false, pending: true }, true), { setShared: false, tell: false }, 'an old or fresh "off" on the phone is carried over to the PC');
-  assert.deepEqual(usageMoves({ on: true, pending: true }, false), { setShared: true, tell: true }, 'a tick set on the phone is the latest word');
+  assert.deepEqual(usageMoves({ on: true, pending: true }, false), { tell: false }, 'a pending "on" never overrides a shared "off"');
+  assert.deepEqual(usageMoves({ on: true, pending: true }, true), { tell: true }, 'pending "on", PC on: only carried');
   assert.deepEqual(usageMoves({ on: false, pending: true }, false), { tell: false }, 'pending but equal: only carried');
+});
+
+test('an older Android app\'s usage message without a boolean pending is ignored (Felix #590 MUST)', () => {
+  assert.equal(appUsage({ on: false }), undefined, 'no pending: the page tells that app nothing');
+  assert.equal(appUsage({ on: true, pending: 'yes' }), undefined);
+  assert.deepEqual(appUsage({ on: false, pending: true }), { on: false, pending: true });
 });
