@@ -2,7 +2,7 @@
 // link: `mayHave(kind, unit, to)` – a CEO user everything; a member their chats (from their join, or the whole history when
 // the chat shares it), their messages and tasks, every agent, the plans shared with the whole company (plan-peers.ts),
 // and the names of users and devices (the numbers lists); a person's own devices the same as each other; the company's
-// secrets, settings, data files and push subscriptions with their keys only CEO users' PCs (never a phone, never a
+// secrets, credit approvals, settings, data files and push subscriptions with their keys only CEO users' PCs (never a phone, never a
 // member's device); the side pane a person's own PCs; plan readings and logins the PCs that share the plan; an agent's
 // home project and browser sign-ins only its homes (P6b, 02.12.2026: `beside`, one rule both ways). A phone or browser keeps a window (recent lines, open tasks, people, devices – shared/window.ts, the
 // one rule the phone's own store keeps too) – older lines come by RPC (P8).
@@ -44,7 +44,7 @@ type Side = Pick<Peer, 'device' | 'user'>;
 /** Kinds whose origin a person's devices pass on to each other (employee.ts markOrigin). */
 const ORIGIN_KINDS = new Set(['conversations', 'tasks', 'agents', 'accounts']);
 /** Kinds only CEO users' PCs exchange (the company's secrets and setup). */
-const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'push', 'vapid']);
+const CEO_PCS: ReadonlySet<string> = new Set(['secrets', 'settings', 'file', 'push', 'vapid', 'credit-grants']);
 /** Kinds only an agent's homes exchange: its home project and its browser sign-ins (key '<agent>…'). */
 const HOMES: ReadonlySet<string> = new Set(['home', 'browser']);
 

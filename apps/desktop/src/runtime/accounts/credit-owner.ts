@@ -1,13 +1,16 @@
-// #504: the owner attests to the exact direct Anthropic API credential, on this PC only. The provider
-// does not enforce this declaration. The durable DB proof is an HMAC, not a plaintext key or a magic switch.
+// #504: the owner attests to the exact direct Anthropic API credential. The provider does not enforce this declaration.
+// One click counts on every PC of the company (credit-grant.ts travels); each PC makes its own durable proof, an HMAC
+// over its own sealed bytes, only while its key is the one the owner approved. No plaintext key, no magic switch.
 // Owns: approval and credit hold lifecycle and the final preflight. Never: exports a key or its proof.
 
-import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { isUsableState } from '../../shared/model/plan-roles.ts';
 import type { Account } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
+import type { Bus } from '../bus.ts';
 import type { Db } from '../db/database.ts';
 import { vaultId } from './connect.ts';
+import { fingerprintOf, grantIds, readGrant, writeGrant } from './credit-grant.ts';
 
 const ANTHROPIC_BASE = 'https://api.anthropic.com/v1';
 export const CREDIT_MESSAGES_URL = ANTHROPIC_BASE + '/messages';
@@ -43,6 +46,8 @@ function directTransport(env: NodeJS.ProcessEnv): boolean {
 export class CreditOwner {
   private readonly pending = new Map<string, Confirmation>();
   private readonly blocked = new Set<string>(); // even a failed hold write cannot permit further requests in this process
+  private readonly mismatched = new Map<string, string>(); // a key already compared and found other: not unsealed again
+  private readonly watchers = new Set<(id: string) => void>();
 
   private readonly deps: CreditOwnerDeps;
   constructor(deps: CreditOwnerDeps) { this.deps = deps; }
@@ -81,21 +86,97 @@ export class CreditOwner {
       const key = await this.deps.readKey(pending.secret).catch(() => undefined);
       this.deps.db.tx(() => {
         if (!key || pending.until <= this.deps.now() || !matches()) throw new WorkforceError('forbidden', CHANGED);
-        this.deps.db.run('UPDATE account_credit_owner SET held = 0 WHERE secret_id = ?', [pending.secret]);
-        this.deps.db.run(`INSERT INTO account_credit_owner (account_id, secret_id, proof, revision, held) VALUES (?, ?, ?, ?, 0)
-          ON CONFLICT(account_id) DO UPDATE SET secret_id = excluded.secret_id, proof = excluded.proof, revision = excluded.revision, held = 0`,
-        [id, pending.secret, this.proof(key, pending), randomUUID()]);
+        const revision = randomUUID();
+        const salt = randomBytes(32).toString('hex');
+        this.approveHere(id, pending, key, revision);
+        writeGrant(this.deps.db, id, { secretId: pending.secret, revision, salt, fingerprint: fingerprintOf(salt, pending.secret, key) });
       });
       this.blocked.delete(id);
       this.deps.notify(id);
+      this.announce(id);
     } finally {
       if (this.pending.get(id) === pending) this.pending.delete(id);
     }
   }
 
+  private approveHere(id: string, identity: Identity, key: string, revision: string): void {
+    this.deps.db.run('UPDATE account_credit_owner SET held = 0 WHERE secret_id = ?', [identity.secret]);
+    this.deps.db.run(`INSERT INTO account_credit_owner (account_id, secret_id, proof, revision, held) VALUES (?, ?, ?, ?, 0)
+      ON CONFLICT(account_id) DO UPDATE SET secret_id = excluded.secret_id, proof = excluded.proof, revision = excluded.revision, held = 0`,
+    [id, identity.secret, this.proof(key, identity), revision]);
+  }
+
+  /** The company's approval from a linked PC takes effect once its account and key are here. */
+  watch(bus: Bus): void {
+    bus.on('secrets.changed', () => void this.follow());
+    bus.on('account.upserted', (account) => { if (account.provider === 'anthropic' && account.auth === 'api_key') void this.follow(account.id); });
+    void this.follow();
+  }
+
+  /** `listener` hears each approval or removal made on this PC, for the linked PCs; returns the off switch. */
+  observe(listener: (id: string) => void): () => void {
+    this.watchers.add(listener);
+    return () => { this.watchers.delete(listener); };
+  }
+
+  private announce(id: string): void { for (const listener of this.watchers) listener(id); }
+
+  /** Removes the approval on this PC and every linked one. */
   revoke(id: string): void {
     this.pending.delete(id);
-    this.deps.db.run('UPDATE account_credit_owner SET proof = NULL WHERE account_id = ?', [id]);
+    const account = this.deps.get(id);
+    const secretId = readGrant(this.deps.db, id)?.secretId ?? (account?.secretId ? vaultId(account.secretId) : undefined);
+    this.deps.db.tx(() => {
+      this.deps.db.run('UPDATE account_credit_owner SET proof = NULL WHERE account_id = ?', [id]);
+      if (secretId) writeGrant(this.deps.db, id, { secretId, revision: randomUUID(), salt: null, fingerprint: null });
+    });
+    this.deps.notify(id);
+    if (secretId) this.announce(id);
+  }
+
+  /** The account goes or stops holding plan credits: an approval it still has is removed with it. */
+  withdraw(id: string): void {
+    if (readGrant(this.deps.db, id)?.fingerprint || this.deps.get(id)?.prepaidOnly) this.revoke(id);
+  }
+
+  /**
+   * Brings this PC in line with the company's approval (of `only`, else of every account): a newer click replaces what
+   * this PC held, and it approves only its own exact key. A click is taken once – when a changed key or connection ends
+   * it here, only the owner's next click brings it back.
+   */
+  async follow(only?: string): Promise<void> {
+    try {
+      for (const id of only !== undefined ? [only] : grantIds(this.deps.db)) await this.take(id);
+    } catch { /* a locked keychain or a closing database: the next change of an account or secret tries again */ }
+  }
+
+  private async take(id: string): Promise<void> {
+    const grant = readGrant(this.deps.db, id);
+    if (!grant) return;
+    const local = () => this.deps.db.get<{ proof: string | null; revision: string | null }>('SELECT proof, revision FROM account_credit_owner WHERE account_id = ?', [id]);
+    const before = local();
+    if (before?.revision === grant.revision) return;
+    if (before?.proof) {
+      this.deps.db.run('UPDATE account_credit_owner SET proof = NULL WHERE account_id = ?', [id]);
+      this.deps.notify(id);
+    }
+    if (!grant.salt || !grant.fingerprint) { this.pending.delete(id); return; }
+    const identity = this.identity(this.deps.get(id));
+    if (!identity || identity.secret !== grant.secretId) return;
+    const compared = `${grant.revision}:${identity.cipher}`;
+    if (this.mismatched.get(id) === compared) return;
+    const key = await this.deps.readKey(identity.secret);
+    if (!key) return;
+    if (fingerprintOf(grant.salt, identity.secret, key) !== grant.fingerprint) { this.mismatched.set(id, compared); return; }
+    const taken = this.deps.db.tx(() => {
+      const current = this.identity(this.deps.get(id));
+      if (readGrant(this.deps.db, id)?.revision !== grant.revision || local()?.revision === grant.revision
+        || current?.secret !== identity.secret || current.cipher !== identity.cipher) return false;
+      this.approveHere(id, identity, key, grant.revision);
+      return true;
+    });
+    if (!taken) return;
+    this.blocked.delete(id);
     this.deps.notify(id);
   }
 
@@ -106,9 +187,10 @@ export class CreditOwner {
     if (!snapshot.prepaidOnly && !current?.prepaidOnly) return;
     const identity = this.identity(current);
     const approved = this.deps.db.get<Approval>('SELECT proof, revision FROM account_credit_owner WHERE account_id = ?', [snapshot.id]);
+    const grant = readGrant(this.deps.db, snapshot.id); // a removal or newer click from a linked PC ends this one at once
     if (!snapshot.prepaidOnly || !directCreditAccount(snapshot) || !current?.prepaidOnly || !isUsableState(current) ||
         current.hold || (current.coolingUntil ?? 0) > this.deps.now() || !identity || vaultId(snapshot.secretId!) !== identity.secret || snapshot.baseUrl !== current.baseUrl ||
-        !approved?.proof || !approved.revision || !key || this.proof(key, identity) !== approved.proof ||
+        !approved?.proof || !approved.revision || (grant && (!grant.fingerprint || grant.revision !== approved.revision)) || !key || this.proof(key, identity) !== approved.proof ||
         url !== CREDIT_MESSAGES_URL) throw new WorkforceError('forbidden', CHANGED);
     return () => {
       this.blocked.add(snapshot.id);

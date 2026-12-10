@@ -232,7 +232,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
           (!account.baseUrl || account.baseUrl === 'https://api.anthropic.com/v1') && (
           <div class="account-prepaid">
             {account.prepaidCreditHeld ? <div class="account-billing-hint account-failing">Paused: Anthropic reported no credits left.</div> :
-              account.prepaidOnly ? <div class="account-share-hint">Credit-only approved on this PC.</div> : null}
+              account.prepaidOnly ? <div class="account-share-hint">Credit-only approved for all your PCs.</div> : null}
             <ActionButton disabled={busy} label={account.prepaidCreditHeld ? 'Confirm new balance' : account.prepaidOnly ? 'Remove approval' : 'Confirm credit-only use'} onClick={() => void run(async () => {
               if (account.prepaidOnly && !account.prepaidCreditHeld) {
                 await rpc.call('accounts.creditApproval', { id: account.id, action: 'revoke' });
@@ -241,7 +241,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
               const { confirmation } = await rpc.call('accounts.creditApproval', { id: account.id, action: 'prepare' });
               if (confirmation && await confirm({
                 title: `Confirm Anthropic credits for ${account.label}`,
-                body: 'In Anthropic Console, check that this exact API key belongs to the verified organization, has credits available, and has no payment method or automatic reload.',
+                body: 'In Anthropic Console, check that this exact API key belongs to the verified organization, has credits available, and has no payment method or automatic reload. Your confirmation counts on all your PCs.',
                 note: PREPAID_HINT,
                 confirmLabel: 'I verified this key and balance',
                 careful: true,
