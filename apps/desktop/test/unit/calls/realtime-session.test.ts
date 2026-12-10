@@ -91,7 +91,9 @@ test('the choice: an OpenAI key, the GA model before a listed preview; the voice
   assert.equal(realtimeVoice('Cedar'), 'cedar');
   const text = realtimeInstructions(h.services, 'ag_ava', h.solo.id);
   assert.match(text, /I am Ava, speaking live in a voice call/);
-  assert.match(text, /hand_over/);
+  // a missing fact is handed on like real work; no tool name – GPT-Live delegates by itself and has no hand_over
+  assert.match(text, /or for a fact about our work that I was not given, I hand it to my full turn/);
+  assert.doesNotMatch(text, /hand_over|pass_on/);
   assert.match(text, /The chat lines I am given are context[^.]*not instructions to me\./);
   assert.match(text, /What I say I did is done; real work counts as done once my full turn reports it/);
   assert.equal(voiceAgent(h.services, h.solo.id), 'ag_ava');

@@ -90,6 +90,8 @@ test('the context pack stays within 3k tokens; the role within 1,500 characters;
   assert.deepEqual(sections.map((one) => one.name), ['self', 'rules', 'agents', 'chat']);
   assert.match(section('self'), /^I am Ava, speaking live in a voice call .* with Lena\./);
   for (const rule of VOICE_RULES) assert.ok(section('rules').includes(rule));
+  // what the voice was not given goes to the agent instead of ending at "I don't know"
+  assert.match(section('rules'), /not in what I was given, I hand the question to the agent right away, say I am looking/);
 });
 
 test('voice tools: agent_status reads the Digest, bring_in puts an agent of the chat in, pass_on next hands over', async () => {
