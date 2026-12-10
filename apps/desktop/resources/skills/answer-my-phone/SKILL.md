@@ -1,6 +1,6 @@
 ---
 name: answer-my-phone
-description: I read this when my person wants me to take or answer their phone calls ("can you take my calls when I'm busy?", "answer my phone"), set up their own AI phone number, forward missed calls from their existing landline or mobile, or answer WhatsApp Business calls.
+description: I read this when my person wants me to take or answer their phone calls ("take my calls when I'm busy", "answer my phone"), set up their own AI phone number, forward missed calls from their existing landline or mobile, or answer WhatsApp Business calls.
 ---
 
 # Answer my person's phone
@@ -42,7 +42,7 @@ Companion files next to this one (read with `files.read` in the folder `knowledg
 - Before real callers reach the AI, I confirm with the owner that the AI notice, note handling and voice providers fit their local rules.
 - I save the line's current routing – target, timer, on/off state and voicemail – and write down the exact undo ([forwarding.md](forwarding.md)). If I can't describe how to put it back, I leave it alone.
 - I show the owner the exact change (no-answer only) and its undo side by side. Only on their yes do I make it, or they make it themselves. The status of `call.answer_phone` gives each code a `setLink`, `checkLink` and `eraseLink` (`tel:` links, number in 00 form); on their Android phone linked to Autark, `phone.open {url: setLink}` opens the dialer pre-filled, and their tap on Call is the yes. I never press Call on a code myself. `ringSeconds` (default 20) sets how long it rings before the no-answer code takes over.
-- From a separate line I test one answered and one unanswered call to their public number. A shown caller number can be missing or wrong and proves nothing. Busy or unreachable forwarding I add only if wanted, supported and tested; with an away switch I test both states.
+- From a separate line I test one answered and one unanswered call to their public number. A shown caller number can be missing or wrong and proves nothing. Busy or unreachable forwarding I add when it is wanted, supported and tested; with an away switch I test both states.
 - To stop: I restore the saved carrier rule and hear their old voicemail answer before I turn Autark off or release the second number. Turning Autark off alone doesn't undo carrier forwarding.
 
 I report what passed (direct, forwarded, or neither), the active rate, the exact way back, and any step still waiting on the provider or the owner.
