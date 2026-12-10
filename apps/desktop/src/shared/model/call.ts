@@ -5,7 +5,7 @@
 // calls.* methods and how a line said by voice is marked (SpeechMeta.live, SpeechMeta.call on the way in).
 // B-081 (owner 08.11.2026 "dass die KI den User auch noch anrufen kann … wie bei WhatsApp"): an agent's call (tool
 // chat.call) is the same row, born ringing (CallRecord.ring); the device that accepts takes the row (calls.start with
-// the callId – also a takeover from another device), and the row's holder is its PC plus participant (callHolder).
+// the callId – also the person's own join from another device), and the row's holder is its PC plus participant (callHolder).
 // callState reads ringing / running / missed / declined / ended from the row and the clock; calls.live lists the
 // ringing and running calls for every device.
 // Owner 19.11.2026 ("mit dem anderen Gerät auch noch reingehen"): more devices of the person join a running call beside
@@ -13,9 +13,9 @@
 // and the holder's place goes to the next device when it leaves (call-log.ts). callMember says whether a device is in.
 // Team-Call 21.11.2026 (owner: "wenn zwei Menschen in der Gruppe sind, müssen die joinen können"): the people of a chat
 // share its call – every member's PC window sees Join (LiveCall.others: another person's PC holds it) and gets in beside
-// the others; each device names its person (CallJoin.person). People hear each other live over WebRTC between their PC
-// windows (ui/chat/call/people-audio.ts): calls.peers names whom a window talks to, calls.signal carries the SDP to that
-// PC (runtime/calls/call-peer.ts; the event calls.signal there). The holder's device leaving while another person is
+// the others; each device names its person (CallJoin.person). People hear each other live over WebRTC between their devices
+// (ui/chat/call/people-audio.ts; in a meeting room phones too): calls.peers names whom a device talks to, calls.signal carries
+// the SDP to that device's PC (runtime/calls/call-peer.ts; the event calls.signal there). The holder's device leaving while another person is
 // still in keeps the call with its PC (holderOut) until the last one is out.
 // Owns: the shapes shared by runtime and clients (augmenting Methods like model/remote.ts). Never: carries audio beyond the
 // realtime chunks or provider keys; a call's lines are copies of its chat rows (text capped at CALL_LINE_TEXT), written and
@@ -27,7 +27,7 @@ import type { CallLiveState, CallScope, CallSummary, RingAlert, VoiceEngineId, V
 /**
  * The device a call runs on: its key ('pc' for this PC's window, else the paired device id) and its label. `personId`: the
  * human on it as the connection proved it (call-row.ts ownerPersonId – never a display name or a device label); absent for
- * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or move a call (call-log.ts attachKind).
+ * a leg that is no person (the Audio Port). Only a leg with it may answer a ring or take its person's call (call-attach.ts).
  */
 export interface CallDevice { key: string; name: string; personId?: string }
 
@@ -74,6 +74,8 @@ export interface CallRecord extends CallLineMeta {
   agents?: string[];
   /** Calls v3: the agents in the call now, the lead first – written for the holding PC's live hub; another PC's roster reads it. */
   present?: string[];
+  /** 3.1.184: a meeting's (room's) agents listening now – there, beside `present`; absent in other calls. */
+  listening?: string[];
   /** Owner 19.11.2026: the person's other devices in the call beside the holder (participant, name, pc), in the order they joined. */
   joined?: CallJoin[];
   /** Team-Call: the person on the holder's device (its PC's profile name). */
@@ -206,10 +208,10 @@ export function callDeviceNames(record: Pick<CallRecord, 'name' | 'joined'> & Pa
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? '';
 }
 
-/** One display entry of a running call's roster (LiveCall.members): an agent by id, a person's leg by name and device label. */
+/** One display entry of a running call's roster (LiveCall.members; in a room an agent listening is listed too): an agent by id, a person's leg by name and device label. */
 export interface CallMember { kind: 'agent' | 'person'; id?: string; name: string; device?: string }
 
-/** B-081: a ringing or running call as every device lists it (calls.live): the status line's Accept / Take over. */
+/** B-081: a ringing or running call as every device lists it (calls.live): the status line's Accept / Join. */
 export interface LiveCall {
   callId: string;
   rowId: string;
@@ -217,8 +219,8 @@ export interface LiveCall {
   state: 'ringing' | 'running';
   /** Running: who is in – one entry per leg (each device of a person, each agent in), display only; person ids never go here. */
   members?: CallMember[];
-  /** Running: the owner's devices may move this call to themselves (call-log.ts attachKind says 'move'); absent: Join only. */
-  move?: true;
+  /** 3.1.182, running: the device the holder's sound is on (its other devices in the call are quiet legs), display only. */
+  soundOn?: string;
   /** The calling agent's name (a ring). */
   agentName?: string;
   why?: string;
@@ -295,12 +297,12 @@ declare module '../api/methods.ts' {
     /**
      * Opens this device's call in a chat – its quiet row – or returns the one already open there; it ends with calls.end or
      * the connection. B-081: a callId takes that call – answers a ring (say: the agent's opening line, also posted in the
-     * chat) or takes it over from another device. Owner 19.11.2026: `join` with a callId joins that running call beside the
-     * devices in it instead. holder: this device as the call names it (callHolder form); joined: it is in beside the holder.
+     * chat), takes the person's own call from their other device (3.1.182: one audio leg per person) or joins it beside
+     * another person's devices. holder: this device as the call names it (callHolder form); joined: it is in beside the holder.
      */
     'calls.start': {
       /** Calls rebuilt (DESIGN 07.12.2026 §2.3): whom the call reaches (default: this chat) and the device's engine wish. */
-      params: { conversationId: string; callId?: string; join?: boolean; takeover?: boolean; scope?: CallScope; engine?: VoiceEngineId };
+      params: { conversationId: string; callId?: string; scope?: CallScope; engine?: VoiceEngineId };
       /** live: the call's live state (runtime/calls/live/hub.ts); voice: the engine the call runs on and what the device connects to. */
       result: { callId: string; holder: string; say?: string; joined?: true; live?: CallLiveState; voice?: { engine: VoiceEngineId; transport: VoiceTransport; offer: VoiceEngineOffer } };
     };
@@ -317,7 +319,7 @@ declare module '../api/methods.ts' {
      */
     'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'talker' | 'turn' | 'program'; model?: string }; result: { ok: true } };
     /** Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call. */
-    'calls.realtimeOpen': { params: { conversationId: string; callId?: string; takeover?: boolean }; result: { sessionId: string; model: string; agentId: string } };
+    'calls.realtimeOpen': { params: { conversationId: string; callId?: string }; result: { sessionId: string; model: string; agentId: string } };
     /** Microphone audio: base64 PCM16 LE mono 24 kHz. */
     'calls.realtimeSend': { params: { sessionId: string; audio: string }; result: { ok: true } };
     /** Waits (≤ 25 s) for the session's next audio/turn events after `after`. */
@@ -325,7 +327,7 @@ declare module '../api/methods.ts' {
     /** The person talked over the answer on this device: the model stops it. */
     'calls.realtimeInterrupt': { params: { sessionId: string; playedMs?: number }; result: { ok: true } };
     'calls.realtimeClose': { params: { sessionId: string }; result: { ok: true } };
-    /** Team-Call: whom this PC window hears in its call – the other people's PC windows in it – and how the call names it. */
+    /** Team-Call: whom this device talks to in its call – the other people's PC windows; in a meeting room every joined leg – and how the call names it. */
     'calls.peers': { params: { conversationId: string; callId: string }; result: { me: string; peers: CallPeer[] } };
     /** Team-Call: a WebRTC signal to one of those peers (its PC's window hears the event calls.signal); sent false: not a peer now. */
     'calls.signal': { params: { conversationId: string; callId: string; to: string; data: CallSignal }; result: { sent: boolean } };

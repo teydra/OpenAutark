@@ -5,8 +5,8 @@
 // All of them are this device's one call in the chat (its bubble, runtime/calls/call-log.ts): the voice conversation joins
 // the call a realtime session opened, and End ends it. Only its icon, label and tone change – nothing beside it moves.
 // B-081: answerCall takes a call – an agent's ring (the status line's Accept, call-notices.ts); the cell does the same.
-// Calls v3 (08.12.2026): a running call elsewhere is joined (the cell and the status line's Join) or moved here when the
-// runtime allows it (Move call here, moveCallHere).
+// Calls v3 (08.12.2026) / 3.1.182: a running call elsewhere is joined (the cell and the status line's Join) – the person's
+// own call comes here with its voice by that join, no separate button.
 // B-085: while this device talks in the chat the cell is a slot holding the same End button plus the floating call
 // card (CallCard.tsx), which it lays into the chat column of its own chat view – so the card lives exactly as long as
 // the call shows here, and its Hang up is the cell's End.
@@ -29,7 +29,7 @@ import { toastError } from '../../lib/toasts.ts';
 import { Icon } from '../../lib/ui.tsx';
 import { conversationAvailable, stopVoice } from '../composer/voice.ts';
 import { CallCard } from './CallCard.tsx';
-import { joinCall, moveCall, startCall } from './call-start.ts';
+import { joinCall, startCall } from './call-start.ts';
 import { hasRoom } from '../../calls/calls-list-model.ts';
 import { CallSheet } from '../../calls/CallSheet.tsx';
 import { joinRoomPath } from '../../calls/join-room.ts';
@@ -56,11 +56,6 @@ export function answerCall(conversationId: string, callId: string, join = false)
 /** Join a running room beside its members, or start its first leg. */
 export function joinRoom(conversationId: string, callId?: string): Promise<void> {
   return joinRoomPath(conversationId, callId, { join: (id, call) => answerCall(id, call, true), start: (id) => startScoped({ conversationId: id }).then(() => undefined) });
-}
-
-/** Explicitly move this person's room leg here. Call from the tap. */
-export function moveCallHere(conversationId: string, callId: string): Promise<void> {
-  return moveCall(conversationId, callId).catch((error: unknown) => toastError(error, 'Call not moved'));
 }
 
 /** Ends the chat's voice mode on this device. */

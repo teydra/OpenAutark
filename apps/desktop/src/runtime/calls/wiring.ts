@@ -45,7 +45,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   // the voice's session opens with the call (decision 7.1) only when the talker is its voice – VoiceCalls decides that on the call's start.
   const talker = new CallTalker({ services: () => services, voice: options.voice ?? createChatOpener(services), calls: log, opened: (conversationId, callId) => voiceCallsOf(services)?.holdTalker(conversationId, callId) });
   log.onEnd((conversationId, callId, handOver) => talker.ended(conversationId, callId, handOver)); // the voice's last act (decision 8.4)
-  registerCallPeer(services); // Team-Call: join notes and WebRTC signals between people's PCs
+  registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
   logs.set(services, log);

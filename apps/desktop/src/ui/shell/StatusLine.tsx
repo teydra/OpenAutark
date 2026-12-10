@@ -1,6 +1,6 @@
 // The status line: a few small lines that lie over the top of the main zone (desktop) or under the phone's
 // top row – never a reserved band, so nothing moves when one comes or goes. Shown: the connection, the
-// emergency stop (Resume), an agent's ringing call (Accept, Decline) and a call on another device (Join, Move call here –
+// emergency stop (Resume), an agent's ringing call (Accept, Decline) and a call on another device (Join –
 // chat/call/call-notices.ts), running voice conversations (Open/Talk, End) and realtime voice (Open, End) – B-085: a call
 // in the open chat shows on its call card (chat/call/CallCard.tsx) instead, a voice line stays only while it needs Talk –,
 // an agent using the computer (Watch – computer-notice.ts) and the toasts (lib/toasts.ts, newest first; most expire by
@@ -22,7 +22,7 @@ import { IconButton, Spinner } from '../lib/ui.tsx';
 import { focusVoice, stopVoice } from '../chat/composer/voice.ts';
 import { openTask } from '../tasks/jump.ts';
 import { realtimeChat, stopRealtime } from '../chat/call/realtime-call.ts';
-import { answerCall, moveCallHere, talking } from '../chat/call/CallHeader.tsx';
+import { answerCall, talking } from '../chat/call/CallHeader.tsx';
 import { registerCallNotices } from '../chat/call/call-notices.ts';
 import { registerAiNotice } from '../onboarding/ai-notice.ts';
 import { replaceKey } from '../settings/account-actions.ts';
@@ -95,7 +95,7 @@ export function registerShellNotices(): () => void {
   const off = [
     registerNotice(() => connectionNotice({ status: rpc.status.value, loaded: loaded.value, loadError: loadError.value })),
     registerNotice(workStopNotice),
-    registerCallNotices({ answer: answerCall, move: moveCallHere, talking }), // B-081: rings and calls on another device
+    registerCallNotices({ answer: answerCall, talking }), // B-081: rings and calls on another device
     registerNotice(voiceNotices),
     registerNotice(realtimeNotice),
     registerComputerNotice(),

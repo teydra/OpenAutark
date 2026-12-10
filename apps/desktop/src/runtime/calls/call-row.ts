@@ -31,17 +31,17 @@ export function withoutDevices(record: CallRecord, out: readonly string[]): Call
 }
 
 /** Owner 19.11.2026: a device's join or leave as a quiet note of the call in its chat – a transcript line, and what the holder PC writes into the row. */
-export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean): Parameters<RuntimeServices['chats']['send']>[0] {
+export function deviceNote(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false): Parameters<RuntimeServices['chats']['send']>[0] {
   const text = `${device.name} ${left ? 'left' : 'joined'} the call`;
-  return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}) } } } };
+  return { conversationId, body: text, kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text, details: { callId, device, ...(left ? { left: true } : {}), ...(hungUp ? { hungUp: true } : {}) } } } };
 }
 
 /** The join or leave a note tells (written here or synced, so its shape is checked), else undefined. */
-export function notedDevice(message: Message): { callId: string; device: CallJoin; left: boolean } | undefined {
+export function notedDevice(message: Message): { callId: string; device: CallJoin; left: boolean; hungUp: boolean } | undefined {
   const details = message.kind === 'status' ? message.meta.status?.details : undefined;
   const device = details?.device as Partial<CallJoin> | undefined;
   if (typeof details?.callId !== 'string' || typeof device?.participant !== 'string' || typeof device.name !== 'string') return undefined;
-  return { callId: details.callId, left: details.left === true, device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}) } };
+  return { callId: details.callId, left: details.left === true, hungUp: details.hungUp === true, device: { participant: device.participant, name: device.name.slice(0, 60), ...(typeof device.pc === 'string' ? { pc: device.pc } : {}), ...(typeof device.person === 'string' && device.person ? { person: device.person.slice(0, 60) } : {}), ...(typeof device.personId === 'string' && device.personId ? { personId: device.personId.slice(0, 80) } : {}) } };
 }
 
 /** A line a live voice heard from the other side of a call (the caller, another app's audio), stored as a system row (live/voice-events.ts). */

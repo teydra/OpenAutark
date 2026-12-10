@@ -1,6 +1,6 @@
 // B-081: the status line's call lines (src/ui/chat/call/call-notices.ts, pure provider): a ring gives Accept (primary –
-// it opens the chat first when another one is open) and Decline; a call running on another device gives Join, and Move call
-// here where the runtime allows it (owner 19.11.2026: this device joins beside the others – it opens the chat first when another one is open); a call
+// it opens the chat first when another one is open) and Decline; a call running on another device gives Join only (3.1.182;
+// owner 19.11.2026: it opens the chat first when another one is open); a call
 // this device talks in and a ring whose time is over give nothing; never more than the line's two actions.
 // Owns: these assertions only. Never: audio or a runtime.
 
@@ -16,7 +16,7 @@ const running: LiveCall = { callId: 'call_x', rowId: 'm_x', conversationId: 'ch_
 
 function actions() {
   const done: string[] = [];
-  return { done, actions: { move: (chat: string, call: string) => done.push(`move ${chat} ${call}`), answer: (chat: string, call: string, join?: boolean) => done.push(`${join ? 'join' : 'answer'} ${chat} ${call}`), decline: (call: string) => done.push(`decline ${call}`), open: (chat: string) => done.push(`open ${chat}`) } };
+  return { done, actions: { answer: (chat: string, call: string, join?: boolean) => done.push(`${join ? 'join' : 'answer'} ${chat} ${call}`), decline: (call: string) => done.push(`decline ${call}`), open: (chat: string) => done.push(`open ${chat}`) } };
 }
 
 test('a ring: "<Agent> calls · AI voice (machine-generated) · <why>" with Accept (primary, opens its chat first) and Decline, above the voice lines', async () => {
@@ -37,16 +37,15 @@ test('a ring: "<Agent> calls · AI voice (machine-generated) · <why>" with Acce
   assert.equal(inChat.id, 'ring:call_r');
 });
 
-test('a call on another device: "Call on <device> · <name>: <line>" with Join, and Move call here only when the runtime allows it', async () => {
+test('a call on another device: "Sound on <device> · <name>: <line>" with Join only – no Move call here (3.1.182)', async () => {
   const { done, actions: run } = actions();
-  assert.deepEqual(callNotices([running], { now: NOW, open: 'ch_a', talking: () => false }, run)[0].actions?.map((action) => action.label), ['Join'], 'no move: true – Join only');
-  const [notice] = callNotices([{ ...running, move: true }], { now: NOW, open: 'ch_a', talking: () => false }, run);
-  assert.equal(notice.text, 'Call on Pixel · Ava: Das Budget reicht.');
+  const [notice] = callNotices([running], { now: NOW, open: 'ch_a', talking: () => false }, run);
+  assert.equal(notice.text, 'Sound on Pixel · Ava: Das Budget reicht.', 'it says where the sound is (an older PC without soundOn: its devices)');
   assert.equal(notice.priority, NOTICE_PRIORITY.call);
-  assert.deepEqual(notice.actions?.map((action) => action.label), ['Join', 'Move call here']);
-  await notice.actions![1].run();
-  assert.deepEqual(done, ['move ch_b call_x']);
-  assert.equal(callNotices([{ ...running, device: 'Pixel and laptop' }], { now: NOW, open: null, talking: () => false }, run)[0].text, 'Call on Pixel and laptop · Ava: Das Budget reicht.');
+  assert.deepEqual(notice.actions?.map((action) => [action.label, action.primary ?? false]), [['Join', true]]);
+  await notice.actions![0].run();
+  assert.deepEqual(done, ['open ch_b', 'join ch_b call_x']);
+  assert.equal(callNotices([{ ...running, device: 'Pixel and laptop', soundOn: 'Pixel' }], { now: NOW, open: null, talking: () => false }, run)[0].text, 'Sound on Pixel · Ava: Das Budget reicht.', 'this device may be the quiet laptop: the line names only where the sound is');
 });
 
 test('nothing for a call this device talks in or a ring whose time is over; at most two actions', () => {

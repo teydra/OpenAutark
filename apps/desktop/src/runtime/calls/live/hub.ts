@@ -2,7 +2,7 @@
 // (event calls.state on the chat's topic, RPC calls.state), the agents' "## Live call" section, the Bridge, the Gate and
 // the voice's context. Opened on the call log's start (call-log.ts onStart) with the default roles – the lead in (the
 // ringing agent, else the chat's voice agent, else its lead, else its first agent), the agents it brought in too, the
-// chat's other agents listening –, dropped on its end, where it writes the call's summary on the call row (§2.7).
+// chat's other agents listening; in a room all of them listen (3.1.184) –, dropped on its end, where it writes the call's summary on the call row (§2.7).
 // It keeps the call's final lines (the Bridge's cursors point into them) and the caption, and emits calls.state at most
 // every 250 ms per call, at once on a role, stop or voice-mode change. With a call floor (calls/floor, F1) it tells the
 // floor when the call's roles change and when the person speaks; without one, nothing of the floor runs.
@@ -25,10 +25,10 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { ownerPersonId, quiet } from '../call-row.ts';
-import { voiceAgent } from '../realtime/setup.ts';
 import { callPeople, LEG_PERSON, writePresent } from './call-people.ts';
 import { writeCallSummary } from './call-summary.ts';
 import { CallMouths } from './mouths.ts';
+import { openingSeats } from './start-scope.ts';
 import { StopDetector, personSource, wordsFrom, type StopWords } from './stop-detector.ts';
 import { voiceSink } from './voice-events.ts';
 
@@ -160,13 +160,11 @@ export class CallLive implements CallLiveHub {
     if (held) { if (record) this.refresh(held, record); return held; }
     const agents = this.chatAgents(conversationId);
     const ids = agents.map((agent) => agent.id);
-    const known = (id: string | undefined) => (id && ids.includes(id) ? id : undefined);
     const s = this.s;
     // a call of people only: no lead until an agent comes in (applyRole)
-    const kept = record?.present?.filter((id) => ids.includes(id)); // a call that came here (moved from another PC): who was in stays in
-    const lead = kept ? kept[0] ?? '' : known(record?.ring?.by) ?? known(quiet(() => voiceAgent(s, conversationId), undefined)) ?? known(quiet(() => s.chats.lead(conversationId), undefined)) ?? ids[0] ?? '';
+    const { lead, ins: seated } = openingSeats(s, conversationId, record, ids); // a room: every member agent listens
     const now = this.now();
-    const ins = new Set(kept ?? [...(lead ? [lead] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))]);
+    const ins = new Set(seated);
     const state: CallLiveState = {
       callId, conversationId, scope: 'chat', state: record ? callState(record, now) : 'running', startedAt: record?.startedAt ?? now, lead,
       agents: agents.map((agent) => ({ agentId: agent.id, name: agent.name, role: ins.has(agent.id) ? 'in' : 'listening', by: 'start', since: now })),
