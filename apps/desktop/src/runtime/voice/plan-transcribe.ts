@@ -62,7 +62,7 @@ function planLogins(s: Pick<RuntimeServices, 'accounts'>): Account[] {
   return accounts.filter((account) => account.provider === 'codex' && accountCharge(account) === 'plan').sort((a, b) => a.priority - b.priority);
 }
 
-const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'disabled';
+const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'disabled';
 
 /** The plan login a dictation uses: a ready one first, else one in any other signed-in state; undefined when none is signed in. */
 export function planAccount(s: Pick<RuntimeServices, 'accounts'>): Account | undefined {

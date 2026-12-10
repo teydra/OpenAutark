@@ -37,8 +37,8 @@
    "minApp": "0.3.34"
   },
   "prompts/standard.md": {
-   "v": 37,
-   "sha256": "ed0c5b91ffb41a4da0255ba72ec32a64746a3813a303926b43acf8e0ccfc6ef2",
+   "v": 38,
+   "sha256": "f340948f4eb73c02dead5ce6bfb815ec1d5156e32649b6b92e037c20fd55e303",
    "minApp": "0.3.48"
   },
   "prompts/subconscious.md": {
@@ -152,8 +152,8 @@
    "minApp": "0.3.48"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 3,
-   "sha256": "42d41378d7ff3482605c7018e9496b3e1eb68843729e03cc893a6fb2e7a12f17",
+   "v": 4,
+   "sha256": "71d3c132dbb9d2dfa9bbe8102b2fc4f3ef9b95ddb44092d8eec657b014ebada0",
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {
@@ -232,8 +232,8 @@
    "minApp": "0.3.43"
   },
   "skills/connect-apps/SKILL.md": {
-   "v": 11,
-   "sha256": "64a20c036ba470d5e6cc52f3f33b617be22269eb4a76bbc468331c14bd4d1372",
+   "v": 12,
+   "sha256": "b220d0831c82137e281c8acde890cc4d231e791435ee0a332247c7c9ba21e1ca",
    "minApp": "0.3.48"
   },
   "skills/counter-role/SKILL.md": {

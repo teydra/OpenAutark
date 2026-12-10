@@ -147,13 +147,15 @@ export interface AccountService {
   logout(id: string): Promise<void>;
   /** `synced`: a linked PC took the account back (devices/sync/tables.ts) – its dismissal stays this PC's own. */
   remove(id: string, options?: { synced?: boolean }): Promise<void>;
+  /** 24.4.82: a new key for a key connection – the same account, checked at once. */
+  replaceKey?(id: string, apiKey: string): Promise<Account>;
   install(provider: InstallableCli): Promise<void>;
   /** Healthy accounts able to run `engine`, best first (plans before paying keys, the week that resets first, priority, headroom). */
   candidates(engine: EngineId, model?: string): Account[];
   markLimited(id: string, until: number, limits?: AccountLimits): void;
   updateLimits(id: string, limits: AccountLimits): void;
   /** A turn found the account signed out ('needs_login'), its CLI missing ('error') or its server on this PC not answering ('unreachable'); true when its state changed. */
-  markUnavailable(id: string, state: 'needs_login' | 'error' | 'unreachable'): boolean;
+  markUnavailable(id: string, state: 'needs_login' | 'key_refused' | 'error' | 'unreachable'): boolean;
   /** 06.12.2026: switches the account off with the reason (the provider refused the plan), or – undefined – clears the reason only; true when it changed (optional so simple fakes stay valid). */
   setHold?(id: string, hold?: AccountHold): boolean;
   usage(refresh?: boolean): Promise<UsageSummary[]>;

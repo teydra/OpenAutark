@@ -37,6 +37,8 @@ export const PAID_NOTICE_TEXT = "Your AI key is billed per use, and paid use is 
 const HELD_TEXT = 'Work is waiting: no AI model can run it.';
 /** 09.12.2026: a model is set up and only pauses after an error (slow PC, busy server): no setup button, it goes on by itself. */
 const HELD_BUSY_TEXT = 'The model is slow or busy – work starts again by itself.';
+/** 10.12.2026 (task 24.4.82): the provider refused the key – no retry helps, so none is promised. */
+export const keyRefusedText = (name: string) => `The API key of ${name} was refused – your work waits for a new one.`;
 const HELD_PAID_TEXT = 'Work is waiting: only paid use could run it, and paid use is off.';
 export const SECURE_NOTICE_ID = 'secure-mode';
 /** Below every other line: a standing state, never pushing a to-do or a status out of the three shown. */
@@ -61,11 +63,13 @@ export interface AiNoticeInput {
 }
 
 /** The band line while no model can answer after the first run, or null. */
-export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined): Notice | null {
+export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined, replace: (accountId: string) => unknown = () => connect()): Notice | null {
   if ((!input.tasks && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
   if (input.held) {
-    const { why, until, paid, busy, notRunning } = input.held;
+    const { why, until, paid, busy, notRunning, keyRefused } = input.held;
     if (notRunning) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${notRunningText(notRunning)} – your work goes on by itself.`, detail: why }; // 09.12.2026: the same words as Settings; nothing to set up, it goes on once the server answers
+    if (keyRefused?.auth === 'env') return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `The API key of ${keyRefused.name} was refused. Update its environment variable in your configuration.`, detail: why };
+    if (keyRefused) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: keyRefusedText(keyRefused.name), detail: why, ...(keyRefused.auth === 'api_key' ? { actions: [{ label: 'Replace key', run: () => replace(keyRefused.accountId) }] } : {}) };
     if (busy) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${HELD_BUSY_TEXT}${until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : ''}`, detail: why };
     const next = until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : paid ? '' : ' It starts by itself when one can.';
     return {
@@ -128,7 +132,7 @@ export function secureNotice(input: SecureNoticeInput, open: () => unknown): Not
 }
 
 /** Registers both providers (once per app start); returns the function that removes them. */
-export function registerAiNotice(): () => void {
+export function registerAiNotice(newKey: (account: Account) => unknown): () => void {
   const quotaTick = signal(0);
   const offs = [
     effect(() => {
@@ -153,7 +157,11 @@ export function registerAiNotice(): () => void {
         routing: settings.value?.routing,
         held: openWork.value.find((entry) => entry.held)?.held,
       }, () => navigate({ view: 'settings', section: 'models' }), Date.now(),
-      () => updateSettings({ routing: { allowPaidFallback: true } }));
+      () => updateSettings({ routing: { allowPaidFallback: true } }),
+      (id) => {
+        const account = accounts.value.find((entry) => entry.id === id);
+        if (account) newKey(account);
+      });
     }),
     registerNotice(() => secureNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update'), chat: route.value.view === 'chat' },
       () => navigate({ view: 'settings', section: 'security' }))),

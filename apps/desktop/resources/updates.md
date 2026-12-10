@@ -47,6 +47,9 @@ Secure mode: the app's own guides for the AI now use its tools directly where th
 Faces: new teammates get many more looks to pick from, so two of them are less likely to look alike.
 Permissions: when a step waits only because Secure mode is on, its permission card has "Switch to Trust AI" beside the answers (under them on a phone). One tap asks "Change the mode?" as Settings › Security does; after "Yes, change it" the waiting step goes on by itself. A step that Trust AI mode would ask about too has no such button.
 Files: when an AI deletes files or folders, it now picks the way that fits, as a person would: into the Recycle Bin (macOS, Linux: Trash), where they can be got back, or deleted for good to free the space. The same checks as before protect company data, browser profiles and the app. Where the bin cannot take something (a network drive, or a PC where Autark runs without its app), nothing is deleted and the AI is told so; it can then choose to delete it for good.
+## 0.3.48
+
+A refused API key says so now: the banner and Settings › Models name it and offer "Replace key", which keeps the connection's place. Before, it said "slow or busy" and never recovered. Agents ask for passwords and keys only in a secret form field, never in the chat.
 Nothing from an older version has to be repaired.
 
 ## 0.3.47

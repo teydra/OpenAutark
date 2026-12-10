@@ -215,10 +215,12 @@ export function register(table: HandlerTable): void {
       extraUsage: { type: ['boolean', 'null'] },
       thisPcOnly: { type: ['boolean', 'null'] },
       planVoice: { type: ['boolean', 'null'] },
+      apiKey: { type: ['string', 'null'], maxLength: 4096 },
     },
     additionalProperties: false,
-  } }, (params, ctx) => {
+  } }, async (params, ctx) => {
     const o = input(params);
+    const apiKey = optText(o, 'apiKey', { max: 4096 }); // 24.4.82: "Replace key"
     const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
@@ -236,6 +238,7 @@ export function register(table: HandlerTable): void {
     const planVoice = optBool(o, 'planVoice'); // 07.12.2026 calls P4b: a ChatGPT plan speaks in calls (unofficial) – the person's switch
     if (planVoice === true) personOnly(ctx, 'Using a ChatGPT plan for calls');
     if (planVoice !== undefined) patch.planVoice = planVoice;
+    if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     return ctx.services.accounts.update(id(o), patch);
   });
   // 23.11.2026 (task_pkzytj9m): "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits
