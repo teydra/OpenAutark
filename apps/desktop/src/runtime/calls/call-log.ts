@@ -220,7 +220,7 @@ export class CallLog {
       return;
     }
     if (deviceKey !== undefined && !dropped) this.out(callId, deviceKey);
-    if (deviceKey !== undefined && !dropped) this.hushOut(call); // a hang-up, not a lost connection
+    if (deviceKey !== undefined && !dropped && !leaveChat(this.s, call.conversationId).room) this.hushOut(call); // calls end quiet legs; room devices leave independently
     if (deviceKey !== undefined && !leaveEnds(holderLeave(call, this.record(call.conversationId, call.id), dropped), leaveChat(this.s, call.conversationId)) && this.handOn(call)) return;
     this.calls.delete(callId);
     release([call.holder, ...call.joined]);

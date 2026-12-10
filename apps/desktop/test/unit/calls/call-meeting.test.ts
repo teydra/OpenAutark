@@ -103,6 +103,25 @@ test('a room of two people: leaving never ends it for the other; the last one ou
   assert.equal(h.record(next).endedAt, undefined);
 });
 
+test('room holder leave keeps the quiet device in the meeting', () => {
+  const h = setup([], { room: true });
+  const id = h.log.start(h.chat.id, MINE);
+  h.log.joinDevice(h.chat.id, id, { key: 'quiet', name: 'quiet', personId: 'user:1' });
+  h.log.end(id, PC.key);
+  assert.equal(h.record(id).endedAt, undefined);
+  assert.equal(h.record(id).participant, 'device:quiet');
+});
+
+test('room quiet device leave keeps the holder in the meeting', () => {
+  const h = setup([], { room: true });
+  const id = h.log.start(h.chat.id, MINE);
+  h.log.joinDevice(h.chat.id, id, { key: 'quiet', name: 'quiet', personId: 'user:1' });
+  h.log.end(id, 'quiet');
+  assert.equal(h.record(id).endedAt, undefined);
+  assert.equal(h.record(id).participant, 'device:pc');
+  assert.equal(h.record(id).joined?.length ?? 0, 0);
+});
+
 test('the other person\'s PC says in its note whether the device hung up', async () => {
   const h = setup(['per_owner'], { self: 'dev_ben', linked: [pcRecord('dev_ava', { joinedAs: 'employee' } as Partial<DeviceRecord>)] });
   h.row({}, { id: 'call_ava', participant: 'device:pc', name: 'office', pc: 'dev_ava', person: 'Ava', startedAt: h.clock.now(), lines: [] });
