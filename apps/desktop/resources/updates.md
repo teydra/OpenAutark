@@ -10,6 +10,11 @@ here before it ships (the release check looks for it).
 Calls: an AI can now answer your phone when you don't pick up. Tell an agent "take my calls when I'm busy"; it sets this up with you. You need a phone number of your own at a provider (Twilio first) and a public web address that leads to this PC. The agent shows the carrier code that sends missed calls to that number and opens it in your phone's dialer, and you tap Call yourself. The AI first says that it is an AI. It cannot do anything for the caller and does not know your private things. It only takes one message: it reads the message back and keeps it only after the caller says yes. After the call the message appears in your chat with that agent. Nothing is recorded. It is off until you turn it on, and the setting stays on the PC where you set it.
 Nothing from an older version has to be repaired.
 
+## 0.3.47
+
+Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.
+Nothing from an older version has to be repaired.
+
 ## 0.3.46
 
 Chat: when an AI finishes work you asked for, it is now told that its closing words are a message to you, so it writes them to you as "you", with only the result, a question only you can answer or a step only you can take – not a report about you or team news. When it already posted a normal message to that chat after your line, the closing words are not posted a second time; a quiet note or a message into another chat no longer counts as your answer.
