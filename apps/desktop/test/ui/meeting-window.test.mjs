@@ -239,7 +239,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.tab-bar').count(), 0, 'a meeting is its own screen');
   assert.equal(await page.locator('.meeting-grid').getAttribute('data-columns'), '2');
   await laidOut('joined, phone');
-  assert.deepEqual(await words(), ['Mute', 'Camera', 'Share', 'Chat']);
+  assert.deepEqual(await words(), ['Mute', 'Share', 'Chat'], 'a phone shows no camera tiles, so it has no camera button (#595 v2)');
   await shot('phone-joined');
   await button('Chat').click();
   await page.locator('.mobile-main .composer').waitFor({ timeout: 15_000 });
