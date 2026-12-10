@@ -1,6 +1,6 @@
 // 10.12.2026 (task 24.4.82, Sara's 0.3.44 finding): a key the provider refused (401) was booked as a 5-minute pause, so the
 // banner said "slow or busy – work starts again by itself", it never did, and the only way out was Remove and add again.
-// Now: the account is 'needs_login' ("Key refused", the router's own words say it), no retry is promised, and "Replace key"
+// Now: the account is 'key_refused' ("Key refused", the router's own words say it), no retry is promised, and "Replace key"
 // gives the same account a new key – its place stays.
 // Owns: these assertions only. Never: a real provider, key or network.
 
@@ -91,5 +91,16 @@ test('environment-key refusal tells where to fix it, without a replace action', 
   const input: AiNoticeInput = { onboarding: { completed: true, step: 'done' }, tasks: true, loaded: true, readable: true, models: [], accounts: [], held: { why: 'refused', taskIds: [], keyRefused: { accountId: 'env', name: 'Provider', auth: 'env' } } };
   const notice = aiNotice(input, () => {}, 0, () => {}, () => assert.fail('environment keys are not stored'));
   assert.match(notice!.text, /environment variable/);
+  assert.equal(notice!.actions, undefined);
+});
+
+test('a banner from an older runtime without credential type offers no replacement action', () => {
+  const input: AiNoticeInput = {
+    onboarding: { completed: true, step: 'done' }, tasks: true, loaded: true, readable: true, models: [], accounts: [],
+    held: { why: 'Provider key refused', taskIds: [], keyRefused: { accountId: 'old', name: 'Provider', auth: 'env' } },
+  };
+  delete (input.held!.keyRefused as { auth?: string }).auth; // older wire payload
+  const notice = aiNotice(input, () => {}, 0, () => {}, () => assert.fail('unknown credential type'));
+  assert.match(notice!.text, /was refused/);
   assert.equal(notice!.actions, undefined);
 });
