@@ -158,7 +158,7 @@ export const deleteTool: ToolDef = defineTool<{ path?: string; paths?: string[];
   },
   category: 'delete', remote: true,
   // task_7ja3mcr6: write for each path it deletes (a dry run too: it reads where it would write).
-  needs: { gate: 'write', files: ['path', 'paths'] },
+  needs: { gate: 'write', files: ['path', 'paths'], effect: ['to', 'dryRun'] },
   describe: (args) => {
     const all = listOf(args);
     return { summary: `${args.dryRun ? 'Check delete of' : args.to === 'gone' ? 'Delete for good' : 'Move to the bin'} ${all[0] ?? 'nothing'}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`, resource: all.join(' | '), reversible: Boolean(args.dryRun) || args.to !== 'gone', external: false };
