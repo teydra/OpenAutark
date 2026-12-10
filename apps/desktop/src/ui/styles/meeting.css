@@ -15,7 +15,9 @@
 
 /* ---------------------------------------------------------------- the grid and its tiles */
 .meeting-grid-box { display: flex; flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
-.meeting-grid { display: grid; flex: none; margin: auto; padding: 0; list-style: none; }
+/* rows of equal tiles, a last row that is not full centred under them (as Google Meet) */
+.meeting-grid { --tile-width: 100px; --tile-height: 100px; display: flex; flex-wrap: wrap; justify-content: center; flex: none; margin: auto; padding: 0; list-style: none; }
+.meeting-grid > .meeting-tile { width: var(--tile-width); height: var(--tile-height); }
 .meeting-view.phone .meeting-grid-box { overflow-y: auto; }
 
 .meeting-tile {
@@ -27,12 +29,9 @@
 .meeting-tile video.mirrored { transform: scaleX(-1); }
 .meeting-tile.screen video { object-fit: contain; }
 .meeting-tile.listening > :is(.meeting-face, .meeting-name, .meeting-doing) { opacity: .6; } /* present, not speaking */
-.meeting-face { display: grid; place-items: center; flex: none; border-radius: 50%; }
-.meeting-tile.agent .meeting-face { border-radius: 30%; } /* the shape of an agent's avatar */
-.meeting-tile.agent.speaking .meeting-face { box-shadow: 0 0 0 3px var(--meeting-tile), 0 0 0 6px var(--meeting-speaking); animation: meeting-ring 1.4s ease-in-out infinite; }
-.meeting-tile.agent.next .meeting-face { outline: 2px dashed var(--meeting-speaking); outline-offset: 4px; }
-.meeting-tile.person.speaking::after { content: ''; position: absolute; inset: 0; border: 3px solid var(--meeting-speaking); border-radius: inherit; pointer-events: none; }
-@keyframes meeting-ring { 50% { box-shadow: 0 0 0 3px var(--meeting-tile), 0 0 0 9px color-mix(in srgb, var(--meeting-speaking) 45%, transparent); } }
+.meeting-face { display: grid; place-items: center; flex: none; }
+/* the one speaking signal, for people and agents alike: the tile's border */
+.meeting-tile.speaking::after { content: ''; position: absolute; inset: 0; border: 3px solid var(--meeting-speaking); border-radius: inherit; pointer-events: none; }
 .meeting-doing { max-width: calc(100% - 24px); overflow: hidden; color: var(--call-muted); font-size: calc(12.5px * var(--ui-text, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .meeting-name {
   position: absolute; left: 8px; bottom: 8px; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px); padding: 3px 8px;
@@ -52,7 +51,10 @@
 .meeting-strip .meeting-doing { font-size: calc(11px * var(--ui-text, 1)); }
 .meeting-view.phone .meeting-shared { flex-direction: column; }
 .meeting-view.phone .meeting-strip { flex-direction: row; justify-content: safe center; width: 100%; max-height: none; margin: 0; overflow: auto hidden; }
-.meeting-view.phone .meeting-strip > .meeting-tile { flex: 1 0 88px; max-width: 128px; height: 112px; }
+.meeting-view.phone .meeting-strip > .meeting-tile { flex: 1 1 0; min-width: 80px; max-width: 128px; height: 112px; }
+/* a narrow tile keeps the name whole: the dimmed face already says "listening", a cut-off activity line says nothing */
+.meeting-view.phone .meeting-strip :is(.meeting-word, .meeting-doing) { display: none; }
+.meeting-view.phone .meeting-strip > .meeting-tile.busy { padding-bottom: 22px; }
 .meeting-own-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 0; overflow: auto; padding: 16px; border-radius: 12px; background: var(--meeting-tile); }
 .meeting-own-screen > p { margin: 0; font-weight: 600; }
 .meeting-own-screen > .in-call-share { width: min(440px, 100%); }
@@ -62,7 +64,7 @@
 .meeting-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1 1 0; gap: 8px; min-height: 0; text-align: center; }
 .meeting-empty > h3 { margin: 8px 0 0; font-size: calc(18px * var(--ui-text, 1)); font-weight: 600; }
 .meeting-empty > p { margin: 0 0 12px; color: var(--call-muted); }
-.meeting-join-row { display: flex; align-items: center; justify-content: center; flex: none; gap: 12px; padding: 4px 0; }
+.meeting-join-row { display: flex; align-items: flex-start; justify-content: center; flex: none; gap: 12px; padding: 4px 0; }
 .meeting-join {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 160px; height: 48px; padding: 0 28px; border: 0; border-radius: 24px;
   background: var(--meeting-join); color: var(--meeting-join-fg); font: inherit; font-size: calc(16px * var(--ui-text, 1)); font-weight: 600; cursor: pointer;
@@ -73,7 +75,7 @@
 .meeting-asks:empty { display: none; }
 .meeting-asks > * { box-sizing: border-box; width: min(520px, 100%); }
 .meeting-captions { display: flex; flex-direction: column; align-self: center; flex: none; gap: 2px; max-width: min(720px, 100%); padding: 6px 14px; border-radius: 10px; background: var(--meeting-pill); color: var(--meeting-pill-fg); }
-.meeting-captions:has(.call-stop-banner) { width: min(520px, 100%); padding: 0; background: none; }
+.meeting-stop { align-self: center; width: min(520px, 100%); }
 .meeting-caption { display: -webkit-box; margin: 0; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.45; text-align: center; }
 .meeting-caption > strong { color: var(--call-agent); font-weight: 600; }
 .meeting-caption.partial, .meeting-caption .unheard { color: var(--call-muted); }
@@ -82,7 +84,8 @@
 /* ---------------------------------------------------------------- the controls */
 .meeting-controls { display: flex; align-items: flex-start; justify-content: center; flex: none; gap: 12px; }
 .meeting-control { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.meeting-control > small { color: var(--call-muted); font-size: calc(11px * var(--ui-text, 1)); white-space: nowrap; }
+.meeting-control > small { color: var(--call-muted); font-size: calc(12px * var(--ui-text, 1)); white-space: nowrap; }
+.meeting-stage :focus-visible { outline-color: var(--call-fg); }
 .meeting-button {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 24px;
   background: var(--call-control); color: var(--call-fg); font: inherit; font-weight: 600; cursor: pointer;
@@ -133,6 +136,12 @@
 .meeting-faces > * { box-shadow: 0 0 0 2px var(--surface); }
 .meeting-faces > * + * { margin-left: -6px; }
 
+/* a computer's main zone while no meeting is open there: one line and the one action */
+.meetings-empty > .calls-empty > p { margin-bottom: 8px; }
+
+/* Join and "In meeting": the green's own ink, so the word stays readable on the light green of the dark theme */
+.meeting-card > .calls-pill, .meeting-bar { color: var(--call-main-ink); }
+
 /* the calls below the meetings: one line per row where it fits */
 .calls-section.compact .calls-entry { min-height: 48px; }
 .calls-section.compact .calls-entry.bar { min-height: 52px; margin-block: 2px; }
@@ -141,5 +150,3 @@
 .calls-section.compact .calls-words { flex: 1; flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 8px; row-gap: 0; }
 .calls-section.compact .calls-name { max-width: 100%; }
 .calls-section.compact .calls-face.pair > * { zoom: .92; }
-
-@media (prefers-reduced-motion: reduce) { .meeting-tile.agent.speaking .meeting-face { animation: none; } }

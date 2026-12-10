@@ -141,13 +141,11 @@ function Uncalled(props: { chat: ConversationSummary }) {
   );
 }
 
-/** A meeting's card: who is in it now and for how long, their faces, and Join (or Open where this device is in). */
-function Room(props: { chat: ConversationSummary; now: number }) {
-  const { chat, now } = props;
+/** A meeting's card: how many are in it now, their faces, and Join (or Open where this device is in). */
+function Room(props: { chat: ConversationSummary }) {
+  const { chat } = props;
   const title = meetingName(chat);
   const who = whoIsIn(meetingMembers(chat.id));
-  // since when: the holder's live state, or the running call among the recent ones
-  const startedAt = liveInChat(chat.id)?.startedAt ?? recentCalls.value?.find((call) => call.conversationId === chat.id && call.state === 'running')?.startedAt;
   const joined = inMeeting(chat.id);
   return (
     <li class={`meeting-card${who.length ? ' live' : ''}`} data-chat={chat.id}>
@@ -155,9 +153,9 @@ function Room(props: { chat: ConversationSummary; now: number }) {
         <span class="calls-face"><ChatFace chat={chat} size={40} /></span>
         <span class="calls-words">
           <span class="calls-name"><span class="calls-title">{title}</span>{chat.unread > 0 && <span class="calls-count"> · {chat.unread} unread</span>}</span>
-          <span class="meeting-card-line tabular">{roomLine(who, startedAt, now)}</span>
+          <span class="meeting-card-line tabular">{roomLine(who)}</span>
           {who.length > 0 && (
-            <span class="meeting-faces" aria-hidden="true">
+            <span class="meeting-faces" role="img" aria-label={who.map((one) => one.name).join(', ')} title={who.map((one) => one.name).join(', ')}>
               {who.slice(0, 5).map((one) => (one.kind === 'agent' ? <AgentFace key={one.id} agentId={one.id} name={one.name} size={22} />
                 : <Avatar key={one.id} name={one.name} seed={one.id} size={22} />))}
             </span>
@@ -180,6 +178,19 @@ async function createRoom(): Promise<void> {
     if (summary) upsertChat(summary);
     openMeeting(chat.id);
   } catch (error) { toastError(error, 'Meeting could not be created'); }
+}
+
+/** A computer's main zone while nothing is open beside the Meetings page: what to do there, and the one action. */
+export function MeetingsEmpty() {
+  return (
+    <div class="main-empty meetings-empty">
+      <div class="calls-empty">
+        <span class="calls-empty-disc"><Icon name="video-camera" size={30} /></span>
+        <p class="muted">Join a meeting or start a new one</p>
+        <button type="button" class="calls-new-button" onClick={() => { void createRoom(); }}><Icon name="plus" size={16} /> New meeting</button>
+      </div>
+    </div>
+  );
 }
 
 export function CallsPage() {
@@ -206,7 +217,7 @@ export function CallsPage() {
         {calls === null ? <p class="muted calls-note">Loading…</p> : recentNote.value && <p class="muted calls-note" role="status">{recentNote.value}</p>}
         <section class="calls-section meetings" aria-label="Meetings">
           <h3 class="calls-day">Meetings <button type="button" class="meeting-new" onClick={() => { void createRoom(); }}>+ New meeting</button></h3>
-          <ul class="calls-list">{rooms.map((chat) => <Room key={chat.id} chat={chat} now={now} />)}</ul>
+          <ul class="calls-list">{rooms.map((chat) => <Room key={chat.id} chat={chat} />)}</ul>
         </section>
         {empty && (query ? <p class="muted calls-note">No calls with “{query}”</p> : (
           <div class="calls-empty">
@@ -223,8 +234,8 @@ export function CallsPage() {
           </section>
         ))}
         {!!others.length && (
-          <section class="calls-section compact" aria-label="Not called yet">
-            <h3 class="calls-day">Not called yet</h3>
+          <section class="calls-section compact" aria-label="Start a call">
+            <h3 class="calls-day">Start a call</h3>
             <ul class="calls-list">{others.map((chat) => <Uncalled key={chat.id} chat={chat} />)}</ul>
           </section>
         )}

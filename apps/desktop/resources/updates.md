@@ -9,6 +9,7 @@ here before it ships (the release check looks for it).
 
 Calls: there is no "Move call here" any more – Join on another of your own devices brings your voice there, and your other device stays in the call quietly (mic off, no sound, its screen or camera still shown); its Join brings the sound back.
 Calls: a call between two people now ends for both when one of them hangs up. A room's meeting never ends for the others when someone leaves, and the room's AI colleagues are there from the first join, listening until they are called on.
+Calls is now called Meetings. The rooms come first, each with how many are in it and one Join button; "+ New meeting" makes a new one. A meeting has its own screen: a tile for every person and AI, your camera or screen, the buttons Mute, Camera, Share, Chat and Leave (each with its word), the room's chat beside it, and a soft sound when someone joins or leaves. Leave takes only you out; the meeting goes on for the others. Calls with one person or a group are further down on the same page.
 Nothing from an older version has to be repaired.
 
 ## 0.3.47

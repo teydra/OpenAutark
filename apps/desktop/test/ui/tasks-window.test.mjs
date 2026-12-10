@@ -104,7 +104,7 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   const chooser = '.task-input [aria-haspopup], .task-input select, .task-input-chips button'; // the row under the field holds times and files only
   assert.equal(await view.locator(chooser).count(), 0, 'nothing to choose in the add-task box: no owner chooser');
   await view.locator('.tasks-side .task-cal .cal-grid').waitFor({ timeout: 15_000 });
-  assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Calls', 'Team'], 'one Tasks destination'); // Calls since 07.12.2026
+  assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Meetings', 'Team'], 'one Tasks destination'); // Calls since 07.12.2026
   assert.equal(await page.locator('.rail .rail-top .icon-button[aria-label="Tasks"]').getAttribute('aria-current'), 'page');
   await shot('tasks-01-empty-light');
 
@@ -311,7 +311,7 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   assert.deepEqual(label, { ellipsis: true, truncated: true, fits: true }, 'long quest title ends inside its chip with an ellipsis');
   await until(async () => (await overflow()) <= 1, `no horizontal page scroll at 390 px (${await overflow()}px)`, 5_000);
   assert.equal(await phone.locator(chooser).count(), 0, 'on the phone too: no owner chooser');
-  assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Calls', 'Team'], 'one Tasks tab');
+  assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Meetings', 'Team'], 'one Tasks tab');
   await shot('tasks-10-phone-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tasks-10-phone-dark');

@@ -5,7 +5,7 @@
 // people, then the agents, those in before those listening), which
 // shared screen takes the stage (the newest; any other one is a tile), how many columns the grid has and how large a tile
 // is (the layout chooses itself from the tile count and the stage's size – no layout menu), and the Meetings page's line
-// of a room ("Ava, Ben · 12 min").
+// of a room ("3 here").
 // Owns: these rules. Never: reads stores, signals or the clock (callers pass them), renders, touches media.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
@@ -159,14 +159,6 @@ export function gridLayout(count: number, width: number, height: number, phone: 
 
 // ------------------------------------------------------------------ the Meetings page
 
-/** "just started", "12 min", "1 h 5 min". */
-export function meetingLength(ms: number): string {
-  const minutes = Math.max(0, Math.floor(ms / 60_000));
-  if (minutes < 1) return 'just started';
-  if (minutes < 60) return `${minutes} min`;
-  return `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60} min` : ''}`;
-}
-
 export interface WhoIsIn { id: string; name: string; kind: 'person' | 'agent' }
 
 /** Who is in a meeting now, from its roster: a person once, however many devices. */
@@ -179,10 +171,7 @@ export function whoIsIn(members: readonly CallMember[]): WhoIsIn[] {
   return [...who.values()];
 }
 
-/** A room's line on the Meetings page: "Ava, Ben +3 · 12 min", or "Nobody here". */
-export function roomLine(who: readonly WhoIsIn[], startedAt: number | undefined, now: number, shown = 3): string {
-  if (!who.length) return 'Nobody here';
-  const names = who.slice(0, shown).map((one) => one.name).join(', ');
-  const more = who.length > shown ? ` +${who.length - shown}` : '';
-  return `${names}${more}${startedAt !== undefined ? ` · ${meetingLength(now - startedAt)}` : ''}`;
+/** A room's line on the Meetings page: "3 here", or "Nobody here" – the faces under it say who. */
+export function roomLine(who: readonly WhoIsIn[]): string {
+  return who.length ? `${who.length} here` : 'Nobody here';
 }

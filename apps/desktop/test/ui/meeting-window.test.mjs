@@ -48,8 +48,8 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
     await app.evaluate(({ BrowserWindow }, [w, h]) => { const [win] = BrowserWindow.getAllWindows(); win.setMinimumSize(320, 480); win.setSize(w, h); }, [width, height]);
     await page.waitForTimeout(700);
   };
-  const PC = [1280, 820];
-  const PHONE = [420, 860];
+  const PC = [1568, 1005];
+  const PHONE = [390, 844];
   /** One screen, light and dark: <name>-light.png, <name>-dark.png. */
   const shot = async (name) => {
     for (const scheme of ['light', 'dark']) {
@@ -68,7 +68,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   const ben = await rpc.call('agents.create', { name: 'Ben', role: 'Social Media', managerId: manager.id });
   const design = await rpc.call('chats.create', { title: 'Design sync', agentIds: [ava.id, ben.id], room: true });
   const standup = await rpc.call('chats.create', { title: 'Standup', agentIds: [ben.id], room: true });
-  await rpc.call('chats.create', { title: 'Leadership', agentIds: [ava.id, ben.id] });
+  const leadership = await rpc.call('chats.create', { title: 'Leadership', agentIds: [ava.id, ben.id] });
   await rpc.call('messages.send', { conversationId: design.id, body: 'The mockups are in the chat.' });
 
   const go = async (hash, selector) => {
@@ -87,6 +87,11 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   const view = page.locator('.meeting-view');
   const tiles = () => page.locator('.meeting-view [data-tile]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-tile')));
   const button = (name) => page.locator('.meeting-controls').getByRole('button', { name, exact: true });
+  const words = async () => (await page.locator('.meeting-control > small').allTextContents()).map((word) => word.trim());
+  const speakingLook = () => page.evaluate(() => {
+    const tile = document.querySelector('[data-tile="agent:agent-ava"]');
+    return { ring: getComputedStyle(tile.querySelector('.meeting-face')).boxShadow, border: getComputedStyle(tile, '::after').borderTopWidth };
+  });
   /** No tile may leave the stage or overlap another one. */
   const laidOut = async (label) => {
     const result = await page.evaluate(() => {
@@ -95,7 +100,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
       const outside = boxes.filter((box) => box.left < stage.left - 1 || box.right > stage.right + 1 || box.top < stage.top - 1 || box.bottom > stage.bottom + 1).length;
       let overlaps = 0;
       boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => { if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlaps += 1; }));
-      const controls = document.querySelector('.meeting-controls').getBoundingClientRect();
+      const controls = document.querySelector('.meeting-controls, .meeting-join-row').getBoundingClientRect(); // not joined: Join
       return { outside, overlaps, controlsShown: controls.bottom <= window.innerHeight + 1 && controls.height > 0, wide: document.documentElement.scrollWidth <= window.innerWidth };
     });
     assert.deepEqual(result, { outside: 0, overlaps: 0, controlsShown: true, wide: true }, label);
@@ -108,11 +113,15 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   const meetings = page.locator('.calls-section[aria-label="Meetings"]');
   assert.equal(await page.locator('.calls-section').first().getAttribute('aria-label'), 'Meetings', 'meetings come first');
   const card = meetings.locator(`.meeting-card[data-chat="${design.id}"]`);
-  assert.match(await card.locator('.meeting-card-line').textContent(), /^Ava, Cleo, Dan · \d+ min$/);
+  assert.equal((await card.locator('.meeting-card-line').textContent()).trim(), '3 here');
+  assert.equal(await card.locator('.meeting-faces').getAttribute('aria-label'), 'Ava, Cleo, Dan');
   assert.equal((await meetings.locator(`.meeting-card[data-chat="${standup.id}"] .meeting-card-line`).textContent()).trim(), 'Nobody here');
   assert.equal(await meetings.locator('.meeting-card[data-chat]').count(), 3, 'the company room and the two rooms; a group is no meeting');
   assert.equal((await meetings.locator(`.meeting-card[data-chat="${standup.id}"] .calls-title`).textContent()).trim(), 'Standup');
   assert.equal(await page.locator(`.calls-section.compact .calls-entry[data-chat="${design.id}"]`).count(), 0, 'the running meeting is one card, not a call row too');
+  assert.equal(await page.locator('.calls-section.compact').last().getAttribute('aria-label'), 'Start a call');
+  assert.match(await page.locator('.meetings-empty').textContent(), /Join a meeting or start a new one/);
+  assert.equal(await page.locator('.meetings-empty').getByRole('button', { name: 'New meeting' }).count(), 1);
   await shot('pc-page');
 
   // ---------------------------------------------------------------- not joined: tiles to look at, one Join
@@ -126,6 +135,12 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.meeting-tile.speaking.person').count(), 0, 'not joined: nobody is heard here');
   await page.locator('.meeting-join').waitFor();
   await laidOut('not joined, PC');
+  const offCentre = () => page.evaluate(() => {
+    const grid = document.querySelector('.meeting-grid').getBoundingClientRect();
+    const last = [...document.querySelectorAll('.meeting-grid > li')].at(-1).getBoundingClientRect();
+    return Math.round(Math.abs((grid.left + grid.right) / 2 - (last.left + last.right) / 2));
+  });
+  assert.ok(await offCentre() <= 1, 'a last row that is not full is centred');
   await shot('pc-not-joined');
   await page.locator('.meeting-join').click();
   await button('Leave').waitFor({ timeout: 10_000 });
@@ -144,7 +159,16 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.global-call-panel').count(), 0, 'no docked call panel beside the meeting');
   assert.equal(await page.locator('.global-call-bar').count(), 0);
   await laidOut('joined, PC');
+  assert.deepEqual(await words(), ['Mute', 'Camera', 'Share', 'Chat'], 'a word under every round button');
+  assert.deepEqual(await speakingLook(), { ring: 'none', border: '3px' }, 'one speaking signal: the tile border, no ring');
   await shot('pc-joined');
+  // the keyboard's place is visible on the dark stage
+  await button('Mute').focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await button('Mute').evaluate((node) => getComputedStyle(node).outlineStyle), 'solid', 'a focus ring on the stage');
+  await shot('pc-focus');
+  await button('Mute').evaluate((node) => node.blur());
   await button('Mute').click();
   await button('Unmute').waitFor();
   assert.equal(await page.locator('[data-tile="person:human"] .meeting-muted').count(), 1);
@@ -202,6 +226,11 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await page.locator('.meeting-empty h3', { hasText: 'Planning' }).waitFor({ timeout: 15_000 });
   assert.match(await page.evaluate(() => location.hash), /^#\/meeting\//);
 
+  // only a room is a meeting: a group at the meeting's address opens as its chat
+  await go(`#/meeting/${leadership.id}`, '.composer');
+  assert.equal(await page.evaluate(() => location.hash), `#/chat/${leadership.id}`);
+  assert.equal(await view.count(), 0);
+
   // ---------------------------------------------------------------- the phone
   await size(...PHONE);
   await demo('meeting');
@@ -210,6 +239,7 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   assert.equal(await page.locator('.tab-bar').count(), 0, 'a meeting is its own screen');
   assert.equal(await page.locator('.meeting-grid').getAttribute('data-columns'), '2');
   await laidOut('joined, phone');
+  assert.deepEqual(await words(), ['Mute', 'Camera', 'Share', 'Chat']);
   await shot('phone-joined');
   await button('Chat').click();
   await page.locator('.mobile-main .composer').waitFor({ timeout: 15_000 });
@@ -222,6 +252,8 @@ test('meetings: the page, the meeting screen on a PC and a phone, the chat besid
   await go(meetingHash, '.meeting-shared');
   await page.locator('.meeting-screen video').waitFor();
   await laidOut('shared screen, phone');
+  assert.deepEqual(await page.locator('.meeting-strip').evaluate((node) => ({ scrolls: node.scrollWidth > node.clientWidth, names: [...node.querySelectorAll('.meeting-name-text')].filter((name) => name.scrollWidth > name.clientWidth || !name.clientWidth).length })),
+    { scrolls: false, names: 0 }, 'four tiles fit the phone strip with their names whole');
   await shot('phone-share');
   await demo('meeting-away');
   await go(meetingHash, '.meeting-join');

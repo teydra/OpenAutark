@@ -5,7 +5,7 @@
 // bottom: the app's header row (the room's name and clock, how many are here, + Add), the dark stage – a thin row with the
 // AI voice notice and the voice switch; the tiles (meeting-model.ts chooses the layout: everyone in a grid, or a shared
 // screen large with the others in a strip); who knocks and who speaks next; the captions or the red Stop banner – and the
-// controls: Mute · Camera · Share · Chat · Leave (the Android app adds its sound button). Not joined: the same tiles,
+// controls: Mute · Camera · Share · Chat · Leave, each with its word under it (the Android app adds its sound button). Not joined: the same tiles,
 // read-only, and one Join. The room's chat stands beside the stage on a PC; a phone opens it as its own page.
 // Owns: this screen's markup and its join/leave tones (meeting-sound.ts). Never: starts or ends audio or video itself
 // (open-meeting.ts, chat/call/call-view.ts), changes the call's state (call-live-store.ts actions), carries media.
@@ -86,6 +86,11 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   // only once the roster is here: the people already in are no news
   useJoinLeaveTones(joined && members.length ? scene.tiles.filter((tile) => tile.kind === 'person').map((tile) => tile.id) : undefined);
 
+  // the chat's room setting alone makes a meeting: any other chat at this address opens as the chat it is
+  const notRoom = !!chat && chat.settings.room !== true;
+  useEffect(() => { if (notRoom) navigate({ view: 'chat', id: conversationId }, { replace: true }); }, [notRoom, conversationId]);
+  if (notRoom) return null;
+
   const join = () => {
     setJoining(true);
     joinMeeting(conversationId).catch((error: unknown) => toastError(error, 'Meeting not joined')).finally(() => setJoining(false));
@@ -110,7 +115,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
   const joinRow = joined ? null : (
     <div class="meeting-join-row">
       <JoinButton busy={joining} onJoin={join} />
-      <Control icon="chat-circle" label="Chat" labelled={false} on={chatOpen && !phone} dot={(chat?.unread ?? 0) > 0 && !chatOpen} onClick={openChat} />
+      <Control icon="chat-circle" label="Chat" on={chatOpen && !phone} dot={(chat?.unread ?? 0) > 0 && !chatOpen} onClick={openChat} />
     </div>
   );
   const knocking = joined && state ? knockingAgents(state) : [];
@@ -165,9 +170,9 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
               <FloorQueue state={state} />
             </div>
           )}
-          {joined && state && (state.stop || caption.length > 0 || loadingVoice) && (
+          {joined && state?.stop && <div class="meeting-stop"><StopBanner state={state} /></div>}
+          {joined && state && (caption.length > 0 || loadingVoice) && (
             <div class="meeting-captions" aria-live="polite">
-              {state.stop && <StopBanner state={state} />}
               {loadingVoice && <p class="meeting-caption">{voiceLoadingLine(Object.values(speechPulls.value)) ?? CANNOT_SPEAK}</p>}
               {caption.map((line) => (
                 <p key={line.key} class={`meeting-caption${line.partial ? ' partial' : ''}`}>
@@ -178,7 +183,7 @@ export function MeetingView(props: { conversationId: string; phone: boolean }) {
           )}
           {joined && (
             <Controls
-              conversationId={conversationId} muted={muted} chatOpen={chatOpen && !phone} unread={chat?.unread ?? 0} phone={phone}
+              conversationId={conversationId} muted={muted} chatOpen={chatOpen && !phone} unread={chat?.unread ?? 0}
               onChat={openChat} onLeave={() => { leaveMeeting(conversationId, callId); setChatOpen(false); }}
             />
           )}
@@ -226,7 +231,7 @@ function Grid(props: { tiles: Tile[]; phone: boolean }) {
   return (
     <div class="meeting-grid-box" ref={box}>
       {layout.width > 0 && (
-        <ul class="meeting-grid" aria-label="In the meeting" data-columns={layout.columns} style={{ gridTemplateColumns: `repeat(${layout.columns}, ${layout.width}px)`, gridAutoRows: `${layout.height}px`, gap: `${TILE_GAP}px` }}>
+        <ul class="meeting-grid" aria-label="In the meeting" data-columns={layout.columns} style={{ width: `${layout.columns * layout.width + (layout.columns - 1) * TILE_GAP}px`, gap: `${TILE_GAP}px`, '--tile-width': `${layout.width}px`, '--tile-height': `${layout.height}px` }}>
           {props.tiles.map((tile) => <TileView key={tile.key} tile={tile} face={face} />)}
         </ul>
       )}
@@ -296,7 +301,7 @@ function ScreenTile(props: { tile: Tile; conversationId: string }) {
 
 // ------------------------------------------------------------------ controls
 
-function Control(props: { icon: IconName; label: string; labelled: boolean; on?: boolean; tone?: 'off' | 'leave'; dot?: boolean; word?: string; onClick(): void }): VNode {
+function Control(props: { icon: IconName; label: string; on?: boolean; tone?: 'off' | 'leave'; dot?: boolean; word?: string; onClick(): void }): VNode {
   return (
     <span class="meeting-control">
       <button
@@ -307,37 +312,37 @@ function Control(props: { icon: IconName; label: string; labelled: boolean; on?:
         {props.tone === 'leave' && <span class="meeting-leave-word">Leave</span>}
         {props.dot && <span class="meeting-dot" aria-hidden="true" />}
       </button>
-      {props.labelled && props.tone !== 'leave' && <small aria-hidden="true">{props.word ?? props.label}</small>}
+      {props.tone !== 'leave' && <small aria-hidden="true">{props.word ?? props.label}</small>}
     </span>
   );
 }
 
-function Controls(props: { conversationId: string; muted: boolean; chatOpen: boolean; unread: number; phone: boolean; onChat(): void; onLeave(): void }) {
-  const { conversationId, muted, phone } = props;
+function Controls(props: { conversationId: string; muted: boolean; chatOpen: boolean; unread: number; onChat(): void; onLeave(): void }) {
+  const { conversationId, muted } = props;
   const share = callShare.value?.conversationId === conversationId ? callShare.value.kind : undefined;
   const routes = phoneRoutes.value;
   const next = nextRoute(routes); // the Android app: one tap to the phone's next sound route
   return (
     <div class="meeting-controls" role="toolbar" aria-label="Meeting controls">
       <span class="meeting-mute">
-        <Control icon={muted ? 'microphone-slash' : 'microphone'} label={muted ? 'Unmute' : 'Mute'} labelled={phone} on={muted} tone={muted ? 'off' : undefined} onClick={() => setCallMuted(!muted)} />
+        <Control icon={muted ? 'microphone-slash' : 'microphone'} label={muted ? 'Unmute' : 'Mute'} on={muted} tone={muted ? 'off' : undefined} onClick={() => setCallMuted(!muted)} />
         <AudioPicker compact />
       </span>
       {canShare('camera') && (
         <Control
-          icon={share === 'camera' ? 'video-camera' : 'video-camera-slash'} label={share === 'camera' ? 'Turn camera off' : 'Turn camera on'} word="Camera" labelled={phone} on={share === 'camera'}
+          icon={share === 'camera' ? 'video-camera' : 'video-camera-slash'} label={share === 'camera' ? 'Turn camera off' : 'Turn camera on'} word="Camera" on={share === 'camera'}
           onClick={() => { if (share === 'camera') stopShare(conversationId); else void toggleShare(conversationId, 'camera'); }}
         />
       )}
       {canShare('screen') && (
         <Control
-          icon="monitor-arrow-up" label={share === 'screen' ? 'Stop sharing' : 'Share screen'} word="Share" labelled={phone} on={share === 'screen'}
+          icon="monitor-arrow-up" label={share === 'screen' ? 'Stop sharing' : 'Share screen'} word="Share" on={share === 'screen'}
           onClick={() => { if (share === 'screen') stopShare(conversationId); else void toggleShare(conversationId, 'screen'); }}
         />
       )}
-      {next && <Control icon={routes?.current === 'speaker' ? 'speaker-high' : 'phone'} label={routeToggleHint(routes)} word={audioControlLabel(routes)} labelled={phone} on={routes?.current === 'speaker'} onClick={() => setPhoneRoute(next)} />}
-      <Control icon="chat-circle" label="Chat" labelled={phone} on={props.chatOpen} dot={props.unread > 0 && !props.chatOpen} onClick={props.onChat} />
-      <Control icon="phone-disconnect" label="Leave" labelled={phone} tone="leave" onClick={props.onLeave} />
+      {next && <Control icon={routes?.current === 'speaker' ? 'speaker-high' : 'phone'} label={routeToggleHint(routes)} word={audioControlLabel(routes)} on={routes?.current === 'speaker'} onClick={() => setPhoneRoute(next)} />}
+      <Control icon="chat-circle" label="Chat" on={props.chatOpen} dot={props.unread > 0 && !props.chatOpen} onClick={props.onChat} />
+      <Control icon="phone-disconnect" label="Leave" tone="leave" onClick={props.onLeave} />
     </div>
   );
 }

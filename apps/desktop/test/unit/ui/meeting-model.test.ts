@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CallMember } from '../../../src/shared/model/call.ts';
 import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
-import { gridColumns, gridLayout, meetingLength, meetingScene, roomLine, shareKey, trackShares, whoIsIn, PHONE_MIN_HEIGHT, type MeetingInput } from '../../../src/ui/meeting/meeting-model.ts';
+import { gridColumns, gridLayout, meetingScene, roomLine, shareKey, trackShares, whoIsIn, PHONE_MIN_HEIGHT, type MeetingInput } from '../../../src/ui/meeting/meeting-model.ts';
 import { cueGate, meetingCue } from '../../../src/ui/meeting/meeting-sound.ts';
 
 const NOW = 1_800_000_000_000;
@@ -114,15 +114,12 @@ test('on a phone tiles fill the width, at most 4:5 tall, squat to fit and the st
   assert.equal(gridLayout(10, 408, 400, true).height, PHONE_MIN_HEIGHT);
 });
 
-test('a room\'s line: who is in once each, how long, or nobody', () => {
+test('a room\'s line: how many are in, each once, or nobody', () => {
   const who = whoIsIn(MEMBERS);
   assert.deepEqual(who.map((one) => one.name), ['Ben', 'Ava', 'Cleo', 'Mia']);
-  assert.equal(roomLine(who, NOW - 12 * 60_000, NOW), 'Ben, Ava, Cleo +1 · 12 min');
-  assert.equal(roomLine(who.slice(0, 2), undefined, NOW), 'Ben, Ava');
-  assert.equal(roomLine([], undefined, NOW), 'Nobody here');
-  assert.equal(meetingLength(20_000), 'just started');
-  assert.equal(meetingLength(65 * 60_000), '1 h 5 min');
-  assert.equal(meetingLength(120 * 60_000), '2 h');
+  assert.equal(roomLine(who), '4 here', 'Mia on two devices counts once');
+  assert.equal(roomLine(who.slice(0, 1)), '1 here');
+  assert.equal(roomLine([]), 'Nobody here');
 });
 
 test('the tones: none at first sight or for the own person, join wins over leave', () => {

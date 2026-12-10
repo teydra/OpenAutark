@@ -48,7 +48,7 @@ import { Settings, settingsSectionTitle } from '../settings/Settings.tsx';
 import { SettingsNav, settingsNavHeader } from '../settings/SettingsNav.tsx';
 import { chatRouteAllowed } from './gates.ts';
 import { MeetingView } from '../meeting/MeetingView.tsx'; // 3.1.184: #/meeting/<chatId>
-import { CallsPage, callsListHeader } from '../calls/CallsPage.tsx'; // Calls rebuilt 07.12.2026: #/calls; 3.1.91: the list beside the chat it opens
+import { CallsPage, MeetingsEmpty, callsListHeader } from '../calls/CallsPage.tsx'; // Calls rebuilt 07.12.2026: #/calls; 3.1.91: the list beside the chat it opens
 
 /** A zone's header row as data (lib/header.tsx props; the frame sets the zone). */
 export type HeaderSource = () => HeaderProps;
@@ -128,7 +128,7 @@ function mainView(current: Route): ZoneView {
     case 'chats': return { key: 'chats', body: h('div', { class: 'main-empty' }), header: EMPTY_CHATS };
     case 'team': return teamBody(current);
     case 'settings': return { key: 'settings', body: h(Settings, null) };
-    case 'calls': return current.chat ? chatBody(current.chat) : { key: 'calls', body: h('div', { class: 'main-empty' }), header: EMPTY_CHATS }; // 3.1.91: the chat a call opened
+    case 'calls': return current.chat ? chatBody(current.chat) : { key: 'calls', body: h(MeetingsEmpty, null), header: EMPTY_CHATS }; // 3.1.91: the chat a call opened
     default: return current.task ? taskBody(current.task) : tasksBody();
   }
 }
