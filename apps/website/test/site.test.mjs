@@ -269,8 +269,8 @@ test('after a version switch the built site names the previous release only in i
   assert.ok(!('analytics' in facts.privacy), 'no ambiguous analytics key');
   assert.equal(facts.privacy.individualTracking, false);
   assert.deepEqual(Object.keys(facts.privacy.anonymousUsageCounts).slice(0, 5), ['what', 'desktop', 'android', 'iphone', 'website']);
-  assert.match(facts.privacy.anonymousUsageCounts.desktop, /always on, no switch/);
-  assert.match(facts.privacy.anonymousUsageCounts.android, /switch under Settings/);
+  assert.match(facts.privacy.anonymousUsageCounts.desktop, /Count my use anonymously/);
+  assert.match(facts.privacy.anonymousUsageCounts.android, /Count my use anonymously/);
   assert.match(facts.privacy.anonymousUsageCounts.iphone, /sends no usage signal/);
   for (const f of ['llms.txt', 'llms-full.txt', 'facts.json']) assert.ok(!/no analytics/i.test(readFileSync(join(siteDir, f), 'utf8')), `${f}: no unqualified "no analytics"`);
 });

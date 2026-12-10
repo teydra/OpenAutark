@@ -57,9 +57,10 @@ test('the device sends feedback directly and keeps temporary delivery failures i
   assert.doesNotMatch(html, /passes it to your computer|report sent from your computer is also saved there/);
 });
 
-test('usage counting is always on on a computer, the phone has its own switch, the iPhone app sends none', () => {
+test('usage counting has one switch for all devices, "Count my use anonymously"; the iPhone app sends none', () => {
   const html = privacy(release.fallback);
-  for (const phrase of ['iPhone app does not send its own usage signal', 'phone has its own switch', 'Always on', 'on how many of the last 7 days']) assert.ok(html.includes(phrase), phrase);
+  for (const phrase of ['iPhone app does not send its own usage signal', 'Count my use anonymously', 'One switch', 'for all your devices', 'AUTARK_NO_COUNT', 'on how many of the last 7 days']) assert.ok(html.includes(phrase), phrase);
+  assert.ok(!html.includes('phone has its own switch') && !html.includes('Always on'));
   assert.ok(!html.includes('Linux, Android or iPhone'));
 });
 

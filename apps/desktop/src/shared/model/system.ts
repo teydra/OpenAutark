@@ -23,9 +23,9 @@ export interface LibrarySettings {
   publish: boolean;
 }
 
-/** 25.11.2026: the anonymous usage count (runtime/usage, README › What Autark counts). Each PC keeps its own switch: it never travels with the settings sync. */
+/** 25.11.2026: the anonymous usage count (runtime/usage, README › What Autark counts). One switch for all of the person's devices: it travels with the settings sync (the Android app follows it, ui/pwa/usage-sync.ts). */
 export interface UsageSettings {
-  /** This PC adds 1 to our hourly counter when it is used – no id, no version, no content (default on). */
+  /** This PC adds 1 to our hourly counter when it is used – no id, no version, no content (default on; false: no device of the person counts). */
   count: boolean;
 }
 
