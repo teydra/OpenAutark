@@ -5,9 +5,24 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
-## 0.3.46
+## 0.3.48
 
 Secrets: Settings › Secrets has a new button, "Find browser passwords". It looks for the passwords your browsers saved on this PC and takes the ones you choose into the encrypted catalog, so your agents can sign in to sites for you without asking each time. Chrome, Chromium, Brave, Edge, Vivaldi and Opera are read straight from their own files on Linux and macOS (every profile is its own line; a profile is only read after you pick it and tap). Where a browser protects its passwords (all of them on Windows, and Firefox everywhere), tap Export… next to it: the browser opens and you click Export passwords there (Chrome and the like do not let another program open that page, so Autark copies its address for you to paste; Firefox opens it by itself). Autark takes the file from Downloads, Documents or the Desktop, whatever your language names it, imports it, deletes it and tells you where it was. You never pick a file, and a CSV that was already there is left alone. Only the site's address is saved with a login, never a page title or a longer link. Logins you already have are merged, not doubled, and the new ones sync to your linked PCs like every saved login. Your agents sign in nowhere to test them unless you tick that box. If a browser's passwords cannot be opened (for example the keyring on this PC is not the one the browser used), the panel says so. The first-run setup has a new last step after the safety choice, "Bring in your saved passwords?", that you can skip. Nothing is read until you tap, and agents cannot start it.
+
+## 0.3.47
+
+Calls: when the live voice goes mute or drops before it said anything, the lines an AI gave it (call.say) are no longer lost: the free voice takes over after a few seconds and says them. Before, the call could stay silent.
+Nothing from an older version has to be repaired.
+
+## 0.3.46
+
+Chat: when an AI finishes work you asked for, it is now told that its closing words are a message to you, so it writes them to you as "you", with only the result, a question only you can answer or a step only you can take – not a report about you or team news. When it already posted a normal message to that chat after your line, the closing words are not posted a second time; a quiet note or a message into another chat no longer counts as your answer.
+First start: the Manager's greeting now says you can type your first small job, or press the microphone below and say it.
+Models: switching an account off in Settings › Models (or asking an agent to pause it) is clearly for this company only. Other companies on the same PC keep their own switch for that sign-in, so a plan that belongs to one company (for example a customer's) can be switched off in all the others. It already worked like this; now the switch and the agents' tool say so.
+Letters: a finished letter now always comes with its PDF to print, also when you did not ask for a file, and it says only what you asked it to say. A letter shown as a web page (.html) now has a Print button too.
+Models: when an AI plan's program (Google's Antigravity, for example) answers only with its own ⚠ notice that the quota is used up or the licence is not valid, Autark now treats that as a failed account, not as the AI's answer: the notice is no longer posted as the AI's message, and with a used-up quota the work goes on with another model.
+Meetings: when the model that decides who speaks up does not run on a ChatGPT plan (for example Claude Haiku), Autark now gets it ready as the meeting starts instead of on your first sentence. Before, that first sentence and now and then a later one took too long, so nobody besides the one already talking joined in.
+Nothing from an older version has to be repaired.
 
 ## 0.3.45
 
@@ -61,7 +76,7 @@ GitHub: Settings › Apps › GitHub › Sign in connects GitHub in one step (a 
 Connected apps: Settings › Apps lists Miro, Netlify and Microsoft Learn; an agent asked to connect something reads the same list first.
 Home Assistant and other apps on the home network (for example http://homeassistant.local:8123) connect over plain http when the person adds the address themselves in Settings › Apps.
 Permissions: after the person answers a permission ask with Allow once, Always or Decline in the ask's own view, the app goes back to the chat that asked; a waiting agent points to the open ask, not to Settings.
-Secure mode: a permission ask held only because of Secure mode says so on its card, with a one-tap Switch to Trust AI; after the switch, the asks whose step then ran close by themselves. The first-setup button reads "Start with Trust AI".
+Secure mode: a permission ask held only because of Secure mode says so on its card, with a link to Settings › Security, where you can switch to Trust AI; after the switch, the asks whose step then ran close by themselves. The first-setup button reads "Start with Trust AI".
 Phone: the red recording bar says to tap ✓ Done when the code or pattern is entered, and its buttons fit small screens.
 Nothing from an older version has to be repaired.
 

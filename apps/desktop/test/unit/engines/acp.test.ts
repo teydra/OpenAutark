@@ -197,6 +197,33 @@ test('acp: stopReason mapping and prompt errors (limit, sign-in, crash)', async 
   }
 });
 
+test('acp: a CLI notice in place of an answer is a limit or a refusal, never posted (10.12.2026)', async () => {
+  const say = (text: string) => (t: FakeAcpTurn) => { t.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }); t.end(); };
+  const quota = '\u26A0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 139h14m29s.';
+  const license = '\u26A0 You do not have a valid license of this product. Please contact your administrator to request a license. (#3501)';
+  const cases: Array<[string, string, string | undefined]> = [
+    [quota, 'limit', 'rate_limited'],
+    [`${quota}\n\n${quota}`, 'limit', 'rate_limited'],
+    [license, 'error', 'unavailable'],
+    ['Your quota for the week is almost used up; here is the plan.', 'done', undefined],
+    [`\u26A0 Careful: this deletes the folder.\n\nDone, the folder is gone.`, 'done', undefined],
+  ];
+  for (const [text, stop, code] of cases) {
+    const { engine } = setup({ onPrompt: say(text) });
+    const result = await engine.run(turnInput().input);
+    assert.equal(result.stop, stop, text);
+    assert.equal(result.error?.code, code, text);
+    if (stop !== 'done') assert.equal(result.text, '', 'a notice is never posted as the agent\'s line');
+    else assert.equal(result.text, text.trim());
+    await engine.dispose();
+  }
+  const { engine } = setup({ onPrompt: say(quota) });
+  const result = await engine.run(turnInput().input);
+  const wait = result.error?.retryAfterMs;
+  assert.ok(wait && wait > 138 * 3_600_000 && wait < 140 * 3_600_000, `the reset from the notice: ${wait}`);
+  await engine.dispose();
+});
+
 test('acp: an auth error on session/new gives unavailable; checkAccount says needs_login', async () => {
   const { engine } = setup({ handle: (msg, reply) => (msg.method === 'session/new' ? (reply.error(-32000, 'Authentication required'), true) : false) });
   const result = await engine.run(turnInput().input);
