@@ -14,12 +14,14 @@ import { SECURITY_LABELS } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import type { Db } from '../db/database.ts';
+import type { RunItem } from '../../shared/model/runs.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { isFinished } from '../../shared/model/tasks.ts';
 
 const PREFIX = 'apr:';
 const ANSWERS: readonly ApprovalAnswer[] = ['once', 'setting', 'place', 'decline'];
 
-type TodoServices = Partial<Pick<RuntimeServices, 'tasks' | 'log' | 'devices'>>;
+type TodoServices = Partial<Pick<RuntimeServices, 'tasks' | 'log' | 'devices' | 'runs'>>;
 
 /** The PC whose rules closed it (Umzug 21.11.2026: each PC keeps its own mode; the to-do reaches every PC). */
 function pcName(s: TodoServices): string {
@@ -58,12 +60,44 @@ export function approvalNotes(request: Pick<ApprovalRequest, 'capability'>, pc: 
   return bySecure ? secureNotes(pc) : `${SECURITY_LABELS[request.capability]} is closed on ${pc} until you answer.`;
 }
 
-/** Makes the to-do; its id, or undefined where there is no task service (tests, a headless start before it). `bySecure`: Secure mode itself holds the step. */
-export function openApprovalTodo(s: TodoServices, request: ApprovalRequest & { taskId?: string }, bySecure = false): string | undefined {
+/** The task a journaled tasks.add result names (its JSON part; another text line may stand in front); undefined when it cannot be read. */
+function addedId(item: RunItem): string | undefined {
+  const content = (item.data.output as { content?: Array<{ text?: unknown }> } | undefined)?.content ?? [];
+  for (const part of content) {
+    if (typeof part.text !== 'string') continue;
+    try { const { taskId } = JSON.parse(part.text) as { taskId?: unknown }; if (typeof taskId === 'string') return taskId; } catch { /* not the JSON part */ }
+  }
+  return undefined;
+}
+
+/**
+ * The work a step held in a chat turn is for – such a turn has no task of its own (10.12.2026, task 24.1.16, Sara's Gerda
+ * case on 0.3.44: "make yourself a task and list my Documents" – the step was held in the chat turn, and the to-do the agent
+ * had just made said only "open"): the one unfinished to-do this turn added for its own agent (open, or already waiting).
+ * Read from the turn's journal, not by time: split parts run beside it under the same agent id. None or several: no guess.
+ */
+function madeThisTurn(s: TodoServices, agentId: string, runId: string): string | undefined {
+  try {
+    const made = (s.runs?.items(runId) ?? []).flatMap((item) => {
+      if (item.kind !== 'tool_result' || item.name !== 'tasks.add' || !item.data.ok) return [];
+      const id = addedId(item);
+      const task = id ? s.tasks!.get(id) : undefined;
+      return task && !isFinished(task.status) && task.assigneeId === agentId && task.kind !== 'quest' ? [task.id] : [];
+    });
+    return new Set(made).size === 1 ? made[0] : undefined;
+  } catch (error) {
+    s.log?.warn('held step not linked to a to-do', { agentId, error: String(error) });
+    return undefined;
+  }
+}
+
+/** Makes the to-do; its id, or undefined where there is no task service (tests, a headless start before it). `bySecure`: Secure mode itself holds the step; `runId`: the turn that was held. */
+export function openApprovalTodo(s: TodoServices, request: ApprovalRequest & { taskId?: string }, bySecure = false, runId?: string): string | undefined {
   if (!s.tasks) return undefined;
   // the client id, the widget is the runtime's, and the room that asked (tasks/create.ts CreateOptions)
   const room = request.chatId ?? request.taskId;
-  const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true, ...(room ? { askedIn: room } : {}), ...(request.taskId ? { askedFor: request.taskId } : {}) }; // askedFor: the work task that waits – its lists say so while this to-do is open
+  const work = request.taskId ?? (runId ? madeThisTurn(s, request.agentId, runId) : undefined); // the work that waits – its lists say so while this to-do is open
+  const options = { clientId: `${PREFIX}${request.id}`, runtimeWidget: true, ...(room ? { askedIn: room } : {}), ...(work ? { askedFor: work } : {}) };
   const view = s.tasks.create({
     title: (request.place?.kind === 'site' && request.capability === 'web' ? questionOf(request) : `${request.agentName} asks: ${request.summary}`).slice(0, 200), assigneeKind: 'human', widget: approvalWidget(request),
     notes: approvalNotes(request, pcName(s), bySecure), createdBy: SYSTEM_ID, priority: 1,
