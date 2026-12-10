@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BrowserSource } from '../../../src/shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../../src/shared/model/security.ts';
-import { leftLine, reasonLines, sourceText, startTicks, takeIds, takenLines, timeoutLine } from '../../../src/ui/settings/browser-import.ts';
+import { fileLine, leftLine, reasonLines, sourceText, startTicks, takeIds, takenLines, timeoutLine } from '../../../src/ui/settings/browser-import.ts';
 import { CARDS, nextStep, previousStep, stepText } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const sources: BrowserSource[] = [
@@ -49,7 +49,7 @@ test('after a cancel or timeout the panel names the exported files still in Down
   assert.equal(leftLine([]), undefined);
   assert.equal(leftLine(['Chrome Passwords.csv']), 'This exported file is still on this PC – delete it, it holds passwords as plain text: Chrome Passwords.csv');
   assert.match(leftLine(['a.csv', 'b.csv'])!, /^These exported files are .* delete them, .*: a\.csv, b\.csv$/);
-  assert.equal(timeoutLine('Firefox', false), 'No export file from Firefox arrived. Click Export… to try again.');
+  assert.equal(timeoutLine('Firefox', false), 'No export file from Firefox arrived in Downloads, Documents or the Desktop. Click Export… to try again.');
   assert.equal(timeoutLine('Firefox', true), 'Nothing was imported from Firefox');
 });
 
@@ -81,3 +81,10 @@ test('the summary line says the logins are checked only when the person ticked t
   assert.match(takenLines([result], true)[0], /Manager now names, describes and checks them\./);
 });
 
+
+test('after the import the panel says where the exported file was – or that it is still there', () => {
+  assert.equal(fileLine({ path: 'C:\\Users\\probe\\Desktop\\Passwords.csv', kept: false }), 'The exported file was C:\\Users\\probe\\Desktop\\Passwords.csv – Autark imported and deleted it.');
+  assert.equal(fileLine({ path: 'a.csv', kept: true }), 'The exported file is still at a.csv – delete it, it holds passwords as plain text.');
+  const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
+  assert.match(panel, /const \{ outcome, result, file, left \}[\s\S]*importLine\(result, 'browser', check\)[\s\S]*fileLine\(file\)/);
+});

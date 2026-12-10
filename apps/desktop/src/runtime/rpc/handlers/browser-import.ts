@@ -2,8 +2,8 @@
 // lists the browsers on this PC (a direct one with its login count – counted, nothing unlocked); secrets.browserImport reads
 // the direct sources the person ticked into the vault, once per source through the one import path (secrets/import.ts
 // importParsed) and answers one SecretImportSummary each – the panel joins their importLine like the lines of several files;
-// secrets.browserExport runs the guided export of one browser (open it, take the CSV from Downloads or Documents, import,
-// delete it) and ends when the file is imported, the person cancelled (secrets.browserCancel) or the wait is over.
+// secrets.browserExport runs the guided export of one browser (open it, take the CSV from Downloads, Documents or the
+// Desktop, import, delete it, say where it was) and ends when the file is imported, the person cancelled (secrets.browserCancel) or the wait is over.
 // Declared 'person' (the person's own step in EVERY mode, also Trust AI – security review 09.12.2026: "read all my browser
 // passwords" is the one call an agent's `wf` must never make) and secure: only the person's click starts a read; these are no
 // agent tools either (tools/builtin/secrets.ts has none of them; test/unit/secrets/browser-import.test.ts keeps it so).
@@ -13,7 +13,7 @@
 
 import path from 'node:path';
 import { WorkforceError } from '../../../shared/errors.ts';
-import type { BrowserSource, GuidedResult } from '../../../shared/model/browser-export.ts';
+import { keptLine, type BrowserSource, type ExportedFile, type GuidedResult } from '../../../shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../../shared/model/security.ts';
 import { browserTmpDir } from '../../secrets/browser-copy.ts';
 import { launchBrowser, leftExports, runGuidedExport } from '../../secrets/browser-export-guided.ts';
@@ -35,11 +35,11 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     const env = base();
     return { ...env, tmp: env.tmp ?? browserTmpDir(ctx.services.paths.temp) };
   };
-  /** Downloads and Documents as the OS names them (the app asks Electron); headless: the home folder's own. */
+  /** Downloads, Documents and the Desktop as the OS names them (the app asks Electron); headless: the home folder's own. */
   const exportFolders = async (ctx: HandlerContext, env: BrowserRpcEnv): Promise<string[]> => {
     if (env.folders) return env.folders;
     const own = await ctx.services.host.userFolders?.().catch(() => undefined);
-    return own ? [own.downloads, own.documents] : [path.join(env.home, 'Downloads'), path.join(env.home, 'Documents')];
+    return own ? [own.downloads, own.documents, own.desktop] : ['Downloads', 'Documents', 'Desktop'].map((name) => path.join(env.home, name));
   };
   /** The guided export that waits now (one at a time; a new one ends the older). */
   let waiting: AbortController | undefined;
@@ -66,7 +66,7 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
   });
 
   table.add('secrets.browserExport', { agent: 'person', secure: true, params: {
-    type: 'object', description: 'the guided export of one browser: opens it (Firefox: on its export page), waits for the exported CSV in Downloads or Documents (only one written after this call), imports it and deletes it. Ends when imported, cancelled or after 10 minutes. Never a value.',
+    type: 'object', description: 'the guided export of one browser: opens it (Firefox: on its export page), waits for the exported CSV in Downloads, Documents or the Desktop (only one written after this call), imports it, deletes it and names where it was. Ends when imported, cancelled or after 10 minutes. Never a value.',
     properties: { id: { type: 'string', maxLength: 128 }, check: { type: 'boolean', description: 'true: the Manager also signs in with the new logins to check them (the person ticked it); default no sign-in.' } }, required: ['id'], additionalProperties: false,
   } }, async (params, ctx) => {
     const env = envOf(ctx);
@@ -79,19 +79,22 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     const hangup = () => mine.abort();
     ctx.signal.addEventListener('abort', hangup, { once: true });
     let result: SecretImportSummary | undefined;
+    let file: ExportedFile | undefined;
     const folders = await exportFolders(ctx, env);
     const since = Date.now();
     try {
       const outcome = await runGuidedExport({
         folders, browser: source.browser, since, signal: mine.signal,
+        taken: (one) => { file = one; },
         launch: () => (env.launch ?? ((one) => launchBrowser(one, env.platform)))(source),
         take: async (parsed, fileName) => { result = startReview(ctx.services, await importParsed(ctx.services.secrets, parsed, { fileName, now: ctx.services.clock.now(), fromBrowser: true }), check); },
       });
       const left = outcome === 'imported' ? [] : leftExports(folders, since); // a plaintext CSV that arrived and was not imported: the panel names it
-      return { outcome, ...(result ? { result } : {}), ...(left.length ? { left } : {}) } satisfies GuidedResult<SecretImportSummary>;
+      return { outcome, ...(result ? { result } : {}), ...(file ? { file } : {}), ...(left.length ? { left } : {}) } satisfies GuidedResult<SecretImportSummary>;
     } catch (error) {
       if (error instanceof WorkforceError) throw error;
-      throw new WorkforceError('bad_request', (error as Error).message);
+      const still = file?.kept ? ` ${keptLine(file.path)}` : ''; // the import failed and the plain-text file is still there
+      throw new WorkforceError('bad_request', `${(error as Error).message}${still}`);
     } finally {
       ctx.signal.removeEventListener('abort', hangup);
       if (waiting === mine) waiting = undefined;

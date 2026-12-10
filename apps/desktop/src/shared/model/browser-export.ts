@@ -10,7 +10,7 @@ export type BrowserKind = 'chrome' | 'chromium' | 'brave' | 'edge' | 'vivaldi' |
 /** Where each browser or manager exports its passwords (an export goes in with Choose file…, a drop or the guided Export…). */
 export const EXPORT_SOURCES: ReadonlyArray<[string, string]> = [
   ['Chrome, Brave, Opera, Vivaldi', 'chrome://password-manager/settings › Export passwords'],
-  ['Edge', 'edge://wallet/passwords › Settings › Export passwords'],
+  ['Edge', 'edge://settings/autofill/passwords › ⋯ next to Passwords › Export passwords'],
   ['Firefox', 'about:logins › ⋯ › Export passwords'],
   ['Safari', 'File › Export › Passwords'],
   ['Password managers', 'Bitwarden, 1Password, KeePass, LastPass, Dashlane, Proton Pass, NordPass: export as CSV (Bitwarden also JSON)'],
@@ -30,12 +30,11 @@ export function exportAddress(browser: BrowserKind): string {
  */
 export const opensExportPage = (browser: BrowserKind): boolean => browser === 'firefox';
 
-/** The one line the panel shows after Export… opened the browser – what to do there; `copied`: the page's address is on the clipboard. */
+/** The one line the panel shows after Export… opened the browser – what to do there; `copied`: the page's address is on the clipboard (else the line names it). Edge has Export in the ⋯ menu next to "Passwords" (Edge 158, 10.12.2026). */
 export function exportInstruction(browser: BrowserKind, copied = false): string {
-  const rest = 'save the file where the dialog suggests – Autark does the rest. It may ask for your PIN or password.';
-  if (opensExportPage(browser)) return `In the window that opened, click ⋯ › Export logins and ${rest}`;
-  const click = browser === 'edge' ? 'Settings › Export passwords' : 'Export passwords';
-  return `In the window that opened, paste ${exportAddress(browser)}${copied ? ' (copied)' : ''} into the address bar, press Enter, click ${click} and ${rest}`;
+  if (opensExportPage(browser)) return 'In the window that opened, click ⋯ › Export logins and save the file where the dialog suggests – Autark does the rest. It may ask for your PIN or password.';
+  const click = browser === 'edge' ? '⋯ next to Passwords › Export passwords' : 'Export passwords';
+  return copied ? `Paste this in the address bar (Ctrl+V, Enter), then click ${click}.` : `Type ${exportAddress(browser)} in the address bar (Enter), then click ${click}.`;
 }
 
 /**
@@ -55,7 +54,7 @@ export interface BrowserSource {
   browser: BrowserKind;
   /** As the person knows it: "Chrome", "Chrome (Work)", "Firefox". */
   label: string;
-  /** direct: read from the browser's own files here; guided: the browser exports a file and Autark takes it from Downloads. */
+  /** direct: read from the browser's own files here; guided: the browser exports a file and Autark takes it from Downloads, Documents or the Desktop. */
   method: 'direct' | 'guided';
   /** guided: the page Export… opens. */
   page?: string;
@@ -64,5 +63,11 @@ export interface BrowserSource {
 /** What the guided export came to (secrets.browserExport): the import's results, or why none. */
 export type GuidedOutcome = 'imported' | 'cancelled' | 'timeout';
 
-/** The answer of secrets.browserExport: how it ended, the import's summary, and – when no import happened – the password CSVs still in Downloads or Documents (their paths). */
-export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; left?: string[] }
+/** The exported file Autark took: where it was; `kept`: it could not be deleted and is still there. */
+export interface ExportedFile { path: string; kept: boolean }
+
+/** The words for an exported file that could not be deleted. */
+export const keptLine = (file: string): string => `The exported file is still at ${file} – delete it, it holds passwords as plain text.`;
+
+/** The answer of secrets.browserExport: how it ended, the import's summary and the file it came from, and – when no import happened – the password CSVs still in Downloads, Documents or the Desktop (their paths). */
+export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; left?: string[] }

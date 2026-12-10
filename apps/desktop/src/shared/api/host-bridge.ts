@@ -67,7 +67,7 @@ export interface HostOps {
   'repair.relaunch': { args: Record<string, never>; result: { ok: true } };
   'repair.downloads': { args: Record<string, never>; result: { path: string } };
   /** The person's own Downloads and Documents as the OS names them (redirected to OneDrive, localized): where a browser's password export lands (secrets/browser-export-guided.ts). */
-  'user.folders': { args: Record<string, never>; result: { downloads: string; documents: string } };
+  'user.folders': { args: Record<string, never>; result: { downloads: string; documents: string; desktop: string } };
   'runtime.restart': { args: Record<string, never>; result: { ok: true } };
   /** MM7: before `ready` – the runtime applies a staged restore (copies the data in), so main waits longer for `ready`. Answered by RuntimeHost. */
   'runtime.booting': { args: { reason: 'restore' }; result: { ok: true } };

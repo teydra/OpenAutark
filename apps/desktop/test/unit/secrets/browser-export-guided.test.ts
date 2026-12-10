@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -202,6 +202,7 @@ test('secrets.browserExport: opens the page, imports the CSV into the catalog, d
     assert.deepEqual(opened, [exportAddress('firefox')]);
     assert.equal(answer.outcome, 'imported');
     assert.deepEqual([answer.result?.format, answer.result?.added], ['Firefox', 1]);
+    assert.deepEqual((answer as { file?: unknown }).file, { path: path.join(t.downloads, 'logins.csv'), kept: false }, 'the answer says where the file was');
     assert.deepEqual(readdirSync(t.downloads), []);
     assert.ok(!JSON.stringify(answer).includes('probe-pass'), 'no value in the answer');
     await assert.rejects(Promise.resolve(table.get('secrets.browserExport')!.handler({ id: 'chrome' } as never, ctx)), /not found/);
@@ -240,7 +241,7 @@ test('secrets.browserExport watches the folders the app names (Downloads and Doc
       home: path.join(t.base, 'home'), platform: 'linux', tmp: path.join(t.base, 'tmp'),
       launch: async () => { setTimeout(() => writeFileSync(left, CSV('u', 'p-left')), 20); setTimeout(() => void table.get('secrets.browserCancel')!.handler(undefined as never, ctx), 80); },
     }));
-    const host = { userFolders: async () => ({ downloads: t.downloads, documents }) };
+    const host = { userFolders: async () => ({ downloads: t.downloads, documents, desktop: path.join(t.base, 'Desktop') }) };
     const ctx = { scope: { kind: 'owner', person: true }, services: { host }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
     // a Chrome file while Firefox was chosen: not imported, but named as a password file that is still there
     assert.deepEqual(await table.get('secrets.browserExport')!.handler({ id: 'firefox' } as never, ctx), { outcome: 'cancelled', left: [left] });
@@ -249,14 +250,63 @@ test('secrets.browserExport watches the folders the app names (Downloads and Doc
 
 test('the page and the one line the panel shows come from one place; only Firefox gets the address on its command line', () => {
   assert.equal(exportAddress('chrome'), 'chrome://password-manager/settings');
-  assert.equal(exportAddress('edge'), 'edge://wallet/passwords');
+  assert.equal(exportAddress('edge'), 'edge://settings/autofill/passwords');
   assert.equal(exportAddress('firefox'), 'about:logins');
-  assert.match(exportInstruction('chrome', true), /paste chrome:\/\/password-manager\/settings \(copied\) into the address bar, press Enter, click Export passwords/);
-  assert.doesNotMatch(exportInstruction('chrome', false), /copied/);
-  assert.match(exportInstruction('edge', true), /edge:\/\/wallet\/passwords \(copied\).*click Settings › Export passwords/);
+  assert.equal(exportInstruction('chrome', true), 'Paste this in the address bar (Ctrl+V, Enter), then click Export passwords.');
+  assert.equal(exportInstruction('edge', true), 'Paste this in the address bar (Ctrl+V, Enter), then click ⋯ next to Passwords › Export passwords.');
+  // the clipboard refused: nothing to paste, so the line names the address
+  assert.equal(exportInstruction('chrome', false), 'Type chrome://password-manager/settings in the address bar (Enter), then click Export passwords.');
   assert.match(exportInstruction('firefox'), /click ⋯ › Export logins and save the file where the dialog suggests/);
   assert.deepEqual(launchCommand('chrome', 'chrome://password-manager/settings', 'win32'), { file: 'cmd.exe', args: ['/c', 'start', '', 'chrome'] });
   assert.deepEqual(launchCommand('chrome', 'chrome://password-manager/settings', 'win32', 'C:\\temp\\profile'), { file: 'cmd.exe', args: ['/c', 'start', '', 'chrome', '--user-data-dir=C:\\temp\\profile'] });
   assert.deepEqual(launchCommand('firefox', 'about:logins', 'linux'), { file: 'firefox', args: ['about:logins'] });
-  assert.deepEqual(launchCommand('edge', 'edge://wallet/passwords', 'darwin'), { file: 'open', args: ['-n', '-a', 'Microsoft Edge', '--args'] });
+  assert.deepEqual(launchCommand('edge', 'edge://settings/autofill/passwords', 'darwin'), { file: 'open', args: ['-n', '-a', 'Microsoft Edge', '--args'] });
+});
+
+test('an export saved to the Desktop is taken, with the folders the app names and with the home folder\'s own, and the answer says where it was', async () => {
+  for (const named of [true, false]) {
+    const t = folder();
+    try {
+      const home = path.join(t.base, 'home');
+      const desktop = named ? path.join(t.base, 'OneDrive', 'Desktop') : path.join(home, 'Desktop');
+      mkdirSync(desktop, { recursive: true });
+      mkdirSync(path.join(home, '.mozilla', 'firefox'), { recursive: true });
+      writeFileSync(path.join(home, '.mozilla', 'firefox', 'profiles.ini'), '[Profile0]\n');
+      const file = path.join(desktop, 'Passwörter.csv');
+      const db = new Db(':memory:');
+      migrate(db);
+      const host = { encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8')), decrypt: async (cipher: Uint8Array) => Buffer.from(cipher).toString('utf8') };
+      const secrets = new SecretVault({ db, host, clock: new ManualClock() });
+      const userFolders = named ? async () => ({ downloads: t.downloads, documents: path.join(t.base, 'Documents'), desktop }) : undefined;
+      const table = new HandlerTable();
+      registerBrowserImport(table, () => ({
+        home, platform: 'linux', tmp: path.join(t.base, 'tmp'),
+        launch: async () => { setTimeout(() => writeFileSync(file, 'url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://example.test,probe-user,probe-pass-6,,,{g},1,1,1\n'), 20); },
+      }));
+      const stop = new AbortController();
+      const timer = setTimeout(() => stop.abort(), 3000); // a folder that is not watched ends in 'cancelled', not in a 10 minute wait
+      const ctx = { scope: { kind: 'owner', person: true }, services: { secrets, host: { userFolders }, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: stop.signal } as never;
+      const answer = await table.get('secrets.browserExport')!.handler({ id: 'firefox' } as never, ctx) as { outcome: string; file?: unknown };
+      clearTimeout(timer);
+      assert.deepEqual([answer.outcome, answer.file], ['imported', { path: file, kept: false }]);
+      assert.equal(existsSync(file), false);
+    } finally { t.done(); }
+  }
+});
+
+test('a file that cannot be deleted is reported as still there', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const t = folder();
+  try {
+    const file = path.join(t.downloads, 'Chrome Passwords.csv');
+    const said: unknown[] = [];
+    const outcome = await runGuidedExport({
+      folders: [t.downloads], browser: 'chrome', since: Date.now() - 5, settleMs: 30, timeoutMs: 2000,
+      launch: async () => { setTimeout(() => writeFileSync(file, CSV('u', 'p-k')), 10); },
+      take: async () => { chmodSync(t.downloads, 0o500); },
+      taken: (one) => said.push(one),
+    });
+    assert.equal(outcome, 'imported');
+    assert.deepEqual(said, [{ path: file, kept: true }]);
+    assert.ok(existsSync(file));
+  } finally { chmodSync(t.downloads, 0o700); t.done(); }
 });

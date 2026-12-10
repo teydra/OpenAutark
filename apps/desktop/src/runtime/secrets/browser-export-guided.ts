@@ -1,8 +1,8 @@
 // The guided export (owner 09.12.2026; design cuts 3 and 4 and the one-step addition): for a browser Autark does not read directly
 // (every browser on Windows, Firefox everywhere) one click opens that browser (Firefox: on its export page; a Chromium browser
 // drops the address, so the panel has copied it), the person clicks Export there – the browser itself asks for its PIN or
-// fingerprint, Autark never sees it – and Autark takes the file by itself from Downloads or Documents (where Chrome's save
-// dialog starts on Windows): any CSV, whatever its localized name, that is newer than the click – a plain file (no symlink),
+// fingerprint, Autark never sees it – and Autark takes the file by itself from Downloads, Documents (where Chrome's save
+// dialog starts on Windows) or the Desktop: any CSV, whatever its localized name, that is newer than the click – a plain file (no symlink),
 // size checked on the handle it is read from, its first line exactly the chosen browser's export header
 // (shared/model/browser-export.ts exportHeaders) – read through the existing parseExport path, handed to the caller's import,
 // then deleted – always, also when the import fails (the browser still holds the logins; the file is only a plain-text copy;
@@ -17,7 +17,7 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, watch as fsWatch, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnDesktopApp } from '../../host/child-process.ts';
-import { exportHeaders, opensExportPage, type BrowserKind, type BrowserSource, type GuidedOutcome } from '../../shared/model/browser-export.ts';
+import { exportHeaders, opensExportPage, type BrowserKind, type BrowserSource, type ExportedFile, type GuidedOutcome } from '../../shared/model/browser-export.ts';
 import { MAX_IMPORT_CHARS, parseCsv, parseExport, type ParsedExport } from './import-parse.ts';
 
 /** Browsers name the export in their own language ("Chrome-Passwörter.csv"), so every new CSV is looked at; the header decides. */
@@ -28,7 +28,7 @@ export const SETTLE_MS = 400;
 export const WAIT_MS = 10 * 60_000;
 
 export interface GuidedOptions {
-  /** The folders the export may be saved to: Downloads first (created when missing), then Documents. */
+  /** The folders the export may be saved to: Downloads first (created when missing), then Documents and the Desktop. */
   folders: readonly string[];
   /** The browser the person chose: only its own export header is taken. */
   browser: BrowserKind;
@@ -38,6 +38,8 @@ export interface GuidedOptions {
   launch: () => Promise<void>;
   /** Stores what the file holds (the caller's importParsed + review); the file is deleted afterwards. */
   take: (parsed: ParsedExport, fileName: string) => Promise<void>;
+  /** Says which file was taken, once it is deleted (or could not be) – also when `take` failed. */
+  taken?: (file: ExportedFile) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
   settleMs?: number;
@@ -113,7 +115,7 @@ export async function runGuidedExport(options: GuidedOptions): Promise<GuidedOut
             if (young) { clearTimeout(timer); timer = setTimeout(scan, settle - young.age + 20); }
             for (const one of found.filter((entry) => entry.age >= settle)) {
               tried.add(one.key);
-              if (await takeFile(one.file, options.browser, options.take)) { end('imported'); return; }
+              if (await takeFile(one.file, options.browser, options.take, options.taken)) { end('imported'); return; }
             }
           } while (again && !ended);
         } catch (error) { end(error instanceof Error ? error : new Error('The export could not be imported.')); } finally { running = false; }
@@ -148,7 +150,7 @@ function readExport(file: string, browser: BrowserKind): { text: string; dev: nu
  * imports it and the file is deleted afterwards, whatever the import does – only the file that passed readExport, and only
  * while the path still names that same file.
  */
-async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions['take']): Promise<boolean> {
+async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions['take'], taken: GuidedOptions['taken']): Promise<boolean> {
   let read: ReturnType<typeof readExport>;
   try { read = readExport(file, browser); } catch { return false; }
   if (!read) return false;
@@ -157,7 +159,14 @@ async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions[
   try {
     await take(parsed, path.basename(file));
   } finally {
-    try { const now = lstatSync(file); if (now.isFile() && now.dev === read.dev && now.ino === read.ino) rmSync(file, { force: true }); } catch { /* already gone */ }
+    let kept = false;
+    try {
+      const now = lstatSync(file);
+      if (now.isFile() && now.dev === read.dev && now.ino === read.ino) {
+        try { rmSync(file, { force: true }); } catch { kept = true; } // locked or read-only: the person is told
+      }
+    } catch { /* already gone */ }
+    taken?.({ path: file, kept });
   }
   return true;
 }

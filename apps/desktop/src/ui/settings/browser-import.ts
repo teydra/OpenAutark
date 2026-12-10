@@ -4,7 +4,7 @@
 // it could not open.
 // Owns: these translations. Never: keeps, logs or shows a value, or talks RPC.
 
-import type { BrowserSource } from '../../shared/model/browser-export.ts';
+import { keptLine, type BrowserSource, type ExportedFile } from '../../shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../shared/model/security.ts';
 import { importLine } from './secret-groups.ts';
 
@@ -23,12 +23,17 @@ export function takeIds(sources: readonly BrowserSource[], ticked: ReadonlySet<s
 export const sourceText = (source: BrowserSource): string => source.label;
 
 /** The line after a wait that ran out: with a CSV left behind it did arrive – it was just not one Autark takes. */
-export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}` : `No export file from ${label} arrived. Click Export… to try again.`);
+export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}` : `No export file from ${label} arrived in Downloads, Documents or the Desktop. Click Export… to try again.`);
 
 /** The line after a cancelled or timed-out export that left CSVs behind: their paths, so the person can delete the plain-text file. */
 export function leftLine(files: readonly string[] | undefined): string | undefined {
   if (!files?.length) return undefined;
   return `${files.length === 1 ? 'This exported file is' : 'These exported files are'} still on this PC – delete ${files.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${files.join(', ')}`;
+}
+
+/** The line after a guided import: where the exported file was, and whether it is gone. */
+export function fileLine(file: ExportedFile): string {
+  return file.kept ? keptLine(file.path) : `The exported file was ${file.path} – Autark imported and deleted it.`;
 }
 
 /** What a browser said about rows it could not open (browser-import.ts): in its own words, else "<name>: <reason>"; at most three. */

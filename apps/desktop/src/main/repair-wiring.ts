@@ -32,8 +32,8 @@ export function wireRepair(dataDir: string, company: string | null, testData: st
     ...(process.platform === 'linux' ? { keyringStillClosed: () => keyringStillClosed() } : {}),
     repairDownloads: () => testData ? path.resolve(`${testData}-downloads`) : app.getPath('downloads'),
     userFolders: () => testData
-      ? { downloads: path.resolve(`${testData}-downloads`), documents: path.resolve(`${testData}-documents`) }
-      : { downloads: app.getPath('downloads'), documents: app.getPath('documents') },
+      ? { downloads: path.resolve(`${testData}-downloads`), documents: path.resolve(`${testData}-documents`), desktop: path.resolve(`${testData}-desktop`) }
+      : { downloads: app.getPath('downloads'), documents: app.getPath('documents'), desktop: app.getPath('desktop') },
     repairFresh: schema => {
       assertFree();
       try {

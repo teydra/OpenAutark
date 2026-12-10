@@ -4,7 +4,7 @@
 // Firefox everywhere) with an Export… button – and Take all / Take selected / Cancel. One component for Settings › Secrets
 // (SecretRows.tsx, in the band's slot) and the first-run card (onboarding/BrowsersCard.tsx), so the list and its words exist once.
 // Export…: the browser opens (Firefox on its export page; a Chromium address is copied instead), the panel says in one line
-// what to do there, then Autark takes the file from Downloads or Documents itself (secrets.browserExport) and deletes it – the person never chooses a file. The results are the existing
+// what to do there, then Autark takes the file from Downloads, Documents or the Desktop itself (secrets.browserExport), deletes it and says where it was – the person never chooses a file. The results are the existing
 // import summary lines (secret-groups.ts importLine), one per source, as after several files.
 // Owns: this panel's state and calls. Never: sees a password – the runtime reads, stores and answers with counts.
 
@@ -12,7 +12,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { exportInstruction, opensExportPage, type BrowserSource } from '../../shared/model/browser-export.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
-import { directSources, leftLine, sourceText, startTicks, takeIds, takenLines, timeoutLine } from './browser-import.ts';
+import { directSources, fileLine, leftLine, sourceText, startTicks, takeIds, takenLines, timeoutLine } from './browser-import.ts';
 import { importLine } from './secret-groups.ts';
 
 interface Line { text: string; tone: 'muted' | 'error' | 'ok' }
@@ -67,11 +67,14 @@ export function BrowserImportPanel(props: {
     const copied = !opensExportPage(source.browser) && await navigator.clipboard.writeText(source.page!).then(() => true, () => false);
     setLines([{ text: exportInstruction(source.browser, copied), tone: 'muted' }]);
     try {
-      const { outcome, result, left } = await rpc.call('secrets.browserExport', { id: source.id, check });
+      const { outcome, result, file, left } = await rpc.call('secrets.browserExport', { id: source.id, check });
       const stray = leftLine(left);
       if (outcome === 'imported' && result) {
         setExported((now) => new Set(now).add(source.id));
-        setLines([{ text: importLine(result, 'exported', check), tone: 'ok' }]);
+        setLines([
+          { text: importLine(result, 'browser', check), tone: 'ok' },
+          ...(file ? [{ text: fileLine(file), tone: file.kept ? 'error' as const : 'muted' as const }] : []),
+        ]);
         props.onImported();
       } else {
         setLines([

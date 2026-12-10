@@ -87,7 +87,7 @@ test('scan: every Chromium profile of Local State is its own direct source, name
     const win = path.join(t.home, 'AppData', 'Local');
     mkdirSync(path.join(win, 'Microsoft', 'Edge', 'User Data'), { recursive: true });
     const windows = scanBrowsers({ home: t.home, platform: 'win32', env: { LOCALAPPDATA: win } });
-    assert.deepEqual(windows.map((s) => [s.id, s.method, s.page]), [['edge', 'guided', 'edge://wallet/passwords']]);
+    assert.deepEqual(windows.map((s) => [s.id, s.method, s.page]), [['edge', 'guided', 'edge://settings/autofill/passwords']]);
     assert.ok(!windows.some((s) => 'loginData' in s));
   } finally { t.done(); }
 });
@@ -177,7 +177,7 @@ test('the browser rows go through the one import path: stored once, a second tak
     assert.equal(second.added, 1);
     assert.doesNotMatch(importLine(first, 'browser'), /export file/, 'a direct read has no file to delete');
     assert.match(importLine(first), /export file can go/, 'a chosen CSV still says it');
-    assert.match(importLine(first, 'exported'), /Imported – the exported file is deleted\./);
+    assert.doesNotMatch(importLine(first, 'browser'), /export file/, 'the guided export says its own line about its file');
   } finally { t.done(); }
 });
 

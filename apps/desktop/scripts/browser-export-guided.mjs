@@ -45,7 +45,7 @@ const outcome = await runGuidedExport({
       ? spawn(file, args, { detached: true, stdio: 'ignore' })
       : spawn(exe, values.exe ? [`--user-data-dir=${userDataDir}`, '--no-first-run', ...(opensExportPage(values.browser) ? [page] : [])] : args, { detached: true, stdio: 'ignore' });
     child.unref();
-    console.error(`${exportInstruction(values.browser)} Page: ${page}. Waiting ${values.wait} s.`);
+    console.error(`${exportInstruction(values.browser)} Waiting ${values.wait} s.`);
   },
   take: async (parsed) => { counts.rows = parsed.items.length + parsed.skipped; counts.logins = parsed.items.length; },
 });
