@@ -36,6 +36,9 @@ export const START_WAIT_MS = 3 * 60_000;
 export const installTooLong = (provider: PlanProvider) => `Connecting your ${PLAN_LABELS[provider]} took too long. Check your connection and try again.`;
 export const startTooLong = (provider: PlanProvider) => `${CLI[provider]} did not start its sign-in in time – try again.`;
 
+/** 09.12.2026 (Sara): what the 1–2 minutes are – "Installing the ChatGPT connection… (1–2 min)". */
+export const installText = (provider: PlanProvider): string => `Installing the ${PLAN_LABELS[provider].replace(/ plan$/, '')} connection… (1–2 min)`;
+
 export type PlanStep = 'install' | 'sign-in' | 'done';
 
 /** What the card shows now: the status line (with its tone), the link cell's address, `retry`: "Start again" under it. */
@@ -190,7 +193,7 @@ export function startPlanSetup(provider: PlanProvider, env: PlanEnv): PlanFlow {
   const run = async (): Promise<PlanResult> => {
     // 1. the program
     if (cliMissing(env.report(), provider)) {
-      show({ step: 'install', text: `Connecting your ${PLAN_LABELS[provider]} – this takes about a minute…` });
+      show({ step: 'install', text: installText(provider) });
       try { await within(env.rpc.install(provider), INSTALL_WAIT_MS, installTooLong(provider)); } catch (error) { return cancelled ? CANCELLED : fail('install', 'install', messageOf(error, `Could not install ${CLI[provider]}.`)); }
       if (cancelled) return CANCELLED;
     }

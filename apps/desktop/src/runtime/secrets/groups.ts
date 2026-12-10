@@ -105,6 +105,10 @@ export function cleanTags(values: readonly string[] | undefined): string[] | und
 }
 
 export const groupRow = (db: Db, id: string) => db.get<GroupRow>('SELECT * FROM secret_groups WHERE id = ?', [id]);
+/** For a create-only write (two imports at once): 'conflict' when a group or a secret already has `id`. */
+export function claimId(db: Db, id: string | undefined): void {
+  if (id && (groupRow(db, id) || db.get('SELECT id FROM secrets WHERE id = ?', [id]))) throw new WorkforceError('conflict', 'That id is already taken.');
+}
 export const groupList = (db: Db) => db.all<GroupRow>('SELECT * FROM secret_groups ORDER BY label COLLATE NOCASE, id');
 export const fieldRows = (db: Db, groupId: string) => db.all<SecretRow>('SELECT * FROM secrets WHERE group_id = ? ORDER BY created_at, rowid', [groupId]);
 

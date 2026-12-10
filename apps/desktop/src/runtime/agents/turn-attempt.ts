@@ -64,7 +64,7 @@ import { maskKeyShapes } from '../secrets/redact.ts';
 import { turnCwd } from '../git/records.ts';
 import { accountFailure } from '../accounts/failure.ts';
 import { accountWatch } from './account-watch.ts';
-import { providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
+import { localRuntime, providerOutage } from '../engines/provider-outage.ts'; // B-059 #184
 import { StallWatch } from './stall-watch.ts';
 import { ReasoningLog } from './reasoning-log.ts';
 import { stepLabel, stepText } from '../../shared/text/step-label.ts';
@@ -138,7 +138,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const steer = turn.engine.steer?.bind(turn.engine);
   out?.attach(steer ? (line) => steer(request.runId, line).catch(() => false) : undefined);
   // B-044: the engine and our calls run on the watch's signal (the turn's own abort, or the stall cut).
-  const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal });
+  const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account) });
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting
   // agents.split – ends 'stopped' then, so its parts wake the origin instead of counting as read.
   const ended = new AbortController();

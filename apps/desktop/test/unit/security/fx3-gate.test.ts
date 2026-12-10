@@ -110,12 +110,12 @@ test('REVIEW-2 2: devices.connect is closed in Secure mode with my text; in Trus
   const tool = realTool('devices.connect');
   const ctx = (security: unknown) => ({ agent: { id: 'ag_tom', name: 'Tom' }, runId: 'run_1', services: { security, settings: { get: () => ({ profile: { name: 'Mia' } }) }, paths: { data: path.resolve('fx3-data') }, secrets: { list: () => [] } } }) as unknown as ToolContext;
   const secure = fakeSecurity('secure');
-  const refused = await gateToolCall(secure.security as never, tool, { code: '123456789' }, { summary: 'Ask to join the company of code 123456789', external: true }, ctx(secure.security));
+  const { refused } = await gateToolCall(secure.security as never, tool, { code: '123456789' }, { summary: 'Ask to join the company of code 123456789', external: true }, ctx(secure.security));
   assert.equal(refused, connectText('Mia'));
   assert.match(refused!, /company's key.*enter the code in Settings › Devices/);
   assert.equal(secure.gated.length, 0, 'no request: no answer opens it');
   const trust = fakeSecurity('trust');
-  assert.equal(await gateToolCall(trust.security as never, tool, { code: '123456789' }, { summary: 'x', external: true }, ctx(trust.security)), undefined);
+  assert.deepEqual(await gateToolCall(trust.security as never, tool, { code: '123456789' }, { summary: 'x', external: true }, ctx(trust.security)), {});
   assert.deepEqual(trust.gated.map((one) => one.capability), ['setup']);
 });
 

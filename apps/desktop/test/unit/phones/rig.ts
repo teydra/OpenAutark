@@ -18,6 +18,7 @@ import { RpcServer } from '../../../src/runtime/rpc/server.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { register as system } from '../../../src/runtime/rpc/handlers/system.ts';
 import { register as files } from '../../../src/runtime/rpc/handlers/files.ts';
+import type { Timers } from '../../../src/runtime/flow/timers.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { RpcExtras } from '../../../src/runtime/rpc/extras.ts';
 import { systemClock } from '../../../src/runtime/system/clock.ts';
@@ -38,7 +39,7 @@ function storedFile(size: number): { ref: FileRef; file: string } {
   return { ref: { id, name: 'clip.mp4', mime: 'video/mp4', size, createdAt: 1 } as FileRef, file };
 }
 
-export async function pc(options: { beatMs?: number; fileSize?: number } = {}) {
+export async function pc(options: { beatMs?: number; fileSize?: number; timers?: Timers } = {}) {
   const db = memoryDb();
   const { bus, events } = recordingBus();
   const identity = await DeviceIdentity.load({ db, host: fakeHost(), clock: systemClock, name: 'Desk' });
@@ -52,7 +53,7 @@ export async function pc(options: { beatMs?: number; fileSize?: number } = {}) {
   files(table);
   table.add('test.who' as never, { agent: 'open', person: 'member', params: { type: 'object', properties: {} } }, (_params, ctx) => ({ scope: ctx.scope }) as never);
   const rpc = new RpcServer({ services: () => services, extras: () => ({}) as RpcExtras, table, log: silentLog });
-  const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope({ db, numbers: () => undefined }, deviceId), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}) });
+  const links = new PhoneLinks({ rpc, scope: (deviceId) => phoneScope({ db, numbers: () => undefined }, deviceId), bus, log: silentLog, ...(options.beatMs ? { beatMs: options.beatMs } : {}), ...(options.timers ? { timers: options.timers } : {}) });
   const repo = new DevicesRepo(db);
   const bridge = new PhoneBridge({ identity, log: silentLog, links, phone: (fp) => repo.byFingerprint(fp) });
   return { db, bus, events, identity, rpc, links, repo, bridge, stored, stop: () => { bridge.closeAll(); links.closeAll(); rpc.close(); } };

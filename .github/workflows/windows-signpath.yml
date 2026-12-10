@@ -1,0 +1,112 @@
+# SignPath Foundation: signs the Windows app folder in CI (Open Source code signing, free for OpenAutark).
+# 04.12.2026 (Konrad): first stage, with the TEST certificate only. The folder built here is the same unsigned
+# win-unpacked tree as windows-release-unpacked.yml; SignPath signs its PE files (artifact configuration "win-unpacked").
+# Never creates a tag or a release and never touches release assets. The release-signing policy (production certificate)
+# is switched on only after SignPath Foundation has reviewed this setup.
+name: Windows signing via SignPath (test)
+on:
+  workflow_dispatch:
+  push:
+    branches: [felix/signpath-ci]
+    paths: ['.github/workflows/windows-signpath.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: windows-signpath-${{ github.ref }}
+  cancel-in-progress: false
+env:
+  SIGNPATH_ORGANIZATION_ID: f197c231-c4f5-482f-8b97-7f66d351552b
+  SIGNPATH_PROJECT: OpenAutark
+  SIGNPATH_POLICY: test-signing
+  SIGNPATH_ARTIFACT_CONFIGURATION: win-unpacked
+jobs:
+  sign-test:
+    if: github.repository == 'teydra/OpenAutark'
+    runs-on: windows-2025   # SignPath's open source rules require GitHub-hosted runners for every job
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.22.2'
+      - name: Build the unsigned app folder
+        working-directory: apps/desktop
+        shell: pwsh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          foreach ($name in 'WIN_CSC_LINK','CSC_LINK','WIN_CSC_KEY_PASSWORD','CSC_KEY_PASSWORD','AUTARK_WINDOWS_SIGNING') {
+            if ([Environment]::GetEnvironmentVariable($name)) { throw "Unexpected signing setting: $name" }
+          }
+          npm ci --no-fund --no-audit
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File resources/broker/build.ps1
+          if ($LASTEXITCODE -ne 0) { throw "Desktop broker compilation failed" }
+          npm run build
+          # The NSIS target writes app-update.yml and elevate.exe next to the unpacked folder; only the folder is signed here.
+          npx --no-install electron-builder --win nsis --x64 --publish never
+      - name: Check the unsigned folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = 'apps/desktop/dist/win-unpacked'
+          foreach ($name in 'Autark.exe','resources/app.asar','resources/elevate.exe','resources/app.asar.unpacked/resources/broker/AutarkDesktopBroker.exe','resources/app.asar.unpacked/resources/broker/AutarkWakeHelper.exe') {
+            if (!(Test-Path -LiteralPath (Join-Path $dir $name) -PathType Leaf)) { throw "Missing payload: $name" }
+          }
+          if ((Get-AuthenticodeSignature -LiteralPath "$dir/Autark.exe").Status -ne 'NotSigned') { throw 'Unexpected signature' }
+      - name: Upload the unsigned folder
+        id: upload-unsigned
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: unsigned-win-unpacked-${{ github.run_id }}-${{ github.run_attempt }}
+          path: apps/desktop/dist/win-unpacked/
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 1
+      - name: Sign with SignPath (test certificate)
+        id: signpath
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          artifact-configuration-slug: ${{ env.SIGNPATH_ARTIFACT_CONFIGURATION }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1500
+          output-artifact-directory: signed-win-unpacked
+      - name: Show the signatures of the signed folder
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = (Resolve-Path signed-win-unpacked).Path
+          $rows = foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File | Where-Object { $_.Extension -in '.exe','.dll','.node' }) {
+            $s = Get-AuthenticodeSignature -LiteralPath $f.FullName
+            [pscustomobject]@{ file = $f.FullName.Substring($root.Length + 1); status = [string]$s.Status
+              signer = $s.SignerCertificate.Subject; issuer = $s.SignerCertificate.Issuer; thumbprint = $s.SignerCertificate.Thumbprint }
+          }
+          $null = New-Item -ItemType Directory -Path evidence -Force
+          $rows | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath evidence/signatures.json -Encoding utf8
+          $rows | Format-Table file, status, signer -AutoSize -Wrap | Out-String -Width 250
+          $md = @("### SignPath test signing", "", "Signing request: $env:SIGNING_REQUEST_URL", "", "| file | status | signer |", "| --- | --- | --- |")
+          $md += $rows | ForEach-Object { "| ``$($_.file)`` | $($_.status) | $($_.signer) |" }
+          $md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+          $own = $rows | Where-Object { $_.file -eq 'Autark.exe' }
+          # The test policy signs with SignPath's self-signed "Test certificate for 'OpenAutark [OSS]'" (status UnknownError is
+          # expected: it is not trusted by Windows); the release policy will show "SignPath Foundation" and status Valid.
+          if (!$own -or $own.status -eq 'NotSigned' -or $own.signer -notmatch "Test certificate for 'OpenAutark \[OSS\]'|SignPath Foundation") { throw 'Autark.exe is not signed with a SignPath certificate' }
+        env:
+          SIGNING_REQUEST_URL: ${{ steps.signpath.outputs.signing-request-web-url }}
+      - name: Upload the signature report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signpath-test-signatures-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7

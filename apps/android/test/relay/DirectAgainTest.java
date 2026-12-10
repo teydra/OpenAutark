@@ -139,7 +139,8 @@ public final class DirectAgainTest {
             connection.front(false);
             connection.start(0, "gate", new UiFiles(path -> null));
             try {
-                for (int i = 0; i < 200 && (connection.used() == null || !connection.used().direct()); i++) Thread.sleep(50);
+                // the page takes the new channel a moment before the tunnel is closed: wait for both
+                for (int i = 0; i < 200 && (connection.used() == null || !connection.used().direct() || !tunnelPipe.closed); i++) Thread.sleep(50);
                 PeerChannel used = connection.used();
                 check(used != null && used.direct() && !used.isClosed(), "without a resume the page moved to a direct channel (" + used + ")");
                 for (int i = 0; i < 100 && !tunnelPipe.closed; i++) Thread.sleep(50); // the tunnel closes just after the page moves: a loaded runner is slower than the loop above

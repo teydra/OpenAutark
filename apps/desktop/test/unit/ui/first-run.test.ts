@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Account, ModelInfo } from '../../../src/shared/model/providers.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import {
-  CARDS, TOUR_STEP, asksPaidUse, firstRunShown, hasCompany, libraryPatch, nextStep, noUsableModel, previousStep, profilePatch, stepText,
+  CARDS, TOUR_STEP, asksPaidUse, firstRunShown, hasCompany, libraryPatch, nextStep, noUsableModel, continueWithoutAi, previousStep, profilePatch, stepText,
 } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const account = (extra: Partial<Account> = {}): Account => ({ id: 'acc', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', ...extra }) as Account;
@@ -137,4 +137,26 @@ test('30.11.2026 (Felix, first minute): what Autark does and needs, the mode que
     assert.doesNotMatch(text, /Nothing runs until/, `${file}: no promise the code does not hold`);
     assert.doesNotMatch(text.replace(/^\/\/.*$/gm, ''), /[äöüß]|Willkommen|Mein Team/, `${file}: no German out of the box`);
   }
+});
+
+test('09.12.2026: Continue goes "without AI" only while a plan sign-in is open and nothing real answers', () => {
+  const cloud = model({ model: 'gpt-oss:120b-cloud' });
+  const open = account({ state: 'needs_login' });
+  assert.equal(continueWithoutAi([cloud], [open, account({ provider: 'ollama', auth: 'local' })]), true, 'Ollama "Connected" with only a cloud model cannot answer');
+  assert.equal(continueWithoutAi([model({ model: 'llama3.2:3b' })], [open]), false, 'a local model answers');
+  assert.equal(continueWithoutAi([cloud], [account({ provider: 'ollama', auth: 'local' })]), false, 'no sign-in open: plain Continue');
+  assert.equal(continueWithoutAi([], [open]), false, 'nothing answers at all: Continue is grey, not renamed');
+  assert.equal(continueWithoutAi([model()], []), false);
+});
+
+test('09.12.2026: a plan row is titled as its button; a name the person chose stays; the install text says what happens', async () => {
+  const { planTitle } = await import('../../../src/ui/settings/providers.ts');
+  const { installText } = await import('../../../src/ui/onboarding/plan-setup.ts');
+  assert.equal(planTitle('codex', 'Codex'), 'ChatGPT plan');
+  assert.equal(planTitle('codex', 'Codex 2'), 'ChatGPT plan 2');
+  assert.equal(planTitle('codex', 'Work account'), undefined, 'their own name stays');
+  assert.equal(planTitle('claude'), 'Claude plan');
+  assert.equal(planTitle('antigravity', 'Google Antigravity'), 'Google plan');
+  assert.equal(planTitle('ollama', 'Ollama'), undefined, 'only the three plans');
+  assert.equal(installText('codex'), 'Installing the ChatGPT connection… (1–2 min)');
 });

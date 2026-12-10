@@ -8,11 +8,15 @@
 // Touches outside it reach the app as before and change nothing for the AI (owner 20.11.2026: the person keeps using
 // the phone while the AI works; there is no touch-pause). For the AI's screenshot it is invisible for one
 // frame (hideForShot), and while the AI's own gesture runs touches pass through it (passThrough: FLAG_NOT_TOUCHABLE),
-// so the AI neither sees nor presses it. When the PC says the AI's run is over (finished),
+// so the AI neither sees nor presses it. The person writes to the agent here too (owner 08.12.2026): a tap on a bubble
+// makes the line's place the text field (under the AI's line when it wrote one), the words come through BubbleTyping,
+// Enter or the arrow sends them into the person's 1:1 with that agent (the step's `chat`; none: no field), and the bubbles
+// stack downward like a tiny chat (UseStack). While they type the bubble stays; a done meanwhile waits.
+// When the PC says the AI's run is over (finished),
 // Pause and ✕ go at once and the line says for EndSignal.SHOW_MS that the AI is done (EndSignal.line,
 // task_wz8y4krs), touches passing through it; then it goes – a new step in between brings the active look back.
 // Never: stays after ✕ (it closes at once and says nothing), says done for another job or while asking, hides while
-// paused or asking, or treats the AI's text as anything but text.
+// paused, asking or typed into, lets the AI's own touch send, or treats the AI's text as anything but text.
 package com.teydralab.autark.android.phoneuse;
 
 import android.accessibilityservice.AccessibilityService;
@@ -23,6 +27,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.ImageView;
@@ -42,6 +47,12 @@ final class UseBubble {
         void pause();
         void resume();
         void end();
+        /** Whether a line may be written now (the bubble's lock-screen rule). */
+        boolean mayWrite();
+        /** The person's line for `chat`. */
+        void wrote(String chat, String words);
+        /** The bubble came, grew, shrank or went (main thread): the resting dot steps out of its way (TodoPlace.clearOf). */
+        void moved();
     }
 
     private enum Look { ACTIVE, HELD, DONE }
@@ -53,6 +64,8 @@ final class UseBubble {
     private static final long FRAME_MS = 32;
     /** The longest a step waits for the bubble to hide or let touches through. */
     private static final long WAIT_MS = 1_000;
+    /** The light outline of the AI's answer choices under the pill. */
+    private static final int BUTTON_OUTLINE = Color.argb(200, 255, 255, 255);
     private final AccessibilityService service;
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -77,6 +90,14 @@ final class UseBubble {
         view.getLocationOnScreen(at);
         return at[1] + view.getHeight();
     }
+
+    /** The screen y where this bubble (its stack) begins, 0 while it is not there (main thread). */
+    int topOnScreen() {
+        if (view == null || params == null) return 0;
+        int[] at = new int[2];
+        view.getLocationOnScreen(at);
+        return view.getHeight() <= 0 ? params.y : at[1];
+    }
     private WindowManager.LayoutParams params;
     private TextView line;
     private LinearLayout row;
@@ -86,6 +107,19 @@ final class UseBubble {
     private Look look = Look.ACTIVE;
     private String by;
     private String said;
+    private ImageView mark;
+    /** The person's 1:1 with the agent in the bubble (the step's `chat`). */
+    private String chat;
+    private final UseStack stack = new UseStack();
+    /** The typing that runs (BubbleTyping), the view its words show in, where they go and whom the empty field names. */
+    private BubbleTyping.Field typing;
+    private TextView typed;
+    private String to;
+    private String toName;
+    private String draft = "";
+    private int caret;
+    /** A done that came while the person typed (its `confirmed`), held until they are through. */
+    private Boolean endLater;
     private String question;
     private List<String> choices = Collections.emptyList();
     private Consumer<String> answer;
@@ -101,19 +135,25 @@ final class UseBubble {
         this.german = UiLang.german(service);
     }
 
-    /** A real step establishes the owner; identity and loss travel together on the main queue. */
-    void stepFrom(String agent, boolean sameJob) {
+    /** A real step establishes the owner; identity and loss travel together on the main queue. `chatId`: where the
+     *  person's line to this agent goes, null from a PC that names none. */
+    void stepFrom(String agent, String chatId, boolean sameJob) {
         String name = agent == null ? null : agent.replaceAll("\\s+", " ").trim();
         main.post(() -> {
             endSignal.stepStarted();
             by = name == null || name.isEmpty() ? null : name.length() > 40 ? name.substring(0, 40) : name;
-            if (!sameJob) said = null;
+            chat = chatId == null || chatId.isEmpty() ? null : chatId;
+            if (!sameJob) {
+                said = null;
+                if (!stack.typing()) stack.clear();
+            }
+            endLater = null;
             lost = false;
         });
     }
 
     /** The AI's status line (phone.say without ask; any thread): paired with a show in the same step. */
-    void said(String text) { main.post(() -> { said = text; }); }
+    void said(String text) { main.post(() -> { said = text; stack.ai(text, false); }); }
 
     /** Active, visible; it goes HIDE_AFTER_MS after the last call. */
     void active() { main.post(() -> { setAside(false); show(Look.ACTIVE); main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }); }
@@ -126,7 +166,7 @@ final class UseBubble {
     /** A short lease: the next read renews it, and cancel, disconnect or a stalled read cannot hide the bubble indefinitely. */
     void stepAside(boolean hideNow) {
         main.post(() -> {
-            if (question != null || look != Look.ACTIVE || view == null) return;
+            if (question != null || look != Look.ACTIVE || view == null || stack.typing()) return;
             setAside(hideNow);
             if (hideNow) main.postDelayed(returnFromAside, 1800);
         });
@@ -144,6 +184,7 @@ final class UseBubble {
         main.post(() -> {
             if (lost == gone) return;
             lost = gone;
+            if (gone && !stack.typing()) stack.clear(); // the pill says the link is gone, not an old chat
             if (look != Look.DONE) render(); // a later disconnect cannot retract confirmed completion
         });
     }
@@ -154,10 +195,16 @@ final class UseBubble {
     /** Idle expiry hides the bar but cannot certify completion. */
     private void end(boolean confirmed) {
         if (look == Look.DONE && view != null) return; // already saying it
+        if (stack.typing()) { // never under their fingers: typingOver ends it
+            endLater = confirmed || Boolean.TRUE.equals(endLater);
+            render();
+            return;
+        }
         EndSignal.Outcome outcome = endSignal.ending(question != null, view != null, confirmed);
         if (outcome == EndSignal.Outcome.IGNORE) return;
         setAside(false);
         said = null;
+        stack.clear();
         main.removeCallbacks(hide);
         if (outcome == EndSignal.Outcome.GONE) { remove(); return; }
         look = Look.DONE;
@@ -177,6 +224,7 @@ final class UseBubble {
             question = text;
             choices = buttons;
             answer = then;
+            stack.ai(text, true);
             ensure();
             main.removeCallbacks(hide);
             render();
@@ -190,8 +238,9 @@ final class UseBubble {
             question = null;
             choices = Collections.emptyList();
             answer = null;
+            stack.answered(false); // a question answered by writing already stands as plain words
             if (endSignal.questionClosed()) { end(true); return; }
-            if (!keep && !shownBeforeQuestion) { remove(); return; }
+            if (!keep && !shownBeforeQuestion && stack.empty()) { remove(); return; }
             render();
             if (look == Look.ACTIVE) { main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }
         });
@@ -259,6 +308,10 @@ final class UseBubble {
         if (view == null) return;
         row.removeAllViews();
         below.removeAllViews();
+        typed = null;
+        mark.setVisibility(View.VISIBLE);
+        plain(line);
+        if (look != Look.DONE && !stack.empty()) { renderChat(); return; }
         if (question != null) {
             line.setText(question);
             primary.setVisibility(View.GONE);
@@ -289,6 +342,177 @@ final class UseBubble {
         }
     }
 
+    /** The tiny chat (UseStack): its first bubble in the pill, the others under it. */
+    private void renderChat() {
+        List<UseStack.Bubble> bubbles = stack.bubbles();
+        UseStack.Bubble first = bubbles.get(0);
+        mark.setVisibility(first.mine ? View.GONE : View.VISIBLE);
+        primary.setVisibility(first.field() || first.asks ? View.GONE : View.VISIBLE);
+        primary.setText(look != Look.HELD ? "Pause" : german ? "Weiter" : "Continue");
+        close.setVisibility(first.field() ? View.GONE : View.VISIBLE);
+        close.setContentDescription(first.asks ? (german ? "Gerade nicht" : "Not now") : german ? "Beenden" : "End");
+        if (first.field()) {
+            field(line);
+            row.addView(sendArrow(), arrowSize());
+        } else {
+            line.setText(first.text);
+            if (first.asks) {
+                for (String label : SayChoices.row(choices)) row.addView(choice(label, true), cell(LinearLayout.LayoutParams.WRAP_CONTENT));
+                for (String label : SayChoices.below(choices)) below.addView(choice(label, false), under());
+            }
+        }
+        for (UseStack.Bubble one : bubbles.subList(1, bubbles.size())) {
+            if (one.mine && !one.field()) { // their sent line: a bubble of its own at the right edge, like the AI's big buttons
+                int dp4 = Math.round(4 * density);
+                TextView mine = text(12, false);
+                mine.setText(one.text);
+                mine.setPadding(dp4 * 3, dp4 * 2, dp4 * 3, dp4 * 2);
+                mine.setBackground(pillBackground());
+                mine.setOnClickListener((tap) -> startTyping());
+                below.addView(mine, under());
+                continue;
+            }
+            LinearLayout bubble = pill();
+            if (!one.mine) bubble.addView(mark(), markSize());
+            TextView words = lineText();
+            bubble.addView(words, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            if (one.field()) {
+                field(words);
+                bubble.addView(sendArrow(), arrowSize());
+            } else {
+                words.setText(one.text);
+                if (one.asks) {
+                    for (String label : SayChoices.row(choices)) bubble.addView(choice(label, true), cell(LinearLayout.LayoutParams.WRAP_CONTENT));
+                    TextView no = cross();
+                    no.setContentDescription(german ? "Gerade nicht" : "Not now");
+                    no.setOnClickListener((tap) -> reply(SayChoices.NO));
+                    bubble.addView(no, cell(Math.round(36 * density)));
+                }
+            }
+            LinearLayout.LayoutParams at = cell(LinearLayout.LayoutParams.MATCH_PARENT);
+            at.topMargin = Math.round(4 * density);
+            below.addView(bubble, at);
+            if (one.asks) for (String label : SayChoices.below(choices)) below.addView(choice(label, false), under());
+        }
+        below.setVisibility(below.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+    }
+
+    /** `words` is the field now: all of it shows (the bubble grows downwards), empty it says whom it goes to, and a tap into
+     *  it moves the caret BubbleTyping holds. */
+    private void field(TextView words) {
+        typed = words;
+        words.setMaxLines(Integer.MAX_VALUE);
+        words.setEllipsize(null);
+        words.setHint(BubbleChat.destination(german, toName));
+        words.setHintTextColor(Color.argb(150, 255, 255, 255));
+        words.setOnTouchListener((field, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                int at = words.getOffsetForPosition(event.getX(), event.getY());
+                BubbleTyping.caret(at > caret ? at - 1 : at); // the caret's own mark takes one place
+            }
+            return true;
+        });
+        showDraft();
+    }
+
+    private void showDraft() {
+        if (typed == null) return;
+        int at = BubbleCaret.at(caret, draft.length());
+        typed.setText(draft.isEmpty() ? "" : draft.substring(0, at) + "▏" + draft.substring(at));
+    }
+
+    private ImageView sendArrow() {
+        int dp = Math.round(7 * density);
+        ImageView send = new ImageView(service);
+        send.setImageResource(R.drawable.ic_todo_send);
+        send.setContentDescription(german ? "Senden" : "Send");
+        send.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        send.setPadding(dp, dp, dp, dp);
+        send.setOnClickListener((tap) -> send());
+        return send;
+    }
+
+    private LinearLayout.LayoutParams arrowSize() {
+        return new LinearLayout.LayoutParams(Math.round(36 * density), Math.round(32 * density));
+    }
+
+    /** The person tapped a bubble: the field comes, and the keyboard with it. */
+    private void startTyping() {
+        if (view == null || look == Look.DONE || chat == null || stack.typing() || BubbleTyping.aiTouch() || !person.mayWrite()) return;
+        to = chat;
+        toName = by;
+        caret = draft.length();
+        setAside(false);
+        stack.type(question != null ? question : said, question != null);
+        render();
+        typing = new BubbleTyping.Field() {
+            @Override public void typed(String text, int start, int end) {
+                if (typing != this) return;
+                draft = text;
+                caret = end;
+                showDraft();
+            }
+            @Override public boolean inside(float x, float y) { return insideBubble(x, y); }
+            @Override public boolean enterSends() { return true; }
+            @Override public void enter() { if (typing == this) send(); }
+            @Override public void ended() { if (typing == this) typingOver(); }
+        };
+        BubbleTyping.begin(service, draft, caret, typing);
+    }
+
+    /** Enter or the arrow. Send stays the person's: the AI's own touch does nothing. */
+    private void send() {
+        String words = draft.trim();
+        if (!stack.typing() || words.isEmpty() || BubbleTyping.aiTouch()) return;
+        stack.sent(words);
+        if (question != null) stack.answered(true);
+        draft = "";
+        endLater = null; // no "done" over the line that just went to this agent
+        typing = null;
+        BubbleTyping.end();
+        render();
+        rearm();
+        person.wrote(to, words);
+    }
+
+    /** The line did not go out (no room on the phone, or Autark refused it; a toast says which, main thread): its bubble
+     *  goes and its words wait in the field for the next tap, ahead of anything typed since. */
+    void notSent(String words) {
+        if (view == null) return;
+        stack.unsent(words);
+        String back = draft.isEmpty() ? words : words + " " + draft;
+        int at = draft.isEmpty() ? back.length() : caret + back.length() - draft.length();
+        if (typing != null) BubbleTyping.set(back, at); // the open field shows them at once; its mirror sets draft and caret
+        else { draft = back; caret = at; }
+        render();
+    }
+
+    /** The keyboard went with nothing sent: the field goes (its words wait for the next tap), a held done happens. */
+    private void typingOver() {
+        typing = null;
+        stack.closed();
+        Boolean ended = endLater;
+        endLater = null;
+        render();
+        if (ended != null) end(ended); else rearm();
+    }
+
+    private void rearm() {
+        if (look != Look.ACTIVE || question != null) return;
+        main.removeCallbacks(hide);
+        main.postDelayed(hide, HIDE_AFTER_MS);
+    }
+
+    private boolean insideBubble(float x, float y) {
+        if (view == null) return false;
+        int[] at = new int[2];
+        view.getLocationOnScreen(at);
+        return x >= at[0] && x < at[0] + view.getWidth() && y >= at[1] && y < at[1] + view.getHeight();
+    }
+
+    /** Whether the pill itself shows the AI's open question (its ✕ then answers it, and it has no Pause). */
+    private boolean pillAsks() { return question != null && (stack.empty() || stack.bubbles().get(0).asks); }
+
     private void set(String text, String button) {
         line.setText(text);
         primary.setText(button);
@@ -307,7 +531,7 @@ final class UseBubble {
             button.setMaxLines(2);
             button.setEllipsize(TextUtils.TruncateAt.END);
             button.setPadding(dp4 * 4, dp4 * 2, dp4 * 4, dp4 * 2);
-            button.setBackground(pillBackground());
+            button.setBackground(buttonBackground()); // a button, not a line: the person's own typed line keeps the plain dark pill
         }
         button.setOnClickListener((tap) -> reply(label));
         return button;
@@ -326,12 +550,12 @@ final class UseBubble {
     }
 
     private void tapPrimary() {
-        if (question != null) return; // hidden while asking
+        if (pillAsks()) return; // hidden while asking
         if (look == Look.HELD) person.resume(); else person.pause();
     }
 
     private void tapClose() {
-        if (question != null) { reply(SayChoices.NO); return; }
+        if (pillAsks()) { reply(SayChoices.NO); return; }
         person.end();
     }
 
@@ -348,6 +572,14 @@ final class UseBubble {
         return background;
     }
 
+    /** The AI's answer choices under the pill: the pill's dark shape with the same 1 dp light outline the hide target wears
+     *  (TodoButton), so they read as buttons and never as something the person said (S9 check 09.12.2026). */
+    private GradientDrawable buttonBackground() {
+        GradientDrawable background = pillBackground();
+        background.setStroke(Math.max(1, Math.round(density)), BUTTON_OUTLINE);
+        return background;
+    }
+
     private void ensure() {
         if (view != null) return;
         density = service.getResources().getDisplayMetrics().density;
@@ -355,21 +587,10 @@ final class UseBubble {
         view = new LinearLayout(service);
         view.setId(R.id.autark_ai_bar); // phone.ui_tree with bubble knows it by this
         view.setOrientation(LinearLayout.VERTICAL);
-        // opaque (task_fcse84jh, S9: the app's text ran through "… is using this phone" and its Pause and ✕)
-        LinearLayout pill = new LinearLayout(service);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setPadding(dp4 * 3, 0, dp4, 0);
-        pill.setBackground(pillBackground());
-        ImageView mark = new ImageView(service);
-        mark.setImageResource(R.drawable.ic_stat_autark);
-        LinearLayout.LayoutParams markSize = new LinearLayout.LayoutParams(dp4 * 4, dp4 * 4);
-        markSize.setMarginEnd(dp4 * 2);
-        pill.addView(mark, markSize);
-        line = text(12, false);
-        line.setMaxLines(3); // more words take a second and third line: the pill grows downwards
-        line.setPadding(0, dp4 * 2, dp4, dp4 * 2); // one line is as tall as the cells beside it
-        line.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout pill = pill();
+        mark = mark();
+        pill.addView(mark, markSize());
+        line = lineText();
         pill.addView(line, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
         row = new LinearLayout(service);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -379,10 +600,7 @@ final class UseBubble {
         primary.setPadding(0, dp4 * 2, 0, dp4 * 2);
         primary.setOnClickListener((tap) -> tapPrimary());
         pill.addView(primary, cell(dp4 * 16));
-        close = text(13, true);
-        close.setText(SayChoices.NO);
-        close.setGravity(Gravity.CENTER);
-        close.setPadding(0, dp4 * 2, 0, dp4 * 2);
+        close = cross();
         close.setOnClickListener((tap) -> tapClose());
         pill.addView(close, cell(dp4 * 9));
         view.addView(pill, cell(LinearLayout.LayoutParams.MATCH_PARENT));
@@ -397,7 +615,63 @@ final class UseBubble {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
         params.y = Math.round(36 * density);
-        try { windows.addView(view, params); } catch (RuntimeException error) { view = null; params = null; }
+        try { windows.addView(view, params); } catch (RuntimeException error) { view = null; params = null; return; }
+        // The stack grows and shrinks as the person and the AI write: the dot keeps out from under it every time.
+        view.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (top != oldTop || bottom != oldBottom) person.moved();
+        });
+        person.moved();
+    }
+
+    /** One bubble's frame: opaque (task_fcse84jh, S9: the app's text ran through "… is using this phone" and its Pause and
+     *  ✕); a tap on it, outside its buttons, writes. */
+    private LinearLayout pill() {
+        int dp4 = Math.round(4 * density);
+        LinearLayout pill = new LinearLayout(service);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp4 * 3, 0, dp4, 0);
+        pill.setBackground(pillBackground());
+        pill.setOnClickListener((tap) -> startTyping());
+        return pill;
+    }
+
+    private ImageView mark() {
+        ImageView mark = new ImageView(service);
+        mark.setImageResource(R.drawable.ic_stat_autark);
+        return mark;
+    }
+
+    private LinearLayout.LayoutParams markSize() {
+        int dp4 = Math.round(4 * density);
+        LinearLayout.LayoutParams size = new LinearLayout.LayoutParams(dp4 * 4, dp4 * 4);
+        size.setMarginEnd(dp4 * 2);
+        return size;
+    }
+
+    private TextView lineText() {
+        int dp4 = Math.round(4 * density);
+        TextView words = text(12, false);
+        words.setPadding(0, dp4 * 2, dp4, dp4 * 2); // one line is as tall as the cells beside it
+        plain(words);
+        return words;
+    }
+
+    /** A line to read (not the field): up to three lines, so the bubble grows downwards when there is more. */
+    private void plain(TextView words) {
+        words.setHint(null);
+        words.setOnTouchListener(null);
+        words.setMaxLines(3);
+        words.setEllipsize(TextUtils.TruncateAt.END);
+    }
+
+    private TextView cross() {
+        int dp4 = Math.round(4 * density);
+        TextView cross = text(13, true);
+        cross.setText(SayChoices.NO);
+        cross.setGravity(Gravity.CENTER);
+        cross.setPadding(0, dp4 * 2, 0, dp4 * 2);
+        return cross;
     }
 
     private TextView text(int size, boolean bold) {
@@ -413,9 +687,15 @@ final class UseBubble {
         main.removeCallbacks(returnFromAside);
         main.removeCallbacks(gone);
         if (look == Look.DONE) look = Look.ACTIVE; // the next showing starts fresh
+        stack.clear();
+        draft = "";
+        endLater = null;
+        typed = null;
+        if (typing != null) { typing = null; BubbleTyping.end(); }
         if (view == null) return;
         try { windows.removeView(view); } catch (RuntimeException ignored) { /* already gone */ }
         view = null;
         params = null;
+        person.moved(); // the dot may return to its place
     }
 }

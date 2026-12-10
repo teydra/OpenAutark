@@ -23,7 +23,8 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * What an agent asks the phone to do (the PhoneDriver's steps; coordinates in screen pixels). 'say' (app 0.3.15+):
  * args `{text (≤ PHONE_SAY_MAX), ask?: true, buttons?: string[]}` – the line stays in the bubble until the next say or
  * the job's end and answers `{ok: true}`; with ask the bubble adds ✓ and ✕, with buttons (owner 19.11.2026) the AI's
- * own labels – small ones beside the line, bigger ones under it – and ✕; it answers `{answer: PhoneSayAnswer}`. An
+ * own labels – small ones beside the line, bigger ones under it – and ✕; it answers `{answer: PhoneSayAnswer}`, or
+ * `{wrote: true}` when the person typed into the bubble instead (their line comes through the chat). An
  * older app answers bad_request "Unknown step say." and shows buttons as ✓. 'done' (owner 19.11.2026, args `{}`): the
  * PC's run `job` is over, the bubble goes at once; an older app answers bad_request, which nobody waits for.
  * Input secrets (owner 06.12.2026, app 0.3.32+): 'record' (args `{seconds}`) shows the recording state and answers, on the
@@ -53,10 +54,14 @@ export interface PhoneUseRequest {
   id: string;
   op: PhoneUseOp;
   args: Record<string, unknown>;
+  /** How long the PC waits for this step; the link waits at least that long (its own cap, 120 s, is for an ordinary step). Not sent to the phone. */
+  deadlineMs?: number;
   /** The PC's run this step belongs to; the phone ends exactly this job on the person's ✕ (an older phone ignores it). */
   job?: string;
   /** The agent's name: the bubble reads "<by> is using this phone" (an older phone ignores it). */
   by?: string;
+  /** The person's 1:1 with that agent: what they type into the bubble goes there (messages.send, `via: 'phone'`). */
+  chat?: string;
 }
 
 export interface PhoneUseReply {

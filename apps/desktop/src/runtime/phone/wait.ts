@@ -6,7 +6,8 @@ import type { PhoneDriver, PhoneState, PhoneStepOptions } from './driver.ts';
 
 export const WAIT_CONDITIONS = ['unlocked', 'app', 'text', 'gone'] as const;
 export type PhoneWait = { for: typeof WAIT_CONDITIONS[number]; value?: string; timeoutS?: number };
-export type WaitResult = { met: boolean; afterMs: number; state?: PhoneState };
+/** `wrote`: ended early because the person wrote from the phone bubble – their line reaches the agent with this result. */
+export type WaitResult = { met: boolean; afterMs: number; state?: PhoneState; wrote?: true };
 type Reader = Pick<PhoneDriver, 'state' | 'uiTree'>;
 
 export function validatePhoneWait(wait: PhoneWait): void {
@@ -20,8 +21,9 @@ export function lockLine(state: PhoneState): string | undefined {
   if (state.biometric) return 'Android is showing an authentication prompt. The person confirms or dismisses it on the phone.';
 }
 
-/** The condition as the wait engine reads it; `saw` gets each state read. A locked or dark phone meets nothing. */
-export function phoneProbe(driver: Reader, serial: string | undefined, wait: PhoneWait, step: PhoneStepOptions = {}, saw: (state: PhoneState) => void = () => {}): Probe {
+/** The condition as the wait engine reads it; `saw` gets each state read. A locked or dark phone meets nothing.
+ *  `endOnWrote`: a line the person typed in the phone bubble ends the wait (phone.wait; steering holds their line until it returns). */
+export function phoneProbe(driver: Reader, serial: string | undefined, wait: PhoneWait, step: PhoneStepOptions = {}, saw: (state: PhoneState) => void = () => {}, endOnWrote = false): Probe {
   const needle = wait.value?.trim().toLowerCase() ?? '';
   return {
     everyMs: wait.for === 'text' || wait.for === 'gone' ? 1000 : 700,
@@ -30,6 +32,7 @@ export function phoneProbe(driver: Reader, serial: string | undefined, wait: Pho
       signal.throwIfAborted();
       saw(sample);
       serial = sample.serial; // never switch phones mid-wait
+      if (endOnWrote && sample.wrote) return '';
       if (lockLine(sample)) return undefined;
       if (wait.for === 'unlocked') return '';
       if (wait.for === 'app') return sample.front?.pkg.toLowerCase() === needle || sample.front?.title?.toLowerCase() === needle ? '' : undefined;
@@ -46,7 +49,8 @@ export function phoneProbe(driver: Reader, serial: string | undefined, wait: Pho
 export async function waitForPhone(driver: Reader, serial: string | undefined, wait: PhoneWait, step: PhoneStepOptions = {}, clock?: WaitClock): Promise<WaitResult> {
   validatePhoneWait(wait);
   let last: PhoneState | undefined;
-  const probe = phoneProbe(driver, serial, wait, step, (state) => { last = state; });
+  const probe = phoneProbe(driver, serial, wait, step, (state) => { last = state; }, true);
   const { met, afterMs } = await waitUntil(probe, { timeoutMs: 1000 * (wait.timeoutS ?? 60), signal: step.signal, clock });
+  if (met && last?.wrote) return { met: false, afterMs, state: last, wrote: true };
   return { met, afterMs, state: last };
 }

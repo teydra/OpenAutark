@@ -12,6 +12,8 @@
 // below, their row installs the CLI and starts its sign-in (accounts.add). The first run's card lists them only when found.
 // 08.12.2026: the first run's card (`connections`) lists what was added with a key or a server address too, each with
 // its state or why it does not answer (ConnectionRow.tsx); Settings shows those as its own rows (`children`).
+// 09.12.2026 (Sara's student run): on the first run's card (`connections`) a plan row is titled as its button – "ChatGPT plan", not
+// "Codex" – with the program's name as the grey hint (providers.ts planTitle); Settings keeps the program's name.
 // Owns: this layout and its PC scan (accounts.detect, again after a plan flow). Never: a flow's steps (plan-setup.ts).
 
 import type { ComponentChildren } from 'preact';
@@ -34,7 +36,7 @@ import type { FormStart } from './connection-check.ts';
 import { ConnectionRow } from './ConnectionRow.tsx';
 import { ActionButton, Row, useBusy } from './controls.tsx';
 import { SignInSheet } from './SignInSheet.tsx';
-import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, providerGroup, stateLabel } from './providers.ts';
+import { cliRowView, groupAccounts, needsSignIn, PC_CLIS, planTitle, providerGroup, stateLabel } from './providers.ts';
 import { foundText } from './extra-usage.ts';
 
 type Cli = DetectionReport['clis'][number];
@@ -46,7 +48,7 @@ const WITH_BUTTON: ReadonlySet<string> = new Set<string>(PLAN_PROVIDERS);
 const ROW_INSTALLS: ReadonlyMap<string, string> = new Map([['grok-cli', 'for SuperGrok or X Premium+'], ['kimi-cli', 'for a Kimi membership']]);
 
 /** A plan CLI without a connected account: its state, and the one action the buttons do not cover. */
-function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
+function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void; planNames?: boolean }) {
   const [busy, run] = useBusy();
   const view = cliRowView(props.cli, accounts.value);
   const provider = props.cli.provider;
@@ -59,9 +61,11 @@ function CliRow(props: { cli: Cli; scanned: boolean; onChanged: () => void }) {
   });
   const need = action === 'install' ? ROW_INSTALLS.get(provider) : undefined;
   const extra = need ? (busy ? 'installing…' : need) : undefined;
-  const hint = !props.scanned ? 'Looking…' : extra ? `${view.hint} · ${extra}` : view.hint;
+  const title = props.planNames ? planTitle(provider) : undefined;
+  const engine = title ? PROVIDER_NAMES[provider] : undefined; // 09.12.2026: the row says "ChatGPT plan"; the program (Codex) is the grey hint
+  const hint = !props.scanned ? 'Looking…' : [engine, extra ? `${view.hint} · ${extra}` : view.hint].filter(Boolean).join(' · ');
   return (
-    <Row class="cli-row" label={view.name} hint={hint} reserve>
+    <Row class="cli-row" label={title ?? view.name} hint={hint} reserve>
       <span class="account-slot">
         {need && <ActionButton label="Install" busy={busy} onClick={() => add(false)} />}
         {(action === 'sign-in' || action === 'add') && <ActionButton label="Sign in" busy={busy} onClick={() => action === 'sign-in' && WITH_BUTTON.has(provider) ? signInPlan(provider as PlanProvider) : add(false)} />}
@@ -166,9 +170,9 @@ export function ModelSetup(props: { children?: ComponentChildren; everyPlan?: bo
         const cli = report?.clis.find((entry) => entry.provider === provider);
         const offers = (report?.found ?? []).filter((found) => found.provider === provider)
           .map((found) => <FoundRow key={found.key} found={found} cli={cli} onChanged={() => void scan()} />);
-        if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />), ...offers];
+        if (list.length) return [...list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} planNames={props.connections} />), ...offers];
         if (offers.length) return offers; // the offer says what the plan row would: signed in on this PC, not used here yet
-        return WITH_BUTTON.has(provider) || cli?.path || (props.everyPlan && ROW_INSTALLS.has(provider)) ?[<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} />] : [];
+        return WITH_BUTTON.has(provider) || cli?.path || (props.everyPlan && ROW_INSTALLS.has(provider)) ?[<CliRow key={provider} cli={cli ?? { provider }} scanned={scanned} onChanged={() => void scan(true)} planNames={props.connections} />] : [];
       })}
       {props.children}
       {props.connections && accounts.value.filter((account) => account.auth !== 'cli' && providerGroup(account.provider) !== 'plans')

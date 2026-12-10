@@ -63,6 +63,24 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
   return !accounts.some((account) => account.enabled && SERVING.has(account.state));
 }
 
+/** 09.12.2026 (Sara's student run): the button's words while a plan sign-in is open and nothing else can answer. */
+export const CONTINUE_WITHOUT_AI = 'Continue without AI';
+/** Ollama's cloud models need an ollama.com sign-in of their own: the server is "Connected", the model cannot answer.
+ *  By name, because the list here carries no /api/show reading; the runtime's own test is `remote` in engines/http/ollama-context.ts. */
+const cloudModel = (model: ModelInfo) => /[:-]cloud$/i.test(model.model);
+
+/**
+ * 09.12.2026 (Sara's student run on 0.3.42): a plan's sign-in is unfinished, and the only thing that "answers" is a model
+ * that cannot (an Ollama cloud model without its login) – Continue then says it goes on without AI, so a first message
+ * that gets no answer is no surprise. Never true while a plan, a key or a local model really answers, or when nothing does
+ * (Continue is grey then).
+ */
+export function continueWithoutAi(models: readonly ModelInfo[], accounts: readonly Account[]): boolean {
+  if (noUsableModel(models, accounts)) return false;
+  if (!accounts.some((account) => account.enabled && account.state === 'needs_login')) return false;
+  return models.length > 0 && !models.some((model) => model.available && isChatModel(model) && !cloudModel(model));
+}
+
 /**
  * 08.12.2026: a connected key is billed per use and paid use is off (the default), so no turn would run on it (runtime
  * accounts/paid-lock.ts holds the work without a word) – the AI card asks before the person goes on, and after setup

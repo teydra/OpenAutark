@@ -16,7 +16,7 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export interface Zone { dir: string; what: string }
+export interface Zone { dir: string; what: string; /** A browser profile: the browser's name (shell-searches.ts names it). */ browser?: string }
 export interface OpenZone extends Zone {
   /** Its whole contents at once may go (a scratch folder), not only one entry at a time. */ bulk: boolean;
   /** A throwaway copy of a company or a browser profile inside it may go with `dataCopy` (a workspace or scratch folder; not the home folder). */ copy: boolean;
@@ -71,7 +71,7 @@ export function samePath(platform: NodeJS.Platform, a: string, b: string): boole
 /** The person's browser profile folders on this platform (whether they exist or not). */
 export function browserProfiles(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv): Zone[] {
   const m = pathOf(platform);
-  const zone = (dir: string, name: string): Zone => ({ dir, what: `the person's ${name} profile data` });
+  const zone = (dir: string, name: string): Zone => ({ dir, what: `the person's ${name} profile data`, browser: name });
   if (platform === 'win32') {
     const local = env.LOCALAPPDATA || m.join(home, 'AppData', 'Local');
     const roaming = env.APPDATA || m.join(home, 'AppData', 'Roaming');

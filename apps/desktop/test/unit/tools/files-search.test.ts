@@ -80,6 +80,8 @@ test('a path keeps the search there: the workspace alone names the home as the w
     const home = (await w.run({ query: 'alpha', path: w.home })).lines.join('\n');
     assert.ok(home.includes('alpha-brief.md') && home.includes('notes/plan-alpha.md'), home);
     assert.ok(!home.includes('alpha-cache') && !home.includes('alpha-lib'), home);
+    const inside = (await w.run({ query: 'alpha target', path: w.home, content: true })).lines.join('\n');
+    assert.ok(!inside.includes('alpha-site') && !inside.includes('alpha-cookies'), `task 3.4.8: the browser profiles below the home are never read (the shell guard points here): ${inside}`);
     const appData = await w.run({ query: 'alpha', path: path.join(w.home, 'AppData') });
     assert.match(appData.lines.join('\n'), /alpha-cache\.txt/, 'named as path, app data is searched');
     const file = await w.run({ query: 'clients', path: path.join(w.home, 'Documents', 'Projekt Alpha', 'alpha-brief.md') });

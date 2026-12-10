@@ -3,7 +3,7 @@
 // DayLine.tsx): ‹ the days as circles ›, a small month, and Day | Week (one column: Tasks | Calendar as two symbols). The
 // list on today: "Next" (the next appointments, DayPreview.tsx), the one field ("What should be done?" – TaskInput.tsx,
 // nothing to choose in it), on a phone or in the side pane the quests as chips, and the lists
-// by state – Needs you · Yours · Working · Waiting · Done today (TaskLists.tsx, page-model.ts pageLists); on another day
+// by state – Needs you · Yours · Asked by you · Working · Waiting · Done today (TaskLists.tsx, page-model.ts pageLists); on another day
 // that day's lines instead (a past day only to read: no field, the calendar takes no clicks or drags). Beside it the
 // calendar – the list never moves. The view and the chosen day stay across a switch to the chats (page-state.ts
 // settleKept / keepView). One column (a phone, the side pane, a narrow window) shows the list or the calendar. The main
