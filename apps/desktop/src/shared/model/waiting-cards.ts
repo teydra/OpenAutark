@@ -127,9 +127,10 @@ export function waitingCards(tasks: Iterable<Task>, now: number, person: string 
     if (!wait) continue;
     const on = wait.on === 'task' ? [...(wait.ids ?? []), ...(task.dependsOn ?? [])].map((id) => asks.get(id)).find(Boolean) : undefined;
     if (on) { put(`ask:${on.id}`, task, on); continue; }
-    if (wait.on !== 'who' || wait.who !== person || held.has(task.id)) continue;
+    if (wait.on !== 'who' || wait.who !== person) continue;
     const inner = askIn.get(task.id);
     if (inner) { put(`ask:${inner.id}`, task, inner); continue; }
+    if (held.has(task.id)) continue; // a held quest keeps the card of a real ask inside it
     const key = questionKey(wait.why);
     if (key) put(`q:${key}`, task);
   }
