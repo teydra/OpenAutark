@@ -157,6 +157,15 @@ function byThePerson(scope: ClientScope): boolean {
   return scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && !scope.agentId);
 }
 
+/**
+ * The agent a call is made for, when it is not the person's own click: an agent's `wf`, or – a script with the launch token names nobody –
+ * a stand-in id, so the vault judges it as an agent either way (a handle's value is the vault's to release, secrets/service.ts use).
+ */
+function callingAgent(scope: ClientScope): string | undefined {
+  if (byThePerson(scope)) return undefined;
+  return scope.kind === 'owner' && scope.agentId ? scope.agentId : 'unnamed-caller';
+}
+
 function personOnly(ctx: HandlerContext, what: string): void {
   if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
 }
@@ -200,7 +209,7 @@ export function register(table: HandlerTable): void {
       baseUrl: baseUrlOf(o),
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
-    }, { away: ctx.scope.kind === 'device' }).then((added) => openOnPc(ctx, added));
+    }, { away: ctx.scope.kind === 'device', as: callingAgent(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -340,7 +349,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }) }) ?? notFound('Endpoint test');
+    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }) }, callingAgent(ctx.scope)) ?? notFound('Endpoint test');
   });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
   table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params)));

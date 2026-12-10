@@ -30,13 +30,14 @@ const HTTP_ENGINES: ReadonlySet<EngineId> = new Set<EngineId>(['openai', 'anthro
 /** At most this many model ids come back (the form shows the count and a few names). */
 export const TEST_MODELS = 200;
 
-export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestDeps): Promise<{ models: string[] }> {
+/** `as`: the agent that asks – its handle is resolved as that agent (a refusal ends the test before anything is sent); absent: the person's own Test. */
+export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestDeps, as?: string): Promise<{ models: string[] }> {
   const engineId = engineFor(input.provider);
   if (!engineId || !HTTP_ENGINES.has(engineId)) throw new WorkforceError('bad_request', 'Only an API endpoint can be tested.');
   const baseUrl = input.baseUrl?.trim() || undefined;
   try { endpointFor({ provider: input.provider, baseUrl }); }
   catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'Enter a valid server URL.'); }
-  const key = handleId(input.apiKey) ? await handleValue(input.apiKey!, deps.secrets) : input.apiKey?.trim().slice(0, 4096) || undefined;
+  const key = handleId(input.apiKey) ? await handleValue(input.apiKey!, deps.secrets, as) : input.apiKey?.trim().slice(0, 4096) || undefined;
   const account: Account = {
     id: `test_${randomUUID()}`, provider: input.provider, label: 'Test', auth: key ? 'api_key' : 'none', baseUrl,
     state: 'unknown', priority: 0, enabled: true, detected: false, createdAt: deps.now(),

@@ -223,7 +223,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** `signInUrl` (Codex, Claude Code): the sign-in page the CLI printed within a few seconds – handed back, never stored; `away`: see login(). */
-  async add(input: AddAccountInput, options: { away?: boolean } = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
+  async add(input: AddAccountInput, options: { away?: boolean; as?: string } = {}): Promise<Account & { signInUrl?: string } & AwaySignIn> {
     const provider = input.provider;
     if (!PROVIDER_NAMES[provider]) throw new WorkforceError('bad_request', 'Choose a supported provider.');
     if (input.detected) return this.adoption.addAgain(provider, PROVIDER_NAMES[provider]!);
@@ -238,7 +238,7 @@ export class AccountServiceImpl implements AccountServiceContract {
       if (provider === 'codex' || provider === 'claude' || provider === 'gemini-cli' || provider === 'grok-cli' || provider === 'kimi-cli') await this.installs.ensure(provider); // B-051 L3 (AF-024, #28): install first, else nothing is created
       return this.homes.add(provider, input.label?.trim() ? label : undefined, label, options.away === true);
     }
-    const connected = await connection({ ...input, label }, { env: this.env(), secrets: this.deps.secrets });
+    const connected = await connection({ ...input, label }, { env: this.env(), secrets: this.deps.secrets, as: options.as });
     const found = connected.auth === 'env' ? same.find((a) => a.auth === 'env' && a.envVar === connected.envVar) : undefined;
     if (found) return found; // one account per environment variable
     if (connected.auth === 'local' && connected.baseUrl) this.dismissed.delete(serverKey(provider, connected.baseUrl)); // added by hand again
@@ -330,8 +330,8 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 
-  test(input: EndpointTestInput): Promise<{ models: string[] }> {
-    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo });
+  test(input: EndpointTestInput, as?: string): Promise<{ models: string[] }> {
+    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo }, as);
   }
 
   candidates(engine: EngineId, model?: string): Account[] {
