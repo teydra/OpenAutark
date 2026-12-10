@@ -26,6 +26,7 @@ class Fail(Exception):
         self.message = message
         self.app = app  # with code 'app_window': what the input would hit (linux_guard.py)
         self.wheel = None  # with 'human_active' after wheel notches turned: {'turned', 'planned'} (linux_path.py)
+        self.stale = False  # the helper ends after answering with it (linux-helper.py): a fresh one connects anew
 
 
 def session_of(env):
@@ -323,7 +324,51 @@ def center(acc, transform=None):
     return rect[0] + rect[2] // 2, rect[1] + rect[3] // 2
 
 
+_BUS = []  # [the id of the accessibility bus as the helper started, None when none answered]: libatspi keeps that connection
+
+
+def bus_id():
+    """The guid of the accessibility bus that takes a connection now. A restarted bus keeps its socket path but has a new
+    guid; only dbus-daemon also writes it into the address (dbus-broker does not), so it is read from the connection."""
+    from gi.repository import Gio
+    address = Gio.bus_get_sync(Gio.BusType.SESSION, None).call_sync(
+        'org.a11y.Bus', '/org/a11y/bus', 'org.a11y.Bus', 'GetAddress', None, None, Gio.DBusCallFlags.NONE, 2000, None).unpack()[0]
+    flags = Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION
+    connection = Gio.DBusConnection.new_for_address_sync(address, flags, None, None)
+    guid = connection.get_guid()
+    connection.close_sync(None)
+    return guid
+
+
+def remember_bus():
+    try:
+        _BUS[:] = [bus_id()]
+    except Exception:  # noqa: BLE001 - require_bus() says what is wrong once something is read
+        _BUS[:] = [None]
+
+
+def require_bus():
+    """Raises when the window list cannot be trusted: the bus restarted under this process, or none answers and the
+    desktop is empty (a headless desktop without applications is empty too, and that is a real answer)."""
+    try:
+        current = bus_id()
+    except ImportError:
+        return
+    except Exception as error:  # noqa: BLE001 - whatever fails here, nothing can be read
+        if children(Atspi.get_desktop(0)):
+            return
+        raise Fail('unavailable', "The desktop's accessibility bus cannot be reached, so no window can be listed or read (screenshots still work). "
+                   'Run "systemctl --user restart at-spi-dbus-bus.service", or ask the person to log out and in: never close their apps '
+                   'or session yourself. Apps already open stay invisible until they are reopened. (%s)' % str(error)[:160])
+    if _BUS and current != _BUS[0]:
+        failure = Fail('unavailable', "The desktop's accessibility bus restarted. List the windows again. Apps that were already open "
+                       'stay invisible until they are reopened.')
+        failure.stale = True
+        raise failure
+
+
 def windows_list():
+    require_bus()
     out = []
     for hwnd, win, app, pid in windows_raw():
         st = states(win)
@@ -340,6 +385,7 @@ def tree(a, search=False):
     hwnd = a.get('hwnd')
     item = window_by_id(int(hwnd)) if hwnd else foreground()
     if item is None:
+        require_bus()
         raise Fail('not_found', 'No window is in front. Name one (window).')
     hwnd, win, app, pid = item
     transform = window_transform(win, pid)
