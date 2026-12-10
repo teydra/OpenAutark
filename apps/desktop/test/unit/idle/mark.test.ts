@@ -11,6 +11,9 @@ import assert from 'node:assert/strict';
 import { ChatOutbox, chatBlocks, stripIdle } from '../../../src/runtime/agents/chat-out.ts';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
+import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
+import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { setup } from '../agents/fixture.ts';
@@ -133,4 +136,20 @@ test('finishTurn: an effectful call is worked, a look is not; a call turn says s
   assert.equal(failed.outcome.worked, undefined, 'a failed call did nothing');
   const call = await finished('Filed.', { callId: 'call_1' });
   assert.equal(call.outcome.call, true);
+});
+
+// 09.12.2026 (task 24.4.47): chat.send's text is read by the same stripIdle – the mark never reaches a chat.
+test('chat.send strips the idle mark from its text and posts the rest; a text of only the mark sends nothing', async () => {
+  const h = harness();
+  h.org.add(agent('ag_ava', 'Ava'));
+  h.services.runs = { item: () => undefined, get: () => undefined } as never;
+  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  const send = (text: string) => chatTools.find((item) => item.name === 'chat.send')!.run({ to: chat.id, text } as never, {
+    agent: h.org.get('ag_ava')!, runId: 'run_ava', mode: 'general', conversationId: chat.id,
+    services: h.services as RuntimeServices, signal: new AbortController().signal, status: () => {},
+  } as ToolContext);
+  assert.notEqual((await send('Filed.<idle/>')).isError, true);
+  assert.notEqual((await send('Two.\n\n<idle />\nI write `<idle/>` as a quote.')).isError, true);
+  assert.equal((await send('<idle/>')).isError, true, 'nothing left to send');
+  assert.deepEqual(h.chats.messages(chat.id, { limit: 10 }).map((message) => message.body), ['Filed.', 'Two.\n\nI write `<idle/>` as a quote.']);
 });
