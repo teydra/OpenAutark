@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { openableAside } from '../../../src/host/aside-profile.ts';
-import { applyFreshStart, stageBringBack } from '../../../src/main/old-profile.ts';
+import { afterFreshStartArgs, applyFreshStart, FRESH_FLAG, moveAsideOldProfile, stageBringBack } from '../../../src/main/old-profile.ts';
 import { MIN_UPGRADE_SCHEMA, OLD_PROFILE_FILE, parseOldProfileNote, type OldProfileNote } from '../../../src/shared/model/old-profile.ts';
 import { SCHEMA_VERSION } from '../../../src/runtime/db/migrate.ts';
 import { openDatabase, storedSchema } from '../../../src/runtime/db/upgrade.ts';
@@ -112,6 +112,23 @@ test('the start brings the old folder back under the profile name and sets the c
   // The normal start then opens it: the migration chain (with its safety copy) updates the old data.
   const db = openDatabase({ file: path.join(data, 'workforce.db'), dataDir: data, version: VERSION });
   try { assert.equal(storedSchema(db), SCHEMA_VERSION); } finally { db.close(); }
+});
+
+test('a Keychain relaunch after a successful restore keeps the company and does not replay the repair', (t) => {
+  const parent = temp(t);
+  const data = path.join(parent, 'Company');
+  const old = path.join(parent, 'Company-old-2026-12-01T10-00-00');
+  folder(old, SCHEMA_VERSION, 'restored');
+  freshWithNote(data, old);
+  const input = { dataDir: data, version: VERSION, now: () => NOW };
+  const token = stageBringBack(data, VERSION, SCHEMA_VERSION);
+  const argv = ['/Applications/Autark.app/Contents/MacOS/Autark', '--company=T123', FRESH_FLAG + token, '--restarted'];
+  assert.equal(applyFreshStart(input, token).kind, 'moved');
+  const args = afterFreshStartArgs(argv);
+  assert.deepEqual(args, ['--company=T123', '--restarted']);
+  const request = args.find(arg => arg.startsWith(FRESH_FLAG));
+  assert.equal(request ? applyFreshStart(input, request.slice(FRESH_FLAG.length)).kind : moveAsideOldProfile(input).kind, 'none');
+  assert.equal(readFileSync(path.join(data, 'which.txt'), 'utf8'), 'restored');
 });
 
 test('a folder that no longer opens moves nothing: the token is used up and the note carries one line for the to-do', (t) => {

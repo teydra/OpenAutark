@@ -202,6 +202,11 @@ export function moveAsideOldProfile(input: MoveAsideInput): MoveAside {
 // Explicit Start fresh: only the next process carrying this one-use token may act. No path
 // is taken from argv or from the request file; the selected company's userData is the target.
 export const FRESH_FLAG = '--repair-fresh=';
+
+/** A restart after startup must not replay the one-use repair request. Electron takes arguments without the executable. */
+export function afterFreshStartArgs(argv: readonly string[]): string[] {
+  return argv.slice(1).filter(arg => !arg.startsWith(FRESH_FLAG));
+}
 const TOKEN = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const requestFile = (dir: string, token: string) => path.join(dir, `.repair-fresh-${token}.json`);
 
