@@ -1,9 +1,9 @@
 // The Tasks page's lists on today (rebuild tasks P5, plan §2.5, 30.11.2026 – they replace "For you", "Waiting on you"
 // and "At work"): Needs you n – the cards of what waits on the person (WaitingOnYou.tsx: one answer reaches every task on
 // a card) and the person's tasks that need them now (TodoRow.tsx); Yours n – the person's other open tasks, today's first,
-// then "Later"; Asked by you n – what the person gave to others, still open or done today (faded), six rows then "All n"
+// then "Later"; Asked by you n – what the person gave to others, still open or done today, six rows then "All n"
 // (09.12.2026, Stanislaus: his asks drowned in Working; the same WorkRow, one row per task); Working n and Waiting n – everyone else's jobs, one row each (WorkRow.tsx); "Done today (n)", closed by
-// default, the person's own and everyone else's in the order done – closed it still shows the rows that matter now
+// default and not there while empty ("(0)" under a task just done under Asked by you read as wrong, 10.12.2026), the person's own and everyone else's in the order done – closed it still shows the rows that matter now
 // (page-model.ts stillShown: the answer is being written, or waits unread under its dot). ?owner= (an agent's "All tasks") narrows the others'
 // work to that one, with a × to show everyone again; "Other" from the quest column narrows the person's lists to tasks
 // that are no part of another, with its ×. Before anything was ever loaded the heads carry no count and the empty lines
@@ -94,9 +94,11 @@ export function TaskLists(props: TaskListsProps) {
           <ul class="todo-rows work-rows" aria-label="Waiting">{lists.waiting.map(theirs)}</ul>
         </>
       )}
-      <button type="button" class={`tasks-fold${doneOpen.value ? ' open' : ''}`} aria-expanded={doneOpen.value} onClick={() => toggle(doneOpen)}>
-        <Icon name="caret-right" size={14} />Done today{loading === null && ` (${lists.done.length})`}
-      </button>
+      {(loading !== null || lists.done.length > 0) && (
+        <button type="button" class={`tasks-fold${doneOpen.value ? ' open' : ''}`} aria-expanded={doneOpen.value} onClick={() => toggle(doneOpen)}>
+          <Icon name="caret-right" size={14} />Done today{loading === null && ` (${lists.done.length})`}
+        </button>
+      )}
       {(doneOpen.value || done.length > 0) && <ul class="todo-rows" aria-label="Done today">{done.map((entry) => (entry.row ? theirs(entry.row) : mine(entry.task)))}</ul>}
     </>
   );

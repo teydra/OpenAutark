@@ -2,7 +2,7 @@
 // engine in an isolated profile:
 //   * #/tasks (and the default route): the head – ‹ › before the day, Day | Week –, the quest column in the sidebar
 //     ("Tasks" with + – the day's title size), the one field ("What should be done?") with nothing to choose under it
-//     (08.12.2026: no owner chooser), the lists by state (rebuild tasks P5: "Needs you 0", "Working", "Done today (0)"), the calendar beside the list;
+//     (08.12.2026: no owner chooser), the lists by state (rebuild tasks P5: "Needs you 0", "Working", "Done today (n)" once it holds something), the calendar beside the list;
 //   * the field: a time in the words with a clock time is marked blue at once and used (its chip, its × drops it): a timed
 //     line goes on the person's calendar; a day alone ("am Freitag") is only offered; the owner's sentence with two times
 //     uses none until one is picked; Enter gives the task at once – the used phrase leaves the title, a timed one stands on
@@ -98,7 +98,7 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   assert.equal(await page.locator('.sidebar [data-cell="new-quest"]').count(), 0, 'the quest column has no "+" (04.12.2026)');
   await view.locator('.task-input').waitFor();
   assert.match((await view.locator('.tasks-sec').first().textContent()) ?? '', /^Needs you\s*0$/);
-  assert.equal((await view.locator('.tasks-fold').textContent())?.trim(), 'Done today (0)');
+  assert.equal(await view.locator('.tasks-fold').count(), 0, 'no "Done today (0)" while nothing is in it');
   assert.equal(await view.locator('.tasks-sec', { hasText: /^Working/ }).count(), 1, 'the others\' work stands open on the list');
   assert.equal(await view.locator('.task-input-field').getAttribute('placeholder'), 'What should be done?');
   const chooser = '.task-input [aria-haspopup], .task-input select, .task-input-chips button'; // the row under the field holds times and files only

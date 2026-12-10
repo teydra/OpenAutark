@@ -62,7 +62,7 @@ body:has(.mobile-shell) .time-field .input { font-size: calc(16px * var(--ui-tex
 .quest-who { overflow: hidden; color: var(--secondary); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .quest-what { display: flex; flex-direction: column; min-width: 0; }
 .quest-title { overflow-wrap: anywhere; }
-.quest-row.done .quest-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
+.quest-row.dropped .quest-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
 .quest-sub { color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 
 /* ---------------------------------------------------------------- an ask away from its line (blocks/AskCard.tsx) */

@@ -3,7 +3,7 @@
 // into, the person's open to-dos in order (overdue and today first, timed by time, the rest by age, then Later), their
 // "Done today", and the lists by state (rebuild tasks P5): Needs you (needsYou and the cards), Yours, Working, Waiting,
 // Done today – one job in one list, a task with parts one row; ?owner= and Other narrow them; and Asked by you (09.12.2026):
-// what the person gave to others, any level, until done (faded today) or dropped.
+// what the person gave to others, any level, until done (today's stay, their answer ready) or dropped; a setup chore.
 // Owns: these assertions only. Never: the DOM, rpc or a real clock.
 
 import { test } from 'node:test';
@@ -12,7 +12,7 @@ import type { Schedule, Task } from '../../../src/shared/model/tasks.ts';
 import { waitingCards } from '../../../src/shared/model/waiting-cards.ts';
 import { giverOf } from '../../../src/shared/model/tasks.ts';
 import {
-  HUES, doerOf, doneToday, forYou, nextNote, pageLists, ASKED_SHOWN, askedShown, questChoices, questHue, questLines, questProgress, stillShown, type ListsInput,
+  HUES, doerOf, doneToday, finishedText, setupChore, forYou, nextNote, pageLists, ASKED_SHOWN, askedShown, questChoices, questHue, questLines, questProgress, stillShown, type ListsInput,
 } from '../../../src/ui/tasks/page-model.ts';
 
 const NOW = Date.UTC(2026, 10, 20, 8, 40);
@@ -212,7 +212,7 @@ test('Asked by you: a quest and its to-do both given by the person – only the 
   assert.deepEqual(out.working, [], 'and not again in Working');
 });
 
-test('Asked by you: done today stays (done row, faded by the page), done yesterday and dropped are gone; a done ask is not in Done today too', () => {
+test('Asked by you: done today stays (a done row), done yesterday and dropped are gone; a done ask is not in Done today too', () => {
   const done = asked({ status: 'done', completedAt: NOW - 3_600_000 });
   const old = asked({ status: 'done', completedAt: DAY_START - 1000 });
   const dropped = asked({ status: 'dropped', completedAt: NOW - 1000 });
@@ -246,4 +246,31 @@ test('Asked by you: the first six show, "All n" opens the rest; ?owner= narrows 
   assert.equal(askedShown(out.askedByYou, true).length, 8, 'the fold\'s count is all n');
   assert.deepEqual(ids(lists(many, { owner: 'ag_max' }).askedByYou), [many[0].id, many[1].id]);
   assert.deepEqual(lists([]).askedByYou, [], 'hidden with none');
+});
+
+const answered = (patch: Partial<NonNullable<Task['result']>> = {}) => ({ summary: 'Äpfel, Teig, Zimt', evidence: [], verification: 'claimed_by_agent' as const, ...patch });
+
+test('a finished job the person gave reads "Answer ready" with its time, never struck-off wording; others stay "done"', () => {
+  const at = NOW - 3_600_000;
+  const line = (patch: Partial<Task>, running = false) => finishedText({ task: asked({ status: 'done', completedAt: at, result: answered(), ...patch }), who: 'ag_felix', running }, 'Felix', NOW, 'UTC');
+  assert.equal(line({}), 'Answer ready · 07:40');
+  assert.equal(line({}, true), 'Felix is writing the answer', 'its turn still runs');
+  assert.equal(line({ createdBy: 'ag_lukas' }), 'done 07:40', 'not the person\'s ask');
+  assert.equal(line({ result: answered({ verification: 'reported_by_human' }) }), 'done 07:40', 'the person ticked it: no answer to read');
+  assert.equal(line({ result: answered({ quiet: true }) }), 'done 07:40', 'closed with a quest');
+});
+
+test('an agent\'s own setup chore waiting on no person is not in the person\'s Waiting; its owner view and a real question keep it', () => {
+  const chore = (patch: Partial<Task> = {}) => task({ title: 'Give yourself a face and a voice', createdBy: 'ag_felix', assigneeKind: 'agent', assigneeId: 'ag_felix',
+    origin: { source: 'system', label: 'Face and voice' }, status: 'waiting', waitingOn: { on: 'outside', why: 'an image model', since: NOW - 1000 }, ...patch });
+  const hidden = chore();
+  const paused = chore({ waitingOn: { on: 'paused', who: 'human', why: 'Stopped', since: NOW - 1000 } });
+  const onPerson = chore({ waitingOn: { on: 'who', who: 'human', why: 'Which look?', since: NOW - 1000 } });
+  const askedFor = chore({ createdBy: 'human' });
+  const ownWait = chore({ origin: { source: 'chat:conv_1', label: 'Chat' } });
+  assert.deepEqual([hidden, paused, onPerson, askedFor, ownWait].map(setupChore), [true, false, false, false, false]);
+  assert.deepEqual(ids(lists([hidden]).waiting), []);
+  assert.deepEqual(ids(lists([hidden], { owner: 'ag_felix' }).waiting), [hidden.id], 'the agent\'s own tasks show it');
+  assert.deepEqual(ids(lists([ownWait]).waiting), [ownWait.id], 'an agent\'s wait on real work stays');
+  assert.deepEqual(ids(lists([chore({ status: 'open', waitingOn: undefined })]).working).length, 1, 'while it is worked on it is the team\'s work');
 });
