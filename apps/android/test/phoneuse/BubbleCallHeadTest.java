@@ -25,18 +25,15 @@ public final class BubbleCallHeadTest {
 
     public static void main(String[] args) throws Exception {
         // a chosen chat calls, whatever its title is
-        check(BubbleTarget.callProblem("ch_a", false, true) == null, "a chosen chat can be called (German)");
-        check(BubbleTarget.callProblem("ch_a", false, false) == null, "a chosen chat can be called (English)");
+        check(BubbleTarget.callProblem("ch_a", false) == null, "a chosen chat can be called");
         // no chat and a gone chat still say why
-        check(BubbleTarget.callProblem(null, false, true).contains("Noch kein Chat"), "no chat says so");
-        check(BubbleTarget.callProblem(null, false, false).contains("No chat"), "no chat says so in English");
-        check(BubbleTarget.callProblem("ch_a", true, true).contains("nicht mehr da"), "a gone chat says so");
-        check(BubbleTarget.callProblem("ch_a", true, false).contains("is gone"), "a gone chat says so in English");
+        check(BubbleTarget.callProblem(null, false).contains("No chat"), "no chat says so");
+        check(BubbleTarget.callProblem("ch_a", true).contains("is gone"), "a gone chat says so");
 
         // the wiring: the head's problem comes from callProblem and no line waits for a title
         String todo = source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java");
         String problem = method(todo, "private String headProblem()");
-        check(problem.contains("BubbleTarget.callProblem(headId, headGone, german)"), "headProblem asks callProblem");
+        check(problem.contains("BubbleTarget.callProblem(headId, headGone)"), "headProblem asks callProblem");
         check(!problem.contains("headTitle"), "headProblem never reads the title");
         check(!todo.contains("lädt noch") && !todo.contains("still loading"), "no 'still loading' line is left for the call");
         String call = method(todo, "private void call()");

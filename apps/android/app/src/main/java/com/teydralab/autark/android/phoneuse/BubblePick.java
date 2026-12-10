@@ -77,7 +77,6 @@ public final class BubblePick extends Activity {
     private enum Action { CAMERA, FILES, CLIPBOARD }
     private static Action wanted;
     private static int thumbPx = 96;
-    private boolean german; // set in onCreate: the profile language, read once the activity has its context
     private final Handler main = new Handler(Looper.getMainLooper());
     private Done done;
     private Action action;
@@ -102,8 +101,7 @@ public final class BubblePick extends Activity {
         try { context.startActivity(intent); }
         catch (RuntimeException failed) {
             waiting = null;
-            boolean de = UiLang.german(context);
-            to.picked(Collections.emptyList(), de ? "Die Auswahl ging nicht auf." : "The picker did not open.");
+            to.picked(Collections.emptyList(), "The picker did not open.");
         }
     }
 
@@ -123,7 +121,6 @@ public final class BubblePick extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        german = UiLang.german(this);
         done = waiting;
         waiting = null;
         action = wanted;
@@ -142,7 +139,7 @@ public final class BubblePick extends Activity {
         if (action == Action.CLIPBOARD) {
             main.postDelayed(() -> {
                 if (!clipboardStarted && done != null) end(Collections.emptyList(),
-                        german ? "Zwischenablage nicht erreichbar." : "Clipboard not available.");
+                        "Clipboard not available.");
             }, 1_500);
         } else if (action == Action.FILES) openFiles();
         else if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[] { Manifest.permission.CAMERA }, ASK);
@@ -169,9 +166,9 @@ public final class BubblePick extends Activity {
             main.post(() -> {
                 if (done == null) { if (result != null) result.file.delete(); return; }
                 String line = "empty".equals(problem) || "type".equals(problem)
-                        ? (german ? "Kein Bild in der Zwischenablage." : "No picture in the clipboard.")
-                        : "size".equals(problem) ? (german ? "Das Bild ist größer als 15 MB." : "The picture is larger than 15 MB.")
-                        : (german ? "Das Bild konnte nicht gelesen werden." : "Could not read the picture.");
+                        ? "No picture in the clipboard."
+                        : "size".equals(problem) ? "The picture is larger than 15 MB."
+                        : "Could not read the picture.";
                 end(result == null ? Collections.emptyList() : Collections.singletonList(result), result == null ? line : null);
             });
         });
@@ -187,7 +184,7 @@ public final class BubblePick extends Activity {
             intent.setClipData(ClipData.newRawUri("capture", out)); // the grant covers EXTRA_OUTPUT on every Android version
             startActivityForResult(intent, CAMERA);
         } catch (IOException | ActivityNotFoundException | SecurityException error) {
-            end(Collections.emptyList(), german ? "Keine Kamera-App ging auf." : "No camera app opened.");
+            end(Collections.emptyList(), "No camera app opened.");
         }
     }
 
@@ -196,14 +193,14 @@ public final class BubblePick extends Activity {
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
         try { startActivityForResult(intent, FILES); }
         catch (ActivityNotFoundException | SecurityException error) {
-            end(Collections.emptyList(), german ? "Auf diesem Handy gibt es keine Dateiauswahl." : "No file picker is installed.");
+            end(Collections.emptyList(), "No file picker is installed.");
         }
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         if (code != ASK) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) openCamera();
-        else end(Collections.emptyList(), german ? "Kamera nicht freigegeben – erlaube sie Autark in den Einstellungen des Handys." : "Camera not allowed – allow it for Autark in the phone's settings.");
+        else end(Collections.emptyList(), "Camera not allowed – allow it for Autark in the phone's settings.");
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
@@ -224,14 +221,14 @@ public final class BubblePick extends Activity {
             if (code == CAMERA) {
                 Got one = photoFrom(app, shot);
                 if (one != null) got.add(one);
-                else problem[0] = german ? "Die Kamera-App hat kein Foto gegeben." : "The camera app gave no photo.";
+                else problem[0] = "The camera app gave no photo.";
             } else {
                 for (Uri uri : picked) {
                     if (got.size() >= TodoPost.FILES_MAX) break;
                     Got one = copy(app, uri, problem);
                     if (one != null) got.add(one);
                 }
-                if (got.isEmpty() && problem[0] == null) problem[0] = german ? "Keine Datei kam an." : "No file came through.";
+                if (got.isEmpty() && problem[0] == null) problem[0] = "No file came through.";
             }
             main.post(() -> end(got, problem[0]));
         }, "autark-bubble-pick");
@@ -287,8 +284,8 @@ public final class BubblePick extends Activity {
                 if (!row.isNull(1)) size = row.getLong(1);
             }
         } catch (RuntimeException unreadable) { /* the name stays unknown */ }
-        String shown = name == null ? (german ? "Eine Datei" : "A file") : name;
-        String tooBig = german ? shown + " ist größer als 50 MB." : shown + " is larger than 50 MB.";
+        String shown = name == null ? "A file" : name;
+        String tooBig = shown + " is larger than 50 MB.";
         if (size > TodoPost.FILE_MAX_BYTES) { problem[0] = tooBig; return null; }
         String mime = context.getContentResolver().getType(uri);
         File file = null;
@@ -309,7 +306,7 @@ public final class BubblePick extends Activity {
             return new Got(TodoPost.Item.FILE, file, name, mime, thumb);
         } catch (IOException | RuntimeException failed) {
             if (file != null) file.delete();
-            problem[0] = german ? shown + " ließ sich nicht lesen." : shown + " could not be read.";
+            problem[0] = shown + " could not be read.";
             return null;
         }
     }

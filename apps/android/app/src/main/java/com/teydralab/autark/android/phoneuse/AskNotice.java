@@ -36,21 +36,20 @@ public final class AskNotice extends BroadcastReceiver {
         if (screenOn && AppNotices.onScreen()) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
-        boolean german = UiLang.german(context);
-        NotificationChannel channel = new NotificationChannel(CHANNEL, german ? "Fragen am Handy" : "Phone questions", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel channel = new NotificationChannel(CHANNEL, "Phone questions", NotificationManager.IMPORTANCE_HIGH);
         channel.enableVibration(false); // the one vibration is buzz()'s
         manager.createNotificationChannel(channel);
         Notification.Builder builder = AppNotices.branded(new Notification.Builder(context, CHANNEL));
-        builder.setContentTitle(german ? "Autark fragt" : "Autark asks").setContentText(question)
+        builder.setContentTitle("Autark asks").setContentText(question)
                 .setStyle(new Notification.BigTextStyle().bigText(question)).setCategory(Notification.CATEGORY_CALL)
                 .setOngoing(true).setShowWhen(true).setTimeoutAfter(UseService.ASK_MS);
         int index = 0;
         for (String label : buttons) {
             if (index >= OWN_ACTIONS) break;
-            String shown = SayChoices.YES.equals(label) ? (german ? "✓ Ja" : "✓ Yes") : label;
+            String shown = SayChoices.YES.equals(label) ? "✓ Yes" : label;
             builder.addAction(new Notification.Action.Builder(null, shown, answer(context, label, ++index)).build());
         }
-        builder.addAction(new Notification.Action.Builder(null, german ? "✕ Gerade nicht" : "✕ Not now", answer(context, SayChoices.NO, 0)).build());
+        builder.addAction(new Notification.Action.Builder(null, "✕ Not now", answer(context, SayChoices.NO, 0)).build());
         try { manager.notify(ID, builder.build()); } catch (RuntimeException error) { /* notifications not allowed: the bubble and the vibration remain */ }
     }
 

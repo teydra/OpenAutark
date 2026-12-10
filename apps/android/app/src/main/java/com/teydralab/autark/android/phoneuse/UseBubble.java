@@ -70,7 +70,6 @@ final class UseBubble {
     private final WindowManager windows;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Person person;
-    private final boolean german;
     private boolean aside;
     private final Runnable returnFromAside = () -> setAside(false);
     private final Runnable hide = () -> end(false);
@@ -132,7 +131,6 @@ final class UseBubble {
         this.service = service;
         this.windows = (WindowManager) service.getSystemService(AccessibilityService.WINDOW_SERVICE);
         this.person = person;
-        this.german = UiLang.german(service);
     }
 
     /** A real step establishes the owner; identity and loss travel together on the main queue. `chatId`: where the
@@ -316,7 +314,7 @@ final class UseBubble {
             line.setText(question);
             primary.setVisibility(View.GONE);
             close.setVisibility(View.VISIBLE);
-            close.setContentDescription(german ? "Gerade nicht" : "Not now");
+            close.setContentDescription("Not now");
             for (String label : SayChoices.row(choices)) row.addView(choice(label, true), cell(LinearLayout.LayoutParams.WRAP_CONTENT));
             for (String label : SayChoices.below(choices)) below.addView(choice(label, false), under());
             below.setVisibility(below.getChildCount() > 0 ? View.VISIBLE : View.GONE);
@@ -324,20 +322,20 @@ final class UseBubble {
         }
         below.setVisibility(View.GONE);
         if (look == Look.DONE) { // only the line: no Pause, no ✕
-            line.setText(EndSignal.line(german, by));
+            line.setText(EndSignal.line(by));
             primary.setVisibility(View.GONE);
             close.setVisibility(View.GONE);
             return;
         }
         primary.setVisibility(View.VISIBLE);
         close.setVisibility(View.VISIBLE);
-        close.setContentDescription(german ? "Beenden" : "End");
+        close.setContentDescription("End");
         switch (look) {
-            case HELD: set(german ? "Pausiert · das Handy gehört dir" : "Paused · the phone is yours", german ? "Weiter" : "Continue"); break;
+            case HELD: set("Paused · the phone is yours", "Continue"); break;
             default: {
                 String who = by == null ? "Autark" : by;
-                if (lost) set(EndSignal.lost(german, by), "Pause"); // the link to the PC is gone: never "is using" then
-                else set(said != null ? said : german ? who + " bedient dieses Handy" : who + " is using this phone", "Pause");
+                if (lost) set(EndSignal.lost(by), "Pause"); // the link to the PC is gone: never "is using" then
+                else set(said != null ? said : who + " is using this phone", "Pause");
             }
         }
     }
@@ -348,9 +346,9 @@ final class UseBubble {
         UseStack.Bubble first = bubbles.get(0);
         mark.setVisibility(first.mine ? View.GONE : View.VISIBLE);
         primary.setVisibility(first.field() || first.asks ? View.GONE : View.VISIBLE);
-        primary.setText(look != Look.HELD ? "Pause" : german ? "Weiter" : "Continue");
+        primary.setText(look != Look.HELD ? "Pause" : "Continue");
         close.setVisibility(first.field() ? View.GONE : View.VISIBLE);
-        close.setContentDescription(first.asks ? (german ? "Gerade nicht" : "Not now") : german ? "Beenden" : "End");
+        close.setContentDescription(first.asks ? "Not now" : "End");
         if (first.field()) {
             field(line);
             row.addView(sendArrow(), arrowSize());
@@ -384,7 +382,7 @@ final class UseBubble {
                 if (one.asks) {
                     for (String label : SayChoices.row(choices)) bubble.addView(choice(label, true), cell(LinearLayout.LayoutParams.WRAP_CONTENT));
                     TextView no = cross();
-                    no.setContentDescription(german ? "Gerade nicht" : "Not now");
+                    no.setContentDescription("Not now");
                     no.setOnClickListener((tap) -> reply(SayChoices.NO));
                     bubble.addView(no, cell(Math.round(36 * density)));
                 }
@@ -403,7 +401,7 @@ final class UseBubble {
         typed = words;
         words.setMaxLines(Integer.MAX_VALUE);
         words.setEllipsize(null);
-        words.setHint(BubbleChat.destination(german, toName));
+        words.setHint(BubbleChat.destination(toName));
         words.setHintTextColor(Color.argb(150, 255, 255, 255));
         words.setOnTouchListener((field, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_UP) {
@@ -425,7 +423,7 @@ final class UseBubble {
         int dp = Math.round(7 * density);
         ImageView send = new ImageView(service);
         send.setImageResource(R.drawable.ic_todo_send);
-        send.setContentDescription(german ? "Senden" : "Send");
+        send.setContentDescription("Send");
         send.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         send.setPadding(dp, dp, dp, dp);
         send.setOnClickListener((tap) -> send());
@@ -523,7 +521,7 @@ final class UseBubble {
         int dp4 = Math.round(4 * density);
         TextView button = text(12, true);
         button.setText(label);
-        button.setContentDescription(SayChoices.YES.equals(label) ? (german ? "Ja" : "Yes") : label);
+        button.setContentDescription(SayChoices.YES.equals(label) ? "Yes" : label);
         button.setGravity(Gravity.CENTER);
         button.setMinWidth(dp4 * 9);
         if (inRow) button.setPadding(dp4 * 2, dp4 * 2, dp4 * 2, dp4 * 2);

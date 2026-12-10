@@ -32,7 +32,6 @@
 // Never: connects, reads or sends anything, records itself, makes a projection, or posts its plain notice again while nothing changed.
 package com.teydralab.autark.android;
 
-import com.teydralab.autark.android.phoneuse.UiLang;
 import android.Manifest;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -293,11 +292,10 @@ public final class KeepAlive extends Service {
 
     /** "Call running" / "Recording" with its running time; a tap opens the app, End asks the page to end its voice. */
     private Notification voiceNotice() {
-        boolean german = UiLang.german(this);
         boolean call = "call".equals(kind);
         NotificationManager manager = getSystemService(NotificationManager.class);
         if (manager != null) {
-            NotificationChannel channel = new NotificationChannel(VOICE_CHANNEL, german ? "Anruf und Aufnahme" : "Call and recording", NotificationManager.IMPORTANCE_LOW);
+            NotificationChannel channel = new NotificationChannel(VOICE_CHANNEL, "Call and recording", NotificationManager.IMPORTANCE_LOW);
             channel.setShowBadge(false);
             channel.setSound(null, null);
             channel.enableVibration(false);
@@ -306,11 +304,11 @@ public final class KeepAlive extends Service {
         Intent app = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent open = PendingIntent.getActivity(this, ID + 1, app, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         PendingIntent end = PendingIntent.getService(this, ID + 2, new Intent(this, KeepAlive.class).setAction(END), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        String title = call ? (german ? "Anruf läuft" : "Call running") : (german ? "Aufnahme läuft" : "Recording");
+        String title = call ? "Call running" : "Recording";
         Notification.Builder builder = AppNotices.branded(new Notification.Builder(this, VOICE_CHANNEL)).setContentTitle(title);
         if (call) builder.setContentText(CallVoiceNote.TEXT); // Konrad 27.11.2026: the call's voice is machine-generated, said for as long as the call runs
         return builder.setContentIntent(open).setOngoing(true).setShowWhen(true).setWhen(since).setUsesChronometer(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC).setCategory(call ? Notification.CATEGORY_CALL : Notification.CATEGORY_SERVICE).setOnlyAlertOnce(true)
-                .addAction(new Notification.Action.Builder(null, german ? "Beenden" : "End", end).build()).build();
+                .addAction(new Notification.Action.Builder(null, "End", end).build()).build();
     }
 }

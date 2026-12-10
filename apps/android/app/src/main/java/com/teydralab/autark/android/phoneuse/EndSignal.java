@@ -1,5 +1,5 @@
 // Owns: the short "done" at the end of the AI's phone use (task_wz8y4krs, owner wish; S9 check 27.11.2026: the bubble
-// went, but no "done" came) – whether an end shows it, its line in German or English, and how long it stays. Pure Java,
+// went, but no "done" came) – whether an end shows it, its line, and how long it stays. Pure Java,
 // so a host test pins it; UseBubble draws it.
 // Never: shows "done" for another job, while the AI's question waits, after the person's ✕ (the bubble is already gone),
 // or offers buttons.
@@ -37,16 +37,14 @@ final class EndSignal {
 
     /** task_fcse84jh (S9: the app said "Offline" while the bubble still said "is using this phone"): the line while the link
      *  to the PC that sent the steps is gone – honest that nothing comes now, the person's Pause and ✕ stay. */
-    static String lost(boolean german, String by) {
+    static String lost(String by) {
         String name = by == null || by.trim().isEmpty() ? null : by.trim();
-        if (german) return "Keine Verbindung zu Autark – " + (name == null ? "die KI" : name) + " kann gerade nichts tun";
         return "No connection to Autark – " + (name == null ? "the AI" : name) + " can't do anything right now";
     }
 
-    /** "✓ Mika ist fertig mit dem Handy" / "✓ Mika is done with your phone"; without a name the AI. */
-    static String line(boolean german, String by) {
+    /** "✓ Mika is done with your phone"; without a name the AI. */
+    static String line(String by) {
         String name = by == null || by.trim().isEmpty() ? null : by.trim();
-        if (german) return "✓ " + (name == null ? "Die KI" : name) + " ist fertig mit dem Handy";
         return "✓ " + (name == null ? "The AI" : name) + " is done with your phone";
     }
 }

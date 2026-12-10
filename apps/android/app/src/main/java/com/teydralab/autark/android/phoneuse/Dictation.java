@@ -37,7 +37,6 @@ final class Dictation {
     private final MicSource mic;
     private final Done done;
     private final Runnable full;
-    private final boolean german;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor((job) -> {
         Thread thread = new Thread(job, "autark-dictation");
@@ -64,7 +63,6 @@ final class Dictation {
     /** The same take recording from `source` (28.11.2026: MixedMic – the microphone with the phone's sound). */
     Dictation(Context context, UseLink link, String language, Done done, Runnable full, MicSource source) {
         this.mic = source;
-        this.german = UiLang.german(context);
         this.done = done;
         this.full = full;
         this.hearer = hearer(link, language);
@@ -118,7 +116,7 @@ final class Dictation {
         run(() -> {
             String line = null;
             if (text.isEmpty() && held.isEmpty() && silent && recorded > SpokenAudio.samples(500)) {
-                line = german ? "Android gibt der Blase gerade kein Mikrofon – öffne die App und diktiere dort." : "Android gives the bubble no microphone right now – open the app and dictate there.";
+                line = "Android gives the bubble no microphone right now – open the app and dictate there.";
             }
             String heard = text;
             String why = line;

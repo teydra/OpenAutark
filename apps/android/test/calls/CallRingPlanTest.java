@@ -101,8 +101,8 @@ public final class CallRingPlanTest {
                 "#/chat/ch_1?autoAudio=1&answer=c", "#/chats?answer=c&autoAudio=1", "#/chat/ch_1?answer=c&autoAudio=1&x=2"}) check(PhoneRoutes.valid(bad) == null, "not a route: " + bad);
         check(PhoneRoutes.place("http://127.0.0.1:47920/#/chat/ch_1?answer=c&autoAudio=1") == null, "a recreated activity never answers again");
         check(CallRingPlan.acceptRoute(null, "c") == null && CallRingPlan.acceptRoute("a b", "c") == null && CallRingPlan.acceptRoute("ch", "c'd") == null, "an id the route cannot carry: no route");
-        check("With: Paula".equals(CallRingPlan.withLine(List.of("Paula"), false)) && "With: Paula, Clara".equals(CallRingPlan.withLine(List.of("Paula", "Clara"), false)), "the With line");
-        check("Mit: Paula".equals(CallRingPlan.withLine(List.of("Paula"), true)) && CallRingPlan.withLine(List.of(), false) == null && CallRingPlan.withLine(null, false) == null, "German, and nothing for a ring alone");
+        check("With: Paula".equals(CallRingPlan.withLine(List.of("Paula"))) && "With: Paula, Clara".equals(CallRingPlan.withLine(List.of("Paula", "Clara"))), "the With line");
+        check(CallRingPlan.withLine(List.of()) == null && CallRingPlan.withLine(null) == null, "nothing for a ring alone");
     }
 
     /** What the device test proves on a phone, as far as the sources can say it. */

@@ -88,10 +88,10 @@ public final class BubbleTargetTest {
         check("ch_b".equals(BubbleTarget.head(null, false, "ch_b", null)), "a draft without a shown recipient takes the phone's target");
 
         // the head's words
-        check("An: Anton".equals(BubbleTarget.label("ch_a", " Anton ", true)) && "To: Anton".equals(BubbleTarget.label("ch_a", "Anton", false)), "the head names the chat");
-        check("An: …".equals(BubbleTarget.label("ch_a", null, true)), "a title still loading shows as …");
-        check("An: Chat wählen".equals(BubbleTarget.label(null, null, true)) && "To: choose a chat".equals(BubbleTarget.label(null, null, false)), "no recipient: the head asks for one");
-        check(BubbleTarget.says("ch_a", "Anton", true).endsWith("tippen zum Wechseln"), "a screen reader hears that a tap changes it");
+        check("To: Anton".equals(BubbleTarget.label("ch_a", " Anton ")) && "To: Anton".equals(BubbleTarget.label("ch_a", "Anton")), "the head names the chat");
+        check("To: …".equals(BubbleTarget.label("ch_a", null)), "a title still loading shows as …");
+        check("To: choose a chat".equals(BubbleTarget.label(null, null)), "no recipient: the head asks for one");
+        check(BubbleTarget.says("ch_a", "Anton").endsWith("tap to change"), "a screen reader hears that a tap changes it");
         check("Anton".equals(BubbleTarget.title(chat("ch_a", "Anton", 1, true))) && BubbleTarget.title(map("title", " ")) == null && BubbleTarget.title(null) == null, "a summary's title");
 
         // the chooser
@@ -128,8 +128,8 @@ public final class BubbleTargetTest {
         check(!button.contains("chatTarget(link)") && !button.contains("chatTarget(link, headId)"), "no call reads the target late");
         String submit = method(button, "    private void submit() {");
         check(!submit.contains("headId") && !submit.contains("headProblem()"), "the last chat does not affect a task send");
-        check(button.contains("headLabel.setText(BubbleChat.destination(german))"), "the visible send target is Tasks");
-        check(method(button, "private boolean holdStart()").contains("Toast.makeText(service, BubbleChat.destination(german)"), "the hold shows the task destination while pressed");
+        check(button.contains("headLabel.setText(BubbleChat.destination())"), "the visible send target is Tasks");
+        check(method(button, "private boolean holdStart()").contains("Toast.makeText(service, BubbleChat.destination()"), "the hold shows the task destination while pressed");
         String call = method(button, "private void call()");
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("putExtra(PhoneRoutes.EXTRA, route)"), "the call opens the page call in the head's chat");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
@@ -144,7 +144,7 @@ public final class BubbleTargetTest {
         check(link.contains("Json.str(request, \"chat\")"), "with an agent on the phone, the bubble's line goes into the 1:1 the step frame names");
         String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
         check(method(bubble, "private void send()").contains("person.wrote(to, words)") && method(bubble, "private void startTyping()").contains("to = chat;"), "Send goes to the holder the field was opened for");
-        check(method(bubble, "private void field(TextView words)").contains("BubbleChat.destination(german, toName)"), "the empty field names the agent");
+        check(method(bubble, "private void field(TextView words)").contains("BubbleChat.destination(toName)"), "the empty field names the agent");
         String line = method(button, "    void line(String chat, String words, Runnable taken, Runnable lost)");
         check(line.contains("outbox.putLine(company, chat,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine"), "the line is a message, never a task");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");

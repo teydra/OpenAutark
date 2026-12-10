@@ -1,7 +1,7 @@
 // Owns: host checks for two rules of the Android call (task 3.4.44, S. 9.12.2026: the bubble's call line came in German while the
 // app's Accept, Decline and Calls are English, and a tap right after the bubble opened found no chat): (1) the first tap on Call
 // with no chat yet asks for the PC's last chat and goes on – no "pick it here" dead end, no wait on the chat's title; (2) the
-// phone's own words (bubble, call screen, notices) are UiLang's – the app's language, English – and never the profile language
+// phone's own words (bubble, call screen, notices) are the app's English and never the profile language
 // (that one is for how dictation hears and is asked again when it changed, SpeechLang.due). Never: a device test.
 package com.teydralab.autark.android.phoneuse;
 
@@ -26,9 +26,6 @@ public final class BubbleCallLanguageTest {
 
     public static void main(String[] args) throws Exception {
         // (2) the words are the app's own (English like Accept, Decline and Calls) – not the profile's and not the phone's
-        String ui = source("phoneuse/UiLang.java");
-        check(ui.contains("public static boolean german() { return false; }"), "the app's words are English");
-        check(!ui.contains("getSharedPreferences") && !ui.contains("speech_lang") && !ui.contains("Locale"), "UiLang reads neither the profile language nor the phone's");
         check(!source("phoneuse/SpeechLang.java").contains("static boolean german("), "the profile language never decides the words");
         for (String file : new String[] {"CallNotice.java", "CallScreen.java", "KeepAlive.java", "phoneuse/TodoButton.java"}) {
             String text = source(file);
@@ -50,7 +47,6 @@ public final class BubbleCallLanguageTest {
         int at = 0, uses = 0;
         while ((at = todo.indexOf("Locale.getDefault()", at)) >= 0) { uses++; at++; }
         check(uses == 1 && method(todo, "private String language()").contains("Locale.getDefault()"), "only the speech language reads the phone's language");
-        check(todo.contains("this.german = UiLang.german();") && !todo.contains("german = UiLang.german(found)"), "the bubble's words never follow the profile language");
         String refresh = method(todo, "private void refreshLanguage()");
         check(refresh.contains("SpeechLang.due(languageAt, now)"), "the speech language is asked again when due");
         check(method(todo, "private void show(Look next)").contains("refreshLanguage()"), "every look change may ask again");
