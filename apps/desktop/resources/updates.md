@@ -5,6 +5,10 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.46
+
+Phone apps: when the PC your phone was talking to goes away (a restart, an update) and another PC of your company takes over, the app now loads again from that PC. Before, Settings and About on the phone could keep showing the old PC's name and version until the app was opened again. It takes the new phone app; nothing on a PC has to be repaired.
+
 ## 0.3.45
 
 Models: the owner can approve a direct Anthropic API key for prepaid credits on this PC after checking that its Anthropic account has a credit balance, no payment method, and no auto-reload. With paid fallback off, Autark uses the approved key only when all eligible plans report their included quota is exhausted. If the key changes or its credits run out, Autark waits for the owner to check and confirm it again. Other API keys stay blocked.

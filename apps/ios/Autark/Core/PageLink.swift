@@ -214,10 +214,12 @@ public final class PageLink {
         for answer in ended { answer(.failure(LinkRefusal(PageLink.unlinked, code: "unavailable"))) }
     }
 
-    /// The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device (the page reloads).
+    /// The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device. A new session
+    /// there (another device, or the shown channel ended) tells the page down and up: it reconnects and reloads.
     public func linked(_ channel: PeerChannel, pc: String, otherPc: Bool) {
         lock.lock()
-        let back = shown.map { $0.isClosed } ?? true
+        let before = shown
+        let back = before.map { $0.isClosed } ?? true
         shown = channel
         shownPc = pc
         let now = page
@@ -226,9 +228,9 @@ public final class PageLink {
         if otherPc || back { nextApp -= 1 }
         let subscribeId = nextApp
         lock.unlock()
-        if otherPc && !back { now?.state(up: false, pc: nil) } // another device: a new session there
-        if otherPc || back { now?.state(up: true, pc: pc) }
         if !otherPc && !back { return }
+        if before != nil { now?.state(up: false, pc: nil) } // it still counts the old session as up (unlinked() leaves `shown` nil)
+        now?.state(up: true, pc: pc)
         if !mine.isEmpty { send(channel, ["id": subscribeId, "method": "events.subscribe", "params": ["topics": mine as [Any]] as JSONObject]) }
         for listener in listeners { listener() }
     }
