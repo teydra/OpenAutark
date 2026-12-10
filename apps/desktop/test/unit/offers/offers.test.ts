@@ -14,6 +14,7 @@ import { register as registerSystem } from '../../../src/runtime/rpc/handlers/sy
 import { findOrCreateDirect } from '../../../src/runtime/chat/direct.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
+import { readRow, TABLE } from '../../../src/runtime/devices/sync/tables.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { STAR_BLOCK_ID } from '../../../src/shared/model/github.ts';
 import { agent } from '../chat/harness.ts';
@@ -22,7 +23,7 @@ import { OWNER, PHONE, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 const RESOURCES = path.resolve(import.meta.dirname, '../../../resources');
 const DAY = 24 * 60 * 60_000;
 
-function setup(t: { after(fn: () => void): void }, options: { listen?: boolean } = {}) {
+function setup(t: { after(fn: () => void): void }, options: { listen?: boolean; managerId?: string } = {}) {
   const table = new HandlerTable();
   registerChats(table);
   registerSystem(table);
@@ -30,12 +31,13 @@ function setup(t: { after(fn: () => void): void }, options: { listen?: boolean }
   t.after(f.cleanup);
   const s = f.services;
   Object.assign(s, { prompts: new PromptTemplates(() => path.join(RESOURCES, 'prompts')) });
-  f.org.add(agent('ag_boss', 'Boss', { mode: 'manager', template: 'manager' }));
+  const managerId = options.managerId ?? 'ag_boss';
+  f.org.add(agent(managerId, 'Boss', { mode: 'manager', template: 'manager' }));
   s.settings.update({ onboarding: { completed: true, step: 'done' }, profile: { language: 'en' } });
-  const chat = findOrCreateDirect(s, HUMAN_ID, 'ag_boss', { createdBy: HUMAN_ID });
+  const chat = findOrCreateDirect(s, HUMAN_ID, managerId, { createdBy: HUMAN_ID });
   if (options.listen !== false) t.after(startFirstAnswer(s, () => undefined));
   const say = (body: string) => s.chats.send({ conversationId: chat, body, authorId: HUMAN_ID, authorKind: 'human', deliver: false });
-  const reply = (body = 'The appointment is on Tuesday at 9.') => s.chats.send({ conversationId: chat, body, authorId: 'ag_boss', authorKind: 'agent', runId: 'run_1' });
+  const reply = (body = 'The appointment is on Tuesday at 9.') => s.chats.send({ conversationId: chat, body, authorId: managerId, authorKind: 'agent', runId: 'run_1' });
   const later = (ms = QUIET_MS + 1) => f.clock.advance(ms);
   const cards = () => s.chats.messages(chat).filter((message) => message.body.includes('```ui'));
   /** The person asks, the Manager answers, and time passes: the usual state when the app is opened next. */
@@ -94,21 +96,34 @@ test('takeover on another PC reconstructs offer history from synced cards withou
   assert.equal(offerMoment(source.s), 'browser-passwords');
   const card = source.cards()[0];
 
-  // A second PC receives the same deterministic message, but not the source PC's offers KV.
-  const successor = setup(t);
-  successor.answered();
-  successor.s.chats.send({ conversationId: successor.chat, body: card.body, authorId: 'ag_boss', authorKind: 'agent', clientId: 'offer:browser-passwords' });
-  assert.equal(new KvRepo(successor.s.db).get('offers', 'shown'), undefined);
+  // Apply the real sync row readers/writers on a separate DB, without the source PC's offers KV.
+  const receive = (pc: ReturnType<typeof setup>) => {
+    pc.answered();
+    assert.notEqual(pc.chat, source.chat, 'the offer is in a previous chat, not the current manager chat');
+    for (const [kind, id] of [['conversations', source.chat], ['messages', card.id]]) {
+      const table = TABLE.get(kind)!;
+      const row = readRow(source.s, table, id, 'dev_source');
+      assert.ok(row);
+      table.write!(row, { s: pc.s, first: false }, false);
+    }
+    assert.equal(pc.s.chats.message(card.id)?.createdAt, card.createdAt);
+    assert.equal(new KvRepo(pc.s.db).get('offers', 'shown'), undefined);
+  };
+  const dismiss = (pc: ReturnType<typeof setup>) => pc.s.chats.send({
+    conversationId: source.chat, body: 'Skip passwords', authorId: HUMAN_ID, authorKind: 'human', deliver: false,
+  });
+  const successor = setup(t, { managerId: 'ag_successor' });
+  receive(successor);
   successor.later(DAY + 1);
   assert.equal(offerMoment(successor.s), undefined, 'even next day the card is still newest');
-  successor.say('Skip passwords');
+  dismiss(successor);
   successor.later();
   assert.equal(offerMoment(successor.s), 'github-star', 'once a later line exists and a day has passed');
+  assert.equal(successor.cards().length, 1, 'only the star goes in the new chat');
 
-  const sameDay = setup(t);
-  sameDay.answered();
-  sameDay.s.chats.send({ conversationId: sameDay.chat, body: card.body, authorId: 'ag_boss', authorKind: 'agent', clientId: 'offer:browser-passwords' });
-  sameDay.say('Skip passwords');
+  const sameDay = setup(t, { managerId: 'ag_successor' });
+  receive(sameDay);
+  dismiss(sameDay);
   sameDay.later();
   assert.equal(offerMoment(sameDay.s), undefined, 'a later line does not bypass the one-a-day rule');
 });

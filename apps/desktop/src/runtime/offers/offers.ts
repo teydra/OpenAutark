@@ -5,7 +5,8 @@
 //   their chats for QUIET_MS – an answer posts no card;
 // - one card a line, at most one a day, and none while the last card is still the newest line of its chat (never two
 //   cards stacked);
-// - each is shown once (kv 'offers' / 'shown'), by the Manager in its first chat, on the Manager's home PC, and only after
+// - each is shown once (synced message IDs, with a local skip list for earlier offers), by the Manager in its first chat,
+//   on the Manager's home PC, and only after
 //   an agent has finished a first reply (onboarding/first-answer.ts).
 // Owns: which offers exist, when one may show, and its line. Never: acts on an answer (each offer's own reader does:
 // github/star.ts; the password import is the Manager's, skills/browser-accounts).
@@ -15,7 +16,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { STAR_BLOCK_ID } from '../../shared/model/github.ts';
 import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.ts';
 import { todos } from '../agents/chat-line.ts';
-import { MessageRepo } from '../chat/message-repo.ts';
+import { messageIdFor } from '../chat/message-repo.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { starConsent } from '../github/star.ts';
 import { cardsText } from '../onboarding/brief.ts';
@@ -31,8 +32,9 @@ export const QUIET_MS = 30 * 60_000;
 
 type Services = RuntimeServices;
 
-/** `ids`: offers that are done (shown here, or asked by an earlier version); `at` and `messageId`: the last card shown. */
-interface Shown { ids: string[]; at: number; messageId?: string }
+/** Local skip list only; offer timing and stacking come from the synced messages. */
+interface Shown { ids: string[] }
+interface ShownLine { id: string; created_at: number; conversation_id: string }
 
 interface Offer {
   id: string;
@@ -77,27 +79,26 @@ export function offerMoment(s: Services): string | undefined {
     const first = firstAnswer(s);
     if (!first || first.cards || !s.settings.get().onboarding.completed) return undefined; // cards: 0.3.43–0.3.45 showed both at once
     const kv = new KvRepo(s.db);
-    const shown = kv.get<Shown>(NS, KEY) ?? { ids: [], at: 0 };
+    const shown = kv.get<Shown>(NS, KEY) ?? { ids: [] };
+    if (OFFERS.every((offer) => shown.ids.includes(offer.id))) return undefined;
     // Offer messages sync between PCs; the local KV does not. Reconstruct history from the
     // deterministic message IDs in every chat, including a previous manager's chat.
-    const repo = new MessageRepo(s.db);
     const history = s.db.all<{ id: string }>('SELECT id FROM conversations').flatMap((chat) =>
       OFFERS.flatMap((offer) => {
-        const message = repo.sent(chat.id, `offer:${offer.id}`);
+        const message = s.db.get<ShownLine>(
+          'SELECT id, created_at, conversation_id FROM messages WHERE id = ?', [messageIdFor(chat.id, `offer:${offer.id}`, 0)]);
         return message ? [{ offerId: offer.id, message }] : [];
       }));
     const open = OFFERS.filter((offer) => !shown.ids.includes(offer.id) && !history.some((item) => item.offerId === offer.id));
     if (!open.length) return undefined;
     const now = s.clock.now();
-    if (now - Math.max(shown.at, ...history.map((item) => item.message.createdAt)) < DAY_MS) return undefined;
     const latest = history.reduce<(typeof history)[number] | undefined>((a, b) =>
-      !a || b.message.createdAt > a.message.createdAt ? b : a, undefined);
-    if (latest && newestLine(s, latest.message.conversationId) === latest.message.id) return undefined;
+      !a || b.message.created_at > a.message.created_at ? b : a, undefined);
+    if (latest && (now - latest.message.created_at < DAY_MS || newestLine(s, latest.message.conversation_id) === latest.message.id)) return undefined;
     if (s.dispatcher.activity().length || lineSince(s, now - QUIET_MS)) return undefined;
     const manager = managerAgent(s.org.list().filter((agent) => agent.archivedAt === undefined));
     const chat = manager ? managerFirstChat(s.chats.list(), manager.id) : undefined;
     if (!manager || !chat || homeElsewhere(s, manager.id)) return undefined;
-    if (shown.messageId && newestLine(s, chat.id) === shown.messageId) return undefined;
     for (const offer of open) {
       if (!offer.due(s, first)) { // asked before: done for good, and never looked for again
         shown.ids.push(offer.id);
@@ -107,7 +108,7 @@ export function offerMoment(s: Services): string | undefined {
       const body = offer.card(s);
       if (!body) continue;
       const message = s.chats.send({ conversationId: chat.id, body, authorId: manager.id, authorKind: 'agent', clientId: `offer:${offer.id}` });
-      kv.set(NS, KEY, { ids: [...shown.ids, offer.id], at: now, messageId: message.id } satisfies Shown, now); // first: a failing to-do must not post it again
+      kv.set(NS, KEY, { ids: [...shown.ids, offer.id] } satisfies Shown, now); // first: a failing to-do must not post it again
       todos(s, message);
       return offer.id;
     }
