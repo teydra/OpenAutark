@@ -53,7 +53,7 @@ const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli',
  *  routing/pool.ts), not before a plan with quota left. */
 const CREDITS_HINT = 'Prepaid credits from a plan – used like a plan, before paying keys; they expire monthly';
 /** 3.4.47: the switch under Plan credits – the key's organisation cannot pay more than the credits it holds. */
-export const PREPAID_LABEL = 'Credit-only approval', PREPAID_HINT = 'This is your confirmation, not a spending limit enforced by Anthropic.';
+export const PREPAID_LABEL = 'Credit-only approval', PREPAID_HINT = 'This is your confirmation, not a spending limit enforced by Anthropic';
 /** 24.11.2026: a compatible key's plan credits are a subscription such as Alibaba's Qwen Token Plan, which runs here only as an agent tool – shown only for a DashScope address (dashscope-host.ts). */
 const COMPATIBLE_CREDITS_NOTE = 'Alibaba Qwen Token Plan covers agent tools such as Autark; direct API calls are excluded from its Personal plan';
 
