@@ -23,8 +23,6 @@ export interface StoredRequest extends ApprovalRequest {
   fingerprint: string;
   /** The agent's task when it asked (its wake goes there). */
   taskId?: string;
-  /** The person's to-do for it (tasks/approval-todo.ts). */
-  todoId?: string;
   /** Secure mode itself held the step (Trust AI would not): the to-do says so (service.ts bySecure). */
   bySecure?: boolean;
   /** What the step reached besides its switch (the request's capability), so a later settings change can look at it again (service.ts releaseOpened); absent on requests made before 0.3.42. */

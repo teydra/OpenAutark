@@ -26,6 +26,7 @@ import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX, type PhoneUseAt
 import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
+import { phoneLink } from './link.ts';
 import type { PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
 import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
@@ -220,9 +221,10 @@ export class AppPhones implements PhoneDriver {
   }
 
   async open(serial: string | undefined, target: PhoneOpenTarget, step?: PhoneStepOptions): Promise<PhoneOpened> {
-    const args = { ...(target.url ? { url: target.url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
+    const url = target.url ? phoneLink(target.url) : undefined;
+    const args = { ...(url ? { url } : {}), ...(target.package ? { package: target.package } : {}), ...(target.app ? { app: target.app } : {}) };
     const result = await this.ask(this.pick(serial), 'open', args, step) as { opened?: unknown; already?: unknown; biometric?: unknown } | undefined;
-    const opened = typeof result?.opened === 'string' ? result.opened : (target.url ?? target.package ?? target.app ?? '');
+    const opened = typeof result?.opened === 'string' ? result.opened : (url ?? target.package ?? target.app ?? '');
     if (result?.already === true) return { opened, already: true };
     if (result?.biometric === true) return { opened, biometric: true };
     return opened;

@@ -7,8 +7,9 @@
 // (the sync's window, ui/pwa/units.ts) – its answer goes back on the channel the call came on; with no page it is answered
 // 'unavailable'. The device keeps one subscription set per phone, so the topics are the union of the page's and the
 // app's: an unsubscribe of one never drops a topic the other holds. linked() says which channel the page's frames take
-// now; a move to another device of the company tells the page its link went down and up again (it reconnects and reloads),
-// a better way to the same device only moves the frames. Every write leaves on one thread of its own (`out`), never on
+// now; a move to another device of the company, or a new channel after the shown one ended, tells the page its link went
+// down and up again (it reconnects and reloads) – also when no one reported "down" because another channel carried on at
+// once; a better way to the same device only moves the frames. Every write leaves on one thread of its own (`out`), never on
 // Android's main thread.
 // Never: reads, keeps or logs a frame's content, or answers a call for the device.
 package com.teydralab.autark.android.relay;
@@ -199,16 +200,19 @@ public final class PageLink {
         pcCalls.values().removeIf(each -> each == channel);
     }
 
-    /** The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device (the page reloads). */
+    /** The page's frames take `channel` to the device named `pc` now; `otherPc`: it moved to another device. A new session
+     *  there (another device, or the shown channel ended) tells the page down and up: it reconnects and reloads. */
     public void linked(PeerChannel channel, String pc, boolean otherPc) {
         PeerChannel before = shown;
         boolean back = before == null || before.isClosed();
         shown = channel;
         shownPc = pc;
-        Page now = page;
-        if (otherPc && !back && now != null) now.state(false, null); // another device: a new session there
-        if ((otherPc || back) && now != null) now.state(true, pc);
         if (!otherPc && !back) return;
+        Page now = page;
+        if (now != null) {
+            if (before != null) now.state(false, null); // it still counts the old session as up (unlinked() leaves `shown` null)
+            now.state(true, pc);
+        }
         List<String> mine;
         synchronized (this) { mine = new ArrayList<>(appTopics); }
         if (!mine.isEmpty()) send(channel, Json.map("id", nextApp.decrementAndGet(), "method", "events.subscribe", "params", Json.map("topics", mine)));

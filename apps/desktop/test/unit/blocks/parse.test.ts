@@ -6,8 +6,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   appHtmlOf, appTodosOf, blockKey, parseAppInfo, parseMessage, parseUiFence,
-  repairNotesOf, repairStreamingTail, uiBlocksOf,
+  repairStreamingTail, uiBlocksOf,
 } from '../../../src/shared/blocks/parse.ts';
+import { repairNotesOf } from '../../../src/runtime/agents/repair-notes.ts';
 import type { Part } from '../../../src/shared/blocks/parse.ts';
 import { LIMITS } from '../../../src/shared/blocks/catalog.ts';
 

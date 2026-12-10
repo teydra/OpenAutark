@@ -61,6 +61,8 @@ export class SecureChannel {
   private backlog: unknown[] = [];
   private flushing = false;
   private closeListeners: Array<(code?: number, why?: CloseWhy) => void> = [];
+  /** How it ended, for a listener that comes after. */
+  private ended: [code?: number, why?: CloseWhy] = [];
 
   constructor(wire: Wire, keys: SessionKeys, peer: { id: string; pub: Uint8Array; version: PeerVersion }) {
     this.wire = wire;
@@ -141,8 +143,11 @@ export class SecureChannel {
     });
   }
 
-  /** `code`: the wire's close code (1000 when this side closed it). */
-  onClose(listener: (code?: number, why?: CloseWhy) => void): void { this.closeListeners.push(listener); }
+  /** `code`: the wire's close code (1000 when this side closed it). Added after the end, it hears it a microtask later. */
+  onClose(listener: (code?: number, why?: CloseWhy) => void): void {
+    if (this.closed) void Promise.resolve().then(() => listener(...this.ended));
+    else this.closeListeners.push(listener);
+  }
 
   close(): void {
     if (this.closed) return;
@@ -154,6 +159,7 @@ export class SecureChannel {
   private markClosed(code?: number, why?: CloseWhy): void {
     if (this.closed) return;
     this.closed = true;
+    this.ended = [code, why];
     this.backlog = [];
     for (const listener of this.closeListeners) listener(code, why);
   }

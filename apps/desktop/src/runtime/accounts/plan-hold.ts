@@ -3,11 +3,12 @@
 // turns (accounts/candidates.ts selectCandidates), so each account names its own hold; there is no primary that holds the
 // others back and no plan that stands outside.
 // Read by context/setup-facts.ts (app.status, the manager's team facts); holdOf also by routing/unfit.ts (when models are back).
-// 06.12.2026: a plan switched off by itself for a payment problem says so, with since when (Account.hold, accounts/failure.ts).
+// 06.12.2026: a plan switched off by itself because the provider refused it says why and since when (Account.hold,
+// accounts/failure.ts).
 // Also cleanLabel – an account label without e-mail addresses (moved here from context/setup-facts.ts, which re-exports it).
 // Owns: this reading and its words. Never: routing or an account.
 
-import type { Account } from '../../shared/model/providers.ts';
+import { holdRefusal, type Account } from '../../shared/model/providers.ts';
 import { blockedUntil } from './candidates.ts';
 import { stampText } from '../context/time.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -24,7 +25,7 @@ export function cleanLabel(label: string, email?: string): string {
 
 /**
  * What holds a switched-on account back from `model`: "at its limit until 12 Nov 07:00" (a used-up window) or "cooling until
- * 10:05" (only a cooling after a provider error), or for a plan switched off for a payment problem "switched off: payment problem
+ * 10:05" (only a cooling after a provider error), or for a plan the provider refused "switched off: payment problem
  * (billing) since 6 Dec 20:40"; undefined when it runs now or the person switched it off. `zone`: the person's time
  * zone (context/time.ts), else this PC's.
  */
@@ -44,5 +45,5 @@ export function holdOf(account: Account, now: number, model?: string): { until: 
 export function billingHoldText(account: Pick<Account, 'hold'>, now: number, zone?: string): string {
   const hold = account.hold;
   if (!hold) return 'switched off';
-  return `switched off: payment problem (billing) since ${stampText(hold.since, zone, now)}${hold.message ? ` – ${excerpt(hold.message.replace(EMAIL, '[address]'), 120)}` : ''}`;
+  return `switched off: ${holdRefusal(hold).state} since ${stampText(hold.since, zone, now)}${hold.message ? ` – ${excerpt(hold.message.replace(EMAIL, '[address]'), 120)}` : ''}`;
 }

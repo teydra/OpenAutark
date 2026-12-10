@@ -359,7 +359,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     return true;
   }
 
-  /** 06.12.2026: off with its reason (a provider refused the plan for a payment problem), or – no hold – the reason cleared; true when it changed. */
+  /** 06.12.2026: off with its reason (a provider refused the plan), or – no hold – the reason cleared; true when it changed. */
   setHold(id: string, hold?: AccountHold): boolean {
     const account = this.repo.get(id);
     if (!account || this.disposed || (hold ? !account.enabled : !account.hold)) return false;

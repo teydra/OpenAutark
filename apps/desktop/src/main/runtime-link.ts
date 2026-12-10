@@ -35,6 +35,7 @@ export function runtimeEnv(env: Record<string, string | undefined>, dataDir?: st
   const out: Record<string, string | undefined> = { ...env };
   delete out.ELECTRON_RUN_AS_NODE;
   delete out.NODE_OPTIONS;
+  delete out.NO_AT_BRIDGE; // Chromium sets it for itself on Linux; inherited, no GTK app started from here shows to computer use
   delete out[PERSON_TOKEN_ENV]; // FX1: never inherited by the runtime, its agents or their shells
   if (dataDir) out.AUTARK_DATA = dataDir;
   if (language?.trim()) out.AUTARK_SYSTEM_LANGUAGE = language.trim();

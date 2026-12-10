@@ -37,7 +37,7 @@ async function feed(request, env) {
   return new Response(request.method === 'HEAD' ? null : text, { status: 200, headers });
 }
 
-const TYPES = { exe: 'application/vnd.microsoft.portable-executable', apk: 'application/vnd.android.package-archive', zip: 'application/zip', dmg: 'application/x-apple-diskimage', AppImage: 'application/octet-stream', txt: 'text/plain; charset=utf-8' };
+const TYPES = { exe: 'application/vnd.microsoft.portable-executable', apk: 'application/vnd.android.package-archive', zip: 'application/zip', dmg: 'application/x-apple-diskimage', AppImage: 'application/octet-stream', deb: 'application/vnd.debian.binary-package', txt: 'text/plain; charset=utf-8' };
 
 const unavailable = () => new Response('This download is temporarily not available. Please try again later: https://openautark.com/download/\n', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '3600', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
 

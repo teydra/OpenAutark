@@ -42,7 +42,7 @@ import { signal } from '@preact/signals';
 import type { EventMap, EventName } from '../../shared/api/events.ts';
 import type { MethodName, ParamsOf, ResultOf } from '../../shared/api/methods.ts';
 import { PACE, againIn } from '../../shared/flow/again.ts';
-import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, isEvent, isResponse } from '../../shared/api/protocol.ts';
+import { OPEN_LIMIT_MS, PROTOCOL_VERSION, SILENT_MS, TOPICS_PER_CALL, isEvent, isResponse } from '../../shared/api/protocol.ts';
 import type { Hello, RpcRequest, Topic } from '../../shared/api/protocol.ts';
 import type { SystemInfo } from '../../shared/model/system.ts';
 import { phoneSocket } from '../pwa/phone-link.ts';
@@ -142,11 +142,19 @@ function handleFrame(raw: unknown): void {
   }
 }
 
+/** Tells the PC about held or released topics in slices of TOPICS_PER_CALL (a PC refuses a longer list whole); a refused slice is logged, since the page then hears none of it. */
+function tell(method: 'events.subscribe' | 'events.unsubscribe', list: Topic[]): void {
+  for (let at = 0; at < list.length; at += TOPICS_PER_CALL) {
+    const part = list.slice(at, at + TOPICS_PER_CALL);
+    void call(method, { topics: part }).catch((error) => { if ((error as RpcError).code !== 'unavailable') console.warn(`[rpc] ${method} of ${part.length} topics refused`, error); });
+  }
+}
+
 function onOpen(next: Transport): void {
   transport = next;
   status.value = 'open';
   everOpen = true;
-  if (topics.size) next.send({ id: nextId++, method: 'events.subscribe', params: { topics: [...topics.keys()] } });
+  tell('events.subscribe', [...topics.keys()]);
   for (const request of queue.take()) { next.send(request); watchAnswer(request.id); }
   emitLocal('rpc.open');
 }
@@ -409,7 +417,7 @@ function subscribe(next: Topic[]): void {
     topics.set(topic, held + 1);
     if (!held) fresh.push(topic);
   }
-  if (fresh.length && transport && status.value === 'open') void call('events.subscribe', { topics: fresh }).catch(() => undefined);
+  if (transport && status.value === 'open') tell('events.subscribe', fresh);
 }
 
 /** Releases one hold of each topic; the PC hears only about topics the last holder released. */
@@ -421,7 +429,7 @@ function unsubscribe(next: Topic[]): void {
     if (held > 1) topics.set(topic, held - 1);
     else { topics.delete(topic); gone.push(topic); }
   }
-  if (gone.length && transport && status.value === 'open') void call('events.unsubscribe', { topics: gone }).catch(() => undefined);
+  if (transport && status.value === 'open') tell('events.unsubscribe', gone);
 }
 
 /** Starts the connection once (idempotent). Reconnects when the network or the page comes back. */

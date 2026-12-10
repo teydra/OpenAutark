@@ -1,0 +1,99 @@
+// 3.1.161 (PHONE-ANSWER-DESIGN.md "One owner note – only allowed exit", Konrad 07:45): the one thing a phone caller can
+// leave – a short written note, posted after hang-up, only when the caller spoke after the disclosure, the voice read
+// name and message back and the caller's next words confirmed it. The voice hands the note over as a delegation in a
+// fixed form (NOTE_FORM); this file reads it, the runtime checks the confirmation itself (the caller's last line is a
+// yes, never the model's claim), keeps one candidate in memory and hands exactly one frozen record to the publisher at
+// the end – no draft, transcript or retry. Caller fields are cleaned to plain text (no control or format characters,
+// no markup, no @) so they can't mention, format or command anything where they land.
+// Owns: that slot, the form, the cleaning. Never: where the note goes (the publisher is injected), the caller number's
+// truth (metadata only).
+
+export const NAME_MAX = 60;
+export const MESSAGE_MAX = 300;
+
+/** How the voice hands a confirmed note over (its instructions name this form). */
+export const NOTE_FORM = 'NOTE | name: <the name they gave, or "not given"> | urgent: <yes|no> | message: <their message>';
+
+export interface CallerNote {
+  name: string | null;
+  message: string;
+  urgent: boolean;
+  callerNumber: string | null;
+  callKey: string;
+  at: number;
+}
+
+/** Plain text of caller words: no control/format characters, no markup or mention signs, collapsed, capped. */
+export function plainCallerText(value: unknown, limit: number): string {
+  if (typeof value !== 'string') return '';
+  const flat = value.normalize('NFKC').replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/[@<>`*_#[\]{}|~\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  return Array.from(flat).slice(0, limit).join('').trim();
+}
+
+/** The note in a delegation, or undefined when it is not one. */
+export function parseNote(request: string): { name: string | null; message: string; urgent: boolean } | undefined {
+  const text = request.trim();
+  if (!/^NOTE\b/i.test(text)) return undefined;
+  const part = (key: string) => new RegExp(`\\|\\s*${key}\\s*:\\s*([^|]*)`, 'i').exec(text)?.[1]?.trim() ?? '';
+  const messageAt = /\|\s*message\s*:\s*/i.exec(text);
+  const message = plainCallerText(messageAt ? text.slice(messageAt.index + messageAt[0].length) : '', MESSAGE_MAX);
+  if (!message) return undefined;
+  const rawName = plainCallerText(part('name'), NAME_MAX);
+  const name = !rawName || /^(not given|unknown|none|anonymous|withheld|nicht genannt|unbekannt|keiner|keine angabe)$/i.test(rawName) ? null : rawName;
+  return { name, message, urgent: /^(yes|ja|true|urgent|dringend)\b/i.test(part('urgent')) };
+}
+
+const YES = /^(ja|jawohl|jo|genau|richtig|stimmt|korrekt|passt|gerne|ok|okay|yes|yeah|yep|correct|right|sure|that'?s right|please do)\b|^bitte[\s.!]*$/i;
+/** A no only leads ("Ja, aber nicht dringend" is a yes: a no-word later in the line is part of the answer). */
+const NO = /^(nein|no|nope|falsch|wrong|stop)\b/i;
+
+/** The caller's line confirms a read-back: it starts with a yes, not a no. */
+export function confirms(line: string | undefined): boolean {
+  const text = (line ?? '').trim().replace(/^[^\p{L}]+/u, '');
+  return YES.test(text) && !NO.test(text);
+}
+
+export type NoteVerdict = 'kept' | 'not-confirmed' | 'not-a-note' | 'too-early' | 'already' | 'closed';
+
+/** The note slot of one call. `post` is called at most once, after end(), with the confirmed note. */
+export class NoteSlot {
+  private heard = false;
+  private closed = false;
+  private note: CallerNote | undefined;
+  private readonly key: string;
+  private readonly callerNumber: string | null;
+  private readonly now: () => number;
+  private readonly post: (note: Readonly<CallerNote>) => Promise<void>;
+
+  constructor(options: { callKey: string; callerNumber?: string; now: () => number; post: (note: Readonly<CallerNote>) => Promise<void> }) {
+    this.key = options.callKey;
+    this.callerNumber = options.callerNumber && /^\+[1-9]\d{6,14}$/.test(options.callerNumber) ? options.callerNumber : null;
+    this.now = options.now;
+    this.post = options.post;
+  }
+
+  /** The caller said something after the disclosure (the disclosure is spoken before the stream opens). */
+  speech(): void { if (!this.closed) this.heard = true; }
+
+  /** A delegation of the voice; `lastHeard`: the caller's last finished line before it. */
+  offer(request: string, lastHeard: string | undefined): NoteVerdict {
+    if (this.closed) return 'closed';
+    const parsed = parseNote(request);
+    if (!parsed) return 'not-a-note';
+    if (!this.heard) return 'too-early';
+    if (this.note) return 'already';
+    if (!confirms(lastHeard)) return 'not-confirmed';
+    this.note = Object.freeze({ ...parsed, callerNumber: this.callerNumber, callKey: this.key, at: this.now() });
+    return 'kept';
+  }
+
+  /** The call ended: the one note goes out, or nothing. 'posted' | 'none' | 'failed'; a second end does nothing. */
+  async end(): Promise<'posted' | 'none' | 'failed' | 'again'> {
+    if (this.closed) return 'again';
+    this.closed = true;
+    const note = this.note;
+    this.note = undefined;
+    if (!note) return 'none';
+    try { await this.post(note); return 'posted'; } catch { return 'failed'; }
+  }
+}
