@@ -499,3 +499,28 @@ test('mouth: ignored where no WebRTC leg runs the call – another transport, or
   await settle();
   assert.equal(m.peers.length, 1);
 });
+
+test('Meetings v2: the voice that plays here is also sent on – mouths too; a stop and a hang-up mute it; the microphone stays the leg\'s one input', async () => {
+  const h = harness();
+  const taps: Array<{ stream: unknown; muted: boolean[]; off: boolean }> = [];
+  h.deps.relay = (stream) => {
+    const tap = { stream: stream as unknown, muted: [] as boolean[], off: false };
+    taps.push(tap);
+    return { mute: (on) => { tap.muted.push(on); }, off: () => { tap.off = true; } };
+  };
+  const leg = new MediaLeg(CALL, ME, h.deps, events().events);
+  await leg.start();
+  const voice = new FakeStream();
+  h.peer.ontrack?.({ track: voice.tracks[0] as unknown as MediaStreamTrack, streams: [voice as unknown as MediaStream] });
+  assert.equal(taps.length, 1);
+  assert.equal(taps[0].stream, voice, 'what plays here goes out');
+  assert.equal(h.peer.added.length, 1, 'only the microphone goes to the voice');
+  h.listeners.get('calls.voiceControl')?.({ callId: CALL, event: { type: OUTPUT_CUT, on: true } });
+  h.listeners.get('calls.voiceControl')?.({ callId: CALL, event: { type: OUTPUT_CUT, on: false } });
+  assert.deepEqual(taps[0].muted, [false, true, false], 'a stop is a stop for everyone');
+  leg.hangUp();
+  assert.equal(taps[0].muted.at(-1), true);
+  leg.stop();
+  assert.equal(taps[0].off, true);
+  callMuted.value = false;
+});

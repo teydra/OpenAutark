@@ -34,6 +34,7 @@ import { liveCalls } from './call-notices.ts';
 import { micMeter, playMeter } from './levels.ts';
 import { analyserMeter, canStartMedia, startMedia, stopMedia, type LegAudio, type LegPeer, type MediaLegDeps } from './media-leg.ts';
 import { heardSamples, setCallMuted } from './mute.ts';
+import { openVoiceOut, type VoiceOut } from './voice-out.ts';
 
 const CHUNK_BYTES = 4800; // 100 ms of 24 kHz PCM16
 
@@ -66,6 +67,8 @@ export class RealtimeCall {
   private encoder: Pcm16Encoder | null = null;
   private pending: number[] = [];
   private output: AudioContext | null = null;
+  /** The answer on its way to the other people in the call. */
+  private relay: VoiceOut | null = null;
   private playing = new Set<AudioBufferSourceNode>();
   private playAt = 0;
   private answerStarted = 0; // output clock when the current answer began
@@ -88,6 +91,7 @@ export class RealtimeCall {
     if (this.closed) { void this.deps.call('calls.realtimeClose', { sessionId: opened.sessionId }).catch(() => undefined); return; }
     this.sessionId = opened.sessionId;
     this.output = this.prepared ?? this.deps.newOutput();
+    this.relay = openVoiceOut(this.conversationId, this.output);
     this.mic = await this.deps.openMicrophone((samples, rate) => this.capture(samples, rate));
     if (!this.closed) realtimePhase.value = 'listening';
     void this.pullLoop(onEnd);
@@ -99,6 +103,7 @@ export class RealtimeCall {
     this.mic?.close();
     this.mic = null;
     this.cut();
+    this.relay?.close();
     const output = this.output ?? this.prepared;
     void output?.close().catch(() => undefined);
     this.output = null;
@@ -148,6 +153,7 @@ export class RealtimeCall {
     const source = output.createBufferSource();
     source.buffer = buffer;
     source.connect(output.destination);
+    this.relay?.into(source);
     this.playAt = Math.max(this.playAt, output.currentTime);
     playMeter.queue(meterLevel(rms(samples)), performance.now() + (this.playAt - output.currentTime) * 1000, buffer.duration * 1000);
     source.start(this.playAt);
@@ -287,14 +293,17 @@ export async function startLive(conversationId: string, onEnd: (reason?: string)
   if (started.voice && started.voice.transport !== 'webrtc') throw failed('The call runs on another voice.');
   if (started.joined) throw failed('This device is in the call beside another one.');
   let ended = false;
-  const session = { stop: () => { if (ended) return; ended = true; stopMedia(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
+  let relay: VoiceOut | null = null;
+  const session = { stop: () => { if (ended) return; ended = true; stopMedia(); relay?.close(); discardRealtimeOutput(output); void deps.call('calls.end', { callId: started.callId }).catch(() => undefined); } };
   current = session;
   realtimePhase.value = 'connecting'; // before the chat: the last call's phase never counts for this one
   realtimeChat.value = conversationId;
   setCallMuted(false);
-  const release = () => { if (current === session) { current = null; realtimeChat.value = null; setCallMuted(false); } };
+  const release = () => { relay?.close(); if (current === session) { current = null; realtimeChat.value = null; setCallMuted(false); } };
+  relay = openVoiceOut(conversationId, output ?? null);
+  const mix = relay;
   try {
-    await startMedia(started.callId, started.holder, deps, {
+    await startMedia(started.callId, started.holder, mix ? { ...deps, relay: (stream) => mix.tap(stream) } : deps, {
       phase: (phase) => { if (current === session) realtimePhase.value = phase; },
       ended: (reason) => { ended = true; release(); discardRealtimeOutput(output); onEnd(reason); },
     });

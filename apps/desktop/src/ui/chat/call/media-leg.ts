@@ -30,6 +30,7 @@ import { audioChoice, devices, inputConstraints, rememberAudio } from './audio-d
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { Mouths } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
+import type { VoiceTap } from './voice-out.ts';
 
 export { devices };
 
@@ -76,6 +77,8 @@ export interface MediaLegDeps {
   audio(): LegAudio;
   /** A level reader on a stream (null: no meters here). */
   meter(stream: MediaStream): LevelReader | null;
+  /** Sends a voice that plays here on to the people in the call (voice-out.ts); absent: nobody is there to hear it. */
+  relay?(stream: MediaStream): VoiceTap | null;
   /** The running and ringing calls (call-notices.ts liveCalls). */
   calls(): readonly LiveCall[];
   watchCalls(fn: () => void): () => void;
@@ -112,6 +115,8 @@ export class MediaLeg {
   private renewing = false;
   private micLevel: LevelReader | null = null;
   private voiceLevel: LevelReader | null = null;
+  /** The shared voice on its way to the other people in the call. */
+  private tap: VoiceTap | null = null;
   private readonly off: Array<() => void> = [];
   /** The agents' own voices beside the shared one (F3). */
   private readonly mouths: Mouths;
@@ -192,6 +197,7 @@ export class MediaLeg {
     this.closed = true;
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } }
     this.mouths.closeAll();
+    this.tap?.off();
     try { this.channel?.close(); } catch { /* closed */ }
     try { this.pc?.close(); } catch { /* closed */ }
     this.release();
@@ -208,6 +214,9 @@ export class MediaLeg {
     audio.muted = this.cut;
     void audio.play().catch(() => undefined);
     this.voiceLevel = this.deps.meter(remote);
+    this.tap?.off();
+    this.tap = this.deps.relay?.(remote) ?? null;
+    this.tap?.mute(this.cut);
   }
 
   /**
@@ -254,6 +263,7 @@ export class MediaLeg {
     for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = false;
     this.cut = true;
     if (this.audio) this.audio.muted = true;
+    this.tap?.mute(true);
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
     this.mouths.closeAll(); // they heard nothing: no last words to wait for
     micMeter.clear();
@@ -297,6 +307,7 @@ export class MediaLeg {
     if (one.type === OUTPUT_CUT) {
       this.cut = one.on === true;
       if (this.audio) this.audio.muted = this.cut;
+      this.tap?.mute(this.cut);
       if (this.cut) { playMeter.clear(); this.speak(false); }
       return;
     }

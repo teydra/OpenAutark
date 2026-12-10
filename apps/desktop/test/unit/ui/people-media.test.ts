@@ -1,0 +1,245 @@
+// Meetings v2: video and the agents' voice on the people-audio connections (ui/chat/call/people-media.ts, people-call.ts,
+// voice-out.ts) with fake peers wired to each other through the runtime's signal check – a camera turned on after connecting
+// arrives without a second offer and is capped, screen off removes it, a closed peer's entries go, the voice gets its own
+// slot and is never sent back, mute is the microphone's alone, a share on a one-to-one call stays for the agent, who is
+// speaking is held briefly, and tileKey names a roster member as both signals do on the holder's PC and on a joiner's.
+// Owns: these assertions only. Never: a real browser or network.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { callPeople, callRoster } from '../../../src/runtime/calls/live/call-people.ts';
+import { callSignal, type CallRecord, type CallSignal } from '../../../src/shared/model/call.ts';
+import type { ConversationSummary } from '../../../src/shared/model/chat.ts';
+import { PeopleSeen, peopleSpeaking, peopleVideo, tileKey, videoFor } from '../../../src/ui/chat/call/people-call.ts';
+import { PeopleAudio } from '../../../src/ui/chat/call/people-audio.ts';
+import { scaleDown, type PeerMedia } from '../../../src/ui/chat/call/people-media.ts';
+import { SPEAKING_HOLD_MS } from '../../../src/ui/chat/call/people-speaking.ts';
+import { callShare } from '../../../src/ui/chat/call/call-view.ts';
+import { openVoiceOut, peerVoiced, voiceOut } from '../../../src/ui/chat/call/voice-out.ts';
+import { conversations } from '../../../src/ui/lib/store.ts';
+import { FakePeer } from '../../helpers/fake-rtc.ts';
+
+const A = 'pc_a/device:pc';
+const B = 'pc_b/device:pc';
+const CHAT = 'ch_room';
+
+const track = (kind: 'audio' | 'video', size: { width?: number; height?: number } = {}) => {
+  const one = { kind, enabled: true, stopped: false, stop: () => { one.stopped = true; }, getSettings: () => size };
+  return one as unknown as MediaStreamTrack;
+};
+/** Read fresh: an earlier assertion would narrow the signal's value. */
+const videos = () => peopleVideo.value;
+const settle = async () => { for (let round = 0; round < 30; round++) await new Promise<void>((resolve) => setImmediate(resolve)); };
+
+/** Two windows, A (the smaller id, offers) and B, whose signals pass the runtime's check; B's received media goes into the page's signals. */
+function pair() {
+  const side = (me: string, name: string) => {
+    const peers: FakePeer[] = [];
+    const sent: CallSignal[] = [];
+    const media: Array<PeerMedia | null> = [];
+    const played: string[] = [];
+    const mic = track('audio');
+    const stream = { getAudioTracks: () => [mic], getTracks: () => [mic] } as unknown as MediaStream;
+    return { me, name, peers, sent, media, played, mic, stream };
+  };
+  const a = side(A, 'Alex');
+  const b = side(B, 'Sam');
+  const seen = new PeopleSeen();
+  const make = (own: typeof a, other: () => PeopleAudio, hears?: string) => new PeopleAudio({
+    peer: () => { const peer = new FakePeer(true); own.peers.push(peer); return peer; },
+    mic: async () => own.stream,
+    play: (_id, stream) => { if (stream) own.played.push((stream as unknown as { id: string }).id); },
+    media: (id, media) => { own.media.push(media); if (hears) seen.media(`call_1 ${id}`, 'call_1', CHAT, hears, media); },
+    stream: (one) => ({ id: (one as unknown as { id: string }).id }) as unknown as MediaStream,
+    send: async (_to, data) => {
+      own.sent.push(data);
+      const checked = callSignal(JSON.parse(JSON.stringify(data)));
+      assert.ok(checked, 'the runtime passes it');
+      queueMicrotask(() => other().receive(own.me, checked));
+      return true;
+    },
+    wait: async () => undefined,
+  });
+  const alex: PeopleAudio = make(a, () => sam);
+  const sam: PeopleAudio = make(b, () => alex, 'leg:Alex');
+  const connect = async () => {
+    sam.update(B, [{ id: A, name: 'Alex' }]);
+    alex.update(A, [{ id: B, name: 'Sam' }]);
+    await settle();
+  };
+  const close = async () => { alex.close(); sam.close(); await settle(); };
+  return { a, b, alex, sam, connect, close };
+}
+
+test('a camera turned on after connecting arrives without a new offer, capped; screen takes its place; off removes it', async () => {
+  const t = pair();
+  await t.connect();
+  const [from, to] = [t.a.peers.at(-1)!, t.b.peers.at(-1)!];
+  assert.deepEqual(from.getTransceivers().map((slot) => [slot.kind, slot.direction]), [['audio', 'sendrecv'], ['audio', 'sendrecv'], ['video', 'sendrecv']]);
+  assert.deepEqual(to.getTransceivers().map((slot) => [slot.kind, slot.mid]), [['audio', '0'], ['audio', '1'], ['video', '2']], 'the answerer takes the offered slots');
+  assert.deepEqual(videos(), []);
+  const offers = from.offers;
+
+  const camera = track('video', { width: 1280, height: 720 });
+  t.alex.setVideo({ kind: 'camera', track: camera });
+  await settle();
+  assert.equal(from.getTransceivers()[2].track, camera);
+  assert.deepEqual(from.getTransceivers()[2].parameters.encodings, [{ maxBitrate: 600_000, maxFramerate: 15, scaleResolutionDownBy: 2 }]);
+  assert.deepEqual(videos().map((one) => [one.callId, one.personId, one.kind]), [['call_1', 'leg:Alex', 'camera']]);
+  assert.equal((videos()[0].stream as unknown as { id: string }).id, 'remote-2');
+  assert.equal(from.offers, offers, 'no second negotiation');
+
+  const screen = track('video', { width: 2560, height: 1440 });
+  t.alex.setVideo({ kind: 'screen', track: screen });
+  await settle();
+  assert.equal(videos()[0].kind, 'screen');
+  assert.deepEqual(from.getTransceivers()[2].parameters.encodings, [{ maxBitrate: 1_500_000, maxFramerate: 8, scaleResolutionDownBy: 2 }]);
+  assert.equal(from.getTransceivers()[2].parameters.degradationPreference, 'maintain-resolution');
+
+  t.alex.setVideo(null);
+  await settle();
+  assert.deepEqual(videos(), []);
+  assert.equal(from.getTransceivers()[2].track, null);
+  assert.equal((camera as unknown as { stopped: boolean }).stopped, false, 'the share\'s track stays call-view\'s');
+  await t.close();
+});
+
+test('a camera that is on before the other joins arrives with the connection; a peer that leaves takes its entries along', async () => {
+  const t = pair();
+  t.alex.setVideo({ kind: 'camera', track: track('video') });
+  await t.connect();
+  assert.equal(videos().length, 1);
+  t.sam.update(B, []);
+  await settle();
+  assert.deepEqual(videos(), []);
+  assert.equal(t.b.media.at(-1), null);
+  await t.close();
+});
+
+test('the agents\' voice goes on its own slot, is heard apart from the person, is never sent back, and Mute leaves it', async () => {
+  const t = pair();
+  await t.connect();
+  const [from, to] = [t.a.peers.at(-1)!, t.b.peers.at(-1)!];
+  const voice = track('audio');
+  t.alex.setVoice(voice);
+  await settle();
+  assert.equal(from.getTransceivers()[1].track, voice);
+  assert.equal(from.getTransceivers()[0].track, t.a.mic, 'the microphone stays on its own');
+  assert.equal((t.b.media.at(-1)!.voice as unknown as { id: string }).id, 'remote-1');
+  assert.equal(t.b.media.at(-1)!.voiced, true);
+  assert.deepEqual(t.b.played, ['mic'], 'only the microphone is the person\'s sound (their level, their ring)');
+  assert.deepEqual([...peerVoiced.value], [CHAT]);
+  assert.deepEqual([to.getTransceivers()[1].track, to.getTransceivers()[0].track], [null, t.b.mic], 'what B sends is its own microphone, never the voice it hears');
+
+  t.alex.setMuted(true);
+  await settle();
+  assert.deepEqual([(t.a.mic as unknown as { enabled: boolean }).enabled, (voice as unknown as { enabled: boolean }).enabled], [false, true]);
+
+  t.alex.setVoice(null);
+  await settle();
+  assert.equal(t.b.media.at(-1)!.voiced, false);
+  assert.deepEqual([...peerVoiced.value], []);
+  await t.close();
+});
+
+test('an older app on the other side: its offer has the microphone alone and is answered as before', async () => {
+  const t = pair();
+  t.sam.update(B, [{ id: A, name: 'Alex' }]);
+  await settle();
+  const old = new FakePeer();
+  old.addTrack(track('audio'));
+  await old.setLocalDescription(await old.createOffer());
+  t.sam.setVideo({ kind: 'camera', track: track('video') });
+  t.sam.receive(A, { op: 'offer', sdp: old.localDescription!.sdp });
+  await settle();
+  assert.equal(t.b.peers.at(-1)!.getTransceivers().length, 1);
+  assert.ok(t.b.sent.some((data) => data.op === 'answer'));
+  await t.close();
+});
+
+test('the page shares only into a room or group call, and only the share of that chat', () => {
+  const member = (memberId: string, kind: 'human' | 'agent') => ({ memberId, kind });
+  conversations.value = [
+    { id: CHAT, settings: { room: true }, members: [member('human', 'human')] },
+    { id: 'ch_two', settings: {}, members: [member('human', 'human'), member('ext:x:1', 'human')] },
+  ] as unknown as ConversationSummary[];
+  const shown = track('video');
+  const stream = { getVideoTracks: () => [shown] } as unknown as MediaStream;
+  callShare.value = { kind: 'screen', conversationId: CHAT, stream };
+  assert.deepEqual(videoFor(CHAT), { kind: 'screen', track: shown });
+  assert.equal(videoFor('ch_two'), null, 'not this chat\'s share');
+  callShare.value = { kind: 'screen', conversationId: 'ch_two', stream };
+  assert.equal(videoFor('ch_two'), null, 'a one-to-one call: the share is for the agent');
+  callShare.value = null;
+  conversations.value = [];
+});
+
+test('scaleDown fits a camera into 640×360 and a screen into 1280 wide, never up', () => {
+  assert.equal(scaleDown('camera', { width: 1920, height: 1080 }), 3);
+  assert.equal(scaleDown('camera', { width: 320, height: 240 }), 1);
+  assert.equal(scaleDown('screen', { width: 1280, height: 2000 }), 1);
+  assert.equal(scaleDown('screen', {}), 1);
+});
+
+test('peopleSpeaking: set above speech level, held briefly through a gap, then cleared – also when the peer is gone', () => {
+  const seen = new PeopleSeen();
+  const level = { alex: 0 };
+  seen.hear('call_1 a', 'leg:Alex', () => level.alex);
+  seen.listen(1_000);
+  assert.deepEqual([...peopleSpeaking.value], []);
+  level.alex = 0.5;
+  seen.listen(1_050);
+  assert.deepEqual([...peopleSpeaking.value], ['leg:Alex']);
+  level.alex = 0;
+  seen.listen(1_050 + SPEAKING_HOLD_MS);
+  assert.deepEqual([...peopleSpeaking.value], ['leg:Alex']);
+  seen.listen(1_051 + SPEAKING_HOLD_MS);
+  assert.deepEqual([...peopleSpeaking.value], []);
+  level.alex = 0.5;
+  seen.listen(2_000);
+  seen.hear('call_1 a', 'leg:Alex', null);
+  assert.deepEqual([...peopleSpeaking.value], []);
+});
+
+test('tileKey names a roster member as the call\'s state and the two signals do, on the holder\'s PC and on a joiner\'s', () => {
+  const record = { id: 'call_1', participant: 'device:pc', name: 'office', person: 'Alex', pc: 'pc_a', startedAt: 1, lines: [], joined: [{ participant: 'device:pc', name: 'laptop', person: 'Sam', pc: 'pc_b' }] } as unknown as CallRecord;
+  for (const [me, other] of [['Alex', 'Sam'], ['Sam', 'Alex']]) {
+    const roster = callRoster(record, [], () => '', me);
+    const keys = roster.map((one) => tileKey(one, me));
+    assert.deepEqual([keys[roster.findIndex((one) => one.name === me)], keys[roster.findIndex((one) => one.name === other)]], ['human', `leg:${other}`]);
+    assert.deepEqual([...keys].sort(), callPeople(record, me, { name: me }).map((person) => person.id).sort(), 'the ids the live state uses');
+    // the other person's picture and level arrive under that key (people-call.ts: LEG_PERSON + the peer's name)
+    assert.ok(keys.includes(`leg:${other}`));
+  }
+  assert.equal(tileKey({ kind: 'agent', id: 'ag_ava', name: 'Ava' }, 'Alex'), 'ag_ava');
+});
+
+test('the voice this device plays is one track, tapped per remote voice; a new session or close ends it', () => {
+  const context = () => {
+    const sent = track('audio');
+    const gains: Array<{ gain: { value: number } }> = [];
+    const node = () => ({ connect: () => undefined, disconnect: () => undefined });
+    return {
+      sent, gains,
+      audio: {
+        createMediaStreamDestination: () => ({ stream: { getAudioTracks: () => [sent] } }),
+        createMediaStreamSource: node,
+        createGain: () => { const gain = { ...node(), gain: { value: 1 } }; gains.push(gain); return gain; },
+      } as unknown as AudioContext,
+    };
+  };
+  const first = context();
+  const out = openVoiceOut(CHAT, first.audio)!;
+  assert.equal(voiceOut.value?.track, first.sent);
+  const tap = out.tap({} as MediaStream)!;
+  tap.mute(true);
+  assert.equal(first.gains[0].gain.value, 0);
+  const second = context();
+  const next = openVoiceOut('ch_two', second.audio)!;
+  assert.equal((first.sent as unknown as { stopped: boolean }).stopped, true);
+  out.close();
+  assert.equal(voiceOut.value?.conversationId, 'ch_two', 'an old close leaves the new one');
+  next.close();
+  assert.equal(voiceOut.value, null);
+  assert.equal(openVoiceOut(CHAT, null), null);
+});

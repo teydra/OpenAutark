@@ -10,6 +10,7 @@
 
 import { audioChoice } from './audio-devices.ts';
 import type { LegAudio, LegChannel, LegPeer, LevelReader, MediaLegDeps } from './media-leg.ts';
+import type { VoiceTap } from './voice-out.ts';
 
 /** The agents' own voices beside a leg's shared one. */
 export class Mouths {
@@ -80,6 +81,7 @@ class MouthLeg {
   /** What carries the deaf track (the browser's RTCRtpSender). */
   private sender: { replaceTrack?(track: MediaStreamTrack): Promise<void> } | null = null;
   private voice: LevelReader | null = null;
+  private tap: VoiceTap | null = null;
   private closed = false;
 
   /** `lost`: its connection failed or closed by itself. */
@@ -105,6 +107,8 @@ class MouthLeg {
       audio.srcObject = remote;
       void audio.play().catch(() => undefined);
       this.voice = this.deps.meter(remote);
+      this.tap?.off();
+      this.tap = this.deps.relay?.(remote) ?? null; // the other people in the call hear this mouth too
     };
     this.channel = pc.createDataChannel('oai-events', { ordered: true }); // Live expects it
     pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') this.lost(); };
@@ -141,6 +145,7 @@ class MouthLeg {
     try { this.channel?.close(); } catch { /* closed */ }
     try { this.pc?.close(); } catch { /* closed */ }
     this.deaf?.stop(); // a clone holds the microphone until stopped
+    this.tap?.off();
     if (this.audio) { this.audio.pause(); this.audio.srcObject = null; }
   }
 }
