@@ -37,5 +37,8 @@ export function takenRefusal(tool: Pick<ToolDef, 'name' | 'category'>, input: un
   try { task = ctx.services.tasks.get(taskId); } catch { return undefined; }
   const taken = task ? takenFrom(task, ctx.agent.id) : undefined;
   if (!task || !taken) return undefined;
-  return `Refused: ${tool.name} is an outside step. ${takenLine(ctx.services, task, taken)}`;
+  const next = ctx.split
+    ? ' A part’s chat label does not change the task it runs under. Start the part from a turn on the open task.'
+    : '';
+  return `Refused: ${tool.name} is an outside step. ${takenLine(ctx.services, task, taken)}${next}`;
 }
