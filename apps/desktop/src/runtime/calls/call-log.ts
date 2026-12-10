@@ -23,7 +23,7 @@ import { CALL_LINES, callHolder, callMember, callRecord, callState, type CallDev
 import { attachOrRefuse, heldBy, quietHolder, quietLegs, type AttachKind } from './call-attach.ts';
 import { admit, isRunning, runningCall, type ListedCall } from './call-door.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
+import { liveLeg, release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -221,8 +221,9 @@ export class CallLog {
       return;
     }
     if (deviceKey !== undefined && !dropped) this.out(callId, deviceKey);
-    if (deviceKey !== undefined && !dropped && !leaveChat(this.s, call.conversationId).room) this.hushOut(call); // calls end quiet legs; room devices leave independently
-    if (deviceKey !== undefined && !leaveEnds(holderLeave(call, this.record(call.conversationId, call.id), dropped), leaveChat(this.s, call.conversationId)) && this.handOn(call)) return;
+    const chat = deviceKey !== undefined ? leaveChat(this.s, call.conversationId) : undefined;
+    if (chat && !dropped && !chat.room) this.hushOut(call); // calls end quiet legs; room devices leave independently
+    if (chat && !leaveEnds(holderLeave(call, this.record(call.conversationId, call.id), dropped), chat) && this.handOn(call)) return;
     this.calls.delete(callId);
     release([call.holder, ...call.joined]);
     this.write(call.rowId, (record) => ({ ...record, endedAt: this.s.clock.now() }));
@@ -244,14 +245,13 @@ export class CallLog {
 
   /** KI-Runde 17.11.2026 (decision 7.1): told when a call opens on this PC – started or taken (the voice opens its session); returns its end. */
   onStart(listener: (conversationId: string, callId: string) => void): () => void {
-    this.starting.push(listener);
-    return () => { this.starting = this.starting.filter((other) => other !== listener); };
+    this.starting.push(listener); return () => { this.starting = this.starting.filter((other) => other !== listener); };
   }
 
   /** KI-Runde 17.11.2026: the calls running on this PC right now (the fold asks whether its agent is in one). */
-  running(): RunningCall[] {
-    return [...this.calls.values()].map((call) => ({ callId: call.id, conversationId: call.conversationId }));
-  }
+  running(): RunningCall[] { return [...this.calls.values()].map((call) => ({ callId: call.id, conversationId: call.conversationId })); }
+  /** S1: a device of this PC is in the call now by its own connection (call-members.ts liveLeg) – call-peer.ts asks before it routes a signal. */
+  live(conversationId: string, callId: string, deviceKey: string): boolean { return liveLeg(this.calls.get(callId), this.guests.get(callId), this.record(conversationId, callId)?.holderOut === true, deviceKey); }
 
   /** Whether an agent of this company is in a call running on this PC right now (a member of its chat). */
   inCall(agentId: string): boolean {

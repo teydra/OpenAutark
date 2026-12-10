@@ -15,6 +15,10 @@ export interface OpenCall { id: string; rowId: string; conversationId: string; s
 /** Owner 19.11.2026: a call another PC holds that devices of this PC joined. */
 export interface Guest { id: string; rowId: string; conversationId: string; seq: number; members: Member[] }
 
+/** S1 (Vera 10.12.2026): the device `key` of this PC is in the call by its own connection now – a joined leg, the holder unless it left (holderOut), or a member of a call another PC holds. Each PC is the authority for its own legs; the row copy can lag. */
+export const liveLeg = (call: OpenCall | undefined, guest: Guest | undefined, holderOut: boolean, key: string): boolean =>
+  call ? call.joined.some((m) => m.device.key === key) || (call.holder.device.key === key && !holderOut) : guest?.members.some((m) => m.device.key === key) === true;
+
 export const release = (members: readonly Member[]) => { for (const member of members) member.off(); };
 
 /** Sets what the device shows among `legs`; showing something without a leg there is refused, stopping never is. */

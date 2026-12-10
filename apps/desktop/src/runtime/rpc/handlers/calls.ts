@@ -12,8 +12,8 @@
 // Owner 19.11.2026: calls.start with a callId joins that running call beside the devices in it (`join: true` says so
 // outright; since calls v3 it is the default, since 3.1.182 it changes nothing); every answer says how the call names this device (holder) and whether it is in beside the holder
 // (joined). calls.end makes only this device leave; the call ends with the last one (call-log.ts).
-// Team-Call 21.11.2026: calls.peers names the other people's PC windows this window talks to in its call; calls.signal
-// sends one WebRTC signal to one of them (calls/call-peer.ts).
+// Team-Call 21.11.2026: calls.peers names whom this device talks to in its call (the other people's PC windows; in a
+// meeting room every joined leg, phones too); calls.signal sends one WebRTC signal to exactly one of them (calls/call-peer.ts).
 // Calls rebuilt (DESIGN 07.12.2026 §2.3): calls.start's `scope` – chat, pick or system – sets where the call lives (a
 // system call and a pick beyond this chat in the standing "Calls" chat) and who is in or listening (calls/live/
 // start-scope.ts); an answered ring starts with its agents in. The answer carries the live state (`live`, whose
@@ -269,7 +269,7 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope));
+    return callPeers(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), callLog(ctx));
   });
   table.add('calls.signal', { agent: 'person', secure: true, params: {
     type: 'object',
@@ -285,7 +285,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const data = callSignal(o.data);
     if (!data) bad('data', 'a call signal (hello, bye, or an offer/answer with its SDP)');
-    return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data) };
+    return { sent: await sendSignal(ctx.services, id(o, 'conversationId'), text(o, 'callId', { max: 64 }), requireCallSignalKey(ctx.scope), text(o, 'to', { max: 200 }), data, callLog(ctx)) };
   });
   registerPersonVoice(table); // F-52: people's utterance upload and transcription
 }

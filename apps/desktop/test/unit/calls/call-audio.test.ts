@@ -42,7 +42,7 @@ function setup(options: { room?: boolean } = { room: true }) {
   const sound = (callId: string) => [...audioLegs(record(callId))].sort();
   /** Ben's PC tells a join (optionally the explicit handoff, asked against the epoch `seen`) or a leave of one of his legs. */
   const ben = (callId: string, device: typeof BEN_PC, how: { left?: true; seen?: number } = {}) =>
-    servePeer(s, { op: 'note', conversationId: chat.id, callId, device, left: how.left === true, ...(how.seen !== undefined ? { handoff: { seen: how.seen } } : {}) }, 'dev_ben');
+    servePeer(s, { op: 'note', conversationId: chat.id, callId, device, left: how.left === true, ...(how.seen !== undefined ? { handoff: { seen: how.seen } } : {}) }, 'dev_ben', log);
   return { ...h, s, chat, log, record, sound, ben };
 }
 
@@ -196,12 +196,12 @@ test('calls.peers: every joined device is a peer, and the row says whose audio i
   h.log.joinDevice(h.chat.id, callId, AVA_PHONE);
   h.ben(callId, BEN_PC);
   h.ben(callId, BEN_MOBILE);
-  const office = callPeers(h.s, h.chat.id, callId, 'pc');
+  const office = callPeers(h.s, h.chat.id, callId, 'pc', h.log);
   assert.deepEqual([office.me, office.audio, office.epoch], ['dev_ava/device:pc', true, audioEpoch(h.record(callId))]);
   assert.deepEqual(office.peers.map((peer) => [peer.id, peer.audio]).sort(), [['dev_ava/device:phone', false], ['dev_ben/device:mobile', false], ['dev_ben/device:pc', true]], 'video peers all, audio only the sound legs');
-  assert.equal(callPeers(h.s, h.chat.id, callId, 'phone').audio, false, 'the quiet handset');
-  assert.equal(callPeers(h.s, h.chat.id, callId, 'ghost').audio, false, 'not in the call');
-  assert.deepEqual(callPeers(h.s, h.chat.id, 'call_missing', 'pc'), { me: 'dev_ava/device:pc', audio: false, epoch: 0, peers: [] }, 'no row: no sound');
+  assert.equal(callPeers(h.s, h.chat.id, callId, 'phone', h.log).audio, false, 'the quiet handset');
+  assert.equal(callPeers(h.s, h.chat.id, callId, 'ghost', h.log).audio, false, 'not in the call');
+  assert.deepEqual(callPeers(h.s, h.chat.id, 'call_missing', 'pc', h.log), { me: 'dev_ava/device:pc', audio: false, epoch: 0, peers: [] }, 'no row: no sound');
   h.log.end(callId, 'pc'); // ended or left: the answer is false again
-  assert.equal(callPeers(h.s, h.chat.id, callId, 'pc').audio, false);
+  assert.equal(callPeers(h.s, h.chat.id, callId, 'pc', h.log).audio, false);
 });

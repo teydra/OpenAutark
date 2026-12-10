@@ -2,12 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
-import { callRecord } from '../../../src/shared/model/call.ts';
+import { AUDIO_PORT_LEG, callRecord } from '../../../src/shared/model/call.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog, writeCallRow } from '../../../src/runtime/calls/call-log.ts';
-import { callPeers, sendSignal, servePeer, PEER_METHOD } from '../../../src/runtime/calls/call-peer.ts';
+import { callPeers, LEGS_PER_PC, sendSignal, servePeer, PEER_METHOD } from '../../../src/runtime/calls/call-peer.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
 import { agent, harness } from '../chat/harness.ts';
+/** Every local leg counts as live (CallLog.live); S1's own test passes the real log. */
+const LIVE = { live: () => true };
 
 const pcRecord = (id: string, extra: Partial<DeviceRecord> = {}): DeviceRecord => ({ id, name: id, kind: 'pc', role: 'home', fingerprint: `fp_${id}`, addresses: [], caps: {}, status: 'online', self: false, ...extra });
 function setup(room = true) {
@@ -37,34 +39,62 @@ const hello = { op: 'hello' } as const;
 
 test('room peers include active PC and handset endpoints on both PCs, but not self', async () => {
   const h = setup();
-  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone').peers.map(p => p.id).sort(), ['dev_ava/device:pc', 'dev_ben/device:mobile', 'dev_ben/device:pc']);
-  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'phone', 'dev_ava/device:pc', hello), true);
+  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone', LIVE).peers.map(p => p.id).sort(), ['dev_ava/device:pc', 'dev_ben/device:mobile', 'dev_ben/device:pc']);
+  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'phone', 'dev_ava/device:pc', hello, LIVE), true);
   assert.deepEqual(h.events.at(-1), { conversationId: h.chat.id, callId: h.id, from: 'dev_ava/device:phone', to: 'dev_ava/device:pc', data: hello });
   assert.equal(h.sent.length, 0, 'same PC does not use mesh');
-  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'pc', 'dev_ben/device:mobile', hello), true);
+  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'pc', 'dev_ben/device:mobile', hello, LIVE), true);
   assert.deepEqual(h.sent.at(-1), { pc: 'dev_ben', method: PEER_METHOD, params: { op: 'signal', conversationId: h.chat.id, callId: h.id, from: 'dev_ava/device:pc', to: 'dev_ben/device:mobile', data: hello } });
 });
 
 test('room incoming signal requires authenticated sender PC and two active legs in the same room', async () => {
   const h = setup();
   const signal = { op: 'signal', conversationId: h.chat.id, callId: h.id, from: 'dev_ben/device:mobile', to: 'dev_ava/device:phone', data: hello };
-  assert.deepEqual(servePeer(h.s, signal, 'dev_ben'), { ok: true });
+  assert.deepEqual(servePeer(h.s, signal, 'dev_ben', LIVE), { ok: true });
   assert.deepEqual(h.events.at(-1), { conversationId: h.chat.id, callId: h.id, from: signal.from, to: signal.to, data: hello });
-  assert.throws(() => servePeer(h.s, signal, 'dev_ava'));
-  assert.throws(() => servePeer(h.s, { ...signal, from: 'dev_ben/device:missing' }, 'dev_ben'));
-  assert.throws(() => servePeer(h.s, { ...signal, to: 'dev_ava/device:missing' }, 'dev_ben'));
-  assert.throws(() => servePeer(h.s, { ...signal, conversationId: 'wrong_room' }, 'dev_ben'));
+  assert.throws(() => servePeer(h.s, signal, 'dev_ava', LIVE));
+  assert.throws(() => servePeer(h.s, { ...signal, from: 'dev_ben/device:missing' }, 'dev_ben', LIVE));
+  assert.throws(() => servePeer(h.s, { ...signal, to: 'dev_ava/device:missing' }, 'dev_ben', LIVE));
+  assert.throws(() => servePeer(h.s, { ...signal, conversationId: 'wrong_room' }, 'dev_ben', LIVE));
   h.setJoined([h.remotePc, h.remotePhone]); // recipient leaves while the message was in flight
-  assert.throws(() => servePeer(h.s, signal, 'dev_ben'));
-  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'phone', signal.from, hello), false);
+  assert.throws(() => servePeer(h.s, signal, 'dev_ben', LIVE));
+  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'phone', signal.from, hello, LIVE), false);
   h.setJoined([h.local, h.remotePc]); // sender has left
-  assert.throws(() => servePeer(h.s, signal, 'dev_ben'));
-  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'pc', signal.from, hello), false);
+  assert.throws(() => servePeer(h.s, signal, 'dev_ben', LIVE));
+  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'pc', signal.from, hello, LIVE), false);
   assert.equal(h.events.length, 1, 'rejected signals are not emitted');
 });
 
 test('non-room keeps its existing PC-only peer behavior', () => {
   const h = setup(false);
-  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone').peers, []);
-  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'pc').peers.map(p => p.id), ['dev_ben/device:pc']);
+  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone', LIVE).peers, []);
+  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'pc', LIVE).peers.map(p => p.id), ['dev_ben/device:pc']);
+});
+
+test('S1: this PC is the authority for its own legs – a leg that left is refused even while the row copy still names it', async () => {
+  const h = setup();
+  h.log.joinDevice(h.chat.id, h.id, { key: 'phone', name: 'phone' });
+  h.setJoined([h.local, h.remotePc, h.remotePhone]);
+  const signal = { op: 'signal', conversationId: h.chat.id, callId: h.id, from: 'dev_ben/device:mobile', to: 'dev_ava/device:phone', data: hello };
+  assert.deepEqual(servePeer(h.s, signal, 'dev_ben', h.log), { ok: true }, 'a live local leg gets the signal');
+  assert.ok(callPeers(h.s, h.chat.id, h.id, 'pc', h.log).peers.some(p => p.id === 'dev_ava/device:phone'));
+  h.log.end(h.id, 'phone'); // the phone leaves on this PC …
+  h.setJoined([h.local, h.remotePc, h.remotePhone]); // … but a stale row copy still names it
+  assert.throws(() => servePeer(h.s, signal, 'dev_ben', h.log), /running room call/);
+  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone', h.log).peers, [], 'a left leg talks to nobody');
+  assert.equal(callPeers(h.s, h.chat.id, h.id, 'pc', h.log).peers.some(p => p.id === 'dev_ava/device:phone'), false, 'nor is it anyone\'s peer');
+  assert.equal(await sendSignal(h.s, h.chat.id, h.id, 'pc', 'dev_ava/device:phone', hello, h.log), false);
+});
+
+test('S2/S4: one linked PC adds at most LEGS_PER_PC legs; the audio port is never a room peer', () => {
+  const h = setup();
+  const note = (key: string) => ({ op: 'note', conversationId: h.chat.id, callId: h.id, device: { participant: `device:${key}`, name: key, pc: 'dev_ben', person: 'Ben' }, left: false });
+  assert.deepEqual(servePeer(h.s, note('tab1'), 'dev_ben', LIVE), { ok: true });
+  assert.deepEqual(servePeer(h.s, note('tab2'), 'dev_ben', LIVE), { ok: true });
+  assert.equal(LEGS_PER_PC, 4);
+  assert.throws(() => servePeer(h.s, note('tab3'), 'dev_ben', LIVE), /at most 4/);
+  assert.deepEqual(servePeer(h.s, note('mobile'), 'dev_ben', LIVE), { ok: true }, 'a leg already in may note again');
+  assert.deepEqual(servePeer(h.s, { ...note('tab1'), left: true }, 'dev_ben', LIVE), { ok: true }, 'leaving is never capped');
+  h.setJoined([h.local, h.remotePc, { participant: `device:${AUDIO_PORT_LEG}`, name: 'Audio Port', pc: 'dev_ava' }]);
+  assert.deepEqual(callPeers(h.s, h.chat.id, h.id, 'phone', LIVE).peers.map(p => p.id).sort(), ['dev_ava/device:pc', 'dev_ben/device:pc']);
 });
