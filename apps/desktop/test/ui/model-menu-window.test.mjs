@@ -1,9 +1,9 @@
 // Electron window check of the composer's model chip (Umbau Einfachheit: one searchable list, effort; B-083: "Auto"
 // first, a pick is a suggestion, a temperature row) with the demo engine in an isolated test profile:
-//   * before the agent's first turn the chip names the model routing.preview routes it to (ignorePin);
-//     its menu has the search field, "Auto" first (checked, hint "<that model> now"), the chat models, the temperature
+//   * with nothing picked the chip says "Auto"; its menu has the search field, "Auto" first (checked, the word alone –
+//     23.1.47), each chat model once (no catalog id, no account), the temperature
 //     row (value "Auto") and the effort row – no routing captions, guide labels or pins;
-//   * picking the demo model stores it as the agent's suggestion in this chat (chats.get settings.modelHints), the chip
+//   * picking the demo model stores the model (its provider model id) as the agent's suggestion in this chat (chats.get settings.modelHints), the chip
 //     shows its short name in the same box (nothing beside it moves); an effort is stored and named on the chip; Auto
 //     clears both and the chip names the routed model again; a search that matches nothing says "No models";
 //   * at 375 px (phone layout) the menu stays on screen and the page has no horizontal scroll;
@@ -65,16 +65,12 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
   const chip = page.locator('.composer-actions .model-chip');
   await chip.waitFor({ timeout: 20_000 });
-  // Before the first turn: the model the app routes the agent to now, by name.
-  const routed = await rpc.call('routing.preview', { agentId: manager.id, conversationId: chat.id, ignorePin: true });
-  const routedNames = [routed.modelId, models.find((model) => model.id === routed.modelId)?.name ?? ''];
   await page.waitForFunction(() => document.querySelector('.composer-actions .model-chip .chip-label')?.textContent?.trim(), undefined, { timeout: 10_000 });
   const routedLabel = (await chip.locator('.chip-label').textContent()).trim();
   assert.equal(routedLabel, 'Auto', 'F26: with nothing picked the chip says Auto and nothing else');
-  const routedName = routedNames[1] || routed.modelId;
   const row = ['.composer', '.composer-actions', '.composer .composer-plus', '.composer .model-chip', '.composer .send-button'];
 
-  // The menu: search, Auto (checked, the routed model beside it), the chat models, the temperature and effort rows.
+  // The menu: search, Auto (checked, nothing beside it), each chat model once, the temperature and effort rows.
   await chip.click();
   const menu = page.getByRole('menu', { name: 'Model' });
   await menu.waitFor({ timeout: 5_000 });
@@ -82,9 +78,12 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   const auto = menu.locator('[role="menuitemradio"]').first();
   assert.equal(await auto.getAttribute('aria-checked'), 'true');
   assert.equal((await auto.locator('.menu-label > span').textContent()).trim(), 'Auto', 'the first item is Auto');
-  assert.ok((await auto.locator('.menu-hint').textContent()).trim().endsWith(' now'), 'beside it the model routing takes now (in the menu only)');
+  assert.equal(await auto.locator('.menu-hint').count(), 0, '23.1.47: Auto is just Auto – no model beside it');
   const choices = (await menu.locator('[role="menuitemradio"] .menu-label > span').allTextContents()).map((text) => text.trim());
   assert.ok(choices.length >= 2, `Auto and at least one model: ${choices.join(', ')}`);
+  assert.equal(new Set(choices).size, choices.length, `each model once: ${choices.join(', ')}`);
+  const menuText = await menu.textContent();
+  for (const model of models) assert.ok(!menuText.includes(model.id), `no catalog id in the menu: ${model.id}`);
   const temperature = menu.getByRole('group', { name: 'Temperature' });
   assert.equal(await temperature.locator('input[type="range"]').count(), 1, 'the temperature slider');
   assert.equal((await temperature.locator('.temp-value').textContent()).trim(), 'Auto', 'no temperature suggested');
@@ -102,12 +101,6 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
 
   // Pick the first model: stored as the agent's suggestion in this chat (no hard pin); the chip keeps its box.
   const first = menu.locator('[role="menuitemradio"]').nth(1);
-  const firstId = await first.getAttribute('title');
-  const firstModel = models.find((model) => model.id === firstId);
-  assert.ok(firstModel, 'the first choice is an available catalog model in the fixture');
-  const details = first.locator('.model-option-details');
-  assert.equal(await details.isVisible(), true, 'full ID is visible without hovering');
-  assert.equal((await details.textContent()).trim(), [firstModel.source, firstId].filter(Boolean).join(' · '));
   const firstName = (await first.locator('.menu-label > span').textContent()).trim();
   await expectStable(page, row, async () => {
     await first.click();
@@ -115,7 +108,7 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
     await page.waitForFunction((name) => document.querySelector('.composer-actions .model-chip .chip-label')?.textContent?.startsWith(name), firstName, { timeout: 5_000 });
   });
   const stored = (await settingsOf()).modelHints[manager.id];
-  assert.ok(models.some((model) => model.id === stored), `a listed model: ${stored}`);
+  assert.ok(models.some((model) => model.model === stored), `the model, not one account's copy: ${stored}`);
   assert.equal((await settingsOf()).models?.[manager.id], undefined, 'no hard pin');
 
   // An effort for it: stored and named on the chip.
@@ -129,7 +122,7 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   await page.keyboard.press('Escape');
   await shot('model-menu-03-chosen-light');
 
-  // Auto (nothing suggested) clears both; the chip names the routed model again.
+  // Auto (nothing suggested) clears both; the chip says Auto again.
   await chip.click();
   await menu.waitFor({ timeout: 5_000 });
   await expectStable(page, row, async () => {
@@ -148,8 +141,6 @@ test('model chip: the routed model, a chosen model and effort per chat, search, 
   assert.ok(box && box.x >= -1 && box.x + box.width <= width + 1, `the menu stays on screen: ${JSON.stringify(box)} in ${width}`);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 1, `no horizontal page scroll at 375 px (${overflow}px)`);
-  assert.equal(await menu.locator('.model-option-details').first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true,
-    'the displayed ID does not overflow its column');
   await shot('model-menu-04-375');
   await page.keyboard.press('Escape');
   await size(1280, 820);
