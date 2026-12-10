@@ -80,10 +80,27 @@ test('desktop window boots, connects and chats with the demo engine', { timeout:
   const message = page.locator('.message.human', { hasText: 'Hello from the smoke test' }).last();
   await message.waitFor({ state: 'visible', timeout: 20_000 });
   await app.evaluate(({ clipboard }) => clipboard.writeText('')); // empty first, so a copy must really write
-  const box = await message.boundingBox();
-  await page.mouse.move(box.x + 1, box.y + box.height / 2);
+  // Drag along the line of text itself, as a person does. The message's own box is wider than the right-hand bubble and
+  // also holds the meta row, so its middle lies under the text and a drag there selects nothing.
+  await message.scrollIntoViewIfNeeded();
+  const textLine = () => message.evaluate((element) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node && !node.data.includes('Hello from the smoke test')) node = walker.nextNode();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const { left, right, top, height } = range.getBoundingClientRect();
+    return { left, right, y: top + height / 2 };
+  });
+  // The echo may still move the list: drag only once the line has stood still for a moment.
+  let line = await textLine();
+  for (let previous = null; JSON.stringify(previous) !== JSON.stringify(line);) {
+    await page.waitForTimeout(250);
+    [previous, line] = [line, await textLine()];
+  }
+  await page.mouse.move(line.left + 1, line.y);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2, { steps: 8 });
+  await page.mouse.move(line.right - 1, line.y, { steps: 8 });
   await page.mouse.up();
   const selected = await page.evaluate(() => window.getSelection().toString());
   assert.notEqual(selected, '', 'message text can be selected');
@@ -92,6 +109,7 @@ test('desktop window boots, connects and chats with the demo engine', { timeout:
   await page.waitForTimeout(300);
   const copied = await app.evaluate(({ clipboard }) => clipboard.readText());
   assert.match(copied, /Hello from the smoke test/, 'copy puts the selected text on the clipboard');
+  await page.evaluate(() => window.getSelection().removeAllRanges()); // the screenshots below stay clean
 
   await page.screenshot({ path: path.join(shots, 'chat-light.png') });
 
