@@ -46,7 +46,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'bubble.state', 'call.native']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'call.native', 'bubble.state']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {
