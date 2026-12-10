@@ -1,4 +1,5 @@
 // Four fixed transceivers: microphone, agent voice, camera and screen.
+// Owns: the four send/receive slots of a peer connection and their track swaps. Never: negotiates (people-audio.ts) or decides what goes on a slot (people-call.ts).
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 
 export interface SenderParameters { encodings?: Array<Record<string, unknown>>; degradationPreference?: string }
