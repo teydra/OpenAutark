@@ -259,7 +259,7 @@ export class Security implements SecurityService {
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');
     try {
-      const todoId = openApprovalTodo(s, request, bySecure);
+      const todoId = openApprovalTodo(s, request, bySecure, req.runId);
       if (todoId) store.setTodo(request.id, todoId);
     } catch (error) {
       s.log.warn('security request to-do not made', { id: request.id, error: String(error) });
