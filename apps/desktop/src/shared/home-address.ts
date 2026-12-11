@@ -2,8 +2,9 @@
 // Add dialog's warning line share.
 // Owns: homeOrigin, isLoopbackHost (this PC) and addressKind (the dialog's verdict on a typed address). Never: says who typed an address (runtime/apps/service-parts.ts typedHome).
 
-/** *.local, 10/8, 172.16/12, 192.168/16 and fd00::/8, as URL.hostname writes them (not this PC, not link-local). */
-const HOME_HOST = /^(10|192\.168|172\.(1[6-9]|2\d|3[01]))(\.\d+){2,3}$|^\[fd[0-9a-f]{2}:[0-9a-f:]*\]$|\.local$/i;
+/** The home network, as URL.hostname writes it: 10/8, 172.16/12, 192.168/16, Tailscale's 100.64/10 and fd00::/8 (Tailscale's
+ *  fd7a:115c:a1e0::/48 is inside it), and the names *.local, *.lan and *.home.arpa (RFC 8375). Not this PC, not link-local. */
+const HOME_HOST = /^(10|192\.168|172\.(1[6-9]|2\d|3[01])|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7]))(\.\d+){2,3}$|^\[fd[0-9a-f]{2}:[0-9a-f:]*\]$|\.(local|lan|home\.arpa)$/i;
 
 /** Hostnames considered on the home network (URL.hostname representation). */
 export function isHomeHost(hostname: string): boolean {

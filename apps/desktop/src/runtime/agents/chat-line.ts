@@ -26,9 +26,13 @@ export function lineTarget(services: RuntimeServices, agentId: string, to: strin
       return { refused: error instanceof Error ? error.message : String(error) };
     }
   }
-  let member = false;
-  try { member = services.chats.members(to).some((item) => item.memberId === agentId && !item.leftAt); } catch { /* no such chat */ }
-  return member ? { conversationId: to, taskRoom: false } : { notMember: true };
+  const memberOf = (id: string): boolean => {
+    try { return services.chats.members(id).some((item) => item.memberId === agentId && !item.leftAt); } catch { return false; } // no such chat
+  };
+  if (memberOf(to)) return { conversationId: to, taskRoom: false };
+  // 11.12.2026: a model wrote "ch_1.1.2" for the chat "1.1.2" – the tool texts say "ch_…" – and told the person the line did not arrive.
+  const bare = /^ch_(.+)$/.exec(to)?.[1];
+  return bare && memberOf(bare) ? { conversationId: bare, taskRoom: false } : { notMember: true };
 }
 
 /** Posts one line of `agentId` into the target's chat; `fileErrors` names files that could not be attached. */
