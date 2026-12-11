@@ -19,9 +19,16 @@ test('claude: a safeguards refusal is a declined model – unavailable, local, n
   assert.equal(done.error?.code, 'unavailable');
   assert.equal(done.error?.details?.declined, true);
   assert.equal(done.error?.details?.local, true, 'no account cools for it');
+  assert.equal(done.error?.details?.category, undefined);
   assert.equal(done.error?.details?.rebase, undefined, 'never renewed on the same model');
   assert.equal(done.session, undefined);
   assert.equal(accountFailure(done), 'overload', 'turn.ts fails over');
+});
+
+test('claude: a refusal that names a cyber topic carries that category (agents/declined.ts: no other model)', async () => {
+  const h = claudeSetup({ turn: (_call, session) => [{ type: 'result', subtype: 'success', is_error: true, result: "API Error: Opus's safeguards flagged this message for a cybersecurity topic.", session_id: session }] });
+  const done = await h.engine.run(turnInput({ model: 'claude-sonnet-5-5', account: claudeAccount() }).input);
+  assert.equal(done.error?.details?.category, 'cyber');
 });
 
 test('claude: an ordinary error stays a failed turn', async () => {

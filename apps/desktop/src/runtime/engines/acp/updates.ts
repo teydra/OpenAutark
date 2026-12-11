@@ -6,7 +6,7 @@
 
 import type { EngineEvent, EngineFile, EngineTurnResult } from '../types.ts';
 import type { WorkforceErrorData } from '../../../shared/errors.ts';
-import { ERR, isRecord, num, str } from '../shared.ts';
+import { ERR, isRecord, num, str, declinedError } from '../shared.ts';
 
 /** Our hub's MCP server name (= MCP_SERVER_NAME in mcp/names.ts). */
 export const HUB = 'workforce';
@@ -197,7 +197,7 @@ export function stopFor(stopReason: unknown): { stop: EngineTurnResult['stop']; 
     case 'cancelled': return { stop: 'interrupted', error: ERR.cancelled() };
     case 'max_tokens': return { stop: 'error', error: ERR.failed('The answer reached the length limit.') };
     case 'max_turn_requests': return { stop: 'error', error: ERR.failed('The agent reached its step limit for one turn.') };
-    case 'refusal': return { stop: 'error', error: ERR.failed('The agent refused this request.') };
+    case 'refusal': return { stop: 'error', error: declinedError() };
     default: return { stop: 'error', error: ERR.failed() };
   }
 }

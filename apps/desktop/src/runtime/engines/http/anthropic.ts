@@ -11,7 +11,7 @@ import type { EngineId, Effort } from '../../../shared/model/providers.ts';
 import type { CacheTokens, EngineEvent, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
 import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
-import { ToolNames, addCache, contextText, isRecord, nearestEffort, num, outputImages, outputText, str, tryJson } from '../shared.ts';
+import { ToolNames, addCache, contextText, isRecord, nearestEffort, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
 import { isNarration } from '../narration.ts';
 import { HttpEngine, splitInput, type LoopStep } from './base.ts';
 import { anthropicCreditError, HttpEngineError, postJson, readSse } from './common.ts';
@@ -117,6 +117,7 @@ export class AnthropicEngine extends HttpEngine {
       const blocks: Array<Record<string, unknown>> = [];
       const json = new Map<number, string>();
       let stopReason: string | undefined;
+      let category: string | undefined; // of a refusal (stop_details)
       let inputTokens = 0, outputTokens = 0;
       let cache: CacheTokens = {}; // the cache reads and writes inside inputTokens, when reported
       let text = '';
@@ -152,6 +153,7 @@ export class AnthropicEngine extends HttpEngine {
           }
           case 'message_delta': {
             if (isRecord(data.delta)) stopReason = str(data.delta.stop_reason) ?? stopReason;
+            if (isRecord(data.delta) && isRecord(data.delta.stop_details)) category = str(data.delta.stop_details.category) ?? category;
             if (isRecord(data.usage)) outputTokens = num(data.usage.output_tokens) ?? outputTokens;
             break;
           }
@@ -166,7 +168,7 @@ export class AnthropicEngine extends HttpEngine {
       }
       const usage = { inputTokens, outputTokens, ...cache };
       if (!stopReason) throw new HttpEngineError({ code: 'internal', message: 'The model response did not complete.' });
-      if (stopReason === 'refusal') throw new HttpEngineError({ code: 'forbidden', message: 'The model declined this request.' }, usage);
+      if (stopReason === 'refusal') throw new HttpEngineError(declinedError(category), usage);
       const assistant = blocks.filter(Boolean);
       // Messages history requires an object input. A placeholder pairs the rejected call with its error result;
       // execution still receives the original parsed value, so invalid JSON cannot become a default action.
