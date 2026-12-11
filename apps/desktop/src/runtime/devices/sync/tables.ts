@@ -58,8 +58,8 @@ export interface Table {
   view?(row: Wire, self: string, s: RuntimeServices): Wire | undefined;
   /** A row that came to stay here after it travelled (`view` now says undefined) is a removal for the other PCs: they drop it. */
   retract?: true;
-  /** Writes an incoming row; true when a reference it named is not here yet (it was left out). */
-  write?(row: Wire, ctx: Apply, existed: boolean): boolean | void;
+  /** Writes an incoming row; true when a reference it named is not here yet (it was left out); 'kept' when part of what is here stayed (it goes back). */
+  write?(row: Wire, ctx: Apply, existed: boolean): boolean | void | 'kept';
   /** Removes a row the other PC removed (with its event). */
   drop(id: string, ctx: Apply): void;
   /** The service event after a write. */
@@ -205,8 +205,16 @@ const agents: Table = {
     const space = row.space_id && !exists(s.db, 'spaces', row.space_id);
     // Umzug 21.11.2026: one spelling for "this PC" – a row naming this PC's own id is stored without one (NULL = this PC).
     const here = row.device_id !== null && row.device_id !== undefined && row.device_id === selfId(s.db);
-    upsert(s.db, 'agents', { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}) });
-    return Boolean(manager || space);
+    // 3.4.24 (10.12.2026: agents lost portraits, voices, names, settings): a lease-only write (takeover, quit, move – Org.edit keeps updated_at)
+    // never wins the profile. When the row here has the newer profile, only device_id and homes come from the incoming row, and the merge goes back ('kept').
+    // Edge: with a missing manager or space in the same row, `true` wins and the kept part does not go back until the agent's next edit (returning 'kept' would send manager_id: null back).
+    const local = s.db.get<Row>('SELECT * FROM agents WHERE id = ?', [sqlValue(row.id)]);
+    const keep = local !== undefined && Number(local.updated_at) > Number(row.updated_at);
+    const incoming: Row = { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}) };
+    upsert(s.db, 'agents', keep ? { ...local, device_id: incoming.device_id, homes: incoming.homes } : incoming);
+    if (manager || space) return true;
+    // 'kept' only when a kept column really differs from the incoming row (a differing time alone needs no round trip)
+    return keep && Object.keys(incoming).some((key) => !['device_id', 'homes', 'updated_at'].includes(key) && local![key] !== incoming[key]) ? 'kept' : undefined;
   },
   drop: () => {}, // agents are archived, never deleted
   emit: (id, { s }) => { const agent = s.org.get(id); if (agent) s.bus.emit('agent.upserted', agent); },
