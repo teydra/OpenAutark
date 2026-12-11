@@ -107,10 +107,8 @@ export class CodexEngine implements Engine {
   private async createServer(account: Account): Promise<CodexServer> {
     let server = this.servers.get(account.id);
     if (!server) {
-      const executable = await this.deps.finder.find('codex');
-      if (!executable) throw Object.assign(new Error('Codex is not installed.'), { code: 'unavailable', missing: true });
       server = new CodexServer({
-        key: account.id, home: account.home, executable, supervisor: this.deps.supervisor, cwd: this.deps.cwd,
+        key: account.id, home: account.home, finder: this.deps.finder, supervisor: this.deps.supervisor, cwd: this.deps.cwd,
         version: this.deps.version, idleMs: this.deps.idleMs, env: this.deps.env,
         onLimits: (params) => this.limitsPushed(account.id, params),
         onExit: () => { this.loaded.delete(account.id); },

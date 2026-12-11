@@ -269,16 +269,16 @@ test('each step names its run as job, so the phone ✕ ends exactly that job; pa
 });
 
 // Feedback 16.11.2026 F16: the bubble names the agent, shows the AI's line and asks its question (✓ / ✕).
-test('each step names its agent as by (folded, at most 60 characters); without one there is no by field', async () => {
+test('each step passes the agent\'s name on as by, as given (bubbleName in step.ts is the one rule that cuts it); without one there is no by field', async () => {
   const { phones, requests, reply } = rig();
-  const tap = phones.tap(undefined, 1, 1, { job: 'run_abc', by: '  Felix\n Weber ' });
+  const tap = phones.tap(undefined, 1, 1, { job: 'run_abc', by: 'Felix Weber' });
   await tick();
   assert.equal(requests[0].by, 'Felix Weber');
   reply('dev_phone0000001', requests[0].id, { result: {} });
   await tap;
   const long = phones.key(undefined, 'back', { by: 'x'.repeat(80) });
   await tick();
-  assert.equal(requests[1].by, 'x'.repeat(60));
+  assert.equal(requests[1].by, 'x'.repeat(80));
   reply('dev_phone0000001', requests[1].id, { result: { key: 'back' } });
   await long;
   const bare = phones.key(undefined, 'back', { job: 'run_abc' });

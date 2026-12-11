@@ -90,7 +90,7 @@ test('the runtime is the sign-in\'s one clock: a stop or a CLI that quit says wh
   mock.timers.tick(LOGIN_MS);
   await settle();
   assert.equal(calls[0].child.killed, true);
-  assert.deepEqual(failed, [['acc_clock', 'Sign-in stopped after waiting 5 minutes.']], 'the stop names its real duration');
+  assert.deepEqual(failed, [['acc_clock', 'Sign-in stopped after waiting 5 minutes. Press Start again and use the new link – an older link no longer works.']], 'the stop names its real duration');
 
   await service.login(account({ id: 'acc_quit' }));
   calls[1].child.exit(1);
@@ -116,7 +116,7 @@ test('the runtime is the sign-in\'s one clock: a stop or a CLI that quit says wh
   assert.equal(calls[4].child.killed, false, 'an away sign-in waits longer');
   mock.timers.tick(AWAY_MS - LOGIN_MS);
   await settle();
-  assert.deepEqual(failed.at(-1), ['acc_far', 'Sign-in stopped after waiting 15 minutes.']);
+  assert.deepEqual(failed.at(-1), ['acc_far', 'Sign-in stopped after waiting 15 minutes. Press Start again and use the new link – an older link no longer works.']);
   await service.dispose();
 });
 

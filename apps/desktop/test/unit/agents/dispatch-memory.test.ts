@@ -169,6 +169,7 @@ test('the dispatcher delays main and split executors; stopping a waiting split s
   await flush();
   assert.equal(waits.length, 2);
   assert.ok(dispatcher.activity().every((row) => row.note === 'Waiting for available memory'));
+  assert.ok(dispatcher.activity().every((row) => row.queued === 'memory'), 'a turn at the gate says so (the call card and voice read it)');
   assert.equal(h.executor.calls.length, 0);
   assert.equal(dispatcher.stopSplit('sp_1', 'human'), true);
   assert.equal(waits.filter((signal) => signal.aborted).length, 1);
@@ -177,6 +178,7 @@ test('the dispatcher delays main and split executors; stopping a waiting split s
   assert.equal(h.executor.calls.length, 1);
   assert.equal(h.executor.calls[0]?.request.split, undefined);
   assert.equal(dispatcher.activity()[0]?.note, 'Starting turn');
+  assert.equal(dispatcher.activity()[0]?.queued, undefined, 'it started');
   assert.deepEqual(ended, ['stopped']);
   h.executor.calls[0]?.finish();
   await flush();
