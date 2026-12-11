@@ -175,7 +175,7 @@ test('a long wait says so: its live line at each 5-minute step, a bare longWait 
   for (let i = 0; i < LONG_WAIT_MS / 3000; i++) f.tick();
   const long = f.reports.filter((r) => r.waitedMs !== undefined);
   assert.deepEqual(long.map((r) => r.runId), ['a', 'b']);
-  assert.equal(long[0]?.line, 'Waiting 5 min for free memory – this PC is full (0.0 GB free). It starts by itself. Closing chrome (2.4 GB) or ChatGPT (1.0 GB) would help.',
+  assert.equal(long[0]?.line, 'Waiting 5 min for free memory – the PC where it works is full (0.0 GB free). It starts by itself. Closing chrome (2.4 GB) or ChatGPT (1.0 GB) would help.',
     'no relief freed anything: the line claims none');
   assert.equal(told, 1, 'one warn for the wait, not one per turn');
   const state = f.gate.state()!;
@@ -199,14 +199,14 @@ test('the long line names what Autark\'s relief really closed, and the limit tha
   await flush();
   assert.equal(f.reports[0]?.short, 'commit');
   for (let i = 0; i < LONG_WAIT_MS / 3000; i++) f.tick();
-  assert.equal(f.reports.at(-1)?.line, 'Waiting 5 min for free memory – this PC is full (0.3 GB free). Autark closed 2 idle engine processes. It starts by itself.',
+  assert.equal(f.reports.at(-1)?.line, 'Waiting 5 min for free memory – the PC where it works is full (0.3 GB free). Autark closed 2 idle engine processes. It starts by itself.',
     'the GB of the commit that holds it, not the 8 GB of free RAM');
   assert.equal(f.gate.state()?.relieved, '2 idle engine processes');
   f.state.commit = 6 * 1024 * MIB;
   f.tick();
   (await held)!(); first!();
   assert.equal(longWaitLine({ freeMiB: 900, reservedMiB: 0, targetMiB: 1802, pressured: true, short: 'pressure', waitedMs: 12 * 60_000 }),
-    'Waiting 12 min for free memory – this PC is full. It starts by itself.');
+    'Waiting 12 min for free memory – the PC where it works is full. It starts by itself.');
 });
 
 test('STATUS.md: a Memory line names the wait, its limit, what Autark freed and the biggest apps', () => {

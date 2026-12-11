@@ -69,6 +69,39 @@ test('a third device bridges two that never linked, and its vector comes back to
   assert.deepEqual([a, b, c].map((pc) => pc.h.wakes.pending('ag_cleo')), [0, 0, 1], 'and she wakes once, on C');
 });
 
+test('3.1.185: an agent counts as reached only on the PC where it runs – no deviceId = the PC that answers, another PC once its vector holds the line', async () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  const b = makePc(net, 'dev_b');
+  link(a, b);
+  for (const pc of [a, b]) {
+    pc.h.org.add(agent('ag_near', 'Near')); // no deviceId: it runs where this store is
+    pc.h.org.add(agent('ag_far', 'Far', { deviceId: 'dev_b' })); // its lease is B's
+  }
+  const chat = a.h.chats.create({ agentIds: ['ag_near', 'ag_far'], createdBy: 'human' });
+  const other = a.h.chats.create({ agentIds: [], createdBy: 'human' });
+  await settle();
+  net.up = false; // B cannot get the line yet
+  const line = a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'for both' });
+  await settle();
+  assert.deepEqual(lineReceipts(a.h.services, chat.id, [line.id])[line.id]?.members, ['ag_near', 'human'], 'A holds it for the agent that runs on A; Far\'s PC (B) does not hold it yet');
+  net.up = true;
+  assert.ok(await a.sync.catchUp('dev_b'));
+  assert.ok(await b.sync.catchUp('dev_a'));
+  await settle();
+  assert.deepEqual(lineReceipts(a.h.services, chat.id, [line.id])[line.id]?.members, ['ag_far', 'ag_near', 'human'], 'B holds it now: Far has it where it runs');
+  assert.deepEqual(lineReceipts(a.h.services, other.id, [line.id]), {}, 'a line id of another chat gets no receipt');
+});
+
+test('3.1.185: an agent leased to this very PC (its own device id, not NULL) counts as running here', () => {
+  const net = new Net();
+  const a = makePc(net, 'dev_a');
+  a.h.org.add(agent('ag_self', 'Self', { deviceId: 'dev_a' }));
+  const chat = a.h.chats.create({ agentIds: ['ag_self'], createdBy: 'human' });
+  const line = a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'hi' });
+  assert.deepEqual(lineReceipts(a.h.services, chat.id, [line.id])[line.id]?.members, ['ag_self', 'human']);
+});
+
 test('a batch cut by a crash raises no vector: the next link-up sends again from it, and nothing is there twice', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');

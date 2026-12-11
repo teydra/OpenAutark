@@ -34,6 +34,11 @@ export interface UploadRpc {
   call<M extends UploadMethod>(method: M, params: ParamsOf<M>): Promise<ResultOf<M>>;
 }
 
+/** An upload that can never work as it is (too big, no audio in this app, it ended without a file): a send that waits on it gives its text back (ui/chat/pending-sends.ts refusal). */
+export class UploadRefused extends Error {
+  constructor(message: string) { super(message); this.name = 'UploadRefused'; }
+}
+
 /** Base64 of bytes, built in slices (one String.fromCharCode call per 32 KB). */
 export function toBase64(bytes: Uint8Array): string {
   let binary = '';
@@ -47,7 +52,7 @@ export function toBase64(bytes: Uint8Array): string {
  * `onProgress` gets 0..1.
  */
 export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: number) => void, via: UploadRpc = rpc, chunk = CHUNK_BYTES, conversationId?: string): Promise<FileRef> {
-  if (iosStoreTextOnly() && isAudioUpload(blob.type, name)) throw new Error('Audio uploads are unavailable in this app.');
+  if (iosStoreTextOnly() && isAudioUpload(blob.type, name)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const uploadId = newId('up');
   const mime = blob.type || undefined;
   const count = Math.max(1, Math.ceil(blob.size / chunk));
@@ -57,11 +62,11 @@ export async function uploadBlob(blob: Blob, name: string, onProgress?: (ratio: 
     const result = await via.call('files.uploadChunk', { uploadId, index, dataBase64: toBase64(part), final, name, mime, ...(conversationId ? { conversationId } : {}) });
     onProgress?.((index + 1) / count);
     if (final) {
-      if (!result.file) throw new Error('Upload did not finish.');
+      if (!result.file) throw new UploadRefused('Upload did not finish.');
       return result.file;
     }
   }
-  throw new Error('Upload did not finish.');
+  throw new UploadRefused('Upload did not finish.');
 }
 
 /** Where an upload goes: the chat it is for (a person's device sends it with the upload). */
@@ -69,9 +74,9 @@ export interface UploadTarget { conversationId?: string }
 
 /** Uploads one file (≤ 20 MB): one frame up to `chunk` bytes (4 MB), chunked above; a person's file for a chat always chunked with its id. */
 export async function uploadRef(file: File | Blob, name?: string, via: UploadRpc = rpc, chunk = CHUNK_BYTES, target?: UploadTarget): Promise<FileRef> {
-  if (file.size > MAX_FILE_BYTES) throw new Error(`${name ?? (file as File).name ?? 'File'} is larger than 20 MB.`);
+  if (file.size > MAX_FILE_BYTES) throw new UploadRefused(`${name ?? (file as File).name ?? 'File'} is larger than 20 MB.`);
   const fileName = name ?? (file as File).name ?? 'file';
-  if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new Error('Audio uploads are unavailable in this app.');
+  if (iosStoreTextOnly() && isAudioUpload(file.type, fileName)) throw new UploadRefused('Audio uploads are unavailable in this app.');
   const forChat = target?.conversationId && isPersonSession() ? target.conversationId : undefined;
   if (forChat || file.size > chunk) return uploadBlob(file, fileName, undefined, via, chunk, forChat);
   return via.call('files.upload', { name: fileName, mime: file.type || undefined, dataBase64: toBase64(new Uint8Array(await file.arrayBuffer())) });
