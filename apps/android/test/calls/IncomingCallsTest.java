@@ -1,0 +1,114 @@
+package com.teydralab.autark.android;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+public final class IncomingCallsTest {
+    private static int passed;
+
+    public static void main(String[] args) throws Exception {
+        IncomingCalls<String> rings = new IncomingCalls<>();
+        long start = 1_000L;
+        check(rings.add("ring", "Avery", start, 45_000L), "ring begins");
+        check("Avery".equals(rings.get("ring", start)), "the full screen opens by call id");
+        check("Avery".equals(rings.latest(start + 31_000L)), "the compact card survives beyond a heads-up");
+        check("Avery".equals(rings.get("ring", start + 32_000L)), "restoring opens the same live ring");
+        check(!rings.add("ring", "Avery", start + 32_000L, 45_000L), "repeated notify cannot reset the original deadline");
+        check(rings.get("ring", start + 45_000L) == null && rings.latest(start + 45_000L) == null, "exact deadline ends both surfaces");
+        check("Avery".equals(rings.remove("ring")), "a timeout still releases the state");
+        check(!rings.add("past", "Past", start, 0), "an ended event cannot create a card");
+        check(rings.add("first", "First", start, 45_000) && rings.add("second", "Second", start, 45_000), "independent rings");
+        check("Second".equals(rings.latest(start)), "latest call on the card");
+        check("Second".equals(rings.remove("second")) && "First".equals(rings.latest(start)), "ending a ring reveals another still-ringing call");
+        check("First".equals(rings.remove("first")) && rings.latest(start) == null, "the last terminal event removes the card");
+
+        declines();
+
+        String notice = source("CallNotice");
+        check(!notice.contains("UiLang.german") && !source("CallCard").contains("UiLang.german") &&
+                !source("CallScreen").contains("UiLang.german") && !source("CallPermission").contains("UiLang.german"),
+                "the Android incoming-call surfaces are English, independent of profile language");
+        check(notice.contains(".setOngoing(true)") && !notice.contains(".setAutoCancel(true)"), "shade notice stays when opened");
+        check(notice.contains("Notification.CallStyle.forIncomingCall(caller.build(), decline, accept)"), "system call style supplies both actions");
+        check(notice.contains("\"Accept\", accept") &&
+              notice.contains("\"Decline\", decline"), "fallback supplies both actions");
+        check(notice.contains("foreground ? NotificationManager.IMPORTANCE_LOW") &&
+              notice.contains("!in.foreground && in.plan.fullScreen"), "the foreground shade notice does not interrupt the card");
+        check(!source("AppNotices").contains("CallNotice.clear"), "opening the app clears messages, not the live ring");
+        // Reconnect: the ring comes from the PC's active rings (calls.live), the page is told what the app owns
+        check(source("phoneuse/UseLink").contains("CallNotice.restore(context, UseLink.this)") && notice.contains("link.call(\"calls.live\"")
+                && notice.contains("for (Map<String, Object> notice : live.notices) receive(app, notice, link)"), "every link to a PC restores the rings it missed");
+        check(source("NativePort").contains("\"call.native\"") && source("NativePort").contains("CallNotice.owned()")
+                && source("MainActivity").contains("port.calls()"), "the page hears which rings are the app's");
+        check(!source("PhoneWeb").contains("AutarkNativeRing"), "no blanket claim in the user agent");
+        check(source("CallSession").contains("CallNotice.cancel(app, id)") &&
+              notice.contains("CallConnectionService.declined(callId)") && notice.contains("in.timeout = () -> end(app, id)"), "accept, decline and timeout close all surfaces");
+        check(source("CallPermission").contains("Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT") &&
+              source("CallScreen").contains("setTurnScreenOn(true)") && source("CallScreen").contains("setShowWhenLocked(true)"),
+              "special permission and locked-screen wake");
+        String telecom = source("CallConnectionService");
+        check(telecom.contains("CallNotice.active(id) != incoming") && telecom.contains("CallNotice.post(app, incoming); // also covers"),
+                "Telecom cannot create an expired ring and a missing UI callback cannot hide it");
+        check(!source("AutarkConnection").contains("postDelayed") && notice.contains("CallRinger.stop(callId)"),
+                "the native ring lifetime owns terminal cleanup, including Telecom and sound");
+        System.out.println("IncomingCallsTest — " + passed + " checks");
+    }
+
+    /** A fake link: keeps each send's answer so a test says what became of it. */
+    private static void declines() {
+        IncomingCalls<String> rings = new IncomingCalls<>();
+        List<IncomingCalls.Answer> sent = new ArrayList<>();
+        List<String> seen = new ArrayList<>();
+        IncomingCalls.Wire wire = (id, answer) -> sent.add(answer);
+        IncomingCalls.Surfaces surfaces = new IncomingCalls.Surfaces() {
+            @Override public void changed(String id) { seen.add(rings.declineOf(id).name()); }
+            @Override public void over(String id) { seen.add("over"); rings.remove(id); }
+        };
+
+        rings.add("ok", "Avery", 0, 45_000);
+        check(rings.decline("ok", 1_000, wire, surfaces), "Decline is sent");
+        check(seen.equals(List.of("SENDING")) && "Avery".equals(rings.get("ok", 1_000)), "silent and pending, not closed, before the PC answered");
+        check(!rings.decline("ok", 1_100, wire, surfaces) && sent.size() == 1, "a second tap sends nothing while the first is on its way");
+        sent.get(0).over(true);
+        check(seen.equals(List.of("SENDING", "over")) && rings.get("ok", 1_200) == null, "the PC's answer closes the ring");
+
+        sent.clear();
+        seen.clear();
+        rings.add("lost", "Blake", 0, 45_000);
+        rings.decline("lost", 1_000, wire, surfaces);
+        sent.get(0).over(false);
+        check(seen.equals(List.of("SENDING", "FAILED")) && "Blake".equals(rings.latest(2_000)), "a dropped request leaves the ring there");
+        check(rings.left("lost", 2_000) == 43_000, "with its own deadline");
+        check(rings.decline("lost", 2_000, wire, surfaces) && sent.size() == 2, "Decline sends again");
+        sent.get(0).over(false);
+        check(rings.declineOf("lost") == IncomingCalls.Decline.SENDING, "the first send's late failure does not undo the retry");
+        sent.get(1).over(false);
+        sent.get(1).over(true);
+        check("over".equals(seen.get(seen.size() - 1)) && rings.get("lost", 3_000) == null, "an answer after the timeout still closes it");
+
+        sent.clear();
+        seen.clear();
+        rings.add("gone", "Casey", 0, 45_000);
+        rings.decline("gone", 1_000, wire, surfaces);
+        rings.remove("gone");
+        sent.get(0).over(false);
+        check(seen.equals(List.of("SENDING")), "an answer for a ring that ended meanwhile does nothing");
+        check(!rings.decline("gone", 2_000, wire, surfaces), "no ring, no send");
+        rings.add("late", "Drew", 0, 10);
+        check(!rings.decline("late", 10, wire, surfaces), "nothing is sent past the deadline");
+
+        check(IncomingCalls.gone(List.of("a", "b"), List.of("b", "c")).equals(List.of("a")),
+                "after a reconnect only a ring known before the question and no longer rung ends");
+    }
+
+    private static void check(boolean yes, String message) {
+        if (!yes) throw new AssertionError(message);
+        passed++;
+    }
+
+    private static String source(String name) throws Exception {
+        return Files.readString(Path.of(System.getProperty("autark.android"), "app/src/main/java/com/teydralab/autark/android/" + name + ".java"));
+    }
+}

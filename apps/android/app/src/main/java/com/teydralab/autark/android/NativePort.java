@@ -36,7 +36,8 @@
 // goes to the page again when a headset comes or goes; 'status' says audioRoute:true so the page knows. An accepted ring's call:
 // 'voice.live' also tells CallSession (MainActivity.voiceLive) – the Accept's route, #/chat/<id>?answer=<call>&autoAudio=1, is the page's cue.
 // The page takes that cue only after asking {t:'call.accepted'}, answered {t:'call.accepted', callId} with the ring whose Accept was
-// tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026).
+// tapped here ('' when none): an address alone never opens the microphone (calls review U-1, 07.12.2026). App → page
+// 'call.native' {ids}: the rings the app shows itself, to every new page and on every change.
 // FCMWSZNH 24.11.2026: 'paste' {name, mime, data (base64)} – a picture from the keyboard's clipboard row (KeyboardContent) – goes to the page, which pastes it into its focused field. Never: addJavascriptInterface, a second port, a message from another origin, a picture of anything but
 // the app's window, or the plan login to the page.
 package com.teydralab.autark.android;
@@ -160,6 +161,7 @@ final class NativePort {
         if (companies != null) send(companies);
         if (status != null) send(status);
         sendUsage();
+        calls();
         attachLink(mine);
         sendPhoneAudio();
         BubblePull.listen(activity, bubble); // sends the current state to this page at once
@@ -170,6 +172,14 @@ final class NativePort {
     /** 10.12.2026: this phone's copy of the one usage-count switch, and whether the PC has yet to hear it, to the page (ui/pwa/usage-sync.ts), which answers with {t:'usage', on, carried:true}. */
     private void sendUsage() {
         try { send(new JSONObject().put("t", "usage").put("on", UsageCount.on(activity)).put("pending", UsageCount.pending(activity))); } catch (JSONException ignored) { /* never for these values */ }
+    }
+
+    /** The rings the app shows itself (CallNotice.owned): the page shows no card and plays no tone for them. Main thread, and
+     *  posted at once – not queued like send() – so it reaches the page before a call list frame that waits behind it. */
+    void calls() {
+        if (port == null) return;
+        try { port.postMessage(new WebMessage(new JSONObject().put("t", "call.native").put("ids", new JSONArray(CallNotice.owned())).toString())); }
+        catch (JSONException | IllegalStateException ignored) { /* strings only; a closing port: the next page gets it */ }
     }
 
     /** The ring whose Accept was tapped on this phone ('' when none): the page answers an accept address only for this call. */

@@ -20,14 +20,13 @@ final class AutarkConnection extends Connection {
     private final Context app;
     private final CallNotice.Incoming incoming;
     private boolean accepted;
-
     AutarkConnection(Context app, CallNotice.Incoming incoming) {
         this.app = app;
         this.incoming = incoming;
         setConnectionProperties(PROPERTY_SELF_MANAGED);
         setAudioModeIsVoip(true);
         setAddress(Uri.fromParts("autark", incoming.ring.callId, null), TelecomManager.PRESENTATION_ALLOWED);
-        setCallerDisplayName(incoming.title, TelecomManager.PRESENTATION_ALLOWED);
+        setCallerDisplayName(incoming.caller.name, TelecomManager.PRESENTATION_ALLOWED);
         setRinging();
     }
 
@@ -56,7 +55,9 @@ final class AutarkConnection extends Connection {
 
     @Override public void onReject() {
         Log.i(TAG, "Telecom reject " + incoming.ring.callId);
-        if (!CallNotice.decline(app, incoming.ring.callId)) finish(DisconnectCause.REJECTED); // no link: the ring is over here, the PC's ring times out
+        String id = incoming.ring.callId;
+        // ends this connection at once; the ring itself stays until the PC answered (CallNotice.decline)
+        if (!accepted && CallNotice.active(id) == incoming) CallNotice.decline(app, id);
     }
 
     @Override public void onReject(String replyMessage) { onReject(); }
@@ -68,10 +69,7 @@ final class AutarkConnection extends Connection {
             MainActivity page = MainActivity.shown();
             if (page != null) page.voiceStop();
             CallSession.end(app); // ends this connection too
-        } else {
-            CallNotice.cancel(app, incoming.ring.callId);
-            CallConnectionService.cancel(incoming.ring.callId);
-        }
+        } else onReject();
     }
 
     @Override public void onAbort() { onDisconnect(); }

@@ -5,6 +5,12 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.54
+
+Calls: an AI can choose a quiet or audible ring, its volume, and vibration. Every device plays the same soft bell. A ring nobody answers stops after 45 seconds, and the AI hears "Not answered", "Declined" or "Busy" – also an AI that joined the ring.
+On a phone, the older ring channel with the system ringtone is removed with the first call after the update, so the ring never sounds twice; nothing has to be repaired.
+Phone: an AI call shows as a card at the top of the app until you answer, decline or it ends, with the caller's face, role and an AI call label. When Android allows it, the call wakes the locked screen. Minimise without ending the ring, or return to it from the card or the notification. A ring your phone missed while it was offline comes back when it reconnects, with the time it has left. Decline says "Declining…" until your PC has it, and offers it again if it did not get through.
+
 ## 0.3.53
 Chat header: while an AI thinks, a person whose language is not English now reads a plain "Thinking" instead of the model's own long English thought; an English profile sees it as before.
 Calls: after a call, the item in the chat now says what came out of it – the answer, the list, the numbers themselves, up to six lines – not only that there was a call. Nothing from an older version has to be repaired.
