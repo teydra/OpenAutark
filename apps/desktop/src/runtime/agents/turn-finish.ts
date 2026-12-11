@@ -47,6 +47,7 @@
 // sign-in/connection problems or user interrupts as model failures, lets a block that cannot become a to-do fail the turn
 // (logged), books a plan's notional cost as spend, or blocks the turn on the subconscious or a compaction.
 
+import { isDeclined } from '../engines/shared.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { EngineTurnResult } from '../engines/types.ts';
 import type { WorkforceErrorData } from '../../shared/errors.ts';
@@ -115,7 +116,7 @@ export function errorOutcome(error: Pick<WorkforceErrorData, 'code' | 'details'>
   if (error?.code === 'rate_limited') return 'limit';
   // A setup the person must change (capability, tier, suitability, model policy) is a real
   // failure: the ladder escalates it to the manager or the human instead of retrying quietly.
-  if (error?.details?.setup === true) return 'failed';
+  if (error?.details?.setup === true || isDeclined(error)) return 'failed'; // a declined request is the person's to see, no outage
   return error && OUTAGE.has(error.code) ? 'unavailable' : 'failed';
 }
 

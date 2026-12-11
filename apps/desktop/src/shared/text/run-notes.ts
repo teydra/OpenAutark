@@ -55,7 +55,9 @@ export function systemNoteText(item: Pick<RunItem, 'kind' | 'name' | 'data'>): s
   if (!isSystemNote(item)) return undefined;
   const data = item.data;
   const failover = obj(data.failover);
-  if (failover) return `Switched to ${str(failover.to) || 'another model'}${paren(failover.reason === 'limit' ? 'limit reached' : 'model unavailable')}`;
+  if (failover) return `Switched to ${str(failover.to) || 'another model'}${paren(failover.reason === 'limit' ? 'limit reached' : failover.reason === 'declined' ? 'model declined' : 'model unavailable')}`;
+  const refusal = obj(data.declined); // ★2 (agents/turn.ts logDeclined): the refused words stay here, never in a chat
+  if (refusal) return `${str(refusal.model) || 'The model'} declined${str(refusal.said) ? `: "${str(refusal.said).replace(/\s+/g, ' ').slice(0, 160)}"` : ''}`;
   if (data.modelSet !== undefined) return `Model set to ${str(data.model) || 'another model'}${str(data.from) ? ` (was ${str(data.from)})` : ''}`;
   if (data.compacted !== undefined) return `Context compacted${paren(data.compacted === 'stateless' ? '' : str(data.compacted))}`;
   if (data.checkpoint === true) return 'Hand-over written';
