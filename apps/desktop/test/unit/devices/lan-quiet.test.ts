@@ -66,17 +66,17 @@ test('the LAN hello answers only while the peer listener is open; looking at the
   let open = false;
   let windows = 0;
   const desk = await world.add('Desk', 'http://10.0.0.2:47812', { lanOpen: () => open, linkingWindow: () => { windows++; } });
+  const hello = () => desk.hello; // read fresh (strictEqual narrows a property it checked)
   desk.remote.refresh();
-  assert.equal(desk.hello, undefined, 'findable, but the listener is closed: no UDP answer either');
+  assert.equal(hello(), undefined, 'findable, but the listener is closed: no UDP answer either');
   desk.remote.codesShown();
   assert.equal(windows, 1, 'Settings › Devices shows the codes: the linking window opens');
   open = true; // the listener opened (its change calls refresh, devices/connect.ts)
   desk.remote.refresh();
-  assert.ok(desk.hello, 'now this network finds it');
-  assert.equal(desk.hello?.()?.deviceId, desk.identity.deviceId);
+  assert.equal(hello()?.()?.deviceId, desk.identity.deviceId, 'now this network finds it');
   desk.findable = false;
   desk.remote.refresh();
   desk.remote.codesShown();
   assert.equal(windows, 1, 'requests off: looking opens nothing');
-  assert.equal(desk.hello, undefined);
+  assert.equal(hello(), undefined);
 });
