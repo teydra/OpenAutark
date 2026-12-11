@@ -9,6 +9,8 @@
 // rest greyed); while this device shows its screen or camera, a red strip with Stop and the preview (ShareStrip.tsx, started
 // from the Audio menu); and 1.4.7679 (owner 07.12.2026, calm like Dot) only three controls – Mute, Audio, End; in the Android app
 // (09.12.2026, owner: "a quick tap for the speaker") a fourth, the sound button – the route now, one tap to the next.
+// 11.12.2026 (Sara's #509 desktop proof): under the title it says "Listening" or "Speaking" once this device's voice is up
+// (the floating card, which said so, draws nothing while a call's live state is known).
 // Owns: the screen's markup and its clock. Never: starts or ends audio (the chat header's start and end), changes state
 // itself (call-live-store.ts actions).
 
@@ -16,14 +18,16 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { AI_VOICE_NOTICE } from '../../shared/model/call.ts';
 import type { CallLiveState } from '../../shared/model/call-live.ts';
 import { chatTitle } from '../lib/chat-naming.ts';
-import { voiceSessions } from '../lib/shell-state.ts';
+import { voicePhase, voiceSessions } from '../lib/shell-state.ts';
 import { conversationMap } from '../lib/store.ts';
 import { Icon } from '../lib/ui.tsx';
 import { callMuted, setCallMuted } from '../chat/call/mute.ts';
 import { CANNOT_SPEAK, cannotSpeak } from '../chat/composer/device-speech.ts';
 import { speechPulls } from '../settings/speech-models.ts';
 import { voiceLoadingLine } from '../settings/speech-models-text.ts';
-import { legConnecting, liveMiss } from '../chat/call/realtime-call.ts';
+import { phaseOf, statusLine } from '../chat/call/call-card-model.ts';
+import { playMeter } from '../chat/call/levels.ts';
+import { legConnecting, liveMiss, realtimeChat, realtimePhase } from '../chat/call/realtime-call.ts';
 import { AddSheet } from './AddSheet.tsx';
 import { AudioPicker } from './AudioPicker.tsx';
 import { VoiceSwitch } from './EngineLine.tsx';
@@ -58,6 +62,11 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
   const stopped = !!state.stop;
   const conversation = voiceSessions.value.some((session) => session.conversationId === state.conversationId); // the chat's plain voice conversation runs here
   const connecting = legConnecting(state.conversationId) || (!state.voice && !conversation); // nobody hears the person yet: the title says so, not a clock
+  // the word under the title once this device's voice is up: Listening / Speaking (call-card-model.ts has the words; levels.ts says when the answer still plays)
+  const sessions = voiceSessions.value;
+  const mine = sessions.find((session) => session.conversationId === state.conversationId);
+  const phase = connecting ? 'connecting' : phaseOf(realtimeChat.value === state.conversationId ? realtimePhase.value : undefined, mine && voicePhase(mine, sessions.length > 1), playMeter.playing(performance.now()));
+  const word = phase === 'listening' || phase === 'speaking' ? statusLine(phase, undefined, now) : undefined;
   // 3.1.100: the live voice the person switched on did not start here – the one line why, under the voice (calls.voiceMiss)
   const miss = liveMiss.value?.conversationId === state.conversationId && state.voice?.transport !== 'webrtc' ? liveMiss.value.line : undefined;
   useEffect(() => { askPhoneRoutes(); }, []); // the Android app: where the call sounds, for the sound button's word
@@ -73,6 +82,7 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
           <Icon name="plus" size={18} />
         </button>
       </header>
+      {word && <p class="in-call-notice in-call-phase" role="status">{word}</p>}
       {miss && <p class="in-call-notice in-call-miss" role="status">{miss}</p>}
       <p class="call-ai-voice in-call-notice">{AI_VOICE_NOTICE}{state.voice?.mode === 'quiet' ? ' · the voice listens quietly' : ''}</p>
       <ShareStrip conversationId={state.conversationId} />
