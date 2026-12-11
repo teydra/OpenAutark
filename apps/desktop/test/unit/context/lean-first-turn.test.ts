@@ -1,7 +1,7 @@
 // 3.4.77a (11.12.2026, a beginner's first job on a local gemma4:12b): the first turn of a fresh company sent 20,811 prompt tokens –
 // after three minutes the model had read 47 % and the tester stopped it. A model that runs on this PC (context/lean.ts) now gets a
 // lean first turn; every other model gets exactly what it got before:
-// - leanModel: a local provider or the catalog tier "local" – never a model's name;
+// - runsHere: the route's account runs on this PC (engines/provider-outage.ts localRuntime) – never a model's name or catalog tier;
 // - the standard's {{^lean}} parts (How my mind works, Parts of me, Leading / Doing my part) wait, its working and writing rules stay;
 // - the task, memory, team and chat-creating tools are not offered directly (tools/core-sets.ts LEAN_DEFERRED) but stay reachable:
 //   "More tools" names each of them, tools.call runs them;
@@ -11,7 +11,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { leanId, leanModel } from '../../../src/runtime/context/lean.ts';
+import { readFileSync } from 'node:fs';
+import { runsHere } from '../../../src/runtime/context/lean.ts';
+import { chooseParts } from '../../../src/runtime/context/templates.ts';
+import { STANDARD_FILE } from './standard-file.ts';
+import type { Account } from '../../../src/shared/model/providers.ts';
 import { Registry } from '../../../src/runtime/tools/registry.ts';
 import { builtinTools } from '../../../src/runtime/tools/builtin/index.ts';
 import { deviceTools } from '../../../src/runtime/devices/tools.ts';
@@ -30,19 +34,54 @@ const HTTP = { ownTools: false, via: 'native' as const };
 const chars = (specs: ToolSpec[]) => specs.reduce((sum, spec) => sum + JSON.stringify(spec).length, 0);
 const names = (specs: ToolSpec[]) => specs.map((spec) => spec.name);
 
-test('lean is the model running on this PC, by provider or tier – any local model, no cloud model, no unknown one', () => {
-  assert.equal(leanModel({ provider: 'ollama', tier: 'strong' }), true);
-  assert.equal(leanModel({ provider: 'lmstudio', tier: 'frontier' }), true);
-  assert.equal(leanModel({ provider: 'codex', tier: 'local' }), true);
-  assert.equal(leanModel({ provider: 'anthropic', tier: 'frontier' }), false);
-  assert.equal(leanModel({ provider: 'openrouter', tier: 'small' }), false, 'a small cloud model is not lean: it reads fast');
-  assert.equal(leanModel(undefined), false);
-  assert.equal(leanId({ get: () => { throw new Error('no catalog'); } }, 'x'), false);
+// Vera's review 11.12.2026: where the model runs is the account's fact (localRuntime), not the catalog's tier – openrouter's
+// gpt-oss-120b is tiered "local" by its name and runs in the cloud; LM Studio added as "compatible" on localhost runs here.
+const ACCOUNTS: Record<string, Pick<Account, 'provider' | 'baseUrl'>> = {
+  acc_1: { provider: 'codex' },
+  acc_ollama: { provider: 'ollama' },
+  acc_lmstudio: { provider: 'compatible', baseUrl: 'http://localhost:8080/v1' },
+  acc_openrouter: { provider: 'openrouter', baseUrl: 'https://openrouter.ai/api/v1' },
+};
+const accounts = { get: (id: string) => ACCOUNTS[id] };
+const on = (accountId: string, modelId = 'codex:gpt-6.1-sol') => ({ ...route(modelId), accountId });
+function withAccounts() {
+  const f = fixture();
+  (f.services as unknown as { accounts: typeof accounts }).accounts = accounts;
+  return f;
+}
+
+test('lean is the account running on this PC – a local provider or a loopback server; never a model name or tier', () => {
+  assert.equal(runsHere(accounts, 'acc_ollama'), true);
+  assert.equal(runsHere(accounts, 'acc_lmstudio'), true, 'a compatible server on localhost runs here');
+  assert.equal(runsHere(accounts, 'acc_openrouter'), false, 'gpt-oss on openrouter runs in the cloud, whatever its tier');
+  assert.equal(runsHere(accounts, 'acc_1'), false);
+  assert.equal(runsHere(accounts, 'nowhere'), false);
+  assert.equal(runsHere(accounts, undefined), false);
+  assert.equal(runsHere({ get: () => { throw new Error('no accounts'); } }, 'x'), false);
+});
+
+test('a cloud model the catalog tiers "local" (gpt-oss-120b on openrouter) gets the full prompt; LM Studio on localhost the lean one', () => {
+  const f = withAccounts();
+  const cloud = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route() }).stable;
+  const gptOss = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: on('acc_openrouter', 'openrouter:openai/gpt-oss-120b') }).stable;
+  const local = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: on('acc_lmstudio', 'compatible:qwen') }).stable;
+  assert.equal(gptOss.replace('gpt-oss-120b', 'X'), cloud.replace('gpt-oss-120b', 'X'));
+  assert.ok(cloud.includes('## How my mind works') && gptOss.includes('## How my mind works'));
+  assert.ok(!local.includes('## How my mind works'));
+});
+
+test('the cloud standard is the file without its lean marks – pinned to the text, not to this code', () => {
+  const raw = readFileSync(STANDARD_FILE, 'utf8');
+  const stripped = raw.replace(/^\{\{#lean\}\}.*\{\{\/lean\}\}\n/gm, '').replaceAll('{{^lean}}', '').replace(/\{\{\/lean\}\}/g, '');
+  for (const leads of ['yes', '']) for (const [trust, secure] of [['yes', ''], ['', 'yes']]) {
+    const parts = { leads, trust, secure };
+    assert.equal(chooseParts(raw, { ...parts, lean: '' }).replace(/<!--[\s\S]*?-->/, ''), chooseParts(stripped, parts).replace(/<!--[\s\S]*?-->/, ''));
+  }
 });
 
 test('a local route reads the standard without its {{^lean}} parts; a cloud route reads all of it, unchanged', () => {
-  const f = fixture();
-  const local = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route('ollama:gemma') }).stable;
+  const f = withAccounts();
+  const local = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: on('acc_ollama', 'ollama:gemma') }).stable;
   const cloud = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route() }).stable;
   const unknown = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route('nowhere:model') }).stable;
   assert.equal(cloud, unknown, 'the cloud prompt is the prompt of a model the lean rule knows nothing about');
@@ -92,9 +131,9 @@ test('a part on a local model still learns how it comes back: its own "## My par
   // name); hiding Doing my part must not cost it its way back. The return line lives in the part's section (context/split-section.ts).
   const view: SplitView = { id: 'spl_1', groupId: 'sgr_1', agentId: 'ag_1', idx: 1, of: 2, title: 'Alpha', brief: 'b', context: 'brief', after: [], worktree: false, status: 'running', attempts: 1, createdAt: 1, runs: 1 };
   assert.match(splitSection({ name: 'Mia' }, { split: view }), /When I end, my last words and what I did on the way go back to my origin on their own/);
-  const f = fixture();
+  const f = withAccounts();
   const section = (modelId?: string) => {
-    const text = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route(modelId), thread: 'split:spl_lean' }).volatile;
+    const text = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: modelId ? on('acc_ollama', modelId) : route(), thread: 'split:spl_lean' }).volatile;
     const at = text.indexOf('## My part');
     return at < 0 ? '' : text.slice(at, (text.indexOf('\n\n## ', at) + 1 || text.length + 1) - 1);
   };

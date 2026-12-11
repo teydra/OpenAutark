@@ -28,7 +28,6 @@ import { companyTools } from './companies.ts';
 import { APP_TOOL_PREFIX } from '../../apps/tools-schema.ts';
 import { PHONE_LINKED } from '../../phone/linked.ts';
 import { clip, defineTool, internal } from './util.ts';
-import { leanId } from '../../context/lean.ts';
 
 const DEFAULT_LIMIT = 6;
 const MAX_LIMIT = 12;
@@ -150,7 +149,7 @@ function engineOf(ctx: ToolContext): { ownTools: boolean; via: 'mcp' | 'native';
     const id = entry?.engine;
     if (!id) return undefined;
     const caps = ctx.services.engines.get(id).caps;
-    const lean = entry.model ? leanId(ctx.services.catalog, entry.model) : false; // 3.4.77a: the same answer the turn's offer came from
+    const lean = entry.local === true; // 3.4.77a: the same answer the turn's offer came from (localRuntime of its account)
     return { ownTools: caps.ownTools, via: caps.dynamicTools ? 'native' : 'mcp', ...(lean ? { lean } : {}) };
   } catch {
     return undefined;

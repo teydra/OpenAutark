@@ -38,7 +38,7 @@ import { standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { environmentSection, languageName, offeredTools } from './environment.ts';
 import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
-import { leanId } from './lean.ts';
+import { runsHere } from './lean.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
 import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
@@ -131,7 +131,7 @@ export function skillsSection(services: RuntimeServices, templates: PromptTempla
 export function moreToolsFor(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): string {
   const usable = safe(() => services.tools.specsFor(input.agent, input.mode), []);
   const caps = safe<Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>>(() => services.engines.get(input.route.engine).caps, { dynamicTools: false, mcp: true, ownTools: true }); // unknown: a CLI engine over the hub
-  const lean = leanId(services.catalog, input.route.modelId); // 3.4.77a: a model on this PC (lean.ts)
+  const lean = runsHere(services.accounts, input.route.accountId); // 3.4.77a: a model on this PC (lean.ts)
   const direct = input.direct ? new Set(input.direct) : safe(() => new Set(engineTools(services, input, caps, lean).names), new Set<string>());
   return moreToolsSection(usable, direct, input.route.engine, lean); // the engine's own names for our tools
 }
@@ -193,7 +193,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
   const { agent, mode, route } = input;
   const offered = offeredTools(services, agent, mode); // one offer for the skills line and the environment (the turn's own rule)
   const values = identityValues(services, agent);
-  const file = systemMdText(services, templates, agent, values, leanId(services.catalog, route.modelId));
+  const file = systemMdText(services, templates, agent, values, runsHere(services.accounts, route.accountId));
   const sections: StableSection[] = [
     { name: 'identity', text: templates.render('identity', values) },
     { name: 'system-md', text: systemMdSection(services, agent, file ? safe(() => services.secrets.redact(file), file) : '') },

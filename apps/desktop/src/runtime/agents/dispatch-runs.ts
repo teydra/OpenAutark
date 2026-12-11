@@ -180,6 +180,7 @@ export class RunningTurns {
         if (entry.taskId) item.taskId = entry.taskId;
         if (entry.origin) item.origin = entry.origin;
         if (entry.route) Object.assign(item, { model: entry.route.model, modelName: entry.route.modelName, effort: entry.route.effort, engine: entry.route.engine }); // never the account
+        if (entry.route?.local) item.local = true; // 3.4.77a: tools-meta reads the turn's lean answer here
         if (entry.route?.temperature !== undefined) Object.assign(item, { temperature: entry.route.temperature, temperatureSent: entry.route.temperatureSent === true }); // B-083
         if (entry.queued) item.queued = entry.queued;
         if (entry.boundary.inFlight) item.toolCalls = entry.boundary.inFlight;
@@ -356,7 +357,7 @@ export class RunningTurns {
     this.onBound?.(entry);
     const before = entry.route;
     entry.route = {
-      model: route.model, modelName: route.modelName, effort: route.effort, engine: route.engine, ...(route.accountId ? { accountId: route.accountId } : {}),
+      model: route.model, modelName: route.modelName, effort: route.effort, engine: route.engine, ...(route.accountId ? { accountId: route.accountId } : {}), ...(route.local ? { local: true as const } : {}),
       ...(route.temperature !== undefined ? { temperature: route.temperature, temperatureSent: route.temperatureSent === true } : {}), // B-083
     };
     if (before && before.model === route.model && before.modelName === route.modelName && before.effort === route.effort && before.engine === route.engine
