@@ -45,6 +45,7 @@ import { autoEngine, expectedLive, fallbackLine, firstThatOpens, mouthOrder, try
 import { liveVoice } from './live-webrtc.ts';
 import { cutsLeg, engineFor, type EngineLegs } from './voice-engines.ts';
 import { candidatesNow, chatLine, logSend, standingConfig, voiceAgentOf, voiceConfig, voiceState } from './voice-setup.ts';
+import { noteOnCard } from '../no-lane.ts';
 import { voiceFailed } from './voice-failures.ts';
 import { FRESH, NO_SINK, addTo, type Held, type OpenedSocket, type Session, type SocketCall, type VoiceCallsDeps } from './voice-held.ts';
 import { MUTE_RENEWS, RENEW_MS, answered, renewable, swapIn, unwatch, watchMute } from './voice-renew.ts';
@@ -442,8 +443,7 @@ export class VoiceCalls {
 
   /** The one writer of a call's voice line (a fallback; calls.voiceMiss – 3.1.100): from the voice's agent, else the chat's. */
   note(held: Pick<Held, 'callId' | 'conversationId'> & { agentId?: string }, text: string): void {
-    let authorId = held.agentId;
-    if (!authorId) try { authorId = voiceAgentOf(this.s, held.conversationId); } catch { /* a group: the line stands as the chat's */ }
-    try { this.s.chats.status(held.conversationId, { type: 'note', text, ...(held.callId ? { details: { callId: held.callId } } : {}) }, authorId ? { authorId } : {}); } catch { /* the chat is gone */ }
+    const agentId = held.agentId ?? (() => { try { return voiceAgentOf(this.s, held.conversationId); } catch { return undefined; } })(); // a group: the chat's line
+    noteOnCard(this.s, { conversationId: held.conversationId, callId: held.callId, agentId }, text);
   }
 }
