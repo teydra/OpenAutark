@@ -80,6 +80,12 @@ export function routesFor(s: RouteServices, kind: GenerationKind, use: ModelUse 
 }
 
 const wayName = (route: Route): string => (route.via === 'plan' ? route.login.value : route.via);
+/** The route in a few words for the runtime log (3.4.73): never a prompt, a file name or an account. */
+function routeLine(route: Route): string {
+  if (route.via === 'plan') return `image via ${route.login.value}`;
+  if (route.via === 'local') return 'speech via local';
+  return `${route.target.kind} via ${route.target.account.provider}:${route.target.model}`;
+}
 const sourceOf = (route: Route): string => (route.via === 'plan' ? route.login.source : route.via === 'local' ? 'the local voice' : route.target.modelId);
 
 /** Runs one route. */
@@ -107,7 +113,18 @@ export async function generateRouted(s: RouteServices, routes: Routes, request: 
   const all = [first, ...(routes.fallbacks ?? [])];
   const ways: Way<Made>[] = all.map((route, index) => ({
     name: wayName(route),
-    run: () => { if (index) options.onStatus?.(`trying ${sourceOf(route)}`); return runRoute(s, route, request, options); },
+    run: async () => {
+      if (index) options.onStatus?.(`trying ${sourceOf(route)}`);
+      try {
+        const made = await runRoute(s, route, request, options);
+        s.log?.info?.(routeLine(route)); // which login or model made it
+        return made;
+      } catch (error) {
+        const code = error instanceof WorkforceError ? error.code : 'internal'; // the code only, never the provider's text
+        s.log?.info?.(`${routeLine(route)} failed (${code})`, { code });
+        throw error;
+      }
+    },
   }));
   try {
     // Each route keeps its own deadline inside runRoute (generate.ts DEADLINE_MS, a login's, the local voice's by text length).
