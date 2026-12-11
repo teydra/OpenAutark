@@ -57,7 +57,8 @@ export function childEnv(base: NodeJS.ProcessEnv, extra: Record<string, string |
 export interface CodexServerOptions {
   key: string; // account id (lease owner)
   home?: string; // CODEX_HOME (the account's own; undefined: the env's CODEX_HOME – tests only)
-  executable: Executable;
+  /** Where the program is: asked at every start (11.12.2026: a program removed while the app runs is "not installed", not an old path that fails). */
+  finder: Pick<ExecutableFinder, 'find'>;
   supervisor: Supervisor;
   cwd: string;
   version: string;
@@ -90,21 +91,7 @@ export async function fileStamp(file: string): Promise<string> {
 /** This codex.exe lost its helper (an update while it ran): the next process of every account starts from what this PC has now. */
 export async function pickAgain(finder: Pick<ExecutableFinder, 'find'>, servers: Iterable<CodexServer>): Promise<void> {
   const executable = await finder.find('codex', { force: true }).catch(() => null);
-  if (executable) for (const server of servers) server.useExecutable(executable);
-}
-
-/**
- * A failed read: a server keeps the program it started from, which may be gone (removed while the app runs; the finder checks
- * its files at every find). Gone for good → the server is let go and true comes back (the account is "not installed", so the
- * self-install runs); found elsewhere → the server's next start uses that one.
- */
-export async function programGone(finder: Pick<ExecutableFinder, 'find'>, servers: Map<string, CodexServer>, account: string): Promise<boolean> {
-  const left = await finder.find('codex').catch(() => null);
-  const server = servers.get(account);
-  if (left) { server?.useExecutable(left); return false; }
-  servers.delete(account);
-  await server?.dispose().catch(() => undefined);
-  return true;
+  if (executable) for (const server of servers) server.picked(executable);
 }
 
 export class CodexServer {
@@ -112,6 +99,7 @@ export class CodexServer {
   private options: CodexServerOptions;
   private restartDue = false;
   private recycling: ReturnType<typeof setTimeout> | undefined; // R63: recycle()'s restart during turns
+  private startedFrom: string | undefined; // the command of the running process (only to see whether another one is to run)
   private launchedWithoutPwsh = false; // started on Windows before PowerShell 7 was there
   private lease: Lease | undefined;
   private client: RpcClient | undefined;
@@ -165,11 +153,9 @@ export class CodexServer {
     }
   }
 
-  /** The executable of the next start; a running process of another one ends between turns. */
-  useExecutable(executable: Executable): void {
-    if (executable.command === this.options.executable.command) return;
-    this.options = { ...this.options, executable };
-    this.restartDue = true;
+  /** The finder now names this executable (pickAgain): a running process started from another one ends between turns; the next start asks the finder anyway. */
+  picked(executable: Executable): void {
+    if (executable.command !== this.startedFrom) this.restartDue = true;
   }
 
   /**
@@ -247,7 +233,11 @@ export class CodexServer {
   }
 
   private async launch(use: 'work' | 'reading'): Promise<RpcClient> {
-    const { executable, supervisor, home } = this.options;
+    const { supervisor, home } = this.options;
+    const executable = await this.options.finder.find('codex').catch(() => null);
+    // The same answer the account check reads as "not installed" (engine.ts checkAccount): the self-install runs (accounts/cli-installs.ts).
+    if (!executable) throw Object.assign(new Error('Codex is not installed.'), { code: 'unavailable', missing: true });
+    this.startedFrom = executable.command;
     const off = [...UNSAFE_FEATURES, ...WORKSPACE_FEATURES];
     const args = [
       ...executable.prefixArgs, 'app-server', '--listen', 'stdio://',

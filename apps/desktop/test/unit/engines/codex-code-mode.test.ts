@@ -210,7 +210,8 @@ test('a Codex that cannot start its helper: the turn stops at once with a clear 
   });
   const spawned: string[] = [];
   const spawn = ((command: string, args: string[], options: any) => { spawned.push(command); return fake.spawn(command, args, options); }) as typeof fake.spawn;
-  const finder = { find: async (_id: string, options?: { force?: boolean }) => { const command = options?.force ? '/bin/new/codex' : '/bin/old/codex'; return { command, prefixArgs: [], path: command }; }, clear: () => {} };
+  let command = '/bin/old/codex'; // the finder keeps what a forced lookup found (executables.ts)
+  const finder = { find: async (_id: string, options?: { force?: boolean }) => { if (options?.force) command = '/bin/new/codex'; return { command, prefixArgs: [], path: command }; }, clear: () => {} };
   const e = new CodexEngine({ supervisor: testSupervisor(spawn), finder: finder as never, cwd: '/engine-cwd', version: '0.2.0', realpath: async (dir) => dir });
   const { input, events } = turnInput({ runId: 'run_1' });
   const result = await e.run(input);
