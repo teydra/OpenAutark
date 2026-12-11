@@ -66,12 +66,13 @@ test('a switch the person set to Ask in Trust AI mode too (and Trust AI mode its
 // is one stored line every device shows, so one computer says "your computer"; the name stays where it tells PCs apart.
 const pc = (name: string, self: boolean, extra: Record<string, unknown> = {}) => ({ id: `dev_${name}`, name, kind: 'pc', self, status: self ? 'online' : 'offline', ...extra });
 const withPcs = (h: ReturnType<typeof setup>, ...devices: ReturnType<typeof pc>[]) => {
-  (h.services as { devices: unknown }).devices = { self: () => devices.find((d) => d.self), list: () => devices };
+  (h.services as { devices: unknown }).devices = { self: () => devices.find((d) => d.self), list: () => devices, online: () => false };
 };
 
 test('Secure card: the person\'s one computer is "your computer", never its host name (3.1.230)', async () => {
   const h = setup('secure', { commands: 'ask' });
-  withPcs(h, pc('my-pc-1234', true), { ...pc('S23', false), kind: 'phone' } as never, pc('old-laptop', false, { status: 'revoked' }));
+  withPcs(h, pc('my-pc-1234', true), { ...pc('S23', false), kind: 'phone' } as never, pc('old-laptop', false, { status: 'revoked' }),
+    pc('gone-laptop', false, { revokedAt: 1 }), pc('new-laptop', false, { status: 'pairing' })); // a PC still pairing is not linked yet (Vera #640)
   await textOf(h.sec, step());
   const [notes] = notesOf(h);
   assert.match(notes, /^Secure mode is on for your computer, so Autark asks you first\./);
