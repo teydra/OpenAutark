@@ -334,7 +334,7 @@ export class SyncEngine {
     try { state = unit.gone && !kind.removal ? null : (await kind.read(unit.key)) ?? null; } catch (error) { this.s.log.warn('sync unit not read', { kind: unit.kind, key: unit.key, error: errorText(error) }); return []; } // a removal with its state goes with it (Kind.removal)
     if (!unit.gone && !state) return [];
     if (state && hashOf(kind.compared ? kind.compared(state) : state) !== unit.h) { this.changed(unit.kind, unit.key); return []; } // goes live, stamped
-    return [{ k: unit.kind, id: unit.key, v: unit.v, at: unit.at, s: state, ...(first ? { f: 1 as const } : {}) }];
+    return [{ k: unit.kind, id: unit.key, v: unit.v, at: unit.at, ...(unit.l === undefined ? {} : { l: unit.l }), s: state, ...(first ? { f: 1 as const } : {}) }];
   }
 
   /**
@@ -353,7 +353,7 @@ export class SyncEngine {
       let answer: unknown;
       try { answer = await this.s.devices.call(peer, UNITS_METHOD, { units: calls[index], ...(last && seen ? { seen } : {}) }); } catch (error) { this.isolate.broke(peer, calls[index]); throw error; }
       this.isolate.took(peer, calls[index]);
-      this.gossip.heard(link, answer as { seen?: unknown; failed?: unknown });
+      this.gossip.heard(link, answer as { seen?: unknown; failed?: unknown; refused?: unknown });
     }
     if (claim) link.claimed = JSON.stringify(claim);
     if (!link.steady) for (const wire of wires) link.pushed.set(`${wire.k}/${wire.id}`, wire.v);

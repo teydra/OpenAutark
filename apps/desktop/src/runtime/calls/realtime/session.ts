@@ -42,7 +42,7 @@ import { socketCandidate } from '../voice/engine-choice.ts';
 import type { LiveFetch } from '../voice/live-webrtc.ts';
 import { VoiceCalls, type OpenedSocket } from '../voice/voice-calls.ts';
 import type { SocketFactory, VoiceEngine } from './engine.ts';
-import { colleagueName, otherAgents,realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary } from './setup.ts';
+import { colleagueName, joinVoiceAgent, otherAgents,realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary } from './setup.ts';
 import { assertChargeAllowed } from '../../accounts/paid-lock.ts';
 
 export { agentNote } from './setup.ts';
@@ -158,6 +158,7 @@ export class RealtimeCalls {
       // Calls rebuilt: the provider session opens in the call's voice seam (voice/voice-calls.ts openSocket) and joins the hub, so a
       // spoken stop, the Digest's status lines and a redirect reach it; this class keeps the device's queue and the call's chat lines.
       const candidate = socketCandidate(choice.account, choice.model);
+      joinVoiceAgent(this.s, conversationId, agentId); // before the voice reads the room's lines (setup.ts)
       const config: LiveVoiceConfig = {
         engine: candidate.offer.id, model: choice.model, voice: this.s.org.get(agentId)?.voice?.name,
         instructions: realtimeInstructions(this.s, agentId, conversationId, otherAgents(this.s, conversationId, agentId)),

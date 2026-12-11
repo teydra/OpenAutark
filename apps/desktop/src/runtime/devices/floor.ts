@@ -14,8 +14,12 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { plainLabel } from '../../shared/text/device-label.ts';
 import type { PeerVersion } from '../../shared/link/index.ts';
 
-/** A linked PC below this protocol links only for its update. 2: the identity-sync rebuild (the release after 0.3.23). */
-export const LINK_FLOOR = 2;
+/**
+ * A linked PC below this protocol links only for its update. 2: the identity-sync rebuild (the release after 0.3.23);
+ * 4 (23.1.110, 11.12.2026): a change carries the picture it was made on – an older PC's change would count as made on
+ * its own time and roll back what the others changed while it was away.
+ */
+export const LINK_FLOOR = 4;
 
 /** True when the other side of a link is below the floor. */
 export const belowFloor = (peer: PeerVersion | undefined): boolean => (peer?.p ?? 1) < LINK_FLOOR;

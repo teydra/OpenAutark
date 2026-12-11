@@ -26,8 +26,8 @@ const SEEN = 'units.seen';
 const UNIT = 'unit:';
 
 /** A unit as it travels (runtime/devices/sync/kinds/kind.ts Wire). */
-export interface UnitWire { k: string; id: string; v: Stamp; at: number; s: Record<string, unknown> | null; f?: 1; o?: string }
-export interface Held { v: Stamp; at: number; s: Record<string, unknown> | null }
+export interface UnitWire { k: string; id: string; v: Stamp; at: number; l?: number; s: Record<string, unknown> | null; f?: 1; o?: string }
+export interface Held { v: Stamp; at: number; l?: number; s: Record<string, unknown> | null }
 export type Vector = Record<string, number>;
 /** A unit that changed here: its state now, null when it went (removed, or out of the window). */
 export interface UnitChange { k: string; id: string; s: Record<string, unknown> | null }
@@ -111,7 +111,7 @@ export class PhoneUnits {
           const here = await this.backend.get(key) as Held | undefined;
           if (here && compareVersions(here, raw) >= 0) continue; // the same or a newer version is here
           if (!inWindow(raw.k, raw.s, now)) { if (here) { await this.backend.delete(key); changed.push({ k: raw.k, id: raw.id, s: null }); } continue; }
-          await this.backend.set(key, { v: raw.v, at: raw.at, s: raw.s } satisfies Held);
+          await this.backend.set(key, { v: raw.v, at: raw.at, ...(typeof raw.l === 'number' ? { l: raw.l } : {}), s: raw.s } satisfies Held);
           if (raw.s || here?.s) changed.push({ k: raw.k, id: raw.id, s: raw.s });
         } catch (error) {
           failed.push({ k: raw.k, id: raw.id, why: String((error as Error)?.message ?? error).slice(0, 120) });

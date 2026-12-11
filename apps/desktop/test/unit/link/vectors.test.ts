@@ -15,6 +15,7 @@ import { Tunnel } from '../../../src/shared/link/tunnel.ts';
 import { CounterCipher, fromSender, newBox, openJson } from '../../../src/shared/link/seal.ts';
 import { dial } from '../../../src/shared/link/dial.ts';
 import { fromUtf8 } from '../../../src/shared/bytes.ts';
+import { LINK_PROTOCOL } from '../../../src/shared/api/protocol.ts';
 
 type Row = { hex: string; plain: string };
 const committed = JSON.parse(readFileSync(VECTORS_FILE, 'utf8')) as Record<string, Record<string, unknown>>;
@@ -40,7 +41,8 @@ test('dial() writes the vector hello and auth and opens the PC\'s frames from th
   };
   const phone = signerOf(INPUT.phoneSeed, INPUT.phoneId);
   const channel = await dial(wire, phone, { expect: (pub) => Buffer.from(pub).toString('hex') === h.pcPublic, fresh: fixed([INPUT.phoneEph], [INPUT.nonce]) });
-  assert.deepEqual(texts, [h.hello, h.auth]);
+  // the vector's hello is the phone's (p: FRAMES_PROTOCOL); a PC's dial() names LINK_PROTOCOL – only `p` differs, the key order is the same
+  assert.deepEqual(texts, [JSON.stringify({ ...JSON.parse(h.hello as string), p: LINK_PROTOCOL }), h.auth]);
   assert.equal(channel.peerVersion.app, '0.3.24');
   const got: unknown[] = [];
   channel.onMessage((message) => got.push(message));

@@ -22,6 +22,7 @@ import { chosenFor, talksLive, USE_LOCAL } from '../../../shared/model/models-us
 import { servesAuto } from '../../../shared/model/provider-entries.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
+import { isRoomChat, joinCallsChat, systemLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
 import { DEFAULT_REALTIME_VOICE } from './openai.ts';
 import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
@@ -116,15 +117,30 @@ export function voiceAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversati
 /**
  * B-081, calls rebuilt (DESIGN 07.12.2026 §5.2): the agent realtime voice talks as first – the one who rang the call (`caller`),
  * else voiceAgent, else the chat's lead, else its first agent. One mouth speaks for every agent that is in the call (the voice
- * names who speaks when it changes, realtimeInstructions `others`); only a chat without any agent has none.
+ * names who speaks when it changes, realtimeInstructions `others`). A room without any agent (Every room gets the live voice,
+ * GLOBAL-CALLS) is spoken by the company's lead – the personal manager, as in a whole-system call (calls-chat.ts systemLead);
+ * only another chat without an agent has none. The voice then joins the room as a member first (joinVoiceAgent).
  */
 export function realtimeAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, caller?: string): string {
   const agents = chatAgents(s, conversationId);
   if (caller && agents.includes(caller)) return caller;
+  if (!agents.length && isRoomChat(s, conversationId)) { // a room without an agent: the company's lead speaks for it
+    const boss = systemLead(s);
+    if (boss) return boss;
+  }
   const lead = agents.length ? s.chats.lead(conversationId) : undefined;
   const agentId = voiceAgent(s, conversationId) ?? (lead && agents.includes(lead) ? lead : agents[0]);
   if (!agentId) throw new WorkforceError('unavailable', 'Realtime voice speaks as an agent of the chat; this chat has none.');
   return agentId;
+}
+
+/**
+ * A call is as private as its chat (calls-chat.ts): the voice reads a chat's lines, so the agent it speaks as is a member of
+ * that chat first. A room's agent that is not in it yet (the company's lead for a room without any agent) joins the way every
+ * agent joins a room's call – joinCallsChat, quietly, once – and the person sees it in the room's members. Another chat: nothing.
+ */
+export function joinVoiceAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, agentId: string): void {
+  if (isRoomChat(s, conversationId)) joinCallsChat(s, conversationId, agentId);
 }
 
 /** The other active agents of the chat as the voice names them (realtimeInstructions `others`), `agentId` left out. */

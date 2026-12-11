@@ -171,9 +171,10 @@ function record(engine: SyncEngine, kind: Kind, key: string, state: State | unde
   if (old ? old.h === h && old.gone === gone : gone) return; // nothing that travels changed (also the echo of a write)
   const v = engine.numbers.next();
   const at = Math.max(engine.s.clock.now(), (old?.at ?? 0) + 1);
-  engine.units.put(kindName, key, { v, at, gone, h });
+  const l = engine.units.nextLogical(old); // past everything this device holds (stamp.ts compareVersions)
+  engine.units.put(kindName, key, { v, at, l, gone, h });
   engine.vectors.note(self.device.n, v);
-  engine.push({ k: kindName, id: key, v, at, s: state ?? null });
+  engine.push({ k: kindName, id: key, v, at, l, s: state ?? null });
 }
 
 /** One unit as it travels, stamped first when it never was (a media tab of another device takes a stored file's row along, paths.ts). */
@@ -183,5 +184,5 @@ export async function unitOf(engine: SyncEngine, kindName: string, key: string):
   if (kind.async) await lookLater(engine, kind, key, false); else engine.changed(kindName, key);
   const version = engine.units.get(kindName, key);
   const state = version && !version.gone ? await kind.read(key) : undefined;
-  return version && state ? { k: kindName, id: key, v: version.v, at: version.at, s: state } : undefined;
+  return version && state ? { k: kindName, id: key, v: version.v, at: version.at, ...(version.l === undefined ? {} : { l: version.l }), s: state } : undefined;
 }
