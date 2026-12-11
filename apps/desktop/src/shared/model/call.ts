@@ -329,7 +329,7 @@ declare module '../api/methods.ts' {
      */
     'calls.turn': { params: { callId: string; heardMs: number; answerMs: number; speakMs: number; heardBy: string; answeredBy: 'talker' | 'turn' | 'program'; model?: string }; result: { ok: true } };
     /** Opens a realtime voice session for this device in a chat (only with a connected realtime model); B-081: a callId takes that call. */
-    'calls.realtimeOpen': { params: { conversationId: string; callId?: string }; result: { sessionId: string; model: string; agentId: string } };
+    'calls.realtimeOpen': { params: { conversationId: string; callId?: string; /** 21.1.69: as calls.start `there` – a ring is answered only on the PC that rang. */ there?: boolean }; result: { sessionId: string; model: string; agentId: string } };
     /** Microphone audio: base64 PCM16 LE mono 24 kHz. */
     'calls.realtimeSend': { params: { sessionId: string; audio: string }; result: { ok: true } };
     /** Waits (≤ 25 s) for the session's next audio/turn events after `after`. */

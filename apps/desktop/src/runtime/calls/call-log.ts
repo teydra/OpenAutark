@@ -105,7 +105,8 @@ export class CallLog {
   /** Calls v3: this device comes into the call as call-attach.ts decides (answer, take or join) – the only way into a call there is; `there` (21.1.69): a ring is answered only on the PC that rang. */
   attach(conversationId: string, callId: string, device: CallDevice, options: { signal?: AbortSignal; handoff?: boolean; there?: boolean } = {}): Attached {
     admit(this.s, conversationId);
-    const { record, state } = this.row(conversationId, callId); if (options.there) refuseElsewhere(this.s, record, state, callId, device);
+    const { record, state } = this.row(conversationId, callId);
+    if (options.there) refuseElsewhere(this.s, record, state, callId, device);
     const kind = askedKind(attachOrRefuse(record, state, device, callId), options.handoff);
     if (kind === 'join') return { kind, callId, holder: this.joinDevice(conversationId, callId, device, options.signal, options.handoff === true) };
     const taken = this.take(conversationId, callId, device, options.signal);
@@ -443,7 +444,5 @@ export class CallLog {
     keepOpenRow(this.s, call.rowId, true);
   }
 
-  private write(rowId: string, change: (record: CallRecord) => CallRecord): boolean {
-    return writeCallRow(this.s, rowId, change);
-  }
+  private write(rowId: string, change: (record: CallRecord) => CallRecord): boolean { return writeCallRow(this.s, rowId, change); }
 }

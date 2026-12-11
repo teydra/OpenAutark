@@ -225,13 +225,13 @@ export function register(table: HandlerTable): void {
   table.add('calls.realtimeOpen', { agent: 'open', params: {
     type: 'object',
     description: 'Opens a realtime voice session for this device in a chat (only with a connected realtime model); a callId answers its ring or brings the person\'s own call here with its voice; another person\'s voice already running in the call is not replaced. takeover is an older flag and changes nothing.',
-    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, takeover: { type: ['boolean', 'null'] } },
+    properties: { conversationId: { type: ['string', 'null'], maxLength: 128 }, callId: { type: ['string', 'null'], maxLength: 64 }, takeover: { type: ['boolean', 'null'] }, there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – as calls.start `there`.' } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const device = callDevice(ctx);
     const o = input(params);
     optBool(o, 'takeover'); // an older page's flag (3.1.182): checked, no meaning
-    return realtimeOf(ctx.services).open(id(o, 'conversationId'), device, ctx.signal, optText(o, 'callId', { max: 64 }));
+    return realtimeOf(ctx.services).open(id(o, 'conversationId'), device, ctx.signal, optText(o, 'callId', { max: 64 }), optBool(o, 'there') === true);
   });
   table.add('calls.realtimeSend', { agent: 'open', params: {
     type: 'object',

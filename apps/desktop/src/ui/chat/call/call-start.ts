@@ -28,8 +28,9 @@ export interface TalkDeps {
   prepare: typeof prepareRealtimeOutput;
   discard: typeof discardRealtimeOutput;
   engine: (conversationId: string) => ReturnType<typeof liveEngine>;
-  live: (conversationId: string, onEnd: (reason?: string) => void, output: AudioContext | null, callId?: string) => Promise<void>;
-  realtime: (conversationId: string, onEnd: (reason?: string) => void, output: AudioContext | null, callId?: string) => Promise<void>;
+  /** `there` (21.1.69): the start asks the PC that rang (calls.start / calls.realtimeOpen `there`); that PC may refuse it, naming the one that rang (details.rang). */
+  live: (conversationId: string, onEnd: (reason?: string) => void, output: AudioContext | null, callId?: string, there?: boolean) => Promise<void>;
+  realtime: (conversationId: string, onEnd: (reason?: string) => void, output: AudioContext | null, callId?: string, there?: boolean) => Promise<void>;
   realtimeOn: () => boolean;
   voice: typeof startVoice;
   miss: typeof reportMiss;
@@ -44,8 +45,8 @@ const DEPS: TalkDeps = {
   prepare: prepareRealtimeOutput,
   discard: discardRealtimeOutput,
   engine: (conversationId) => liveEngine(conversationId),
-  live: (conversationId, onEnd, output, callId) => startLive(conversationId, onEnd, output, callId),
-  realtime: (conversationId, onEnd, output, callId) => startRealtime(conversationId, onEnd, undefined, output, callId),
+  live: (conversationId, onEnd, output, callId, there) => startLive(conversationId, onEnd, output, callId, undefined, there),
+  realtime: (conversationId, onEnd, output, callId, there) => startRealtime(conversationId, onEnd, undefined, output, callId, there),
   realtimeOn: () => settings.peek()?.voice?.realtime === 'auto',
   voice: startVoice,
   miss: reportMiss,
@@ -54,37 +55,37 @@ const DEPS: TalkDeps = {
   pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
-/** Starts the chat's voice mode from the tap; `callId`: the call it takes; `first` runs once the audio output exists. */
-export async function startCall(conversationId: string, callId?: string, deps: TalkDeps = DEPS, first?: () => Promise<unknown>): Promise<void> {
+/** Starts the chat's voice mode from the tap; `callId`: the call it takes (`there`: a ring, answered on the PC that rang). */
+export async function startCall(conversationId: string, callId?: string, deps: TalkDeps = DEPS, there = false): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
-  await talk(conversationId, callId, deps, deps.prepare(), first); // inside the tap: mobile browsers keep a later output suspended
+  await talk(conversationId, callId, deps, deps.prepare(), there && callId !== undefined); // inside the tap: mobile browsers keep a later output suspended
 }
 
 /** How often the page asks the PC that rang (the app moves it between the tries, or the link comes back), and the pause between them. */
 export const RING_TRIES = 4;
 export const RING_RETRY_MS = 1000;
 
-/** B-081: answers the ring `callId` from the tap: on the PC that rang (below), then like any start. */
+/** B-081: answers the ring `callId` from the tap: on the PC that rang (below) when the app can take the page there, then like any start. */
 export function answerRing(conversationId: string, callId: string, deps: TalkDeps = DEPS): Promise<void> {
-  return startCall(conversationId, callId, deps, () => answerAtRingingPc(conversationId, callId, deps));
+  return startCall(conversationId, callId, deps, nativeCan('callPc'));
 }
 
 /**
  * 21.1.69: only the PC that rang holds the call live (its agent speaks there, its call.say reaches it), and the phone's page may
  * be on another PC of the person – or its link flaps just as the person accepts. With the Android app, which moves the page
- * (accepted-call.ts atRingingPc): the answer asks the PC the page is on with `there`; a PC that did not ring refuses, naming the
- * one that did (details.rang), the app moves the page there – it keeps it there for a minute, across a link flap – and the
- * answer is asked again; a connection that broke under the ask is asked again too. After RING_TRIES it is answered where the
- * page is, as before (a call that is answered still beats one that is not). Without the app – a browser, an older app, the
- * iPhone – it is answered where the page is; the start that follows joins the call this one took.
+ * (accepted-call.ts atRingingPc), the start that answers the ring – the real one (calls.start, calls.realtimeOpen), so the AI's
+ * opening line stays with the voice that speaks it – asks the PC the page is on with `there`; a PC that did not ring refuses,
+ * naming the one that did (details.rang), the app moves the page there – it keeps it there for a minute, across a link flap – and
+ * the start is asked again; a connection that broke under the ask is asked again too. After RING_TRIES it is answered where the
+ * page is, as before (a call that is answered still beats one that is not); any other refusal (the call ended …) is the start's
+ * own. Without the app – a browser, an older app, the iPhone – nothing is asked `there`.
  */
-async function answerAtRingingPc(conversationId: string, callId: string, deps: TalkDeps): Promise<void> {
-  if (!nativeCan('callPc')) return;
+async function atTheRingingPc(deps: TalkDeps, start: (there: boolean) => Promise<void>): Promise<void> {
   for (let tried = 1; ; tried++) {
-    try { await deps.call('calls.start', { conversationId, callId, there: true }); return; } catch (error) {
+    try { return await start(true); } catch (error) {
       const rang = error instanceof RpcError ? error.data.details?.['rang'] : undefined;
-      if (typeof rang !== 'string' && !connectionFailure(error)) throw error; // another refusal (the call ended …): said as before
-      if (tried >= RING_TRIES) return; // out of tries: answered where the page is
+      if (typeof rang !== 'string' && !connectionFailure(error)) throw error;
+      if (tried >= RING_TRIES) return start(false);
       if (typeof rang === 'string') await deps.move(rang);
       await deps.pause(RING_RETRY_MS);
     }
@@ -92,11 +93,14 @@ async function answerAtRingingPc(conversationId: string, callId: string, deps: T
 }
 
 /** startCall from the point where the audio output exists. */
-async function talk(conversationId: string, callId: string | undefined, deps: TalkDeps, output: AudioContext | null, first?: () => Promise<unknown>): Promise<void> {
+async function talk(conversationId: string, callId: string | undefined, deps: TalkDeps, output: AudioContext | null, there = false): Promise<void> {
   liveMiss.value = null;
-  if (first) {
-    try { await first(); } catch (error) { deps.discard(output); throw error; }
-  }
+  const ring = (start: (here: boolean) => Promise<void>) => there ? atTheRingingPc(deps, start) : start(false);
+  // The voice conversation takes the ring itself (without `there`): a ring no start answered yet is asked on the PC that rang first.
+  const askRing = async () => {
+    if (!there || !callId) return;
+    await ring(async (here) => { if (here) await deps.call('calls.start', { conversationId, callId, there: true }); });
+  };
   // when the media leg cannot connect, the voice conversation takes the call it opened (the runtime started the free voice for it)
   const live = await deps.engine(conversationId);
   // 3.1.100: the free voice never takes over in silence – the live voice's miss is said in the call first
@@ -104,11 +108,11 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   const free = (id?: string) => { if (miss) deps.miss(conversationId, miss, id); return deps.voice(conversationId, id); };
   if (live && 'engine' in live) {
     try {
-      await deps.live(conversationId, (reason) => {
+      await ring((here) => deps.live(conversationId, (reason) => {
         if (!reason || reason === TAKEN_OVER) return; // the call ended, or goes on on another device
         deps.error(new Error(reason), 'Live voice ended');
         void deps.voice(conversationId); // the call goes on in the chat's voice conversation
-      }, output, callId);
+      }, output, callId, here));
     } catch (error) {
       deps.discard(output);
       miss = { engine: live.engine, why: (error as Error)?.message || 'the live voice did not connect' };
@@ -116,15 +120,16 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
     }
     return;
   }
-  if (!deps.realtimeOn()) { deps.discard(output); await free(callId); return; }
+  if (!deps.realtimeOn()) { deps.discard(output); await askRing(); await free(callId); return; }
   try {
-    await deps.realtime(conversationId, (reason) => {
+    await ring((here) => deps.realtime(conversationId, (reason) => {
       if (reason === TAKEN_OVER) return; // B-081: the call goes on on another device
       if (reason) deps.error(new Error(reason), 'Realtime voice ended');
       void deps.voice(conversationId); // the call goes on in the chat's voice conversation
-    }, output, callId);
+    }, output, callId, here));
   } catch {
     deps.discard(output);
+    await askRing();
     await free(callId); // no realtime model here (or it failed): the voice conversation
   }
 }

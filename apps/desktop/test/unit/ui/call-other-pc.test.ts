@@ -1,6 +1,8 @@
 // 21.1.69 – a phone linked to another PC than the one that rang (or whose link flaps as the person accepts): only the ringing PC
-// can hold the call live, so the page asks it (calls.start `there`); another PC refuses, naming the one that rang, the app
-// moves the page there (src/ui/calls/accepted-call.ts atRingingPc) and the answer is asked again (chat/call/call-start.ts answerRing).
+// can hold the call live, so the start that answers the ring asks it (calls.start / calls.realtimeOpen `there` – the real start,
+// never a first ask beside it: the opening line belongs to the start that takes the ring); another PC refuses, naming the one
+// that rang, the app moves the page there (src/ui/calls/accepted-call.ts atRingingPc) and the start is asked again
+// (chat/call/call-start.ts answerRing).
 // Owns: these assertions. Never: audio, a runtime (test/unit/calls/call-log.test.ts has its refusal) or the app's own move (Android relay/LinkDownTest, LinksTest).
 
 import { afterEach, test } from 'node:test';
@@ -31,22 +33,26 @@ async function app(done: string[], options: { callPc?: boolean; move?: 'on' | 'g
 
 const refused = (rang: string) => new RpcError({ code: 'conflict', message: 'This call rings on another PC.', details: { callId: 'call_far', rang } });
 
-/** `starts`: what each calls.start (the ask `there`, then the start of the voice) answers – an error is thrown, a missing one succeeds. */
-function deps(done: string[], starts: Array<Error | undefined> = []): TalkDeps {
+/**
+ * `starts`: what each start answers – an error is thrown, a missing one succeeds. The live and realtime starts ask the runtime
+ * the way startLive (calls.start) and startRealtime (calls.realtimeOpen) do, `there` included.
+ */
+function deps(done: string[], starts: Array<Error | undefined> = [], engine: 'live' | 'realtime' | 'free' = 'live'): TalkDeps {
+  const call = (async (method: string, params: Record<string, unknown>) => {
+    done.push(`${method}${params['there'] ? ' there' : ''}`);
+    const fail = starts.shift();
+    if (fail) throw fail;
+    return {};
+  }) as TalkDeps['call'];
   return {
-    call: (async (method: string, params: Record<string, unknown>) => {
-      done.push(`${method}${params['there'] ? ' there' : ''}`);
-      const fail = starts.shift();
-      if (fail) throw fail;
-      return {};
-    }) as TalkDeps['call'],
+    call,
     prepare: () => { done.push('output'); return null; },
     discard: () => { done.push('discard'); },
-    engine: async () => ({ engine: 'codex-live' }),
-    live: async (_conversationId, _onEnd, _output, callId) => { done.push(`live ${callId}`); },
-    realtime: async () => undefined,
-    realtimeOn: () => true,
-    voice: async () => true,
+    engine: async () => engine === 'live' ? { engine: 'codex-live' } : null,
+    live: async (conversationId, _onEnd, _output, callId, there) => { await call('calls.start', { conversationId, callId, ...(there ? { there } : {}) }); done.push(`live ${callId}`); },
+    realtime: async (conversationId, _onEnd, _output, callId, there) => { await call('calls.realtimeOpen', { conversationId, callId, ...(there ? { there } : {}) }); done.push(`realtime ${callId}`); },
+    realtimeOn: () => engine !== 'free',
+    voice: async (_conversationId, callId) => { done.push(`voice ${callId}`); return true; },
     miss: () => undefined,
     error: () => undefined,
     move: (pc, waitMs) => atRingingPc(pc, waitMs ?? 200),
@@ -81,15 +87,15 @@ test('the app cannot bring the page there (no channel to that PC): after the tri
   await answerRing('ch_a', 'call_far', deps(done, Array.from({ length: RING_TRIES }, () => refused('dev_server'))));
   assert.equal(done.filter((line) => line === 'calls.start there').length, RING_TRIES);
   assert.equal(done.filter((line) => line.startsWith('app: move')).length, RING_TRIES - 1);
-  assert.deepEqual(done.slice(-1), ['live call_far'], 'the voice start follows, which answers here');
+  assert.deepEqual(done.slice(-2), ['calls.start', 'live call_far'], 'the last start is not asked `there`: it answers here');
 });
 
-test('any other refusal (the call ended) is said, not asked again', async () => {
+test('any other refusal (the call ended) is not asked again: the start fails as it always did and the voice conversation tries', async () => {
   const done: string[] = [];
   await app(done, { callPc: true });
   const ended = new RpcError({ code: 'conflict', message: 'The call already ended.', details: { callId: 'call_far' } });
-  await assert.rejects(answerRing('ch_a', 'call_far', deps(done, [ended])), /already ended/);
-  assert.deepEqual(done, ['output', 'calls.start there', 'discard']);
+  await answerRing('ch_a', 'call_far', deps(done, [ended]));
+  assert.deepEqual(done, ['output', 'calls.start there', 'discard', 'voice call_far']);
 });
 
 test('an app that cannot move the page (older, iPhone) and a browser: answered at once, where the page is – no ask `there`', async () => {
@@ -98,7 +104,23 @@ test('an app that cannot move the page (older, iPhone) and a browser: answered a
   await answerRing('ch_a', 'call_far', deps(done));
   resetNativePort();
   await answerRing('ch_a', 'call_far', deps(done));
-  assert.deepEqual(done, ['output', 'live call_far', 'output', 'live call_far']);
+  assert.deepEqual(done, ['output', 'calls.start', 'live call_far', 'output', 'calls.start', 'live call_far']);
+});
+
+// Vera's MUST on e01d72a10: a first ask `there` answered the ring before the realtime start, so that start never saw the ring
+// answered and the AI that rang no longer opened with its line. The realtime start is the one that asks – and the one that answers.
+test('realtime voice: calls.realtimeOpen asks `there` and is asked again after the move – no calls.start beside it that would answer the ring first', async () => {
+  const done: string[] = [];
+  await app(done, { callPc: true, move: 'on' });
+  await answerRing('ch_a', 'call_far', deps(done, [refused('dev_server')], 'realtime'));
+  assert.deepEqual(done, ['output', 'calls.realtimeOpen there', 'app: move to dev_server', 'pause', 'calls.realtimeOpen there', 'realtime call_far']);
+});
+
+test('the chat\'s voice conversation (no live or realtime voice): the ring is asked on the PC that rang, then the conversation takes it', async () => {
+  const done: string[] = [];
+  await app(done, { callPc: true, move: 'on' });
+  await answerRing('ch_a', 'call_far', deps(done, [refused('dev_server')], 'free'));
+  assert.deepEqual(done, ['output', 'discard', 'calls.start there', 'app: move to dev_server', 'pause', 'calls.start there', 'voice call_far']);
 });
 
 test('atRingingPc: true when the app says the page rides that PC, false when it gave up or says nothing', async () => {
