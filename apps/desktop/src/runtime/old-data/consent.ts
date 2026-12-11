@@ -17,7 +17,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { openableAside } from '../../host/aside-profile.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import type { OldProfileNote } from '../../shared/model/old-profile.ts';
+import { OLD_DATA_ORIGIN, type OldProfileNote } from '../../shared/model/old-profile.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { followTodos, saidYes as consentYes } from '../tasks/consent-answer.ts';
@@ -28,7 +28,7 @@ import { markRestoreOffered, oldDataDir, oldProfileNote, readMarker, REPORT, tak
 export type Services = Pick<RuntimeServices, 'paths' | 'log' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'bus'>>
   & { host?: Partial<Pick<RuntimeServices['host'], 'repairBringBack'>> };
 
-export const ORIGIN = { source: 'autark', label: 'Old Autark data' } as const;
+export const ORIGIN = OLD_DATA_ORIGIN;
 export const QUESTION = 'Should your AI try to bring back the rest of your old Autark data?';
 export const YES = 'yes';
 export const NO = 'no';
