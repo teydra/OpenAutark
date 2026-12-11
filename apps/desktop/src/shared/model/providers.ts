@@ -69,8 +69,10 @@ export function keyRefused(account: { auth: string; state: string; checkMessage?
 /**
  * 08.12.2026 (Sara's student test; Vera: the runtime is the only clock): what account.sign_in_failed says when the
  * runtime ended a plan sign-in that never finished – after its own wait (the real duration), or when the CLI quit.
+ * 11.12.2026 (a tester, Konrad): a mail link opened after the stop lands on the browser's "connection failed" page with nothing
+ * pointing back, so the line itself says to start again and use the new link.
  */
-export const signInStopped = (ms: number): string => `Sign-in stopped after waiting ${Math.round(ms / 60_000)} minutes.`;
+export const signInStopped = (ms: number): string => `Sign-in stopped after waiting ${Math.round(ms / 60_000)} minutes. Press Start again and use the new link – an older link no longer works.`;
 export const SIGN_IN_ENDED = 'The sign-in closed before it finished.';
 
 export interface LimitWindow {
