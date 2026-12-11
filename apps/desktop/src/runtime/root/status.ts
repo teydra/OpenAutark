@@ -228,7 +228,7 @@ export function statusLines(facts: StatusFacts): StatusLine[] {
   if (facts.phones?.length) out.push(...phoneLines(facts.phones));
   if (facts.apps?.length) out.push(...appLines(facts.apps));
   if (facts.bridges) out.push(...bridgeLines(facts.bridges));
-  if (facts.voice) out.push(facts.voice === 'ready' ? line('ok', 'Voice', 'speech to text ready – dictation and recordings are heard') : facts.voice === 'off' ? line('ok', 'Voice', 'speech to text is switched off') : line('needs you', 'Voice', 'no speech to text – the person downloads the local model or connects an account (Settings › Voice)'));
+  if (facts.voice) out.push(facts.voice === 'ready' ? line('ok', 'Voice', 'speech to text ready – dictation and recordings are heard') : facts.voice === 'off' ? line('ok', 'Voice', 'speech to text is switched off') : line('needs you', 'Voice', 'no speech to text – the person downloads the local model or connects an account (Speech to text in Settings › Models)'));
   if (facts.settings) {
     if (facts.settings.held.length) out.push(line('needs you', 'Settings', `section${facts.settings.held.length === 1 ? '' : 's'} ${names(facts.settings.held)} of settings.json not applied (the last good values stay; the edit is kept in settings.rejected.json)${facts.settings.notice ? ` – ${excerpt(facts.settings.notice, 100)}` : ''}`));
     else if (facts.settings.notice) out.push(line('needs you', 'Settings', excerpt(facts.settings.notice, 140)));

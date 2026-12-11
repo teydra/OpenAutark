@@ -101,7 +101,7 @@ test('the prompt line: all ok, or the first part that is not + how many more', (
   const file = path.join('/d', 'STATUS.md');
   assert.equal(systemLine(ALL_OK, file), `System: all parts ok (details: ${file})`);
   const one = systemLine({ ...ALL_OK, voice: 'missing' }, file);
-  assert.equal(one, `System: needs you – Voice: no speech to text – the person downloads the local model or connects an account (Settings › Voice) (details: ${file})`);
+  assert.equal(one, `System: needs you – Voice: no speech to text – the person downloads the local model or connects an account (Speech to text in Settings › Models) (details: ${file})`);
   const many = systemLine(NOT_OK, file);
   assert.match(many, /^System: fallback – Start: up after 2 attempts; last error: database busy \(\+\d+ more; details: /);
   assert.ok(many.length < 330);
