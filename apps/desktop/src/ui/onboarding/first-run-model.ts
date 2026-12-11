@@ -6,14 +6,17 @@
 // whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
 // what the About card preselects (aboutDefaults) and
-// that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
+// that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does) and
+// which open old-data questions the Welcome card shows (oldDataChoices).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
 import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
+import { OLD_DATA_ORIGIN } from '../../shared/model/old-profile.ts';
 import { securityOf, type OnboardingStep, type Settings } from '../../shared/model/system.ts';
+import type { Task } from '../../shared/model/tasks.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 
 /** The cards in order ('done' ends the layer; the choice before them is no numbered card). */
@@ -137,4 +140,15 @@ export function untouchedSecure(input: { firstRun: boolean; chosen: SecurityMode
  */
 export function libraryPatch(current: Settings['library'] | undefined, share: boolean): { publish: boolean } | undefined {
   return share === (current?.publish !== false) ? undefined : { publish: share };
+}
+
+/**
+ * 11.12.2026 (Sara's 0.3.52 Windows test): the app's open old-data questions ("bring back the rest?", "bring all of it
+ * back?") are the person's own choice cards (runtime/old-data/consent.ts). The Tasks page that lists them is not drawn
+ * while the first run is open, so the Welcome card shows them: the same to-dos, answered the same way. Open, the person's
+ * own, a choice – nothing else of the app's.
+ */
+export function oldDataChoices<T extends Pick<Task, 'status' | 'assigneeKind' | 'origin' | 'widget'>>(tasks: Iterable<T>): T[] {
+  return [...tasks].filter((task) => (task.status === 'open' || task.status === 'waiting') && task.assigneeKind === 'human'
+    && task.origin?.source === OLD_DATA_ORIGIN.source && task.origin.label === OLD_DATA_ORIGIN.label && task.widget?.type === 'choice');
 }
