@@ -22,6 +22,7 @@ import { chosenFor, talksLive, USE_LOCAL } from '../../../shared/model/models-us
 import { servesAuto } from '../../../shared/model/provider-entries.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
+import { isRoomChat, systemLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
 import { DEFAULT_REALTIME_VOICE } from './openai.ts';
 import { paidAllowed, paidOffError, withinPlan } from '../../accounts/paid-lock.ts';
@@ -116,13 +117,15 @@ export function voiceAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversati
 /**
  * B-081, calls rebuilt (DESIGN 07.12.2026 §5.2): the agent realtime voice talks as first – the one who rang the call (`caller`),
  * else voiceAgent, else the chat's lead, else its first agent. One mouth speaks for every agent that is in the call (the voice
- * names who speaks when it changes, realtimeInstructions `others`); only a chat without any agent has none.
+ * names who speaks when it changes, realtimeInstructions `others`). A room without any agent (Every room gets the live voice,
+ * GLOBAL-CALLS) is spoken by the company's lead – the personal manager, as in a whole-system call (calls-chat.ts systemLead);
+ * only another chat without an agent has none.
  */
 export function realtimeAgent(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, caller?: string): string {
   const agents = chatAgents(s, conversationId);
   if (caller && agents.includes(caller)) return caller;
   const lead = agents.length ? s.chats.lead(conversationId) : undefined;
-  const agentId = voiceAgent(s, conversationId) ?? (lead && agents.includes(lead) ? lead : agents[0]);
+  const agentId = voiceAgent(s, conversationId) ?? (lead && agents.includes(lead) ? lead : agents[0]) ?? (agents.length === 0 && isRoomChat(s, conversationId) ? systemLead(s) : undefined);
   if (!agentId) throw new WorkforceError('unavailable', 'Realtime voice speaks as an agent of the chat; this chat has none.');
   return agentId;
 }
