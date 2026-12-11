@@ -12,7 +12,7 @@ import { siteOfUrl, type SecuritySwitch } from '../../../shared/model/security-s
 import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import type { SecurityService } from '../../security/service.ts';
 import { nativeNeed } from '../../security/native-needs.ts';
-import { effectOf, gateNative, nativeFingerprint, type NativeTurn } from '../codex/native-gate.ts';
+import { effectOf, gateNative, nativeFingerprint, type NativeTurn, type WaitedSteps } from '../codex/native-gate.ts';
 import { isRecord, str } from '../shared.ts';
 import { pathsOf } from './updates.ts';
 
@@ -36,10 +36,11 @@ export function acpStep(call: Record<string, unknown>): { capability: SecuritySw
   return { capability, paths, summary: clip(summary), tool: kind, args: effectOf({ ...raw, ...(paths.length ? { paths } : {}) }), ...(site ? { site } : {}), ...(Object.keys(ask).length ? { ask } : {}) };
 }
 
-/** The gate's answer to an own tool call's permission request: true lets it run. */
-export async function acpAllowed(security: SecurityService, turn: NativeTurn, call: Record<string, unknown>, signal: AbortSignal): Promise<boolean> {
+/** The gate's answer to an own tool call's permission request: true lets it run; a step the person held up is noted in `waited` (11.12.2026, task 24.4.44). */
+export async function acpAllowed(security: SecurityService, turn: NativeTurn, call: Record<string, unknown>, signal: AbortSignal, waited?: WaitedSteps): Promise<boolean> {
   const step = acpStep(call);
   if (!step) return true;
   const result = await gateNative(security, { ...turn, capability: step.capability, paths: step.paths, summary: step.summary, ...(step.site ? { site: step.site } : {}), ...(step.ask ? { ask: step.ask } : {}), fingerprint: nativeFingerprint('acp', step.tool, step.args), signal });
+  waited?.note(str(call.toolCallId), result);
   return result.ok;
 }
