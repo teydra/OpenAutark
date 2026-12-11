@@ -317,6 +317,8 @@ export class Org implements OrgService {
       },
     });
     next.updatedAt = this.deps.clock.now();
+    // 3.4.24 fix: a set or cleared face has its own time – a PC that rewrites the row later from an older copy does not win it (sync/tables.ts).
+    if (['avatar', 'voice', 'look'].some((key) => Object.hasOwn(fields, key))) next.facesAt = next.updatedAt;
     const refused = placeRefusal(this.deps.db, agent, next); // identity-sync P9: never onto a communication-only device
     if (refused) throw new WorkforceError('conflict', refused);
     let text: string | undefined; // the new SYSTEM.md, checked before anything is written

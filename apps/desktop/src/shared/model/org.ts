@@ -48,6 +48,8 @@ export interface Agent {
   voice?: { name?: string; speed?: number };
   /** The agent's own look line (3.4.24): what stands out at thumbnail size – hair outline, face shape, collar. The team's lines are read for the mix-up check. */
   look?: string;
+  /** When avatar, voice or look was last set or cleared on purpose (ms; none until then). The sync keeps the newer face of two rows (devices/sync/tables.ts). */
+  facesAt?: number;
   createdBy: string; // 'human' or an agent id
   createdAt: number;
   updatedAt: number;

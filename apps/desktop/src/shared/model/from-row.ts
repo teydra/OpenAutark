@@ -174,6 +174,7 @@ export function toAgent(row: Row): Agent {
     template: opt<string>(row.template),
     voice: agentVoice(row.voice),
     look: opt<string>(row.look),
+    ...(row.faces_at === null || row.faces_at === undefined ? {} : { facesAt: Number(row.faces_at) }),
     createdBy: String(row.created_by),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),

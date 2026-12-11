@@ -35,6 +35,7 @@ import { sql as scheduleRuns } from './migrations/133-schedule-runs.ts';
 import { sql as planVoiceOn } from './migrations/134-plan-voice-on.ts';
 import { sql as agentLook } from './migrations/135-agent-look.ts';
 import { sql as creditOwner } from './migrations/137-credit-owner.ts';
+import { sql as agentFacesAt } from './migrations/138-agent-faces-at.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
@@ -92,6 +93,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 134, name: 'plan-voice-on', sql: planVoiceOn }, // 09.12.2026 the person's word: the ChatGPT plan voice is on by default; an off stays off
   { version: 135, name: 'agent-look', sql: agentLook }, // 09.12.2026 faces & voices: agents.look – the agent's own look line
   { version: 137, name: 'credit-owner', sql: creditOwner },
+  { version: 138, name: 'agent-faces-at', sql: agentFacesAt }, // 11.12.2026 faces & voices: when the face was last set on purpose – a stale PC's row no longer wipes it
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;
