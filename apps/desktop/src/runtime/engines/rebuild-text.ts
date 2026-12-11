@@ -86,21 +86,22 @@ export function writtenCall(text: string, isTool: (name: string) => boolean): st
     const inner = /^<[^>]*>\s*([\s\S]*?)\s*(?:<\/[a-z_]+>)?\s*$/.exec(head)?.[1];
     return inner ? jsonCall(inner, isTool) : undefined;
   }
-  const json = /^(?:```(?:json)?\s*)?([{[][\s\S]*[}\]])\s*(?:```)?\s*$/.exec(head)?.[1];
+  const json = /^(?:```[a-z]*\s*)?([{[][\s\S]*[}\]])\s*(?:```)?\s*$/.exec(head)?.[1];
   return json ? jsonCall(json, isTool) : undefined;
 }
 
 /** Tags that wrap a call rather than name one; the tool's name is inside. */
 const CALL_WRAPPERS = new Set(['tool_call', 'function_call', 'tool_use']);
 
-/** `{"name": "<tool>", "arguments"|"parameters"|"input": …}`, or Llama 3.x's array of them (its first). */
+/**
+ * `{"name": "<tool>", "arguments"|"parameters"|"input": …}`, or Llama 3.x's array of them (its first). 11.12.2026 (task 23.1.107,
+ * Sara on 0.3.52): the shape is read, not parsed, in either quote style – a Python dict `{'name': 'chat.read', 'parameters':
+ * {'x': None}}` (single quotes, null/None) was posted as the answer because JSON.parse threw. The whole-text anchor stays in writtenCall.
+ */
+const CALL_SHAPE = /^\[?\s*\{\s*(["'])name\1\s*:\s*(["'])([^"']+)\2\s*,\s*(["'])(?:arguments|parameters|input)\4\s*:/;
 function jsonCall(json: string, isTool: (name: string) => boolean): string | undefined {
-  try {
-    const parsed = JSON.parse(json) as unknown;
-    const call = (Array.isArray(parsed) ? parsed[0] : parsed) as { name?: unknown } | null | undefined;
-    if (!call || typeof call !== 'object' || typeof call.name !== 'string') return undefined;
-    return ('arguments' in call || 'parameters' in call || 'input' in call) && isTool(call.name) ? call.name : undefined;
-  } catch { return undefined; }
+  const name = CALL_SHAPE.exec(json)?.[3];
+  return name && isTool(name) ? name : undefined;
 }
 
 // Historical engine-owned shell rows were not protected at the model boundary. Never replay their

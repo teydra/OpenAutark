@@ -685,18 +685,40 @@ test('3.4.32: a line on a local model never runs beside a turn – one whose wai
     mock.timers.enable({ apis: ['setTimeout', 'Date'] });
     try {
       const first = impl.beforeTurn({ agent: w.ada, thread: 'main', said: SAID });
-      await until(() => calls.length === 1, `${how}: the line before the first turn went out`);
-      mock.timers.tick(ROUTE_WAIT_MS);
+      // 23.1.107: a Settings pin is known before the first line – none goes out. "Auto" is known only when the router has decided
+      // (the cheap Codex model is the pick until it says otherwise), so that first line goes out and is stopped at the wait.
+      if (how === 'auto') {
+        await until(() => calls.length === 1, `${how}: the line before the first turn went out`);
+        mock.timers.tick(ROUTE_WAIT_MS);
+        // On the code before, the cut line ran on for up to 180 s beside the turn, on the same model the turn waited for.
+      }
       await first;
-      // On the code before, the cut line ran on for up to 180 s beside the turn, on the same model the turn waited for.
-      assert.equal(calls[0].signal?.aborted, true, `${how}: the cut line is stopped`);
+      if (how === 'auto') assert.equal(calls[0].signal?.aborted, true, `${how}: the cut line is stopped`);
       for (let i = 0; i < 3; i++) {
         await impl.beforeTurn({ agent: w.ada, thread: 'main', said: SAID });
         for (let j = 0; j < 200; j++) await flush();
       }
       await impl.settle();
-      assert.equal(calls.length, 1, `${how}: no line beside the next turns`);
-      assert.deepEqual(events.map((event) => event.outcome), ['cut: local model stopped', 'none: local model', 'none: local model', 'none: local model'], how);
+      assert.equal(calls.length, how === 'auto' ? 1 : 0, `${how}: no line beside the next turns`);
+      assert.deepEqual(events.map((event) => event.outcome), [how === 'auto' ? 'cut: local model stopped' : 'none: local model', 'none: local model', 'none: local model', 'none: local model'], how);
     } finally { mock.timers.reset(); }
   }
+});
+
+// 11.12.2026 (task 23.1.107, Sara on 0.3.52, llama3.2:3b alone on a loaded PC): the first turn already sent a line (32k) 11 s before its
+// own request; the PC knew nothing yet, and the line held the model up. With the local model the only one, the first turn starts no line.
+test('23.1.107: only a local model connected – the very first turn starts no line, no pin and no earlier line needed', async () => {
+  const LOCAL = 'ollama:llama3.2:3b';
+  const w = world({ models: [{ ...model(LOCAL, 'local', 'Llama 3.2 3B'), provider: 'ollama', engine: 'compatible', accounts: ['acc_local'] }] });
+  const events: Array<Record<string, unknown>> = [];
+  Object.assign(w.h.services, {
+    log: { debug() {}, warn() {}, error() {}, info: (message: string, data: Record<string, unknown>) => { if (message === 'subconscious route') events.push(data); } },
+    accounts: { list: () => [account('acc_local', 'ollama')], candidates: () => [account('acc_local', 'ollama')] },
+  });
+  const calls: Call[] = [];
+  const impl = new SubconsciousImpl({ services: () => w.h.services, runner: async (call) => { calls.push(call); return undefined as never; } });
+  await impl.beforeTurn({ agent: w.ada, thread: 'main', said: SAID });
+  await impl.settle();
+  assert.equal(calls.length, 0, 'no line went out on turn 1');
+  assert.deepEqual(events.map((event) => event.outcome), ['none: local model']);
 });
