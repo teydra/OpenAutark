@@ -119,7 +119,7 @@ test('anthropic: refusal, cut-off (usage kept), overloaded and rate-limit error 
   t.after(() => server.close());
   const run = () => engine.run(turnInput({ account: acc, model: 'claude-opus-5-5' }).input);
   const refused = await run();
-  assert.deepEqual([refused.stop, refused.error?.code], ['error', 'forbidden']);
+  assert.deepEqual([refused.stop, refused.error?.code, refused.error?.details?.declined], ['error', 'unavailable', true]);
   assert.deepEqual(refused.usage, { inputTokens: 50, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0 });
   mode = 'max_tokens';
   const cut = await run();

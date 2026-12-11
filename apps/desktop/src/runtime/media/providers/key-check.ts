@@ -8,11 +8,13 @@
 //   authentication + v1/models/pricing: "Authentication: Required", "Required permissions: none"; no charge). Only for
 //   the official queue host – a custom base URL is someone else's proxy and gets no request.
 // 200 → 'ok', 401 → 'needs_login'; anything else (offline, timeout, 429, 5xx, a redirect) is unknown: a key the last
-// check rejected stays rejected, any other stays usable ('ok' – the F0 behaviour before this check).
+// check rejected stays rejected, any other stays usable ('ok' – the F0 behaviour before this check). A key read that
+// the vault refuses as card data (keyRefused, accounts/connect.ts) is 'key_refused', never unknown.
 // Owns: the probe per provider and the status → state mapping. Never: logs, stores or returns the key, follows a
 // redirect, reads the answer body, or sends the key anywhere but the provider's own host.
 
 import type { Account, AccountState } from '../../../shared/model/providers.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { DEFAULT_BASE, endpointFor } from '../../engines/http/common.ts';
 
 export type KeyFetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -35,9 +37,9 @@ export function keyProbe(account: Pick<Account, 'provider' | 'baseUrl'>, key: st
 }
 
 /** 'ok' / 'needs_login' from the provider's answer, undefined when it cannot tell (see the header). */
-export async function probeMediaKey(account: Pick<Account, 'provider' | 'baseUrl'>, key: () => Promise<string | undefined>, fetchFn: KeyFetch = (url, init) => fetch(url, init), falPlatform?: string): Promise<'ok' | 'needs_login' | undefined> {
+export async function probeMediaKey(account: Pick<Account, 'provider' | 'baseUrl'>, key: () => Promise<string | undefined>, fetchFn: KeyFetch = (url, init) => fetch(url, init), falPlatform?: string): Promise<'ok' | 'needs_login' | 'key_refused' | undefined> {
   let value: string | undefined;
-  try { value = await key(); } catch { return undefined; } // the vault could not answer: unknown
+  try { value = await key(); } catch (error) { return error instanceof WorkforceError && error.details?.keyRefused === true ? 'key_refused' : undefined; } // a card entry (accounts/connect.ts vaultReader) is refused; the vault could not answer: unknown
   if (!value) return 'needs_login';
   const probe = keyProbe(account, value, falPlatform);
   if (!probe) return undefined;

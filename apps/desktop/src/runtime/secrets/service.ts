@@ -406,6 +406,8 @@ export class SecretVault implements SecretService {
     return { print, logins: [...logins.values()], values };
   }
 
+  entry(id: string): { id: string; kind: string; groupKind?: string; route?: string | null } | undefined { const found = this.find(id); return found && { id, kind: found.row.kind, groupKind: found.group?.kind, route: found.group ? found.group.route : found.row.route }; } // 11.12.2026 (follow-up to #596): an entry as vaultRefusal sees it – no value read, no use counted
+
   private find(id: string): { row: SecretRow; group?: GroupRow } | undefined {
     const row = this.options.db.get<SecretRow>('SELECT * FROM secrets WHERE id = ?', [id]);
     return row ? { row, group: row.group_id ? groupRow(this.options.db, row.group_id) : undefined } : undefined;

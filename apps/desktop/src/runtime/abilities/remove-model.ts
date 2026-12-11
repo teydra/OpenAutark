@@ -1,4 +1,4 @@
-// B-058 (T7, Settings › Voice "Remove"): deletes one downloaded local speech model (speech to text or a voice)
+// B-058 (T7, Settings › Models › "Speech models on this PC", Remove): deletes one downloaded local speech model (speech to text or a voice)
 // from this PC – its folder under <data>/models/speech (voice/local/store.ts) and a partial download left
 // beside it. A model that is chosen is unchosen first (voice.localStt / localTts → ''), so dictation and
 // reading move on at once and the automatic download (voice/local/auto.ts) remembers the removal as the

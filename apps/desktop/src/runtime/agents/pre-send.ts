@@ -61,3 +61,11 @@ export function lineList(lines: readonly NewLine[]): string {
 export function withPerson(services: RuntimeServices, conversationId: string): boolean {
   return services.chats.members(conversationId).some((member) => !member.leftAt && (member.memberId === HUMAN_ID || member.kind === 'human'));
 }
+
+/** 06.12.2026: the line the running turn reads when its block to `to` is held (its own voice). */
+export const heldNote = (to: string, lines: readonly NewLine[]) =>
+  `My <chat to="${to}"> block is held: since my turn began, others wrote there – ${lineList(lines)}. If mine still adds something, I write it anew (or the same words again) and it goes out; if not, I let it go.`;
+
+/** 06.12.2026: the wake note when the turn could no longer be told – the lines stand in that chat above it. */
+export const heldWakeNote = (to: string, body: string) =>
+  `My <chat to="${to}"> block from the end of my last turn was held: others wrote there meanwhile, after what I had seen. It said: "${excerpt(body, 1500)}". If it still adds something to what is there now, I write it anew; if not, I end with only <idle/>.`;
