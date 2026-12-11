@@ -170,3 +170,11 @@ export function idleShutdown(ms: number | undefined, stop: () => void): IdleStop
 export function cachedInput(usage: CacheTokens | undefined): number {
   return Math.max(0, num(usage?.cachedInputTokens) ?? 0) + Math.max(0, num(usage?.cacheReadTokens) ?? 0);
 }
+
+/** A model declined the turn (its safeguards, a policy refusal), as every engine reports it: 'unavailable', details.local (nothing
+ *  about the account: no cooling, accounts/failure.ts), details.declined, and details.category where the provider names one
+ *  ('cyber', 'bio'). agents/declined.ts decides what the turn does about it. */
+export function declinedError(category?: string): WorkforceErrorData {
+  return { ...ERR.unavailable('The model declined this request.'), details: { local: true, declined: true, ...(category ? { category } : {}) } };
+}
+export const isDeclined = (error: Pick<WorkforceErrorData, 'details'> | undefined): boolean => error?.details?.declined === true;

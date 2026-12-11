@@ -55,17 +55,18 @@ import { renewSession } from './session-choice.ts';
 import { canFailover, liveRoute, runAttempt, sendsTemperature } from './turn-attempt.ts';
 import { effectsKnown } from '../context/recent-actions.ts';
 import { accountOutage, errorOutcome, finishTurn, saveRepairNotes, takeRepairNotes, waitAfter } from './turn-finish.ts';
-import { ChatOutbox } from './chat-out.ts';
+import { ChatOutbox, chatBlocks } from './chat-out.ts';
 import { noteSeen } from './pre-send.ts';
 import { SessionStore } from './sessions.ts';
 import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
-import { failoverText } from './switch-line.ts';
+import { failoverText, switchText } from './switch-line.ts';
+import { declinedLine, guarded, likeModel, refusalText } from './declined.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
 import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
 import { takeNextModel, takeNextRoute } from './next-route.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
-import { addCache } from '../engines/shared.ts';
+import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
 import { hadTo, type AttemptResult, type RoutedTurn, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 
 /** True when the agent is a current member of the chat. */
@@ -114,6 +115,18 @@ export function turnRoute(plan: Pick<TurnPlan, 'temperature'>, route: RouteDecis
  * (the run and the agent's budget book both; each attempt's cost is already its own share, attempt-cost.ts). `lastUsage`
  * keeps the second attempt's own usage for its model's outcome (the first attempt's end says nothing about a model).
  */
+/**
+ * ★2 (agents/declined.ts): an attempt that finished, before any tool, with words that only refuse – outside blocks and in
+ * every block alike – is a declined one, as if its engine had said so; its text stays for the run log. Undefined otherwise.
+ */
+export function refusedInWords(attempt: AttemptResult): AttemptResult | undefined {
+  if (attempt.result.stop !== 'done' || attempt.toolCalls > 0) return undefined;
+  const { blocks, rest } = chatBlocks(attempt.result.text || attempt.streamed, { final: true });
+  const words = [rest, ...blocks.map((block) => block.body)].filter((text) => text.trim());
+  if (!words.length || !words.every(refusalText)) return undefined;
+  return { ...attempt, result: { ...attempt.result, stop: 'error', error: declinedError() } };
+}
+
 export function mergeAttempts(first: AttemptResult, second: AttemptResult): AttemptResult {
   const paid = first.usage.costUsd !== undefined || second.usage.costUsd !== undefined;
   return {
@@ -225,6 +238,13 @@ export class TurnExecutor {
       }
     }
 
+    // 10.12.2026 (★2, agents/declined.ts): a model that declined gets one try on another model, whose answer takes the place
+    // of the refusal; the refused words stay in the run log. A second decline ends the turn with one plain line.
+    const declinedBy: string[] = [];
+    let kept = false; // a refusal about accounts, money or security: no other model
+    let words: AttemptResult | undefined; // the attempt as it was when it only refused in words – it stands when no other model may take the turn
+    const inWords = (next: AttemptResult): AttemptResult => { const refused = refusedInWords(next); words = refused ? next : undefined; return refused ?? next; };
+    attempt = inWords(attempt);
     this.accountFailed(services, turn, attempt);
     // B-083: every account that failed in this turn stays out of the next route; it ends when routing has no other account
     // (the route throws or names a failed one) or when tools with unknown effects ran (canFailover).
@@ -233,16 +253,23 @@ export class TurnExecutor {
       const afterTools = attempt.toolCalls;
       const failed = turn;
       const first = attempt;
-      failedAccounts.push(failed.account.id);
-      if (attempt.result.error?.details?.declined === true) failedAccounts.push(failed.route.modelId); // 19.11.2026: a model that declined the conversation stays out of this turn on every account
+      const declined = isDeclined(attempt.result.error);
+      if (declined) {
+        declinedBy.push(failed.modelName);
+        kept = declinedBy.length === 1 && this.staysDeclined(services, plan, request.runId, attempt);
+        if (kept && words) { attempt = words; break; } // a refusal in words about accounts, money or security stays the model's own answer
+        this.logDeclined(services, request.runId, failed.modelName, attempt, out);
+        if (kept || declinedBy.length > 1) break;
+        failedAccounts.push(failed.route.modelId); // the model stays out, on every account; the account is fine
+      } else failedAccounts.push(failed.account.id);
       const limited = accountFailure(attempt.result) === 'limit';
       const switchedOff = attempt.result.error?.details?.switchedOff === true; // 25.11.2026: the person switched the plan off while the turn ran on it
       const reason = attempt.result.error?.message ?? (limited ? 'Usage limit reached.' : 'The model was unavailable.');
       try {
-        const alternative = turnRoute(plan, await services.router.route(routeRequest(plan, [...failedAccounts])));
+        const alternative = turnRoute(plan, declined ? await this.otherModel(services, plan, failed.model, failedAccounts) : await services.router.route(routeRequest(plan, [...failedAccounts])));
         if (failedAccounts.includes(alternative.accountId)) break; // routing has no other account
         // Einfach-Runde 29.11.2026: the retry's input says what went wrong and where it goes on (restart-note.ts, the one wording).
-        const cause = limited ? 'limit' : switchedOff ? 'switched_off' : causeOf(attempt.result.error ?? { code: 'unavailable' });
+        const cause = declined ? 'declined' : limited ? 'limit' : switchedOff ? 'switched_off' : causeOf(attempt.result.error ?? { code: 'unavailable' });
         const to = accountOf(services, alternative.accountId);
         const note = restartNote({
           cause, engine: accountName(failed.account), at: clockText(services.clock.now(), profileZone(services)), ...(to ? { to: accountName(to) } : {}),
@@ -254,26 +281,67 @@ export class TurnExecutor {
         bindTurn(request, turn);
         // Once in the log, also for a start model the person had set on that plan (pin): the turn goes on the stand-in, nothing is replaced unseen.
         if (switchedOff) services.log.info('plan switched off – the turn goes on another account', { agentId: plan.agent.id, runId: request.runId, from: failed.route.modelId, fromAccount: failed.account.id, to: alternative.modelId, toAccount: alternative.accountId, pinned: plan.agent.modelPolicy?.pin === failed.route.modelId });
-        services.runs.item(request.runId, { kind: 'note', data: { failover: { from: failed.route.modelId, fromAccount: failed.account.id, to: alternative.modelId, toAccount: alternative.accountId, reason: limited ? 'limit' : 'unavailable', ...(switchedOff ? { switchedOff: true } : {}), ...(afterTools ? { afterTools } : {}) } }, effectStatus: 'none' });
-        const text = failoverText(plan.agent.name, this.runsOn(turn), { failedName: failed.modelName, sameModel: failed.route.modelId === alternative.modelId, limited, switchedOff });
-        this.statusLine(services, plan, request.runId, 'model_switched', text, { from: failed.route.modelId, to: alternative.modelId, effort: alternative.effort, reason: limited ? 'limit' : 'unavailable' });
-        attempt = mergeAttempts(first, await runAttempt(services, plan, turn, request, out));
+        const kind = declined ? 'declined' : limited ? 'limit' : 'unavailable';
+        services.runs.item(request.runId, { kind: 'note', data: { failover: { from: failed.route.modelId, fromAccount: failed.account.id, to: alternative.modelId, toAccount: alternative.accountId, reason: kind, ...(switchedOff ? { switchedOff: true } : {}), ...(afterTools ? { afterTools } : {}) } }, effectStatus: 'none' });
+        const text = declined ? switchText(plan.agent.name, this.runsOn(turn), `${failed.modelName} declined`)
+          : failoverText(plan.agent.name, this.runsOn(turn), { failedName: failed.modelName, sameModel: failed.route.modelId === alternative.modelId, limited, switchedOff });
+        this.statusLine(services, plan, request.runId, 'model_switched', text, { from: failed.route.modelId, to: alternative.modelId, effort: alternative.effort, reason: kind });
+        attempt = mergeAttempts(first, inWords(await runAttempt(services, plan, turn, request, out)));
         this.accountFailed(services, turn, attempt);
       } catch (error) {
         services.log.info('no failover route', { agentId: plan.agent.id, error: toErrorData(error).message });
         break;
       }
     }
+    // A turn that ends declined says who declined, in one plain line instead of the refused words: it is shown like a failure,
+    // and nothing retries it.
+    if (isDeclined(attempt.result.error)) {
+      if (declinedBy.at(-1) !== turn.modelName) { // the loop did not run (tools with unknown effects)
+        declinedBy.push(turn.modelName);
+        this.logDeclined(services, request.runId, turn.modelName, attempt, out);
+      }
+      attempt = { ...attempt, streamed: '', result: { ...attempt.result, text: '', error: { ...attempt.result.error!, message: declinedLine(declinedBy, kept) } } };
+    }
     // Still unusable (tools ran, stopped, or the retry ended the same way): the next turn starts fresh.
     if (sessionEnded(attempt)) attempt = this.forgetSession(services, plan, turn, request, attempt);
     if (attempt.result.stop === 'done') out.segment(attempt.result.text || attempt.streamed, true); // the final text's blocks, its last open one closed
+    out.refusals(!isDeclined(attempt.result.error)); // the turn went on: a block that only refused goes out as written
     await out.done();
     unseen();
     const outcome = finishTurn(services, plan, turn, request, attempt, out);
+    // A declined turn stops for good (dispatch-runs.ts markRetry); with no chat or task to say it in, the person gets a notice.
+    if (isDeclined(attempt.result.error)) {
+      outcome.declined = true;
+      if (!outcome.messageId && !plan.split && !plan.task) services.notifications?.notify({ kind: 'blocker', title: `${plan.agent.name} stopped: a model declined`, body: attempt.result.error!.message });
+    }
     // A turn that ended with nothing of mine in it did not read these notes either: they wait for my next turn.
     if (attempt.result.stop !== 'done' && !attempt.toolCalls && !attempt.streamed.trim()) saveRepairNotes(services, plan.agent.id, plan.thread, repairNotes);
     this.rememberWindow(services, plan, turn, attempt);
     return outcome;
+  }
+
+  /** ★2: the words a declined attempt wrote – its text and the blocks the outbox held back – go into the run log, never a chat. */
+  private logDeclined(services: RuntimeServices, runId: string, model: string, attempt: AttemptResult, out: ChatOutbox): void {
+    const said = [attempt.result.text || attempt.streamed, ...out.refusals(false)].map((text) => text.trim()).filter(Boolean).join('\n\n');
+    try { services.runs.item(runId, { kind: 'note', data: { declined: { model, ...(said ? { said: services.secrets.redact(said).slice(0, 4000) } : {}) } }, effectStatus: 'none' }); } catch { /* the journal is best effort */ }
+  }
+
+  /** agents/declined.ts guarded, for this turn: the provider's category, the calls it made and what it was asked. */
+  private staysDeclined(services: RuntimeServices, plan: TurnPlan, runId: string, attempt: AttemptResult): boolean {
+    const calls = services.runs.items(runId).filter((item) => item.kind === 'tool_call');
+    return guarded({
+      category: attempt.result.error?.details?.category, asked: plan.focus,
+      tools: [...(attempt.tools ?? []).map((use) => use.name), ...calls.map((item) => item.name ?? '')], args: calls.map((item) => item.data.args),
+    });
+  }
+
+  /** The route after a decline: another model, from another maker when one can run. Throws when none can. */
+  private async otherModel(services: RuntimeServices, plan: TurnPlan, declined: string, failed: readonly string[]): Promise<RouteDecision> {
+    let models: ReturnType<RuntimeServices['catalog']['list']> = [];
+    try { models = services.catalog.list(); } catch { /* a catalog that cannot list: the declined id alone stays out */ }
+    const like = likeModel(models, declined);
+    const out = [...failed, ...like.same];
+    try { return await services.router.route(routeRequest(plan, [...out, ...like.maker])); } catch { return services.router.route(routeRequest(plan, out)); }
   }
 
   /**

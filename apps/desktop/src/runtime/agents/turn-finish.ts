@@ -115,7 +115,7 @@ export function errorOutcome(error: Pick<WorkforceErrorData, 'code' | 'details'>
   if (error?.code === 'rate_limited') return 'limit';
   // A setup the person must change (capability, tier, suitability, model policy) is a real
   // failure: the ladder escalates it to the manager or the human instead of retrying quietly.
-  if (error?.details?.setup === true) return 'failed';
+  if (error?.details?.setup === true || error?.details?.declined === true) return 'failed'; // a declined request is the person's to see, no outage
   return error && OUTAGE.has(error.code) ? 'unavailable' : 'failed';
 }
 

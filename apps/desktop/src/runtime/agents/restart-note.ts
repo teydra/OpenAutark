@@ -27,6 +27,7 @@ export const DETAILED: ReadonlySet<string> = new Set(['unavailable', 'timeout', 
 export type RestartCause =
   | 'stall'        // the engine gave no output for a while (stall-watch.ts)
   | 'limit'        // a usage limit
+  | 'declined'     // the model declined the request (agents/declined.ts)
   | 'unavailable'  // no model or account reachable
   | 'timeout'      // the model timed out
   | 'switched_off' // the person switched the account off while the turn ran
@@ -64,6 +65,7 @@ export function causeOf(error: ErrorLike | string | undefined): RestartCause {
   if (e.details?.stalled === true || message === STALL_MESSAGE) return 'stall';
   if (e.details?.switchedOff === true || message === SWITCHED_OFF_MESSAGE) return 'switched_off';
   if (e.details?.rebase === true) return 'session';
+  if (e.details?.declined === true) return 'declined';
   if (message === CRASH_ERROR || message === CLOSED_ERROR) return 'restart';
   if (e.code === 'rate_limited' || /usage limit|rate limit|limit reached|quota/i.test(message)) return 'limit';
   if (e.code === 'timeout') return 'timeout';
@@ -108,6 +110,7 @@ function what(input: RestartInput, detail: string): string {
   switch (input.cause) {
     case 'stall': return `stopped: ${who || 'the engine'} gave no output${input.quietMs ? ` for ${span(input.quietMs)}` : ' for a long time'}`;
     case 'limit': return `hit the plan's limit${at}`;
+    case 'declined': return `stopped: ${who ? `the model on ${who}` : 'the model'} declined the request`;
     case 'unavailable': return `stopped: ${who ? `${who} was not reachable` : 'no model or account was reachable'}${at}${why}`;
     case 'timeout': return `stopped: ${who || 'the model'} timed out${at}${why}`;
     case 'switched_off': return `stopped: ${who ? `${who} was` : 'its account was'} switched off`;

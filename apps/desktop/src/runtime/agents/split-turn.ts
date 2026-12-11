@@ -241,7 +241,7 @@ function splitEnd(services: RuntimeServices, request: TurnRequest, attempt: Atte
   const error = status === 'interrupted'
     ? (kind ? 'The split was cut off.' : 'The engine interrupted the split.')
     : result.error?.message ?? (result.stop === 'limit' ? 'A usage limit was reached.' : 'The turn failed.');
-  const retryable = known && result.error?.details?.setup !== true;
+  const retryable = known && result.error?.details?.setup !== true && result.error?.details?.declined !== true;
   // A usage limit (or the provider refusing for one): it waits for an account instead of using its retry at once (splits/holds.ts).
   // 30.11.2026: so does a turn the cost lock cut or refused (accounts/paid-lock.ts).
   const wait = status !== 'interrupted' && retryable && (result.stop === 'limit' || result.error?.code === 'rate_limited' || isPaidLock(result.error));

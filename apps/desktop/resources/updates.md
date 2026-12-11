@@ -12,6 +12,7 @@ Models: a stored card or payment secret can no longer be used as a model account
 Android: when you accept an AI's call on the phone's own ring screen and the call still cannot start (for example the microphone is refused), the call's ring card shows again in the app, so one tap tries again while it still rings.
 Calls: a ChatGPT Live or GPT-Live call no longer drops to the free voice when its connection breaks for a moment (a short network cut, for example): Autark connects to the same call again within seconds.
 Calls: when your ChatGPT plan login is turned off or needs a sign-in, a call now says so in one line, instead of naming another voice or switching to the free voice without a word.
+Models: when a model says no to a normal task, Autark asks one other model of your accounts, and its answer takes the place of the "no": the refusal no longer shows in the chat (only in the turn's log), and one quiet line names the model that answered. When the second model says no too, you get one plain line instead of two refusals. A refusal about your accounts, money or security never goes to another model.
 
 ## 0.3.51
 Secure mode: an AI can no longer use a stored card or payment secret by handing its handle to "test connection" (accounts.test) or to a new model account: the handle is now checked for the AI that asks, like in web.fetch or shell.exec, and nothing is sent. Your own Test and Add buttons work as before. Nothing from an older version has to be repaired.
