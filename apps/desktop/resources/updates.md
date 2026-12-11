@@ -6,6 +6,8 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.55
+Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package.
+
 Agents can now keep a window or region screenshot as evidence: computer.screenshot with saveTo writes exactly the PNG picture the agent sees to a file (only with a window or region, never the whole screen; a window picture holds only that window, and says so when it is a screen copy instead). agents.split_results now says its steps argument is a number from 1 to 30. Nothing from an older version has to be repaired.
 
 ## 0.3.54
