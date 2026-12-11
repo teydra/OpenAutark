@@ -32,7 +32,7 @@ import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { asCaller, byThePerson, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { returnChoice } from '../../agents/next-route.ts';
 import { boundaryOf } from '../../agents/boundary.ts';
@@ -147,30 +147,6 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
     ctx.services.log.warn('sign-in page not opened on the PC', { error: String((error as Error)?.message ?? error).slice(0, 200) });
   }
   return result;
-}
-
-/**
- * The person's own click: the desktop window or their phone - not an agent's `wf` (owner scope with agentId), not the launch token alone.
- * Any `device` scope passes here; what keeps a device that is no person's out is the registration: every handler that asks personOnly is added with
- * `who: 'device-secure'` (the rpc table's own check) - a handler added with `who: 'device'` is open to every device on plain LAN http too.
- */
-function byThePerson(scope: ClientScope): boolean {
-  return scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && !scope.agentId);
-}
-
-/**
- * The agent a call is made for, when it is not the person's own click: an agent's `wf`, or – a script with the launch token names nobody –
- * a stand-in id, so the vault judges it as an agent either way (a handle's value is the vault's to release, secrets/service.ts use).
- */
-function callingAgent(scope: ClientScope): string | undefined {
-  if (byThePerson(scope)) return undefined;
-  return scope.kind === 'owner' && scope.agentId ? scope.agentId : 'unnamed-caller';
-}
-
-/** The add options' caller, only when it is not the person (the person's own click carries no `as`). */
-function asCaller(scope: ClientScope): { as?: string } {
-  const as = callingAgent(scope);
-  return as ? { as } : {};
 }
 
 function personOnly(ctx: HandlerContext, what: string): void {
