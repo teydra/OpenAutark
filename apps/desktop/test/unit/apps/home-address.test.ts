@@ -159,3 +159,12 @@ test('only an address the person added gets plain http: not one from mcp.json or
   assert.deepEqual(f.kv.keys('typed:'), [], 'removing the app drops the note');
   await f.apps.stop();
 });
+
+test('the single home rule keeps every verdict the old private-host list gave a public app', () => {
+  const OLD = /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|0\.)|^\[(::1?|f[cd][0-9a-f]*:.*|fe[89ab][0-9a-f]*:.*|::ffff:.*)\]$|^localhost$|\.(localhost|local|lan|home\.arpa)$/i;
+  for (const host of ['127.0.0.1', '127.1.2.3', '0.0.0.0', '10.1.2.3', '172.16.0.1', '172.31.255.1', '172.32.0.1', '172.15.0.1', '192.168.0.9', '192.169.0.1', '169.254.169.254',
+    '100.64.0.1', '100.127.9.9', '100.63.0.1', '100.128.0.1', '[::1]', '[::]', '[fd00::5]', '[fc00::1]', '[fe80::1]', '[::ffff:7f00:1]', '[2001:db8::1]', 'localhost', 'a.localhost',
+    'ha.local', 'nas.lan', 'ha.home.arpa', 'lan.example.com', 'example.com', '8.8.8.8']) {
+    assert.equal(endpointUrl(`https://${host}/x`, false) === undefined, OLD.test(host), host);
+  }
+});
