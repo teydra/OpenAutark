@@ -12,7 +12,8 @@
 // mode, skills index empty ↔ not, a learned tool at a fresh session) or with this PC or app version. What follows the
 // tools that can work here (`offered`, the More-tools list – tools/registry.ts) moves also when a phone is paired or
 // unpaired, adb is installed on this PC, or an embedding model becomes able to serve or stops – never with a cable.
-// The text knows no model tier: the rich-answer line is 'lite' only for a local model (the one tier that runs elsewhere),
+// The text knows no model tier: the rich-answer line is 'lite' only for a model that runs on the person's own machine
+// (runsHere – its account, not the catalog tier),
 // so a turn that moves between small, strong and frontier models keeps the same text (S2 17.11.2026).
 // Each section has a fixed name (stableSections): a resumed session keeps the text it started with, and only a section that
 // changed reaches it, as changed lines in its live block (agents/volatile-delta.ts stableDelta).

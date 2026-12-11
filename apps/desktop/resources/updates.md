@@ -6,6 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.55
+Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package. Nothing from an older version has to be repaired.
 Local models: an AI on a model that runs on your own PC (Ollama, LM Studio …) now gets a first message from Autark less than half as long as before: on our test PC a 12B model read it in 2½ minutes instead of almost 6, so a first answer comes much sooner. Its tools for tasks, notes and the team are still there, one step away. While it reads, its live line says so after 15 seconds ("Reading your request · 2 min – a local model reads all of it before it answers") instead of a bare "Working". Cloud models get the same as before. Nothing to repair from an older version.
 
 ## 0.3.54
