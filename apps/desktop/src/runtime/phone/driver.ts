@@ -46,12 +46,17 @@ export interface PhoneState {
   wrote?: true;
 }
 
-export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean };
+/** An app as the security gate names it: its package, its visible name where the phone tells it, `home`: the home screen. */
+export interface PhoneApp { pkg: string; label?: string; home?: true }
+
+export type PhoneOpened =string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean };
 
 export interface PhoneDriver {
   available(): Promise<boolean>;
   devices(): Promise<PhoneDevice[]>;
   state(serial?: string, step?: PhoneStepOptions, aside?: boolean): Promise<PhoneState>;
+  /** The app a step would act in: the one in front, or the one `open` names. undefined: not known (locked, screen off, an older app). */
+  appFor?(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined>;
   screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot>;
   uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree>;
   tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<void>;

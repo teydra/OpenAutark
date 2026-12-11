@@ -25,12 +25,12 @@ import { parseDevices, parseDump, parseWmSize, renderDump, screenOf, type PhoneD
 import { spawnAdb, type AdbExec, type ExecResult } from './adb-exec.ts';
 import { connectPhone, disconnectPhone, discoverPhones, pairPhone, type AdbRun } from './connect.ts';
 import { inputText, keycode, sdkCandidates, shQuote } from './adb-args.ts';
-import { parseAdbState } from './adb-state.ts';
+import { parseAdbState, parseFrontApp } from './adb-state.ts';
 import { lockLine } from './wait.ts';
 import { phoneLink } from './link.ts';
 import { maintain, type CheckPhone, type Maintenance } from './maintenance.ts';
 import { SdkTools, type EmulatorArgs } from './sdk-tools.ts';
-import type { PhoneDriver, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneOpened,PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
 
 export type { AdbExec, ExecResult } from './adb-exec.ts';
 export { inputText, keycode, sdkCandidates, shQuote } from './adb-args.ts';
@@ -153,6 +153,15 @@ export class AdbPhone implements PhoneDriver, PhoneWireless {
     const sample = parseAdbState(device, text(stdout));
     if (!sample) throw new WorkforceError('unavailable', 'This Android version did not report its screen or keyguard state over ADB.');
     return sample;
+  }
+
+  /** ADB knows packages only: an app is named by its package, and open-by-name does not work here at all. */
+  async appFor(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined> {
+    if (open) return open.package ? { pkg: open.package.trim() } : undefined;
+    const device = await this.pick(serial);
+    await this.admit(device, step, 'look');
+    const { stdout } = await this.run(['-s', device, 'shell', 'dumpsys -t 2 window displays | grep -m1 "mCurrentFocus=Window"; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME'], { timeoutMs: 7_000, allowFailure: true });
+    return parseFrontApp(text(stdout));
   }
 
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {

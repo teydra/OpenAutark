@@ -4,9 +4,13 @@
 // stops waiting when its turn ends (signal); the request stays. "Once" goes to exactly one call: the first waiting one
 // (the others waiting on the same request hear 'spent'), or, while nobody waits, a grant for that agent's next identical
 // call (agent + fingerprint), kept a day.
-// Owns: the pending list, the waiters and the once grants. Never: decides, asks, writes settings or wakes (service.ts).
+// 10.12.2026 (Sara's scout round 2, S11 and S10): a request of a job kind (JobKind: a phone step that only looks, or one that
+// navigates) is answered for the whole run that asked – "once" becomes a job grant for that agent and run, in memory only,
+// ended with the run; a 'use' grant holds for one app only (JobScope) and covers 'look' –, and a request lives only as long as its run: when the run ends (or the app restarts) nobody waits
+// for it any more, so it leaves the person's to-dos (endRun, service.ts).
+// Owns: the pending list, the waiters, the once grants and the job grants. Never: decides, asks, writes settings or wakes (service.ts).
 
-import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
+import type { ApprovalAnswer, JobKind, JobScope } from '../../shared/model/security-settings.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 
 /** How long a call waits in place for the person's answer. */
@@ -21,12 +25,18 @@ const NS = 'security.approvals';
 /** A request with what the runtime needs besides what the person sees. */
 export interface StoredRequest extends ApprovalRequest {
   fingerprint: string;
+  /** Job step with unknown scope: a late answer cannot be reused. */
+  noLateGrant?: boolean;
   /** The agent's task when it asked (its wake goes there). */
   taskId?: string;
   /** Secure mode itself held the step (Trust AI would not): the to-do says so (service.ts bySecure). */
   bySecure?: boolean;
+  /** The run whose call asked (a request ends with it, and a job grant holds for it). */
+  runId?: string;
   /** What the step reached besides its switch (the request's capability), so a later settings change can look at it again (service.ts releaseOpened); absent on requests made before 0.3.42. */
   step?: { path?: string; app?: string; site?: string; web?: 'search' | 'tab' };
+  /** A 'use' job's app: "once" allows it there only. */
+  scope?: JobScope;
 }
 
 /** What the kv table needs to offer. */
@@ -46,10 +56,14 @@ type Waiter = (answer: WaitOutcome) => void;
 /** One grant per agent and step: another agent's identical call never uses it. */
 const grantKey = (agentId: string, fingerprint: string): string => `${agentId}\u0000${fingerprint}`;
 
+/** One job grant: agent, switch, kind and, for 'use', the app. */
+const jobKey = (agentId: string, capability: string, kind: JobKind, scope?: string): string => [agentId, capability, kind, kind === 'use' ? scope ?? '' : ''].join('\u0000');
+
 export class Approvals {
   private readonly pending = new Map<string, StoredRequest>();
   private readonly waiters = new Map<string, Set<Waiter>>();
   private grants = new Map<string, number>(); // grantKey(agent, fingerprint) → granted at
+  private readonly jobs = new Map<string, Set<string>>(); // run → the job grants of that run (jobKey)
   private readonly deps: { kv?: ApprovalKv; now(): number };
 
   constructor(deps: { kv?: ApprovalKv; now(): number }) {
@@ -69,8 +83,8 @@ export class Approvals {
   }
 
   /** The request this agent already has for the same step. */
-  find(agentId: string, fingerprint: string): StoredRequest | undefined {
-    for (const request of this.pending.values()) if (request.agentId === agentId && request.fingerprint === fingerprint) return request;
+  find(agentId: string, fingerprint: string, runId?: string): StoredRequest | undefined {
+    for (const request of this.pending.values()) if (request.agentId === agentId && request.fingerprint === fingerprint && request.runId === runId) return request;
     return undefined;
   }
 
@@ -142,6 +156,37 @@ export class Approvals {
     this.grants.delete(key);
     this.save();
     return this.deps.now() - at <= GRANT_MS;
+  }
+
+  /** The person allowed a job kind for this agent's run (a request's "once" with `job`); 'use' for `scope`'s app, with looking. */
+  allowJob(runId: string, agentId: string, capability: string, kind: JobKind, scope?: string): void {
+    let run = this.jobs.get(runId);
+    if (!run) this.jobs.set(runId, run = new Set());
+    run.add(jobKey(agentId, capability, kind, scope));
+    run.add(jobKey(agentId, capability, 'look'));
+  }
+
+  /** Whether this agent's run may take a step of `kind` on `capability` (a 'use' step: in `scope`'s app) without asking. */
+  jobAllowed(runId: string | undefined, agentId: string, capability: string, kind: JobKind, scope?: string): boolean {
+    return Boolean(runId && this.jobs.get(runId)?.has(jobKey(agentId, capability, kind, scope)));
+  }
+
+  /**
+   * The run ended: its job grants go, and its requests nobody can wait for any more are taken off the list (returned – the
+   * service closes their to-dos). A waiting call of that run hears 'waiting'.
+   */
+  endRun(runId: string): StoredRequest[] {
+    this.jobs.delete(runId);
+    return this.drop((request) => request.runId === runId);
+  }
+
+  /** Takes every request `stale` says nobody waits for off the list and returns them. */
+  drop(stale: (request: StoredRequest) => boolean): StoredRequest[] {
+    const gone = this.list().filter(stale);
+    if (!gone.length) return gone;
+    for (const request of gone) { this.pending.delete(request.id); this.release(request.id, 'waiting'); }
+    this.save();
+    return gone;
   }
 
   /** The answer to the waiting calls; "once" to the first of them only, the others hear 'spent'. */

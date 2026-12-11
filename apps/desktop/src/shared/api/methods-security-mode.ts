@@ -3,7 +3,7 @@
 // the person's own sessions change that section). Handlers: runtime/rpc/handlers/security-mode.ts.
 // Merged into Methods by module augmentation. Owns: these method shapes. Never: behaviour.
 
-import type { ApprovalAnswer, ApprovalPlace, SecurityMode, SecuritySwitch, SecurityTopic } from '../model/security-settings.ts';
+import type { ApprovalAnswer, ApprovalPlace, JobKind, SecurityMode, SecuritySwitch, SecurityTopic } from '../model/security-settings.ts';
 
 /** One topic text as Settings › Security shows it: the file's text, or the default with `{{name}}` filled in. */
 export interface TopicText {
@@ -27,6 +27,8 @@ export interface ApprovalRequest {
   sentence: string;
   /** The exact step, whole – the command with its line breaks – behind "Details". */
   detail: string;
+  /** Allowed for the whole job (the run that asked), not for one step: "once" covers that run's steps of this kind. */
+  job?: JobKind;
   /** Offered for "always allow this place": a folder (the file's folder), an app (process name) or a site (web 'chosen'). */
   place?: ApprovalPlace;
   /** The chat the agent was working for, when there is one. */
