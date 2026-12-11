@@ -12,8 +12,11 @@
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
+import { atRingingPc } from '../../calls/accepted-call.ts';
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { rpc } from '../../lib/rpc.ts';
+import { connectionFailure, RpcError } from '../../lib/rpc-error.ts';
+import { nativeCan } from '../../pwa/native-port.ts';
 import { settings } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { startVoice } from '../composer/voice.ts';
@@ -31,6 +34,9 @@ export interface TalkDeps {
   voice: typeof startVoice;
   miss: typeof reportMiss;
   error: typeof toastError;
+  /** The app puts the phone's page on the PC that rang (true: it rides it now). */
+  move: typeof atRingingPc;
+  pause: (ms: number) => Promise<void>;
 }
 
 const DEPS: TalkDeps = {
@@ -44,12 +50,45 @@ const DEPS: TalkDeps = {
   voice: startVoice,
   miss: reportMiss,
   error: toastError,
+  move: (pc) => atRingingPc(pc),
+  pause: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 };
 
 /** Starts the chat's voice mode from the tap; `callId`: the call it takes; `first` runs once the audio output exists. */
 export async function startCall(conversationId: string, callId?: string, deps: TalkDeps = DEPS, first?: () => Promise<unknown>): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   await talk(conversationId, callId, deps, deps.prepare(), first); // inside the tap: mobile browsers keep a later output suspended
+}
+
+/** How often the page asks the PC that rang (the app moves it between the tries, or the link comes back), and the pause between them. */
+export const RING_TRIES = 4;
+export const RING_RETRY_MS = 1000;
+
+/** B-081: answers the ring `callId` from the tap: on the PC that rang (below), then like any start. */
+export function answerRing(conversationId: string, callId: string, deps: TalkDeps = DEPS): Promise<void> {
+  return startCall(conversationId, callId, deps, () => answerAtRingingPc(conversationId, callId, deps));
+}
+
+/**
+ * 21.1.69: only the PC that rang holds the call live (its agent speaks there, its call.say reaches it), and the phone's page may
+ * be on another PC of the person – or its link flaps just as the person accepts. With the Android app, which moves the page
+ * (accepted-call.ts atRingingPc): the answer asks the PC the page is on with `there`; a PC that did not ring refuses, naming the
+ * one that did (details.rang), the app moves the page there – it keeps it there for a minute, across a link flap – and the
+ * answer is asked again; a connection that broke under the ask is asked again too. After RING_TRIES it is answered where the
+ * page is, as before (a call that is answered still beats one that is not). Without the app – a browser, an older app, the
+ * iPhone – it is answered where the page is; the start that follows joins the call this one took.
+ */
+async function answerAtRingingPc(conversationId: string, callId: string, deps: TalkDeps): Promise<void> {
+  if (!nativeCan('callPc')) return;
+  for (let tried = 1; ; tried++) {
+    try { await deps.call('calls.start', { conversationId, callId, there: true }); return; } catch (error) {
+      const rang = error instanceof RpcError ? error.data.details?.['rang'] : undefined;
+      if (typeof rang !== 'string' && !connectionFailure(error)) throw error; // another refusal (the call ended …): said as before
+      if (tried >= RING_TRIES) return; // out of tries: answered where the page is
+      if (typeof rang === 'string') await deps.move(rang);
+      await deps.pause(RING_RETRY_MS);
+    }
+  }
 }
 
 /** startCall from the point where the audio output exists. */

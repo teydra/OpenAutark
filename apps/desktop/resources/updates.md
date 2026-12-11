@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.55
+Calls: answering on your phone now works when the call came from your other PC. Before, if your phone was linked to a different PC than the one that rang, or its link dropped for a moment just as you tapped Accept, the call never went live and the AI that rang you could not speak in it. Now the Android app takes the phone to the PC that rang and keeps it there for a minute (also across a short link drop), and a PC that did not ring refuses the answer instead of taking the call. It needs the updated Android app; without it a call is answered on the PC the phone is linked to, as before. The log now has a line for every answer that arrives and for every one a PC refuses. Nothing from an older version has to be repaired.
+
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
 Secure mode: when it holds a step, the AI now also learns where to change it (Settings › Security), hears the full reason once in a chat per turn – later held steps in that turn get a short "same as above", and another AI in the same group still hears it in full – and still gets the reason after you click No. A chat id written with a leading "ch_" now finds the chat. Nothing from an older version has to be repaired.

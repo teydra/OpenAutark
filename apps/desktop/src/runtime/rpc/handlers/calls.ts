@@ -117,6 +117,7 @@ export function register(table: HandlerTable): void {
       join: { type: ['boolean', 'null'] },
       takeover: { type: ['boolean', 'null'] },
       handoff: { type: ['boolean', 'null'] },
+      there: { type: ['boolean', 'null'], description: 'With a callId that rings: answer it only on the PC that rang – while that PC is reachable another PC refuses (conflict, details.rang = that PC), so the phone\'s page can move there. Absent: answered here.' },
       scope: { type: ['object', 'null'] },
       engine: { type: ['string', 'null'], enum: [...VOICE_ENGINES, null] },
     },
@@ -126,6 +127,7 @@ export function register(table: HandlerTable): void {
     const o = input(params);
     const requested = id(o, 'conversationId');
     const take = optText(o, 'callId', { max: 64 });
+    const there = optBool(o, 'there') === true;
     optBool(o, 'join'); optBool(o, 'takeover'); // older pages' flags: checked, no meaning (3.1.182)
     const handoff = optBool(o, 'handoff'); // Meetings 10.12.2026: false joins a person's second device without taking its sound (the one explicit action is Join, absent or true)
 
@@ -159,9 +161,10 @@ export function register(table: HandlerTable): void {
     }
     // call-log.ts attachKind decides: answer a ring, take the person's own call (their other device stays in, quiet), or join
     // beside another person's devices.
-    const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false });
+    const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false, ...(there ? { there } : {}) });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
+    if (taken.answered) ctx.services.log.info('call answered here', { callId: taken.callId, device: device.key }); // 21.1.69: the Accept arrived on this PC
     const opening = taken.answered ? ringsOf(ctx.services)?.answered(conversationId, taken.callId) : undefined;
     const ringed = taken.answered ? ringRoles(taken.record) : undefined;
     const live = ringed ? configureCall(hub, taken.callId, { scope: 'chat', ...ringed }, ctx.services.log) : undefined;

@@ -226,6 +226,37 @@ test('B-081 take of a ring that rang out is refused', () => {
   assert.throws(() => h.log.attach(h.chat.id, 'call_ring', { ...PC, personId: ME }), /already ended/);
 });
 
+test('21.1.69: a ring the phone answers `there` is the ringing PC\'s while it is reachable – another PC refuses (naming it, one log line); without it, or with that PC gone, it is answered here', () => {
+  const h = setup();
+  new DevicesRepo(h.db).upsert({ id: 'dev_book', name: 'laptop', kind: 'pc', role: 'home', fingerprint: 'fp_book', addresses: [], caps: {}, status: 'online', self: true });
+  const reachable = new Set(['dev_server']);
+  const lines: string[] = [];
+  Object.assign(h.services, { devices: { online: (id: string) => reachable.has(id) }, log: { debug() {}, info: (text: string, fields?: object) => { lines.push(`${text} ${JSON.stringify(fields)}`); }, warn() {}, error() {} } });
+  const ring = (id: string, pc: string): string => {
+    const record: CallRecord = { id, participant: 'agent:ag_jonas', name: 'Jonas', pc, startedAt: h.clock.now(), lines: [], ring: { by: 'ag_jonas', why: 'x', until: h.clock.now() + 45_000 } };
+    h.chats.send({ conversationId: h.chat.id, body: 'Jonas calls: x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Jonas calls: x' }, call: record } });
+    return id;
+  };
+  const phone = { ...PHONE_DEVICE, personId: ME };
+  const far = ring('call_far', 'dev_server');
+  assert.throws(() => h.log.attach(h.chat.id, far, phone, { there: true }), (error: unknown) => (error as { code?: string }).code === 'conflict' && (error as { details?: { rang?: string } }).details?.rang === 'dev_server');
+  assert.equal(lines.length, 1, 'the refused answer leaves one line');
+  assert.match(lines[0]!, /refused.*call_far.*dev_phone.*dev_server/);
+  assert.equal(h.record(far).participant, 'agent:ag_jonas', 'the ring is untouched: this PC did not take it');
+  assert.equal(h.record(far).pc, 'dev_server');
+
+  const here = h.log.attach(h.chat.id, ring('call_here', 'dev_book'), phone, { there: true });
+  assert.deepEqual([here.kind, here.taken?.answered, h.record('call_here').pc], ['answer', true, 'dev_book'], 'a ring of this PC is answered here');
+
+  reachable.clear();
+  const gone = h.log.attach(h.chat.id, far, phone, { there: true });
+  assert.deepEqual([gone.kind, gone.taken?.answered], ['answer', true], 'the PC that rang is not reachable: answered here, as before');
+
+  reachable.add('dev_server');
+  const plain = h.log.attach(h.chat.id, ring('call_plain', 'dev_server'), phone);
+  assert.deepEqual([plain.kind, plain.taken?.answered, h.record('call_plain').pc], ['answer', true, 'dev_book'], 'a browser or an older app asks without `there`: answered here, as before');
+});
+
 test('rpc: calls.start and calls.end with the connection\'s device; its connection closing ends its call', async (t) => {
   const table = s1Table();
   calls(table);
@@ -280,6 +311,26 @@ test('B-081 rpc: calls.live lists a ring; calls.start with its id answers it wit
   assert.deepEqual(await owner.call('calls.decline', { callId: second.callId }), { ok: true });
   await assert.rejects(owner.call('calls.decline', { callId: second.callId }), /no longer rings/);
   await assert.rejects(owner.call('calls.start', { conversationId: other.id, callId: second.callId }), /already ended/);
+});
+
+test('21.1.69 rpc: the phone answers a ring `there` – the PC that did not ring refuses it and says so, a plain answer is taken here and logged', async (t) => {
+  const table = s1Table();
+  calls(table);
+  const f = rpcFixture({ table });
+  t.after(f.cleanup);
+  f.org.add(agent('ag_jonas', 'Jonas'));
+  const lines: string[] = [];
+  Object.assign(f.services, { secrets: { redact: (text: string) => text }, devices: { online: (id: string) => id === 'dev_server' }, log: { debug() {}, info: (text: string, fields?: object) => { lines.push(`${text} ${JSON.stringify(fields)}`); }, warn() {}, error() {} } });
+  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  t.after(() => stopCalls(f.services));
+  const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
+  const phone = new TestClient(f.server, PHONE);
+  const record: CallRecord = { id: 'call_far', participant: 'agent:ag_jonas', name: 'Jonas', pc: 'dev_server', startedAt: f.clock.now(), lines: [], ring: { by: 'ag_jonas', why: 'x', until: f.clock.now() + 45_000 } };
+  f.chats.send({ conversationId: chat.id, body: 'Jonas calls: x', kind: 'status', silent: true, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { status: { type: 'note', text: 'Jonas calls: x' }, call: record } });
+  await assert.rejects(phone.call('calls.start', { conversationId: chat.id, callId: 'call_far', there: true }), /rings on another PC/);
+  assert.deepEqual(lines.map((line) => line.replace(/ \{.*/, '')), ['call answer refused: the call rings on another PC'], 'the refused answer leaves its line');
+  assert.equal((await phone.call<{ callId: string }>('calls.start', { conversationId: chat.id, callId: 'call_far' })).callId, 'call_far', 'without `there` (a browser, an older app) it is answered here');
+  assert.ok(lines.some((line) => /^call answered here .*call_far.*dev_phone/.test(line)), 'the answer that arrives leaves its line');
 });
 
 // ------------------------------------------------------------------ owner 19.11.2026: several devices in one call

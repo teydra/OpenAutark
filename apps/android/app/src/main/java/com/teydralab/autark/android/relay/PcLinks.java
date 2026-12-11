@@ -9,7 +9,9 @@
 // the page stays on it for as long as it is open, and when it drops the page goes to the next open one at once. A PC
 // that refused the page (refuse) is passed over for as long as another linked PC has not refused – each PC
 // refuses at most once per connection, so the page never circles; with every linked PC refused, the page stays where
-// it is (it says 'Not paired').
+// it is (it says 'Not paired'). One exception to staying: a ring is answered on the PC that rang – the page is pinned to it
+// (want) for PIN_MS: it goes there as soon as that PC's channel is open – also one that comes back after a link flap – and
+// stays while the pin holds; a pin never blocks the page (no open channel to that PC: the page rides another).
 // Never: opens or closes a channel itself (PhoneConnection does), or knows what a channel is beyond "closed".
 package com.teydralab.autark.android.relay;
 
@@ -45,6 +47,9 @@ final class PcLinks<C> {
     }
     private final Set<String> refused = new HashSet<>();
     private String used;
+    /** The PC the page is pinned to (want) and until when (ms, the caller's clock); null: none. */
+    private String wanted;
+    private long wantedUntil;
 
     PcLinks(Predicate<C> closed) { this.closed = closed; }
 
@@ -131,10 +136,20 @@ final class PcLinks<C> {
         retryAt.keySet().removeIf(fp -> !flaps.containsKey(fp));
     }
 
+    /** The page is pinned to `fp` until `until` – a ring is answered on the PC that rang. At each pick the page rides it when its
+     *  channel is open (a channel that comes back after a flap takes the page again); after `until` the pin is gone and the
+     *  page never jumps, in the middle of something else. */
+    synchronized void want(String fp, long until) { wanted = fp; wantedUntil = until; }
+
     /** Settles the page's PC (see the header) and returns its channel, or null when none is up. */
-    synchronized C pick(List<String> order) {
+    synchronized C pick(List<String> order) { return pick(order, System.currentTimeMillis()); }
+
+    /** The same at `now` (the clock the pin runs on). */
+    synchronized C pick(List<String> order, long now) {
         boolean willing = false; // a linked PC that has not refused the page
         for (String fp : order) willing |= live(fp) && !refused.contains(fp);
+        if (wanted != null && now >= wantedUntil) wanted = null;
+        if (wanted != null && usable(wanted, willing)) used = wanted;
         if (used != null && usable(used, willing)) return channels.get(used); // the page stays on an open channel
         used = null;
         for (String fp : order) if (usable(fp, willing)) { used = fp; break; }
