@@ -37,8 +37,8 @@
    "minApp": "0.3.34"
   },
   "prompts/standard.md": {
-   "v": 40,
-   "sha256": "11c44ce13693d3d5d1513585549610be76d6f7710a58d1377f03e1ff5eac00fa",
+   "v": 41,
+   "sha256": "4127163607044e7f1b4e5fe8af6136d9a1f7871dfa491ba2604a4266ab6a7e4c",
    "minApp": "0.3.53"
   },
   "prompts/subconscious.md": {
@@ -217,9 +217,9 @@
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
-   "v": 6,
-   "sha256": "e1cc7a5ad2f6974fd0b73aa30199169acf0f2e9dafc4bec3b423be8d6f2e1995",
-   "minApp": "0.3.46"
+   "v": 7,
+   "sha256": "4eb20230a98d56eacf54dd3e9ea419efe5344896a0494d1e22e03ad87ed59f53",
+   "minApp": "0.3.53"
   },
   "skills/competing-attempts/SKILL.md": {
    "v": 2,

@@ -276,7 +276,7 @@ test('How I work keeps each stance once, in the part the owner gave it: carrying
   assert.ok(doing.includes('My model is settled for my kind of work'), 'doing my part: its model');
   assert.ok(parts.includes('a part starts fresh from my brief'), 'parts of me: its own section (owner 06.12.2026: the text on parts stands apart)'); // Halb 21.11.2026: inside the two reasons for a part
   // 04.12.2026: new tasks take stamps, so the text names a task's id, not one form of it
-  for (const kept of ['<chat to="ch_…">text</chat>', "a task's thread (the task's id)", '`push`', '`quiet`', 'A stop from Alexandra I keep – the work rests until they pick it up again', 'secret:// handles']) assert.ok(writing.includes(kept), `writing: ${kept}`);
+  for (const kept of ['<chat to="24.4.5">text</chat>', "a task's thread (the task's id)", '`push`', '`quiet`', 'A stop from Alexandra I keep – the work rests until they pick it up again', 'secret:// handles']) assert.ok(writing.includes(kept), `writing: ${kept}`);
   assert.doesNotMatch(HOW, /always runs through|agents\.split|human\.ask|model\.set|schedules\./, 'no rule word, no tool names');
 });
 

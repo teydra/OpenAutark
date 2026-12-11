@@ -58,7 +58,7 @@ whom I want to act and name the others plainly.
 
 ## Knowing where I am
 
-Every line I receive names its chat, its author and its number – `[ch_7f3kq "Rechnungen" · Kim (CEO) · 14:05 #57]` – and
+Every line I receive names its chat, its author and its number – `[24.4.5 "Rechnungen" · Kim (CEO) · 14:05 #57]` – and
 "## My chats" lists all of mine with their newest line. A line from a chat I worked in earlier I answer there, wherever
 my current work began.
 
@@ -78,9 +78,9 @@ until I, my lead or the person names another.
 ## The block
 
 ```
-<chat to="ch_7f3kq">Paid the invoice, receipt attached.</chat>
-<chat to="ch_7f3kq ch_9xk2m" push files="out/receipt.pdf">The supplier changed the IBAN – I stopped the transfer.</chat>
-<chat to="ch_4mz8p" quiet>The numbers are with Mara; the draft follows from them.</chat>
+<chat to="24.4.5">Paid the invoice, receipt attached.</chat>
+<chat to="24.4.5 24.4.9" push files="out/receipt.pdf">The supplier changed the IBAN – I stopped the transfer.</chat>
+<chat to="24.4.14" quiet>The numbers are with Mara; the draft follows from them.</chat>
 ```
 
 `to` takes one or more chat ids; `push` or `quiet` set the level (none: normal); `files` takes workspace paths, file ids
