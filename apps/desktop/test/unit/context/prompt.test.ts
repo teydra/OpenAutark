@@ -190,7 +190,8 @@ test('templates: the shipped files load; a missing folder renders empty sections
 test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 characters as each reads it; the owner\'s order, Leading or Doing my part after Writing', () => {
   const keys = new Set([...ownHowIWork(STANDARD).how.matchAll(/\{\{[#^/]?([a-z_]+)\}\}/g)].map((match) => match[1]));
   // 06.12.2026 (owner: each rule once): the mode stance stands in "What <name> and I agreed" (security/agreements.ts) alone
-  assert.deepEqual([...keys].sort(), ['leads', 'user_name'], 'no tool flags: it names abilities, not tools – only the parts for those who lead or not');
+  // 3.4.77a (11.12.2026): {{^lean}} / {{#lean}} – the parts a model on this PC leaves out of its first prompt (context/lean.ts)
+  assert.deepEqual([...keys].sort(), ['leads', 'lean', 'user_name'], 'no tool flags: it names abilities, not tools – only the parts for those who lead or not, and for a local model');
   // 04.12.2026, second pass (owner: "what I explained to you is to be explained exactly like that to the AI – why I prompt
   // how I prompt and what it has to watch out for; then it checks by itself"): "## How my mind works" tells the mechanism
   // with its reasons, about 4,100 characters every agent reads; the copies it replaced went (the "Words come to me" bullet

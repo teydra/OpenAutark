@@ -24,6 +24,11 @@
 // becomes localWaitLine (minutes counted, refreshed each minute: deps.onWait → the run's note, as the memory queue's longWaitLine does) and
 // 'Working' again with the first sign of life. The one home of those words and of the knowledge "a local model is still waiting for its
 // answer"; every live line (chat header, LiveBar, WorkNow, phone) reads the note.
+// 11.12.2026 (3.4.77a, a beginner's first job on gemma4:12b: three minutes of a bare "Working", then Stop): the line comes after
+// STALL_LOCAL_SAY_MS = 15 s and says what the model does – it reads the request (the turn's start) or a tool's result (after a call) –
+// with the minutes. No percentage: Ollama, LM Studio and the OpenAI-compatible servers send nothing while they read and report the
+// prompt's token count only with the answer, and our own estimate (window.ts tokensOf) counts high on purpose, so a number here would be
+// made up. What the line says is what is known: which step, for how long, and why it takes long.
 // Owns: the timing, the calls in flight and the cut. Never: decides failover, or cuts a turn the
 // dispatcher or the person already stopped (their abort wins: the parent signal).
 
@@ -36,8 +41,8 @@ export const STALL_IDLE_MS = 10 * 60_000;
 export const STALL_TOOL_MS = (MAX_COMMAND_SECONDS + 300) * 1000;
 /** 09.12.2026: silence allowed while a model on this PC reads the prompt, before its first token (a weak PC takes minutes for 19k tokens). */
 export const STALL_LOCAL_WAIT_MS = 30 * 60_000;
-/** 11.12.2026: how long a model on this PC waits for its answer before the run's note says it still works (the wait is normal on a weak PC, a bare "Working" read as broken). */
-export const STALL_LOCAL_SAY_MS = 3 * 60_000;
+/** 11.12.2026: how long a model on this PC waits for its answer before the run's note says what it reads (the wait is normal on a weak PC, a bare "Working" read as broken; 3.4.77a: 15 s, not 3 min). */
+export const STALL_LOCAL_SAY_MS = 15_000;
 export const STALL_MESSAGE = 'The engine stopped responding.';
 /** The error text of a turn cut because its account was switched off (no "sign in" or "api key" in it: accounts/failure.ts reads those as a sign-out). */
 export const SWITCHED_OFF_MESSAGE = 'The account was switched off.';
@@ -59,9 +64,13 @@ export interface StallWatchDeps {
   onWait?: (note: string) => void;
 }
 
-/** 11.12.2026 (23.1.108 D): the run's note while a model on this PC has not answered for `minutes` – that it works, for how long and why. */
-export function localWaitLine(minutes: number): string {
-  return `Still working · ${minutes} min – local models are slow`;
+/** What a model on this PC reads while it has not answered: the request (the attempt's start) or a tool's result. */
+export type LocalRead = 'request' | 'result';
+
+/** 11.12.2026 (23.1.108 D, 3.4.77a): the run's note while a model on this PC has not answered for `minutes` – what it reads, for how long and why. */
+export function localWaitLine(minutes: number, reads: LocalRead = 'request'): string {
+  const what = reads === 'request' ? 'Reading your request' : 'Reading the tool result';
+  return `${what}${minutes >= 1 ? ` · ${minutes} min` : ''} – a local model reads all of it before it answers`;
 }
 
 /** 09.12.2026: the one plain line the person reads when a turn was cut for silence ("The model stopped answering (nothing for 10 minutes)."). */
@@ -100,6 +109,8 @@ export class StallWatch {
   /** 11.12.2026: the timer of the minutes line, and whether the note says the wait now (cleared with the first sign of life). */
   private sayHandle: unknown;
   private said = false;
+  /** 3.4.77a: what the waiting model reads – the request until its first event, a tool's result after a call ends. */
+  private reads: LocalRead = 'request';
   /** B-059: the overrun's cut, waiting for the running calls to end; `overran` once it cut. */
   private overrunError: WorkforceError | undefined;
   private overran = false;
@@ -202,7 +213,7 @@ export class StallWatch {
     // B-059: an overrun waited for this step to end.
     if (before > 0 && this.calls.size === 0 && this.overrunError && !this.ended) { this.cutOverlong(); return; }
     // The last running call ended: the shorter idle limit applies from now, not at the tool limit's check.
-    if (before > 0 && this.calls.size === 0) { this.waiting = true; this.armSay(STALL_LOCAL_SAY_MS); } // 09.12.2026: the model reads the result next
+    if (before > 0 && this.calls.size === 0) { this.waiting = true; this.reads = 'result'; this.armSay(STALL_LOCAL_SAY_MS); } // 09.12.2026: the model reads the result next
     if (before > 0 && this.calls.size === 0 && this.handle !== undefined) {
       (this.deps.timers ?? realTimers).clear(this.handle);
       this.arm(this.quietLimit);
@@ -230,7 +241,7 @@ export class StallWatch {
     this.handle = (this.deps.timers ?? realTimers).set(() => this.check(), this.armedMs);
   }
 
-  /** The minutes line of a local model's wait (11.12.2026): armed for the 3rd minute of silence, then at each full minute; nothing for other models. */
+  /** The reading line of a local model's wait (11.12.2026): armed for STALL_LOCAL_SAY_MS of silence, then at each full minute; nothing for other models. */
   private armSay(ms: number): void {
     if (!this.local || !this.deps.onWait || this.ended) return;
     if (this.sayHandle !== undefined) (this.deps.timers ?? realTimers).clear(this.sayHandle);
@@ -243,7 +254,7 @@ export class StallWatch {
     const quiet = this.deps.now() - this.last;
     if (quiet < STALL_LOCAL_SAY_MS) { this.armSay(STALL_LOCAL_SAY_MS - quiet); return; }
     this.said = true;
-    try { this.deps.onWait?.(localWaitLine(Math.floor(quiet / 60_000))); } catch { /* cosmetic */ }
+    try { this.deps.onWait?.(localWaitLine(Math.floor(quiet / 60_000), this.reads)); } catch { /* cosmetic */ }
     this.armSay(60_000 - (quiet % 60_000));
   }
 

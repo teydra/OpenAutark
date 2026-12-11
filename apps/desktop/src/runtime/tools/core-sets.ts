@@ -7,6 +7,9 @@
 // - META_TOOLS: tools.find and tools.call, beside every core set.
 // The registry intersects a core set with what can work here (registry.ts offerFor); every other tool stays reachable
 // through tools.call in every mode. Learned tools join whenever a session starts anew (learned.ts).
+// - LEAN_DEFERRED (3.4.77a): what a model that runs on this PC does not get directly – its first turn read 20.8k tokens, a
+//   weak PC needs minutes for that; these schemas are a third of them, and a first job (answer, make a file, ask) needs none
+//   of them. They stay reachable: one line each under "More tools" (names), tools.call runs them, tools.find gives arguments.
 // Owns: these lists and their reasons. Never: a tool in a core set for a reason the data has not shown.
 
 import type { ModeInfo } from '../../shared/model/knowledge.ts';
@@ -120,6 +123,27 @@ const FAMILY_CORE: Readonly<Record<string, Reasons>> = {
   media: { 'media.search': 'finding stored media', 'media.look': 'watching a stored video', 'media.view': 'B-058 G10: every image line not attached to the turn names media.view' },
 };
 
+/**
+ * 3.4.77a: tools a model running on this PC reads through tools.call instead of holding their schema (about 22,000
+ * characters of the 37,000 a fresh Manager's first request carries): tasks, parts of me, hiring, memory and the other
+ * team tools. tool name → why it can wait.
+ */
+export const LEAN_DEFERRED: Reasons = {
+  'tasks.add': 'a first job answers or makes a file; a task is for work that outlasts the turn (4.5k characters of schema)',
+  'tasks.update': 'the same (4.0k)',
+  'tasks.list': 'the same (0.9k)',
+  'tasks.remind': 'the same (3.9k)',
+  'memory.write': 'a note for later, not for a first job (2.1k)',
+  'agents.split': 'parts of me pay off on a long read or parallel pieces (2.7k)',
+  'agents.split_tell': 'talking with a part that runs (1.1k)',
+  'agents.templates': 'hiring (0.1k)',
+  'agents.create': 'hiring (2.4k)',
+  'agents.update': 'changing a colleague (3.5k)',
+  'chat.create': 'a group chat (0.8k)',
+  'chat.direct': 'a 1:1 with another member (0.4k)',
+  subconscious: 'a second look from my subconscious (0.4k)',
+};
+
 /** Native search enabled for agent turns (engines/codex/helper-thread.ts, engines/claude/lean.ts). */
 export function nativeWebSearchName(engine?: string): string | undefined {
   if (engine === 'codex') return 'web_search';
@@ -147,11 +171,13 @@ const reasonIn = (reasons: Reasons, name: string): string | undefined => (Object
 
 /**
  * The names an engine is offered directly in `mode` (before the registry intersects them with the mode's offer).
- * `engine`: whether it brings its own shell, file and web tools; undefined counts as yes (the CLI engines).
+ * `engine`: whether it brings its own shell, file and web tools; undefined counts as yes (the CLI engines); `lean`: the model
+ * runs on this PC and gets LEAN_DEFERRED only through tools.call.
  */
-export function coreNames(mode: Pick<ModeInfo, 'key' | 'tools'>, engine?: { ownTools: boolean }): Set<string> {
+export function coreNames(mode: Pick<ModeInfo, 'key' | 'tools'>, engine?: { ownTools: boolean; lean?: boolean }): Set<string> {
   const names = new Set([...Object.keys(BASE_CORE), ...Object.keys(modeCore(mode)), ...META_TOOLS]);
   if (engine && !engine.ownTools) for (const name of Object.keys(NO_OWN_TOOLS_CORE)) names.add(name);
+  if (engine?.lean) for (const name of Object.keys(LEAN_DEFERRED)) names.delete(name); // 3.4.77a: a model on this PC (context/lean.ts)
   return names;
 }
 

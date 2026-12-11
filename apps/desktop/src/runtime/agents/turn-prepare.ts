@@ -89,6 +89,7 @@ import { roomFor } from '../tasks/thread.ts';
 import { mailMarker } from '../tools/mail-scope.ts';
 import { closingLine } from './closing-line.ts';
 import { hadTo } from './turn-types.ts';
+import { leanModel } from '../context/lean.ts';
 
 /** Runs read for the effort and kind of work of my newest done run on the model I am on. */
 const RETURN_WINDOW = 50;
@@ -326,7 +327,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   // KI-Texte 02.12.2026: a fold rebuilds the session on the current prompt – the text feed is looked at first (at most 5 s).
   if (services.texts && foldPending(services, plan.agent.id, plan.thread)) await services.texts.beforeFold();
   let prompt = services.context.prompt(promptInput);
-  let offer = offeredTools(services, plan, engine.caps); // B-049 F4: may grow by learned tools below (fresh session only); a part gets its agent's, like its parent
+  const lean = leanModel(info); // 3.4.77a: a model on this PC holds fewer tools and reads a shorter prompt (context/lean.ts)
+  let offer = offeredTools(services, plan, engine.caps, lean); // B-049 F4: may grow by learned tools below (fresh session only); a part gets its agent's, like its parent
   let key = promptKey(prompt.stable, offer.names);
   // B-057: a split's seeded session starts with this turn's prompt (its volatile part as below).
   // B-049 F4 (TOOLS-CORE), KI-Runde 17.11.2026: tools this agent ran through tools.call join its offer whenever its session
@@ -335,7 +337,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const anew = () => {
     if (!plan.split && promoteLearned(services, plan.agent.id)) {
       prompt = services.context.prompt(promptInput); // its "More tools" list no longer names what became direct
-      offer = offeredTools(services, plan, engine.caps);
+      offer = offeredTools(services, plan, engine.caps, lean);
       key = promptKey(prompt.stable, offer.names);
     }
     return { offer, prompt: { stable: prompt.stable, volatile: prompt.volatile }, promptKey: key };

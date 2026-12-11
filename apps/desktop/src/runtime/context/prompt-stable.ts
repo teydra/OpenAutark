@@ -38,6 +38,7 @@ import { standardHow } from '../org/standard.ts';
 import { ownHowIWork } from '../org/system-parts.ts';
 import { environmentSection, languageName, offeredTools } from './environment.ts';
 import { moreToolsSection } from '../tools/builtin/tools-meta.ts';
+import { leanId } from './lean.ts';
 import { offeredTools as engineTools } from '../agents/session-key.ts';
 import path from 'node:path';
 import { SECURITY_DIR, type SecurityMode, type SecurityTopic } from '../../shared/model/security-settings.ts';
@@ -130,8 +131,9 @@ export function skillsSection(services: RuntimeServices, templates: PromptTempla
 export function moreToolsFor(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): string {
   const usable = safe(() => services.tools.specsFor(input.agent, input.mode), []);
   const caps = safe<Pick<EngineCaps, 'dynamicTools' | 'mcp' | 'ownTools'>>(() => services.engines.get(input.route.engine).caps, { dynamicTools: false, mcp: true, ownTools: true }); // unknown: a CLI engine over the hub
-  const direct = input.direct ? new Set(input.direct) : safe(() => new Set(engineTools(services, input, caps).names), new Set<string>());
-  return moreToolsSection(usable, direct, input.route.engine); // the engine's own names for our tools
+  const lean = leanId(services.catalog, input.route.modelId); // 3.4.77a: a model on this PC (lean.ts)
+  const direct = input.direct ? new Set(input.direct) : safe(() => new Set(engineTools(services, input, caps, lean).names), new Set<string>());
+  return moreToolsSection(usable, direct, input.route.engine, lean); // the engine's own names for our tools
 }
 
 /** "## From <name>": the agent's HUMAN.md, the person's lines to this agent, last ('' when it has none). */
@@ -164,11 +166,12 @@ export function securitySection(services: RuntimeServices, name: string, agentId
  * file's own part – then how I work (owner 06.12.2026: who one is and what one does there first, then how): the file's
  * own "# How I work" when it begins with one, else the team's standard (org/standard.ts: its parts for my kind and this
  * PC's mode; the app's own text or the company's copy), read now, so a new standard reaches me with my next turn.
+ * `lean` (3.4.77a): a model on this PC reads the standard without its {{^lean}} parts (context/lean.ts).
  */
-export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>): string {
+export function systemMdText(services: RuntimeServices, templates: Pick<PromptTemplates, 'renderText'>, agent: Agent, values: Readonly<Record<string, string>>, lean = false): string {
   const own = ownHowIWork(coreInstructions(services, agent));
   const mode = safe(() => securityOf(services.settings.get()).mode, 'trust' as const);
-  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode), '');
+  const how = own.how || safe(() => standardHow(templates, kindOf(agent, safe(() => services.org.list(), [] as Agent[])), values, mode, lean), '');
   return [own.rest, how, companyHow(templates, values)].filter(Boolean).join('\n\n');
 }
 
@@ -190,7 +193,7 @@ export function stableSections(services: RuntimeServices, templates: PromptTempl
   const { agent, mode, route } = input;
   const offered = offeredTools(services, agent, mode); // one offer for the skills line and the environment (the turn's own rule)
   const values = identityValues(services, agent);
-  const file = systemMdText(services, templates, agent, values);
+  const file = systemMdText(services, templates, agent, values, leanId(services.catalog, route.modelId));
   const sections: StableSection[] = [
     { name: 'identity', text: templates.render('identity', values) },
     { name: 'system-md', text: systemMdSection(services, agent, file ? safe(() => services.secrets.redact(file), file) : '') },

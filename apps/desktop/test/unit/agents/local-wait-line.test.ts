@@ -3,6 +3,8 @@
 // StallWatch knows a local model is still waiting for its answer, so after 3 minutes the note says it still works, with the minutes
 // (refreshed each minute, as the memory queue's longWaitLine does), and "Working" again once it answers. Every live line reads the note.
 // Real case from the review: turn-attempt.ts sets the note to "Working" before every engine start – the line must replace it.
+// 3.4.77a (a beginner's first job on gemma4:12b: three minutes of "Working", then Stop): the line comes after 15 s, not 3 min, and says
+// what the model reads – the request, or a tool's result after a call – never a made-up percentage.
 // Owns: these assertions only. Never: real engines or real waiting (fake timers, a manual clock).
 
 import { test, mock } from 'node:test';
@@ -41,15 +43,18 @@ function rig(options: { local?: boolean } = {}) {
   return { watch, run, notes };
 }
 
-test('a local model silent for 3 minutes says it still works, and the minutes count on each minute', () => {
+test('a local model silent for 15 seconds says it reads the request, and the minutes count on each minute', () => {
   const { watch, run, notes } = rig({ local: true });
   watch.start();
-  run(3 * MINUTE - 1);
+  run(15_000 - 1);
   assert.deepEqual(notes, [], 'a short wait stays plain');
   run(1);
-  assert.deepEqual(notes, ['Still working · 3 min – local models are slow']);
+  assert.deepEqual(notes, ['Reading your request – a local model reads all of it before it answers']);
+  run(MINUTE - 15_000);
+  assert.deepEqual(notes.slice(1), ['Reading your request · 1 min – a local model reads all of it before it answers']);
   run(2 * MINUTE);
-  assert.deepEqual(notes.slice(1), [localWaitLine(4), localWaitLine(5)]);
+  assert.deepEqual(notes.slice(2), [localWaitLine(2), localWaitLine(3)]);
+  assert.ok(notes.every((note) => !/%/.test(note)), 'no percentage: no local server reports reading progress');
   watch.activity(); // its first words
   assert.equal(notes.at(-1), 'Working', 'the first sign of life ends the line');
   const said = notes.length;
@@ -68,9 +73,10 @@ test('a cloud model says nothing; a running tool call is no wait for the model; 
   watch.call('c1', true); // a command runs for 10 minutes: the model is not waiting
   run(10 * MINUTE);
   assert.deepEqual(notes, []);
-  watch.call('c1', false); // the result goes to the model, which reads the prompt again
-  run(3 * MINUTE);
-  assert.deepEqual(notes, [localWaitLine(3)]);
+  watch.call('c1', false); // the result goes to the model, which reads it before its next words
+  run(MINUTE);
+  assert.deepEqual(notes, [localWaitLine(0, 'result'), localWaitLine(1, 'result')]);
+  assert.equal(notes[0], 'Reading the tool result – a local model reads all of it before it answers');
   watch.call('c2', true);
   assert.equal(notes.at(-1), 'Working');
   const said = notes.length;
@@ -106,12 +112,12 @@ async function turnOn(baseUrl: string, minutes: number, answerAt?: number) {
 test('runAttempt (the real case): the normal "Working" note is set, and the local model\'s wait replaces it with the minutes line', async () => {
   const notes = await turnOn('http://localhost:11434/v1', 5);
   assert.equal(notes[0], 'Working', 'turn-attempt sets the plain note before every engine start');
-  assert.deepEqual(notes.slice(1), [localWaitLine(3), localWaitLine(4), localWaitLine(5)]);
+  assert.deepEqual(notes.slice(1), [localWaitLine(1), localWaitLine(2), localWaitLine(3), localWaitLine(4), localWaitLine(5)]);
 });
 
 test('runAttempt: the minutes line is cleared when the first answer arrives; a cloud model keeps "Working"', async () => {
   const answered = await turnOn('http://localhost:11434/v1', 6, 4);
-  assert.deepEqual(answered, ['Working', localWaitLine(3), localWaitLine(4), 'Working']);
+  assert.deepEqual(answered, ['Working', localWaitLine(1), localWaitLine(2), localWaitLine(3), localWaitLine(4), 'Working']);
   const cloud = await turnOn('https://api.openai.com/v1', 6);
   assert.deepEqual(cloud, ['Working']);
 });
