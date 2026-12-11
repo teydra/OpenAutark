@@ -30,7 +30,8 @@ export const SLOW_LINE = { en: 'This is taking a little longer – one moment, p
 /** A call voice's ask cut at its limit or failed: the person's line goes on to the agent, who answers in the chat. */
 export const LATE_LINE = { en: 'The answer will come in the chat.', de: 'Die Antwort kommt im Chat.' } as const;
 const seconds = (ms: number): number => Math.max(1, Math.round(ms / 1000));
-export const slowNote = (ms: number): string => `${FREE_VOICE_NAME}: its model has said nothing for ${seconds(ms)} s – still waiting.`;
+/** `local`: the voice's model runs locally (a fallback) – the card names it, so the person knows why it is slow. */
+export const slowNote = (ms: number, local?: string): string => `${FREE_VOICE_NAME}: its ${local ? `local model (${local})` : 'model'} has said nothing for ${seconds(ms)} s – still waiting.`;
 /** `ms`: the ask was cut at that limit; none: its model stopped with an error. */
 export const lateNote = (ms?: number): string => `${FREE_VOICE_NAME}: its model ${ms ? `gave no answer in ${seconds(ms)} s` : 'stopped with an error'} – the agent answers in the chat.`;
 
