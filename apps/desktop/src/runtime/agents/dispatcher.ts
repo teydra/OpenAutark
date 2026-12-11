@@ -393,7 +393,10 @@ export class DispatcherImpl implements Dispatcher {
   /** B-050 group cost: true when the group only answers colleagues' running turns – the agent then waits for their hand-over (never an urgent pick). */
   private waitsForColleagues(services: RuntimeServices, agentId: string, group: WakeGroup, picks: UrgentPick[] | undefined): boolean {
     if (picks?.some((pick) => isUrgent(group, pick))) return false;
-    const colleagues = waitsFor(services.chats, agentId, group, this.runs.entries());
+    const now = services.clock.now();
+    const colleagues = waitsFor(services.chats, agentId, group, this.runs.entries(), now, (at) => { // 22.1.66: a sender's long turn holds a line at most WAIT_CAP_MS
+      setTimeout(() => { if (this.started) this.pump(agentId); }, Math.max(0, at - now) + 50).unref?.();
+    });
     for (const id of colleagues) this.awaiting.set(id, (this.awaiting.get(id) ?? new Set<string>()).add(agentId));
     return colleagues.length > 0;
   }
