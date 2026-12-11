@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -292,6 +292,22 @@ test('an export saved to the Desktop is taken, with the folders the app names an
       assert.equal(existsSync(file), false);
     } finally { t.done(); }
   }
+});
+
+test('the exported file is overwritten before it is deleted: a second name for it holds no passwords afterwards', async () => {
+  const t = folder();
+  try {
+    const file = path.join(t.downloads, 'Chrome Passwords.csv');
+    const twin = path.join(t.downloads, 'twin.bin');
+    const outcome = await runGuidedExport({
+      folders: [t.downloads], browser: 'chrome', since: Date.now() - 5, settleMs: 30, timeoutMs: 2000,
+      launch: async () => { setTimeout(() => writeFileSync(file, CSV('u', 'p-overwrite')), 10); },
+      take: async () => { linkSync(file, twin); },
+    });
+    assert.equal(outcome, 'imported');
+    assert.equal(existsSync(file), false);
+    assert.equal(readFileSync(twin, 'utf8').includes('p-overwrite'), false);
+  } finally { t.done(); }
 });
 
 test('a file that cannot be deleted is reported as still there', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {

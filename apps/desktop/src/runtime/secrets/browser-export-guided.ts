@@ -14,7 +14,7 @@
 // Owns: opening the browser, the watch, picking the file and deleting it. Never: logs, returns or keeps a value; picks a file for
 // the person; imports a file it cannot show is newer than the click.
 
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, watch as fsWatch, type FSWatcher } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, watch as fsWatch, writeSync, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnDesktopApp } from '../../host/child-process.ts';
 import { exportHeaders, opensExportPage, type BrowserKind, type BrowserSource, type ExportedFile, type GuidedOutcome } from '../../shared/model/browser-export.ts';
@@ -83,11 +83,20 @@ export function leftExports(folders: readonly string[], since: number): LeftExpo
   }).slice(0, 10);
 }
 
+/** The plain-text passwords are overwritten with zeros before the file goes (best effort: a locked file is only deleted). */
+function overwrite(file: string, size: number): void {
+  try {
+    const fd = openSync(file, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
+    try { for (let at = 0; at < size; at += 65536) writeSync(fd, Buffer.alloc(Math.min(65536, size - at)), 0, Math.min(65536, size - at), at); } finally { closeSync(fd); }
+  } catch { /* read-only or locked: the delete below still tries */ }
+}
+
 /** Deletes the file only while the path still names the file that was looked at; true when it is that file and could not be deleted. */
 function removeSame({ path: file, dev, ino }: LeftExport): boolean {
   try {
     const now = lstatSync(file);
     if (now.isFile() && now.dev === dev && now.ino === ino) {
+      overwrite(file, now.size);
       try { rmSync(file, { force: true }); } catch { return true; } // locked or read-only: the person is told
     }
   } catch { /* already gone */ }

@@ -97,7 +97,7 @@ test('a file that was in a cloud folder: every line about it says to empty it th
 });
 
 test('after Delete it the panel says it is gone, or names what is still there', () => {
-  assert.deepEqual(deletedLine({ deleted: ['a.csv'], left: [] }), { text: 'Deleted.', tone: 'ok' });
+  assert.deepEqual(deletedLine({ deleted: ['a.csv'], left: [] }), { text: 'Deleted', tone: 'ok' });
   assert.deepEqual(deletedLine({ deleted: ['a.csv'], left: [], cloud: 'OneDrive' }), { text: 'Deleted. It was in OneDrive: also empty the OneDrive recycle bin online.', tone: 'ok' });
   assert.deepEqual(deletedLine({ deleted: [], left: ['b.csv'] }), { text: leftLine(['b.csv']), tone: 'error' });
   const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
