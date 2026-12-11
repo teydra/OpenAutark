@@ -26,7 +26,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { isChatModel } from '../../lib/model-fit.ts';
-import { modelShortName as shortName, pickedModel, pickerRows, type PickerRow } from '../../lib/model-name.ts';
+import { modelShortName as shortName, pickedModel, pickerRows, startModelId, type PickerRow } from '../../lib/model-name.ts';
 import { AUTO } from '../../lib/route-preview.ts';
 import { EFFORT_LABEL } from '../live-text.ts';
 
@@ -123,9 +123,12 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   const { settings } = chat;
   // 11.12.2026 (#620 leftover): with nothing suggested for this line the chip names the agent's start model – what the router starts it on,
   // and what the "too small" card's pick writes (ModelPolicy.pin) – instead of "Auto" beside a card that says "Haiku 5.5"
-  const start = agentMap.value.get(agentId)?.modelPolicy?.pin;
-  const chosen = chosenModel(settings, agentId) ?? (start && start !== 'auto' ? start : undefined);
-  const picked = chosen ? pickedModel(chosen) : undefined; // an older chat's full catalog id reads as its model
+  // 11.12.2026 (review of #676): two values. `suggested` is the person's pick for this line and drives the menu (Auto is checked
+  // while nothing is suggested); `start` only fills the label, and only while an account serves it (servesModel – the router's own rule).
+  const suggested = chosenModel(settings, agentId);
+  const start = suggested ? undefined : startModelId(agentMap.value.get(agentId)?.modelPolicy?.pin, models.value, accounts.value);
+  const chosen = suggested ?? start;
+  const picked = suggested ? pickedModel(suggested) : undefined; // an older chat's full catalog id reads as its model
   const effort = settings.efforts?.[agentId] as Effort | undefined;
   const stored = settings.temperatures?.[agentId];
   const temperature = typeof stored === 'number' ? stored : undefined;
@@ -171,9 +174,10 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
           onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
         <div class="model-list">
           {!q && (
-            <button type="button" class="menu-item" role="menuitemradio" aria-checked={!chosen} onClick={() => pick('auto')}>
+            <button type="button" class="menu-item" role="menuitemradio" aria-checked={!suggested} onClick={() => pick('auto')}>
               <span class="menu-label"><span>{AUTO}</span></span>
-              {!chosen && <Icon name="check" size={16} class="menu-check" />}
+              {start && <span class="menu-hint">Start model: {shortName(start)}</span>}
+              {!suggested && <Icon name="check" size={16} class="menu-check" />}
             </button>
           )}
           {rows}

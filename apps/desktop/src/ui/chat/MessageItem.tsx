@@ -93,7 +93,10 @@ function Failure(props: { message: Message; superseded?: boolean }) {
       <div class="model-limit-actions">
         {canChoose && bigger && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
         {canChoose && !bigger && <button type="button" class="button secondary small model-limit-pick" onClick={() => go.settings('models')}>Add a bigger model</button>}
-        <button type="button" class="text-button" disabled={busy || (props.superseded && !bigger)} title={props.superseded ? 'A newer answer of this agent failed the same way' : undefined} onClick={() => void retry()}>Retry</button>
+        {(() => {
+          const stale = props.superseded && !bigger; // a newer card failed the same way and nothing bigger exists: Retry would fail again
+          return <button type="button" class="text-button" disabled={busy || stale} title={stale ? 'A newer try failed the same way. Add a bigger model first.' : undefined} onClick={() => void retry()}>Retry</button>;
+        })()}
       </div>
       {message.meta.error && <details><summary>Details</summary>{message.meta.error}</details>}
     </div>

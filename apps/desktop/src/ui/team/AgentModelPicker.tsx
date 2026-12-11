@@ -71,7 +71,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
               <>
                 <p class="menu-title">No connected model is big enough</p>
                 <button type="button" class="menu-item" role="menuitem" onClick={() => { show(false); go.settings('models'); }}>
-                  <span class="menu-label"><span>Add a model</span></span>
+                  <span class="menu-label"><span>Add a bigger model</span></span>
                 </button>
               </>
             )}

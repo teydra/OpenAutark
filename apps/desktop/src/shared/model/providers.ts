@@ -61,6 +61,15 @@ export const KEY_GONE = 'The saved key is gone.';
 /** The same for a connection whose check found no key at all (engines/http/base.ts). */
 export const KEY_MISSING = 'Add an API key for this connection.';
 
+/**
+ * 11.12.2026: whether `account` is switched on and is one of the accounts that serve `model` (its provider; when the catalog names
+ * accounts, one of them). Signed-out, cooling or failing accounts still serve it – they come back; off ones do not. The one rule
+ * for "a model has an account": the router (routing/unfit.ts hasLiveAccount, pins.ts) and the composer's model chip both call it.
+ */
+export function servesModel(account: Pick<Account, 'id' | 'provider' | 'enabled' | 'state'>, model: Pick<ModelInfo, 'provider' | 'accounts'>): boolean {
+  return account.enabled && account.state !== 'disabled' && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id));
+}
+
 /** The provider refused this connection's key: nothing helps but a new one (routing, the waiting banner and Settings say it). */
 export function keyRefused(account: { auth: string; state: string; checkMessage?: string }): boolean {
   return account.state === 'key_refused' && (account.auth === 'api_key' || account.auth === 'env');

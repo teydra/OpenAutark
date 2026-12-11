@@ -48,6 +48,8 @@ test('a start model whose plan is switched off is no start model: normal routing
     assert.equal(missedChoice(decision), undefined);
   }
   assert.equal(pinned.modelPolicy?.pin, modelId, 'the choice itself stays');
+  // review of #676 (SHOULD 1): nothing is replaced unseen – the log says which agent's start model was passed over
+  assert.ok(h.infos.some((line) => /start model has no account switched on/.test(line.message) && line.data?.agentId === 'ag_1' && line.data?.pin === modelId));
   h.accounts.upsert(account('acc_codex', 'codex'), false);
   const recovered = await h.router.route({ agent: pinned, mode: mode('chat') });
   assert.equal(recovered.accountId, 'acc_codex');

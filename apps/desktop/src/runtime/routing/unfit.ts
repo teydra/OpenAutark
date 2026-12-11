@@ -13,7 +13,7 @@
 
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
 import type { AccountService } from '../contracts/models.ts';
-import { keyRefused, type Account, type ModelInfo } from '../../shared/model/providers.ts';
+import { keyRefused, servesModel, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { engineFor } from '../accounts/candidates.ts';
@@ -119,7 +119,7 @@ export function nothingFits(input: {
 
 /** 11.12.2026: whether any account that serves `model` is switched on (signed out, cooling or failing ones count: they come back; off or removed ones do not). A list that cannot be read: yes. */
 export function hasLiveAccount(s: AccountList, model: ModelInfo): boolean {
-  try { return s.accounts.list().some((account) => account.enabled && account.state !== 'disabled' && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id))); } catch { return true; }
+  try { return s.accounts.list().some((account) => servesModel(account, model)); } catch { return true; }
 }
 
 /** F28: names shown per group of the reason; the rest as "+N" (old keys nobody uses stay out of the way). */

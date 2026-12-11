@@ -181,7 +181,10 @@ export class RouterImpl implements Router {
       const pinned = resolvePin(models, pin.modelId, order);
       // 11.12.2026 (#620 leftover, Sara on 0.3.53): a pin none of whose accounts is switched on (all off, or removed) is no pin: normal
       // routing, and no "pinned model unavailable" for the chat's card to keep saying "<model> did not run" in every new chat
-      if (pinned && !hasLiveAccount(s, pinned)) return undefined;
+      if (pinned && !hasLiveAccount(s, pinned)) {
+        s.log.info('start model has no account switched on - normal routing', { agentId: request.agent.id, pin: pin.modelId, source: pin.source }); // nothing is replaced unseen (turn.ts)
+        return undefined;
+      }
       let why = pinned ? unusable(pinned) : 'unavailable';
       if (!why && (banded || pin.self) && pinned && !inBand(pinned)) why = 'policy';
       const usable = pinned && !why ? (pin.self ? candidates.runs(pinned)?.accounts ?? [] : accountsFor(pinned)) : [];

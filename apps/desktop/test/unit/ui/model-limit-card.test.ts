@@ -4,6 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { sizeLine, supersededCards } from '../../../src/ui/chat/model-limit.ts';
 import { biggerModels } from '../../../src/ui/lib/model-fit.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
@@ -24,6 +27,14 @@ test('6: the card\'s "bigger model" list is the picker\'s: none big enough, only
   assert.deepEqual(biggerModels(all, 50880, 'gemma3:1b'), []);
   assert.deepEqual(biggerModels([...all, model('big', 200000), model('unsaid', undefined)], 50880, 'gemma3:1b').map((m) => m.id), ['big', 'unsaid']);
   assert.deepEqual(biggerModels([model('big', 200000)], 50880, undefined, { runs: [], paid: [] }), [], 'models.runnable narrows it');
+});
+
+test('review of #676 (SHOULD 2, NIT 1): the picker\'s button says "Add a bigger model" like the card; Retry\'s title only while Retry is greyed out', () => {
+  const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/ui');
+  assert.match(readFileSync(path.join(ui, 'team/AgentModelPicker.tsx'), 'utf8'), /<span>Add a bigger model<\/span>/);
+  const item = readFileSync(path.join(ui, 'chat/MessageItem.tsx'), 'utf8');
+  assert.match(item, /const stale = props\.superseded && !bigger;/);
+  assert.match(item, /disabled=\{busy \|\| stale\} title=\{stale \? 'A newer try failed the same way\. Add a bigger model first\.' : undefined\}/);
 });
 
 test('7: an older card is replaced once a newer one of the same agent exists; another agent\'s card and a plain failure are not', () => {

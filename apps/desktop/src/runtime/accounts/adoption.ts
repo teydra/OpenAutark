@@ -16,6 +16,7 @@ import path from 'node:path';
 import type { AccountRepo } from './repo.ts';
 import { homeLoginKey, loginKey, serverKey, whoseKey, type DismissedLogins } from './dismissed.ts';
 import { envKey } from './env-keys.ts';
+import { endpointFor } from '../engines/http/common.ts';
 import { loginUnknown } from './detect.ts';
 import { homeKey, oneLogin, sameEmail, type SharedLogin } from './cli-homes.ts';
 
@@ -43,6 +44,12 @@ export interface AdoptionDeps {
   now(): number;
   /** Demo/test mode: an empty report – real logins are never detected. */
   demo?: boolean;
+}
+
+/** 11.12.2026 (review of #676): the same server whether an account saved it as a root (before 0.3.55) or as root + /v1 – both read through endpointFor. */
+export function sameServer(account: Pick<Account, 'provider' | 'baseUrl'>, server: { provider: Account['provider']; baseUrl: string }): boolean {
+  if (account.baseUrl === server.baseUrl) return true;
+  try { return endpointFor(account) === endpointFor(server); } catch { return false; }
 }
 
 export class Adoption {
@@ -91,7 +98,7 @@ export class Adoption {
       if (own && signInChanged) this.deps.checkOnce(own.id);
     }
     for (const server of report.localServers) {
-      if (gone.has(serverKey(server.provider, server.baseUrl)) || existing.some((a) => a.provider === server.provider && a.baseUrl === server.baseUrl)) continue;
+      if (gone.has(serverKey(server.provider, server.baseUrl)) || existing.some((a) => a.provider === server.provider && sameServer(a, server))) continue;
       this.deps.save(this.deps.blank(server.provider, { auth: 'local', baseUrl: server.baseUrl, state: 'ok', detected: true }));
     }
     const installed = new Set<string>(report.clis.filter((cli) => cli.path).map((cli) => cli.provider)); // a CLI missing at a failed turn may be back
