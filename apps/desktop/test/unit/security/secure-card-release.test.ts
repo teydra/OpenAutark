@@ -97,15 +97,14 @@ test('Secure card in German: "deinem Computer" for the one computer', async () =
   assert.match(notesOf(h)[0], /^Secure mode ist auf deinem Computer an, darum fragt Autark dich zuerst\./);
 });
 
-test('the answer the model reads while the ask waits names Secure mode first and sends the person to the request, not to Settings', async () => {
+test('the answer the model reads while the ask waits names Secure mode first and where to change it, and the request is still the quick way', async () => {
   const h = setup('secure', { commands: 'ask' });
   const text = await textOf(h.sec, step());
   assert.ok(text.startsWith('BLOCKED – not executed. Why: Secure mode holds'), text);
   assert.ok(text.indexOf('Secure mode') < text.indexOf('to-dos'), 'the reason comes before the sentence about the to-dos');
-  assert.match(text, /that Secure mode is why \(the words "Secure mode", also when I write in another language\)/);
+  assert.match(text, /that Secure mode is why \(the words "Secure mode"\), with where to change it: Settings › Security/); // 11.12.2026: the agent's text names the place too
   assert.match(text, /if they tap "Allow once" meanwhile/); // 10.12.2026: the ask ends with the turn, so the answer offers a yes in the chat instead
   assert.match(text, /that I do it when Mia says yes/);
-  assert.doesNotMatch(text, /Settings/, 'the card carries the way to switch');
   assert.match(text, /I never report it as done/);
 });
 

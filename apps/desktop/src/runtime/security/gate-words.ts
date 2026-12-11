@@ -14,20 +14,19 @@ import type { StoredRequest } from './approvals.ts';
 export const BLOCKED = 'BLOCKED – not executed.';
 
 /**
- * A step Secure mode holds: the reason, and – unless the chat already says so – that the person hears it once (the chat is
- * the memory). 09.12.2026 (a tester's real Codex run: 0 of 4 held answers named Secure mode, and one translated the path
- * into an invented "Einstellungen › Sicherheit"): the answer says "Secure mode" in those words and the labels stay the app's
- * English ones, whatever language the answer is in. A refused step (`asked` false: nothing waits) comes with where to
- * switch; one whose request waits does not: the request card itself carries the reason and the way (tasks/approval-todo.ts
- * approvalNotes), and the answer tells the person to open that request (waitingText; 09.12.2026 a first-day user was sent to
- * Settings while the ask stood open).
+ * A step Secure mode holds: the reason, with where to change it – the one text every held, declined and waiting answer uses
+ * (service.ts reasonFor). 09.12.2026 (a tester's real Codex run: 0 of 4 held answers named Secure mode, and one translated
+ * the path into an invented "Einstellungen › Sicherheit"): the answer says "Secure mode" in those words and the labels stay
+ * the app's English ones, whatever language the answer is in. 11.12.2026 (a tester's real Haiku run): the answer text itself
+ * carries the place – only the request card did, so the agent never named it – and after "No" it carries the reason too.
  */
-export function secureReasonText(capability: SecuritySwitch, name: string, asked = false): string {
-  const trust = asked ? 'in Trust AI mode the team does this kind of step alone' : 'Trust AI mode does not close it';
-  const rest = asked
-    ? 'that Secure mode is why (the words "Secure mode", also when I write in another language)'
-    : 'that Secure mode is why (the words "Secure mode"), with where to change it: Settings › Security (Trust AI, or this one switch). Those names stay in English, exactly as the app shows them, also when I write in another language';
-  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; ${trust}. Unless this chat already says so, my answer tells ${name} once, in plain words, ${rest}.`;
+export function secureReasonText(capability: SecuritySwitch, name: string): string {
+  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; Trust AI mode does not close it. Unless this chat already says so, my answer tells ${name} once, in plain words, that Secure mode is why (the words "Secure mode"), with where to change it: Settings › Security (Trust AI, or this one switch). Those names stay in English, exactly as the app shows them, also when I write in another language.`;
+}
+
+/** The same reason a second time in a chat: a short reference, not the sentence again (the person was told above). */
+export function secureAgainText(capability: SecuritySwitch): string {
+  return `Held by Secure mode again ("${SECURITY_LABELS[capability]}") – same as above.`;
 }
 
 /** What every refusal ends with: a step that did not run is never reported as done. */
@@ -36,8 +35,8 @@ export function neverReportDone(name: string): string {
 }
 
 /** The person declined the step (at once or after the call gave up waiting). */
-export function declinedText(summary: string, name: string): string {
-  return `${BLOCKED} ${name} declined "${summary}". ${neverReportDone(name)} Then I go on with what is still open, without working around it.`;
+export function declinedText(summary: string, name: string, secureReason?: string): string {
+  return `${BLOCKED} ${name} declined "${summary}". ${secureReason ? `${secureReason} ` : ''}${neverReportDone(name)} Then I go on with what is still open, without working around it.`;
 }
 
 /**
