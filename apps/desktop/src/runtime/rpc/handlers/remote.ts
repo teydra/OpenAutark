@@ -24,7 +24,7 @@ export function register(table: HandlerTable): void {
     type: 'object',
     description: 'Owner: this device (name, codes, numbers, findable), the devices asking here, and this device\'s own request.',
     properties: {},
-  } }, (_params, ctx) => remoteOf(ctx).state());
+  } }, (_params, ctx) => { const remote = remoteOf(ctx); remote.codesShown?.(); return remote.state(); }); // 11.12.2026: the codes are on screen – the linking window
   table.add('remote.connect', { agent: 'person-secure', secure: true, params: {
     type: 'object',
     description: 'Owner: "Enter a code" – a Company ID or My ID (or the QR\'s link); `name`: the name I propose for my person (Company ID).',

@@ -39,7 +39,7 @@ const rings = new WeakMap<object, Rings>();
 export interface CallParts { log: CallLog; realtime: RealtimeCalls; talker: CallTalker; rings: Rings }
 
 export function createCalls(services: RuntimeServices, options: { connect?: SocketFactory; timers?: Timers; voice?: ChatOpener; fetch?: PushFetch } = {}): CallParts {
-  const log = new CallLog(() => services);
+  const log = new CallLog(() => services, options.timers ?? realTimers);
   const realtime = new RealtimeCalls({ services: () => services, log, connect: options.connect ?? wsConnect, timers: options.timers ?? realTimers, voices: () => voiceCallsOf(services) });
   // Calls rebuilt: the talker's voice joins the call's one voice seam (voice/voice-calls.ts holdTalker) whenever it holds a call;
   // the voice's session opens with the call (decision 7.1) only when the talker is its voice – VoiceCalls decides that on the call's start.

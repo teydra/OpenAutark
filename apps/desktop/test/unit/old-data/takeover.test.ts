@@ -69,6 +69,9 @@ function setup(options: { oldKey?: Buffer; key?: Buffer; old?: (dir: string, key
         return todo;
       },
       get: (id: string) => todos.get(id),
+      list: (filter: { status?: string[]; clientIdPrefix?: string } = {}) => [...todos.values()].filter((todo) => (!filter.status || filter.status.includes(todo.status))
+        && (!filter.clientIdPrefix || [...clientIds].some(([key, id]) => id === todo.id && key.startsWith(filter.clientIdPrefix!)))),
+      finish: (id: string, input: { status: string; summary: string }) => Object.assign(todos.get(id)!, { status: input.status, result: { summary: input.summary } }),
     },
   } as unknown as TakeoverServices & Parameters<typeof askConsent>[0];
   return { s, dir, data, oldDir, workspace, stored, groups, todos, settings, log, cleanup };
@@ -335,6 +338,34 @@ test('bridge: a swap the start refused is told in one line and asked again while
   assert.equal(told.widget, undefined);
   assert.equal(askConsent(f.s), undefined);
 });
+
+// Windows proof 0.3.52 (21.1.95 c): bring back, then switch back left the fresh data with the same question twice – the
+// switch-back set a new folder aside, its takeover wrote a new marker, and the question of the earlier folder stayed open.
+test('bring back, switch back, bring back again: one open question per data set, never two', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  const key = randomBytes(32);
+  await takeOverOldData(f.s);
+  const first = askConsent(f.s) as unknown as Todo;
+  assert.equal(first.title, QUESTION);
+  const open = () => [...f.todos.values()].filter((todo) => todo.title === QUESTION && todo.status === 'open');
+  for (const round of [1, 2]) {
+    // The start after a swap sets the folder of what was active aside, under a new name, with a new note.
+    const aside = path.join(f.dir, `Company-old-2026-12-11T08-3${round}-00`);
+    writeOldFolder(aside, key);
+    (f.s.clock as { now: () => number }).now = () => NOW + round * 60_000; // time passes: the question's client id follows the takeover's time
+    writeFileSync(path.join(f.data, OLD_PROFILE_FILE), JSON.stringify({ reason: 'restored', schema: SCHEMA_VERSION, path: aside, at: NOW + round }));
+    assert.ok(await takeOverOldData(f.s), `round ${round}: the new folder gets its takeover`);
+    const asked = askConsent(f.s) as unknown as Todo;
+    assert.ok(asked, `round ${round}: the new folder is asked about`);
+    assert.deepEqual(open().map((todo) => todo.id), [asked.id], `round ${round}: only the question of the folder set aside now is open`);
+    assert.equal(readMarker(f.data)?.consentTaskId, asked.id);
+    assert.equal(askConsent(f.s), undefined, 'asked once');
+    assert.equal(await takeOverOldData(f.s), undefined, 'taken over once');
+  }
+  assert.equal(first.status, 'dropped', 'the earlier question is closed, not left to answer into nothing');
+});
+
 test('bridge: a folder brought back that holds a marker of an earlier folder takes over from the one its note names now', async (t) => {
   const f = setup({ reason: 'restored' });
   t.after(f.cleanup);
