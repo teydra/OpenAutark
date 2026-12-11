@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { readConnectors } from '../../../src/runtime/apps/connectors.ts';
-import { addLine, holdsSecret, movedSecrets, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, UNENCRYPTED, withEntries } from '../../../src/ui/settings/apps-files.ts';
+import { addLine, holdsSecret, movedSecrets, namedValues, nameFromAddress, pastedServers, pasteBlock, pasteLine, secretSpots, UNENCRYPTED, withEntries } from '../../../src/ui/settings/apps-files.ts';
 
 function read(mcp: string) {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'apps-paste-'));
@@ -119,4 +119,13 @@ test('3.1.138: one line before connecting a plain http:// home address – not e
   }
   const two = pastedServers('{"mcpServers": {"ha": {"url": "http://192.168.1.5:8123/api/mcp"}, "ha2": {"url": "http://10.0.0.2/mcp"}}}').servers;
   assert.equal(pasteLine(two), `Adds ha, ha2 · ${UNENCRYPTED}`);
+});
+
+test('3.1.215: a pasted public http:// server is stopped like a typed one; home, this PC, https and commands go in', () => {
+  const block = (text: string) => pasteBlock(pastedServers(text).servers);
+  assert.equal(block('{"pub": {"url": "http://example.com/mcp"}}'), 'pub: This address needs https://. Plain http:// works only in your home network.');
+  assert.match(block('{"lan": {"url": "http://192.168.1.20:8123/mcp"}, "pub": {"serverUrl": "http://8.8.8.8/mcp"}}'), /^pub: /, 'the refused one is named');
+  for (const ok of ['{"lan": {"url": "http://homeassistant.local:8123/mcp"}}', '{"me": {"url": "http://localhost:3000/mcp"}}', '{"s": {"url": "https://mcp.example.com/mcp"}}', '{"c": {"command": "npx", "args": ["x"]}}']) {
+    assert.equal(block(ok), '', ok);
+  }
 });

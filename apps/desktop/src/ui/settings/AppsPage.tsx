@@ -1,6 +1,6 @@
 // Settings › Apps: the connected apps, read from <data>/connectors/mcp.json and mail.json (apps.list), each with its address and
 // status in one reserved line, one action in a fixed cell and its on/off switch; the menu offers tools, a token, the file
-// view (mcp.json / mail.json in the pane) and Remove. Structured apps.* calls mutate named entries. The list is the one the
+// view (mcp.json / mail.json in the pane) and Remove; 3.1.215: Remove is a quiet button on the row too (the menu keeps it). Structured apps.* calls mutate named entries. The list is the one the
 // settings search reads (settings-lists.ts appList): apps.changed and every reconnect read it again.
 // Sign-in and stdio commands run on the PC: on the desktop the sign-in page opens in the system browser; 16.11.2026 on the
 // owner's phone (it manages the PC's files, files.writePath) it opens in the PC's pane, which the phone's sheet shows
@@ -58,6 +58,7 @@ function AppRow(props: { app: ConnectedApp; onChanged: () => void; onTools: () =
       <span class="account-slot">
         {action && (action.kind === 'page' || can('apps.reconnect')) && <ActionButton label={action.label} busy={busy || action.wait} onClick={press} />}
       </span>
+      {canRemove && <button type="button" class="button ghost small danger" aria-label={`Remove ${app.name}`} onClick={() => void remove()}>Remove</button>}
       {canToggle && <Toggle label={`${app.name} on`} checked={app.status !== 'off'} onChange={setOn} />}
     </Row>
   );

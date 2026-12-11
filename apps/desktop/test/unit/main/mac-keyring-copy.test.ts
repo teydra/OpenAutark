@@ -7,7 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { askInWindow, awaitMacKeyringCopy, DENIED_BOX, deniedPage, guideOrigin, keychainDenied, waitingPage, type CopyResult, type DeniedStart, type DeniedWindow } from '../../../src/main/mac-keyring-copy.ts';
+import { askInWindow, type BoxWindow } from '../../../src/main/box-in-window.ts';
+import { awaitMacKeyringCopy, DENIED_BOX, deniedBox, deniedPage, guideOrigin, keychainDenied, waitingPage, type CopyResult, type DeniedStart } from '../../../src/main/mac-keyring-copy.ts';
 import { KEYRING_MARKER, finishKeyringCopy, mayCopyKeyring, readMarker } from '../../../src/main/keyring-name.ts';
 import { moveAsideOldProfile } from '../../../src/main/old-profile.ts';
 import { OLD_FOLDER, OLD_PROFILE_FILE } from '../../../src/shared/model/old-profile.ts';
@@ -92,11 +93,14 @@ function fakeWindow() {
   const listeners: Record<string, (...args: never[]) => void> = {};
   let url = '';
   let shown = false;
-  const window: DeniedWindow = {
+  let destroyed = false;
+  const window: BoxWindow = {
     loadURL: async (address) => { url = address; },
     once: (event, listener) => { listeners[event] = listener; },
     on: (event, listener) => { listeners[event] = listener; },
     show: () => { shown = true; },
+    close: () => { if (!destroyed) { destroyed = true; listeners.closed?.(); } },
+    isDestroyed: () => destroyed,
     webContents: { on: (event, listener) => { listeners[event] = listener as never; } },
   };
   return {
@@ -109,14 +113,14 @@ function fakeWindow() {
       (listeners['will-navigate'] as (event: { preventDefault(): void }, url: string) => void)({ preventDefault: () => { stopped = true; } }, to);
       return stopped;
     },
-    close: () => (listeners.closed as () => void)(),
+    close: () => window.close(),
   };
 }
 
 test('the box is a page in an ordinary window (a native box made macOS refuse Dock quits): its buttons answer, closing quits', async () => {
   const pick = (page: string, label: string) => page.match(new RegExp(`location\\.href='([^']+)'">${label}<`))![1]!;
   const tryAgain = fakeWindow();
-  const asked = askInWindow(tryAgain.window);
+  const asked = askInWindow(tryAgain.window, deniedBox());
   assert.equal(tryAgain.shown(), false, 'no empty window before the page is drawn');
   tryAgain.ready();
   assert.ok(tryAgain.shown());
@@ -128,12 +132,12 @@ test('the box is a page in an ordinary window (a native box made macOS refuse Do
   assert.equal(await asked, DENIED_BOX.defaultId);
 
   const quit = fakeWindow();
-  const askedQuit = askInWindow(quit.window);
+  const askedQuit = askInWindow(quit.window, deniedBox());
   quit.navigate(pick(quit.page(), 'Quit Autark'));
   assert.equal(await askedQuit, DENIED_BOX.cancelId);
 
   const closed = fakeWindow();
-  const askedClosed = askInWindow(closed.window);
+  const askedClosed = askInWindow(closed.window, deniedBox());
   closed.close();
   assert.equal(await askedClosed, DENIED_BOX.cancelId);
   assert.match(deniedPage(), /e\.key==='Escape'\)location\.href='[^']+1'/, 'Escape is Quit');
@@ -156,7 +160,7 @@ function pendingCopy(acceptCopy = () => true) {
 
 test('a concurrent request has only Quit and cannot trigger Try again', async () => {
   const box = fakeWindow();
-  const result = askInWindow(box.window, 'busy');
+  const result = askInWindow(box.window, deniedBox('busy'));
   assert.match(deniedPage('busy'), /Another Autark window/);
   assert.doesNotMatch(deniedPage('busy'), /Try again/);
   box.navigate('https://autark.invalid/pick/0');
