@@ -1,5 +1,5 @@
 // 25.11.2026: the anonymous usage count (runtime/usage) – README › What Autark counts, stated as assertions: at most one
-// count per UTC hour, none without use, no switch (a stored usage.count false is ignored), `dev` and `d<k>` (days used of
+// count per UTC hour, none without use, one switch (settings.usage.count, 10.12.2026: false stops the count; AUTARK_NO_COUNT wins), `dev` and `d<k>` (days used of
 // the last 7, 08.12.2026) only on the first count of a UTC day, the list of days kept only on the PC, a request
 // that carries only the allowed fields and no identifier, nothing from a build that is not packaged, a lost count is not
 // retried, and two companies of one PC are one device.
@@ -78,20 +78,30 @@ test('no use, no count: starting the service and letting hours pass sends nothin
   r.clean();
 });
 
-test('always on (02.12.2026): an old settings file with usage.count false, or a later change of it, does not stop the count', async () => {
+test('one switch (10.12.2026): settings.usage.count false stops the count at once, true or never set counts, AUTARK_NO_COUNT wins either way', async () => {
   const r = rig();
   r.count.touch(); await r.settle();
-  assert.equal(r.calls.length, 1);
+  assert.equal(r.calls.length, 1, 'never set: on');
   r.setSwitch(false);
-  assert.equal(existsSync(r.file()), true, 'the remembered hour stays');
   r.at(T0 + 2 * 3_600_000);
   r.count.touch(); r.count.touch(); await r.settle();
-  assert.equal(r.calls.length, 2, 'a stored false is ignored');
+  assert.equal(r.calls.length, 1, 'off: nothing is sent');
+  assert.equal(readFileSync(r.file(), 'utf8'), '2026-11-25T15', 'off: the state file is not touched');
+  r.setSwitch(true);
+  r.count.touch(); await r.settle();
+  assert.equal(r.calls.length, 2, 'on again: the next touch counts');
   r.clean();
   const off = rig({ on: false });
   off.count.touch(); await off.settle();
-  assert.equal(off.calls.length, 1);
+  assert.equal(off.calls.length, 0, 'a PC that starts with the switch off never counts');
   off.clean();
+  const forced = rig();
+  try {
+    process.env.AUTARK_NO_COUNT = '1';
+    forced.setSwitch(true);
+    forced.count.touch(); await forced.settle();
+    assert.equal(forced.calls.length, 0, 'the test override wins over an on switch');
+  } finally { delete process.env.AUTARK_NO_COUNT; forced.clean(); }
 });
 
 test('`dev` and `d<k>` are added only on the first count of a UTC day', async () => {

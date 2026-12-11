@@ -40,6 +40,7 @@ public final class UsageCounterTest {
         oneCountPerHour();
         noUseNoCount();
         switchOff();
+        oneValueWithThePc();
         devOnlyOnTheFirstCountOfTheDay();
         daysUsedOfTheLastSeven();
         olderAndDamagedState();
@@ -89,6 +90,31 @@ public final class UsageCounterTest {
         off.prefs.put(UsageCounter.ON, "0");
         off.counter.touch();
         same(0, off.posts.size(), "a phone that has it off never sends");
+    }
+
+    /** 10.12.2026: the phone's switch is a copy of the PC's one value: adopt follows it, a tick or an old 'off' is pending until carried. */
+    private static void oneValueWithThePc() {
+        Rig fresh = new Rig();
+        check(fresh.counter.on() && !fresh.counter.pending(), "a new phone: on by default, nothing to carry over (the default is unchanged)");
+        fresh.counter.adopt(false);
+        check(!fresh.counter.on() && !fresh.counter.pending(), "off on another device: the phone follows and has nothing pending");
+        fresh.counter.touch();
+        same(0, fresh.posts.size(), "off on another device: this phone sends no count");
+        fresh.counter.adopt(true);
+        fresh.counter.touch();
+        same(1, fresh.posts.size(), "on again: it counts again");
+        Rig older = new Rig();
+        older.prefs.put(UsageCounter.ON, "0"); // an 'off' from before the shared value
+        check(older.counter.pending(), "an old off is to be carried over to the PC once");
+        older.counter.adopt(false);
+        check(!older.counter.pending(), "carried: no longer pending");
+        older.counter.adopt(true);
+        check(older.counter.on() && !older.counter.pending(), "later turned on at the PC: the phone follows, the old off does not come back");
+        Rig tick = new Rig();
+        tick.counter.set(true);
+        check(tick.counter.pending(), "a tick on the phone's first screen is pending, also when it is on");
+        tick.counter.adopt(true);
+        check(!tick.counter.pending(), "and carried");
     }
 
     private static void devOnlyOnTheFirstCountOfTheDay() {

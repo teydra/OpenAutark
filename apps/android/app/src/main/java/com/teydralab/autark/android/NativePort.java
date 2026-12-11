@@ -20,8 +20,8 @@
 // (the phone hears dictation itself): the page's 'hear' {id, data (base64), mime, language} – a dictation piece – goes to
 // the person's ChatGPT plan from here (phoneuse/PlanHearing over the company's UseLink, on a thread of its own) and is
 // answered 'heard' {id, text} or {id, error} (the page then sends it to the PC as before); 'status' says hear:true so
-// the page knows. Owner 25.11.2026 (anonymous usage count): the page's 'usage' {on?} sets this phone's switch (usage/UsageCount) and every 
-// 'usage' {on, text} goes to the page – to each new one, and as the answer – so Settings › Security shows the phone's own switch.
+// the page knows. Owner 25.11.2026 (anonymous usage count): 10.12.2026: the page's 'usage' {on, carried} hands over the PC's one value, which this phone keeps as its copy
+// (usage/UsageCount.adopt); every 'usage' {on, pending} goes to the page – to each new one, and as the answer – so the page can carry a tick or an old 'off' of this phone to the PC.
 // 28.11.2026 (task_ce8270pp, "Include phone audio"): 'phoneAudio' {on?} sets the phone's switch (phoneuse/PhoneAudio) and
 // {t:'phoneAudio', on, available, title, text} goes to every new page and as the answer (Settings › General); the page's
 // dictation with the switch on sends 'mix.start' {id} – Android's question for the take (PhoneAudioAsk), then the
@@ -68,7 +68,6 @@ import com.teydralab.autark.android.relay.Json;
 import com.teydralab.autark.android.relay.PageLink;
 import com.teydralab.autark.android.relay.PhoneConnection;
 import com.teydralab.autark.android.usage.UsageCount;
-import com.teydralab.autark.android.usage.UsageText;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -168,9 +167,9 @@ final class NativePort {
         routeWatch = CallAudioRoute.watch(activity, main, () -> send(CallAudioRoute.message(activity, null))); // a headset comes or goes: the page's audio picker hears
     }
 
-    /** Owner 25.11.2026: this phone's anonymous usage count – the switch and its words – to the page, which shows it in Settings › Security and answers a tap with {t:'usage', on}. */
+    /** 10.12.2026: this phone's copy of the one usage-count switch, and whether the PC has yet to hear it, to the page (ui/pwa/usage-sync.ts), which answers with {t:'usage', on, carried:true}. */
     private void sendUsage() {
-        try { send(new JSONObject().put("t", "usage").put("on", UsageCount.on(activity)).put("text", UsageText.SENTENCE)); } catch (JSONException ignored) { /* never for these values */ }
+        try { send(new JSONObject().put("t", "usage").put("on", UsageCount.on(activity)).put("pending", UsageCount.pending(activity))); } catch (JSONException ignored) { /* never for these values */ }
     }
 
     /** The ring whose Accept was tapped on this phone ('' when none): the page answers an accept address only for this call. */
@@ -393,7 +392,7 @@ final class NativePort {
             case "wake": { String id = text(in, "id"); if (id != null) listener.wake(id, text(in, "key"), text(in, "name")); break; }
             case "shot": shot(); break;
             case "clip": { String id = text(in, "id"); if (id != null) ClipPicture.read(activity, id, this::clip); break; }
-            case "usage": if (in.has("on")) UsageCount.set(activity, in.optBoolean("on")); sendUsage(); break;
+            case "usage": if (in.has("on") && in.optBoolean("carried")) UsageCount.adopt(activity, in.optBoolean("on")); sendUsage(); break;
             case "hear": hear(text(in, "id"), text(in, "data"), text(in, "mime"), text(in, "language")); break;
             case "voice.live": voice(in.optBoolean("on"), text(in, "kind"), in.optBoolean("connected")); break;
             case "call.audioRoute": send(CallAudioRoute.set(activity, text(in, "route"))); break;

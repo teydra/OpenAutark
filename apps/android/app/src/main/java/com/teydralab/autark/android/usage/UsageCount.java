@@ -1,5 +1,5 @@
 // Owns: the Android side of the anonymous usage count (owner 25.11.2026, README › What Autark counts): the prefs 'usage'
-// (the switch, and the last hour counted with the earlier days of the last 7), the counter's address from assets/usage/receiver.json (the project and public web
+// (the switch – this phone's copy of the one value of all the person's devices – and the last hour counted with the earlier days of the last 7), the counter's address from assets/usage/receiver.json (the project and public web
 // key of the feedback receiver – app/build.gradle copies it from apps/desktop/resources/feedback; no secret), one worker
 // thread and the one POST. MainActivity calls resumed() when the app comes to the front and paused() when it leaves: in
 // front, touch() runs at once and every 15 minutes (the hour is UsageCounter's); in the background nothing runs at all.
@@ -73,14 +73,23 @@ public final class UsageCount {
         }
     }
 
-    /** The switch (settings: Anonymous usage count); on unless the person turned it off. */
+    /** The switch ("Count my use anonymously"): this phone's copy of the PC's value; on unless it was turned off. */
     public static boolean on(Context context) { return counter(context).on(); }
 
-    /** The switch changes: off sends nothing from now on and drops the stored hour and days at once. */
+    /** The person's tick on the first screen: off sends nothing from now on and drops the stored hour and days at once; the PC hears it through the page. */
     public static void set(Context context, boolean on) {
         counter(context).set(on);
         if (!on) HANDLER.removeCallbacks(TICK);
     }
+
+    /** The PC's value, handed over by the page: the same effect, nothing pending. */
+    public static void adopt(Context context, boolean on) {
+        counter(context).adopt(on);
+        if (!on) HANDLER.removeCallbacks(TICK);
+    }
+
+    /** Whether the PC has yet to hear this phone's value. */
+    public static boolean pending(Context context) { return counter(context).pending(); }
 
     /** The app came to the front: counts this hour once, and again each new hour while it stays there. Main thread. */
     public static void resumed(Context context) {
