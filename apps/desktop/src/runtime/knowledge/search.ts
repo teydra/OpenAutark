@@ -54,7 +54,7 @@ export async function noteHits(vectors: MemoryVectors | undefined, index: WordIn
   let found: Awaited<ReturnType<MemoryVectors['rank']>>;
   try {
     found = await vectors.rank({
-      query: text, limit,
+      query: text, limit: Math.max(1, limit - exact.length), // the exact hits stand first, so the words' top five must fit in the places left
       words: ranked.map(({ item, score }) => ({ key: noteKey(item), score, ...(holdsAll(item, tokens) ? { full: true as const } : {}) })),
       docs: [...byKey].map(([key, item]) => meaningDoc(key, key, meaningText({ title: item.title, description: item.description, body: item.body }))),
     });

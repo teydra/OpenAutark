@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { unit, type Embedder } from '../../../src/runtime/vectors/embedders.ts';
-import { fuse, meaningDoc, meaningText, MEANING_WEIGHT, NO_MODEL, WORD_GUARD } from '../../../src/runtime/vectors/meaning.ts';
+import { fuse, meaningDoc, meaningText, KEEP_WITHIN, KEEP_WORDS, MEANING_WEIGHT, NO_MODEL, WORD_GUARD } from '../../../src/runtime/vectors/meaning.ts';
 import { vectorSystem } from '../../../src/runtime/vectors/create.ts';
 import { CHUNK_CHARS } from '../../../src/runtime/vectors/chunk.ts';
 import { VectorStore } from '../../../src/runtime/vectors/store.ts';
@@ -80,27 +80,55 @@ test('fuse: a paraphrase gains, an exact word hit keeps its lead, a hit without 
 const noise = (): Map<string, number> => new Map(Array.from({ length: 60 }, (_, index) => [`other${String(index).padStart(2, '0')}`, 0.45 - index * 0.001] as [string, number]));
 const keys = (hits: ReadonlyArray<{ key: string }>): string[] => hits.map((hit) => hit.key);
 
-test('fuse, guard always: no text the words missed ranks above the words\' first hit – Vera\'s three counter-examples (PR #678 review)', () => {
-  // A: one exact word hit with a cosine (0.38) below the best 50 of the meaning side (0.39–0.45): it stays #1, whatever the weight
+/** Every note the words rank in their top 5 is within the first 8 results – the rule (Stanislaus 11.12.2026; Konrad 18:30). */
+const keepsWords = (words: ReadonlyArray<{ key: string }>, hits: ReadonlyArray<{ key: string }>, label: string) => {
+  const top8 = keys(hits).slice(0, 8);
+  for (const word of words.slice(0, 5)) assert.ok(top8.includes(word.key), `${label}: ${word.key} must stay in the top 8, got ${keys(hits).join(', ')}`);
+};
+
+test('fuse, the clamp: every note the words rank in their top 5 stays in the returned top 8 – Vera\'s three counter-examples (PR #678 review)', () => {
+  // A: one exact word hit with a cosine (0.38) below the best 50 of the meaning side (0.39–0.45): it never leaves the top 8, whatever the weight
   const exact = new Map(noise()).set('exact', 0.38);
   for (const weight of [0.5, 0.7, 0.85, 1]) {
-    const a = fuse([{ key: 'exact', score: 1 }], exact, 8, { weight, guard: 'always' });
-    assert.equal(a[0].key, 'exact', `weight ${weight}: ${keys(a).join(', ')}`);
+    const a = fuse([{ key: 'exact', score: 1 }], exact, 8, { weight });
+    keepsWords([{ key: 'exact' }], a, `A, weight ${weight}`);
     assert.equal(a.length, 8);
-    assert.ok(a.slice(1).every((hit) => hit.byMeaning), 'the meaning-only notes follow');
   }
-  // B: word scores 1.00 and 0.99 are two equal hits, not 1 and 0; meaning-only notes at 0.53–0.55 never pass w1 (w2 does: it is a word hit with a better cosine)
-  const b = fuse([{ key: 'w1', score: 1 }, { key: 'w2', score: 0.99 }], new Map([['w1', 0.30], ['w2', 0.52], ['m1', 0.55], ['m2', 0.54], ['m3', 0.53], ['low', 0.10]]), 5, { weight: 0.7, guard: 'always' });
-  assert.deepEqual(keys(b).slice(0, 3), ['w2', 'w1', 'm1']);
-  assert.equal(fuse([{ key: 'w1', score: 1 }, { key: 'w2', score: 0.99 }], new Map([['w1', 0.5], ['w2', 0.5]]), 2).length, 2);
-  assert.deepEqual(keys(fuse([{ key: 'w1', score: 1 }, { key: 'w2', score: 0.99 }], new Map([['w1', 0.5], ['w2', 0.5]]), 2)), ['w1', 'w2'], 'two word hits at 1.00 and 0.99 and the same cosine keep their order');
-  // C: words 1 / 0.5 / 0.4, cosines .40/.41/.60; meaning-only .62/.61: the words' #1 stays above both
-  const c = fuse([{ key: 'w1', score: 1 }, { key: 'w2', score: 0.5 }, { key: 'w3', score: 0.4 }], new Map([['w1', 0.40], ['w2', 0.41], ['w3', 0.60], ['m1', 0.62], ['m2', 0.61], ['floor', 0.20]]), 3, { weight: 0.7, guard: 'always' });
-  assert.deepEqual(keys(c), ['w3', 'w1', 'm1']);
-  assert.ok(keys(fuse([{ key: 'w1', score: 1 }], new Map([['w1', 0.1], ['m1', 0.9]]), 2, { guard: 'always' })).indexOf('w1') === 0, 'a lone word hit stays first even against a perfect cosine');
+  // B: word scores 1.00 and 0.99 are two equal hits, not 1 and 0; the meaning-only notes at 0.53–0.55 may pass them, but both stay in the top 8
+  const bWords = [{ key: 'w1', score: 1 }, { key: 'w2', score: 0.99 }];
+  const b = fuse(bWords, new Map([['w1', 0.30], ['w2', 0.52], ['m1', 0.55], ['m2', 0.54], ['m3', 0.53], ['low', 0.10]]), 5, { weight: 0.7 });
+  keepsWords(bWords, b, 'B');
+  assert.equal(fuse(bWords, new Map([['w1', 0.5], ['w2', 0.5]]), 2).length, 2);
+  assert.deepEqual(keys(fuse(bWords, new Map([['w1', 0.5], ['w2', 0.5]]), 2)), ['w1', 'w2'], 'two word hits at 1.00 and 0.99 and the same cosine keep their order');
+  // C: words 1 / 0.5 / 0.4, cosines .40/.41/.60; meaning-only .62/.61 – with the places for only 3, the three word hits fill them
+  const cWords = [{ key: 'w1', score: 1 }, { key: 'w2', score: 0.5 }, { key: 'w3', score: 0.4 }];
+  const c = fuse(cWords, new Map([['w1', 0.40], ['w2', 0.41], ['w3', 0.60], ['m1', 0.62], ['m2', 0.61], ['floor', 0.20]]), 3, { weight: 0.7 });
+  assert.deepEqual(keys(c).sort(), ['w1', 'w2', 'w3'], 'limit 3: the words\' three hits keep all three places');
+  const c8 = fuse(cWords, new Map([['w1', 0.40], ['w2', 0.41], ['w3', 0.60], ['m1', 0.62], ['m2', 0.61], ['floor', 0.20]]), 8, { weight: 0.7 });
+  keepsWords(cWords, c8, 'C');
+  // an exact word hit may become #2 or #3 – and no longer a pinned #1: a lone word hit against a perfect cosine
+  const lone = fuse([{ key: 'w1', score: 1 }], new Map([['w1', 0.1], ['m1', 0.9]]), 2);
+  assert.deepEqual(keys(lone), ['m1', 'w1'], 'a strong meaning hit may take first place; the word hit is second, not lost');
 });
 
-test('fuse, guard none: a paraphrase may take the first place; guard strong: only when the words\' first hit is not clearly the answer', () => {
+test('fuse, the clamp: a words\' #5 note that the meaning would push to place 19 lands within the top 8', () => {
+  const words = [{ key: 'w1', score: 1 }, { key: 'w2', score: 0.9 }, { key: 'w3', score: 0.8 }, { key: 'w4', score: 0.7 }, { key: 'w5', score: 0.6 }];
+  const meaning = new Map<string, number>(words.map((word) => [word.key, 0.1] as [string, number]));
+  for (let index = 0; index < 20; index++) meaning.set(`m${String(index).padStart(2, '0')}`, 0.9 - index * 0.005);
+  const wide = fuse(words, meaning, 30, { weight: 0.7 });
+  // with the whole list shown (limit 30), w5 stays where the clamp puts it: the last place of the top 8
+  assert.equal(keys(wide).indexOf('w5'), 7, `w5 at 7 in ${keys(wide).join(', ')}`);
+  const top8 = fuse(words, meaning, 8, { weight: 0.7 });
+  keepsWords(words, top8, '5→19');
+  assert.deepEqual(keys(top8).filter((key) => key.startsWith('w')), ['w1', 'w2', 'w3', 'w4', 'w5'], 'the words\' own order among those kept');
+  assert.equal(top8.length, 8);
+  // the scores never rise down the list
+  for (let index = 1; index < top8.length; index++) assert.ok(top8[index].score <= top8[index - 1].score, `score ${index}`);
+  // fewer results than 8: nothing to move
+  assert.deepEqual(keys(fuse(words.slice(0, 2), new Map([['w1', 0.1], ['w2', 0.1], ['m1', 0.9]]), 8)).sort(), ['m1', 'w1', 'w2']);
+});
+
+test('fuse, guards: a paraphrase may take the first place by default; guard always never lets it; guard strong: only when the words\' first hit is not clearly the answer', () => {
   const words = [{ key: 'weak', score: 1 }];
   const meaning = new Map([['weak', 0.2], ['ship', 0.8], ['z', 0.1]]);
   const none = fuse(words, meaning, 3, { guard: 'none' });
@@ -115,8 +143,10 @@ test('fuse, guard none: a paraphrase may take the first place; guard strong: onl
   assert.deepEqual(keys(fuse(words, meaning, 3, { guard: 'strong' }))[0], 'weak', 'one word hit alone leads');
 });
 
-test('fuse: the word guard of this version is always and each model brings its own weight', () => {
-  assert.equal(WORD_GUARD, 'always');
+test('fuse: there is no first-place pin in this version (guard none, the clamp keeps the words\' top 5) and each model brings its own weight', () => {
+  assert.equal(WORD_GUARD, 'none');
+  assert.equal(KEEP_WORDS, 5);
+  assert.equal(KEEP_WITHIN, 8);
   assert.equal(MEANING_WEIGHT, 0.7);
 });
 

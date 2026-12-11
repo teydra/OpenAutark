@@ -265,9 +265,9 @@ test('searching = the words over the caller\'s folders, re-ranked by meaning; a 
   assert.ok(docs.includes(key(own.id)) && docs.includes(key(branch.id)) && docs.includes(key(company.id)));
   assert.ok(!docs.includes(key(other.id)) && !docs.includes(key(ended.id)), 'another agent\'s note and a past one are no candidates');
   assert.ok(vectors.ranks[0].words.length > 0 && vectors.ranks[0].words.every((word) => word.full === true), 'a word hit that holds every query word says so (the guard \'strong\' reads it)');
-  assert.deepEqual(hits.map((hit) => hit.item.id), [own.id, branch.id, company.id], 'the fusion: the words\' first hit stays first (word guard), the clear semantic match right after it');
-  assert.match(hits[0].why, /^matches 'plan' · saved /);
-  assert.match(hits[1].why, /^similar meaning · saved /, 'found by its meaning alone');
+  assert.deepEqual(hits.map((hit) => hit.item.id), [branch.id, own.id, company.id], 'the fusion: the clear semantic match may take first place; the words\' first hit follows and stays in the list (no pin)');
+  assert.match(hits[0].why, /^similar meaning · saved /, 'found by its meaning alone');
+  assert.match(hits[1].why, /^matches 'plan' · saved /);
   assert.equal(hits[0].score, 1);
   assert.deepEqual((await store.search({ text: 'plan', agentId: 'ag_a', kinds: ['plan'] })).map((hit) => hit.item.id), [own.id]);
 });
