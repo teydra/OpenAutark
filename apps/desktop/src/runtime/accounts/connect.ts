@@ -14,7 +14,8 @@ import { envKeyProblem } from './env-keys.ts';
 
 export interface SecretPort {
   save(input: { label: string; kind: SecretInfo['kind']; value: string; hint?: string }): Promise<{ id: string }>;
-  read(id: string): Promise<string | undefined>; // in-process only (HTTP engines)
+  /** In-process only (HTTP engines). `as`: the agent a call is made for – its use of the entry is judged like any tool's (a refusal throws); absent: the app's own read. */
+  read(id: string, as?: string): Promise<string | undefined>;
   remove(id: string): void;
   /** Konrad #1453: whether the catalog holds this entry now (synchronous; absent: not known, nothing is passed over). */
   has?(id: string): boolean;
@@ -35,8 +36,8 @@ export function handleId(value: string | undefined): string | undefined {
 export const vaultId = (secretId: string): string => handleId(secretId) ?? secretId;
 
 /** The value a handle stands for, or the clear error when no entry holds one. */
-export async function handleValue(handle: string, secrets: Pick<SecretPort, 'read'>): Promise<string> {
-  const value = await secrets.read(vaultId(handle));
+export async function handleValue(handle: string, secrets: Pick<SecretPort, 'read'>, as?: string): Promise<string> {
+  const value = await secrets.read(vaultId(handle), as);
   if (!value) throw new WorkforceError('bad_request', `No stored value for ${handle.trim()}. Check the handle with the secrets list.`);
   return value;
 }
@@ -47,8 +48,19 @@ export function mustFit(key: string | undefined, target: Pick<Account, 'provider
   if (problem) throw new WorkforceError('bad_request', problem);
 }
 
-/** Checks a key, server or environment-key connection; a typed key goes to the vault first, a handle stays a handle. */
-export async function connection(input: ConnectionInput, deps: { env: NodeJS.ProcessEnv; secrets: Pick<SecretPort, 'save' | 'read'> }): Promise<Connection> {
+/**
+ * `SecretPort.read` over the vault's `use`: the app's own read (no `as`) gets the value or undefined; a read made for an agent (`as`)
+ * is judged by the vault like web.fetch's or shell.exec's handle – a refusal (Secure mode: card data) is thrown, never turned into "no value".
+ */
+export function vaultReader(use: (id: string, agentId: string) => Promise<string>, ownId: string): SecretPort['read'] {
+  return async (id, as) => {
+    try { return await use(id, as ?? ownId); }
+    catch (error) { if (as && error instanceof WorkforceError && error.code === 'forbidden') throw error; return undefined; }
+  };
+}
+
+/** Checks a key, server or environment-key connection; a typed key goes to the vault first, a handle stays a handle. `as`: the agent that adds it (see SecretPort.read). */
+export async function connection(input: ConnectionInput, deps: { env: NodeJS.ProcessEnv; secrets: Pick<SecretPort, 'save' | 'read'>; as?: string }): Promise<Connection> {
   const { provider } = input;
   if (input.envVar !== undefined) {
     if (input.apiKey || input.baseUrl) throw new WorkforceError('bad_request', 'Use either the key from the environment or your own key and server.');
@@ -65,7 +77,7 @@ export async function connection(input: ConnectionInput, deps: { env: NodeJS.Pro
   if (!local && provider !== 'compatible' && provider !== DECISION_PROVIDER && !input.apiKey) throw new WorkforceError('bad_request', 'Enter an API key for this connection.');
   if (!input.apiKey) return { auth: local ? 'local' : 'none', baseUrl, detected: false };
   if (handleId(input.apiKey)) {
-    mustFit(await handleValue(input.apiKey, deps.secrets), input);
+    mustFit(await handleValue(input.apiKey, deps.secrets, deps.as), input);
     return { auth: local ? 'local' : 'api_key', baseUrl, secretId: input.apiKey.trim(), detected: false };
   }
   const key = input.apiKey.trim().slice(0, 4096);

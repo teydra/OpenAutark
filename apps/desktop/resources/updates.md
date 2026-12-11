@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.50
+Secure mode: an AI can no longer use a stored card or payment secret by handing its handle to "test connection" (accounts.test) or to a new model account: the handle is now checked for the AI that asks, like in web.fetch or shell.exec, and nothing is sent. Your own Test and Add buttons work as before. Nothing from an older version has to be repaired.
+
 ## 0.3.49
 Updates on Linux (.deb): Settings › About has a "Check for updates" button. It asks for a new version right away instead of waiting for the next automatic check.
 Updates on Linux (.deb): the password window now says "Autark needs your password to install its update" and names the version, instead of a long system command. Before anything is installed, the system itself checks with the published Autark release on GitHub that the package is exactly that release and newer than the Autark you have; any other package is not installed. This check needs the internet: without it, Autark says the update could not be checked and offers the download with the terminal command.
