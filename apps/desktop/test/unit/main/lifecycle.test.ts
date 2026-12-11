@@ -8,7 +8,7 @@ import type { UpdateState } from '../../../src/shared/model/system.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { appInfo, appPaths, launchFlags } from '../../../src/main/app-paths.ts';
 import { PICK_LIMIT, dialogOptions, folderFiles, pickAndUpload } from '../../../src/main/files-pick.ts';
-import { armQuitWatchdog, beforeDesktopQuit, QUIT_MS, QUIT_SWITCHES, quitSteps, runShutdown } from '../../../src/main/shutdown.ts';
+import { armQuitWatchdog, beforeDesktopQuit, QUIT_MS, quitSteps, runShutdown } from '../../../src/main/shutdown.ts';
 import { DesktopUpdates, inactiveUpdater } from '../../../src/main/updates-wiring.ts';
 import type { DesktopUpdatesDeps } from '../../../src/main/updates-wiring.ts';
 import type { Updater } from '../../../src/main/updates/update-service.ts';
@@ -229,7 +229,6 @@ test('before-quit attests precisely a confirmed update drain, before native tear
     return { order, ready };
   };
   const update = await run(true);
-  assert.deepEqual(QUIT_SWITCHES, ['disable-gpu-process-crash-limit']); // a SIGTERM that kills the GPU process too ended in Chromium's own SIGTRAP (task 21.1.90)
   assert.deepEqual(update.order, ['defer', 'switch disable-gpu-process-crash-limit', 'begin', 'quitting', update.ready, 'power', 'quit']);
   const undrained = await run(false);
   assert.deepEqual(undrained.order, ['defer', 'switch disable-gpu-process-crash-limit', 'begin', 'quitting', 'stop', 'power', 'quit']);
