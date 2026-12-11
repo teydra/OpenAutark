@@ -282,7 +282,7 @@ export class ChatServiceImpl implements ChatService {
   /** C6: the person edits only their own text messages, an agent only its own (chat/message-edits.ts). */
   edit(messageId: string, body: string, by: string): Message {
     const message = this.requireMessage(messageId);
-    const words = message.authorKind === 'agent' && message.kind !== 'status' ? agentBody(body) : body; // an agent's edited line is masked like a new one (publish-message.ts agentBody)
+    const words = message.authorKind === 'agent' && message.kind !== 'status' ? agentBody(completeWrittenPaths(this.s.db, message.runId, body)) : body; // an agent's edited line gets the same chip and mask as a new one (written-paths.ts, publish-message.ts agentBody)
     return editMessage(this.core(), unmarked(message, words), words, by); // B-082: new words, no old marks
   }
 

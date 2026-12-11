@@ -57,3 +57,10 @@ test('Windows: backslashes or slashes, any case, name the written file', () => {
   assert.equal(writtenFileNamed('workforce/brief.PDF', written), written[0]);
   assert.equal(writtenFileNamed('C:\\Users\\Ada\\Workforce\\Brief.pdf', written), undefined, 'an absolute path is the chip already');
 });
+
+test('an edited answer gets the same chip: the edit runs the same completion as the post', () => {
+  const { h, chat } = setup([PDF]);
+  const line = h.chats.postAgentMessage(chat.id, 'ag_mgr', 'run_1', { body: 'Fertig.', state: 'final' });
+  const edited = h.chats.edit(line.id, 'Der Brief ist neu:\n\n📄 `Workforce/Brief-Vermieter-Heizung.pdf`', 'ag_mgr');
+  assert.equal(edited.body, `Der Brief ist neu:\n\n📄 \`${PDF}\``);
+});

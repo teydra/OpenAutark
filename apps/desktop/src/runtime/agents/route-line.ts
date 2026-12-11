@@ -15,6 +15,7 @@
 import type { RuntimeServices } from '../contracts.ts';
 import type { Effort, RouteDecision } from '../../shared/model/providers.ts';
 import type { StatusLine } from '../../shared/model/chat.ts';
+import type { AttemptResult } from './turn-types.ts';
 import { PIN_TEXT } from '../routing/pins.ts';
 import { BY_REQUEST } from '../routing/previous.ts';
 import { REQUESTED_WHY, reasonParts, subconsciousWhy, switchText, switchWhy } from './switch-line.ts';
@@ -48,6 +49,32 @@ export function routeLine(route: RouteDecision, modelName: string, from: SwitchF
       ...(route.temperature !== undefined ? { temperature: route.temperature, temperatureSent: of.sent === true } : {}),
     },
   };
+}
+
+/**
+ * 10.12.2026 (task 3.4.60): why the chosen model did not run this turn, for a turn whose stand-in then was too small for it
+ * (error details.modelContextRequired) – so the chat says that, not "too small" again: the failed attempt's own error
+ * after a failover in this turn (`failed`), else the router's reason for a pin that could not run (router.ts tryPin).
+ * "<model>: <why>", one line; undefined when the chosen model itself ran.
+ */
+export function missedChoice(route: Pick<RouteDecision, 'reason'>, failed?: { name: string; why: string }): string | undefined {
+  if (failed) return `${failed.name}: ${failed.why}`;
+  const pin = reasonParts(route.reason).find((reason) => reason.startsWith(MISSED_PIN));
+  return pin ? pin.slice(MISSED_PIN.length).replace(/\)( – |$)/, '$1') : undefined;
+}
+const MISSED_PIN = 'pinned model unavailable (';
+
+/**
+ * 3.4.60: a stand-in that was too small for the turn is no news – why the chosen model did not run is: it goes into the
+ * error (details.modelMissed, the chat's card shows it; turn-finish.ts) and into the log. Any other attempt stays as it is.
+ */
+export function withMissed(services: Pick<RuntimeServices, 'log'>, agentId: string, route: Pick<RouteDecision, 'reason' | 'modelId'>, attempt: AttemptResult, failed?: { name: string; why: string }): AttemptResult {
+  const error = attempt.result.error;
+  if (attempt.result.stop !== 'error' || typeof error?.details?.modelContextRequired !== 'number') return attempt;
+  const why = missedChoice(route, failed);
+  if (!why) return attempt;
+  services.log.info('the chosen model did not run; its stand-in was too small for the turn', { agentId, standIn: route.modelId, why });
+  return { ...attempt, result: { ...attempt.result, error: { ...error, details: { ...error.details, modelMissed: why } } } };
 }
 
 /** A quiet line of a run in its chat (meta.fromRun: the UI may fold it into the run's steps); none without a chat. Never throws. */

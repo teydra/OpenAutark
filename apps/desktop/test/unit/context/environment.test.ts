@@ -51,7 +51,7 @@ test('stable environment: this PC, the workspace, web and screen lines from the 
   assert.ok(text.includes(`Workspace: ${path.resolve('/ws')}`));
   assert.ok(text.includes("Web: web_search (my engine's own search) finds current pages, web.fetch reads one."), text);
   assert.ok(!text.includes('web.search'), 'Codex searches with its own: web.search stands only in the tool list');
-  assert.ok(/– I run inside the Autark system on it, whose language is set to \w+\./.test(text) && text.includes('(projects and the files I make)'), text); // B-076: the language as a fact (B-080: the instruction-file clause may follow)
+  assert.ok(/– I run inside the Autark system on it, whose language is set to \w+\./.test(text) && text.includes('(projects and everything else I make)'), text); // B-076: the language as a fact (B-080: the instruction-file clause may follow)
   assert.ok(text.includes("Screen: browser.* browses websites (the person can watch and take over; where: 'chrome' is the person's own Chrome with their logins), computer.* operates this PC's screen, mouse and keyboard."), text);
   assert.ok(text.split('\n').includes(`Browser, where: ${whereHint(true)}`), 'B-080: with computer.* the Browser line names the person\'s own Chrome');
   assert.equal(environmentSection(f.services, input, undefined, WIN), text, 'deterministic');
@@ -155,7 +155,7 @@ function ancestors(dir: string): string[] {
 
 test('the workspace line is one plain fact', () => {
   const workspace = path.resolve('/team/Workforce');
-  assert.equal(workspaceLine(workspace), `Workspace: ${workspace} – the team's working folder (projects and the files I make).`);
+  assert.equal(workspaceLine(workspace), `Workspace: ${workspace} – the team's working folder (projects and everything else I make).`);
   assert.equal(workspaceLine(''), '');
 });
 
@@ -195,12 +195,12 @@ test('the stable prompt carries the environment after My SYSTEM.md and before th
 test('stable environment: the person\'s files, the data folder and its map; without file tools neither is promised; the live part has no PC reach', () => {
   const f = setup({ tools: ['files.read', 'files.list', 'files.search'] });
   const text = environmentSection(f.services, { agent: f.vid, mode: GENERAL, route: { ...route(), engine: 'openai' } }, undefined, WIN);
-  assert.ok(text.includes(`\nThe person's own files: ${os.homedir()} and its folders – files.search without a path searches the workspace, then this folder.\n`), text);
+  assert.ok(text.includes(`\nThe person's own files: ${os.homedir()} and its folders – files.search without a path searches the workspace, then this folder – what I make from them goes beside them.\n`), text);
   assert.equal(environmentNow(f.services, { agent: f.vid, mode: GENERAL }, () => undefined), '', 'nothing moves on its own: no live section');
   // E1: where the person's files are – only with a file tool; the search remark (F2/G1: what a search without a path covers) only with files.search.
-  assert.equal(homeLine(new Set(['files.read']), 'C:\\Users\\Ada'), "The person's own files: C:\\Users\\Ada and its folders.");
+  assert.equal(homeLine(new Set(['files.read']), 'C:\\Users\\Ada'), "The person's own files: C:\\Users\\Ada and its folders – what I make from them goes beside them.");
   assert.equal(homeLine(new Set(['web.fetch']), 'C:\\Users\\Ada'), '');
-  assert.equal(homeLine(new Set(['files.read', 'files.search']), '/home/ada', true), "The person's own files: /home/ada and its folders.", 'an engine with file tools of its own: no Autark file tool named');
+  assert.equal(homeLine(new Set(['files.read', 'files.search']), '/home/ada', true), "The person's own files: /home/ada and its folders – what I make from them goes beside them.", 'an engine with file tools of its own: no Autark file tool named');
   assert.ok(text.includes(`Data folder: ${path.resolve('/appdata/Workforce')} – the Autark system's own files (settings.json`) && text.includes(`${path.join(path.resolve('/appdata/Workforce'), 'README.md')} maps them.`), text);
   assert.ok(!/Change them|to change the app/.test(text), `G1: the data folder is a fact, no instruction\n${text}`);
   const bare = setup({ tools: [] });
