@@ -78,7 +78,11 @@ test('a ring the Android app shows itself has no line and no card here – only 
   const channel = new MessageChannel();
   const options = { now: NOW, open: null, talking: () => false };
   const shown = () => callNotices([ring, { ...ring, callId: 'call_other' }], options, actions().actions).map((notice) => notice.id);
-  const app = async (ids: string[]) => { channel.port2.postMessage(JSON.stringify({ t: 'call.native', ids })); await new Promise((done) => setTimeout(done, 20)); };
+  // the port's own message event: the app's handler was registered first, so its state is set when this one runs
+  const app = (ids: string[]) => new Promise<void>((done) => {
+    channel.port1.addEventListener('message', () => done(), { once: true });
+    channel.port2.postMessage(JSON.stringify({ t: 'call.native', ids }));
+  });
   try {
     adoptPort(channel.port1);
     assert.deepEqual(shown(), ['ring:call_r', 'ring:call_other'], 'an app that has not said so (or an older one): the page rings');

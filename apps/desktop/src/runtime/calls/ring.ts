@@ -91,6 +91,8 @@ const quiet = <T>(read: () => T, fallback: T): T => { try { return read(); } cat
 /** How a ring ends for the agent that rang – the turn it wakes with says it in one clear word, so it writes instead or tries later (never a ring that goes on). */
 export const missedNote = (about: string) => `Not answered: nobody picked up my call about "${about}" within ${RING_MS / 1000} s, and it stopped ringing. I write what I wanted in this chat, or call again later when it still matters.`;
 export const declinedNote = (about: string, device?: string) => `Declined: the person declined my call about "${about}" on ${device ?? 'a device'}. I write what I wanted in this chat, or call again later when it still matters.`;
+/** What an agent hears when the person is already in a call: `private` – a call nobody can knock on; `knocked` – it knocked, they let it in or not. */
+export const busyNote = (how: 'private' | 'knocked') => how === 'private' ? 'Busy: they are in a private call right now. I write in the chat instead, or call again later.' : 'Busy: they are in a call right now. I knocked there; they let me in or not, and I write in the chat meanwhile.';
 const flat = (text: string, max: number) => text.replace(/\s+/g, ' ').trim().slice(0, max);
 
 export class Rings {
@@ -370,10 +372,10 @@ export class Rings {
   }
 
   /** Calls rebuilt (DESIGN §2.5): what the incoming-call screen adds – this PC's loudness (display only: no tone), who rings with it, the opening line. */
-  private ringExtras(ring: CallRing, pc: string | undefined): Pick<LiveCall, 'alert' | 'also' | 'say' | 'volume'> {
+  private ringExtras(ring: CallRing, pc: string | undefined): Pick<LiveCall, 'alert' | 'also' | 'say'> {
     const alert = ring.alert || ring.devices || ring.urgent ? this.ownAlert(ring, pc) ?? 'display' : undefined; // a B-081 ring keeps today's list entry
     const also = (ring.also ?? []).map((agentId) => this.nameOf(agentId));
-    return { ...(alert ? { alert } : {}), ...(ring.volume !== undefined ? { volume: ring.volume } : {}), ...(also.length ? { also } : {}), ...(ring.say ? { say: ring.say } : {}) };
+    return { ...(alert ? { alert } : {}), ...(also.length ? { also } : {}), ...(ring.say ? { say: ring.say } : {}) };
   }
 
   /** The 'notify' event of a ring (B-081 shape; Calls rebuilt adds alert, the devices with their loudness and the agents with it). */

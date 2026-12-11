@@ -1,6 +1,6 @@
 // Owns: the sound and the vibration of an agent's ring on this phone (owner 09.12.2026: the agent picks volume and vibrate per
 // call, one calm ring tone). A notification channel's sound and vibration are fixed once Android made it, so a ring cannot set
-// its own loudness through one: the sound channel is silent (CallRingPlan.CHANNEL_SOUND) and this class plays the tone itself.
+// its own loudness through one: the sound channel is silent (CallRingPlan.CHANNEL) and this class plays the tone itself.
 // The tone is res/raw/call_chime.wav (made by tools/make-call-chime.mjs from the desktop's shared/model/ringtone.ts: the soft bell phrase
 // the desktop page plays too, one 2.8 s period, looped)
 // on the ring stream (USAGE_NOTIFICATION_RINGTONE): Android's own ring volume, silent mode and Do Not Disturb apply to it as to any

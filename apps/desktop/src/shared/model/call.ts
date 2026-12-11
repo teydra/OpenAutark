@@ -257,8 +257,6 @@ export interface LiveCall {
   alert?: RingAlert;
   also?: string[];
   say?: string;
-  /** The agent's volume (0–100) for this ring's tone (absent: full). */
-  volume?: number;
 }
 
 /** Team-Call: one WebRTC signal between two people's PC windows in a call (no trickle: an SDP carries its candidates). */

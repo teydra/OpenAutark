@@ -23,13 +23,11 @@ import java.util.Map;
 public final class CallRingPlan {
     private CallRingPlan() {}
 
-    /** The channel of a sound ring ("Calls"): silent itself – the tone and the vibration come from CallRinger, so the agent's volume and vibrate choice can follow each call.
+    /** The channel of every ring, sound or display only ("Calls"): silent itself and heads-up – the tone and the vibration come from CallRinger, so the agent's volume and vibrate choice can follow each call.
      *  A fresh id on purpose: Android keeps a channel's sound and vibration when an app creates it again under the same id, so the ids below keep their old system ringtone. */
-    public static final String CHANNEL_SOUND = "calls-silent-ring";
-    /** Channels of older versions that were created WITH the system ringtone and vibration; CallNotice deletes them (once, the delete is a no-op after). */
-    public static final String[] LEGACY_SOUND_CHANNELS = {"calls", "calls-ring"};
-    /** The channel of a display-only ring ("Calls – quiet": a heads-up notice without sound or vibration). */
-    public static final String CHANNEL_QUIET = "calls-quiet";
+    public static final String CHANNEL = "calls-silent-ring";
+    /** Channels of older versions that were created WITH the system ringtone and vibration, and the display-only twin of CHANNEL; CallNotice deletes them (once, the delete is a no-op after). */
+    public static final String[] LEGACY_SOUND_CHANNELS = {"calls", "calls-ring", "calls-quiet"};
     public static final String SOUND = "sound";
     public static final String DISPLAY = "display";
     /** A ring lasts RING_MS (45 s) on the PC; a notice never rings longer than this, whatever the clocks say. */
@@ -40,6 +38,9 @@ public final class CallRingPlan {
     public static final long[] VIBRATION = {0, 400, 250, 400, 1950};
     /** The names of other agents in the line "With: …" are cut here, so a long ring still fits one line. */
     static final int WITH_MAX = 3;
+
+    /** AudioManager.RINGER_MODE_SILENT / _VIBRATE / _NORMAL (the same numbers, so CallNotice passes the phone's mode as it is). */
+    public static final int RINGER_SILENT = 0, RINGER_VIBRATE = 1, RINGER_NORMAL = 2;
 
     /** One ring for this phone. */
     public static final class Ring {
@@ -82,22 +83,16 @@ public final class CallRingPlan {
         public final boolean telecomPermitted;
         /** Android 14+ lets this app show a full-screen call screen (NotificationManager.canUseFullScreenIntent); before: true. */
         public final boolean fullScreenAllowed;
-        /** The ringer is on silent (AudioManager.RINGER_MODE_SILENT): nothing to hear, nothing to feel. */
-        public final boolean silent;
-        /** The ringer is on vibrate (AudioManager.RINGER_MODE_VIBRATE): Android mutes the tone, so the person asked to feel the call. */
-        public final boolean ringerVibrate;
+        /** The phone's ringer mode, with Android's own values (AudioManager.getRingerMode): {@link #RINGER_SILENT}, {@link #RINGER_VIBRATE}, {@link #RINGER_NORMAL}.
+         *  Silent: nothing to hear, nothing to feel. Vibrate: Android mutes the tone, so the person asked to feel the call – whatever the agent chose. */
+        public final int ringerMode;
 
         public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed) {
-            this(sdk, cellular, locked, telecomPermitted, fullScreenAllowed, false, false);
+            this(sdk, cellular, locked, telecomPermitted, fullScreenAllowed, RINGER_NORMAL);
         }
 
-        public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed, boolean silent) {
-            this(sdk, cellular, locked, telecomPermitted, fullScreenAllowed, silent, false);
-        }
-
-        public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed, boolean silent, boolean ringerVibrate) {
-            this.silent = silent;
-            this.ringerVibrate = ringerVibrate;
+        public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed, int ringerMode) {
+            this.ringerMode = ringerMode;
             this.sdk = sdk;
             this.cellular = cellular;
             this.locked = locked;
@@ -108,8 +103,6 @@ public final class CallRingPlan {
 
     /** How the ring shows. */
     public static final class Plan {
-        /** {@link #CHANNEL_SOUND} or {@link #CHANNEL_QUIET}. */
-        public final String channel;
         /** The ring tone repeats until the notice is touched or its time is over. */
         public final boolean sound;
         /** Android's call machinery: a self-managed Telecom connection rings, answers and holds the call. */
@@ -123,10 +116,9 @@ public final class CallRingPlan {
         /** CallRinger vibrates (a sound ring on a phone not on silent, when the agent asked for it or the phone's ringer is on vibrate). */
         public final boolean vibrate;
 
-        Plan(String channel, boolean sound, boolean telecom, boolean callStyle, boolean fullScreen, int volume, boolean vibrate) {
+        Plan(boolean sound, boolean telecom, boolean callStyle, boolean fullScreen, int volume, boolean vibrate) {
             this.volume = volume;
             this.vibrate = vibrate;
-            this.channel = channel;
             this.sound = sound;
             this.telecom = telecom;
             this.callStyle = callStyle;
@@ -228,10 +220,11 @@ public final class CallRingPlan {
         // emulator, 07.12.2026), so every sound ring carries one where allowed; Android itself shows only a heads-up while the phone is in use.
         boolean fullScreen = sound && phone.fullScreenAllowed;
         // the agent's volume and vibrate only shape a sound ring: a display ring (the person's own "Display only", the night, a cellular call) is silent and still, whatever was asked
-        int volume = sound && !phone.silent ? ring.volume : 0;
+        boolean silent = phone.ringerMode == RINGER_SILENT;
+        int volume = sound && !silent ? ring.volume : 0;
         // the person's ringer wins over the agent: a phone on vibrate has its tone muted by Android, so the call must still be felt
-        boolean vibrate = sound && !phone.silent && (ring.vibrate || phone.ringerVibrate);
-        return new Plan(sound ? CHANNEL_SOUND : CHANNEL_QUIET, sound, telecom, callStyle, fullScreen, volume, vibrate);
+        boolean vibrate = sound && !silent && (ring.vibrate || phone.ringerMode == RINGER_VIBRATE);
+        return new Plan(sound, telecom, callStyle, fullScreen, volume, vibrate);
     }
 
     /** The place the Accept tap opens: the call's chat, answering this ring with audio ('autoAudio' = the page starts its media leg without a second tap). */
@@ -246,10 +239,10 @@ public final class CallRingPlan {
         return route.matches("#/chat/[A-Za-z0-9._~-]{1,200}\\?answer=" + java.util.regex.Pattern.quote(callId) + "&autoAudio=1");
     }
 
-    /** A shown ring that was posted while the app was open (quiet in-app channel) moves to the loud call channel with its full-screen
+    /** A shown ring whose notice sits on the quiet in-app channel moves to the loud call channel with its full-screen
      *  intent once the app has left the screen: neither the app nor the call screen is in front any more (a locked phone, the home screen). */
-    public static boolean backgroundNow(boolean posted, boolean postedInApp, boolean appOnScreen, boolean callScreenOnScreen) {
-        return posted && postedInApp && !appOnScreen && !callScreenOnScreen;
+    public static boolean backgroundNow(boolean posted, boolean shownInApp, boolean appOnScreen, boolean callScreenOnScreen) {
+        return posted && shownInApp && !appOnScreen && !callScreenOnScreen;
     }
 
     /** "With: Avery, Rowan", or null for a ring alone. */

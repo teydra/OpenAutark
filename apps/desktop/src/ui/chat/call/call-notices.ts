@@ -147,7 +147,7 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
     armed = undefined;
     if (!ringing.length) { stopTone(); return; }
     const loud = ringing.filter(ringsAloud);
-    if (loud.length) playTone(Math.max(...loud.map((call) => call.until ?? 0)), Math.max(...loud.map((call) => call.volume ?? 100))); else stopTone();
+    if (loud.length) playTone(Math.max(...loud.map((call) => call.until ?? 0)), Math.max(...loud.map((call) => call.phoneRing?.volume ?? 100))); else stopTone();
     armed = setTimeout(() => { armed = undefined; ringClock.value += 1; }, Math.max(0, Math.min(...ringing.map((call) => call.until ?? 0)) - Date.now()) + 50);
   });
 }

@@ -30,12 +30,23 @@ final class IncomingCalls<T> {
     }
 
     private final Map<String, Entry<T>> rings = new LinkedHashMap<>();
+    /** Rings the person declined on a notice while this process did not hold them (Android killed the app): when the ring comes back
+     *  (calls.live after the reconnect) it enters as a lost decline, which the restore sends again – it never rings. */
+    private final java.util.Set<String> declinedEarly = new java.util.LinkedHashSet<>();
 
     boolean add(String id, T call, long now, long left) {
         if (left <= 0 || rings.containsKey(id)) return false;
-        rings.put(id, new Entry<>(call, now + left));
+        Entry<T> entry = new Entry<>(call, now + left);
+        if (declinedEarly.remove(id)) entry.decline = Decline.FAILED;
+        rings.put(id, entry);
         return true;
     }
+
+    /** The person said no to a ring this process does not hold (yet): it comes in already declined, to be sent again. */
+    void declineEarly(String id) { declinedEarly.add(id); }
+
+    /** The ring's time is over: the early decline is no longer needed. */
+    void forgetEarly(String id) { declinedEarly.remove(id); }
 
     long left(String id, long now) {
         Entry<T> entry = rings.get(id);
@@ -79,14 +90,6 @@ final class IncomingCalls<T> {
             surfaces.changed(id);
         });
         return true;
-    }
-
-    /** Declines tapped while the app did not hold the ring (Android killed it, the notice stayed): of those remembered, the ones the PC still rings.
-     *  They are sent as declines; the restored ring must not ring again. */
-    static List<String> lateDeclines(Collection<String> remembered, Collection<String> ringing) {
-        List<String> still = new ArrayList<>(remembered);
-        still.retainAll(ringing);
-        return still;
     }
 
     /** Back on the link: of the rings known when the PC was asked, those it no longer rings. */

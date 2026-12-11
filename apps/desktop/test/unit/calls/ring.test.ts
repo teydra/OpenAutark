@@ -276,7 +276,7 @@ test('chat.call volume and vibrate: the ring keeps them, the notify event and th
   assert.deepEqual([h.record(rung.callId).ring?.volume, h.record(rung.callId).ring?.vibrate], [40, false]);
   const event = h.of('notify').at(-1)!;
   assert.deepEqual(event.call, { id: rung.callId, until: rung.until, alert: 'sound', caller: { name: 'Ava', mark: 'Av' }, volume: 40, vibrate: false });
-  assert.equal(h.rings.live().find((one) => one.callId === rung.callId)?.volume, 40);
+  assert.equal(h.rings.live().find((one) => one.callId === rung.callId)?.phoneRing?.volume, 40);
   const display = await h.rings.ring({ conversationId: h.chat.id, agentId: 'ag_ava', why: 'Only shown', alert: 'display', volume: 90, vibrate: true });
   assert.equal(h.of('notify').at(-1)?.call?.alert, 'display', 'the alert still says display: the phone shows the call and ignores volume and vibrate');
   assert.ok(display.callId);

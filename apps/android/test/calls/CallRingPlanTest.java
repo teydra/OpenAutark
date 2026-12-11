@@ -94,7 +94,7 @@ public final class CallRingPlanTest {
 
     private static void plans() {
         CallRingPlan.Plan sound = CallRingPlan.plan(ring("sound"), UNLOCKED);
-        check(sound.sound && CallRingPlan.CHANNEL_SOUND.equals(sound.channel) && sound.telecom && sound.callStyle && sound.fullScreen, "sound, phone in use: Telecom + CallStyle on 'calls' with the full-screen intent CallStyle needs (Android shows a heads-up while the phone is in use)");
+        check(sound.sound && sound.telecom && sound.callStyle && sound.fullScreen, "sound, phone in use: Telecom + CallStyle on 'calls' with the full-screen intent CallStyle needs (Android shows a heads-up while the phone is in use)");
         CallRingPlan.Plan locked = CallRingPlan.plan(ring("sound"), LOCKED);
         check(locked.fullScreen && locked.sound && locked.telecom, "sound, phone locked: full-screen call");
         check(!CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(34, false, true, true, false)).fullScreen, "sound, locked, but Android 14 withheld the full-screen permission: heads-up only");
@@ -102,13 +102,13 @@ public final class CallRingPlanTest {
 
         for (CallRingPlan.Phone phone : new CallRingPlan.Phone[] { UNLOCKED, LOCKED }) {
             CallRingPlan.Plan display = CallRingPlan.plan(ring("display"), phone);
-            check(!display.sound && CallRingPlan.CHANNEL_QUIET.equals(display.channel) && !display.telecom && !display.fullScreen, "display: the quiet channel, no Telecom call, never a full-screen takeover");
+            check(!display.sound && !display.telecom && !display.fullScreen, "display: the quiet channel, no Telecom call, never a full-screen takeover");
             check(!display.callStyle, "display: a plain notice with Accept/Decline (CallStyle needs a full-screen intent, which a display ring never carries)");
         }
         CallRingPlan.Plan cellular = CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(34, true, true, true, true));
-        check(!cellular.sound && !cellular.telecom && !cellular.fullScreen && CallRingPlan.CHANNEL_QUIET.equals(cellular.channel), "a cellular call running: display only, no Telecom, no full screen");
+        check(!cellular.sound && !cellular.telecom && !cellular.fullScreen, "a cellular call running: display only, no Telecom, no full screen");
         CallRingPlan.Plan refused = CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(34, false, false, false, true));
-        check(refused.sound && !refused.telecom && CallRingPlan.CHANNEL_SOUND.equals(refused.channel), "Telecom not permitted (no account, no permission): the notice rings alone, with sound");
+        check(refused.sound && !refused.telecom, "Telecom not permitted (no account, no permission): the notice rings alone, with sound");
         CallRingPlan.Plan old = CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(30, false, true, true, true));
         check(!old.callStyle && old.sound && old.telecom && old.fullScreen, "Android 11: the plain call notice (no CallStyle), the rest as on a newer phone");
         check(!CallRingPlan.plan(ring("sound"), new CallRingPlan.Phone(25, false, false, true, true)).telecom, "below Android 8 there is no self-managed Telecom");
@@ -144,22 +144,22 @@ public final class CallRingPlanTest {
         check(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"volume\":\"loud\",\"vibrate\":\"no\"}"), null).volume == 100 && CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"volume\":\"loud\",\"vibrate\":\"no\"}"), null).vibrate, "words instead of the numbers: today's ring");
         // Display only (the person's own device setting, the night: the PC says 'display') beats whatever the agent asked
         CallRingPlan.Plan shown = CallRingPlan.plan(feelRing("display", ",\"volume\":100,\"vibrate\":true"), UNLOCKED);
-        check(!shown.sound && shown.volume == 0 && !shown.vibrate && CallRingPlan.CHANNEL_QUIET.equals(shown.channel), "display only: no sound and no vibration, whatever volume and vibrate say");
+        check(!shown.sound && shown.volume == 0 && !shown.vibrate, "display only: no sound and no vibration, whatever volume and vibrate say");
         String devices = ",\"volume\":90,\"vibrate\":true,\"devices\":[{\"device\":\"dev_ph\",\"name\":\"P\",\"alert\":\"display\"}]";
         CallRingPlan.Plan listed = CallRingPlan.plan(CallRingPlan.parse(call("{\"id\":\"c\",\"until\":5,\"alert\":\"sound\"" + devices + "}"), "dev_ph"), UNLOCKED);
         check(!listed.sound && listed.volume == 0 && !listed.vibrate, "this phone's own entry says display (its Display only setting): silent and still");
         CallRingPlan.Plan cell = CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":true"), new CallRingPlan.Phone(34, true, false, true, true));
         check(!cell.sound && cell.volume == 0 && !cell.vibrate, "a cellular call running: no ring tone and no buzz");
-        CallRingPlan.Plan silent = CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":true"), new CallRingPlan.Phone(34, false, false, true, true, true));
+        CallRingPlan.Plan silent = CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":true"), new CallRingPlan.Phone(34, false, false, true, true, CallRingPlan.RINGER_SILENT));
         check(silent.sound && silent.volume == 0 && !silent.vibrate, "the phone's ringer on silent: nothing to hear or feel (the call still shows)");
         // the person's ringer wins: on vibrate Android mutes the tone, so the phone buzzes even when the agent said vibrate:false
-        CallRingPlan.Phone onVibrate = new CallRingPlan.Phone(34, false, true, true, true, false, true);
+        CallRingPlan.Phone onVibrate = new CallRingPlan.Phone(34, false, true, true, true, CallRingPlan.RINGER_VIBRATE);
         CallRingPlan.Plan felt = CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":false"), onVibrate);
         check(felt.sound && felt.vibrate, "ringer on vibrate: the phone buzzes though the agent chose no vibration");
         check(!CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":false"), UNLOCKED).vibrate, "ringer normal: the agent's no vibration holds");
         check(!CallRingPlan.plan(feelRing("display", ",\"vibrate\":true"), onVibrate).vibrate, "Display only still wins over a phone on vibrate");
-        check(!CallRingPlan.plan(feelRing("sound", ",\"vibrate\":true"), new CallRingPlan.Phone(34, true, false, true, true, false, true)).vibrate, "a cellular call running: no buzz even on vibrate");
-        check(!CallRingPlan.plan(feelRing("sound", ",\"vibrate\":true"), new CallRingPlan.Phone(34, false, false, true, true, true, true)).vibrate, "silent wins over everything");
+        check(!CallRingPlan.plan(feelRing("sound", ",\"vibrate\":true"), new CallRingPlan.Phone(34, true, false, true, true, CallRingPlan.RINGER_VIBRATE)).vibrate, "a cellular call running: no buzz even on vibrate");
+        check(!CallRingPlan.plan(feelRing("sound", ",\"vibrate\":true"), new CallRingPlan.Phone(34, false, false, true, true, CallRingPlan.RINGER_SILENT)).vibrate, "silent wins over everything");
         // an Accept tap whose ring the killed app no longer holds still opens the call; only its own route is taken
         String route = CallRingPlan.acceptRoute("ch_1", "call_9");
         check(CallRingPlan.isAcceptRoute(route, "call_9") && !CallRingPlan.isAcceptRoute(route, "call_8") && !CallRingPlan.isAcceptRoute("#/chat/ch_1", "call_9")
@@ -178,7 +178,7 @@ public final class CallRingPlanTest {
         String notice = source(base + "CallNotice.java");
         check(notice.contains("CallVoiceNote.TEXT"), "the machine-voice line stays on every ring notice");
         check(notice.contains("\"calls.decline\""), "Decline is calls.decline");
-        check(notice.contains("CallRingPlan.CHANNEL_QUIET") || source(base + "CallRingPlan.java").contains("\"calls-quiet\""), "the quiet channel exists");
+        check(notice.contains("CallRingPlan.CHANNEL") && source(base + "CallRingPlan.java").contains("\"calls-silent-ring\""), "one ring channel for sound and display-only rings (both silent heads-up, the tone is CallRinger's)");
         check(notice.contains("setFullScreenIntent") && notice.contains("Notification.CallStyle.forIncomingCall"), "CallStyle and the full-screen intent");
         check(notice.indexOf("channel.setSound(null, null)") > 0 && notice.indexOf("channel.enableVibration(false)") > 0, "the quiet channel has neither sound nor vibration");
         check(!notice.contains("RingtoneManager") && !notice.contains("FLAG_INSISTENT") && notice.contains("CallRinger.start(") && notice.contains("CallRinger.stop(") && notice.contains("CallRinger.stopAll()"), "the sound channel is silent: CallRinger starts with the notice and stops with it");
@@ -193,8 +193,7 @@ public final class CallRingPlanTest {
         // Upgrades: Android keeps a channel's sound and vibration when it is created again under the same id, so the silent ring channel needs a fresh id
         // and the older ones – created WITH the system ringtone – are deleted, else that ring plays on top of CallRinger (and at volume 0 it still rings).
         java.util.List<String> legacy = java.util.Arrays.asList(CallRingPlan.LEGACY_SOUND_CHANNELS);
-        check(!legacy.contains(CallRingPlan.CHANNEL_SOUND) && legacy.contains("calls-ring") && legacy.contains("calls"), "the sound channel's id is none of the older ones: " + CallRingPlan.CHANNEL_SOUND);
-        check(!CallRingPlan.CHANNEL_SOUND.equals(CallRingPlan.CHANNEL_QUIET), "sound and quiet channel are two channels");
+        check(!legacy.contains(CallRingPlan.CHANNEL) && legacy.contains("calls-ring") && legacy.contains("calls") && legacy.contains("calls-quiet"), "the ring channel's id is none of the older ones (the old quiet channel included): " + CallRingPlan.CHANNEL);
         check(!notice.contains("\"calls-ring\"") && !notice.contains("\"calls\""), "CallNotice has no channel id of its own: CallRingPlan is the one source");
         String channel = notice.substring(notice.indexOf("private static NotificationChannel channel("));
         channel = channel.substring(0, channel.indexOf("\n    }"));
