@@ -32,8 +32,8 @@ export const LEAF = 16;
 /** Ranges per call (about 130 characters each; a range offered key by key about 90 more per unit). */
 const PER_CALL = 500;
 
-/** One unit offered key by key: its key, content hash, stamp and time. */
-type Offered = [key: string, h: string, v: string, at: number];
+/** One unit offered key by key: its key, content hash, stamp, time and logical time (stamp.ts compareVersions) when it has one. */
+type Offered = [key: string, h: string, v: string, at: number, l?: number];
 /** A range offered: its bounds, how many units this device holds in it and their digest – or, at the leaves, those units. */
 interface Part extends Range { n: number; d: string; u?: Offered[] }
 
@@ -60,7 +60,7 @@ function split(units: Units, kind: string, range: Range): Part[] {
 }
 
 /** `part` offered again key by key. */
-const byKey = (units: Units, kind: string, part: Part): Part => ({ ...part, u: units.inRange(kind, part).map((row): Offered => [row.key, row.h, row.v, row.at]) });
+const byKey = (units: Units, kind: string, part: Part): Part => ({ ...part, u: units.inRange(kind, part).map((row): Offered => (row.l === undefined ? [row.key, row.h, row.v, row.at] : [row.key, row.h, row.v, row.at, row.l])) });
 
 /**
  * The link-up of `kind` to `link`'s device by ranges (see the header): `send` sends the units of a range its vector lacks
@@ -127,14 +127,16 @@ export async function answerDigest(engine: SyncEngine, params: unknown, id: stri
 function wants(engine: SyncEngine, kind: string, offered: unknown[], self: Self, peer: Peer): string[] {
   const out: string[] = [];
   for (const item of offered) {
-    const [key, h, v, at] = Array.isArray(item) ? item as unknown[] : [];
+    const [key, h, v, at, logical] = Array.isArray(item) ? item as unknown[] : [];
     if (typeof key !== 'string' || !key || key.length > 300) continue;
     if (typeof h !== 'string' || !isStamp(v) || typeof at !== 'number' || !Number.isFinite(at)) { out.push(key); continue; }
+    const l = Number.isSafeInteger(logical) && (logical as number) >= 0 ? logical as number : undefined;
     try { if (!taken(engine.s, { k: kind, id: key, v, at, s: null }, self, peer)) continue; } catch { out.push(key); continue; } // not this device's to take from there (apply.ts skips it too)
     if (engine.refused.get(`${kind}/${key}`) === v) continue; // refused here at this version (apply.ts): not asked for again
     const local = engine.units.get(kind, key);
-    if (!local || (arrivingOrder(engine, { at, v }, local) > 0 && local.h !== h)) { out.push(key); continue; }
-    if (arrivingOrder(engine, { at, v }, local) > 0) engine.units.put(kind, key, { ...local, v, at }); // the same state under the version that wins: only the version moves
+    const wins = !local || arrivingOrder(engine, { at, v, l }, local) > 0;
+    if (!local || (wins && local.h !== h)) { out.push(key); continue; }
+    if (wins) engine.units.put(kind, key, { ...local, v, at, l }); // the same state under the version that wins: only the version moves
     engine.holes.delete(`${kind}/${key}`); // here, or a version at least as new is (apply.ts)
   }
   return out;

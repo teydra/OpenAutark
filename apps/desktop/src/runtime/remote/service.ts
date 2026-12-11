@@ -2,8 +2,10 @@
 // Devices page shows it (its Company ID and My ID from runtime/company, its numbers, whether it accepts requests –
 // settings.devices.findable and the company key here), the requests other devices make here (requests.ts, decided by a
 // person here or on another device that may accept – shown.ts), this device's own request (join.ts, find.ts) and what
-// Accept and an accepted answer do (accept.ts, grant.ts). While findable, LAN hello probes are answered with this device's
-// key, certificate and the users it answers for (devices/discovery.ts), and the peer listener stays open.
+// Accept and an accepted answer do (accept.ts, grant.ts). While findable and the peer listener is open, LAN hello probes are
+// answered with this device's key, certificate and the users it answers for (devices/discovery.ts). 11.12.2026: a device
+// with nothing linked keeps both closed (no Windows Firewall question on a fresh install) – requests reach it through the
+// meeting server – until the person looks at its codes (codesShown: a short linking window, http/peer-server.ts holdFor).
 // Turning requests off ends every open request. stop() ends the LAN answers for good (shutdown).
 // Owns: wiring of these parts, the state the Devices page shows and `remote.updated`.
 // Never: stores a device without a person's Accept, or answers probes while not findable.
@@ -55,6 +57,10 @@ export interface RemoteDeps {
   /** POST JSON to `<address>/peer/pair` (or the meeting server's `relay:<fp>` route) with a timeout. */
   post(address: string, body: unknown, options: { timeoutMs: number; signal?: AbortSignal }): Promise<unknown>;
   responder?: { answer(answer: HelloAnswer | undefined): void };
+  /** The peer listener is open (a hello answer names its addresses; closed: no UDP socket either). Absent: always. */
+  lanOpen?(): boolean;
+  /** The person looks at this device's codes: the linking window opens (http/peer-server.ts holdFor). */
+  linkingWindow?(): void;
   lan?(): Promise<Candidate[]>;
   meeting?(code: string, signal: AbortSignal): Promise<Found[]>;
   holdListener?(): Promise<(() => void) | undefined>;
@@ -148,11 +154,13 @@ export class RemoteService {
     };
   }
 
-  /** Starts answering LAN probes when findable, ends open requests when not; call again when settings or the listener change. */
+  /** Answers LAN probes while findable and the listener is open, ends open requests when not findable; call again when settings or the listener change. */
   refresh(): void {
     if (this.stopped) return;
     const findable = this.findable();
-    this.deps.responder?.answer(findable ? () => this.hello() : undefined);
+    let lan = true;
+    try { lan = this.deps.lanOpen?.() ?? true; } catch { lan = false; }
+    this.deps.responder?.answer(findable && lan ? () => this.hello() : undefined);
     if (!findable) this.target.closeAll();
     if (this.lastFindable !== undefined && this.lastFindable !== findable) this.changed();
     this.lastFindable = findable;
@@ -163,6 +171,15 @@ export class RemoteService {
     this.offCompany();
     this.shown?.stop();
     this.deps.responder?.answer(undefined);
+  }
+
+  /**
+   * Settings › Devices shows this device's codes (remote.state): a device on this network may soon ask here, so while
+   * findable the linking window opens – the peer listener and the LAN hello for a while (a request through the meeting
+   * server needs neither).
+   */
+  codesShown(): void {
+    if (!this.stopped && this.findable()) this.deps.linkingWindow?.();
   }
 
   /** The Company ID and My ID (devices.list names them; absent until this device holds the company key and its numbers). */

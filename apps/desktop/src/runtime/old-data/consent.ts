@@ -17,7 +17,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import { openableAside } from '../../host/aside-profile.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import type { OldProfileNote } from '../../shared/model/old-profile.ts';
+import { OLD_DATA_ORIGIN, type OldProfileNote } from '../../shared/model/old-profile.ts';
 import { isFinished, type TaskView } from '../../shared/model/tasks.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { followTodos, saidYes as consentYes } from '../tasks/consent-answer.ts';
@@ -28,7 +28,7 @@ import { markRestoreOffered, oldDataDir, oldProfileNote, readMarker, REPORT, tak
 export type Services = Pick<RuntimeServices, 'paths' | 'log' | 'tasks' | 'org'> & Partial<Pick<RuntimeServices, 'bus'>>
   & { host?: Partial<Pick<RuntimeServices['host'], 'repairBringBack'>> };
 
-export const ORIGIN = { source: 'autark', label: 'Old Autark data' } as const;
+export const ORIGIN = OLD_DATA_ORIGIN;
 export const QUESTION = 'Should your AI try to bring back the rest of your old Autark data?';
 export const YES = 'yes';
 export const NO = 'no';
@@ -100,6 +100,23 @@ export function recoverBrief(t: Takeover, reportFile: string): string {
   ].join('\n\n');
 }
 
+/**
+ * One open question per data set: a new set-aside folder (takeover.ts starts a fresh marker for it – e.g. after bring back and
+ * switch back) replaces the question an earlier folder left open in this data. That one names a folder that is gone or
+ * renamed, and no marker reads its answer any more – so it is closed before the new one is made, never shown twice.
+ */
+function retireOpenQuestions(s: Services): void {
+  const open = QUESTION_KEYS.flatMap((clientIdPrefix) => s.tasks.list({ status: ['open', 'waiting'], clientIdPrefix }));
+  for (const todo of open) {
+    try { s.tasks.finish(todo.id, { status: 'dropped', summary: 'Replaced by the question about the data set aside now.', quiet: true }, SYSTEM_ID); } catch (error) {
+      s.log.warn('old data: an earlier question could not be closed', { taskId: todo.id, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+}
+
+/** The dedupe keys of the person's two questions (`<prefix><marker time>…`); the manager's recover to-do is not one of them. */
+const QUESTION_KEYS = ['old-data:ask:', 'old-data:restore:'] as const;
+
 /** Asks the person once, when the takeover left something behind; the to-do's id goes into the marker. */
 export function askConsent(s: Services): TaskView | undefined {
   const t = readMarker(s.paths.data);
@@ -107,6 +124,7 @@ export function askConsent(s: Services): TaskView | undefined {
   const note = oldProfileNote(s.paths.data);
   const canRestore = restorable(s.paths.data, note);
   if (t.consentTaskId || t.answer || !leftOver(t)) return askRestore(s, t, note, canRestore);
+  retireOpenQuestions(s);
   const reportFile = path.join(oldDataDir(s.paths.data), REPORT);
   const options = [{ label: 'Yes, let my AI try carefully', value: YES }, ...(canRestore ? [restoreOption(t.reason)] : []), { label: 'No, leave it', value: NO }];
   const todo = s.tasks.create({
