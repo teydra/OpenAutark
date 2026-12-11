@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import { callLength, type CallRecord } from '../../../src/shared/model/call.ts';
-import { KEPT_LINES, burstLineFor, burstView, callEntries, groupRows, keptFolds, quoteOf, rowHas } from '../../../src/ui/chat/message-rows.ts';
+import { KEPT_LINES, burstLineFor, burstView, callEntries, groupRows, isWaitLine, keptFolds, quoteOf, rowHas } from '../../../src/ui/chat/message-rows.ts';
 
 const text = (seq: number): Message => ({
   id: `msg_${seq}`, conversationId: 'cv_rows', seq, authorId: 'human', authorKind: 'human', kind: 'text', body: `#${seq}`, attachments: [], mentions: [],
@@ -144,4 +144,14 @@ test('a person\'s line kept in a task\'s thread (details.quote): its own row, ne
   assert.equal(keptFolds(whole), false, `${KEPT_LINES} lines or fewer show whole`);
   assert.equal(keptFolds(Array.from({ length: KEPT_LINES + 1 }, (_, n) => `line ${n}`).join('\n')), true);
   assert.equal(keptFolds('x'.repeat(400)), true, 'one long line folds too');
+});
+
+test('3.1.185: the line that says a message waits for a PC is a row of its own – status lines after it never fold it away', () => {
+  const wait = { ...status(2), meta: { status: { type: 'note', text: "Lena works on office-pc, and that PC can't be reached right now. Your message waits and goes to Lena as soon as the PC is back.", details: { waiting: { away: 'dev_server', open: true } } } } } as Message;
+  assert.equal(isWaitLine(wait), true);
+  assert.equal(isWaitLine(status(3)), false);
+  const old = { ...wait, meta: { status: { type: 'note', text: 'old', details: { waiting: { away: 'dev_server' } } } } } as Message;
+  assert.equal(isWaitLine(old), false, 'a line an older version wrote is never taken away: it folds like any status line');
+  const rows = groupRows([text(1), wait, status(3), status(4), text(5)]);
+  assert.deepEqual(rows.map((row) => row.kind), ['message', 'message', 'status', 'message'], 'it is its own row; the later status lines still make one burst');
 });
