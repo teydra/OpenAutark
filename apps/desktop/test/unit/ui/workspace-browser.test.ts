@@ -341,3 +341,24 @@ test('spaces: a chat\'s area has its own tabs and shown tab, the global pane onl
   assert.deepEqual(opened, ['chat:ch_1']);
   pages.setOpener(() => undefined);
 });
+
+test('browser.show of an agent\'s own browser opens its surface; the same layout again, a panel of the person and the first layout do not', async () => {
+  const { pages, settle, lastLayout, outside } = await pane();
+  await settle();
+  const opened: string[] = [];
+  pages.setOpener((space) => opened.push(space));
+  const base = lastLayout() ?? {};
+  const live = { id: 'agent:ag_ada', panel: 'agent', agentId: 'ag_ada' };
+  const shown = { ...base, global: { shown: live.id, tabs: [...(base.global?.tabs ?? []), live] } };
+  outside(shown); // 3.1.234 (Sara): Settings in front, the pane shut – it must open, not wait for a dot
+  assert.deepEqual(opened, ['global']);
+  assert.equal(pages.shownOf('global'), live.id);
+  outside(structuredClone(shown));
+  assert.deepEqual(opened, ['global'], 'nothing new: nothing opens');
+  outside({ ...shown, 'chat:ch_5': { shown: 'tasks', tabs: [{ id: 'tasks', panel: 'tasks' }] } });
+  assert.deepEqual(opened, ['global'], 'a panel that is no agent browser opens nothing');
+  outside({ ...shown, 'chat:ch_5': { shown: live.id, tabs: [live] } });
+  assert.deepEqual(opened, ['global', 'chat:ch_5'], 'in a chat\'s area too: its shut pane opens');
+  outside(base);
+  pages.setOpener(() => undefined);
+});

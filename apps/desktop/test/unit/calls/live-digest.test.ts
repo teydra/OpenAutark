@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { agent } from '../chat/harness.ts';
 import type { RunItem } from '../../../src/shared/model/runs.ts';
-import { DIGEST_EVERY_MS } from '../../../src/runtime/calls/live/digest.ts';
+import { DIGEST_EVERY_MS, QUEUED_SAY_MS } from '../../../src/runtime/calls/live/digest.ts';
 import { PACK_TOKENS, VOICE_RULES, roleOf, voiceBrief } from '../../../src/runtime/calls/live/voice-context.ts';
 import { estimateTokens } from '../../../src/runtime/calls/live/delta-render.ts';
 import { VOICE, fakeSession, liveSetup } from './live-fixture.ts';
@@ -48,6 +48,46 @@ test("the Digest: code only – the command's first two words, never the model's
   const web = entry.state.agents.find((one) => one.agentId === 'ag_ava')?.doing ?? '';
   assert.match(web, /now: opening example\.com · last: ran "npm test"/, "a URL's host only");
   assert.doesNotMatch(web, /private|q=1/);
+});
+
+test('a turn held at the memory gate: the card says it waits, the voice hears it once after the grace – not "working 0s · step 0" and silence', () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  const session = fakeSession();
+  s.hub.attachVoice('call_1', session, VOICE);
+  const run = (queued?: 'memory' | 'busy') => s.bus.emit('agent.activity', { active: [{ agentId: 'ag_ava', runId: 'run_q', startedAt: s.clock.now(), conversationId: s.call, note: 'Waiting for available memory', ...(queued ? { queued } : {}) }] });
+  const doing = () => entry.state.agents.find((one) => one.agentId === 'ag_ava')?.doing;
+  const tells = () => session.said.filter((line) => line.startsWith('tell:'));
+  run('memory');
+  assert.equal(doing(), 'Ava: waiting for available memory · not started yet', 'the card shows the real state');
+  assert.equal(session.said.find((line) => line.startsWith('inform[status:ag_ava]')), 'inform[status:ag_ava]: Status of Ava: waiting for available memory · not started yet');
+  s.timers.advance(QUEUED_SAY_MS - 1);
+  assert.equal(tells().length, 0, 'a short wait says nothing');
+  s.timers.advance(1);
+  assert.equal(tells().length, 1, 'a wait that lasts is told to the voice');
+  assert.match(tells()[0] ?? '', /Ava has not started yet: this PC is short of free memory.*the answer will come in the chat/);
+  s.timers.advance(DIGEST_EVERY_MS * 3);
+  run('memory');
+  assert.equal(tells().length, 1, 'once per turn');
+  run(undefined);
+  assert.match(doing() ?? '', /^Ava: working \d+s · step 0$/, 'the turn started: the card says working');
+});
+
+test('a call that starts after the grace is still told the held turn once', () => {
+  const s = liveSetup();
+  const entry = s.startCall();
+  const session = fakeSession();
+  const tells = () => session.said.filter((line) => line.startsWith('tell:'));
+  s.bus.emit('agent.activity', { active: [{ agentId: 'ag_ava', runId: 'run_late', startedAt: s.clock.now(), conversationId: s.call, note: 'Waiting for available memory', queued: 'memory' }] });
+  s.timers.advance(QUEUED_SAY_MS);
+  assert.equal(tells().length, 0, 'no voice yet: nothing is told, and the grace does not count as told');
+  s.hub.attachVoice('call_1', session, VOICE);
+  s.timers.advance(QUEUED_SAY_MS);
+  assert.equal(tells().length, 1, 'the voice that joins after the grace hears it once');
+  assert.match(tells()[0] ?? '', /Ava has not started yet/);
+  s.timers.advance(DIGEST_EVERY_MS * 3);
+  assert.equal(tells().length, 1, 'still once');
+  assert.ok(entry, 'the call was started');
 });
 
 test("the voice's context does not grow with the work: 500 tool calls in 5 minutes give ≤ 31 status pushes of ≤ 600 characters under one key", () => {

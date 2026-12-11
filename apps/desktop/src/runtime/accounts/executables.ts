@@ -6,8 +6,9 @@
 // defaultFinderEnv), so Node.js or a CLI installed while the app runs is found without a restart; the
 // standalone Codex installer's %LOCALAPPDATA%\Programs\OpenAI\Codex\bin\codex.exe is a fixed candidate.
 // Owns: candidate paths (ported from legacy accounts.cjs findExecutable), Windows npm `.cmd` shim
-// resolution to the real `.exe`/script, and a cache: what was found stays for the process, "not found" only for
-// NOT_FOUND_MS (07.12.2026: a program installed meanwhile stayed "not installed" until a restart).
+// resolution to the real `.exe`/script, and a cache: what was found stays while its files exist (checked at every find;
+// 11.12.2026: a program removed meanwhile is looked for again), "not found" only for NOT_FOUND_MS (07.12.2026: a
+// program installed meanwhile stayed "not installed" until a restart).
 // Never: executes anything itself (the fresh PATH comes from the injected reader) or reads files other
 // than a `.cmd` shim's few text lines.
 
@@ -76,11 +77,29 @@ export class ExecutableFinder {
   find(id: CliId, options: { force?: boolean } = {}): Promise<Executable | null> {
     const now = this.deps.now ?? Date.now;
     const cached = this.cache.get(id);
-    if (cached && !options.force && !(cached.missedAt !== undefined && now() - cached.missedAt >= NOT_FOUND_MS)) return cached.found;
+    if (cached && !options.force && !(cached.missedAt !== undefined && now() - cached.missedAt >= NOT_FOUND_MS)) {
+      // 11.12.2026: a program removed while the app runs kept its path cached for good ("did not answer" forever, no reinstall):
+      // a found one is checked (an access call or two) at every use; gone → this entry is dropped and the lookup runs again.
+      return cached.found.then(async (executable) => {
+        if (!executable || await this.present(executable)) return executable;
+        if (this.cache.get(id) === cached) this.cache.delete(id);
+        return this.find(id);
+      });
+    }
     const entry: { found: Promise<Executable | null>; missedAt?: number } = { found: this.locate(id, options.force === true).catch(() => null) };
     this.cache.set(id, entry);
     void entry.found.then((executable) => { if (!executable) entry.missedAt = now(); });
     return entry.found;
+  }
+
+  /** The files an executable starts from are still there: its shim or binary, its command, a script it runs. */
+  private async present(executable: Executable): Promise<boolean> {
+    const isAbsolute = (this.deps.platform === 'win32' ? path.win32 : path.posix).isAbsolute;
+    const files = new Set([executable.path, executable.command, ...executable.prefixArgs.filter((arg) => isAbsolute(arg))]);
+    for (const file of files) {
+      try { await this.deps.fs.access(file, fsConstants.F_OK); } catch { return false; }
+    }
+    return true;
   }
 
   /** Forget everything (after an install). */

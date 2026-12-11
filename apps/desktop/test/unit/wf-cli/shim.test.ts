@@ -17,7 +17,6 @@ import { agentEnv, codexRgDir, isProgram, pwshDir, pwshUserDir, shimDir, shimFil
 import { createEngineRegistry } from '../../../src/runtime/engines/registry.ts';
 import { isCodeIntegrityBlock } from '../../../src/runtime/engines/posix-shell.ts';
 import { CodexServer } from '../../../src/runtime/engines/codex/server.ts';
-import type { Executable } from '../../../src/runtime/accounts/executables.ts';
 import { account, acpAgent, fakeFinder, fakeSpawn, testSupervisor } from '../engines/fakes.ts';
 
 const text = (files: Array<{ name: string; text: string }>, name: string) => files.find((file) => file.name === name)?.text;
@@ -242,7 +241,7 @@ test('B-080: the Codex app-server starts with the rg of its codex.exe\'s bin roo
   });
   const command = path.join(h1, 'codex.exe');
   const server = new CodexServer({
-    key: 'acc_test', executable: { command, prefixArgs: [], path: command } as unknown as Executable,
+    key: 'acc_test', finder: { find: async () => ({ command, prefixArgs: [], path: command }) },
     supervisor: testSupervisor(fake.spawn), cwd: root, version: '0.2.0', env: { PATH: 'C:\\D\\bin;C:\\x' },
   });
   try {

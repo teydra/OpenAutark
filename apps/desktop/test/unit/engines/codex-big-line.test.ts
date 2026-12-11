@@ -84,7 +84,7 @@ test('a closed connection ends its app-server, logs why, and the next call start
   const fake = imageServer(8);
   const warned: Array<[string, Record<string, unknown>]> = [];
   const server = new CodexServer({
-    key: 'acc_test', executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as never, supervisor: testSupervisor(fake.spawn),
+    key: 'acc_test', finder: { find: async () => ({ command: '/bin/codex', prefixArgs: [], path: '/bin/codex' }) }, supervisor: testSupervisor(fake.spawn),
     cwd: '/tmp', version: '0.2.0', log: (message, data) => warned.push([message, data]),
   });
   const rpc = await server.rpc();
