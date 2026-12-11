@@ -87,6 +87,8 @@
 /* the API key's label line ends in "Get a key" (or its inert copy of the same size – the field never moves) */
 .add-key-label { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .add-account.inline-form > .dialog-footer { margin: 14px 0 0; padding: 0; animation: none; } /* a form's footer outside a dialog */
+/* 11.12.2026 (0.3.51 check): a failed Test says why in full – a dialog footer's 2-line clamp cut it off mid-sentence */
+.add-account.inline-form > .dialog-footer > .dialog-message { display: block; max-height: none; -webkit-line-clamp: unset; line-clamp: none; }
 /* B-091: the phone's sign-in sheet (SignInSheet.tsx) – Codex's one-time code large and selectable with one quiet hint,
    or Claude Code's full-width "Open sign-in" above the code field */
 .sign-in-code { margin: 8px 0 6px; font-family: var(--mono); font-size: calc(30px * var(--ui-text, 1)); font-weight: 600; letter-spacing: .06em; text-align: center; user-select: all; }

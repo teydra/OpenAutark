@@ -76,6 +76,9 @@ test('"grok" and "gemini" name the best model of that family; no such family in 
   assert.equal(resolvePin(models, 'gemini', asListed)?.id, 'openrouter:google/gemini-3.8-flash');
   assert.deepEqual(modelMatches(models, 'grok', asListed).map((model) => model.id), ['openrouter:x-ai/grok-4.2', 'openrouter:x-ai/grok-3-mini']);
   assert.equal(resolvePin(models, 'gpt-9', asListed), undefined, 'a name with a version stays a missing name');
+  // 0.3.51 check ("haiku" was unknown): a line's own word names it when no maker or family is called that
+  assert.equal(resolvePin(models, 'flash', asListed)?.id, 'openrouter:google/gemini-3.8-flash');
+  assert.equal(resolvePin(models, 'Luna', asListed)?.id, modelMatches(models, 'gpt-6-luna', asListed)[0]?.id);
   const found = catalogModel(h.catalog, 'gemini', asListed); // model.set, a split's part and models.ask read the same lookup
   assert.equal(typeof found === 'string' ? found : found.id, 'openrouter:google/gemini-3.8-flash');
 
@@ -159,7 +162,7 @@ test('models.ask: no fallback – a route to another model or provider sends not
   fresh.answers({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The provider is down.' } as never });
   const failed = await fresh.run({ model: 'grok', question: 'Hello?' });
   assert.equal(failed.isError, true);
-  assert.match(textOf(failed), /^The provider is down\./);
+  assert.match(textOf(failed), /^Grok 4.2: The provider is down\./);
   assert.equal(fresh.runs.length, 1, 'one attempt on the named model, no failover');
   assert.equal(fresh.runs[0].model, 'x-ai/grok-4.2');
 });
@@ -182,18 +185,18 @@ test('models.ask: a billed blank answer and a billed failure are booked; a failu
   const billed = await cut.run({ model: 'grok', question: 'Hello?' });
   assert.equal(billed.isError, true);
   assert.deepEqual(cut.spent.map((entry) => entry.amount), [0.006], 'priced from the list price (1000 in x $3/M + 200 out x $15/M)');
-  assert.match(textOf(billed), /^The answer was cut off\. The provider charged about \$0\.0060\.$/);
+  assert.match(textOf(billed), /^Grok 4.2: The answer was cut off\. The provider charged about \$0\.0060\.$/);
 
   const silent = await harness();
   silent.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The connection broke.' } as never });
   const unknown = await silent.run({ model: 'grok', question: 'Hello?' });
-  assert.match(textOf(unknown), /^The connection broke\. The provider reported no usage or no price, so what it charged is unknown \(not booked\)\.$/);
+  assert.match(textOf(unknown), /^Grok 4.2: The connection broke\. The provider reported no usage or no price, so what it charged is unknown \(not booked\)\.$/);
   assert.deepEqual(silent.spent, [], 'no 0 entry');
   assert.deepEqual(silent.warned, ['models.ask usage unknown']);
 
   const plan = await harness({ paid: false }); // a plan's failure costs nothing extra: neither booked nor flagged
   plan.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The connection broke.' } as never });
-  assert.equal(textOf(await plan.run({ model: 'GPT-6 Luna', question: 'Hello?' })), 'The connection broke.');
+  assert.equal(textOf(await plan.run({ model: 'GPT-6 Luna', question: 'Hello?' })), 'GPT-6 Luna: The connection broke.');
   assert.deepEqual([plan.spent, plan.warned], [[], []]);
 });
 
@@ -202,7 +205,7 @@ test('models.ask: a 0-token usage record is no usage – a failure and an answer
   cut.answers({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The connection to the model was lost. Retry later.' } as never, usage: { inputTokens: 0, outputTokens: 0 } });
   const lost = await cut.run({ model: 'grok', question: 'Hello?' });
   assert.equal(lost.isError, true);
-  assert.equal(textOf(lost), 'The connection to the model was lost. Retry later. The provider reported no usage or no price, so what it charged is unknown (not booked).');
+  assert.equal(textOf(lost), 'Grok 4.2: The connection to the model was lost. Retry later. The provider reported no usage or no price, so what it charged is unknown (not booked).');
   assert.deepEqual([cut.spent, cut.warned], [[], ['models.ask usage unknown']]);
 
   const silent = await harness();
@@ -230,7 +233,7 @@ test('models.ask: a paid answer or failure with tokens but no price is unknown, 
 
   const failed = await harness();
   failed.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The answer was cut off.' } as never, usage: { inputTokens: 1000, outputTokens: 200 } });
-  assert.match(textOf(await failed.run({ model: 'grok', question: 'Hello?' })), /^The answer was cut off\. The provider reported no usage or no price, so what it charged is unknown/);
+  assert.match(textOf(await failed.run({ model: 'grok', question: 'Hello?' })), /^Grok 4.2: The answer was cut off\. The provider reported no usage or no price, so what it charged is unknown/);
   assert.deepEqual([failed.spent, failed.warned], [[], ['models.ask turn unpriced']]);
 });
 
@@ -239,6 +242,6 @@ test('models.ask: a refusal the engine marks not sent (ACP did not confirm the m
   answers({ text: '', stop: 'error', error: { code: 'unavailable', message: 'Gemini CLI did not confirm the model x-ai/grok-4.2. Nothing was sent.', details: { sent: false } } as never });
   const out = await run({ model: 'grok', question: 'Hello?' });
   assert.equal(out.isError, true);
-  assert.equal(textOf(out), 'Gemini CLI did not confirm the model x-ai/grok-4.2. Nothing was sent.');
+  assert.equal(textOf(out), 'Grok 4.2: Gemini CLI did not confirm the model x-ai/grok-4.2. Nothing was sent.');
   assert.deepEqual([spent, warned], [[], []]);
 });

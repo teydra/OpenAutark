@@ -73,7 +73,7 @@ test('readSse/readJson: a connection lost mid-body is "unavailable", not a model
 });
 
 test('statusError: fixed messages per status; turnError maps limits, aborts and unknown errors', () => {
-  assert.deepEqual(statusError(401), { code: 'unavailable', message: 'The provider did not accept this API key. Add a working key in Settings › AI.', details: { keyRefused: true } });
+  assert.deepEqual(statusError(401), { code: 'unavailable', message: 'The provider did not accept this API key. Add a working key in Settings › Models.', details: { keyRefused: true } });
   assert.equal(statusError(403).code, 'forbidden');
   assert.equal(statusError(429).code, 'rate_limited');
   assert.equal(statusError(404).code, 'bad_request');

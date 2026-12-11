@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.52
+Small fixes from the 0.3.51 check, nothing to repair from an older version. Settings › Models: when Test finds a wrong API key, the whole reason shows (it was cut off) and it points to Settings › Models, where keys are added (it said Settings › AI). Settings: a search no longer stays when you leave Settings and come back, so every page shows again. Settings › Calendar: the start of "Working hours" is wide enough for its time again. Calls and meetings: the voice menu says what really keeps a voice off – no ChatGPT plan login, the "Live voice with my ChatGPT plan" switch off, or that login itself off or signed out on this PC – and paid voices point to Voice in Settings › Models (there is no Settings › Voice). Agents: asking another AI by a word of its name, such as "haiku" or "flash", now finds it; when the model was found but cannot answer, the reason names it.
+
 ## 0.3.51
 Secure mode: an AI can no longer use a stored card or payment secret by handing its handle to "test connection" (accounts.test) or to a new model account: the handle is now checked for the AI that asks, like in web.fetch or shell.exec, and nothing is sent. Your own Test and Add buttons work as before. Nothing from an older version has to be repaired.
 Meetings: when people on different PCs are in the same room or group call, each PC now also sends the live AI voice of its agents to the others, so everyone hears it, not only the person whose PC runs it, and it passes on whether a camera or a shared screen is on. The meeting screen that shows those pictures comes with a later version. Both PCs need this version; phones hear as before. The voice that reads a chat line aloud is unchanged.
