@@ -34,6 +34,7 @@ export type RestartCause =
   | 'switched_off' // the person switched the account off while the turn ran
   | 'session'      // the engine's session could not continue
   | 'restart'      // the app restarted or crashed
+  | 'moved'        // its agent moved to another PC while it ran (a split part, splits/handover.ts)
   | 'cut'          // cut off by a stop or an interrupt
   | 'wait'         // a split part that waited for an account
   | 'error';       // anything else (its message follows)
@@ -117,6 +118,7 @@ function what(input: RestartInput, detail: string): string {
     case 'switched_off': return `stopped: ${who ? `${who} was` : 'its account was'} switched off`;
     case 'session': return 'stopped: its session could not continue';
     case 'restart': return `was cut off${at} (the app restarted)`;
+    case 'moved': return `was cut off${at} (my agent moved to another PC)`;
     case 'cut': return `was cut off${at} (${detail || 'a restart or a stop'})`;
     case 'wait': return 'did not start: no account could run it (a usage limit or an outage)';
     default: return `stopped${at} with an error${detail ? `: ${detail}` : ''}`;
@@ -131,6 +133,7 @@ function next(input: RestartInput): string {
     case 'limit': return 'I am running again after the limit reset.';
     case 'session': return 'I continue in a fresh session with the same context.';
     case 'restart':
+    case 'moved':
     case 'cut': return input.part ? 'I do the part again; its reads and checks are safe to repeat.' : 'I check what it already did, then continue.';
     case 'wait': return input.part ? 'I start again now that an account can run it.' : 'I run again now that an account can.';
     default: return 'I run again with the same context.';
