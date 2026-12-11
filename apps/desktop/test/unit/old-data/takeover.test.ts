@@ -69,7 +69,8 @@ function setup(options: { oldKey?: Buffer; key?: Buffer; old?: (dir: string, key
         return todo;
       },
       get: (id: string) => todos.get(id),
-      list: (filter: { status?: string[] } = {}) => [...todos.values()].filter((todo) => !filter.status || filter.status.includes(todo.status)),
+      list: (filter: { status?: string[]; clientIdPrefix?: string } = {}) => [...todos.values()].filter((todo) => (!filter.status || filter.status.includes(todo.status))
+        && (!filter.clientIdPrefix || [...clientIds].some(([key, id]) => id === todo.id && key.startsWith(filter.clientIdPrefix!)))),
       finish: (id: string, input: { status: string; summary: string }) => Object.assign(todos.get(id)!, { status: input.status, result: { summary: input.summary } }),
     },
   } as unknown as TakeoverServices & Parameters<typeof askConsent>[0];

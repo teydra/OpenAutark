@@ -167,6 +167,8 @@ export interface TaskFilter {
   completedSince?: number;
   /** Unfinished tasks this actor gave (assigned_by, else created_by) that someone else owns – "Given by me". */
   givenBy?: string;
+  /** Runtime only: tasks whose dedupe key (create's clientId) starts with this – a runtime feature finds its own to-dos by key. */
+  clientIdPrefix?: string;
 }
 
 export interface CreateTaskInput {

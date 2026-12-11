@@ -106,14 +106,16 @@ export function recoverBrief(t: Takeover, reportFile: string): string {
  * renamed, and no marker reads its answer any more – so it is closed before the new one is made, never shown twice.
  */
 function retireOpenQuestions(s: Services): void {
-  const open = s.tasks.list({ status: ['open', 'waiting'] }).filter((todo) =>
-    todo.origin?.source === ORIGIN.source && todo.origin.label === ORIGIN.label && (todo.title === QUESTION || todo.title === RESTORE_QUESTION));
+  const open = QUESTION_KEYS.flatMap((clientIdPrefix) => s.tasks.list({ status: ['open', 'waiting'], clientIdPrefix }));
   for (const todo of open) {
     try { s.tasks.finish(todo.id, { status: 'dropped', summary: 'Replaced by the question about the data set aside now.', quiet: true }, SYSTEM_ID); } catch (error) {
       s.log.warn('old data: an earlier question could not be closed', { taskId: todo.id, error: error instanceof Error ? error.message : String(error) });
     }
   }
 }
+
+/** The dedupe keys of the person's two questions (`<prefix><marker time>…`); the manager's recover to-do is not one of them. */
+const QUESTION_KEYS = ['old-data:ask:', 'old-data:restore:'] as const;
 
 /** Asks the person once, when the takeover left something behind; the to-do's id goes into the marker. */
 export function askConsent(s: Services): TaskView | undefined {
