@@ -221,7 +221,7 @@ test('F3: the Audio Port with a busy plan login says so, not "turn it on"', () =
   const busy = engineCandidates({ accounts: [plan], realtime: 'off', mayBill: () => false, liveOn: () => 2 });
   assert.match(noPortVoice(busy), /No live voice is free for the Audio Port: .*2 calls already run on this login\. End one of those calls/);
   const none = engineCandidates({ accounts: [], realtime: 'off', mayBill: () => false, liveOn: () => 0 });
-  assert.match(noPortVoice(none), /needs a live voice: turn on/);
+  assert.match(noPortVoice(none), /needs a live voice: ChatGPT Live needs a ChatGPT plan login in Settings › Models, or paid voices are off – pick one at Voice in Settings › Models\./);
 });
 
 test('F5/F6: a stop is answered with one word in the call\'s language; a caller\'s stop is never claimed', () => {

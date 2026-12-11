@@ -19,13 +19,12 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, LAST_WORDS_MS, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG, type CallDevice, type RealtimeOut } from '../../../shared/model/call.ts';
-import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { validProof } from '../../security/agent-proof.ts';
 import type { CallLog } from '../call-log.ts';
 import { personSource } from '../live/stop-detector.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
-import { TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
+import { REALTIME_OFF_WHY, TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';
 import { clientFrame, Framer } from './frames.ts';
 import { RuntimeLeg } from './rtc-leg.ts';
@@ -115,7 +114,9 @@ export class AudioPortServer {
 export function noPortVoice(candidates: EngineCandidate[]): string {
   const busy = candidates.find((candidate) => candidate.offer.id === 'codex-live' && candidate.account && !candidate.offer.available && candidate.offer.why);
   if (busy) return `No live voice is free for the Audio Port: ${busy.offer.label} – ${busy.offer.why}. End one of those calls and try again.`;
-  return `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" at your ChatGPT plan in Settings › Models, or pick a paid voice at Voice there. The free voice has no port leg yet.`;
+  // ChatGPT Live's own reason (engine-choice.ts planOffWhy) – one wording for the menu, the banner and this line
+  const plan = candidates.find((candidate) => candidate.offer.id === 'codex-live')?.offer.why;
+  return `The Audio Port needs a live voice: ${plan ? `ChatGPT Live ${plan}, or ` : ''}${REALTIME_OFF_WHY}. The free voice has no port leg yet.`;
 }
 class PortLink {
   private readonly ws: WebSocket;
