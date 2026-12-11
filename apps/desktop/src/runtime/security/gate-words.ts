@@ -25,7 +25,7 @@ export function secureReasonText(capability: SecuritySwitch, name: string): stri
   return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; Trust AI mode does not close it. Unless this chat already says so, my answer tells ${name} once, in plain words, that Secure mode is why (the words "Secure mode"), with where to change it for good: Settings › Security (Trust AI, or this one switch). Those names stay in English, exactly as the app shows them, also when I write in another language.`;
 }
 
-/** The same reason a second time in a chat: a short reference, not the sentence again (the person was told above). */
+/** The same reason a second time in a chat in this turn: a short reference, not the sentence again (the person was told above). */
 export function secureAgainText(capability: SecuritySwitch): string {
   return `Held by Secure mode again ("${SECURITY_LABELS[capability]}") – same as above.`;
 }

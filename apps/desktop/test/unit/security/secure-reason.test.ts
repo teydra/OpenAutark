@@ -28,7 +28,7 @@ function setup(mode: SecurityMode, security: Partial<SecuritySettings> = {}) {
 }
 
 type Req = Parameters<Security['gate']>[0];
-const step = (extra: Partial<Req>): Req => ({ agentId: 'ag_tom', capability: 'commands', summary: 'Run: npm install', fingerprint: `fp_${Math.random()}`, ...extra });
+const step = (extra: Partial<Req>): Req => ({ agentId: 'ag_tom', capability: 'commands', summary: 'Run: npm install', fingerprint: `fp_${Math.random()}`, runId: 'run_1', ...extra });
 const textOf = async (sec: Security, req: Req) => { const result = await sec.gate(req); assert.equal(result.ok, false); return (result as { text: string }).text; };
 
 function blockedLines(h: ReturnType<typeof setup>, chatId: string): string[] {
@@ -77,6 +77,9 @@ test('"once" is per turn: a second agent in the same chat and the next turn get 
   assert.ok((await textOf(h.sec, step({ chatId: group.id, runId: 'run_tom2' }))).includes(full), 'Tom\'s next turn: in full (the chat itself says whether it was told)');
   h.bus.emit('run.upserted', { id: 'run_tom', status: 'done' } as never);
   assert.ok((await textOf(h.sec, step({ chatId: group.id, runId: 'run_tom' }))).includes(full), 'the ended turn kept nothing');
+  // A caller without a run (a linked PC's agent, an agent's wf) has no turn to remember in: in full each time, never "same as above" for good.
+  assert.ok((await textOf(h.sec, step({ chatId: group.id, runId: undefined, summary: 'Run: ls' }))).includes(full), 'no run, first step: in full');
+  assert.ok((await textOf(h.sec, step({ chatId: group.id, runId: undefined, summary: 'Run: pwd' }))).includes(full), 'no run, second step in the same chat: still in full');
   stop();
 });
 

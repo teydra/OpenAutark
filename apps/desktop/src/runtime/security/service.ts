@@ -64,7 +64,7 @@ export class Security implements SecurityService {
   private readonly waitMs: number;
   private store?: Approvals;
   private readonly onceApps = new Map<string, number>();
-  /** Per turn (run id, else the agent): the chats (else task) where it already got the full Secure reason – later held steps there in that turn get the short reference. Cleared when the run ends; a new turn or another agent reads the chat ("Unless this chat already says so"). */
+  /** Per turn (run id): the chats (else task) where it already got the full Secure reason – later held steps there in that turn get the short reference. Cleared when the run ends; a step without a run always gets it in full; a new turn or another agent reads the chat ("Unless this chat already says so"). */
   private readonly toldSecure = new Map<string, Set<string>>();
 
   constructor(deps: { services: () => Services; waitMs?: number }) {
@@ -272,14 +272,15 @@ export class Security implements SecurityService {
     return this.redact(plainSentence(askStep({ ...req, who }, capability, folder, place), lang));
   }
 
-  /** The Secure reason for the agent: in full (with where to change it) the first time in a chat, a short reference after. */
+  /** The Secure reason for the agent: in full (with where to change it) the first time in a chat in this turn, a short reference after;
+   *  a step without a run has no turn to remember in, so it always gets it in full. */
   private reasonFor(req: Pick<GateRequest, 'agentId' | 'chatId' | 'taskId' | 'runId'>, capability: SecuritySwitch, name: string): string {
     const where = this.whereFrom(req);
-    const turn = req.runId ?? `agent:${req.agentId}`;
+    if (!req.runId) return secureReasonText(capability, name);
     const place = where.chatId ?? where.taskId ?? '';
-    const told = this.toldSecure.get(turn) ?? new Set<string>();
+    const told = this.toldSecure.get(req.runId) ?? new Set<string>();
     if (told.has(place)) return secureAgainText(capability);
-    this.toldSecure.set(turn, told.add(place));
+    this.toldSecure.set(req.runId, told.add(place));
     return secureReasonText(capability, name);
   }
 
