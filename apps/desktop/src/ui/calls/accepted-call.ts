@@ -3,9 +3,11 @@
 // page answers only when both hold: the app, asked over its own port ({t:'call.accepted'} → {t:'call.accepted', callId}),
 // says that this call is the one whose Accept was tapped, and the call still rings. A browser has no port, and an older app
 // does not answer: there the address only opens the chat, whose incoming card has its own Accept.
-// Owns: that check and its two waits. Never: starts audio (calls/CallPill.tsx takeAnswer does) or keeps the answer.
+// While the page asks, the ring is taken: the call row stays 'ringing' until the voice stands, and the page must not show
+// its own ring card, line or tone over the call the person just accepted (10.12.2026).
+// Owns: that check, its two waits and the set of taken rings. Never: starts audio (calls/CallPill.tsx takeAnswer does) or keeps the answer.
 
-import type { ReadonlySignal } from '@preact/signals';
+import { signal, type ReadonlySignal } from '@preact/signals';
 import { onNative, sendNative } from '../pwa/native-port.ts';
 
 /** How long the app's port and its answer may take (a cold start hands the port at page load). */
@@ -51,7 +53,24 @@ export function stillRinging(callId: string, calls: ReadonlySignal<readonly Ring
   });
 }
 
-/** Both: the app accepted this call, and it still rings. */
+/** Rings the page is answering (the Android app's Accept): the PC lists them as ringing until the voice stands. */
+const takenRings = signal<ReadonlySet<string>>(new Set());
+
+/** The page is answering this ring already: it shows no card, line or tone for it. */
+export function isTaken(callId: string): boolean {
+  return takenRings.value.has(callId);
+}
+
+function setTaken(callId: string, on: boolean): void {
+  const next = new Set(takenRings.peek());
+  if (on) next.add(callId); else next.delete(callId);
+  takenRings.value = next;
+}
+
+/** Both: the app accepted this call, and it still rings. The ring counts as taken while this asks and stays taken on a yes. */
 export async function mayAnswer(callId: string, calls: ReadonlySignal<readonly RingFacts[]>, waits: { app?: number; ring?: number } = {}): Promise<boolean> {
-  return await appAccepted(callId, waits.app) && await stillRinging(callId, calls, waits.ring);
+  setTaken(callId, true);
+  const yes = await appAccepted(callId, waits.app) && await stillRinging(callId, calls, waits.ring);
+  if (!yes) setTaken(callId, false); // a bare address, or another phone's accept: its ring card shows as before
+  return yes;
 }
