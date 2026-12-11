@@ -1,11 +1,12 @@
-// The one first step of every direct browser read and of the login count (owner 09.12.2026, "Find browser passwords"; the rule:
-// runtime/rpc/handlers/browser-import.ts): a running browser keeps its
-// Login Data open, so the file is copied to a private folder inside the app's own temp folder (<data>/tmp/browser-import,
-// mode 0700), read there, and the copy goes in a `finally` – also when the read throws. A quit or crash between copy and
-// delete cannot leave one behind for long: the app empties that folder at start and on quit (clearBrowserTmp, runtime/main.ts).
-// The copy is never written back; the original is only read.
-// Owns: copy, use, delete, the folder. Never: logs, returns or keeps a value; copies a file the person did not pick (the
-// caller names it after the click); leaves a copy behind.
+// The one first step of every direct browser read and of the login count (owner 09.12.2026, "Find browser passwords"). THE rule for
+// the copies, written once (11.12.2026; it replaces the 09.12.2026 "nothing is copied or counted on listing"): when the browser-import
+// panel OPENS (Settings › Secrets, or the first-run card, which shows it at once) each found Chromium Login Data is copied into the
+// one private folder <data>/tmp/browser-import, its rows are counted with nothing decrypted (browser-count.ts), and the copy is
+// deleted at once; on the person's click on Import the ticked ones are copied the same way and decrypted (browser-read.ts). No agent
+// starts any of it (the RPCs are the person's own). A running browser keeps its Login Data open, hence the copy; it is made in a
+// folder of mode 0700 and goes in a `finally` – also when the read throws – and the app empties the whole folder at start and on
+// quit (clearBrowserTmp, runtime/main.ts), so a crash between copy and delete leaves nothing. The copy is never written back.
+// Owns: copy, use, delete, the folder. Never: logs, returns or keeps a value; leaves a copy behind.
 
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';

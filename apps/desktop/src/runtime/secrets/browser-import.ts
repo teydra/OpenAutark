@@ -1,8 +1,8 @@
 // The person's "Import from browsers" (owner 09.12.2026): lists the browsers on this PC by folder name with the number of logins
-// each holds (browser-count.ts; the rule for the copies it makes: runtime/rpc/handlers/browser-import.ts), and reads the sources the person ticked into ParsedExports – one per source,
+// each holds (browser-count.ts; the rule for the copies it makes: browser-copy.ts), and reads the sources the person ticked into ParsedExports – one per source,
 // each with its own format ("Chrome", "Chrome (Work)"), for the one import path (import.ts importParsed, once per source;
 // the handler stores them and starts the review). A Login Data that cannot be unlocked is not skipped silently: its rows count
-// as skipped and one entry names the source and says why. Only a call from the person's click gets here (the RPCs are no agent
+// as skipped and one entry names the source and says why. Only a call from the person's own panel gets here (the RPCs are no agent
 // tool: runtime/rpc/handlers/browser-import.ts).
 // Owns: listing and reading sources. Never: logs, returns or keeps a value – the ParsedExports go straight to the vault.
 
