@@ -4,6 +4,7 @@
 // response body or address from an error (only the host of an http server).
 
 import { WorkforceError } from '../../shared/errors.ts';
+import { isLoopbackHost } from '../../shared/home-address.ts';
 import { McpProtocolError, McpTransportError, type Connector } from './types.ts';
 
 export const clip = (value: string) => value.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 200);
@@ -33,13 +34,11 @@ export function errorText(error: unknown, name: string): string {
   return `Could not connect to ${name}.`;
 }
 
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
-
 /** #29 (from desquerteur/Autark-Plus bdd68b0): a local http server (127.0.0.1, localhost, [::1]) that refused the
  *  connection – its desktop app (Fusion, Blender, KiCad …) is simply closed. A state, not a failure. */
 export function notRunning(error: unknown, connector: Connector): boolean {
   if (!(error instanceof McpTransportError) || !error.refused || connector.transport !== 'http') return false;
-  try { return LOOPBACK.has(new URL(connector.url ?? '').hostname); } catch { return false; }
+  try { return isLoopbackHost(new URL(connector.url ?? '').hostname); } catch { return false; }
 }
 
 /** A failed connect as the AI and the person read it: a closed local app says to start it, the rest as errorText. */

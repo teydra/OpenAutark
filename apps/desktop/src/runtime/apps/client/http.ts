@@ -13,7 +13,7 @@
 // Owns: that wire. Never: logs or returns a header value, the session id or a body; puts a body into an error.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { homeOrigin } from '../../../shared/home-address.ts';
+import { homeOrigin, isLoopbackHost } from '../../../shared/home-address.ts';
 import { McpAuthRequired, McpTransportError, ReconnectNeeded, type HttpTarget } from '../types.ts';
 import { authChallenge } from './challenge.ts';
 import { SseParser } from './sse.ts';
@@ -34,7 +34,6 @@ const MAX_RESUME_WAIT_MS = 5_000;
 /** A JSON-RPC code a 400 to a request with a session may carry when the server forgot that session. */
 const SESSION_GONE_CODES = new Set([-32600, -32000]);
 const REDIRECTS = new Set([301, 302, 307, 308]);
-const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const HEADER_NAME = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 const RESERVED = new Set(['accept', 'content-type', 'content-length', 'host', 'mcp-session-id', 'mcp-protocol-version', 'mcp-method', 'mcp-name']);
 const SESSION_ID = /^[\x21-\x7e]{1,1024}$/;
@@ -53,7 +52,7 @@ export function checkHttpUrl(url: string, home?: string): URL {
   try { parsed = new URL(url); } catch { throw new McpTransportError('The app address is not a valid web address.', false); }
   if (parsed.username || parsed.password) throw new McpTransportError('The app address may not contain a user name or password.', false);
   const atHome = homeOrigin(parsed.href);
-  const allowed = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && LOOPBACK.has(parsed.hostname)) || (home !== undefined && atHome === home);
+  const allowed = parsed.protocol === 'https:' || (parsed.protocol === 'http:' && isLoopbackHost(parsed.hostname)) || (home !== undefined && atHome === home);
   if (!allowed) {
     const say = atHome ? 'Plain http:// works only for a home address you added yourself: remove this app, then add it in Settings › Apps › Add by address.' : 'The app address must start with https://.';
     throw new McpTransportError(say, false);
