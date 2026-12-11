@@ -17,7 +17,7 @@ import { liveVoice } from './live-voices.ts';
 import { redactSecrets } from './login-token.ts';
 import { SidebandLink, type Redialed } from './sideband-link.ts';
 
-export { CHATGPT_VOICES, LIVE_ONLY_VOICES, LIVE_VOICES, liveVoice } from './live-voices.ts';
+export { LIVE_ONLY_VOICES, LIVE_VOICES, liveVoice } from './live-voices.ts';
 export type LiveDialect = 'codex' | 'public';
 
 /** The part of fetch call creation uses (a fake in tests). */
