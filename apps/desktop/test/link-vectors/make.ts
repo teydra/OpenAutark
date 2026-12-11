@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { clientFinish, clientHello, serverWelcome, type SessionKeys } from '../../src/shared/link/handshake.ts';
 import { SecureChannel, type Wire } from '../../src/shared/link/channel.ts';
+import { FRAMES_PROTOCOL } from '../../src/shared/link/frames.ts';
 import * as seal from '../../src/shared/link/seal.ts';
 import { Tunnel } from '../../src/shared/link/tunnel.ts';
 import * as sas from '../../src/shared/link/sas.ts';
@@ -101,8 +102,10 @@ export async function linkVectors(): Promise<Record<string, unknown>> {
   // ---- the peer handshake and the channel's frames (handshake.ts, channel.ts)
   const helloFresh = fixed([INPUT.phoneEph], [INPUT.nonce]);
   const hello = once(helloFresh, await clientHello(phone, helloFresh));
+  // Phones name the frames protocol in their hello, PCs name LINK_PROTOCOL (4 since 23.1.110): the hello is not in the transcript, so only its `p` differs.
+  const phoneHello = { ...hello.message, p: FRAMES_PROTOCOL };
   const helloWithApp = await clientHello(pc, fixed([INPUT.phoneEph], [INPUT.nonce]));
-  const server = await serverWelcome(pc, hello.message, fixed([INPUT.pcEph]));
+  const server = await serverWelcome(pc, phoneHello, fixed([INPUT.pcEph]));
   const finished = await clientFinish(phone, hello.state, server.message);
   const serverKeys = await server.verifyAuth(finished.message);
   if (!serverKeys || hex(serverKeys.send) !== hex(finished.keys.receive)) throw new Error('vectors: the handshake does not agree with itself');
@@ -122,7 +125,7 @@ export async function linkVectors(): Promise<Record<string, unknown>> {
   const welcomeText = JSON.stringify(server.message);
 
   // ---- tunnel frames (tunnel.ts): the phone's hello sealed to the PC, the PC's welcome, a long binary message
-  const helloFrames = await tunnelFrames(tunnelOpener.cipher, JSON.stringify(hello.message));
+  const helloFrames = await tunnelFrames(tunnelOpener.cipher, JSON.stringify(phoneHello));
   const welcomeOwner = (await seal.fromSender(box, tunnelOpener.e, seal.TUNNEL_INFO))!;
   const welcomeFrames = await tunnelFrames(welcomeOwner, welcomeText);
   const bigFrames = await tunnelFrames(welcomeOwner, bigPayload());
@@ -156,7 +159,7 @@ export async function linkVectors(): Promise<Record<string, unknown>> {
       phonePublic: hex(phone.publicKey), pcPublic: hex(pc.publicKey),
       phoneDeviceId: INPUT.phoneId, pcDeviceId: INPUT.pcId, pcApp: INPUT.app,
       ephPrivate: hex(INPUT.phoneEph), pcEphPrivate: hex(INPUT.pcEph), nonce: hex(INPUT.nonce),
-      hello: JSON.stringify(hello.message), helloWithApp: JSON.stringify(helloWithApp.message),
+      hello: JSON.stringify(phoneHello), helloWithApp: JSON.stringify(helloWithApp.message),
       welcome: welcomeText, auth: JSON.stringify(finished.message),
       transcript,
       clientToServerKey: hex(finished.keys.send), serverToClientKey: hex(finished.keys.receive),
@@ -179,7 +182,7 @@ export async function linkVectors(): Promise<Record<string, unknown>> {
       toOwnerKey: tunnelKeys.toOwner, toOpenerKey: tunnelKeys.toOpener,
       textFromPcPlain: welcomeText,
       textFromPcSealed0: hex(welcomeFrames.length === 1 ? welcomeFrames[0].subarray(5) : new Uint8Array(0)),
-      textFromPhonePlain: JSON.stringify(hello.message),
+      textFromPhonePlain: JSON.stringify(phoneHello),
       fromPhoneFrames: helloFrames.map(hex),
       fromPcFrames: welcomeFrames.map(hex),
       bigLength: INPUT.bigLength,

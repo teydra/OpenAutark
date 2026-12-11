@@ -152,8 +152,8 @@
    "minApp": "0.3.48"
   },
   "skills/ai-providers/SKILL.md": {
-   "v": 4,
-   "sha256": "71d3c132dbb9d2dfa9bbe8102b2fc4f3ef9b95ddb44092d8eec657b014ebada0",
+   "v": 5,
+   "sha256": "ea20def9bf51e0e31749a8ba226f5b97beae1031596d51bcb2fa2b141a65e95c",
    "minApp": "0.3.48"
   },
   "skills/answer-my-phone/SKILL.md": {
@@ -417,9 +417,9 @@
    "minApp": "0.3.27"
   },
   "skills/writing-style/SKILL.md": {
-   "v": 7,
-   "sha256": "19394647cad16c4b5232cf8d3b7148d9bf5808a3b6fc0baca1b6308cdd1895ed",
-   "minApp": "0.3.48"
+   "v": 8,
+   "sha256": "9b70c3bb89726f3a135cf48687b288f1699fa207b3e655383e7be7568a41d94e",
+   "minApp": "0.3.52"
   },
   "skills/youtube-publishing/SKILL.md": {
    "v": 1,

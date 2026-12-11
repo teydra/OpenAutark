@@ -1,9 +1,10 @@
-// Code fences: monospace, no syntax highlighting (cheap), language label and a copy button.
+// Code fences: monospace, no syntax highlighting (cheap), language label and a copy button; prose wraps (wrapsFence).
 // Also used as the collapsed "source" view for blocks that could not be displayed. <CopyButton> is the one copy button of
 // a code block: markdown.tsx puts it on the code blocks that stay in Markdown (a file, task notes, quoted code).
 // Owns: code/source presentation. Never: executes or renders code as HTML.
 
 import { useState } from 'preact/hooks';
+import { wrapsFence } from '../../shared/blocks/wrap.ts';
 import { toastError } from '../lib/toasts.ts';
 import { IconButton } from '../lib/ui.tsx';
 
@@ -28,7 +29,7 @@ export function CodeBlock(props: { code: string; lang?: string }) {
         <span class="code-lang">{props.lang || ''}</span>
         <CopyButton text={props.code} />
       </div>
-      <pre><code>{props.code}</code></pre>
+      <pre data-wrap={wrapsFence(props.lang) || undefined}><code>{props.code}</code></pre>
     </div>
   );
 }

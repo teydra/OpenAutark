@@ -8,6 +8,19 @@ import { isPlanSignedIn, type PlanProvider, type PlanView } from './plan-setup.t
 /** The line of the running or last finished flow, and which button runs. */
 export const planFlow = signal<{ view?: PlanView; running: PlanProvider | null }>({ running: null });
 
+/**
+ * The sign-in refusal an account row shows under its name. 11.12.2026 (a tester, 0.3.52): the stopped line showed twice – on the
+ * row and on the card below the buttons, both read from the same signal. The card holds it (it has "Start again"), so the row
+ * stays silent while the card shows an error for this account – by tone and account only, so a later change to the card's
+ * wording cannot bring the second line back (Vera, #638).
+ */
+export function rowRefusal(account: { id: string; state: string }, failures: Readonly<Record<string, { message: string }>>, card: PlanView | undefined): string | undefined {
+  if (account.state !== 'needs_login') return undefined;
+  const message = failures[account.id]?.message;
+  if (message === undefined) return undefined;
+  return card?.tone === 'error' && card.accountId === account.id ? undefined : message;
+}
+
 export function clearPlanSignInError(id: string): void {
   const { view, running } = planFlow.peek();
   if (view?.tone === 'error' && view.accountId === id) planFlow.value = { running };

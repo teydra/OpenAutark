@@ -133,3 +133,13 @@ test('chat.send: agent-only rooms and task threads post without the look', async
   h.chats.send({ conversationId: first.data.sent![0]!.chatId, authorId: HUMAN_ID, authorKind: 'human', body: 'Go ahead.', deliver: false });
   assert.equal((await h.send({ to: job.id, text: 'Uploaded.' })).data.ok, true, 'a task thread');
 });
+
+test('chat.send: a leading "ch_" on a real chat id still finds the chat (the tool texts say "ch_…"; a model wrote it for "1.1.2")', async () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_ava'], createdBy: HUMAN_ID });
+  const out = await h.send({ to: `ch_${chat.id}`, text: 'Hello' });
+  assert.equal(out.failed, false, out.text);
+  assert.equal(out.data.sent![0]!.chatId, chat.id);
+  const none = await h.send({ to: 'ch_nonexistent', text: 'Hello' });
+  assert.equal(none.failed, true, 'a prefix on an unknown chat is still refused, by the name given');
+});

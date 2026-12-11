@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { finishTurn } from '../../../src/runtime/agents/turn-finish.ts';
 import { answeredAlready, MIMICKED_NOTE, WRITTEN_CALL_LINE } from '../../../src/runtime/agents/net-repeat.ts';
+import { writtenCall } from '../../../src/runtime/engines/rebuild-text.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
 import { postLine } from '../../../src/runtime/agents/chat-line.ts';
 import type { ManualClock } from '../fakes.ts';
@@ -171,6 +172,37 @@ test('3.4.32 (Felix): the Qwen/Hermes wrapper, our own trace shape and the Llama
   other.finish('<tool_call>{"name": "made.up", "arguments": {}}</tool_call>');
   assert.equal(other.mine(other.h.chat.id).length, 1);
   assert.notEqual(other.h.chats.messages(other.h.chat.id, { limit: 50 }).find((message) => message.authorId === other.h.tom.id)!.state, 'failed');
+});
+
+// 11.12.2026 (task 23.1.107, Sara on 0.3.52, llama3.2:3b): the whole answer was a Python dict, posted as the Manager's message.
+test('23.1.107: a written call in any quoting is a call (Python dict, double quotes, array, fence); prose that names a tool is not', () => {
+  const isTool = (name: string) => name === 'chat.read' || name === 'shell.exec';
+  const calls = [
+    `{'name': 'chat.read', 'parameters': {'afterseq': null, 'beforeseq': null, 'from': 'Fri 11 Dec 2026, 08:49 (Europe/Vienna)', 'limit': 12, 'seq': '{}'}`,
+    `{'name': 'chat.read', 'arguments': {'seq': None, 'ok': True}}`,
+    `{"name": "chat.read", "parameters": {"seq": null}}`,
+    `[{'name': 'shell.exec', 'input': {'command': 'ls'}}]`,
+    "```python\n{'name': 'shell.exec', 'parameters': {'command': 'ls'}}\n```",
+    // valid JSON in any key order is read as on main (Felix's review of #626)
+    `{"arguments": {"command": "ls"}, "name": "shell.exec"}`,
+    `<tool_call>{"arguments": {"command": "ls"}, "name": "shell.exec"}</tool_call>`,
+    `{"type": "function", "name": "chat.read", "parameters": {"limit": 5}}`,
+    `{"id": "call_1", "name": "chat.read", "arguments": {}}`,
+  ];
+  for (const call of calls) assert.ok(writtenCall(call, isTool), call);
+  assert.equal(writtenCall(calls[0]!, isTool), 'chat.read');
+  const answers = [
+    `Ich habe {'name': 'chat.read', 'parameters': {}} nicht benutzt.`,
+    `{'name': 'made.up', 'parameters': {}}`,
+    `{'name': 'chat.read'}`,
+    `{"name": "Anna", "arguments": "none"} ist ein Beispiel für eine Antwort.`,
+    // an answer that shows the call format and goes on is an answer, not a call (Felix's false positives)
+    '```json\n{"name": "chat.read", "arguments": {"limit": 5}}\n```\nThat is how a call looks. The answer it gives:\n```json\n{"messages": []}\n```',
+    `{"name": "web.fetch", "arguments": {"url": "x"}}\nI did not run this; it needs the token {secret}`,
+    '```\n[{"name": "chat.read", "input": {}}, ...]\n```\nMore examples follow in the docs at {link}',
+    `{'name': 'chat.read', 'parameters': {}} is the format. Use it like {'name': 'chat.read', 'parameters': {'seq': 1}} here.`,
+  ];
+  for (const answer of answers) assert.equal(writtenCall(answer, isTool), undefined, answer);
 });
 
 test('3.4.32 kept: a normal answer that names a tool in a sentence still posts', async () => {

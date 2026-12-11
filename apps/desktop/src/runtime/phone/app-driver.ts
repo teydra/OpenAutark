@@ -157,7 +157,7 @@ export class AppPhones implements PhoneDriver {
 
   async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
     const device = this.pick(serial);
-    const sample = await this.ask(device, 'state', { aside }, step, 6_000).catch((error: unknown) => {
+    const sample = await this.ask(device, 'state', { aside, ...(step?.waiting ? { waiting: true } : {}) }, step, 6_000).catch((error: unknown) => {
       if (error instanceof WorkforceError && /^Unknown step state\b/i.test(error.message)) {
         throw new WorkforceError('unavailable', 'Waiting needs a newer Autark website build on this phone.');
       }
@@ -306,7 +306,7 @@ export class AppPhones implements PhoneDriver {
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
-    const by = step?.by?.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
       if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by }); this.unidle(step.job); }

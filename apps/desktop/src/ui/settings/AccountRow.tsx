@@ -13,7 +13,8 @@
 // B-072: no plan roles or rotation switch here – every signed-in plan takes turns, the one whose week resets first runs
 // first (09.11.2026, accounts/candidates.ts); the order decides the rest. 06.12.2026: the rows stand in that order
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
-// switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused says
+// switched-off one says "Switched off" (never a quota) and its On/Off switch is the one way back (3.1.234: a "Switch on"
+// button beside it was a second control for the same thing), its action slot empty; one the provider refused says
 // why ("Off: payment problem", "Off: no licence") with a line of what the provider said (providers.ts billingHint).
 // 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, on
 // by default since 09.12.2026, the person can turn it off; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
@@ -30,13 +31,14 @@ import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import { creditsPossible } from '../../shared/model/charge.ts';
-import { canPlanVoice, PLAN_VOICE_LABEL, planVoiceHint, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
+import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceOffLine, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
 import { isDashScopeBaseUrl } from '../../shared/model/dashscope-host.ts';
 import { askText, confirm } from '../lib/dialog.tsx';
 import { dailyLines, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { models, signInFailures } from '../lib/store.ts';
+import { planFlow, rowRefusal } from '../onboarding/plan-status.ts';
 import { shortModelName } from '../chat/live-text.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
@@ -187,6 +189,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const plan = cli && isPlanProvider(account.provider);
   // 3.1.96 (Sara): Sign out stands in view beside Remove – Remove never signs out, and a menu-only Sign out was not found
   const canSignOut = cli && SIGN_OUT.has(account.provider) && account.state !== 'needs_login';
+  const voiceOff = planVoiceOffLine(account);
   const newKey = keyHint(account); // 24.4.82: its own line and button
   const repair = (account.state === 'needs_login' || account.state === 'key_refused') && !signIn && !newKey ? repairText(account) : undefined;
   const title = props.planNames && account.auth === 'cli' ? planTitle(account.provider, account.label) ?? account.label : account.label;
@@ -214,7 +217,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const stateClass = account.prepaidCreditHeld ? 'error' : !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
   const running = runningLabel(props.running);
   const billing = billingHint(account);
-  const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
+  const refused = rowRefusal(account, signInFailures.value, planFlow.value.view); // the card says it once when it holds the same line
   const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label)
     : account.enabled && account.state === 'error' ? account.checkMessage : newKey; // why its check fails on this PC
   return (
@@ -280,7 +283,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
               <Toggle label={planVoiceSwitchName(account)} checked={account.planVoice === true} disabled={busy} onChange={(planVoice) => update({ planVoice })} />
               <span>{PLAN_VOICE_LABEL}</span>
             </label>
-            <div class="account-share-hint">{planVoiceHint(account)}</div>
+            {voiceOff && <div class="account-share-hint account-voice-off" role="note">{voiceOff}</div>}
+            <div class="account-share-hint">{PLAN_VOICE_HINT}</div>
           </div>
         )}
         <div class="account-foot">
@@ -290,8 +294,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       </>}
     >
       <span class="account-slot">
-        {!account.enabled
-          ? <ActionButton class="account-switch-on" label="Switch on" disabled={busy} onClick={() => update({ enabled: true })} />
+        {!account.enabled ? null
           : signIn && needsSignIn(account)
           ? <ActionButton class="account-sign-in" label="Sign in" disabled={busy} onClick={() => void startLogin(account.id)} />
           : newKey ? <ActionButton class="account-replace-key" label="Replace key" disabled={busy} onClick={() => void replaceKey(account)} />

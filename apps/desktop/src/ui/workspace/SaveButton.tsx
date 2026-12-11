@@ -10,6 +10,9 @@ import { toastError } from '../lib/toasts.ts';
 import { isPhoneApp } from '../pwa/native.ts';
 import { cantSave, saveFile } from './media-save.ts';
 
+/** What the button says: "Save to phone" in a phone app, else "Download" (the line under a light-copy player points to it). */
+export const saveLabel = (): string => (isPhoneApp() ? 'Save to phone' : 'Download');
+
 /** `size`: the file's bytes when the caller knows them – a file this page can never save has no button (the line beside it says why). */
 export function SaveButton(props: { fileId?: string; file?: FileRef | null; name?: string; size?: number; class?: string }) {
   const [saving, setSaving] = useState<number | null>(null); // the share that arrived, null: not saving
@@ -23,7 +26,7 @@ export function SaveButton(props: { fileId?: string; file?: FileRef | null; name
       .catch((error: unknown) => toastError(error, "Couldn't save the file"))
       .finally(() => setSaving(null));
   };
-  const label = saving === null ? (isPhoneApp() ? 'Save to phone' : 'Download') : saving ? `Saving… ${Math.round(saving * 100)} %` : 'Saving…';
+  const label = saving === null ? saveLabel() : saving ? `Saving… ${Math.round(saving * 100)} %` : 'Saving…';
   if (size !== undefined && cantSave(size)) return null;
   return <button type="button" class={`button secondary ${props.class ?? ''}`} disabled={!id || saving !== null} onClick={save}>{label}</button>;
 }
