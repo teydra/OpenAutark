@@ -1,5 +1,5 @@
 // "Find browser passwords" (owner 09.12.2026): the pure rules of BrowserImportPanel.tsx, tested in
-// test/unit/ui/browser-import.test.ts – which sources start ticked, the row text (name and login count), which sources a "Take" sends, the lines
+// test/unit/ui/browser-import.test.ts – which sources start ticked, the row text (name and login count), which sources an "Import" sends, the lines
 // an import leaves (the existing importLine, one per source, as for several files) and the reasons a browser gave for rows
 // it could not open.
 // Owns: these translations. Never: keeps, logs or shows a value, or talks RPC.
@@ -14,7 +14,7 @@ export const directSources = (sources: readonly BrowserSource[]): BrowserSource[
 /** Every direct source starts ticked. */
 export const startTicks = (sources: readonly BrowserSource[]): Set<string> => new Set(directSources(sources).map((source) => source.id));
 
-/** The ids "Take all" (every direct source) or "Take selected" (the ticked ones) sends, in the list's order. */
+/** The ids "Import all" (every direct source) or "Import selected" (the ticked ones) sends, in the list's order. */
 export function takeIds(sources: readonly BrowserSource[], ticked: ReadonlySet<string>, all: boolean): string[] {
   return directSources(sources).filter((source) => all || ticked.has(source.id)).map((source) => source.id);
 }
@@ -37,8 +37,8 @@ export const timeoutLine = (label: string, stray: boolean): string => (stray ? `
 /** The line after a cancelled or timed-out export that left CSVs behind (or a start after Autark was closed during one): their paths, so the person can import and delete, or delete, the plain-text file. */
 export function leftLine(files: readonly string[] | undefined, cloud?: CloudName): string | undefined {
   if (!files?.length) return undefined;
-  const note = cloud ? `. ${keptCloudLine(cloud)}` : '';
-  return `${files.length === 1 ? 'This exported file is' : 'These exported files are'} still on this PC – import and delete ${files.length === 1 ? 'it' : 'them'}, or just delete ${files.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${files.join(', ')}${note}`;
+  const one = files.length === 1;
+  return `${one ? 'A password file is' : 'Password files are'} still on this PC, and anyone can read ${one ? 'it' : 'them'}: ${files.join(', ')}. Import and delete ${one ? 'it' : 'them'}, or just delete ${one ? 'it' : 'them'}.${cloud ? ` ${keptCloudLine(cloud)}` : ''}`;
 }
 
 /** The lines after "Import and delete" or the chosen file: one import line per file taken, where each was and whether it is gone, and what is still left. */
@@ -72,7 +72,7 @@ export function reasonLines(results: readonly SecretImportSummary[]): string[] {
     .slice(0, 3);
 }
 
-/** The lines after "Take": one importLine per source, then the reasons. */
+/** The lines after "Import all" or "Import selected": one importLine per source, then the reasons. */
 export function takenLines(results: readonly SecretImportSummary[], checks = false): string[] {
   return [...results.map((result) => importLine(result, 'browser', checks)), ...reasonLines(results)];
 }

@@ -1,7 +1,7 @@
 // "Import from browsers" (owner 09.12.2026: one button that finds the saved passwords of the browsers on this PC and takes
 // them into the catalog, "so my agents can sign in without asking me"): the list of browsers (secrets.browserSources) – a
 // browser Autark can read here with a tick, one that exports a file (every browser on Windows,
-// Firefox everywhere) with an Export… button – and Take all / Take selected / Cancel. One component for Settings › Secrets
+// Firefox everywhere) with an Export… button – and Import all / Import selected / Cancel. One component for Settings › Secrets
 // (SecretRows.tsx, in the band's slot) and the first-run card (onboarding/BrowsersCard.tsx), so the list and its words exist once.
 // Export…: the browser opens (Firefox on its export page; a Chromium address is copied instead), the panel says in one line
 // what to do there, then Autark takes the file from wherever the person saved it (any of their folders, found by what is in it:
@@ -97,6 +97,7 @@ export function BrowserImportPanel(props: {
     setStrays(0);
     // A Chromium browser drops the address Autark would open it with: it goes to the clipboard, and the line names it too.
     const copied = !opensExportPage(source.browser) && await navigator.clipboard.writeText(source.page!).then(() => true, () => false);
+    // navigator.language is Autark's language, not the browser's: German here means the line gives the German words with the English ones in brackets (WORDS)
     setLines([{ text: exportInstruction(source.browser, copied, /^de\b/i.test(navigator.language)), tone: 'muted' }]);
     try {
       const { outcome, result, file, left, cloud } = await rpc.call('secrets.browserExport', { id: source.id, check });
@@ -174,8 +175,8 @@ export function BrowserImportPanel(props: {
       </div>
       {(Boolean(direct.length) || props.onCancel || waiting || strays > 0) && (
         <div class="browser-actions">
-          {Boolean(direct.length) && <Button variant="primary" class="small" disabled={busy} onClick={() => void take(true)}>Take all</Button>}
-          {Boolean(direct.length) && <Button class="small" disabled={busy || !takeIds(sources ?? [], ticked, false).length} onClick={() => void take(false)}>Take selected</Button>}
+          {Boolean(direct.length) && <Button variant="primary" class="small" disabled={busy} onClick={() => void take(true)}>Import all</Button>}
+          {Boolean(direct.length) && <Button class="small" disabled={busy || !takeIds(sources ?? [], ticked, false).length} onClick={() => void take(false)}>Import selected</Button>}
           {waiting && quiet && bridge?.files.pickFolder && <Button variant="primary" class="small" onClick={() => void chooseFile()}>Choose the file…</Button>}
           {strays > 0 && <Button variant="primary" class="small" disabled={busy} onClick={() => void takeFiles()}>Import and delete</Button>}
           {strays > 0 && <Button class="small" disabled={busy} onClick={() => void deleteLeft()}>Delete</Button>}

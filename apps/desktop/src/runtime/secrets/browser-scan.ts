@@ -7,16 +7,13 @@
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { exportAddress, type BrowserKind, type BrowserSource } from '../../shared/model/browser-export.ts';
+import { browserName, exportAddress, type BrowserKind, type BrowserSource } from '../../shared/model/browser-export.ts';
 
 /** Where to look: the home folder, the OS and the variables Windows names its data folders by. */
 export interface ScanEnv { home: string; platform: NodeJS.Platform; env?: Record<string, string | undefined> }
 
 /** A found source with the file a direct read needs (never part of an RPC answer). */
 export interface FoundSource extends BrowserSource { loginData?: string; dirs?: string[] }
-
-const NAMES: Record<BrowserKind, string> = { chrome: 'Chrome', chromium: 'Chromium', brave: 'Brave', edge: 'Edge', vivaldi: 'Vivaldi', opera: 'Opera', firefox: 'Firefox' };
-export const browserName = (browser: BrowserKind): string => NAMES[browser];
 
 /** Every channel of a Windows browser under `vendor` ("Chrome", "Chrome Beta", "Edge", "Edge Internal" – an Edge that came with Windows, no installer): each keeps its profiles in its own "User Data". */
 function channels(vendor: string, name: RegExp, browser: BrowserKind): Array<[BrowserKind, string]> {
@@ -87,7 +84,7 @@ export function profilesOf(dir: string): Array<{ folder: string; name: string }>
 export function scanBrowsers(scan: ScanEnv): FoundSource[] {
   const out: FoundSource[] = [];
   const direct = scan.platform === 'linux' || scan.platform === 'darwin';
-  const guided = (browser: BrowserKind, dirs: string[]): FoundSource => ({ id: browser, browser, label: NAMES[browser], method: 'guided', page: exportAddress(browser), dirs });
+  const guided = (browser: BrowserKind, dirs: string[]): FoundSource => ({ id: browser, browser, label: browserName(browser), method: 'guided', page: exportAddress(browser), dirs });
   const folders = chromiumFolders(scan);
   for (const browser of new Set(folders.map(([kind]) => kind))) {
     const dirs = folders.filter(([kind, dir]) => kind === browser && existsSync(dir)).map(([, dir]) => dir);
@@ -98,7 +95,7 @@ export function scanBrowsers(scan: ScanEnv): FoundSource[] {
     for (const profile of profiles) {
       out.push({
         id: `${browser}:${profile.folder.replace(/ /g, '_')}`, browser, method: 'direct', loginData: path.join(profile.dir, profile.folder, 'Login Data'),
-        label: profiles.length > 1 ? `${NAMES[browser]} (${profile.name})` : NAMES[browser],
+        label: profiles.length > 1 ? `${browserName(browser)} (${profile.name})` : browserName(browser),
       });
     }
   }

@@ -1,5 +1,5 @@
 // Find browser passwords, the panel's pure rules (owner 09.12.2026; settings/browser-import.ts): which sources start ticked,
-// what a row says, which ids "Take all" and "Take selected" send, the summary lines (the existing importLine, one per source)
+// what a row says, which ids "Import all" and "Import selected" send, the summary lines (the existing importLine, one per source)
 // and the reasons a browser gave; plus the first-run order – the new card comes after About you.
 // Owns: these assertions only. Never: renders or calls the runtime.
 
@@ -28,13 +28,13 @@ test('every direct source starts ticked, a guided one has an Export… button in
   assert.equal(sourceText({ ...sources[2], logins: 0 }), 'Firefox · 0 logins');
 });
 
-test('Take all sends every direct source, Take selected the ticked ones; a guided source is never sent', () => {
+test('Import all sends every direct source, Import selected the ticked ones; a guided source is never sent', () => {
   assert.deepEqual(takeIds(sources, new Set(['chrome:Profile_1']), true), ['chrome:Default', 'chrome:Profile_1']);
   assert.deepEqual(takeIds(sources, new Set(['chrome:Profile_1']), false), ['chrome:Profile_1']);
   assert.deepEqual(takeIds(sources, new Set(['firefox']), false), []);
 });
 
-test('the lines after Take: one import summary per source, no "export file" sentence, and the keyring reason in the browser\'s words', () => {
+test('the lines after Import all: one import summary per source, no "export file" sentence, and the keyring reason in the browser\'s words', () => {
   const lines = takenLines([
     summary({ added: 142, format: 'Chrome (Person 1)' }),
     summary({ skipped: 9, notImported: [{ name: 'Chrome (Work)', outcome: 'skipped', reason: "Found Chrome logins but couldn't unlock them – the keyring on this PC may differ from where Chrome saved them" }] }),
@@ -50,8 +50,9 @@ test('the lines after Take: one import summary per source, no "export file" sent
 test('after a cancel or timeout the panel names the exported files still on this PC', () => {
   assert.equal(leftLine(undefined), undefined);
   assert.equal(leftLine([]), undefined);
-  assert.equal(leftLine(['Chrome Passwords.csv']), 'This exported file is still on this PC – import and delete it, or just delete it, it holds passwords as plain text: Chrome Passwords.csv');
-  assert.match(leftLine(['a.csv', 'b.csv'])!, /^These exported files are .* import and delete them, or just delete them, .*: a\.csv, b\.csv$/);
+  // the reason first, then the path, then the two things the buttons do
+  assert.equal(leftLine(['Chrome Passwords.csv']), 'A password file is still on this PC, and anyone can read it: Chrome Passwords.csv. Import and delete it, or just delete it.');
+  assert.equal(leftLine(['a.csv', 'b.csv']), 'Password files are still on this PC, and anyone can read them: a.csv, b.csv. Import and delete them, or just delete them.');
   assert.equal(timeoutLine('Firefox', false), 'No export file from Firefox was found. Click Export… to try again, or choose the file.');
   assert.equal(timeoutLine('Firefox', true), 'Nothing was imported from Firefox');
 });
@@ -96,7 +97,7 @@ test('a file that was in a cloud folder: every line about it says to empty it th
   assert.match(fileLine({ path: 'a.csv', kept: false, cloud: 'OneDrive' }), /imported and deleted it\. It was in OneDrive: also empty the OneDrive recycle bin online\.$/);
   assert.match(fileLine({ path: 'a.csv', kept: false, cloud: 'iCloud' }), /It was in iCloud Drive: also remove it from Recently Deleted on iCloud\.com\.$/);
   assert.match(fileLine({ path: 'a.csv', kept: true, cloud: 'OneDrive' }), /plain text\. It is in OneDrive: after you delete it, also empty the OneDrive recycle bin online\.$/);
-  assert.match(leftLine(['a.csv'], 'OneDrive')!, /a\.csv\. It is in OneDrive: after you delete it, also empty the OneDrive recycle bin online\.$/);
+  assert.match(leftLine(['a.csv'], 'OneDrive')!, /delete it\. It is in OneDrive: after you delete it, also empty the OneDrive recycle bin online\.$/);
 });
 
 test('after two minutes without a file the panel says so and offers the file picker; the chosen file or the named ones are imported and deleted', () => {
@@ -112,7 +113,7 @@ test('after two minutes without a file the panel says so and offers the file pic
   const taken = takenFileLines({ results: [summary({ added: 2, format: 'Chrome' })], files: [{ path: 'D:\\Music\\export.csv', kept: false }], left: ['x.csv'] });
   assert.deepEqual(taken.map((line) => line.tone), ['ok', 'muted', 'error']);
   assert.equal(taken[1].text, 'The exported file was D:\\Music\\export.csv – Autark imported and deleted it.');
-  assert.match(taken[2].text, /^This exported file is still on this PC/);
+  assert.match(taken[2].text, /^A password file is still on this PC, and anyone can read it/);
 });
 
 test('after Delete it the panel says it is gone, or names what is still there', () => {

@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -182,4 +182,12 @@ test("Windows: the deleted export's shortcut in Recent goes too – only that na
     forgetRecent('whatever.csv', recent); // not there: fine
     forgetRecent('whatever.csv', undefined); // not Windows: nothing to do
   } finally { t.done(); }
+});
+
+// The two calls a test cannot see on a real disk (no fs seam): the zeros are synced before the handle closes, else they may never leave
+// the cache; and the delete tries again for a moment, because Defender holds a new file. Read from the source.
+test('the wipe syncs the zeros before it closes the file, and the delete retries a file Defender holds', () => {
+  const source = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'runtime', 'secrets', 'browser-export-guided.ts'), 'utf8');
+  assert.match(source, /writeSync\(fd[^\n]*\n\s*fsyncSync\(fd\);\n\s*\} finally \{ closeSync\(fd\); \}/);
+  assert.match(source, /rmSync\(file, \{ force: true, maxRetries: 5, retryDelay: 200 \}\)/);
 });

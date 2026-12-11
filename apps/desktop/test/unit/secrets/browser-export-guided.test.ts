@@ -252,15 +252,18 @@ test('the page and the one line the panel shows come from one place; only Firefo
   assert.equal(exportAddress('chrome'), 'chrome://password-manager/settings');
   assert.equal(exportAddress('edge'), 'edge://settings/autofill/passwords');
   assert.equal(exportAddress('firefox'), 'about:logins');
-  const tail = ' (your computer may ask for its password) and save the file anywhere – Autark finds it.';
-  assert.equal(exportInstruction('chrome', true), 'Paste this in the address bar (Ctrl+V, Enter), then click "Download file" next to "Export passwords"' + tail);
-  assert.equal(exportInstruction('edge', true), 'Paste this in the address bar (Ctrl+V, Enter), then click ⋯ next to Passwords › Export passwords' + tail);
+  // the steps in the order they happen: the page, the clicks, the PIN or password, then the file
+  const tail = ", enter your computer's PIN or password if it asks, then save the file anywhere – Autark finds it.";
+  assert.equal(exportInstruction('chrome', true), 'The address is copied. In the Chrome window that opened, paste it in the address bar (Ctrl+V, Enter), then click "Download file" next to "Export passwords"' + tail);
+  assert.equal(exportInstruction('edge', true), 'The address is copied. In the Edge window that opened, paste it in the address bar (Ctrl+V, Enter), then click ⋯ next to "Passwords" › "Export passwords" › "Export"' + tail);
   // the clipboard refused: nothing to paste, so the line names the address
-  assert.equal(exportInstruction('chrome', false), 'Type chrome://password-manager/settings in the address bar (Enter), then click "Download file" next to "Export passwords"' + tail);
-  assert.equal(exportInstruction('firefox'), 'In the window that opened, click ⋯ › "Export Passwords…" › "Continue with export" and save the file anywhere – Autark finds it. It may ask for your PIN or password.');
-  // a German browser: the words the browser itself shows (real Chrome 159, German, 11.12.2026)
-  assert.match(exportInstruction('chrome', true, true), /click "Datei herunterladen" next to "Passwörter exportieren" \(/);
-  assert.match(exportInstruction('firefox', false, true), /click ⋯ › "Passwörter exportieren…" and save the file anywhere/);
+  assert.equal(exportInstruction('chrome', false), 'In the Chrome window that opened, type chrome://password-manager/settings in the address bar (Enter), then click "Download file" next to "Export passwords"' + tail);
+  assert.equal(exportInstruction('firefox'), 'In the Firefox window that opened, click ⋯ › "Export Passwords…" › "Continue with export"' + tail);
+  // a German Autark: the words the browser shows (Chrome 159 real run; Edge 159 de.pak: "Kennwörter"; Firefox aboutLogins.ftl: "Weiter mit Export"), each with its English word in brackets
+  assert.match(exportInstruction('chrome', true, true), /click "Datei herunterladen" \(Download file\) next to "Passwörter exportieren" \(Export passwords\), enter your/);
+  assert.match(exportInstruction('edge', true, true), /click ⋯ next to "Kennwörter" \(Passwords\) › "Kennwörter exportieren" \(Export passwords\) › "Exportieren" \(Export\), enter your/);
+  assert.match(exportInstruction('firefox', false, true), /click ⋯ › "Passwörter exportieren…" \(Export Passwords…\) › "Weiter mit Export" \(Continue with export\), enter your/);
+  assert.doesNotMatch(exportInstruction('edge', true, true), /Passwörter/, 'Edge says Kennwörter, never Chrome\'s word');
   assert.doesNotMatch(exportInstruction('chrome', true) + exportInstruction('firefox'), /Downloads/, 'any folder works, so no folder is named');
   assert.deepEqual(launchCommand('chrome', 'chrome://password-manager/settings', 'win32'), { file: 'cmd.exe', args: ['/c', 'start', '', 'chrome'] });
   assert.deepEqual(launchCommand('chrome', 'chrome://password-manager/settings', 'win32', 'C:\\temp\\profile'), { file: 'cmd.exe', args: ['/c', 'start', '', 'chrome', '--user-data-dir=C:\\temp\\profile'] });

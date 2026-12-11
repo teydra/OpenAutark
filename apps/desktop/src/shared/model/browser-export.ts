@@ -30,28 +30,36 @@ export function exportAddress(browser: BrowserKind): string {
  */
 export const opensExportPage = (browser: BrowserKind): boolean => browser === 'firefox';
 
+/** The browser as the person knows it: the one list of names (the scan's labels and the panel's lines use it). */
+const NAMES: Record<BrowserKind, string> = { chrome: 'Chrome', chromium: 'Chromium', brave: 'Brave', edge: 'Edge', vivaldi: 'Vivaldi', opera: 'Opera', firefox: 'Firefox' };
+export const browserName = (browser: BrowserKind): string => NAMES[browser];
+
 /**
- * The browsers' own words for the clicks the panel names (real runs 11.12.2026: Chrome 159 – German: the row "Passwörter exportieren"
- * with the button "Datei herunterladen"; Firefox 162 – ⋯ › "Export Passwords…", then the note's "Continue with export"). The app's
- * own text is English; the browser is in the person's language, so with a German one the quoted words are the German ones – a
- * button the person cannot find is where they were lost. Edge keeps its menu path. Only words that were seen are listed.
+ * The browsers' own words for the clicks the panel names – only words that were seen: Chrome 159 in German on a real run and Firefox
+ * 162 in English (11.12.2026), and from the browsers' own language files the German Edge 159 (locales/de.pak: Edge says
+ * "Kennwörter", Chrome "Passwörter") and German Firefox (aboutLogins.ftl: "Weiter mit Export"). The browser's language is not known
+ * here: `navigator.language` is Autark's, and an English Chrome on a German Windows is common – so for German every quoted word is
+ * followed by its English one in brackets, and the line works in either browser.
  */
 const WORDS = {
-  en: { row: 'Export passwords', button: 'Download file', menu: 'Export Passwords…', go: 'Continue with export' },
-  de: { row: 'Passwörter exportieren', button: 'Datei herunterladen', menu: 'Passwörter exportieren…', go: '' },
+  en: { row: 'Export passwords', button: 'Download file', menu: 'Export Passwords…', go: 'Continue with export', edgeRow: 'Passwords', edgeMenu: 'Export passwords', edgeGo: 'Export' },
+  de: { row: 'Passwörter exportieren', button: 'Datei herunterladen', menu: 'Passwörter exportieren…', go: 'Weiter mit Export', edgeRow: 'Kennwörter', edgeMenu: 'Kennwörter exportieren', edgeGo: 'Exportieren' },
 };
 
 /**
- * The one line the panel shows after Export… opened the browser – what to do there; `copied`: the page's address is on the clipboard
- * (else the line names it); `german`: the browser is in German. The file may be saved anywhere (the export is found by what is in it).
- * Edge has Export in the ⋯ menu next to "Passwords" (Edge 158, 10.12.2026).
+ * The one line the panel shows after Export… opened the browser – what to do there, in the order it happens (the page, the clicks,
+ * the computer's PIN or password, then the file). `copied`: the page's address is on the clipboard (else the line names it); `german`:
+ * Autark is in German, so the quoted words are German with the English in brackets. The file may be saved anywhere (the export is
+ * found by what is in it). Edge has Export in the ⋯ menu next to "Passwords", then a button (Edge 158, 10.12.2026).
  */
 export function exportInstruction(browser: BrowserKind, copied = false, german = false): string {
-  const words = WORDS[german ? 'de' : 'en'];
-  if (opensExportPage(browser)) return `In the window that opened, click ⋯ › "${words.menu}"${words.go ? ` › "${words.go}"` : ''} and save the file anywhere – Autark finds it. It may ask for your PIN or password.`;
-  const click = browser === 'edge' ? '⋯ next to Passwords › Export passwords' : `"${words.button}" next to "${words.row}"`;
-  const open = copied ? 'Paste this in the address bar (Ctrl+V, Enter)' : `Type ${exportAddress(browser)} in the address bar (Enter)`;
-  return `${open}, then click ${click} (your computer may ask for its password) and save the file anywhere – Autark finds it.`;
+  const word = (key: keyof typeof WORDS.en): string => (german ? `"${WORDS.de[key]}" (${WORDS.en[key]})` : `"${WORDS.en[key]}"`);
+  const where = `the ${browserName(browser)} window that opened`;
+  const finish = "enter your computer's PIN or password if it asks, then save the file anywhere – Autark finds it.";
+  if (opensExportPage(browser)) return `In ${where}, click ⋯ › ${word('menu')} › ${word('go')}, ${finish}`;
+  const click = browser === 'edge' ? `⋯ next to ${word('edgeRow')} › ${word('edgeMenu')} › ${word('edgeGo')}` : `${word('button')} next to ${word('row')}`;
+  const open = copied ? `The address is copied. In ${where}, paste it in the address bar (Ctrl+V, Enter)` : `In ${where}, type ${exportAddress(browser)} in the address bar (Enter)`;
+  return `${open}, then click ${click}, ${finish}`;
 }
 
 /**
