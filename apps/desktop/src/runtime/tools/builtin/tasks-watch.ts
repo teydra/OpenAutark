@@ -1,6 +1,7 @@
 // 3.4.53 Watch: tasks.remind's `when` – the one optional argument that makes a note fire on a change instead of at a time
 // (runtime/watch). Exactly one source: {page, part?} (a page, or the value right after `part` on it – a price), {folder},
-// {mail: {from?, subject?}} or {hook: true} (the answer names the URL to call). `repeat` may only end it (count, until);
+// {mail: {from?, subject?}}, {notification: {app?, from?, text?, phone?}} (a phone's new notifications, watch/notification.ts) or
+// {hook: true} (the answer names the URL to call). `repeat` may only end it (count, until);
 // without them it wakes me at every change until I cancel it. A page watch needs the site open for me (the web gate,
 // web.ts webSiteOpen – asked again at every read), a folder watch the folder open to read (asked again at every listing).
 // Owns: reading `when` into a watch spec and its answer. Never: looks at a source (the watch service does).
@@ -15,26 +16,29 @@ import { hookUrl, newHookToken } from '../../watch/hook.ts';
 import { folderVerdict } from '../../watch/folder.ts';
 import { webSiteOpen } from './web.ts';
 import { PAGE_EVERY_MS } from '../../watch/page.ts';
+import { noPhoneHere, phoneVerdict } from '../../watch/notification.ts';
 
-export interface WhenWatch { page?: string; part?: string; folder?: string; mail?: { from?: string; subject?: string }; hook?: boolean }
+export interface WhenWatch { page?: string; part?: string; folder?: string; mail?: { from?: string; subject?: string }; notification?: { phone?: string; app?: string; from?: string; text?: string }; hook?: boolean }
 
 export const WATCH_SCHEMA = {
   type: 'object', additionalProperties: false,
   description: 'Wake me when this changes, not at a time – one of: {"page": url} or with "part": the words right before the value '
     + '(a price: "Preis"); {"folder": path}; {"mail": {"from"?, "subject"?}} – words, any connected mailbox, no-reply mail too; '
+    + '{"notification": {"app"?, "from"?, "text"?, "phone"?}} – words of the app, the title (the sender) and the text of a new notification on the person\'s Autark-app phone, e.g. a WhatsApp message (phone: its serial); '
     + '{"hook": true} – the answer gives a URL other programs call. Every change until cancel; repeat.count / until end it.',
   properties: {
     page: { type: 'string', minLength: 8, maxLength: 2000 },
     part: { type: 'string', minLength: 1, maxLength: 200 },
     folder: { type: 'string', minLength: 1, maxLength: 1000 },
     mail: { type: 'object', additionalProperties: false, properties: { from: { type: 'string', maxLength: 200 }, subject: { type: 'string', maxLength: 200 } } },
+    notification: { type: 'object', additionalProperties: false, properties: { phone: { type: 'string', maxLength: 120 }, app: { type: 'string', maxLength: 200 }, from: { type: 'string', maxLength: 200 }, text: { type: 'string', maxLength: 200 } } },
     hook: { type: 'boolean', const: true },
   },
 } as const;
 
 function source(when: WhenWatch, ctx: ToolContext): WatchSource | string {
-  const given = (['page', 'folder', 'mail', 'hook'] as const).filter((key) => when[key] !== undefined);
-  if (given.length !== 1) return 'when names one thing to watch: page, folder, mail or hook.';
+  const given = (['page', 'folder', 'mail', 'notification', 'hook'] as const).filter((key) => when[key] !== undefined);
+  if (given.length !== 1) return 'when names one thing to watch: page, folder, mail, notification or hook.';
   if (when.part !== undefined && !when.page) return '"part" goes with "page".';
   if (when.page !== undefined) {
     let url: URL;
@@ -55,6 +59,14 @@ function source(when: WhenWatch, ctx: ToolContext): WatchSource | string {
     const subject = when.mail.subject?.trim();
     if (!from && !subject) return 'A mail watch names words of the sender (from), of the subject, or both.';
     return { mail: { ...(from ? { from } : {}), ...(subject ? { subject } : {}) } };
+  }
+  if (when.notification !== undefined) {
+    const { phone, app, from, text } = Object.fromEntries(Object.entries(when.notification).map(([key, value]) => [key, value?.trim() || undefined])) as NonNullable<WhenWatch['notification']>;
+    if (!app && !from && !text) return 'A notification watch names words of the app (app), of the title – the sender – (from), of the text, or several.';
+    if (phoneVerdict(ctx.services.security, ctx.agent.id) !== 'open') return 'Reading the phone is not open for me yet (Secure mode asks per job, and a watch is no job): the person can open Phone for me in Settings › Security, then I set the watch.';
+    const refused = noPhoneHere(phone, ctx.services); // the pull asks only phones attached to this PC: a watch it could never read is refused now
+    if (refused) return refused;
+    return { notification: { ...(phone ? { phone } : {}), ...(app ? { app } : {}), ...(from ? { from } : {}), ...(text ? { text } : {}) } };
   }
   return { hook: newHookToken() };
 }
@@ -93,6 +105,7 @@ export function watchMade(schedule: Schedule, ctx: ToolContext): Record<string, 
     ok: true, noteId: schedule.id, rule: ruleWords(schedule.spec),
     ...('page' in watch ? { checks: `every ${PAGE_EVERY_MS / 60_000} min; the first read only keeps the value` } : {}),
     ...('folder' in watch ? { checks: 'top level, files added or changed; the first look only keeps the list' } : {}),
+    ...('notification' in watch ? { checks: 'every minute while Phone use is on; the first look only keeps what is there – only newer notifications fire' } : {}),
     ...(url ? { url, reach: 'this PC only (127.0.0.1) – not phones, other PCs or the internet' } : {}),
     ...(schedule.taskId ? { about: schedule.taskId } : {}),
   };
