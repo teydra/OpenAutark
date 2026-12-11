@@ -107,6 +107,13 @@ final class UseState {
 
     synchronized boolean presenting(Run step) { return presented == step; }
 
+    /** A phone.wait's read (3.4.13) holds the bubble for its run: it takes it again when no run holds it (the PC's idle "done" let it
+     *  go while the AI waits for the person) – never from another run, and not after the person's ✕ (that run is refused before). */
+    synchronized boolean holdForWait(Run run, Consumer<Boolean> display) {
+        if (presented == null && mode != Mode.ENDED) present(run, display);
+        return run.equals(presented);
+    }
+
     /** The person's line from the bubble is queued on the PC for exactly `holder` now (only then: a wait that ends must find
      *  it there). No other run, and no run of another link, ever hears it. */
     synchronized void wrote(Run holder) {
