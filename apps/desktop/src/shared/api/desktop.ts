@@ -32,6 +32,7 @@ export const IPC = {
   // updates
   updateGet: 'update:get',
   updateApply: 'update:apply',
+  updateCheck: 'update:check',
   updateDefer: 'update:defer',
   updateReady: 'update:ready', // renderer → main: UI is in a restart-safe state (sent on change only)
   updateState: 'update:state', // main → renderer
@@ -135,6 +136,8 @@ export interface WorkforceDesktopApi {
   updates: {
     state(): Promise<UpdateState>;
     apply(): Promise<UpdateState>;
+    /** Asks the release feed now (Settings › About). */
+    check(): Promise<UpdateState>;
     defer(): Promise<UpdateState>;
     /** Tell main whether the UI is safe to restart (no open dialog/settings, empty composer). Send on change. */
     setReady(ready: boolean): void;

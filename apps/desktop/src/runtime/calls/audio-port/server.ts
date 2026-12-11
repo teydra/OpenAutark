@@ -1,7 +1,7 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9, package P4): the Audio Port – ws://127.0.0.1:<port>/calls/audio,
 // for other apps on this PC (a softphone, OBS, a script, `wf call pipe`) to speak into a call and hear it. Only loopback
 // connections, only with the port's token (Authorization: Bearer, or ?token=). The client attaches with a chat (a new
-// call there, the port as its media leg) or a running call (the port takes its audio leg, like "Take over"), then sends
+// call there, the port as its media leg) or a running call (the port takes its audio leg, as attach says), then sends
 // binary PCM16 LE mono 24 kHz (960-byte 20 ms frames; any whole samples are taken) and gets the call's audio back the
 // same way, with JSON frames for state (attached, speaking, transcript, error, ended). Engines: a WebRTC engine
 // (codex-live, gpt-live) through the runtime's own leg (rtc-leg.ts; NOTES-P4.md §3), else a socket engine through today's

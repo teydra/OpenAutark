@@ -20,8 +20,9 @@ import { displayZone, dueText } from '../context/time.ts';
 import { isOneOff } from './spec.ts';
 
 /** B-054: why a schedule's wake exists – 'Reminder', or 'Schedule' for a post. */
-export function scheduleOrigin(schedule: Pick<Schedule, 'id' | 'kind' | 'title'>): Origin {
-  return cleanOrigin({ source: scheduleSource(schedule.id), label: schedule.kind === 'reminder' ? 'Reminder' : 'Schedule' })!;
+export function scheduleOrigin(schedule: Pick<Schedule, 'id' | 'kind' | 'title'> & { spec?: Schedule['spec'] }): Origin {
+  const label = schedule.spec?.watch ? 'Watch' : schedule.kind === 'reminder' ? 'Reminder' : 'Schedule';
+  return cleanOrigin({ source: scheduleSource(schedule.id), label })!;
 }
 
 export type FireDeps = Pick<RuntimeServices, 'chats' | 'tasks' | 'wakes'> & Partial<Pick<RuntimeServices, 'notifications' | 'log'>>;
@@ -39,7 +40,8 @@ function reminderChat(schedule: Schedule, s: FireDeps): string | undefined {
   return schedule.conversationId;
 }
 
-export function fireSchedule(schedule: Schedule, occurrence: number, s: FireDeps): void {
+/** `changed` (3.4.53, a watch): what its source saw, already cleaned and quoted – it follows the note. */
+export function fireSchedule(schedule: Schedule, occurrence: number, s: FireDeps, changed?: string): void {
   const ownerKind = schedule.ownerId === HUMAN_ID ? 'human' : 'agent';
   switch (schedule.kind) {
     case 'message': {
@@ -62,7 +64,8 @@ export function fireSchedule(schedule: Schedule, occurrence: number, s: FireDeps
       if (ownerKind !== 'agent') throw new ScheduleGone('reminders belong to agents');
       s.wakes.wake({
         agentId: schedule.ownerId, reason: 'schedule', conversationId: reminderChat(schedule, s), taskId: schedule.taskId,
-        note: reminderNote(schedule, occurrence), coalesceKey: `sch:${schedule.id}`, origin: scheduleOrigin(schedule),
+        note: changed ? `${reminderNote(schedule, occurrence)}\n${changed}` : reminderNote(schedule, occurrence),
+        coalesceKey: `sch:${schedule.id}`, origin: scheduleOrigin(schedule),
       });
       return;
     }

@@ -65,3 +65,9 @@ test('which rules repeat', () => {
   assert.equal(repeats(null), false);
   for (const spec of [{ cron: '0 9 * * 1' }, { everyMs: H }, { times: ['09:00'] }] as ScheduleSpec[]) assert.equal(repeats(spec), true);
 });
+
+test('3.4.53: a watch reads as what it waits for, never "never" and never its hook token', () => {
+  assert.equal(ruleLine({ watch: { mail: { from: 'telekom', subject: 'Rechnung' } } }), 'When mail comes from "telekom" with "Rechnung" in the subject');
+  assert.equal(ruleWords({ watch: { page: 'https://shop.example/tv', part: 'Preis' } }), 'when the value after "Preis" on https://shop.example/tv changes');
+  assert.equal(ruleWords({ watch: { hook: 'secret-token-abcdefghijklmnop' } }), 'when its URL is called');
+});

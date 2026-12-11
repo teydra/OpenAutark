@@ -87,7 +87,7 @@ test('an answer to an invitation: accepted updates the row, declined takes it ou
 
 test('the app\'s own rows and calendars without write permission are refused with the reason', async () => {
   const { google, w, connect } = await setup();
-  google.grantedScope = BOTH_SCOPES;
+  google.grantedScope = `${BOTH_SCOPES} openid`; // the account is known (it always asks for openid): the missing write permission is the reason
   await connect();
   const reason = w.sources.writer(HUMAN_ID);
   assert.ok('reason' in reason && /without permission to write events/.test(reason.reason));

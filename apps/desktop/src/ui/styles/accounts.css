@@ -51,7 +51,8 @@
 @media (pointer: coarse) {
   .set-row.account-row > .set-row-control { height: auto; }
   .account-power, .account-credits, .account-extra-switch, .account-share-switch,
-  .set-row .account-foot > .button.small, .set-row.found-row .found-actions > .button, .set-row.connection-row .found-actions > .button { min-height: 44px; }
+  .set-row .account-foot > .button.small, .set-row.found-row .found-actions > .button, .set-row.connection-row .found-actions > .button,
+  .set-row.cli-row .found-actions > .button { min-height: 44px; }
 }
 /* a plan login on offer (ModelSetup FoundRow): the two choices side by side in the control column */
 .found-actions { display: inline-flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; }

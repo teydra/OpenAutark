@@ -9,7 +9,7 @@
 // own, cli-homes.ts found, as before) or "Not here" (declineFound = the dismissal "Add again" undoes). Accounts that exist stay.
 // Owns: the report cache, the offers and the consent steps. Never: scans itself (detect.ts), signs in or deletes, reads a token.
 
-import { foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
+import { KEY_GONE, foundHere, PROVIDER_NAMES, type Account, type DetectionReport, type FoundLogin, type ProviderId } from '../../shared/model/providers.ts';
 import { isPlanProvider } from '../../shared/model/plan-roles.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import path from 'node:path';
@@ -98,7 +98,7 @@ export class Adoption {
     for (const account of existing.filter((a) => a.state === 'error' && a.enabled && installed.has(a.provider))) this.deps.checkOnce(account.id);
     for (const account of existing.filter((a) => a.auth === 'env' && a.enabled)) { // the variable may be gone or back since the last start
       const set = envKey(account, this.deps.env()) !== undefined;
-      if (!set && account.state !== 'needs_login') this.deps.save({ ...account, state: 'needs_login' });
+      if (!set && account.state !== 'needs_login') this.deps.save({ ...account, state: 'needs_login', checkMessage: KEY_GONE });
       else if (set && account.state === 'needs_login') this.deps.checkOnce(account.id);
     }
   }

@@ -2,7 +2,8 @@
 // Owns: request shape (the cached stable system block, the live context first in the user message, tools, adaptive thinking with
 // summarized display, output_config.effort, structured output, B-078/B-083: the agent's temperature on the models that sample
 // without thinking anyway – thinking is never turned off for it, owner 09.11.), SSE assembly of content blocks
-// (thinking blocks as reasoning with an id per round and block, D5) and the tool_use loop. Assistant content (incl. thinking blocks + signatures) is appended unchanged.
+// (thinking blocks as reasoning with an id per round and block, D5; one that holds words written before a tool call also as
+// 'narration', ../narration.ts) and the tool_use loop. Assistant content (incl. thinking blocks + signatures) is appended unchanged.
 // A request's inputTokens counts its cache reads and writes; both also stand on their own in its usage when the API reports them.
 // Never: forces tool_choice (rejected by current models) or edits earlier turns (preserved thinking).
 
@@ -11,6 +12,7 @@ import type { CacheTokens, EngineEvent, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
 import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
 import { ToolNames, addCache, contextText, isRecord, nearestEffort, num, outputImages, outputText, str, tryJson } from '../shared.ts';
+import { isNarration } from '../narration.ts';
 import { HttpEngine, splitInput, type LoopStep } from './base.ts';
 import { anthropicCreditError, HttpEngineError, postJson, readSse } from './common.ts';
 
@@ -105,7 +107,7 @@ export class AnthropicEngine extends HttpEngine {
         hold?.();
         throw new HttpEngineError({ code: 'forbidden', message: 'Anthropic credits ran out. Check the balance and confirm it in Settings › Models.' });
       };
-      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal)
+      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal, undefined, input.explain && { key })
         .catch((error: unknown) => {
           if (hold && error instanceof HttpEngineError && error.data.details?.anthropicCreditExhausted === true) refuseCredit();
           throw error;
@@ -145,6 +147,7 @@ export class AnthropicEngine extends HttpEngine {
             const block = blocks[index];
             if (block?.type === 'tool_use' && json.has(index)) block.input = tryJson(json.get(index)!);
             if (block?.type === 'thinking') emit({ type: 'reasoning_end', id: thought(index) });
+            if (block?.type === 'thinking' && isNarration(block.signature)) emit({ type: 'narration' }); // nobody saw those words
             break;
           }
           case 'message_delta': {

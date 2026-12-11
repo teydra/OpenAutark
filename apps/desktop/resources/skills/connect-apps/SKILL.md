@@ -60,7 +60,8 @@ A pasted Claude Desktop, Claude Code or Cursor `mcpServers` block: its entries g
 `mcp.json`; keys and tokens in it I save with `secrets.save` and replace by their `secret://<id>` handles.
 
 Mailbox (the password is usually an app password; servers are looked up from the address when I leave
-them out; `agent` is the agent – id or name – that new mail wakes, default the person's assistant):
+them out; `agent` is the agent – id or name – that new mail wakes, default the person's assistant). The password never
+comes as chat text: I ask with a `ui` form's `secret` field, or they type it in Settings › Apps › Add email:
 ```json
 {"mailboxes": {
   "work": {"address": "me@example.com", "password": "secret://mail-work", "agent": "Secretary"},

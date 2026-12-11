@@ -41,8 +41,8 @@ test('the to-do of an ask made inside a work task names that task; an ask outsid
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
   const inTask = h.sec.gate(req({ chatId: chat, taskId: 'task_work000001' }));
   const noTask = h.sec.gate(req({ fingerprint: 'fp_2', summary: 'Run: ls /tmp', chatId: chat }));
-  const found = Object.fromEntries(h.tasks.todos(50).map((todo) => [todo.title, todo.ledger.askedFor]));
-  assert.deepEqual(found, { 'Tom asks: Run: ls ~': 'task_work000001', 'Tom asks: Run: ls /tmp': undefined });
+  const found = Object.fromEntries(h.tasks.todos(50).map((todo) => [todo.ledger.askDetail, todo.ledger.askedFor]));
+  assert.deepEqual(found, { 'Run: ls ~': 'task_work000001', 'Run: ls /tmp': undefined });
   for (const request of h.sec.requests()) h.sec.answer(request.id, 'decline');
   await Promise.all([inTask, noTask]);
 });
@@ -141,8 +141,8 @@ test('a to-do a split part or another turn of the same agent added meanwhile is 
   const mine = turns.added('run_chat', own(h, 'Mine', chat));
   const part = turns.added('run_part', own(h, 'The part\'s', chat));
   const gates = ['run_chat', 'run_part', 'run_other'].map((runId, i) => h.sec.gate(req({ chatId: chat, runId, fingerprint: `fp_${i}`, summary: `Run: ls ${i}` })));
-  const named = Object.fromEntries(h.tasks.todos(50).map((todo) => [todo.title, todo.ledger.askedFor]));
-  assert.deepEqual(named, { 'Tom asks: Run: ls 0': mine.id, 'Tom asks: Run: ls 1': part.id, 'Tom asks: Run: ls 2': undefined });
+  const named = Object.fromEntries(h.tasks.todos(50).map((todo) => [todo.ledger.askDetail, todo.ledger.askedFor]));
+  assert.deepEqual(named, { 'Run: ls 0': mine.id, 'Run: ls 1': part.id, 'Run: ls 2': undefined });
   for (const request of h.sec.requests()) h.sec.answer(request.id, 'decline');
   await Promise.all(gates);
 });

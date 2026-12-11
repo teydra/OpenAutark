@@ -10,7 +10,6 @@
 import { useState } from 'preact/hooks';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import type { ApprovalAnswer } from '../../shared/model/security-settings.ts';
-import { SECURITY_LABELS } from '../../shared/model/security-settings.ts';
 import { fullDate, logTime } from '../lib/format.ts';
 import { rpc } from '../lib/rpc.ts';
 import { can } from '../lib/session.ts';
@@ -18,6 +17,8 @@ import { Button } from '../lib/ui.tsx';
 import { liveList } from '../lib/use-load.ts';
 import { act, Group, Note, Row } from './controls.tsx';
 import { answerOptions } from './security-model.ts';
+import { settings } from '../lib/store.ts';
+import { DETAILS_WORD, permissionLang, switchLabel } from '../../shared/text/permission-words.ts';
 
 /** The waiting requests: a liveList (lib/use-load.ts) read again on the events that can change them and after a reconnect. */
 const requestList = liveList<'security.requests', ApprovalRequest>({ method: 'security.requests', reread: ['task.upserted', 'task.removed', 'settings.updated'] });
@@ -38,13 +39,21 @@ function RequestRow(props: { request: ApprovalRequest; answerable: boolean; onAn
     void act(() => rpc.call('security.answer', { id: request.id, answer: choice }), 'Could not answer the request')
       .finally(() => { setBusy(null); props.onAnswered(); });
   };
-  const hint = <>{SECURITY_LABELS[request.capability]} · <span title={fullDate(request.at)}>{logTime(request.at)}</span></>;
+  const lang = permissionLang(settings.value?.profile?.language);
+  const hint = <>{switchLabel(request.capability, lang)} · <span title={fullDate(request.at)}>{logTime(request.at)}</span></>;
+  // 3.4.26: the plain sentence first; the exact step (a command with its line breaks) behind Details
+  const what = (
+    <span class="sec-request-what">
+      <b>{request.agentName}</b> {request.sentence || request.summary}
+      <details class="ask-detail"><summary>{DETAILS_WORD}</summary><pre>{request.detail || request.summary}</pre></details>
+    </span>
+  );
   return (
-    <Row label={<span class="sec-request-what" title={request.summary}><b>{request.agentName}</b> {request.summary}</span>} hint={hint} reserve stack class="sec-request">
+    <Row label={what} hint={hint} reserve stack class="sec-request">
       {props.answerable
         ? (
           <span class="sec-request-answers">
-            {answerOptions(request).map((option) => (
+            {answerOptions(request, lang).map((option) => (
               <Button key={option.answer} variant={option.answer === 'once' ? 'primary' : option.answer === 'decline' ? 'ghost' : 'secondary'}
                 class="small sec-answer" title={option.title ?? option.label} busy={busy === option.answer} disabled={busy !== null}
                 onClick={() => answer(option.answer)}>

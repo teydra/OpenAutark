@@ -54,7 +54,13 @@ test('About: one action per state, all through apply()', () => {
   assert.match(manual?.hint ?? '', /quit Autark, then open the file/);
   assert.deepEqual(aboutUpdateAction(state({ status: 'error', message: 'Could not check for updates. Retrying automatically.' })), { label: 'Try again', primary: false },
     'About offers a retry for every error, also a failed check');
-  for (const status of ['development', 'idle', 'checking', 'downloading', 'installing', 'current'] as const) assert.equal(aboutUpdateAction(state({ status })), null, status);
+  for (const status of ['development', 'downloading', 'installing'] as const) assert.equal(aboutUpdateAction(state({ status })), null, status);
+});
+
+test('About: while nothing waits, one button asks the feed right away (check(), not apply())', () => {
+  for (const status of ['idle', 'checking', 'current'] as const) {
+    assert.deepEqual(aboutUpdateAction(state({ status })), { label: 'Check for updates', primary: false, check: true }, status);
+  }
 });
 
 test('F25: an install that did not land at this start is the About hint beside the button; a landed one changes nothing', () => {

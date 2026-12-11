@@ -8,7 +8,9 @@
 // repeat with the first to-dos (runtime/tasks/line.ts, tasks/quick.ts byClientId), so a resend after a lost answer makes
 // nothing twice – and `from: "phone"` (BubbleChat.addLine; rebuild tasks P7: the task's origin), which a PC from before
 // P7 refuses: the same send goes once more without it (BubbleChat.olderPc), the entry is not refused for that. A line
-// written into the use bubble (putLine) goes the same way but as one messages.send into its chat (BubbleChat.line). round()
+// written into the use bubble (putLine) goes the same way but as one phoneUse.line for the exact run that held the phone when it
+// was written (fields {job, chat}; BubbleChat.holdLine); a PC from before phoneUse.line answers "Unknown method.", so the line goes
+// as the messages.send into `chat` it always was – as does an entry of an older app (fields {chat}). round()
 // is the one send loop's round: oldest first, one at a time, the first that waits ends it; the bubble runs it again
 // after Again.againIn(tries, Again.SEND) and whenever a link stands (TodoButton.sendOutbox).
 // Pure Java (relay/Json), so a host test pins it (test/phoneuse/OutboxTest.java).
@@ -49,6 +51,11 @@ final class Outbox {
 
     /** A refusal that sending again cannot change (an error code of the PC's WorkforceError); any other waits. */
     static boolean forGood(String code) { return "bad_request".equals(code) || "forbidden".equals(code); }
+
+    /** forGood for a call: phoneUse.line's `not_found` (that run no longer holds this phone) is final too – only there. */
+    static boolean forGood(String method, String code) {
+        return forGood(code) || (BubbleChat.HOLD_LINE.equals(method) && "not_found".equals(code));
+    }
 
     /** What goes into an entry: a file's name for the agent, its type, and its bytes or a file of the app's to move in. */
     static final class Part {
@@ -134,9 +141,10 @@ final class Outbox {
         }
     }
 
-    /** The use bubble's line for `chat`: kept and sent again like a task, but it goes as a message (never a task). */
-    synchronized Entry putLine(String place, String chat, String words, long now) throws IOException {
-        return putPlain(place, "line", words, now, null, Json.map("chat", chat));
+    /** The use bubble's line for the run `job` that held the phone: kept and sent again like a task, but it goes as one
+     *  phoneUse.line (never a task); `chat` (the person's 1:1 with the agent, may be null) is for a PC that does not know it yet. */
+    synchronized Entry putLine(String place, String job, String chat, String words, long now) throws IOException {
+        return putPlain(place, "line", words, now, null, chat == null ? Json.map("job", job) : Json.map("job", job, "chat", chat));
     }
 
     /** Queue a diagnostic durably, even when the PC is unreachable. */
@@ -225,7 +233,16 @@ final class Outbox {
      *  entry refused for that); its answer. */
     Object deliver(Entry entry, Wire wire) throws Waiting, Refused, IOException, InterruptedException {
         if ("line".equals(entry.kind)) {
-            return wire.call("messages.send", BubbleChat.line(Json.str(entry.fields, "chat"), entry.text, entry.clientId));
+            String job = Json.str(entry.fields, "job");
+            String chat = Json.str(entry.fields, "chat");
+            if (job != null) {
+                try { return wire.call(BubbleChat.HOLD_LINE, BubbleChat.holdLine(job, entry.text, entry.clientId)); }
+                catch (Refused refused) { // a PC from before phoneUse.line: not_found "Unknown method." – the line goes into the chat as before
+                    if (chat == null || !BubbleChat.unknownMethod(refused.getMessage())) throw refused;
+                }
+            }
+            // goes with the first phone-use minApp ≥ 0.3.49 (one release later): this chat path for an older PC or an entry an older app wrote
+            return wire.call("messages.send", BubbleChat.line(chat, entry.text, entry.clientId));
         }
         if ("log".equals(entry.kind)) {
             return wire.call("phone.log", Json.map("id", entry.clientId, "at", java.time.Instant.ofEpochMilli(entry.at).toString(), "event", entry.event, "fields", entry.fields));
@@ -312,7 +329,7 @@ final class Outbox {
             if (kind != null && !"task".equals(kind) && !"log".equals(kind) && !"line".equals(kind)) return null;
             @SuppressWarnings("unchecked") Map<String, Object> fields = json.get("fields") instanceof Map ? (Map<String, Object>) json.get("fields") : null;
             if ("log".equals(kind) && (Json.str(json, "event") == null || fields == null)) return null;
-            if ("line".equals(kind) && (fields == null || Json.str(fields, "chat") == null)) return null;
+            if ("line".equals(kind) && (fields == null || (Json.str(fields, "chat") == null && Json.str(fields, "job") == null))) return null;
             return new Entry(dir.getName(), place == null ? "" : place, clientId, text == null ? "" : text, Json.num(json, "at", 0), files,
                     kind == null ? "task" : kind, Json.str(json, "event"), fields);
         } catch (IOException | RuntimeException unreadable) {

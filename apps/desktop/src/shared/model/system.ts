@@ -230,6 +230,8 @@ export interface UpdateState {
   automaticInstall: boolean;
   /** A Linux .deb install: installing asks for the system password, so it happens on a click at that PC, never by itself. */
   needsPassword?: boolean;
+  /** The person closed that password window: nothing failed, the update is offered again until the next click. */
+  cancelled?: boolean;
   downloadURL?: string;
 }
 

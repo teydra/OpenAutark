@@ -64,7 +64,7 @@ test('service: a declined step reaches the agent as BLOCKED – not done – and
   isBlocked(text);
   assert.match(text, /Mia declined "Run: cat ~\/\.ssh\/id_ed25519"/);
   assert.doesNotMatch(text, /leave this part out/, 'the old wording that let the agent skip it silently');
-  assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – "Run: cat ~/.ssh/id_ed25519" did not run (Mia declined it).']);
+  assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – “I want to run a command on this PC.” This did not run (Mia declined it).'], '3.4.26: the plain sentence, not the command');
 });
 
 test('service: a late decline wakes the agent with the same BLOCKED text; the waiting text says it is not done', async () => {
@@ -85,7 +85,7 @@ test('service: a step closed for good (money in Secure mode) is BLOCKED and show
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   const result = await h.sec.gate(req({ capability: 'money', summary: 'Pay 20 € at shop.example', chatId: chat.id }));
   isBlocked((result as { text: string }).text);
-  assert.deepEqual(blockedLines(h, chat.id), [`Blocked: Tom – "Pay 20 € at shop.example" did not run (Spending money is closed on this PC in Secure mode).`]);
+  assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – “I want to pay for something.” This did not run (Spending money is closed on this PC in Secure mode).']);
 });
 
 test('claude: a declined native step is denied with the BLOCKED text; a failing gate too', async () => {

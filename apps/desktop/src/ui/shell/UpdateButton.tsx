@@ -5,7 +5,8 @@
 //   available   → blue circle with download arrow ("Update"; "Download" opens the download page
 //                 where the app cannot install by itself, e.g. macOS)
 //   downloading → value-bound ring with the real percentage + black pill tooltip
-//   downloaded  → check; click shows Restart / Later (and the auto-restart countdown)
+//   downloaded  → check; click shows Restart / Later (and the auto-restart countdown). After a closed password window
+//                 the "Update" arrow again, and one status line "Update cancelled"
 //   installing  → spinner; the pill "Autark is installing 0.x and opens again by itself in about a minute" stays
 //                 visible without hover until the window closes (compact: the native title)
 //   error       → retry only for a failed download/open of a verified update; check failures stay quiet
@@ -17,7 +18,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { Icon, Popover, Ring, Spinner } from '../lib/ui.tsx';
 import { systemInfo, updateState } from '../lib/store.ts';
 import { bridge } from '../lib/platform.ts';
-import { toastError } from '../lib/toasts.ts';
+import { pushToast, toastError } from '../lib/toasts.ts';
 import { updateControl } from './update-control.ts';
 
 function useNow(active: boolean): number {
@@ -32,7 +33,8 @@ function useNow(active: boolean): number {
 
 async function run(action: 'apply' | 'defer'): Promise<void> {
   try {
-    await bridge?.updates?.[action]();
+    const after = await bridge?.updates?.[action]();
+    if (action === 'apply' && after?.cancelled && after.message) pushToast({ title: after.message });
   } catch (error) {
     toastError(error, 'Update failed');
   }

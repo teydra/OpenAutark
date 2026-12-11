@@ -5,8 +5,9 @@
 // writing PC), Microsoft = Outlook.com, Microsoft 365, Teams (sources/microsoft/), CalDAV = iCloud, Fastmail, Nextcloud
 // … (sources/caldav/) – and 'calendar.sources' events (owner only) whenever a source, its status or its rows change.
 // Sync triggers are events only: shortly after start (the one timer of this module), host.onPower resume/unlock,
-// before every plan (the day service), the Sync button and the UI regaining focus (calendar.sync). A source synced in
-// the last 30 s is not read again; one sync per source runs at a time, later callers share it. Status: 'syncing' while
+// before every plan (the day service), the Sync button, the UI regaining focus (calendar.sync) and an agent's read of the
+// calendar (freshen: sources older than 2 minutes, waited for 8 s at most). A source synced in the last 30 s is not read
+// again; one sync per source runs at a time, later callers share it. Status: 'syncing' while
 // it runs (memory only), 'ok', 'error' with a user-safe sentence, 'reconnect' when a sign-in expired. The AI's writes
 // (calendar.meeting: an entry, a change, a cancellation, an answer, others' free/busy) are routed by sources/writes.ts.
 // Built by compose/calendar.ts with the late-bound services record. B-078: an ICS calendar can belong to a room
@@ -17,12 +18,13 @@
 import { HUMAN_ID, SYSTEM_ID, newId } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import type {
-  CaldavInput, CalendarAccountState, CalendarEvent, CalendarSource, CalendarSourceKind, FreeBusy, MeetingInput, MeetingKind, MeetingReply,
+  CaldavInput, CalendarAccountState, CalendarEvent, CalendarSource, CalendarSourceKind, FreeBusy, MeetingInput, MeetingKind, MeetingReply, WriterStatus,
 } from '../../../shared/model/calendar.ts';
 import { isPersonId } from '../../../shared/model/people.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { CalendarSources } from '../../contracts/calendar.ts';
 import { realTimers, type Timers } from '../../flow/timers.ts';
+import { CalendarWriter, CONNECT_ONCE } from '../writer.ts';
 import { SourceRows } from './apply.ts';
 import { CaldavCalendar } from './caldav/index.ts';
 import { GoogleMirror } from './google-mirror.ts';
@@ -38,7 +40,7 @@ import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import type { LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
 import { publicSource, SourcesRepo, type SourceRecord } from './repo.ts';
 
-export type SourcesDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'settings' | 'secrets'> & Partial<Pick<RuntimeServices, 'log' | 'host' | 'calendar' | 'devices' | 'tasks'>>;
+export type SourcesDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'settings' | 'secrets'> & Partial<Pick<RuntimeServices, 'log' | 'host' | 'calendar' | 'devices' | 'tasks' | 'numbers'>>;
 
 export interface SourcesOptions {
   fetch?: FetchFn;
@@ -54,6 +56,9 @@ const BEFORE_DAYS = 7;
 const AFTER_DAYS = 60;
 const START_DELAY_MS = 4_000;
 const FRESH_MS = 30_000;
+/** How old a source may be when an agent reads it, and how long that read waits for a slow provider. */
+const READ_FRESH_MS = 2 * 60_000;
+const READ_WAIT_MS = 8_000;
 
 /** A room's calendar owner (members.ts roomId). */
 const isRoom = (ownerId: string): boolean => /^room:[a-z0-9-]{1,60}$/.test(ownerId);
@@ -67,6 +72,8 @@ export class CalendarSourcesImpl implements CalendarSources {
   readonly caldav: CaldavCalendar;
   readonly mirror: GoogleMirror;
   readonly writes: SourceWrites;
+  /** The one rule for which PC changes a Google account (calendar/writer.ts); the Google client and the mirror ask it before every change. */
+  readonly pcWriter: CalendarWriter;
   private readonly providers: Readonly<Record<CalendarSourceKind, Provider>>;
   private readonly fetchFn: FetchFn;
   private readonly timers: Timers;
@@ -81,15 +88,16 @@ export class CalendarSourcesImpl implements CalendarSources {
     this.rows = new SourceRows(s, this.repo);
     this.fetchFn = options.fetch ?? globalFetch;
     this.timers = options.timers ?? realTimers;
+    this.pcWriter = new CalendarWriter(s, this.repo);
     const deps: ProviderDeps = {
-      s, repo: this.repo, rows: this.rows, fetch: this.fetchFn, env: options.env ?? process.env, timers: options.timers, loopback: options.loopback,
-      selfPc: () => this.selfPc(), zone: () => this.zone(), changed: () => this.changed(), connected: (id) => { void this.syncOne(id, 'connect', true); },
+      s, repo: this.repo, rows: this.rows, writer: this.pcWriter, fetch: this.fetchFn, env: options.env ?? process.env, timers: options.timers, loopback: options.loopback,
+      zone: () => this.zone(), changed: () => this.changed(), connected: (id) => { void this.syncOne(id, 'connect', true); },
     };
     this.googleClient = new GoogleCalendar(deps);
     this.microsoftClient = new MicrosoftCalendar(deps);
     this.caldav = new CaldavCalendar(deps);
     this.providers = { ics: { read: (record, window, zone) => this.readIcsSource(record, window, zone) }, google: this.googleClient, microsoft: this.microsoftClient, caldav: this.caldav };
-    this.mirror = new GoogleMirror({ s, repo: this.repo, google: this.googleClient, selfPc: () => this.selfPc(), zone: () => this.zone(), reconnect: (source) => this.needsReconnect(source.id) });
+    this.mirror = new GoogleMirror({ s, repo: this.repo, writer: this.pcWriter, google: this.googleClient, zone: () => this.zone(), reconnect: (source) => this.needsReconnect(source.id) });
     this.writes = new SourceWrites({
       repo: this.repo, rows: this.rows, providers: this.providers, log: s.log, view: (record) => this.view(record), needsReconnect: (id) => this.needsReconnect(id),
       resync: (id) => { void this.syncOne(id, 'reply', true).catch(() => undefined); },
@@ -167,6 +175,7 @@ export class CalendarSourcesImpl implements CalendarSources {
   async remove(id: string, _by: string): Promise<void> {
     const record = this.require(id);
     try { await this.providers[record.kind]?.disconnect?.(record); } catch { /* best effort: the source goes anyway */ }
+    if (record.kind === 'google') this.pcWriter.withdraw(record); // a tombstone in the writer record (its account is read from the source's state, so before the delete)
     this.rows.clear(record);
     if (record.secretId) { try { this.s.secrets.remove(record.secretId); } catch (error) { this.s.log?.warn('calendar source secret not removed', { sourceId: id, error: String(error).slice(0, 120) }); } }
     this.repo.delete(id);
@@ -177,6 +186,48 @@ export class CalendarSourcesImpl implements CalendarSources {
     const targets = id ? [this.require(id)] : this.repo.list();
     await Promise.all(targets.map((record) => this.syncOne(record.id, reason)));
     return this.listWithRooms(HUMAN_ID);
+  }
+
+  /**
+   * Before an agent reads these calendars: syncs the sources older than READ_FRESH_MS, waiting READ_WAIT_MS at most
+   * (a slow one goes on by itself). Undefined: all current; else the answer may be old – `since` the oldest last good
+   * read among those left behind (absent: one was never read).
+   */
+  async freshen(ownerIds: readonly string[]): Promise<{ since?: number } | undefined> {
+    const limit = this.s.clock.now() - READ_FRESH_MS;
+    const behind = () => [...new Set(ownerIds)].flatMap((ownerId) => this.repo.list(ownerId)).filter((record) => record.lastSyncAt === undefined || record.lastSyncAt <= limit);
+    const runs = behind().filter((record) => record.status !== 'reconnect' || this.readsOn(record)).map((record) => this.syncOne(record.id, 'read').catch(() => undefined));
+    if (runs.length) {
+      let cap: unknown;
+      await Promise.race([Promise.all(runs), new Promise<void>((done) => { cap = this.timers.set(done, READ_WAIT_MS); })]);
+      this.timers.clear(cap);
+    }
+    const left = behind();
+    if (!left.length) return undefined;
+    const times = left.flatMap((record) => (record.lastSyncAt === undefined ? [] : [record.lastSyncAt]));
+    return times.length === left.length ? { since: Math.min(...times) } : {};
+  }
+
+  async refreshForWrite(sourceId: string): Promise<boolean> {
+    const source = this.repo.get(sourceId);
+    if (!source || source.status === 'reconnect') return false;
+    let cap: unknown;
+    try {
+      return await Promise.race([
+        this.syncOne(sourceId, 'write preflight', true).then(() => this.repo.get(sourceId)?.status === 'ok', () => false),
+        new Promise<boolean>((done) => { cap = this.timers.set(() => done(false), READ_WAIT_MS); }),
+      ]);
+    } finally { this.timers.clear(cap); }
+  }
+
+  /** Which PC writes to the Google account of `sourceId`, whether this one may, and why not (calendar/writer.ts). */
+  writerStatus(sourceId: string): WriterStatus { return this.pcWriter.status(this.require(sourceId)); }
+
+  /** The person or an agent chooses the PC that writes (default: this one) – every PC of the person must be on to confirm it; `cutOff`: a PC that wrote before and is not linked any more is cut off. */
+  chooseWriter(sourceId: string, pc?: string, cutOff?: boolean): WriterStatus {
+    const status = this.pcWriter.choose(this.require(sourceId), pc, cutOff === true);
+    this.changed();
+    return status;
   }
 
   google(): CalendarAccountState { return this.account('google', this.googleClient); }
@@ -237,12 +288,18 @@ export class CalendarSourcesImpl implements CalendarSources {
       const provider = this.providers[record.kind];
       if (!provider) throw new WorkforceError('unavailable', 'This kind of calendar is not known to this version of Autark.');
       this.apply(record, await provider.read(record, window, this.zone()));
-      if (record.kind === 'google') await this.mirror.reconcile(this.repo.get(record.id) ?? record, this.googleClient.api(record), window);
-      this.repo.patch(record.id, { status: 'ok', error: null, lastSyncAt: this.s.clock.now() });
+      let unknown = false; // a Google connection made before accounts were told apart: read, but it connects again once before any PC writes
+      if (record.kind === 'google') {
+        const known = this.repo.get(record.id) ?? record;
+        this.pcWriter.settle(known); // the account is known now: end an old removal here, ack what is proposed
+        unknown = !this.pcWriter.identity(known);
+        await this.mirror.reconcile(known, this.googleClient.api(known), window);
+      }
+      this.repo.patch(record.id, { ...(unknown ? { status: 'reconnect' as const, error: CONNECT_ONCE } : { status: 'ok' as const, error: null }), lastSyncAt: this.s.clock.now() });
     } catch (error) {
       if (error instanceof ReconnectNeeded) { this.needsReconnect(record.id, false); return; }
       this.repo.patch(record.id, { status: 'error', error: failureText(error, record.kind, 'read') });
-      this.s.log?.warn('calendar source did not sync', { sourceId: record.id, kind: record.kind, reason, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error' });
+      this.s.log?.warn('calendar source did not sync', { sourceId: record.id, kind: record.kind, reason, code: error instanceof WorkforceError ? error.code : error instanceof HttpFailure ? error.status : 'error', ...(error instanceof HttpFailure && error.code ? { why: error.code } : {}) });
     }
   }
 
@@ -259,6 +316,11 @@ export class CalendarSourcesImpl implements CalendarSources {
     return { full: readIcs(await fetchIcs(this.fetchFn, url), window.from, window.to, zone).occurrences };
   }
 
+  /** A source that asks to connect again and still reads: a Google connection whose account is not known yet (run). */
+  private readsOn(record: SourceRecord): boolean {
+    return record.kind === 'google' && !this.pcWriter.identity(record);
+  }
+
   private needsReconnect(id: string, announce = true): void {
     const record = this.repo.get(id);
     this.repo.patch(id, { status: 'reconnect', error: signInExpired(record?.kind ?? '') });
@@ -273,11 +335,6 @@ export class CalendarSourcesImpl implements CalendarSources {
   /** Whose calendar `by` connects: a person's own, else the owner's (devices and the owner act as 'human'). */
   private ownerOf(by: string): string {
     return isPersonId(by) ? by : HUMAN_ID;
-  }
-
-  /** This PC's id (the one PC that writes to Google). */
-  private selfPc(): string {
-    try { return this.s.devices?.self().id || 'this-pc'; } catch { return 'this-pc'; }
   }
 
   /** The profile zone all day math uses. */

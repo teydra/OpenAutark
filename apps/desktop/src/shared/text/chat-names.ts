@@ -4,6 +4,8 @@
 // Never: imports outside src/shared; never invents names (falls back to member names only).
 
 import { foldText } from './normalize.ts';
+import { specFor, type UiBlock } from '../blocks/catalog.ts';
+import { parseAppInfo, parseUiFence } from '../blocks/parse.ts';
 
 /** Cuts to `max` characters, ending in "…" (no space before it) when the text was longer. */
 export function cut(text: string, max: number): string {
@@ -15,21 +17,50 @@ export function excerpt(text: string, max = 80): string {
   return cut(text.replace(/\s+/g, ' ').trim(), max);
 }
 
+const word = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.replace(/\s+/g, ' ').trim() : undefined);
+
+/** What an ask asks, in its own words: its title or question, else the line its type is read by. */
+function askWords(block: UiBlock): string {
+  const first = (list: unknown, key: 'label' | 'text'): string | undefined => {
+    const item = Array.isArray(list) ? (list[0] as unknown) : undefined;
+    return word(item) ?? word((item as Record<string, unknown> | undefined)?.[key]);
+  };
+  const own = word(block.title) ?? word(block.question) ?? word(block.instructions) ?? word(block.label) ?? word(block.action)
+    ?? word(block.script) ?? first(block.fields, 'label') ?? first(block.items, 'text') ?? first(block.bullets, 'text');
+  if (own) return own;
+  return block.type === 'record' ? 'Recording' : block.type === 'review' ? 'Please take a look' : 'A question';
+}
+
 /**
- * Plain one-line preview of a message body: fenced blocks become a short label (their title
- * or type), markdown markers are dropped, the first non-empty line is used.
+ * A ```ui fence in one line. An ask reads as what it asks, never as its type: a person read "[choice]" as the chat's last
+ * message (18.11.2026 a quick question; 10.12.2026 a first setup, where the question was longer than the old pattern took).
+ * Any other block stays a bracketed label: its title, else its type.
+ */
+function uiLine(inner: string): string {
+  const result = parseUiFence(inner)[0];
+  if (result?.ok) {
+    const { block } = result;
+    return specFor(block.type)?.kind === 'ask' ? askWords(block) : `[${word(block.title) ?? block.type}]`;
+  }
+  // Broken or half-written JSON: read the words straight from the source.
+  const found = /"(?:title|question|prompt|instructions)"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(inner)?.[1]?.replace(/\\(["\\])/g, '$1').replace(/\\n/g, ' ');
+  const type = result?.type ?? /"type"\s*:\s*"([a-z_]{1,20})"/.exec(inner)?.[1];
+  if (result?.ask || (type && specFor(type)?.kind === 'ask')) return word(found) ?? 'A question';
+  return `[${word(found) ?? type ?? 'ui'}]`;
+}
+
+/**
+ * Plain one-line preview of a message body: an ask block reads as its question, other fenced blocks become a short label
+ * (their title or type), markdown markers are dropped, the first non-empty line is used.
  */
 export function previewText(body: string, attachments: Array<{ name: string }> = [], max = 120): string {
   const withoutFences = body.replace(/```(\w*)([^\n]*)\n([\s\S]*?)(```|$)/g, (_all, lang: string, info: string, inner: string) => {
-    if (lang === 'ui') {
-      const title = /"title"\s*:\s*"([^"]{1,60})"/.exec(inner)?.[1];
-      // 18.11.2026 (Mika, window check): a quick question read "[choice]" in the chat list – the question is the better label
-      const question = /"(?:question|prompt)"\s*:\s*"((?:[^"\\]|\\.){1,160})"/.exec(inner)?.[1]?.replace(/\\(["\\])/g, '$1').replace(/\\n/g, ' ');
-      const type = /"type"\s*:\s*"([a-z_]{1,20})"/.exec(inner)?.[1];
-      return `\n[${title ?? question ?? type ?? 'ui'}]\n`;
-    }
+    if (lang === 'ui') return `\n${uiLine(inner)}\n`;
     if (lang === 'mermaid') return '\n[diagram]\n';
-    if (lang === 'app') return `\n[${/title="([^"]{1,60})"/.exec(info)?.[1] ?? 'app'}]\n`;
+    if (lang === 'app') {
+      const app = parseAppInfo(info); // an app the person has to use (todo) is an ask: its title, not a label
+      return app.todo ? `\n${app.title ?? 'A question'}\n` : `\n[${app.title ?? 'app'}]\n`;
+    }
     return `\n${inner.split('\n')[0] ?? ''}\n`;
   });
   const line = withoutFences

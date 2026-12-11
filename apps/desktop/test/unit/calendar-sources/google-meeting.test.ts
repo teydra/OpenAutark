@@ -94,7 +94,7 @@ test('reply sets the person\'s own answer; a decline leaves the calendar; no sel
 
 test('cannotWrite names a connection without the permission to write events, and an expired sign-in', async () => {
   const { google, w, connect } = await setup();
-  google.grantedScope = BOTH_SCOPES;
+  google.grantedScope = `${BOTH_SCOPES} openid`; // the account is known (it always asks for openid): the missing write permission is the reason
   const source = w.sources.repo.get((await connect()).source.id)!;
   assert.match(w.sources.googleClient.cannotWrite(source)!, /without permission to write events/);
   await assert.rejects(w.sources.googleClient.put(source, input), /without permission to write events/);

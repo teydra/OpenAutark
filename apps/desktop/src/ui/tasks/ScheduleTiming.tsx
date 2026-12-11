@@ -33,7 +33,7 @@ export function ScheduleTiming({ schedule }: { schedule: Schedule }) {
       {state === 'next' ? <div>
         {next.length > 1 ? 'Next runs: ' : 'Next '}
         {next.map((at, index) => <span key={at}>{index > 0 && ' · '}<RunTime at={at} /></span>)}
-      </div> : <div>{STATE_TEXT[state]}</div>}
+      </div> : <div>{state === 'none' && schedule.spec.watch ? 'Watching' : STATE_TEXT[state]}</div>}
       {!!schedule.recentRuns?.length && <details class="schedule-history">
         <summary>Last runs on this PC</summary>
         <ul>

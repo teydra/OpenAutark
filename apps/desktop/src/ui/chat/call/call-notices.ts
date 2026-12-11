@@ -2,11 +2,12 @@
 // line – nothing in the frame moves). One signal fed by the 'calls.live' event (topic chats) and loaded again after every
 // (re)connect – no polling –, and a pure provider:
 //   ringing:  "<Agent> calls · AI voice (machine-generated) · <why>"  [Accept] (opens the chat and answers, CallHeader.tsx answerCall) [Decline]
-//   running elsewhere (not talking on this device): "Call on <device> · <name>: <last line>"  [Join] [Move call here]
-//   (owner 19.11.2026: Join brings this device in beside the others – CallHeader.tsx answerCall with join – and opens the
-//   call's chat first when another one is open, so its call card shows; calls v3: Move only where LiveCall.move says so)
+//   running elsewhere (not talking on this device): "Sound on <device> · <name>: <last line>"  [Join]
+//   (owner 19.11.2026: Join brings this device in – CallHeader.tsx answerCall with join – and opens the call's chat first
+//   when another one is open, so its call card shows; 3.1.182: Join is the only button – the person's own join brings
+//   the call's voice here, runtime/calls/call-attach.ts, and the device it left shows this line again)
 //   Team-Call 21.11.2026 – another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
-// While a call rings here a ring tone plays: one WebAudio two-tone pattern scheduled once on the audio timeline for the
+// While a call rings here a ring tone plays: one soft WebAudio bell phrase scheduled once on the audio timeline for the
 // ring's remaining time (no JS interval); it stops when the ring leaves the list or this device talks in that chat. The
 // only timer is one armed for the ring's end, so the line goes even before the runtime's next list.
 // It rings whatever the chat's notification level says: the call is the agent's own decision.
@@ -16,10 +17,11 @@
 
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
-import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';import { navigate } from '../../lib/router.ts';
+import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
+import { navigate, route } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
-import { shownConversationId } from '../../lib/store.ts';
+import { conversationMap, shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
@@ -30,8 +32,8 @@ export const liveCalls = callList.items;
 /** Bumped when a ring's time is over (one armed timer), so the providers read the clock again. */
 const ringClock = signal(0);
 
-export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean }
-export interface CallNoticeActions { move(conversationId: string, callId: string): unknown; answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
+export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string }
+export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -50,8 +52,8 @@ export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
 }
 
 /**
- * The status line's call lines: a ring with Accept / Decline, a call on another device with Join – and Move call here only
- * when the runtime says this person may move it (LiveCall.move, calls v3: the holder's own person; anyone else joins).
+ * The status line's call lines: a ring with Accept / Decline, a call on another device with Join – the one way in, for
+ * the person's own call (its voice comes here) as for another person's (this device joins beside them).
  */
 export function callNotices(calls: readonly LiveCall[], context: CallNoticeContext, actions: CallNoticeActions): Notice[] {
   const ringing = ringingHere(calls, context).map((call): Notice => ({
@@ -61,15 +63,14 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
       { label: 'Decline', run: () => actions.decline(call.callId) },
     ],
   }));
-  const elsewhere = calls.filter((call) => call.state === 'running' && !context.talking(call.conversationId)).map((call): Notice => {
-    const take: NoticeAction = { label: 'Move call here', run: () => actions.move(call.conversationId, call.callId) };
+  const elsewhere = calls.filter((call) => call.state === 'running' && !context.talking(call.conversationId) && call.conversationId !== context.meeting).map((call): Notice => {
     const join: NoticeAction = { label: 'Join', run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId, true); } };
     const last = call.last ? ` · ${call.last.name}: ${clip(call.last.text, 90)}` : '';
     // Team-Call: another person's call – this device joins them, it takes nobody's place
-    const text = call.others ? `Call with ${call.device ?? 'someone'}${last}` : `Call on ${call.device ?? 'another device'}${last}`;
+    const text = call.others ? `Call with ${call.device ?? 'someone'}${last}` : `Sound on ${call.soundOn ?? call.device ?? 'another device'}${last}`;
     return {
       id: `call-on:${call.callId}`, tone: 'info', text, detail: call.last?.text, priority: NOTICE_PRIORITY.call,
-      actions: [{ ...join, primary: true }, ...(call.move ? [take] : [])],
+      actions: [{ ...join, primary: true }],
     };
   });
   return [...ringing, ...elsewhere];
@@ -79,7 +80,14 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
 
 let tone: { context: AudioContext; until: number } | null = null;
 
-/** One two-tone ring (440 + 480 Hz, two short bursts every 3 s) scheduled until `until` on the audio timeline. */
+// the ring: [seconds into the phrase, Hz, level, ring-out in seconds] – a soft E4 under a rising E5 G#5 B5 E6 – and
+// the partials of each note: [multiple of its pitch, level, share of its ring-out]
+const RING_NOTES = [[0, 329.63, 0.55, 1.4], [0, 659.25, 1, 0.8], [0.16, 830.61, 1, 0.8], [0.32, 987.77, 1, 0.8], [0.56, 1318.51, 1, 1.1]] as const;
+const RING_PARTIALS = [[1, 1, 1], [2, 0.18, 0.55], [4, 0.05, 0.2]] as const;
+const RING_EVERY = 2.8;
+const RING_PEAK = 0.12;
+
+/** One soft bell ring (a rising E major phrase, about 1.7 s, every 2.8 s) scheduled until `until` on the audio timeline. */
 function playTone(until: number): void {
   if (tone?.until === until) return;
   stopTone();
@@ -88,23 +96,30 @@ function playTone(until: number): void {
   try {
     const context = new AudioContext();
     void context.resume?.().catch(() => undefined);
-    const gain = context.createGain();
-    gain.gain.value = 0;
-    gain.connect(context.destination);
     const start = context.currentTime + 0.05;
     const end = start + seconds;
-    for (const frequency of [440, 480]) {
-      const oscillator = context.createOscillator();
-      oscillator.frequency.value = frequency;
-      oscillator.connect(gain);
-      oscillator.start(start);
-      oscillator.stop(end);
-    }
-    for (let at = start; at < end; at += 3) {
-      for (const [on, off] of [[0, 0.4], [0.6, 1]]) {
-        if (at + on >= end) break;
-        gain.gain.setTargetAtTime(0.08, at + on, 0.01);
-        gain.gain.setTargetAtTime(0, Math.min(at + off, end), 0.01);
+    // fades the last 30 ms, so a note cut by the ring's end does not click
+    const master = context.createGain();
+    master.gain.setValueAtTime(1, Math.max(start, end - 0.03));
+    master.gain.linearRampToValueAtTime(0, end);
+    master.connect(context.destination);
+    for (let phrase = start; phrase < end; phrase += RING_EVERY) {
+      for (const [offset, frequency, level, ringOut] of RING_NOTES) {
+        const at = phrase + offset;
+        if (at >= end) break;
+        for (const [multiple, share, length] of RING_PARTIALS) {
+          const decay = ringOut * length;
+          const gain = context.createGain();
+          gain.gain.setValueAtTime(0, at);
+          gain.gain.linearRampToValueAtTime(RING_PEAK * level * share, at + 0.008);
+          gain.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+          gain.connect(master);
+          const oscillator = context.createOscillator();
+          oscillator.frequency.value = frequency * multiple;
+          oscillator.connect(gain);
+          oscillator.start(at);
+          oscillator.stop(Math.min(at + decay, end));
+        }
       }
     }
     tone = { context, until };
@@ -112,7 +127,6 @@ function playTone(until: number): void {
     tone = null; // no audio here: the line and the OS notice still ring
   }
 }
-
 function stopTone(): void {
   const playing = tone;
   tone = null;
@@ -142,18 +156,19 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
 }
 
 /** Registers the provider (once per app start); `answer` and `talking` come from the chat header (CallHeader.tsx). */
-export function registerCallNotices(header: { answer: CallNoticeActions['answer']; move: CallNoticeActions['move']; talking: CallNoticeContext['talking'] }): () => void {
+export function registerCallNotices(header: { answer: CallNoticeActions['answer']; talking: CallNoticeContext['talking'] }): () => void {
   if (iosStoreTextOnly()) return () => {};
   watchCalls(header.talking);
   watchPeopleAudio(liveCalls, header.talking); // Team-Call: people in a call hear each other in every view
   const actions: CallNoticeActions = {
     answer: header.answer,
-    move: header.move,
     decline: (callId) => rpc.call('calls.decline', { callId }).catch((error: unknown) => toastError(error, 'Call not declined')),
-    open: (conversationId) => navigate({ view: 'chat', id: conversationId }),
+    // 3.1.184: a room's call is a meeting with its own screen
+    open: (conversationId) => navigate(conversationMap.value.get(conversationId)?.settings.room ? { view: 'meeting', chat: conversationId } : { view: 'chat', id: conversationId }),
   };
   return registerNotice(() => {
     void ringClock.value;
-    return callNotices(liveCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking }, actions);
+    const at = route.value;
+    return callNotices(liveCalls.value, { now: Date.now(), open: shownConversationId.value, talking: header.talking, ...(at.view === 'meeting' && !at.messages ? { meeting: at.chat } : {}) }, actions);
   });
 }

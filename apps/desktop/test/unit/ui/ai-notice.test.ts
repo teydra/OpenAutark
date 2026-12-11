@@ -49,7 +49,7 @@ test('only on the Tasks page, after the snapshots, after the first run, where th
 test('registered once by the status line; Connect leads to Settings › Models', () => {
   const ui = path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui');
   const sources = readFileSync(path.join(ui, 'shell', 'StatusLine.tsx'), 'utf8');
-  assert.equal(sources.match(/registerAiNotice\(\)/g)?.length, 1);
+  assert.equal(sources.match(/registerAiNotice\(/g)?.length, 1);
   assert.match(readFileSync(path.join(ui, 'onboarding', 'ai-notice.ts'), 'utf8'), /navigate\(\{ view: 'settings', section: 'models' \}\)/);
 });
 test('08.12.2026: work waiting at the runtime\'s gate shows on the Tasks page and in its chat, though a model is still listed', () => {

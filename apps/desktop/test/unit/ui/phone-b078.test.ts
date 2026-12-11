@@ -99,3 +99,8 @@ test('Settings › Devices: a phone asking to join says it is a phone (identity-
   assert.equal(phoneDot({ lastSeenAt: 1_000 }, 1_000 + PHONE_IN_USE_MS), 'offline');
   assert.equal(phoneDot({}), 'offline');
 });
+
+test('Back from a meeting: the grid goes to Meetings and the meeting\'s chat back to the grid (the meeting goes on)', () => {
+  assert.deepEqual(nextBack({ view: 'meeting', chat: 'ch_a' }, { ...none }), { view: 'calls' });
+  assert.deepEqual(nextBack({ view: 'meeting', chat: 'ch_a', messages: true }, { ...none }), { view: 'meeting', chat: 'ch_a' });
+});

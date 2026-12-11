@@ -4,7 +4,9 @@
 
 import type { EventMap, EventName } from '../shared/api/events.ts';
 
-type Listener<E extends EventName> = (data: EventMap[E]) => void;
+// The target is private routing metadata, not part of the RPC event.
+export type BusEventMap = EventMap & { 'calls.signal': { to: string } };
+type Listener<E extends EventName> = (data: BusEventMap[E]) => void;
 type AnyListener = (event: EventName, data: unknown) => void;
 
 export class Bus {
@@ -29,7 +31,7 @@ export class Bus {
     return () => this.any.delete(listener);
   }
 
-  emit<E extends EventName>(event: E, data: EventMap[E]): void {
+  emit<E extends EventName>(event: E, data: BusEventMap[E]): void {
     for (const listener of this.listeners.get(event) ?? []) {
       try { listener(data); } catch (error) { this.onError(error, event); }
     }

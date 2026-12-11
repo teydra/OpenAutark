@@ -45,6 +45,7 @@ import { armIfOpen } from './idle/turn-end.ts';
 import { PACE } from '../shared/flow/again.ts';
 import { startCompanyPicture } from './router/digest.ts';
 import { pictureModel } from './router/digest-model.ts';
+import { Watches } from './watch/service.ts';
 
 export interface RuntimeOptions {
   host: Host;
@@ -131,7 +132,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const offOldData = startOldData(s);
   // Task 3.1.152: the person's answer to "star OpenAutark?" (greeting or task from Autark) – read by code, a star only on
   // their yes (github/star.ts); after a GitHub sign-in the GitHub connected app uses it (github/connected-app.ts).
-  const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); }); // 09.12.2026: the cards, the star task and the face tasks' start wait for the first useful answer
+  const offFirstAnswer = startFirstAnswer(s, () => { giveFeedTasks(s); giveTeamFaceTasks(s); }); // 09.12.2026: whatever asks the person waits for the first useful answer (cards: offers/offers.ts; the star task and the face tasks' start)
   const offStar = startStar(s, { token: async () => s.github?.token() });
   const offGitHub = s.github?.observe((view) => { if (view.state === 'signed-in') useSignInForGitHubApps(s); });
   // 07.12.2026: every few hours a cheap model writes who is on what into <data>/company-picture.md, for the task router and
@@ -156,6 +157,8 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
 
   // ---- start the event-driven parts
   core.scheduler.start();
+  const watches = new Watches(s); // 3.4.53: page and folder watches (runtime/watch)
+  watches.start();
   core.accountMonitor.start(); // initial read, provider pushes and bounded automatic refreshes
   // The peer listener opens when a PC is linked or this PC accepts connect requests (a bind error shows in Settings › Devices).
   await network.peer.start();
@@ -210,6 +213,7 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
       offGitHub?.();
       s.github?.cancel();
       offPicture?.();
+      watches.stop();
       await runStopSteps(stopSteps(core, network), log);
       log.info('runtime stopped', { reason });
     })()),

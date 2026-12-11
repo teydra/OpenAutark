@@ -21,6 +21,7 @@
 // an agent that lives on another PC.
 
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { ORIGINS } from '../../shared/model/origin.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
@@ -95,7 +96,7 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
       notes: faceTaskNotes(asked, agent), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent', assigneeId: agent.id,
       doneWhen: asked || !needsVoice(agent) ? 'agents.list shows my avatar as image and my look line.' : needsFace(agent) ? 'agents.list shows my avatar as image, my look line and my voice.' : 'agents.list shows my voice.',
       ...(asked ? {} : { waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY, ...start, opens: true as const } }),
-      origin: { source: 'system', label: 'Face and voice' },
+      origin: ORIGINS.faceAndVoice,
     }, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
     // A 0.3.44 task without `opens` (its time passed, a follow-up note went out and the task stayed waiting) gets a start.
     // Staggered again, so a whole team does not draw at once.

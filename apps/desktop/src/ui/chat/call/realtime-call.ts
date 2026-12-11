@@ -42,6 +42,11 @@ export const realtimeChat = signal<string | null>(null);
 /** B-085: where this device's realtime session stands (the call card's status). */
 export const realtimePhase = signal<'connecting' | 'listening' | 'speaking'>('connecting');
 
+/** This device's realtime voice for the chat is still on its way: nobody hears the person yet. */
+export function legConnecting(conversationId: string): boolean {
+  return realtimeChat.value === conversationId && realtimePhase.value === 'connecting';
+}
+
 /** Voice or realtime voice runs in this chat on this device. */
 export function talking(conversationId: string): boolean {
   return realtimeChat.value === conversationId || voiceSessions.value.some((chat) => chat.conversationId === conversationId);

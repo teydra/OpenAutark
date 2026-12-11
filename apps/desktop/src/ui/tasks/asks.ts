@@ -9,8 +9,15 @@ import { computed } from '@preact/signals';
 import { taskViews, isOpenTask } from '../lib/task-map.ts';
 import { openTask } from './jump.ts';
 import { WAITS_FOR_YOU } from './waiting.ts';
+import { settings } from '../lib/store.ts';
+import { permissionLang, waitsForYouWords } from '../../shared/text/permission-words.ts';
 
 export { WAITS_FOR_YOU };
+
+/** The line in the person's language (3.4.26: "Wartet auf dich: Schritt erlauben" in a German profile). */
+export function waitsForYou(): string {
+  return waitsForYouWords(permissionLang(settings.value?.profile?.language));
+}
 
 /** work task id → the open to-do that asks for it. */
 const asks = computed(() => {

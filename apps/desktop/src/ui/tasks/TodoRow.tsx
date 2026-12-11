@@ -63,7 +63,7 @@ export function TodoRow(props: TodoRowProps) {
     );
   }
   return (
-    <li class={`todo-row${finished ? ' done' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
+    <li class={`todo-row${finished ? ' done' : ''}${task.status === 'dropped' ? ' dropped' : ''}${props.selected ? ' on' : ''}`} data-task-id={task.id} {...menu}>
       <button type="button" class="todo-check" aria-label={checkable ? `Done: ${todoLabel(task)}` : finished ? 'Done' : `Open: ${todoLabel(task)}`}
         title={checkable ? 'Done' : finished ? undefined : 'Open it to answer'} disabled={finished}
         onClick={() => { if (checkable) void tick(task); else open(); }}>

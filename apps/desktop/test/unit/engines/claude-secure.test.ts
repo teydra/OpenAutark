@@ -56,7 +56,7 @@ test('claude secure: native tools map to switches with their files', () => {
   assert.equal(nativeStep('Grep', { pattern: 'TODO', path: '/x' }).summary, 'Search TODO in /x');
   assert.deepEqual(nativeStep('Write', { file_path: '/x/b.ts', content: '…' }), { capability: 'write', paths: ['/x/b.ts'], summary: 'Write /x/b.ts' });
   assert.equal(nativeStep('Edit', { file_path: '/x/b.ts' }).capability, 'write');
-  assert.deepEqual(nativeStep('PowerShell', { command: 'Remove-Item x' }), { capability: 'commands', paths: [], summary: 'Run: Remove-Item x' });
+  assert.deepEqual(nativeStep('PowerShell', { command: 'Remove-Item x' }), { capability: 'commands', paths: [], summary: 'Run: Remove-Item x', ask: { detail: 'Remove-Item x' } });
   assert.equal(nativeStep('WebSearch', { query: 'autark' }).capability, 'web');
   assert.equal(nativeStep('Glob', { pattern: '*.md' }, '/elsewhere').paths[0], '/elsewhere', 'the blocked path when the call names none');
   assert.equal(nativeStep('SomethingNew', {}).capability, 'commands', 'an unknown tool asks like a command');

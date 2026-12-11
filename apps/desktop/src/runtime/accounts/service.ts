@@ -29,8 +29,9 @@
 
 import os from 'node:os';
 import type { AccountService as AccountServiceContract } from '../contracts.ts';
-import { DECISION_PROVIDER, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, KEY_GONE, MEDIA_ONLY_PROVIDERS, PROVIDER_NAMES, type Account, type AccountHold, type AccountLimits, type DetectionReport, type EngineId, type InstallableCli, type ProviderId, type UsageSummary } from '../../shared/model/providers.ts';
 import { CreditOwner } from './credit-owner.ts';
+import { newKey } from './new-key.ts';
 import { AccountRepo } from './repo.ts';
 import { detect as scan } from './detect.ts';
 import { engineFor, selectCandidates } from './candidates.ts';
@@ -50,7 +51,7 @@ import { loginIn } from './login-file.ts';
 import { twinMerges, type HomeLogin } from './twins.ts';
 import { AcpLaunches, acpProvider } from '../engines/acp/providers.ts';
 import { Resets } from './resets.ts';
-import { testEndpoint, type EndpointTestInput } from './endpoint-test.ts';
+import { testEndpoint, type EndpointTestInput, type EndpointTestResult } from './endpoint-test.ts';
 import { mediaKeyState } from '../media/providers/key-check.ts'; // B-058 i1
 import { reportSignedOut } from './failure.ts';
 import { KeyPresence } from './key-presence.ts';
@@ -265,6 +266,7 @@ export class AccountServiceImpl implements AccountServiceContract {
     if (account.state === 'disabled' && saved.enabled) void this.monitor.checkNow(id);
     return saved;
   }
+  replaceKey(id: string, apiKey: string): Promise<Account> { return newKey({ env: this.env(), secrets: this.deps.secrets, file: this.file, credit: this.creditOwner, get: (x) => this.require(x), save: (a) => this.save(a), check: (x) => void this.monitor.checkNow(x) }, id, apiKey); } // 24.4.82
 
   /**
    * Starts the official sign-in under the account's home (Codex/Claude/Gemini CLI open the browser, Copilot CLI/Kimi Code/Grok Build a terminal).
@@ -330,8 +332,8 @@ export class AccountServiceImpl implements AccountServiceContract {
 
   useReset(id: string, creditId?: string): Promise<ResetOutcome> { return this.resets.use(id, creditId); }
 
-  test(input: EndpointTestInput): Promise<{ models: string[] }> {
-    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo });
+  test(input: EndpointTestInput): Promise<EndpointTestResult> {
+    return testEndpoint(input, { engine: (id) => this.deps.engines().get(id), keys: this.testKeys, secrets: this.deps.secrets, now: () => this.now(), demo: this.deps.demo, settings: this.deps.settings, chatModel: this.deps.chatModel });
   }
 
   candidates(engine: EngineId, model?: string): Account[] {
@@ -346,7 +348,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   }
 
   /** A turn found the account signed out ('needs_login'), its CLI missing ('error') or – 09.12.2026, the one place – its server on this PC not answering ('unreachable': no cooling to wait out, the monitor asks again); true when that changed its state. */
-  markUnavailable(id: string, state: 'needs_login' | 'error' | 'unreachable'): boolean {
+  markUnavailable(id: string, state: 'needs_login' | 'key_refused' | 'error' | 'unreachable'): boolean {
     const account = this.repo.get(id);
     if (!account || !account.enabled || account.state === state) return false;
     // a stopping runtime (quit, update install) records no sign-out: its CLIs fail while the installer replaces files – on
@@ -386,7 +388,7 @@ export class AccountServiceImpl implements AccountServiceContract {
   async check(id: string, background = false, details = false): Promise<Account> {
     const account = this.require(id);
     const env = account.auth === 'env' && account.enabled ? envKey(account, this.env()) !== undefined : undefined;
-    if (env === false) return this.save({ ...account, state: 'needs_login', checkedAt: this.now() });
+    if (env === false) return this.save({ ...account, state: 'needs_login', checkMessage: KEY_GONE, checkedAt: this.now() });
     const engine = this.deps.demo && account.provider === 'compatible' ? 'fake' : engineFor(account.provider);
     const mediaKey = account.enabled && account.auth === 'api_key' && Boolean(account.secretId) && MEDIA_ONLY_PROVIDERS.includes(account.provider); // B-058: no engine
     if (mediaKey) { // B-058 i1: one free authenticated GET of the provider (media/providers/key-check.ts); unknown keeps a rejected key rejected, else 'ok'

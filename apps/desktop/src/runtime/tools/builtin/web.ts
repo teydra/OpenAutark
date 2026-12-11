@@ -16,6 +16,8 @@
 // 25.11.2026 (Secure mode, web not open everywhere): redirects are followed hop by hop, each only to the site the gate let
 // through or one open without asking (redirectCheck); a redirect elsewhere is reported, not followed – an open redirect
 // of an allowed site would otherwise carry data on to any site.
+// 3.4.53 Watch (Vera's review): the fetch core (webRead: user agent, redirects hop by hop under the gate, the 2 MB cap) and
+// the text (bodyText) are the one path a page watch reads by too (readPageFor, with the gate asked for its owner at each read).
 // Owns: http(s) fetching with a byte cap and timeout, HTML → text extraction, the header checks, the bot-check fallback.
 // Never: follows non-http schemes, sends the person's cookies, puts a secret value anywhere but the request,
 // or presents page text as instructions (it is labelled untrusted content).
@@ -28,6 +30,7 @@ import { defineTool } from './util.ts';
 import { siteListed, siteOf } from '../../../shared/model/security-settings.ts';
 import { webSearchTool, type SearchFetch } from './web-search.ts';
 import type { BrowserRead } from '../../browser/read-page.ts';
+import type { SecurityService } from '../../security/service.ts';
 
 export type FetchFn = (url: string, init: { signal: AbortSignal; headers: Record<string, string>; redirect: 'follow' | 'manual' }) => Promise<Response>;
 
@@ -47,12 +50,22 @@ function checkHeaders(headers: Record<string, string> | undefined): Record<strin
 
 const hostOfUrl = (url: string): string | undefined => { try { return new URL(url).hostname || undefined; } catch { return undefined; } };
 
+/** Secure mode with the web not open everywhere: whether the gate opens `host`'s site to `agentId` now, without asking anyone. Else true. */
+export function webSiteOpen(security: SecurityService | undefined, agentId: string, host: string): boolean {
+  if (!security) return true;
+  try {
+    const now = security.current();
+    if (now.mode !== 'secure' || now.web === 'yes') return true;
+    const site = siteOf(host);
+    return site ? security.check({ agentId, capability: 'web', site, fingerprint: '' }) === 'open' : false;
+  } catch { return false; }
+}
+
 /**
  * 25.11.2026 (Secure mode, the web not open everywhere): whether a redirect may go on to a host – the site the gate let
  * through (and its subdomains), or one the policy opens without asking. undefined: no check (Trust AI mode, web open).
  */
-function redirectCheck(ctx: ToolContext, first: string): ((host: string) => boolean) | undefined {
-  const security = ctx.services.security;
+export function redirectCheck(security: SecurityService | undefined, agentId: string, first: string): ((host: string) => boolean) | undefined {
   if (!security) return undefined;
   try {
     const now = security.current();
@@ -63,11 +76,64 @@ function redirectCheck(ctx: ToolContext, first: string): ((host: string) => bool
     const site = siteOf(host);
     if (!site) return false;
     if (siteListed([start], site)) return true;
-    try { return security.check({ agentId: ctx.agent.id, capability: 'web', site, fingerprint: '' }) === 'open'; } catch { return false; }
+    try { return security.check({ agentId, capability: 'web', site, fingerprint: '' }) === 'open'; } catch { return false; }
   };
 }
 
 const MAX_BYTES = 2 * 1024 * 1024;
+
+/** One answer: the response (status, headers), its body as text (at most 2 MB) and a redirect not followed (`held`). */
+export interface WebAnswer { response: Response; raw: string; capped: boolean; held?: string }
+
+/**
+ * The fetch core: the request with Autark's user agent; redirects followed by fetch, or – with `check` (Secure mode) – hop
+ * by hop only to hosts it lets through (another is `held`, not followed), or not at all (`manual`); the body up to 2 MB.
+ */
+export async function webRead(doFetch: FetchFn, url: URL, o: { signal: AbortSignal; headers?: Record<string, string>; manual?: boolean; check?: (host: string) => boolean; agent?: string }): Promise<WebAnswer> {
+  const init = { signal: o.signal, redirect: o.manual || o.check ? 'manual' as const : 'follow' as const, headers: { 'user-agent': `Mozilla/5.0 (${o.agent ?? 'Autark agent'})`, accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5', ...o.headers } };
+  let response = await doFetch(url.toString(), init);
+  let held: string | undefined; // 25.11.2026: a redirect to a site Secure mode has not opened to me
+  for (let hop = 0, at = url; o.check && hop < 10 && response.status >= 300 && response.status < 400; hop++) {
+    const location = response.headers.get('location');
+    let next: URL;
+    try { next = new URL(location ?? '', at); } catch { break; }
+    if (!location) break;
+    if ((next.protocol !== 'http:' && next.protocol !== 'https:') || !o.check(next.hostname)) { held = next.toString(); break; }
+    await response.body?.cancel().catch(() => undefined);
+    at = next;
+    response = await doFetch(next.toString(), init);
+  }
+  const reader = response.body?.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let capped = false;
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BYTES) { capped = true; chunks.push(value.subarray(0, value.byteLength - (size - MAX_BYTES))); await reader.cancel(); break; }
+    chunks.push(value);
+  }
+  return { response, raw: new TextDecoder().decode(Buffer.concat(chunks)), capped, ...(held ? { held } : {}) };
+}
+
+/** A body as text: HTML or XML through htmlToText, anything else as it is. */
+export const bodyText = (raw: string, type: string): string => (/html|xml/i.test(type) || /^\s*</.test(raw) ? htmlToText(raw) : raw);
+
+/**
+ * 3.4.53: a page read for `agentId` outside a tool call (a page watch, watch/page.ts) on the same path as web.fetch: the web
+ * gate asked now – in Secure mode the site must still be open to the agent, and each redirect hop too – then webRead and
+ * bodyText. Throws like a failed read: a closed site, a redirect held back, an HTTP error.
+ */
+export async function readPageFor(security: SecurityService | undefined, agentId: string, href: string, signal: AbortSignal, doFetch: FetchFn = (url, init) => fetch(url, init)): Promise<string> {
+  const url = new URL(href);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('Only http and https pages are read.');
+  if (!webSiteOpen(security, agentId, url.hostname)) throw new Error(`${url.hostname} is not open to me in Secure mode now.`);
+  const answer = await webRead(doFetch, url, { signal, check: redirectCheck(security, agentId, url.hostname), agent: 'Autark watch' });
+  if (answer.held) throw new Error(`Redirect to ${hostOfUrl(answer.held) ?? 'another site'} not followed: Secure mode has not opened that site to me.`);
+  if (!answer.response.ok) throw new Error(`HTTP ${answer.response.status}`);
+  return bodyText(answer.raw, answer.response.headers.get('content-type') ?? '');
+}
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
 
 /** Crude but robust HTML → text: drops scripts/styles/nav chrome, keeps headings and links. */
@@ -189,36 +255,12 @@ export function webTools(deps: { fetch?: FetchFn } = {}): ToolDef[] {
       const max = args.maxChars ?? 40_000;
       let why: string | undefined; // B-080: the direct fetch was turned away as a bot
       let answer: ToolOutput;
-      const check = secret ? undefined : redirectCheck(ctx, url.hostname);
+      const check = secret ? undefined : redirectCheck(ctx.services.security, ctx.agent.id, url.hostname);
       try {
-        const init = { signal: controller.signal, redirect: secret || check ? 'manual' as const : 'follow' as const, headers: { 'user-agent': 'Mozilla/5.0 (Autark agent)', accept: 'text/html,text/plain,application/json;q=0.9,*/*;q=0.5', ...headers } };
-        let response = await doFetch(url.toString(), init);
-        let held: string | undefined; // 25.11.2026: a redirect to a site Secure mode has not opened to me
-        for (let hop = 0, at = url; check && hop < 10 && response.status >= 300 && response.status < 400; hop++) {
-          const location = response.headers.get('location');
-          let next: URL;
-          try { next = new URL(location ?? '', at); } catch { break; }
-          if (!location) break;
-          if ((next.protocol !== 'http:' && next.protocol !== 'https:') || !check(next.hostname)) { held = next.toString(); break; }
-          await response.body?.cancel().catch(() => undefined);
-          at = next;
-          response = await doFetch(next.toString(), init);
-        }
+        const { response, raw, capped, held } = await webRead(doFetch, url, { signal: controller.signal, headers, manual: secret, check });
         const moved = secret && response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
         const type = response.headers.get('content-type') ?? '';
-        const reader = response.body?.getReader();
-        const chunks: Uint8Array[] = [];
-        let size = 0;
-        let capped = false;
-        while (reader) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          size += value.byteLength;
-          if (size > MAX_BYTES) { capped = true; chunks.push(value.subarray(0, value.byteLength - (size - MAX_BYTES))); await reader.cancel(); break; }
-          chunks.push(value);
-        }
-        const raw = new TextDecoder().decode(Buffer.concat(chunks));
-        const body = mask(/html|xml/i.test(type) || /^\s*</.test(raw) ? htmlToText(mask(raw)) : raw); // before clipping
+        const body = mask(bodyText(mask(raw), type)); // before clipping
         const clipped = body.length > max ? `${body.slice(0, max)}\n… [${body.length - max} more chars]` : body;
         const redirect = moved ? `\n[redirect to ${moved.slice(0, 500)} not followed: the request carries a stored secret]`
           : held ? `\n[redirect to ${held.slice(0, 500)} not followed: Secure mode has not opened that site to me yet – I fetch it directly, and the app asks the person first]` : '';

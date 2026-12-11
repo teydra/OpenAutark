@@ -7,6 +7,10 @@ metadata:
     - manager
 ---
 
+<!--
+minApp: 0.3.48
+-->
+
 # Connecting AI providers and choosing models
 
 The person says "use DeepInfra for embeddings" or "here is my Mistral key", and that is usually enough: I can tell from
@@ -94,8 +98,10 @@ wf call accounts.test '{"provider":"compatible","baseUrl":"https://api.deepinfra
 wf call accounts.try  '{"id":"deepinfra"}'
 ```
 
-`accounts.test` lists what a server offers before anything is stored (`compatible` is `openai-chat`, `openai` is
-`openai-responses`, `anthropic` is `anthropic`). `accounts.try` runs one tiny real turn on the connection, or one question on a
+`accounts.test` lists what a server offers and sends one tiny chat message on the model a chat would take, before anything
+is stored; a refusal is its error, with the provider's words (`compatible` is `openai-chat`, `openai` is `openai-responses`,
+`anthropic` is `anthropic`). `answered` names the model; `untried: "paid"` means no message went out (a pay-per-use key
+while paid use is off). `accounts.try` runs one tiny real turn on the connection, or one question on a
 decision connection, and says in plain words if it fails, so I know it works rather than assume. On a pay-per-use key it runs no paid turn: it only checks the models for free (routing.allowPaidFallback decides paid use, not a test). ElevenLabs and fal.ai have
 no chat: I read their state in `accounts.list` and `models.uses` instead. `wf call models.list '{"refresh":true}'` brings new
 models in at once. Removing the entry removes the account; the person's catalog entry stays.

@@ -1569,7 +1569,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   a key from an environment variable). Detection scans installed CLIs, their login state, ACP probes and local model
   servers (`detect.ts`); sign-in and sign-out run the official CLIs (browser, or a visible terminal for Copilot and
   Kimi – `sign-in.ts`, `terminal-login.ts`); a status command that gives no answer (a CLI that crashed on a loaded PC)
-  leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn.
+  leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn, and `accounts.test` (the key form, `endpoint-test.ts`) one on a not yet saved endpoint – both on the model a chat would take (`routing/test-model.ts`), a plan on its cheapest.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
   sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s
@@ -2500,7 +2500,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   in front); since 19.11.2026 `buttons` (≤ 8 labels ≤ 40) are the AI's own answers – short ones beside the line, longer
   ones as bubbles under it (`phoneuse/SayChoices.java`), the answer is the tapped label – and a run that used a phone
   sends it op `done` when it ends (`run.upserted`), so the bubble goes at once (else 2 min after the last step); `phone.type`
-  answers what the field reads afterwards (masked; a password field is not read back). Setup over adb (installing it
+  answers what the field reads afterwards (masked; a password field is not read back). A line the person types into the
+  bubble (3.4.13) is the reverse of `phone.say`: the app sends `phoneUse.line {job, id, text}` for the exact run the bubble
+  showed (paired phone only; refused `not_found` when phone use is off or that run no longer holds this phone; `id` is the
+  app's durable client id, a resend is the same line); `phone/bubble-input.ts` hands it over at once with `dispatcher.tell` to
+  that exact running turn (main lane or split part, read at its next step; `not_found` when no such run works on this PC; a turn
+  that ends without reading it posts the line as the person's line into the agent's 1:1) – no chat line otherwise. The answer is
+  the run's own `phone.say`, which shows in the same bubble. A PC from before `phoneUse.line` answers "Unknown method.": the app
+  then sends the same words with `messages.send` into the step's `chat`. Setup over adb (installing it
   through the shell, pairing, `adb tcpip`) is the skill `phone-adb`; the app phone's facts are the skill `phone-access`.
 * **Computer use** (`runtime/computer`): a persistent Windows helper (PowerShell with UI Automation,
   `resources/computer/windows-helper.ps1`) and a Linux AT-SPI helper. Tools: screenshot, windows, ui_tree, act (by

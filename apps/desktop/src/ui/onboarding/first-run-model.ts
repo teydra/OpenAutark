@@ -94,9 +94,6 @@ export function asksPaidUse(accounts: readonly Account[], settings: Pick<Setting
   return Boolean(settings) && !settings!.routing.allowPaidFallback && usable.length > 0 && usable.every((account) => accountCharge(account) === 'paid');
 }
 
-/** Company is required on the About card, including for a personal team. */
-export function hasCompany(company: string): boolean { return company.trim().length > 0; }
-
 /** The About card's profile write: trimmed name and company and the chosen language, only what changed. */
 export function profilePatch(current: Partial<Pick<Settings['profile'], 'name' | 'company' | 'language'>> | undefined, name: string, company: string, language?: WelcomeLanguage): Partial<Settings['profile']> | undefined {
   const next = { name: name.trim().slice(0, 120), company: company.trim().slice(0, 200) };
