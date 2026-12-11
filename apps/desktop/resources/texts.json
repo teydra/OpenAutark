@@ -407,9 +407,9 @@
    "minApp": "0.3.46"
   },
   "skills/whatsapp-bridge/SKILL.md": {
-   "v": 1,
-   "sha256": "4463d9198b5bb5833f9fbca9e65ec7eacb5930de26e098da03fd6e1d7b0aab01",
-   "minApp": "0.3.27"
+   "v": 3,
+   "sha256": "19928a7a1d0def8ea7bef24bdabd329012e32ee27ee813d22e4b164b793f8e60",
+   "minApp": "0.3.53"
   },
   "skills/writing-skills/SKILL.md": {
    "v": 3,
