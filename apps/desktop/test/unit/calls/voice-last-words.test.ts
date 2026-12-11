@@ -220,8 +220,16 @@ test('VoiceCalls: after the hang-up the voice stays until its last words went ou
 test('F3: the Audio Port with a busy plan login says so, not "turn it on"', () => {
   const busy = engineCandidates({ accounts: [plan], realtime: 'off', mayBill: () => false, liveOn: () => 2 });
   assert.match(noPortVoice(busy), /No live voice is free for the Audio Port: .*2 calls already run on this login\. End one of those calls/);
-  const none = engineCandidates({ accounts: [], realtime: 'off', mayBill: () => false, liveOn: () => 0 });
-  assert.match(noPortVoice(none), /needs a live voice: ChatGPT Live needs a ChatGPT plan login in Settings › Models, or paid voices are off – pick one at Voice in Settings › Models\./);
+});
+
+test('#605 review: the Audio Port line says each live voice\'s own reason, true in every case', () => {
+  const line = (accounts: Account[], realtime: 'auto' | 'off') => noPortVoice(engineCandidates({ accounts, realtime, mayBill: () => true, liveOn: () => 0 }));
+  // no plan login and no key, paid voices on: nothing says they are off
+  assert.equal(line([], 'auto'), 'The Audio Port needs a live voice: ChatGPT Live · your plan – needs a ChatGPT plan login in Settings › Models; GPT-Live · API key – needs an OpenAI API key. The free voice has no port leg yet.');
+  // a plan login whose switch is off: the switch, by its name
+  assert.match(line([{ ...plan, planVoice: false } as unknown as Account], 'auto'), /: ChatGPT Live · your plan – turn on "Live voice with my ChatGPT plan" at your ChatGPT plan in Settings › Models; GPT-Live/);
+  // paid voices off
+  assert.match(line([], 'off'), /; GPT-Live · API key – paid voices are off – pick one at Voice in Settings › Models\. The free voice/);
 });
 
 test('F5/F6: a stop is answered with one word in the call\'s language; a caller\'s stop is never claimed', () => {

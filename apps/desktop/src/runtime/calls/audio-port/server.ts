@@ -24,7 +24,7 @@ import { validProof } from '../../security/agent-proof.ts';
 import type { CallLog } from '../call-log.ts';
 import { personSource } from '../live/stop-detector.ts';
 import type { RealtimeCalls } from '../realtime/session.ts';
-import { REALTIME_OFF_WHY, TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
+import { TRANSPORT, autoEngine, type EngineCandidate } from '../voice/engine-choice.ts';
 import type { VoiceCalls } from '../voice/voice-calls.ts';
 import { clientFrame, Framer } from './frames.ts';
 import { RuntimeLeg } from './rtc-leg.ts';
@@ -109,14 +109,15 @@ export class AudioPortServer {
 /** One client of the port: its attach, its call's audio both ways and its state frames. */
 /**
  * Why the Audio Port finds no live voice. F3 (hand check 07.12.2026): a plan login that is set up but busy says so ("2 calls
- * already run on this login") – never the advice to switch on what is already on.
+ * already run on this login") – never the advice to switch on what is already on. Otherwise the two live voices' own lines,
+ * as the voice menu shows them (engine-choice.ts): each offer's label and why.
  */
 export function noPortVoice(candidates: EngineCandidate[]): string {
   const busy = candidates.find((candidate) => candidate.offer.id === 'codex-live' && candidate.account && !candidate.offer.available && candidate.offer.why);
   if (busy) return `No live voice is free for the Audio Port: ${busy.offer.label} – ${busy.offer.why}. End one of those calls and try again.`;
-  // ChatGPT Live's own reason (engine-choice.ts planOffWhy) – one wording for the menu, the banner and this line
-  const plan = candidates.find((candidate) => candidate.offer.id === 'codex-live')?.offer.why;
-  return `The Audio Port needs a live voice: ${plan ? `ChatGPT Live ${plan}, or ` : ''}${REALTIME_OFF_WHY}. The free voice has no port leg yet.`;
+  const why = candidates.filter((candidate) => (candidate.offer.id === 'codex-live' || candidate.offer.id === 'gpt-live') && candidate.offer.why)
+    .map((candidate) => `${candidate.offer.label} – ${candidate.offer.why}`);
+  return `The Audio Port needs a live voice: ${why.join('; ')}. The free voice has no port leg yet.`;
 }
 class PortLink {
   private readonly ws: WebSocket;
