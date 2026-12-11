@@ -44,12 +44,12 @@ import { Approvals, WAIT_MS, type StoredRequest } from './approvals.ts';
 import { closedText, decide, opened, ownFolders, placeOf, realPath, securityFolder, tempFolders, appName, type Places } from './policy.ts';
 import { heldEarlierText, waitedText } from './wait-notes.ts';
 import type { FileScope, GateRequest, GateResult, SecurityService } from './gate-types.ts';
-import { BLOCKED, declinedText, neverReportDone, secureReasonText, waitingText } from './gate-words.ts';
+import { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText, waitingText } from './gate-words.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
 
 export { WAIT_MS } from './approvals.ts';
-export { BLOCKED, declinedText, neverReportDone, secureReasonText } from './gate-words.ts';
+export { BLOCKED, declinedText, neverReportDone, secureAgainText, secureReasonText } from './gate-words.ts';
 export type { FileScope, GateRequest, GateResult, SecurityService } from './gate-types.ts';
 
 /** An app answered "once" stays open to the helper's guard this long (the step it was for runs at once). */
@@ -64,6 +64,8 @@ export class Security implements SecurityService {
   private readonly waitMs: number;
   private store?: Approvals;
   private readonly onceApps = new Map<string, number>();
+  /** Per turn (run id): the chats (else task) where it already got the full Secure reason – later held steps there in that turn get the short reference. Cleared when the run ends; a step without a run always gets it in full; a new turn or another agent reads the chat ("Unless this chat already says so"). */
+  private readonly toldSecure = new Map<string, Set<string>>();
 
   constructor(deps: { services: () => Services; waitMs?: number }) {
     this.services = deps.services;
@@ -91,7 +93,7 @@ export class Security implements SecurityService {
       const secure = decision.why !== 'security' && this.bySecure(req, 'closed'); // Autark's own security setup: its text already says where it is changed
       const lang = this.lang();
       this.blockedLine(where.chatId, req.agentId, this.sentence(req, decision.capability, lang), blockedWhy({ closed: decision.capability, pc: this.pcName(), secure }, lang), req.agentName);
-      const reason = secure ? ` ${secureReasonText(decision.capability, name)}` : '';
+      const reason = secure ? ` ${this.reasonFor(req, decision.capability, name)}` : '';
       return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
     const store = this.approvals();
@@ -100,8 +102,8 @@ export class Security implements SecurityService {
     const secure = this.bySecure(req, 'ask');
     const request = store.find(req.agentId, req.fingerprint, req.runId) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
-    if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
-    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), this.lang(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
+    if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name, secure ? this.reasonFor(req, decision.capability, name) : undefined) };
+    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), this.lang(), secure ? this.reasonFor(req, decision.capability, name) : undefined) };
     if (answer === 'spent' && req.job && store.jobAllowed(req.runId, req.agentId, decision.capability, req.job, req.scope?.id)) return { ok: true, held: true }; // a job's "once" is for every step of it
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
     return { ok: true, held: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer, this.lang())}"`) };
@@ -172,6 +174,7 @@ export class Security implements SecurityService {
     }));
     const offRuns = s.bus.on('run.upserted', (run) => {
       if (!run?.id || !RUN_ENDED.has(run.status)) return;
+      this.toldSecure.delete(run.id);
       try { this.endAsks(this.approvals().endRun(run.id)); } catch (error) { s.log.warn('ended run\'s security requests not closed', { runId: run.id, error: String(error) }); }
     });
     return () => { offSettings(); offRuns(); };
@@ -269,6 +272,18 @@ export class Security implements SecurityService {
     return this.redact(plainSentence(askStep({ ...req, who }, capability, folder, place), lang));
   }
 
+  /** The Secure reason for the agent: in full (with where to change it) the first time in a chat in this turn, a short reference after;
+   *  a step without a run has no turn to remember in, so it always gets it in full. */
+  private reasonFor(req: Pick<GateRequest, 'agentId' | 'chatId' | 'taskId' | 'runId'>, capability: SecuritySwitch, name: string): string {
+    const where = this.whereFrom(req);
+    if (!req.runId) return secureReasonText(capability, name);
+    const place = where.chatId ?? where.taskId ?? '';
+    const told = this.toldSecure.get(req.runId) ?? new Set<string>();
+    if (told.has(place)) return secureAgainText(capability);
+    this.toldSecure.set(req.runId, told.add(place));
+    return secureReasonText(capability, name);
+  }
+
   /** Whether Secure mode itself holds this step: in Trust AI mode the same switches would let it through, or only ask where Secure refuses. */
   private bySecure(req: GateRequest, verdict: 'ask' | 'closed'): boolean {
     const trust = this.trustVerdict(req);
@@ -282,7 +297,7 @@ export class Security implements SecurityService {
   }
 
   /** The chat and task the step belongs to: given with the request, else its run's (an engine's own tool passes only the run). */
-  private whereFrom(req: GateRequest): { chatId?: string; taskId?: string } {
+  private whereFrom(req: Pick<GateRequest, 'agentId' | 'chatId' | 'taskId' | 'runId'>): { chatId?: string; taskId?: string } {
     if (req.chatId || req.taskId || !req.runId) return { chatId: req.chatId, taskId: req.taskId };
     try {
       const run = this.services().runs?.get(req.runId);
@@ -295,7 +310,7 @@ export class Security implements SecurityService {
     const s = this.services();
     const name = this.personName();
     const note = answer === 'decline'
-      ? declinedText(request.summary, name)
+      ? declinedText(request.summary, name, request.bySecure ? this.reasonFor(request, request.capability, name) : undefined)
       :`${name} answered my request "${request.summary}": ${answerWords(request, answer, this.lang())}. ${answer === 'once' && !allowsLateGrant(request)
         ? `The old Yes did not run or authorize the step. I ask again only if I still need it.`
         : `The same step goes through now${answer === 'once' ? ' – once' : ''}.`}`;
