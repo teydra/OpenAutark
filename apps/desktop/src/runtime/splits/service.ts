@@ -34,7 +34,7 @@ import { checkCreate, checkTune, type CheckedPart } from './validate.ts';
 import { SplitRunner } from './runner.ts';
 import { coalesceKey, markGathered, pendingResults, results, wakeUnread, waitedResults } from './gather.ts';
 import { workerNotes } from './results.ts';
-import { RESTART_NOTE, reconcileSplits, type SplitRecovery } from './reconcile.ts';
+import { reconcileSplits, type SplitRecovery } from './reconcile.ts';
 import { groupView, groupViews } from './views.ts';
 import type { SplitWaited } from './wait.ts';
 import { onPaidSwitchedOn } from '../accounts/paid-lock.ts';
@@ -224,7 +224,7 @@ export class SplitServiceImpl implements SplitService {
     this.notes.delete(splitId);
     // Live test L7: an attempt after a restart's put-back is told why it runs again (before the recap of the cut attempt's calls);
     // Einfach-Runde 29.11.2026: so is a part that waited for an account (holds.note) – one wording, agents/restart-note.ts.
-    const again = this.runner.restarted(splitId) ? RESTART_NOTE : this.runner.holds.note(splitId);
+    const again = this.runner.restarted(splitId) ?? this.runner.holds.note(splitId);
     return again ? [...notes, ...told, { text: again, at: this.core.now() }] : [...notes, ...told];
   }
 

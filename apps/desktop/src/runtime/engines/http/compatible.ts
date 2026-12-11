@@ -19,7 +19,7 @@ import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.
 import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
 import { AUDIO_INPUT_BYTES, HttpEngine, audioFormat, splitInput, type AudioPart, type LoopStep, type StepUsage } from './base.ts';
 import { contextError, localServer } from './context-error.ts';
-import { HttpEngineError, postJson, readSse } from './common.ts';
+import { HttpEngineError, endpointFor, postJson, readSse } from './common.ts';
 import { anthropicTemperature } from './anthropic.ts';
 import { openAiTemperature } from './openai.ts';
 import { compatibleEffort, compatibleReasoning, type CompatibleEffort } from './compatible-effort.ts';
@@ -83,10 +83,19 @@ export class CompatibleEngine extends HttpEngine {
   private profileKey(account: Account): string { return JSON.stringify([account.id, account.provider, account.baseUrl, account.home]); }
 
   override async listModels(account: Account): Promise<EngineModel[]> {
-    const models = (await super.listModels(account)).filter((m) => !isContextModel(m.model)); // Autark's own windows, not the person's models
+    let models = (await super.listModels(account)).filter((m) => !isContextModel(m.model)); // Autark's own windows, not the person's models
+    if (account.provider === 'ollama') models = await this.withTools(account, models);
     const current = this.effortProfiles.get(this.profileKey(account));
     if (current) for (const id of current.keys()) if (!models.some((m) => m.model === id)) current.delete(id);
     return models;
+  }
+
+  /** 3.1.223: Ollama says per model whether it can call tools (/api/show capabilities) – a gemma3 cannot; the router then prefers one that can. A model it cannot read stays as listed (unknown = able). */
+  private async withTools(account: Account, models: EngineModel[]): Promise<EngineModel[]> {
+    const base = endpointFor(account);
+    const headers = this.authHeaders(await this.deps.apiKey(account));
+    const signal = AbortSignal.timeout(15_000);
+    return Promise.all(models.map(async (m) => { const tools = await this.ollama.tools(base, headers, m.model, signal); return tools === undefined ? m : { ...m, tools }; }));
   }
 
   /** OpenRouter lists its models without a key, so a wrong one read as connected (08.12.2026); its GET /key needs it. */

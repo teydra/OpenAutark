@@ -7,6 +7,7 @@
 // Owns: these pure translations. Never: keeps, logs or shows a value, or talks RPC.
 
 import type { MenuSection } from '../lib/popover.tsx';
+import { EXPORT_SOURCES } from '../../shared/model/browser-export.ts';
 import { isKeyValueFormat, parseKeyValues } from '../../shared/model/key-values.ts';
 import {
   MAX_GROUP_FIELDS, SECRET_GROUP_TEMPLATES, type SecretGroup, type SecretGroupInput, type SecretGroupKind, type SecretImportSummary, type SecretInfo,
@@ -148,14 +149,7 @@ export function readyRows(rows: readonly KvRow[], named: boolean): { ready: KvRo
   return { ready, blocked: '' };
 }
 
-/** Where each browser or manager exports its passwords (an export goes in with Choose file… or a drop). */
-export const EXPORT_SOURCES: ReadonlyArray<[string, string]> = [
-  ['Chrome, Brave, Opera, Vivaldi', 'chrome://password-manager/settings › Export passwords'],
-  ['Edge', 'edge://wallet/passwords › Settings › Export passwords'],
-  ['Firefox', 'about:logins › ⋯ › Export passwords'],
-  ['Safari', 'File › Export › Passwords'],
-  ['Password managers', 'Bitwarden, 1Password, KeePass, LastPass, Dashlane, Proton Pass, NordPass: export as CSV (Bitwarden also JSON)'],
-];
+export { EXPORT_SOURCES }; // the one copy lives in shared/model/browser-export.ts (the guided export opens the same pages)
 
 /** The band's line while nothing happened yet (two lines at phone width; the sources are its right-click menu). */
 export const BAND_HINT = 'Paste a .env into Name to split it, or drop a .env, a JSON or a password export here. Right-click: where each browser exports.';
@@ -173,8 +167,12 @@ export function exportMenu(copy: (address: string) => void): MenuSection[] {
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-/** The summary line of an import (counts only); after a password export, that the file can go. */
-export function importLine(result: SecretImportSummary): string {
+/**
+ * The summary line of an import (counts only). `from`: a file the person chose (default – after a password export, that the file
+ * can go), or a browser ("browser": read directly or exported on the way – no file of the person's to
+ * speak of; the guided export says its own line about its file).
+ */
+export function importLine(result: SecretImportSummary, from: 'file' | 'browser' = 'file', checks = true): string {
   const parts = [
     result.added ? plural(result.added, 'login added', 'logins added') : '',
     result.cards ? plural(result.cards, 'card added', 'cards added') : '',
@@ -184,9 +182,9 @@ export function importLine(result: SecretImportSummary): string {
     result.skipped ? `${result.skipped} skipped` : '',
     result.failed ? `${result.failed} not readable` : '',
   ].filter(Boolean);
-  const review = result.reviewer ? ` ${result.reviewer} now names, describes and checks them.` : '';
+  const review = result.reviewer ? ` ${result.reviewer} now ${checks ? 'names, describes and checks' : 'names and describes'} them.` : ''; // checks: the sign-in test, which a browser import runs only when ticked
   // only a known manager's export that came in completely may go (the agent tool deletes exactly those, tools/builtin/secrets.ts)
   const complete = !result.failed && !result.skipped && result.format !== 'a password export';
-  const file = isKeyValueFormat(result.format) || !complete ? '' : ' The export file can go now: it holds every password in plain text.';
+  const file = from === 'browser' || isKeyValueFormat(result.format) || !complete ? '' : ' The export file can go now: it holds every password in plain text.';
   return `${parts.join(' · ') || 'Nothing new'} (${result.format}).${review}${file}`;
 }

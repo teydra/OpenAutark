@@ -36,7 +36,28 @@ public final class UseStateTest {
         agreedOpensTheJob();
         refusalsAreFacts();
         aLineBindsToItsHolder();
+        aWaitHoldsAFreeBubble();
         System.out.println("UseStateTest: " + assertions + " assertions passed");
+    }
+
+    /** A phone.wait's read (3.4.13) takes the bubble when no run holds it – the PC's idle "done" let it go while the AI waits for the person. */
+    private static void aWaitHoldsAFreeBubble() {
+        UseState state = new UseState();
+        UseState.Run a = run("run_a");
+        UseState.Run b = run("run_b");
+        List<Boolean> shown = new ArrayList<>();
+        check(state.holdForWait(a, shown::add) && state.ownsBubble(a) && shown.size() == 1 && !shown.get(0), "a wait's read takes a free bubble for its run, as a new owner");
+        check(state.holdForWait(a, shown::add) && shown.size() == 1, "the holder's next read changes nothing");
+        state.finished(a, () -> {});
+        check(!state.ownsBubble(a) && state.holdForWait(a, shown::add) && state.ownsBubble(a) && shown.size() == 2, "after the idle done a wait's read brings the bubble back");
+        state.step(b);
+        state.present(b, same -> {});
+        check(!state.holdForWait(a, shown::add) && state.ownsBubble(b) && !state.ownsBubble(a) && shown.size() == 2, "a wait never takes the bubble from another run");
+        state.finished(b, () -> {});
+        state.step(a);
+        state.present(a, same -> {});
+        check(state.end() && !state.holdForWait(a, shown::add) && !state.ownsBubble(a) && shown.size() == 2, "the person's ✕ wins: that run's wait does not take the bubble again");
+        check("ended".equals(code(state.read(a))) && !state.holdForWait(b, shown::add) && !state.ownsBubble(b) && shown.size() == 2, "…nor does another run's wait right after the ✕");
     }
 
     /** The person's line is for the run the bubble showed: once that run is released, replaced or ended, it may not send (UseService.personWrote asks ownsBubble). */

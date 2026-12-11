@@ -695,3 +695,22 @@ test('Meetings v2: while the call\'s live voice is heard from another person\'s 
   t.reply('ch_a', 'Jetzt lese ich wieder.');
   assert.deepEqual(t.spoken, ['Jetzt lese ich wieder.']);
 });
+
+// 3.4.68 (Sara, 0.3.53: the model answered HTTP 500, the chat showed the failure with Retry, and the call ended by itself
+// ~4 s later): a failed answer is a line in the chat, not the end of the call – the person speaks again, the call stays.
+test('a failed answer does not end the call: it stays open and the next line goes out in it', async () => {
+  const t = setup(['Hallo', 'Noch einmal bitte']);
+  const view = await t.voice.start('ch_a');
+  await t.voice.utterance(view.id, 'f1');
+  assert.equal(t.voice.sessions()[0].status, 'responding');
+  t.reply('ch_a', '', 'failed');
+  await tick();
+  assert.deepEqual(t.ended, [], 'calls.end is not sent');
+  assert.equal(t.voice.active, true, 'the conversation goes on');
+  assert.equal(t.voice.sessions()[0].status, 'listening', 'nothing is awaited any more: the person may speak');
+  assert.equal(t.states.at(-1)?.error, undefined, 'the chat shows the failure, the call card does not end with a reason');
+  await t.voice.utterance(view.id, 'f2');
+  assert.deepEqual(t.sent.map((line) => [line.body, line.call]), [['Hallo', 'call_ch_a'], ['Noch einmal bitte', 'call_ch_a']], 'the next line is a line of the same call');
+  t.voice.stop('ch_a');
+  assert.deepEqual(t.ended, ['call_ch_a'], 'only the person ends it');
+});

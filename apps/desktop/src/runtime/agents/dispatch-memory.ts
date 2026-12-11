@@ -366,9 +366,19 @@ export class TurnMemoryGate {
  * Closing chrome (2.4 GB) would help." The GB are those of the limit that holds the turn (WaitNote.short); Autark's own relief is
  * named only when it freed something during this wait.
  */
+/**
+ * The gate's wait words for a turn held and not started – the status line (dispatch-runs.ts), the live card and the call voice
+ * (calls/live/digest.ts) and the long-wait line below read them here (11.12.2026: three copies, one table). `line` is the
+ * status text, `why` the reason as a sentence.
+ */
+export const QUEUE_WORDS: Record<'memory' | 'busy', { line: string; why: string }> = {
+  memory: { line: 'Waiting for available memory', why: 'this PC is short of free memory' },
+  busy: { line: 'Waiting – Autark is busy', why: 'Autark is busy with many turns on the PC where it works' },
+};
+
 export function longWaitLine(note: WaitNote): string {
   const minutes = Math.max(1, Math.round((note.waitedMs ?? 0) / 60_000));
-  if (note.short === 'busy') return `Waiting ${minutes} min – Autark is busy with many turns on the PC where it works. It starts by itself.`;
+  if (note.short === 'busy') return `Waiting ${minutes} min – ${QUEUE_WORDS.busy.why}. It starts by itself.`;
   const freeMiB = note.short === 'commit' && note.commitFreeMiB !== undefined ? note.commitFreeMiB : note.freeMiB;
   const free = note.short === 'pressure' ? '' : ` (${(Math.max(0, freeMiB) / 1024).toFixed(1)} GB free)`;
   const relieved = note.relieved ? ` Autark closed ${note.relieved}.` : '';

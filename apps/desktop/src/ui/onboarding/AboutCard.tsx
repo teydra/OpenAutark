@@ -27,6 +27,8 @@
 // the company is optional (unnamed until named in Settings › General).
 // 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
 // answers with – routing.preview, no turn and nothing spent. No answer, no line; Start never waits; a Start error takes it.
+// 09.12.2026 (task 3.4.38): Start no longer ends the layer – it saves these choices and goes on to the skippable
+// "Bring in your saved passwords?" card (BrowsersCard.tsx), which opens the Manager's chat and runs the tour.
 // 08.12.2026 (Stanislaus, task 3.4.14): Start with Secure preselected and untouched says once, in one line above the
 // buttons, what Secure means for the team, with a one-tap switch to Trust AI; Start then starts with Secure.
 // Owns: this card. Never: creates agents, changes a setting other than the profile (name, company, language), security and library.publish, or
@@ -38,14 +40,14 @@ import { modelShortName } from '../lib/model-name.ts';
 import { useRoutePreview } from '../lib/route-preview.ts';
 import { agents, conversations, models, settings, updateSettings } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
+import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { Button } from '../lib/ui.tsx';
 import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
 import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
-import { startSpotlight } from '../tour/Spotlight.tsx';
-import { aboutDefaults, libraryPatch, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
-import { finishFirstRun, goStep } from './first-run.ts';
+import { aboutDefaults, cannotUseTools, libraryPatch, noToolsLine, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
+import { goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
 const value = (event: Event) => (event.currentTarget as HTMLInputElement).value;
@@ -94,8 +96,10 @@ export function AboutCard() {
   useEffect(() => { if (secureNote) noteLine.current?.scrollIntoView({ block: 'nearest' }); }, [secureNote]); // once, not on every keystroke
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
-  const route = useRoutePreview(managerAgent(agents.value)?.id, undefined, [models.value], false); // asked anew when the catalog changes
+  const manager = managerAgent(agents.value);
+  const route = useRoutePreview(manager?.id, undefined, [models.value, manager?.modelPolicy, settings.value], false); // asked anew when the catalog or the Manager's model changes
   const model = modelShortName(route?.modelId);
+  const noTools = cannotUseTools(models.value, route?.modelId); // 3.1.223: only models that cannot call tools are left – say so, and offer the way out of the 'too small' card
 
   const canStart = busy === null;
   const start = async (pick?: SecurityMode) => {
@@ -109,9 +113,8 @@ export function AboutCard() {
       const library = libraryPatch(settings.value?.library, share);
       const security = firstRunSecurity(settings.value?.security, pick ?? mode);
       if (patch || library || security) await updateSettings({ ...(patch ? { profile: patch } : {}), ...(library ? { library } : {}), ...(security ? { security } : {}) });
-      await finishFirstRun();
+      await goStep('browsers'); // 09.12.2026: the safety choice is made; the last card offers the browsers' saved passwords (BrowsersCard.tsx), which ends the layer
       delete draft.name; delete draft.company; delete draft.language; delete draft.mode; delete draft.share; // saved: a later "Set up again" starts from the settings
-      startSpotlight(); // B-085: the short tour over the Manager's chat the first run just opened
     } catch (failure) { toastError(failure, 'Could not start'); setError('Could not start – try again.'); } finally { setBusy(null); }
   };
   const back = async () => {
@@ -122,7 +125,7 @@ export function AboutCard() {
     } catch (failure) { toastError(failure, 'Could not go back'); } finally { setBusy(null); }
   };
   return (
-    <Card id="first-run-about" title="About you" status={<StatusLine text={error ?? (model && `Your Manager answers with ${model}.`)} tone={error ? 'error' : undefined} />} actions={<>
+    <Card id="first-run-about" title="About you" status={<><StatusLine text={error ?? (noTools ? noToolsLine(model ?? '') : model && `Your Manager answers with ${model}.`)} tone={error || noTools ? 'error' : undefined} />{noTools && !error && manager && <AgentModelPicker agent={manager} required={1} label="Choose another model" className="button secondary small model-limit-pick" />}</>} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
       <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>{secureNote ? SECURE_START : 'Start'}</Button>
     </>}>

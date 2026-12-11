@@ -10,7 +10,8 @@
 import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../shared/model/call-live.ts';
 import { MAX_MOUTHS, PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live.ts';
 import type { Account } from '../../../shared/model/providers.ts';
-import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
+import { accountUsable } from '../../../shared/model/plan-roles.ts';
+import { PLAN_VOICE_LABEL, planVoiceOffLine } from '../../../shared/model/plan-voice.ts';
 import { FREE_VOICE_LABEL } from '../../../shared/model/free-voice.ts';
 import { VOICE_NAME } from '../../../shared/model/voice-line.ts';
 import { DEFAULT_REALTIME_MODEL } from '../realtime/openai.ts';
@@ -43,7 +44,6 @@ export interface ChoiceInput {
   held?(account: Account): string | undefined;
 }
 
-const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'unreachable' && account.state !== 'disabled';
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';
 
 /** 11.12.2026 (0.3.51 check): paid voices go on with the Voice row of Settings › Models (models-uses.ts) – there is no Settings › Voice. */
@@ -51,19 +51,20 @@ export const REALTIME_OFF_WHY = 'paid voices are off – pick one at Voice in Se
 
 /**
  * Why ChatGPT Live cannot run while no plan login carries it, as it really is (0.3.51 check: the switch was on, the
- * login itself was off, and the line said to turn the switch on): no plan login, the switch off, or the login off here.
+ * login itself was off, and the line said to turn the switch on): no plan login, the switch off, or the login off here –
+ * and then the Live switch row's own sentence (planVoiceOffLine), so the menu and the row say it once, from one place.
  */
 export function planOffWhy(accounts: readonly Account[]): string {
   const logins = accounts.filter((account) => account.provider === 'codex');
   if (!logins.length) return 'needs a ChatGPT plan login in Settings › Models';
   if (!logins.some((account) => account.planVoice)) return `turn on "${PLAN_VOICE_LABEL}" at your ChatGPT plan in Settings › Models`;
-  return 'your ChatGPT plan login is off or signed out on this PC – Settings › Models';
+  return logins.map(planVoiceOffLine).find((line) => line) ?? 'needs a ChatGPT plan login in Settings › Models';
 }
 
 /** Every engine in Auto's order, each available or with its reason. */
 export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   const out: EngineCandidate[] = [];
-  const plans = input.accounts.filter((account) => account.provider === 'codex' && account.planVoice && usable(account) && !!account.home).sort((a, b) => a.priority - b.priority);
+  const plans = input.accounts.filter((account) => account.provider === 'codex' && account.planVoice && accountUsable(account) && !!account.home).sort((a, b) => a.priority - b.priority);
   const open = plans.filter((account) => !input.held?.(account));
   const free = open.find((account) => input.liveOn(account.id) < PLAN_LIVE_PER_LOGIN);
   if (plans.length) {
@@ -79,7 +80,7 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
   }
 
   const off = input.realtime !== 'auto' ? REALTIME_OFF_WHY : undefined;
-  const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && usable(account)).sort((a, b) => a.priority - b.priority);
+  const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && accountUsable(account)).sort((a, b) => a.priority - b.priority);
   const billable = openai.find((account) => input.mayBill(account));
   out.push({ account: billable ?? openai[0], model: GPT_LIVE_MODEL, offer: { id: 'gpt-live', model: GPT_LIVE_MODEL, label: `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', perMinuteUsd: GPT_LIVE_USD_PER_MIN,
     available: !off && !!billable, ...(off || !billable ? { why: off ?? (openai.length ? 'paid use is off' : 'needs an OpenAI API key') } : {}), ...(off ? { off: true as const } : {}) } });

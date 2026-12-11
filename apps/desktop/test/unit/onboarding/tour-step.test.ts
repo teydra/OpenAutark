@@ -42,7 +42,7 @@ test('an install that is through stays through; reset starts at the AI card, not
   assert.deepEqual(done.settings.get().onboarding, { completed: false, step: 'ai' }, '"Set up team again" goes to the AI card, not the tour');
 });
 
-test('UI step order: the tour leads to the AI card and shows no "Step n of 2"; the two cards follow', () => {
+test('UI step order: the tour leads to the AI card and shows no "Step n of 3"; the three cards follow', () => {
   const at = (step: typeof TOUR_STEP) => ({ onboarding: { completed: false, step } });
   assert.equal(TOUR_STEP, 'tour');
   assert.equal(firstRunShown(at('tour'), true, false), true, 'the layer shows during the tour');
@@ -50,6 +50,6 @@ test('UI step order: the tour leads to the AI card and shows no "Step n of 2"; t
   assert.equal(nextStep('tour'), 'ai');
   assert.equal(previousStep('ai'), 'tour', 'B-085: the AI card goes back to the choice card (step id tour)');
   assert.equal(stepText('tour'), '');
-  assert.deepEqual(CARDS, ['ai', 'about']);
-  assert.deepEqual([stepText('ai'), stepText('about')], ['Step 1 of 2', 'Step 2 of 2']);
+  assert.deepEqual(CARDS, ['ai', 'about', 'browsers']);
+  assert.deepEqual([stepText('ai'), stepText('about'), stepText('browsers')], ['Step 1 of 3', 'Step 2 of 3', 'Step 3 of 3']);
 });

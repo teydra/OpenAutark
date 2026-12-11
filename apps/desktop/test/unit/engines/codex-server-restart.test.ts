@@ -9,7 +9,6 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CodexServer } from '../../../src/runtime/engines/codex/server.ts';
-import type { Executable } from '../../../src/runtime/accounts/executables.ts';
 import { fakeSpawn, testSupervisor } from './fakes.ts';
 
 /** A scripted app-server that answers initialize. */
@@ -23,7 +22,7 @@ function appServer() {
 
 function codexServer(home: string, fake: ReturnType<typeof fakeSpawn>, env: NodeJS.ProcessEnv = { PATH: '/bin' }): CodexServer {
   return new CodexServer({
-    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    key: 'acc_test', home, finder: { find: async () => ({ command: '/bin/codex', prefixArgs: [], path: '/bin/codex' }) },
     supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env,
   });
 }
@@ -99,7 +98,7 @@ test('recycle(): the process restarts between turns, or after the grace time dur
   const fake = appServer();
   const logged: string[] = [];
   const server = new CodexServer({
-    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    key: 'acc_test', home, finder: { find: async () => ({ command: '/bin/codex', prefixArgs: [], path: '/bin/codex' }) },
     supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, recycleGraceMs: 20,
     log: (message) => logged.push(message),
   });
@@ -152,7 +151,7 @@ test('an idle reading starts a process for itself alone, which ends right after 
   const fake = readingServer();
   const logged: string[] = [];
   const server = new CodexServer({
-    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    key: 'acc_test', home, finder: { find: async () => ({ command: '/bin/codex', prefixArgs: [], path: '/bin/codex' }) },
     supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, idleMs: 20,
     log: (message) => logged.push(message),
   });
@@ -194,7 +193,7 @@ test('work arms the idle shutdown; a reading that cannot start the server warns 
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const fake = readingServer();
   const server = new CodexServer({
-    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    key: 'acc_test', home, finder: { find: async () => ({ command: '/bin/codex', prefixArgs: [], path: '/bin/codex' }) },
     supervisor: testSupervisor(fake.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, idleMs: 20,
   });
   t.after(() => server.dispose());
@@ -205,7 +204,7 @@ test('work arms the idle shutdown; a reading that cannot start the server warns 
   const logged: string[] = [];
   const mute = readingServer({ noInit: true });
   const silent = new CodexServer({
-    key: 'acc_test', home, executable: { command: '/bin/codex', prefixArgs: [], path: '/bin/codex' } as unknown as Executable,
+    key: 'acc_test', home, finder: { find: async () => ({ command: '/bin/codex', prefixArgs: [], path: '/bin/codex' }) },
     supervisor: testSupervisor(mute.spawn), cwd: '/data/engine-cwd', version: '0.2.0', env: { PATH: '/bin' }, log: (message) => logged.push(message),
   });
   const failed = silent.reading((rpc) => rpc.request('account/read'));
