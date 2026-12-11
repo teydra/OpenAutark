@@ -39,9 +39,9 @@ export function approvalWidget(request: Pick<ApprovalRequest, 'agentName' | 'sen
   return { type: 'choice', question: questionOf(request), options: answers.map((value) => ({ value, label: answerWords(request, value, lang) })) } as unknown as UiBlock;
 }
 
-/** The question and the to-do's title: who asks, then the plain sentence. */
+/** The question and the to-do's title: who asks, then the plain sentence (one that already starts with the name stands alone). */
 export function questionOf(request: Pick<ApprovalRequest, 'agentName' | 'sentence'>): string {
-  return `${request.agentName}: ${request.sentence}`;
+  return request.sentence.startsWith(`${request.agentName} `) ? request.sentence : `${request.agentName}: ${request.sentence}`;
 }
 
 /**
@@ -102,11 +102,12 @@ export function openApprovalTodo(s: TodoServices, request: ApprovalRequest & { t
   return view.id;
 }
 
-/** Ends the to-do quietly with the answer (nothing when it is already finished or gone). */
-export function closeApprovalTodo(s: TodoServices, todoId: string, answer: ApprovalAnswer, label: string): void {
+/** Ends the to-do quietly with the answer, or – 'ended' – because its job ended unanswered (dropped by the app, no answer recorded); nothing when it is already finished or gone. */
+export function closeApprovalTodo(s: TodoServices, todoId: string, answer: ApprovalAnswer | 'ended', label: string): void {
   try {
     const todo = s.tasks?.get(todoId);
     if (!todo || todo.status === 'done' || todo.status === 'dropped') return;
+    if (answer === 'ended') { s.tasks!.finish(todoId, { status: 'dropped', summary: label, quiet: true }, SYSTEM_ID); return; }
     s.tasks!.finish(todoId, { status: answer === 'decline' ? 'dropped' : 'done', summary: label, answer: { choice: answer }, quiet: true }, HUMAN_ID);
   } catch (error) {
     s.log?.warn('security request to-do not closed', { todoId, error: String(error) });

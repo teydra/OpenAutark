@@ -109,7 +109,9 @@ export async function createRuntime(options: RuntimeOptions): Promise<Runtime> {
   const calls = endCallsLeftOpen(s); // B-075: a call left open at a stop or crash ends at its last line, and that travels
   const runs = s.runs.reconcile(); // runs left 'running' end 'interrupted'; nobody works now – the dispatcher's map starts empty
   const wakes = s.wakes.reconcile();
-  log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes });
+  let asks = 0; // 10.12.2026: a permission ask from before the start has no call waiting for it – it leaves "Needs you" (security/service.ts)
+  try { asks = s.security?.reconcile?.() ?? 0; } catch (error) { log.warn('security requests not reconciled', { error: String(error) }); }
+  log.info('reconciled', { streaming: stopped, calls, interruptedRuns: runs.interrupted, unknownEffects: runs.unknownEffects, wakes, asks });
   // C3: human/external messages a crash left without a wake (e.g. during the responder decision) are delivered once more.
   try { log.info('redelivered unanswered messages', { messages: s.delivery.recover?.() ?? 0 }); } catch (error) { log.warn('message redelivery failed', { error: String(error) }); }
   // 04.12.2026: an agent with work open and nothing queued (an app closed mid-turn) gets its check-in, 30 minutes on (idle/turn-end.ts).

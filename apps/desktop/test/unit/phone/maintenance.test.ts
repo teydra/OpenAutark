@@ -10,6 +10,7 @@ import { parseDisplay, LOG_CHARS_MAX } from '../../../src/runtime/phone/maintena
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { MemoryLogger } from '../fakes.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { recordingBus } from '../devices/fakes.ts';
 
 const S9 = '414537364e473098';
@@ -35,9 +36,11 @@ function rig(run: Run = () => ok(), deps: Partial<ConstructorParameters<typeof A
   return { calls, adb, merged, on };
 }
 
+// The dumps are filtered on the phone (10.12.2026: a whole dumpsys overflowed on an emulator): `dumpsys <service> | grep …`.
+const dumpOf = (args: string[]) => /^dumpsys (\w+) \| grep /.exec(args.at(-1) ?? '')?.[1];
 const statusDump = (args: string[]) => ok(
-  args[0] === 'devices' ? READY : args.at(-1) === 'display' ? 'DisplayDeviceInfo{"Built-in Screen", type INTERNAL, state ON, committedState OFF}'
-    : args.at(-1) === 'power' ? 'mWakefulness=Awake' : args.at(-1) === 'battery' ? '  level: 36\n  scale: 50\n'
+  args[0] === 'devices' ? READY : dumpOf(args) === 'display' ? 'DisplayDeviceInfo{"Built-in Screen", type INTERNAL, state ON, committedState OFF}'
+    : dumpOf(args) === 'power' ? 'mWakefulness=Awake' : dumpOf(args) === 'battery' ? '  level: 36\n  scale: 50\n' : dumpOf(args) === 'diskstats' ? ''
       : args.at(-1) === 'ro.product.model' ? 'SM-G960U\n' : '10\n');
 
 test('S9 over ADB works when no matching app is attached, and with its app attached and phone use on', async () => {
@@ -47,11 +50,20 @@ test('S9 over ADB works when no matching app is attached, and with its app attac
   assert.deepEqual(await merged.maintenance!(S9, { kind: 'status' }, signal()), expected);
   on(APP_S9, 'samsung SM-G960U', true);
   assert.deepEqual(await merged.maintenance!(S9, { kind: 'status' }, signal()), expected);
-  assert.deepEqual(calls.slice(6).map(({ args }) => args), [
-    ['devices', '-l'], ['-t', '5', 'shell', 'dumpsys', 'display'],
-    ['-t', '5', 'shell', 'dumpsys', 'power'], ['-t', '5', 'shell', 'dumpsys', 'battery'],
+  assert.deepEqual(calls.slice(7).map(({ args }) => args), [
+    ['devices', '-l'], ['-t', '5', 'shell', "dumpsys display | grep -E 'DisplayDeviceInfo\\{|Display Power: *state='"],
+    ['-t', '5', 'shell', "dumpsys power | grep -m 1 -E 'mWakefulness='"], ['-t', '5', 'shell', "dumpsys battery | grep -E '^ *(level|scale):'"],
+    ['-t', '5', 'shell', `dumpsys diskstats | grep -E '^(Data-Free|App Size|App Data Size|App Cache Size|Photos Size|Videos Size|Audio Size|Downloads Size|System Size|Other Size|Package Names|App Sizes|App Data Sizes|Cache Sizes):'`],
     ['-t', '5', 'shell', 'getprop', 'ro.build.version.release'], ['-t', '5', 'shell', 'getprop', 'ro.product.model'],
   ]);
+});
+
+test('status: a dump that still overflows leaves its field out instead of failing the whole status (S11, an emulator)', async () => {
+  const { merged } = rig((args) => (dumpOf(args) === 'power' ? Promise.reject(new WorkforceError('conflict', 'The phone returned too much data.')) : statusDump(args)));
+  const status = await merged.maintenance!(S9, { kind: 'status' }, signal()) as Record<string, unknown>;
+  assert.equal(status.power, 'unknown');
+  assert.equal(status.batteryPercent, 72);
+  assert.equal(status.model, 'SM-G960U');
 });
 
 test('phone use off refuses the matching S9 even by ADB serial, not just by app ID', async () => {
