@@ -296,10 +296,13 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   failures follow the normal error paths. An agent homed on another linked CEO PC runs its turns there: `pump()`/`idle()` skip it
   here, and its due wakes are handed to that PC (`devices/sync/home.ts`, §8).
 * **Why a line waits, in its chat** (B-079, `agents/dispatch-wait-lines.ts`): a person's or colleague's line whose
-  agent belongs on an unreachable home PC gets one status line per chat – "<Name> works on <PC>, which is offline right
-  now – your message goes over as soon as it is back" (no "this PC": a phone reads the same chat). The open lines are kept
-  in kv `away-lines` (agent:chat → message id); the line stays – the UI never folds it (`isWaitLine`, message-rows.ts) –
-  until the PC is back (`device.upserted` online → `clearAway`) or the agent runs here (next pump). 3.1.185.
+  agent belongs on an unreachable home PC gets one status line per chat – "<Name> works on <PC>, and that PC can't be
+  reached right now. Your message waits and goes to <Name> as soon as the PC is back." (no "this PC", no "offline": a phone
+  reads the same chat, and "offline" is only the view of the PC that writes it). The open lines are kept in kv `away-lines`
+  (agent:chat → message id) and marked `waiting.open`, so only they stay unfolded (`isWaitLine`, message-rows.ts). One rule
+  ends them: `settleAway` re-checks every stored line (agent there and not archived, its PC in the agent row still the one
+  named, that PC still out of reach) and removes or rewrites the rest – at the dispatcher's start and on every
+  `agent.upserted` / `device.upserted`, and the pump of an agent whose PC is back. 3.1.185.
 * **Steering**: an important message in the chat of a running turn steers it when the engine can
   (`dispatch-steer.ts`), else the turn is interrupted at its next tool boundary (`dispatch-boundary.ts` – a call in
   flight is never cut) and that chat runs next. A normal message is folded into the running turn when the engine

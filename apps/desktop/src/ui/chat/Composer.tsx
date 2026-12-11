@@ -310,7 +310,7 @@ export function Composer(props: { chat: ConversationSummary }) {
           onAttach={(id) => updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] })} />}
         {record.bar}
         {replyTo && <ReplyQuote conversationId={chat.id} messageId={replyTo} onCancel={() => { setReply(chat.id, null); fieldRef.current?.focus(); }} />}
-        {notSent && <div class="composer-not-sent" role="alert"><span>{notSent}</span><IconButton icon="x" label="Dismiss" size="small" iconSize={14} onClick={() => updateDraft(chat.id, { notSent: undefined })} /></div>}
+        {notSent && (text || attachments.length > 0) && <div class="composer-not-sent" role="alert"><span>{notSent}</span><IconButton icon="x" label="Dismiss" size="small" iconSize={14} onClick={() => updateDraft(chat.id, { notSent: undefined })} /></div>}
         <SecretAttachments ids={secrets} onRemove={id => updateDraft(chat.id, { secrets: secrets.filter(entry => entry !== id) })} />
         <ComposerAttachments attachments={attachments} uploading={uploading} conversationId={chat.id}
           onRetry={(attachment) => retryTake(chat.id, attachment, targetOf(fieldRef.current))}

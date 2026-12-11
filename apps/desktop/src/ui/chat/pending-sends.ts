@@ -25,7 +25,7 @@
 import type { ParamsOf } from '../../shared/api/methods.ts';
 import type { Attachment, Message, MessageLevel, SpeechMeta } from '../../shared/model/chat.ts';
 import type { TextMarks } from '../../shared/voice/marks.ts';
-import { uploadFile } from '../lib/files.ts';
+import { UploadRefused, uploadFile } from '../lib/files.ts';
 import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { dropMessage, isSending, messages, putMessage } from '../lib/store.ts';
@@ -180,11 +180,19 @@ function settle(line: OutboxLine, message: Message): void {
   if (first) noteSavedKeys(line.body, message.body);
 }
 
-/** The PC answered: it will not take this line, however often (a lost link, a page that could not reach one or an unexpected failure is no answer: it keeps waiting). */
-const refusal = (error: unknown): boolean => error instanceof RpcError && error.code !== 'unavailable';
+/**
+ * The PC answered, or a held piece can never be uploaded (UploadRefused: too big, no audio here): it will not take this line,
+ * however often (a lost link, a page that could not reach one or an unexpected failure is no answer: it keeps waiting).
+ */
+const refusal = (error: unknown): boolean => error instanceof UploadRefused || (error instanceof RpcError && error.code !== 'unavailable');
 
-/** The reason in plain words for the line above the field (the PC's own sentence when it gave one). */
-const notSentText = (error: unknown): string => `Not sent: ${error instanceof Error && error.message ? error.message.replace(/[.\s]+$/, '') : 'the PC did not take it'}. Your message is back in the field.`;
+/** The reason in plain words for the line above the field (the PC's own sentence when it gave one, at most 120 characters). */
+function notSentText(error: unknown): string {
+  const code = error instanceof RpcError ? error.code : '';
+  const reason = code === 'not_found' ? 'this chat is gone' : code === 'forbidden' ? "you can't write in this chat"
+    : error instanceof Error && error.message ? error.message.replace(/[.\s]+$/, '').slice(0, 120) : 'the PC did not take it';
+  return `Not sent: ${reason}. Your message is back in the field.`;
+}
 
 /** What goes to the PC: the sent draft's `body` and the fields it was sent with. */
 export function paramsOf(line: OutboxLine, attachments: readonly Attachment[] = line.attachments): ParamsOf<'messages.send'> {

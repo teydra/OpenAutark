@@ -147,9 +147,11 @@ test('a person\'s line kept in a task\'s thread (details.quote): its own row, ne
 });
 
 test('3.1.185: the line that says a message waits for a PC is a row of its own – status lines after it never fold it away', () => {
-  const wait = { ...status(2), meta: { status: { type: 'note', text: 'Lena works on office-pc, which is offline right now – your message goes over as soon as it is back.', details: { waiting: { away: 'dev_server' } } } } } as Message;
+  const wait = { ...status(2), meta: { status: { type: 'note', text: "Lena works on office-pc, and that PC can't be reached right now. Your message waits and goes to Lena as soon as the PC is back.", details: { waiting: { away: 'dev_server', open: true } } } } } as Message;
   assert.equal(isWaitLine(wait), true);
   assert.equal(isWaitLine(status(3)), false);
+  const old = { ...wait, meta: { status: { type: 'note', text: 'old', details: { waiting: { away: 'dev_server' } } } } } as Message;
+  assert.equal(isWaitLine(old), false, 'a line an older version wrote is never taken away: it folds like any status line');
   const rows = groupRows([text(1), wait, status(3), status(4), text(5)]);
   assert.deepEqual(rows.map((row) => row.kind), ['message', 'message', 'status', 'message'], 'it is its own row; the later status lines still make one burst');
 });

@@ -165,6 +165,34 @@ test('3.1.185: an unexpected failure while connected is no refusal – the line 
   assert.deepEqual(shown('ch_boom'), ['keep waiting'], 'and it goes by itself');
 });
 
+test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece come back with the reason, no clock that never ends', async () => {
+  messagesFor('ch_big').value = [];
+  const held = await takeStore.hold(new Blob([new Uint8Array(21 * 1024 * 1024)], { type: 'audio/webm' }), 'Recording.webm', 'ch_big');
+  updateDraft('ch_big', { text: 'long dictation', attachments: [heldAttachment(held)] });
+  const before = calls.length;
+  assert.equal(await send('ch_big'), false);
+  assert.equal(calls.length, before, 'it never reached messages.send');
+  assert.deepEqual(shown('ch_big'), [], 'the line left the outbox');
+  assert.equal(draftFor('ch_big').peek().text, 'long dictation');
+  assert.equal(draftFor('ch_big').peek().attachments.length, 1, 'the piece is a held chip in the field again');
+  assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 20 MB. Your message is back in the field.');
+  for (const piece of await takeStore.list()) await takeStore.drop(piece.key); // the person's field holds it now; this test leaves the store as it found it
+});
+
+test('3.1.185: the line above the field is short and plain: a chat that is gone, a chat you cannot write in, a long reason cut', async () => {
+  for (const [chat, error, words] of [
+    ['ch_gone', new RpcError({ code: 'not_found', message: 'Conversation ch_gone not found in table conversations' }), 'this chat is gone'],
+    ['ch_deny', new RpcError({ code: 'forbidden', message: 'permission check failed: role viewer' }), "you can't write in this chat"],
+    ['ch_long', new RpcError({ code: 'bad_request', message: 'x'.repeat(300) }), 'x'.repeat(120)],
+  ] as const) {
+    messagesFor(chat).value = [];
+    answer = async () => { throw error; };
+    updateDraft(chat, { text: 'try' });
+    assert.equal(await send(chat), false);
+    assert.equal(draftFor(chat).peek().notSent, `Not sent: ${words}. Your message is back in the field.`);
+  }
+});
+
 test('a line still being transcribed shows, then goes under the same id', async () => {
   messagesFor('ch_take').value = [];
   addPending({ id: 'msg_take000000001', conversationId: 'ch_take', body: '', attachments: [], state: 'transcribing' });

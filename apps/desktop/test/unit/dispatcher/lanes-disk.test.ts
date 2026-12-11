@@ -63,7 +63,7 @@ test('B-079 / 3.1.185: a line for an agent whose home PC is out of reach gets on
   h.chats.send({ conversationId: chat.id, body: '?', authorId: 'human' });
   await flush();
   assert.equal(h.executor.calls.length, 0, 'her home PC runs her turns');
-  assert.deepEqual(lines(), ['Lena works on office-pc, which is offline right now – your message goes over as soon as it is back.'], 'one line, although the stored row says online');
+  assert.deepEqual(lines(), ["Lena works on office-pc, and that PC can't be reached right now. Your message waits and goes to Lena as soon as the PC is back."], 'one line, although the stored row says online');
   assert.doesNotMatch(lines()[0], /this PC/, 'a phone reads this line too');
   h.chats.send({ conversationId: chat.id, body: 'noch eine', authorId: 'human' });
   await flush();
