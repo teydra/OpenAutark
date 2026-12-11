@@ -93,7 +93,7 @@ function searchWords(services: RuntimeServices): string {
   const possible = quiet(() => localPossible(), false);
   const choice = embeddingChoice(services, possible);
   if (choice?.kind === 'local') {
-    const now = localState(services.paths.data, choice.model, stored === USE_AUTO || stored === USE_LOCAL);
+    const now = localState(quiet(() => services.paths.data, undefined), choice.model, stored === USE_AUTO || stored === USE_LOCAL);
     return `${now.name} on this PC${now.note ? ` (${now.note})` : ''}`;
   }
   if (stored === USE_AUTO) return 'off (this PC cannot run a model)';

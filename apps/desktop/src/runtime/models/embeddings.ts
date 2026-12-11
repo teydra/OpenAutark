@@ -1,6 +1,6 @@
 // Which embedding model serves the use "embeddings" (settings.json routing.embeddings). Default "auto": this PC's own model that
 // fits its RAM (vectors/local-catalog.ts: Standard from 7 GB, else Small) – words and meaning together, no setup. "standard",
-// "small" and the legacy "minilm" name one of this PC's models; "local" of older settings files reads as "auto"; "off": none –
+// "small" name one of this PC's models; "local" of older settings files reads as "auto"; "off": none –
 // finding goes by words alone (knowledge/words.ts); a model id "<account or provider>:<model>", listed or not: that model, and only
 // that (vectors of two models do not compare, so a choice that is unreachable says so instead of falling to another). Where this PC
 // cannot run a model (no runtime, an isolated test profile) "auto" is none. Whether the model's files are already here is not this
@@ -21,10 +21,10 @@ import { PAID_SETTING, paidAllowed, withinPlan } from '../accounts/paid-lock.ts'
 export const localName = (choice: { model: LocalEmbeddingKey }): string => LOCAL_EMBEDDINGS[choice.model].name;
 
 /** The one place that words a local choice for people and agents: its name ("Auto: …" while the setting is auto) and, until its files are here, what that means. */
-export function localState(dataDir: string, model: LocalEmbeddingKey, auto: boolean): { name: string; note?: string } {
+export function localState(dataDir: string | undefined, model: LocalEmbeddingKey, auto: boolean): { name: string; note?: string } {
   const spec = LOCAL_EMBEDDINGS[model];
   let here = false;
-  try { here = embeddingReady(dataDir, spec); } catch { here = false; }
+  try { here = dataDir !== undefined && embeddingReady(dataDir, spec); } catch { here = false; }
   return { name: auto ? `Auto: ${spec.name}` : spec.name, ...(here ? {} : { note: 'The model is downloading – until it is here, finding goes by words' }) };
 }
 

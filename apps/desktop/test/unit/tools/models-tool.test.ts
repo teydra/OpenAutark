@@ -222,7 +222,7 @@ test('decisions and embeddings: what answers them now, then only the models made
   await h.catalog.refresh({ force: true });
   const local = await list(h.services, ada, 'general', { category: 'embeddings' });
   assert.ok(!/bge-m3 on acc_ollama/.test(local), 'a connected model is not chosen: this PC\'s own model (or words alone where it cannot run) serves until routing.embeddings names it');
-  assert.match(local, /Search by meaning: (off|(Standard|Small) \(bekko)/);
+  assert.match(local, /Search by meaning: (off|(Auto: )?(Standard|Small) \(bekko)/);
   assert.match(local, /\n- ollama:bge-m3 · local$/m);
   h.settings.update({ routing: { embeddings: 'ollama:bge-m3' } });
   assert.match(await list(h.services, ada, 'general', { category: 'embeddings' }), /Search by meaning: bge-m3 on acc_ollama/);
