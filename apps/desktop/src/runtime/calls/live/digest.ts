@@ -15,6 +15,7 @@ import { parsedArgs, stepLabel, type StepLabel } from '../../../shared/text/step
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { quiet } from '../call-row.ts';
+import { QUEUE_WORDS } from '../../agents/dispatch-memory.ts';
 import { voiceFor, type CallLive } from './hub.ts';
 
 /** A status push to the voice at most this often per agent. */
@@ -23,13 +24,9 @@ const LINE_CHARS = 600; // ≈ 150 tokens
 /** A turn that still waits at the memory gate after this long has the voice told, once. */
 export const QUEUED_SAY_MS = 5_000;
 type Queued = NonNullable<AgentActivity['queued']>;
-const QUEUED_WHY: Record<Queued, { line: string; why: string }> = {
-  memory: { line: 'waiting for free memory', why: 'this PC is short of free memory' },
-  busy: { line: 'waiting – Autark is busy', why: 'Autark is busy with many turns on this PC' },
-};
 /** What the voice is told once: the fact and the one thing to do with it. */
 export const queuedTell = (name: string, queued: Queued): string =>
-  `[Status – not said by the person] ${name} has not started yet: ${QUEUED_WHY[queued].why}, so its turn waits in line. I tell the person once, in one short spoken sentence in their language, that ${name} is waiting and the answer will come in the chat. I promise no time.`;
+  `[Status – not said by the person] ${name} has not started yet: ${QUEUE_WORDS[queued].why}, so its turn waits in line. I tell the person once, in one short spoken sentence in their language, that ${name} is waiting and the answer will come in the chat. I promise no time.`;
 
 interface Work {
   runId?: string;
@@ -67,6 +64,8 @@ export function digestStep(item: Pick<RunItem, 'name' | 'data'>): StepLabel {
 /** What makes a status worth a push: a turn's start or end, a wait at the gate, a new kind of tool, a tool error. */
 const keyOf = (work: Work): string => `${work.runId ? 'working' : 'idle'}|${work.queued ?? ''}|${work.now?.kind ?? ''}|${work.errors}`;
 
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
+
 function age(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   return s >= 60 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${s}s`;
@@ -96,7 +95,7 @@ export class Digest {
   line(agentId: string, name: string): string | undefined {
     const work = this.work.get(agentId);
     if (!work?.runId) return undefined;
-    if (work.queued) return `${name}: ${QUEUED_WHY[work.queued].line} · not started yet`;
+    if (work.queued) return `${name}: ${lowerFirst(QUEUE_WORDS[work.queued].line)} · not started yet`;
     const parts = [`${name}: working ${age(this.s.clock.now() - (work.startedAt ?? this.s.clock.now()))}`, `step ${work.steps}`];
     if (work.now) parts.push(`now: ${work.now.text}`);
     if (work.last) parts.push(`last: ${work.last}`);
@@ -195,12 +194,16 @@ export class Digest {
     work.tellTimer = this.deps.timers.set(() => {
       work.tellTimer = undefined;
       if (!work.queued || work.told) return;
-      work.told = true;
+      const queued = work.queued;
+      // Told only once a voice really heard it; a call of this chat that starts later is told on the next grace (the watch re-arms).
+      let told = false;
       for (const entry of this.deps.hub.callsOf(agentId)) {
         if (work.chat !== entry.state.conversationId || !entry.state.agents.some((agent) => agent.agentId === agentId && agent.role === 'in')) continue;
-        const queued = work.queued;
-        quiet(() => voiceFor(entry, agentId)?.tell(queuedTell(this.deps.hub.nameOf(entry, agentId), queued)), undefined);
+        const voice = voiceFor(entry, agentId);
+        if (voice && quiet(() => { voice.tell(queuedTell(this.deps.hub.nameOf(entry, agentId), queued)); return true; }, false)) told = true;
       }
+      if (told) work.told = true;
+      else this.watchQueue(agentId, work);
     }, QUEUED_SAY_MS);
   }
 
