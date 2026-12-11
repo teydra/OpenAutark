@@ -59,12 +59,15 @@ Check a download on Windows with `Get-FileHash .\autark-windows-x64.exe` (PowerS
   wget -qO- https://raw.githubusercontent.com/teydra/OpenAutark/main/scripts/install-linux.sh | bash
   ```
 
-  It ([the script](scripts/install-linux.sh)) downloads the same AppImage as above, checks its SHA-256, puts it at
-  `~/Applications/Autark.AppImage`, adds Autark with its icon to your app menu and starts it. It asks for your password
-  only if a system package is missing, and on Ubuntu 23.10 or newer once to set up the browser sandbox (see below).
-  Run it as your normal user; running it again installs the newest version.
+  It ([the script](scripts/install-linux.sh)) installs the same files as the download buttons. On **Ubuntu, Debian, Mint
+  and their relatives** it downloads the `.deb`, checks its SHA-256 and installs it with `apt` (the password once); the
+  package brings its own libraries, menu entry and sandbox, and the app updates it from inside. **On every other Linux**
+  it downloads the AppImage instead, checks its SHA-256, puts it at `~/Applications/Autark.AppImage`, adds Autark with
+  its icon to your app menu and starts it. It asks for your password only if a system package is missing, and on Ubuntu
+  23.10 or newer once to set up the browser sandbox (see below). `AUTARK_FORMAT=appimage` before `bash` asks for the
+  AppImage on a Debian-like system too. Run it as your normal user; running it again installs the newest version.
 
-  **Browser sandbox on Ubuntu 23.10 and newer:** Ubuntu lets only named programs use the user namespaces the sandbox
+  **Browser sandbox for the AppImage on Ubuntu 23.10 and newer (the `.deb` needs no such step):** Ubuntu lets only named programs use the user namespaces the sandbox
   needs. The script adds one AppArmor profile for that one file (`/etc/apparmor.d/autark-appimage-<your user id>`); the
   system-wide setting stays as it is. That AppImage is in your home folder, so any program running as you could replace it
   and get the same permission. An AppImage you start from a terminal or your own launcher needs the same step once, and
