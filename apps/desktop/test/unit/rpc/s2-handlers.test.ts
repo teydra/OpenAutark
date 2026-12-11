@@ -120,6 +120,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
     'accounts.creditApproval', // #504: the owner's credit-only approval of one exact Anthropic key – never an agent (accounts/credit-owner.test.ts)
     'accounts.useFound', 'accounts.declineFound', // 17.11.2026: the person's "Use" / "Not here" for a found plan login (accounts/consent.test.ts)
     'usage.list', 'models.list', 'models.setPolicy', 'routing.preview',
+    'models.runnable', // 3.4.60: what the router could run now, for the "too small" card (routing/runnable-now.test.ts)
     'accounts.useReset', 'accounts.test', // B-044 (owner)
     'accounts.try', // B-051 (owner): one tiny real turn on one account (handler: accounts/try-rpc.test.ts)
     'accounts.running', // 06.12.2026: running turns per account on Settings › Models (accounts/account-view.test.ts)
@@ -145,7 +146,7 @@ test('all S2 methods are registered once with the specified scopes', () => {
   assert.deepEqual(table.methods(), [...expected].sort());
   // Einfach-Runde 2 (one statement per method): every paired phone calls all of these; the rest is `secure` – plans, keys
   // and sign-ins, secrets and spend, devices, the voice download, and what was the owner's alone (B-078, B-084).
-  const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'usage.list', 'models.list', 'models.setPolicy',
+  const PLAIN = new Set(['pwa.pushSubscribe', 'pwa.pushConfig', 'pwa.pushUnsubscribe', 'usage.list', 'models.list', 'models.runnable', 'models.setPolicy',
     'routing.preview', 'computer.activity', 'computer.stop', 'computer.resume', 'feedback.status', 'feedback.context', 'voice.transcribe',
     'voice.retranscribe', 'voice.localModels', 'voice.speak']);
   for (const method of expected) {

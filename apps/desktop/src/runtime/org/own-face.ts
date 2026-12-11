@@ -3,7 +3,7 @@
 // (Org.create, via OrgDeps.hired – first setup, agents.create, duplicate) and the company open (main.ts giveTeamFaceTasks, after
 // an update, for every agent that has none yet). The task is the agent's own (made by it, owned by it): it wakes only the agent,
 // no line in a chat and no ping to the person. Its key is stable – `face-voice:<agentId>` – so an agent gets it once, however
-// often a start runs, and a task the agent finished or the person dropped is not made again. The agent does the work in its own run
+// often a start runs, and a task the person dropped is not made again; one the agent finished is made once more (once, never again: faceTaskAgainKey) when the company opens and the agent has no face or voice – lost to a stale row, 10.12.2026. The agent does the work in its own run
 // with the agent-portrait skill: a look line (agents.update look) and the portrait (media.image or its engine's image tool).
 // No step of it needs a shell or a permission (Konrad 10.12.2026: in Secure mode a dice roll in the shell asked the person,
 // and their first question waited behind that ask): the app rolls the portrait's dice into the task and picks the voice
@@ -46,6 +46,9 @@ const rollDice = (): string => Object.entries(PORTRAIT_DICE).map(([list, sparks]
 
 /** The one key of an agent's face-and-voice task (tasks.client_id): never a second task for the same agent. */
 export const faceTaskKey = (agentId: string): string => `face-voice:${agentId}`;
+
+/** The key of the one more task an agent gets when its first is done and it has lost its face or voice since. One fixed key: a drop of it is final, and an agent that cannot make a face is not asked every day. */
+export const faceTaskAgainKey = (agentId: string): string => `face-voice:${agentId}:again`;
 
 /** Its title – the same words for everyone: what the agent still needs. */
 export const FACE_TASK_TITLE = 'Give yourself a face and a voice';
@@ -91,13 +94,17 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
     // Before the first answer there is no face task at all: the first-answer callback (main.ts) gives the whole team theirs.
     if (!asked && !firstAnswered(s)) return undefined;
     const start = { until: s.clock.now() + startInMs };
-    const view = s.tasks.create({
+    const input = {
       title: asked ? NEW_PORTRAIT_TITLE : !needsVoice(agent) ? FACE_ONLY_TITLE : !needsFace(agent) ? VOICE_ONLY_TITLE : FACE_TASK_TITLE,
-      notes: faceTaskNotes(asked, agent), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent', assigneeId: agent.id,
+      notes: faceTaskNotes(asked, agent), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent' as const, assigneeId: agent.id,
       doneWhen: asked || !needsVoice(agent) ? 'agents.list shows my avatar as image and my look line.' : needsFace(agent) ? 'agents.list shows my avatar as image, my look line and my voice.' : 'agents.list shows my voice.',
       ...(asked ? {} : { waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY, ...start, opens: true as const } }),
       origin: ORIGINS.faceAndVoice,
-    }, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
+    };
+    let view = s.tasks.create(input, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
+    // 3.4.24 fix: the once-per-agent task is done, yet the agent has no face or voice now (a sync wiped them, 10.12.2026): one new
+    // task, once (a fixed key: tasks.create returns the known one afterwards). A task the person dropped stays dropped.
+    if (!asked && view.status === 'done') view = s.tasks.create(input, { clientId: faceTaskAgainKey(agent.id) });
     // A 0.3.44 task without `opens` (its time passed, a follow-up note went out and the task stayed waiting) gets a start.
     // Staggered again, so a whole team does not draw at once.
     const wait = view.status === 'waiting' ? view.waitingOn : undefined;

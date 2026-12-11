@@ -67,7 +67,7 @@ const QUIET_RULE = 'Quiet mode: listen. Answer only when someone speaks to you b
 /** The session object of a create call. */
 export function liveSession(route: Pick<LiveRoute, 'model' | 'dialect'>, config: LiveVoiceConfig): Record<string, unknown> {
   const instructions = liveInstructions(config); // ChatGPT's route ignores that field (08.12.2026, real runs) and reads initial_items
-  return { model: route.model, instructions, ...(route.dialect === 'codex' ? { initial_items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: instructions }] }] } : {}), audio: { output: { voice: liveVoice(config.voice) } }, delegation: { type: 'client' } };
+  return { model: route.model, instructions, ...(route.dialect === 'codex' ? { initial_items: [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: instructions }] }] } : {}), audio: { output: { voice: liveVoice(config.voice, route.dialect) } }, delegation: { type: 'client' } };
 }
 
 /** Creates the call from the leg's SDP offer: the answer SDP and the provider's call id. Errors carry no secret. */

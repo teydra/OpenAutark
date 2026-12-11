@@ -10,7 +10,7 @@ import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
 import { askFor, WAITS_FOR_YOU } from '../../../src/ui/tasks/asks.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
-import { MODEL_LIMIT_TITLE, modelLimitLine } from '../../../src/ui/chat/model-limit.ts';
+import { MODEL_LIMIT_TITLE, MODEL_MISSED_TITLE, modelLimitLine, modelMissedOf } from '../../../src/ui/chat/model-limit.ts';
 import { roomLine, stateLine } from '../../../src/ui/tasks/waiting.ts';
 
 const names = (id: string) => ({ ag_tom: 'Tom' } as Record<string, string>)[id] ?? id;
@@ -77,6 +77,13 @@ test('header: an old model-limit failure alone still says the model is too small
   assert.equal(header(work, limitLine, false), MODEL_LIMIT_TITLE);
   assert.equal(header(work, undefined, false), 'Tom has it', 'no failed line: the task state');
   assert.equal(header(work, { ...limitLine, authorId: 'ag_ben' } as Message, false), 'Tom has it', 'a line of someone else is not the failure');
+});
+
+test('3.4.60 header: the chosen model did not run and a too-small one stood in – the header says that, never "too small" again', () => {
+  const missed = { ...limitLine, meta: { ...limitLine.meta, modelMissed: 'Claude Haiku 5.5: no account of it can run now (paused until 12:59)' } } as Message;
+  assert.equal(header(view('task_miss0001'), missed, false), MODEL_MISSED_TITLE);
+  assert.equal(modelMissedOf(missed), 'Claude Haiku 5.5: no account of it can run now (paused until 12:59)', 'the card shows the reason');
+  assert.equal(modelMissedOf(limitLine), undefined);
 });
 
 test('header: a pending permission ask alone says "Waits for you: allow a step"', () => {

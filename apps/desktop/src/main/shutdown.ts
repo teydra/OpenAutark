@@ -24,6 +24,17 @@ export function armQuitWatchdog(
   }, QUIT_MS).unref();
 }
 
+/**
+ * Chromium switches set at the first before-quit (task 21.1.90, 11.12.2026). A SIGTERM from outside (pkill, systemctl)
+ * also kills the GPU process and the zygote while the quit below still runs; the browser then tries to start a new GPU
+ * process, the launch fails, and after a few such crashes Chromium gives up with "GPU process isn't usable. Goodbye." –
+ * a deliberate LOG(FATAL), so SIGTRAP and a core dump (stack: GpuProcessHost::OnProcessLaunchFailed → RecordProcessCrash
+ * → GpuDataManagerImpl::FallBackToNextGpuModeDueToCrash → IntentionallyCrashBrowserForUnusableGpuProcess). While Autark
+ * quits, a GPU process that dies is no reason to fall back, so the crash limit is off from here on (Chromium reads the
+ * switch at each crash; a normal run keeps its fallback).
+ */
+export const QUIT_SWITCHES: readonly string[] = ['disable-gpu-process-crash-limit'];
+
 export interface ShutdownStep {
   name: string;
   run(): unknown;
@@ -108,6 +119,8 @@ interface DesktopQuit {
     stopRuntime(): Promise<void>;
   };
   armDueStart(): Promise<void>;
+  /** Adds a switch to this process's own command line (Electron's app.commandLine.appendSwitch). */
+  appendSwitch(name: string): void;
   quit(): void;
   exit(): void;
   setTimer?: Parameters<typeof armQuitWatchdog>[3];
@@ -130,6 +143,9 @@ export function beforeDesktopQuit(deps: DesktopQuit): (event: { preventDefault()
     event.preventDefault();
     if (quitting) return;
     quitting = true;
+    for (const name of QUIT_SWITCHES) {
+      try { deps.appendSwitch(name); } catch (error) { log.line('quit switch failed: ' + (error as Error).message); }
+    }
     deps.begin();
     for (const step of deps.cleanup) {
       try { step(); } catch (error) { log.line('quit step failed: ' + (error as Error).message); }

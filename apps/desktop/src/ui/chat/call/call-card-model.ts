@@ -119,7 +119,7 @@ export function itemLine(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'
   return `${state} · ${when}`;
 }
 
-/** The item's two lines under it: the end's summary, "Summarizing…" for a minute after the end, then the first thing an agent said; '' while it runs or rang out. */
+/** The item's lines under it (up to six): the end's summary – what the call produced, the result itself – "Summarizing…" for a minute after the end, then the first thing an agent said; '' while it runs or rang out. */
 export function itemSummary(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring' | 'lines' | 'summary'>, now: number): string {
   if (callState(call, now) !== 'ended') return '';
   if (call.summary?.text) return call.summary.text;
