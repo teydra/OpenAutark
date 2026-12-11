@@ -157,6 +157,9 @@ const GERMAN_LABELS: Readonly<Record<SecuritySwitch, string>> = {
 /** A switch by its name in an ask (English: the same words as Settings › Security). */
 export const switchLabel = (capability: SecuritySwitch, lang: PermissionLang): string => (lang === 'de' ? GERMAN_LABELS[capability] : SECURITY_LABELS[capability]);
 
+/** The button an ask's lasting choices ("Always: …", "Switch to Trust AI") stand behind (11.12.2026, task 24.1.16). */
+export const moreWords = (lang: PermissionLang): string => (lang === 'de' ? 'Mehr' : 'More');
+
 /** An answer as its button says it, and as the to-do and the agent's wake quote it. */
 export function answerWords(request: { capability: SecuritySwitch; place?: ApprovalPlace; job?: JobKind }, answer: ApprovalAnswer, lang: PermissionLang, placeName?: string): string {
   const de = lang === 'de';
@@ -172,11 +175,15 @@ export function answerWords(request: { capability: SecuritySwitch; place?: Appro
 /** The PC a held step runs on, as its card names it: the PC's name, or – none given – "your computer". */
 export const pcWords = (pc: string | undefined, lang: PermissionLang): string => pc ?? (lang === 'de' ? 'deinem Computer' : 'your computer');
 
-/** The to-do's own reason when Secure mode holds the step (the app's names stay as Settings shows them). */
+/**
+ * The to-do's own reason when Secure mode holds the step (the app's names stay as Settings shows them). 11.12.2026 (task
+ * 24.1.16, a tester's older-person run): the card no longer says where to change the mode – "Switch to Trust AI" stands
+ * behind its "More", and the agent's own line names Settings › Security (runtime/security/gate-words.ts).
+ */
 export function secureWords(pc: string | undefined, lang: PermissionLang): string {
   return lang === 'de'
-    ? `Secure mode ist auf ${pcWords(pc, lang)} an, darum fragt Autark dich zuerst. Im Modus Trust AI macht das Team so etwas allein – ändern unter [Settings › Security](#/settings/security).`
-    : `Secure mode is on for ${pcWords(pc, lang)}, so Autark asks you first. In Trust AI mode the team does this alone – change it in [Settings › Security](#/settings/security).`;
+    ? `Secure mode ist auf ${pcWords(pc, lang)} an, darum fragt Autark dich zuerst.`
+    : `Secure mode is on for ${pcWords(pc, lang)}, so Autark asks you first.`;
 }
 
 /** The to-do's reason when only a switch holds the step. */
