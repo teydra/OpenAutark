@@ -126,7 +126,7 @@ export interface MessageMeta {
   secrets?: string[];
   model?: string; // which model produced an agent message (shown small, never as identity)
   effort?: string;
-  via?: 'voice' | 'schedule' | 'bridge' | 'mini-app' | 'phone';
+  via?: 'voice' | 'schedule' | 'bridge' | 'mini-app' | 'phone' | 'start'; // 'start': the line Autark wrote in the person's name at Start
   scheduleId?: string;
   error?: string; // short safe failure text for failed/stopped messages
   modelContextRequired?: number; // estimated minimum model context for a failed answer, including room for the answer
