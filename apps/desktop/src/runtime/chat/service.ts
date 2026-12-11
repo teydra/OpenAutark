@@ -57,6 +57,7 @@ import { pickLead } from './lead.ts';
 import { changeMembers } from './members-change.ts';
 import { mentionCandidates } from './mentions.ts';
 import { agentBody, postAgentMessage, quietUnlessPerson, type AnswerFinal } from './publish-message.ts';
+import { completeWrittenPaths } from './written-paths.ts';
 import { canReclaim, chatFileIds, messageFileIds, queueReclaim } from './reclaim.ts';
 import { unmarked, withSpeech } from './speech-meta.ts';
 import { addressedAgents, applyStickyModel, cleanSettings, modelTag, withoutChoice } from './sticky-model.ts';
@@ -200,7 +201,7 @@ export class ChatServiceImpl implements ChatService {
       authorId: input.authorId,
       authorKind,
       kind: input.kind ?? 'text',
-      body: authorKind === 'agent' && (input.kind ?? 'text') !== 'status' ? agentBody(input.body) : input.body, // 03.12.2026: an agent's line hides a sign-in link's credential (publish-message.ts agentBody); a person's, a contact's and a system line stay as written
+      body: authorKind === 'agent' && (input.kind ?? 'text') !== 'status' ? agentBody(completeWrittenPaths(this.s.db, input.runId, input.body)) : input.body, // 11.12.2026 (task 23.1.106): a file the run wrote is a chip (written-paths.ts); 03.12.2026: an agent's line hides a sign-in link's credential (publish-message.ts agentBody); a person's, a contact's and a system line stay as written
       attachments: input.attachments ?? [],
       mentions,
       priority: input.priority ?? 'normal',
@@ -281,7 +282,7 @@ export class ChatServiceImpl implements ChatService {
   /** C6: the person edits only their own text messages, an agent only its own (chat/message-edits.ts). */
   edit(messageId: string, body: string, by: string): Message {
     const message = this.requireMessage(messageId);
-    const words = message.authorKind === 'agent' && message.kind !== 'status' ? agentBody(body) : body; // an agent's edited line is masked like a new one (publish-message.ts agentBody)
+    const words = message.authorKind === 'agent' && message.kind !== 'status' ? agentBody(completeWrittenPaths(this.s.db, message.runId, body)) : body; // an agent's edited line gets the same chip and mask as a new one (written-paths.ts, publish-message.ts agentBody)
     return editMessage(this.core(), unmarked(message, words), words, by); // B-082: new words, no old marks
   }
 

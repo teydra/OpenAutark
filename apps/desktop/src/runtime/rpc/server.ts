@@ -36,7 +36,9 @@ import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
+import { callLogOf } from '../calls/wiring.ts';
 import { callSignalFor } from './call-signal.ts';
+import { callLegKey } from './handlers/calls.ts';
 import { parseFrame } from './connection.ts';
 import type { RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
@@ -133,10 +135,17 @@ export class RpcServer {
     };
     if (scope.kind === 'person') client.rights = this.rightsOf(scope.personId);
     this.clients.add(client);
+    this.relinked(scope, client.abort.signal);
     this.ensureBus();
     connection.onMessage((data) => this.receive(client, data));
     connection.onClose(() => client.detach());
     return () => this.drop(client);
+  }
+
+  /** 3.1.237: a device of the person has a new connection – a call leg of it that waits out its grace goes on with it (a call nobody speaks in holds too). */
+  private relinked(scope: ClientScope, signal: AbortSignal): void {
+    const key = callLegKey(scope);
+    if (key) callLogOf(this.deps.services())?.relinked(key, signal);
   }
 
   /** Closes every connection and stops listening to the bus (shutdown). */
