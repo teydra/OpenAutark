@@ -73,13 +73,10 @@ export interface LeftExport { path: string; dev: number; ino: number; /** Autark
 /** The password exports written since `since` that are still there – what a cancelled or timed-out export may have left (which files, never content). */
 export function leftExports(folders: readonly string[], since: number): LeftExport[] {
   return candidates(folders, since, Date.now()).flatMap(({ file }) => {
-    for (const browser of ['chrome', 'firefox'] as const) {
-      try {
-        const read = readExport(file, browser);
-        if (read) return [{ path: file, dev: read.dev, ino: read.ino }];
-      } catch { /* gone or unreadable: not named */ }
-    }
-    return [];
+    try {
+      const read = readExport(file);
+      return read ? [{ path: file, dev: read.dev, ino: read.ino }] : [];
+    } catch { return []; } // gone or unreadable: not named
   }).slice(0, 10);
 }
 
@@ -100,6 +97,12 @@ function overwrite(file: string, size: number, dev: number, ino: number): void {
   } catch { /* read-only or locked: the delete below still tries */ }
 }
 
+/** Windows keeps a shortcut to every file that was opened or saved by a dialog in %APPDATA%\Microsoft\Windows\Recent, named like the file (names only, no content); the deleted export's goes too. */
+export function forgetRecent(file: string, recent = process.platform === 'win32' && process.env.APPDATA ? path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Recent') : undefined): void {
+  if (!recent) return;
+  try { rmSync(path.join(recent, `${path.basename(file)}.lnk`), { force: true }); } catch { /* not there, or locked: only a name is in it */ }
+}
+
 /** Deletes the file only while the path still names the file that was looked at; true when it is that file and could not be deleted. */
 function removeSame({ path: file, dev, ino }: LeftExport): boolean {
   try {
@@ -107,6 +110,7 @@ function removeSame({ path: file, dev, ino }: LeftExport): boolean {
     if (now.isFile() && now.dev === dev && now.ino === ino) {
       overwrite(file, now.size, dev, ino);
       try { rmSync(file, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { return true; } // Defender may hold a new file for a moment; still locked or read-only: the person is told
+      forgetRecent(file);
     }
   } catch { /* already gone */ }
   return false;
@@ -181,8 +185,8 @@ export async function runGuidedExport(options: GuidedOptions): Promise<GuidedOut
   });
 }
 
-/** The file's text when it passes every check, else undefined (and the file is left alone): a plain file – no symlink –, of a sane size, whose first line is the chosen browser's own export header. The size is checked on the open handle the text is read from. */
-function readExport(file: string, browser: BrowserKind): { text: string; dev: number; ino: number } | undefined {
+/** The file's text when it passes every check, else undefined (and the file is left alone): a plain file – no symlink –, of a sane size, whose first line is the chosen browser's own export header (any browser's when none is named). The size is checked on the open handle the text is read from. */
+function readExport(file: string, browser?: BrowserKind): { text: string; dev: number; ino: number } | undefined {
   const before = lstatSync(file);
   if (!before.isFile() || before.isSymbolicLink()) return undefined;
   const fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)); // a link swapped in after the check does not open
@@ -194,7 +198,7 @@ function readExport(file: string, browser: BrowserKind): { text: string; dev: nu
     while (read < buffer.length) { const n = readSync(fd, buffer, read, buffer.length - read, read); if (!n) break; read += n; }
     const text = buffer.subarray(0, read).toString('utf8');
     const [header] = parseCsv(text, 1);
-    const wanted = exportHeaders(browser);
+    const wanted = browser ? exportHeaders(browser) : [...exportHeaders('chrome'), ...exportHeaders('firefox')]; // no browser named: a file the person chose, or one left behind – any browser's export
     if (!header || !wanted.some((columns) => columns.length === header.length && columns.every((name, at) => header[at] === name))) return undefined;
     return { text, dev: own.dev, ino: own.ino };
   } finally { closeSync(fd); }
@@ -205,7 +209,7 @@ function readExport(file: string, browser: BrowserKind): { text: string; dev: nu
  * imports it and the file is deleted afterwards, whatever the import does – only the file that passed readExport, and only
  * while the path still names that same file.
  */
-async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions['take'], taken: GuidedOptions['taken']): Promise<boolean> {
+async function takeFile(file: string, browser: BrowserKind | undefined, take: GuidedOptions['take'], taken: GuidedOptions['taken']): Promise<boolean> {
   let read: ReturnType<typeof readExport>;
   try { read = readExport(file, browser); } catch { return false; }
   if (!read) return false;
@@ -220,6 +224,9 @@ async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions[
   }
   return true;
 }
+
+/** The person's own choice (the file dialog) or a file an export left behind: taken when its first line is a browser's password export header, whatever its name and age, imported by `take` and deleted like any export; false (and the file is left alone) when it is something else. */
+export const takeExportedFile = (file: string, take: GuidedOptions['take'], taken?: GuidedOptions['taken']): Promise<boolean> => takeFile(file, undefined, take, taken);
 
 /** The command that opens `browser` on this OS – with `url` where the browser takes it (opensExportPage); a user-data folder, when given, for a throwaway profile. */
 export function launchCommand(browser: BrowserKind, url: string, platform: NodeJS.Platform, userDataDir?: string): { file: string; args: string[] } {

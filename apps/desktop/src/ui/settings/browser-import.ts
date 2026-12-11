@@ -22,14 +22,30 @@ export function takeIds(sources: readonly BrowserSource[], ticked: ReadonlySet<s
 /** A row's text: the name only ("Chrome (Work)") – no login count: counting needs the profile's Login Data copied, which waits for the person's click. */
 export const sourceText = (source: BrowserSource): string => source.label;
 
-/** The line after a wait that ran out: with a CSV left behind it did arrive – it was just not one Autark takes. */
-export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}` : `No export file from ${label} arrived in Downloads, Documents or the Desktop. Click Export… to try again.`);
+/** How long the export may wait before the panel says it cannot find the file and offers the file picker (the wait itself goes on). */
+export const QUIET_MS = 2 * 60_000;
 
-/** The line after a cancelled or timed-out export that left CSVs behind: their paths, so the person can delete the plain-text file. */
+/** Said after QUIET_MS without a file: the export may have been saved somewhere Autark does not know, or the browser did not export. */
+export const QUIET_LINE = "Can't find the file – choose it.";
+
+/** The line after a wait that ran out: with a CSV left behind it did arrive – it was just not one Autark takes. */
+export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}` : `No export file from ${label} was found. Click Export… to try again, or choose the file.`);
+
+/** The line after a cancelled or timed-out export that left CSVs behind (or a start after Autark was closed during one): their paths, so the person can import and delete, or delete, the plain-text file. */
 export function leftLine(files: readonly string[] | undefined, cloud?: CloudName): string | undefined {
   if (!files?.length) return undefined;
   const note = cloud ? `. ${keptCloudLine(cloud)}` : '';
-  return `${files.length === 1 ? 'This exported file is' : 'These exported files are'} still on this PC – delete ${files.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${files.join(', ')}${note}`;
+  return `${files.length === 1 ? 'This exported file is' : 'These exported files are'} still on this PC – import and delete ${files.length === 1 ? 'it' : 'them'}, or just delete ${files.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${files.join(', ')}${note}`;
+}
+
+/** The lines after "Import and delete" or the chosen file: one import line per file taken, where each was and whether it is gone, and what is still left. */
+export function takenFileLines(taken: { results: readonly SecretImportSummary[]; files: readonly ExportedFile[]; left?: string[] }, check = false): Array<{ text: string; tone: 'ok' | 'muted' | 'error' }> {
+  const left = leftLine(taken.left);
+  return [
+    ...taken.results.map((result) => ({ text: importLine(result, 'browser', check), tone: 'ok' as const })),
+    ...taken.files.map((file) => ({ text: fileLine(file), tone: file.kept ? 'error' as const : 'muted' as const })),
+    ...(left ? [{ text: left, tone: 'error' as const }] : []),
+  ];
 }
 
 /** The line after a guided import: where the exported file was, and whether it is gone. */

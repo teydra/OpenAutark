@@ -30,12 +30,28 @@ export function exportAddress(browser: BrowserKind): string {
  */
 export const opensExportPage = (browser: BrowserKind): boolean => browser === 'firefox';
 
-/** The one line the panel shows after Export… opened the browser – what to do there; `copied`: the page's address is on the clipboard (else the line names it). Edge has Export in the ⋯ menu next to "Passwords" (Edge 158, 10.12.2026). */
-export function exportInstruction(browser: BrowserKind, copied = false): string {
-  if (opensExportPage(browser)) return 'In the window that opened, click ⋯ › Export logins and save the file in Downloads – Autark does the rest. It may ask for your PIN or password.';
-  const click = browser === 'edge' ? '⋯ next to Passwords › Export passwords' : 'Export passwords';
+/**
+ * The browsers' own words for the clicks the panel names (real runs 11.12.2026: Chrome 159 – German: the row "Passwörter exportieren"
+ * with the button "Datei herunterladen"; Firefox 162 – ⋯ › "Export Passwords…", then the note's "Continue with export"). The app's
+ * own text is English; the browser is in the person's language, so with a German one the quoted words are the German ones – a
+ * button the person cannot find is where they were lost. Edge keeps its menu path. Only words that were seen are listed.
+ */
+const WORDS = {
+  en: { row: 'Export passwords', button: 'Download file', menu: 'Export Passwords…', go: 'Continue with export' },
+  de: { row: 'Passwörter exportieren', button: 'Datei herunterladen', menu: 'Passwörter exportieren…', go: '' },
+};
+
+/**
+ * The one line the panel shows after Export… opened the browser – what to do there; `copied`: the page's address is on the clipboard
+ * (else the line names it); `german`: the browser is in German. The file may be saved anywhere (the export is found by what is in it).
+ * Edge has Export in the ⋯ menu next to "Passwords" (Edge 158, 10.12.2026).
+ */
+export function exportInstruction(browser: BrowserKind, copied = false, german = false): string {
+  const words = WORDS[german ? 'de' : 'en'];
+  if (opensExportPage(browser)) return `In the window that opened, click ⋯ › "${words.menu}"${words.go ? ` › "${words.go}"` : ''} and save the file anywhere – Autark finds it. It may ask for your PIN or password.`;
+  const click = browser === 'edge' ? '⋯ next to Passwords › Export passwords' : `"${words.button}" next to "${words.row}"`;
   const open = copied ? 'Paste this in the address bar (Ctrl+V, Enter)' : `Type ${exportAddress(browser)} in the address bar (Enter)`;
-  return `${open}, then click ${click} and save the file in Downloads.`; // Downloads: no cloud folder by default (cloud-folder.ts)
+  return `${open}, then click ${click} (your computer may ask for its password) and save the file anywhere – Autark finds it.`;
 }
 
 /**
@@ -85,6 +101,9 @@ export const keptLine = (file: string, cloud?: CloudName): string => `The export
 
 /** The answer of secrets.browserExport: how it ended, the import's summary and the file it came from, and – when no import happened – the password CSVs still in Downloads, Documents or the Desktop (their paths; `cloud`: one is in a cloud folder). */
 export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; left?: string[]; cloud?: CloudName }
+
+/** The answer of secrets.browserLeft: the password export files an export that did not end cleanly left behind, and the cloud folder one is in. */
+export interface LeftFiles { left: string[]; cloud?: CloudName }
 
 /** The answer of secrets.browserDeleteLeft: the left files that are gone, those still there, and the cloud folder they were in. */
 export interface DeletedLeft { deleted: string[]; left: string[]; cloud?: CloudName }

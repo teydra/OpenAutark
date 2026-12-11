@@ -18,6 +18,13 @@ export interface FoundSource extends BrowserSource { loginData?: string }
 const NAMES: Record<BrowserKind, string> = { chrome: 'Chrome', chromium: 'Chromium', brave: 'Brave', edge: 'Edge', vivaldi: 'Vivaldi', opera: 'Opera', firefox: 'Firefox' };
 export const browserName = (browser: BrowserKind): string => NAMES[browser];
 
+/** Every channel of a Windows browser under `vendor` ("Chrome", "Chrome Beta", "Edge", "Edge Internal" – an Edge that came with Windows, no installer): each keeps its profiles in its own "User Data". */
+function channels(vendor: string, name: RegExp, browser: BrowserKind): Array<[BrowserKind, string]> {
+  try {
+    return readdirSync(vendor, { withFileTypes: true }).filter((entry) => entry.isDirectory() && name.test(entry.name)).map((entry): [BrowserKind, string] => [browser, path.join(vendor, entry.name, 'User Data')]);
+  } catch { return []; }
+}
+
 /** The user-data folders of the Chromium browsers per OS. */
 function chromiumFolders(scan: ScanEnv): Array<[BrowserKind, string]> {
   const { home, platform } = scan;
@@ -26,24 +33,25 @@ function chromiumFolders(scan: ScanEnv): Array<[BrowserKind, string]> {
     const local = env.LOCALAPPDATA ?? path.join(home, 'AppData', 'Local');
     const roaming = env.APPDATA ?? path.join(home, 'AppData', 'Roaming');
     return [
-      ['chrome', path.join(local, 'Google', 'Chrome', 'User Data')], ['chromium', path.join(local, 'Chromium', 'User Data')],
-      ['brave', path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data')], ['edge', path.join(local, 'Microsoft', 'Edge', 'User Data')],
+      ...channels(path.join(local, 'Google'), /^Chrome/i, 'chrome'), ['chromium', path.join(local, 'Chromium', 'User Data')],
+      ['brave', path.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data')], ...channels(path.join(local, 'Microsoft'), /^Edge/i, 'edge'),
       ['vivaldi', path.join(local, 'Vivaldi', 'User Data')], ['opera', path.join(roaming, 'Opera Software', 'Opera Stable')],
     ];
   }
   if (platform === 'darwin') {
     const support = path.join(home, 'Library', 'Application Support');
     return [
-      ['chrome', path.join(support, 'Google', 'Chrome')], ['chromium', path.join(support, 'Chromium')], ['brave', path.join(support, 'BraveSoftware', 'Brave-Browser')],
-      ['edge', path.join(support, 'Microsoft Edge')], ['vivaldi', path.join(support, 'Vivaldi')], ['opera', path.join(support, 'com.operasoftware.Opera')],
+      ['chrome', path.join(support, 'Google', 'Chrome')], ['chrome', path.join(support, 'Google', 'Chrome Beta')], ['chrome', path.join(support, 'Google', 'Chrome Canary')],
+      ['chromium', path.join(support, 'Chromium')], ['brave', path.join(support, 'BraveSoftware', 'Brave-Browser')],
+      ['edge', path.join(support, 'Microsoft Edge')], ['edge', path.join(support, 'Microsoft Edge Beta')], ['edge', path.join(support, 'Microsoft Edge Dev')], ['vivaldi', path.join(support, 'Vivaldi')], ['opera', path.join(support, 'com.operasoftware.Opera')],
     ];
   }
   const config = env.XDG_CONFIG_HOME || path.join(home, '.config');
   const flatpak = path.join(home, '.var', 'app');
   return [
-    ['chrome', path.join(config, 'google-chrome')], ['chrome', path.join(flatpak, 'com.google.Chrome', 'config', 'google-chrome')],
+    ['chrome', path.join(config, 'google-chrome')], ['chrome', path.join(config, 'google-chrome-beta')], ['chrome', path.join(config, 'google-chrome-unstable')], ['chrome', path.join(flatpak, 'com.google.Chrome', 'config', 'google-chrome')],
     ['chromium', path.join(config, 'chromium')], ['chromium', path.join(home, 'snap', 'chromium', 'common', 'chromium')], ['chromium', path.join(flatpak, 'org.chromium.Chromium', 'config', 'chromium')],
-    ['brave', path.join(config, 'BraveSoftware', 'Brave-Browser')], ['edge', path.join(config, 'microsoft-edge')],
+    ['brave', path.join(config, 'BraveSoftware', 'Brave-Browser')], ['edge', path.join(config, 'microsoft-edge')], ['edge', path.join(config, 'microsoft-edge-beta')], ['edge', path.join(config, 'microsoft-edge-dev')],
     ['vivaldi', path.join(config, 'vivaldi')], ['opera', path.join(config, 'opera')],
   ];
 }
@@ -53,7 +61,11 @@ function firefoxFolders(scan: ScanEnv): string[] {
   const { home, platform } = scan;
   if (platform === 'win32') return [path.join(scan.env?.APPDATA ?? path.join(home, 'AppData', 'Roaming'), 'Mozilla', 'Firefox')];
   if (platform === 'darwin') return [path.join(home, 'Library', 'Application Support', 'Firefox')];
-  return [path.join(home, '.mozilla', 'firefox'), path.join(home, 'snap', 'firefox', 'common', '.mozilla', 'firefox'), path.join(home, '.var', 'app', 'org.mozilla.firefox', '.mozilla', 'firefox')];
+  // Firefox 162 on a fresh user keeps its profiles in the XDG config folder; older ones, and the snap and flatpak builds, in their own .mozilla
+  return [
+    path.join(home, '.mozilla', 'firefox'), path.join(scan.env?.XDG_CONFIG_HOME || path.join(home, '.config'), 'mozilla', 'firefox'),
+    path.join(home, 'snap', 'firefox', 'common', '.mozilla', 'firefox'), path.join(home, '.var', 'app', 'org.mozilla.firefox', '.mozilla', 'firefox'),
+  ];
 }
 
 /** The profiles of a Chromium user-data folder: its folder and the name the person gave it (Local State's info_cache), else the folder's own. */

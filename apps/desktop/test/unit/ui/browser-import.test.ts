@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { BrowserSource } from '../../../src/shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../../src/shared/model/security.ts';
-import { deletedLine, fileLine, leftLine, reasonLines, sourceText, startTicks, takeIds, takenLines, timeoutLine } from '../../../src/ui/settings/browser-import.ts';
+import { deletedLine, fileLine, leftLine, QUIET_LINE, QUIET_MS, reasonLines, sourceText, startTicks, takeIds, takenFileLines, takenLines, timeoutLine } from '../../../src/ui/settings/browser-import.ts';
 import { CARDS, nextStep, previousStep, stepText } from '../../../src/ui/onboarding/first-run-model.ts';
 
 const sources: BrowserSource[] = [
@@ -44,12 +44,12 @@ test('the lines after Take: one import summary per source, no "export file" sent
   assert.deepEqual(reasonLines([summary({ notImported: [{ name: 'a.test', outcome: 'failed', reason: 'the vault could not store it' }] })]), ['a.test: the vault could not store it']);
 });
 
-test('after a cancel or timeout the panel names the exported files still in Downloads', () => {
+test('after a cancel or timeout the panel names the exported files still on this PC', () => {
   assert.equal(leftLine(undefined), undefined);
   assert.equal(leftLine([]), undefined);
-  assert.equal(leftLine(['Chrome Passwords.csv']), 'This exported file is still on this PC – delete it, it holds passwords as plain text: Chrome Passwords.csv');
-  assert.match(leftLine(['a.csv', 'b.csv'])!, /^These exported files are .* delete them, .*: a\.csv, b\.csv$/);
-  assert.equal(timeoutLine('Firefox', false), 'No export file from Firefox arrived in Downloads, Documents or the Desktop. Click Export… to try again.');
+  assert.equal(leftLine(['Chrome Passwords.csv']), 'This exported file is still on this PC – import and delete it, or just delete it, it holds passwords as plain text: Chrome Passwords.csv');
+  assert.match(leftLine(['a.csv', 'b.csv'])!, /^These exported files are .* import and delete them, or just delete them, .*: a\.csv, b\.csv$/);
+  assert.equal(timeoutLine('Firefox', false), 'No export file from Firefox was found. Click Export… to try again, or choose the file.');
   assert.equal(timeoutLine('Firefox', true), 'Nothing was imported from Firefox');
 });
 
@@ -72,7 +72,7 @@ test('first run: the saved-passwords card comes after About you and is the last 
 
 test('Export… copies the address a Chromium browser would drop before it waits for the file', () => {
   const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
-  assert.match(panel, /!opensExportPage\(source\.browser\) && await navigator\.clipboard\.writeText\(source\.page!\)[\s\S]*exportInstruction\(source\.browser, copied\)[\s\S]*'secrets\.browserExport'/);
+  assert.match(panel, /!opensExportPage\(source\.browser\) && await navigator\.clipboard\.writeText\(source\.page!\)[\s\S]*exportInstruction\(source\.browser, copied, \/\^de\\b\/i\.test\(navigator\.language\)\)[\s\S]*'secrets\.browserExport'/);
 });
 
 test('the summary line says the logins are checked only when the person ticked the sign-in test', () => {
@@ -94,6 +94,22 @@ test('a file that was in a cloud folder: every line about it says to empty it th
   assert.match(fileLine({ path: 'a.csv', kept: false, cloud: 'iCloud' }), /It was in iCloud Drive: also remove it from Recently Deleted on iCloud\.com\.$/);
   assert.match(fileLine({ path: 'a.csv', kept: true, cloud: 'OneDrive' }), /plain text\. It is in OneDrive: after you delete it, also empty the OneDrive recycle bin online\.$/);
   assert.match(leftLine(['a.csv'], 'OneDrive')!, /a\.csv\. It is in OneDrive: after you delete it, also empty the OneDrive recycle bin online\.$/);
+});
+
+test('after two minutes without a file the panel says so and offers the file picker; the chosen file or the named ones are imported and deleted', () => {
+  assert.equal(QUIET_MS, 120_000);
+  assert.equal(QUIET_LINE, "Can't find the file – choose it.");
+  const panel = readFileSync(path.join(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'settings', 'BrowserImportPanel.tsx'), 'utf8');
+  assert.match(panel, /setTimeout\(\(\) => setQuiet\(true\), QUIET_MS\)/);
+  assert.match(panel, /\{waiting && quiet && <p class="browser-line error">\{QUIET_LINE\}<\/p>\}/);
+  assert.match(panel, /bridge\?\.files\.pickFolder[\s\S]*pick\('password-file'\)[\s\S]*secrets\.browserCancel/, 'the picker is the native dialog; the wait ends first, then the file is taken');
+  assert.match(panel, /rpc\.call\('secrets\.browserTake', \{ \.\.\.\(path \? \{ path \} : \{\}\), check \}\)/);
+  assert.match(panel, /rpc\.call\('secrets\.browserLeft'\)/, 'asked when the panel opens: a file an earlier export left behind');
+  assert.match(panel, />Import and delete<\/Button>[\s\S]*>Delete<\/Button>/);
+  const taken = takenFileLines({ results: [summary({ added: 2, format: 'Chrome' })], files: [{ path: 'D:\\Music\\export.csv', kept: false }], left: ['x.csv'] });
+  assert.deepEqual(taken.map((line) => line.tone), ['ok', 'muted', 'error']);
+  assert.equal(taken[1].text, 'The exported file was D:\\Music\\export.csv – Autark imported and deleted it.');
+  assert.match(taken[2].text, /^This exported file is still on this PC/);
 });
 
 test('after Delete it the panel says it is gone, or names what is still there', () => {

@@ -33,6 +33,16 @@ test('pickFolder: restore answers the chosen folder; cancel answers null; only t
   assert.ok(!folderDialogOptions('restore').properties.includes('multiSelections'));
 });
 
+test('pickFolder: the password-file purpose opens a FILE dialog (csv first) and answers the chosen path; cancel answers null', async () => {
+  const file = process.platform === 'win32' ? 'D:\\Music\\export.csv' : '/home/a/Music/export.csv';
+  const chosen = dialog({ canceled: false, filePaths: [file] });
+  assert.equal(await pickFolder('password-file', chosen.deps), file);
+  assert.deepEqual(chosen.seen[0].properties, ['openFile']);
+  assert.deepEqual(chosen.seen[0].filters?.[0], { name: 'Password export (CSV)', extensions: ['csv'] });
+  assert.equal(await pickFolder('password-file', dialog({ canceled: true, filePaths: [file] }).deps), null);
+  assert.equal(folderPurpose('password-file'), 'password-file');
+});
+
 test('pickFolder: home folder uses only the chosen folder’s agent.json for suggestions', async (t) => {
   const home = await mkdtemp(path.join(os.tmpdir(), 'demo-project-'));
   t.after(() => rm(home, { recursive: true, force: true }));

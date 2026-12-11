@@ -134,10 +134,10 @@ export function SecretBand(props: { form?: BandForm; onForm: (open: boolean) => 
               <div class="secret-band-body"><NameValueRows rows={rows} onChange={(next) => { setRows(next); setLine(undefined); }} onEnter={add} /></div>
               <BandFoot line={line?.text ?? BAND_HINT} tone={line?.tone ?? 'muted'}>
                 <Button variant="primary" class="small" busy={busy === 'add'} disabled={!ready.length || busy !== ''} onClick={add}>Add</Button>
+                {canFind && <button type="button" class="button secondary small" onClick={() => setFinding(true)}>Import from browsers</button>}
                 {canImport && (
                   <button type="button" class="button secondary small" onClick={pick}>Choose file…</button>
                 )}
-                {canFind && <button type="button" class="button secondary small" onClick={() => setFinding(true)}>Find browser passwords</button>}
                 <button type="button" class="button ghost small secret-band-more" onClick={() => props.onForm(true)}>Login, card or fields…</button>
               </BandFoot>
             </>

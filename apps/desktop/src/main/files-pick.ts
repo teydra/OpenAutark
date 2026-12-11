@@ -96,11 +96,13 @@ const FOLDER_DIALOGS: Record<FolderPurpose, DialogOptions> = {
   chats: { title: 'Choose a folder for the chat folders', buttonLabel: 'Choose folder', properties: ['openDirectory', 'createDirectory', 'promptToCreate'] },
   security: { title: 'Choose a folder for your team', buttonLabel: 'Choose folder', properties: ['openDirectory'] },
   'agent-home': { title: 'Choose a project folder for the agent', buttonLabel: 'Choose folder', properties: ['openDirectory'] },
+  // not a folder but a file (the one purpose that is): the password export the person saved where Autark did not look (Settings › Secrets › Import from browsers)
+  'password-file': { title: 'Choose the password file you exported', buttonLabel: 'Choose file', properties: ['openFile'], filters: [{ name: 'Password export (CSV)', extensions: ['csv'] }, { name: 'All files', extensions: ['*'] }] },
 };
 
 /** Renderer input → purpose (throws bad_request for anything else). */
 export function folderPurpose(value: unknown): FolderPurpose {
-  if (value === 'restore' || value === 'backup' || value === 'chats' || value === 'security' || value === 'agent-home') return value;
+  if (value === 'restore' || value === 'backup' || value === 'chats' || value === 'security' || value === 'agent-home' || value === 'password-file') return value;
   throw new WorkforceError('bad_request', 'Invalid folder purpose.');
 }
 
