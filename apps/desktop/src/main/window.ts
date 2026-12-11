@@ -15,7 +15,7 @@
 // Owns: one BrowserWindow at a time and its event wiring. Never: decides whether closing quits
 // the app (desktop.ts does), grants permissions (session-guards.ts), talks RPC.
 
-import { BrowserWindow, dialog, nativeTheme, powerMonitor, screen, shell } from 'electron';
+import { BrowserWindow, nativeTheme, powerMonitor, screen, shell } from 'electron';
 import { IPC } from '../shared/api/desktop.ts';
 import type { TitleBarLayout } from '../shared/api/desktop.ts';
 import { FeedbackKey } from '../shared/api/workspace-browser-keys.ts';
@@ -27,6 +27,7 @@ import { MIN_HEIGHT, MIN_WIDTH, clampBounds } from './window-state.ts';
 import { RendererRecovery, stuckDialog, type CrashStep } from './window-recovery.ts';
 import { VoiceHold } from './window-voice.ts';
 import { revealWhenReady } from './window-reveal.ts';
+import { askInBox } from './box-window.ts';
 import type { ThemePreference, WindowState } from './window-state.ts';
 
 export const APP_URL = 'app://app/index.html';
@@ -283,15 +284,15 @@ export class MainWindow {
     this.askAfterCrashes(window, step.why);
   }
 
-  /** The page cannot be shown: say so; "Try again" starts fresh, "Close window" keeps agents running. */
+  /** The page cannot be shown: say so; "Try again" starts fresh, "Close window" keeps agents running. A box page in a
+   *  window of its own, not a native sheet: a sheet makes macOS refuse a Dock quit (box-in-window.ts). */
   private askAfterCrashes(window: BrowserWindow, why: Extract<CrashStep, { kind: 'stuck' }>['why']): void {
-    const text = stuckDialog(why);
-    void dialog.showMessageBox(window, { type: 'warning', title: this.deps.title, message: text.message, detail: text.detail, buttons: text.buttons, defaultId: 0, cancelId: 1, noLink: true })
-      .then(({ response }) => {
+    void askInBox({ ...stuckDialog(why), defaultId: 0, cancelId: 1 })
+      .then(response => {
         if (window.isDestroyed()) return;
         if (response === 0) { this.recovery.reset(); void window.loadURL(APP_URL).catch(() => {}); } else this.close();
       })
-      .catch(error => this.deps.log(`crash dialog failed: ${(error as Error).message}`));
+      .catch(error => this.deps.log(`crash box failed: ${(error as Error).message}`));
   }
 
   private scheduleSave(): void {
