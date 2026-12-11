@@ -32,6 +32,8 @@ export interface HelperShotInput {
   region?: Rect;
   maxEdge: number;
   quality?: number;
+  /** Default jpeg (cheap for the model); png keeps small text exact – computer.screenshot saveTo asks for it. */
+  format?: 'png' | 'jpeg';
   ocr?: boolean;
   signal?: AbortSignal;
 }
@@ -41,11 +43,11 @@ export async function helperShot(helper: HelperClient, input: HelperShotInput, a
   const target = { screen: input.display, hwnd: input.window, region: input.region };
   const quality = Math.min(95, Math.max(30, Math.round(input.quality ?? 70)));
   const result = await helper.call<{ data: string; mime?: string; width: number; height: number; x: number; y: number; srcWidth: number; covered?: boolean }>('screenshot', {
-    ...target, maxEdge: input.maxEdge, quality, format: 'jpeg', secretLabel: SECRET_LABEL.source, // 22.11.2026: card, code and password fields painted black
+    ...target, maxEdge: input.maxEdge, quality, format: input.format ?? 'jpeg', secretLabel: SECRET_LABEL.source, // 22.11.2026: card, code and password fields painted black
   }, { signal: input.signal });
   const shot: Screenshot = {
     data: new Uint8Array(Buffer.from(String(result.data ?? ''), 'base64')),
-    mime: result.mime ?? 'image/jpeg',
+    mime: result.mime ?? (input.format === 'png' ? 'image/png' : 'image/jpeg'),
     width: result.width,
     height: result.height,
     origin: { x: result.x ?? 0, y: result.y ?? 0 },

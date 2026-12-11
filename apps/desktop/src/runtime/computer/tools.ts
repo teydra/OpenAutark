@@ -30,8 +30,9 @@
 // matches (at most the helper's 100, default 20) and, when it stops early, says how to get the rest.
 
 import type { ToolDef, ToolOutput } from '../tools/types.ts';
-import { text } from '../tools/types.ts';
+import { failure, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
+import { resolvePath } from '../tools/builtin/files.ts';
 import type { ComputerService, Screenshot, WindowInfo } from './service.ts';
 import { deviceAction as device, labelWords, onThisPc, RefLabels, WindowApps } from './seen.ts';
 import { actTool } from './act-tool.ts';
@@ -43,6 +44,8 @@ import { lockedDesktop, secureDesktopLine, UAC_BY_ELEMENT } from './broker.ts';
 import { MOTION_ARG, withNotes, withOthers } from './tool-notes.ts';
 import { frameOnly, TREE_DEPTH } from './tree.ts';
 import { batchTool, waitTool } from './flow-tools.ts';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { MotionStyle } from '../../shared/model/pointer-motion.ts';
 
 export { idWords, onThisPc, RefLabels, WindowApps } from './seen.ts';
@@ -86,9 +89,9 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   const apps = new WindowApps();
   const inFront = () => apps.app(apps.front);
   const forgetFront = () => { apps.front = undefined; };
-  const screenshot = defineTool<{ display?: number | 'all'; window?: number; region?: { x: number; y: number; width: number; height: number }; ocr?: boolean; maxEdge?: number }>({
+  const screenshot = defineTool<{ display?: number | 'all'; window?: number; region?: { x: number; y: number; width: number; height: number }; ocr?: boolean; maxEdge?: number; saveTo?: string }>({
     name: 'computer.screenshot',
-    description: 'Takes a screenshot of a screen, a window or a region. The text says how its pixels map to the screen; for drawn content it is the way, for structure computer.ui_tree.',
+    description: 'Takes a screenshot of a screen, a window or a region. The text says how its pixels map to the screen; for drawn content it is the way, for structure computer.ui_tree. saveTo also keeps the picture I see as a PNG file, as evidence: a window picture holds only that window, a region everything on the screen there.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -97,16 +100,28 @@ export function computerTools(computer: ComputerService): ToolDef[] {
         region: { type: 'object', properties: { x: INT, y: INT, width: { type: 'integer', minimum: 1 }, height: { type: 'integer', minimum: 1 } }, required: ['x', 'y', 'width', 'height'], additionalProperties: false, description: 'Screen pixels.' },
         ocr: { type: 'boolean', description: 'Adds the recognised text lines (Windows).' },
         maxEdge: { type: 'integer', minimum: 320, maximum: 2400, description: 'Longest image edge.' },
+        saveTo: { type: 'string', minLength: 1, maxLength: 1024, description: 'A .png path (as files.write: relative to the workspace or absolute) on the PC that takes the picture; only with window or region. Writes exactly the picture returned.' },
       },
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'computer', app: true },
+    needs: { gate: 'computer', app: true, files: ['saveTo'], access: 'write' }, // saveTo is a file it writes: the same write need as files.write's path
     describe: (args, ctx) => device(args.window !== undefined ? 'Screenshot of a window' : 'Screenshot of the screen', ctx, true, args.window !== undefined ? apps.app(args.window) : undefined),
     async run(args, ctx) {
+      const { saveTo, ...take } = args;
+      const file = saveTo?.trim() ? resolvePath(ctx, saveTo.trim()) : undefined;
+      if (file) {
+        if (args.window === undefined && !args.region) return failure('saveTo needs a window or a region: name one, so no other window lands in the file (computer.windows lists them).');
+        if (!/\.png$/i.test(file)) return failure('saveTo must end in .png: the file holds the PNG picture.');
+      }
       ctx.status('looking at the screen');
-      const shot = await computer.screenshot({ ...args, agentId: ctx.agent.id, signal: ctx.signal });
+      const shot = await computer.screenshot({ ...take, ...(file ? { format: 'png' as const } : {}), agentId: ctx.agent.id, signal: ctx.signal });
+      if (file) {
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, shot.data); // the very bytes the agent gets below, not a second capture
+      }
       const lines = [
+        ...(file ? [`Saved ${shot.width}×${shot.height} ${shot.mime === 'image/png' ? 'PNG' : shot.mime} to ${file} – the same picture as below.`] : []),
         `Screenshot ${shot.width}×${shot.height} (${shot.source}). Image pixel (0,0) = screen (${shot.origin.x},${shot.origin.y}); 1 image pixel = ${round(shot.scale)} screen pixels.`,
         'To click something seen here, pass its image pixel with coords:"screenshot", or use the screen coordinates from computer.ui_tree.',
       ];
