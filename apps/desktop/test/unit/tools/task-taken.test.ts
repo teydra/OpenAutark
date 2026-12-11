@@ -68,9 +68,13 @@ test('a colleague drops the task: outside steps are refused with who and why, wr
   }
   assert.deepEqual(r.ran, ['files.read', 'subconscious', 'tasks.update', 'chat.read', 'browser.tabs', 'computer.act']);
 
-  // a split part of that turn is held by its parent's task
-  const part = r.base({ taskId: undefined, conversationId: undefined, split: { parentTaskId: todo.id } as ToolContext['split'] });
-  assert.equal((await r.call('shell.exec', {}, part)).isError, true);
+  // A chat label does not give a part new authority; the refusal names the safe next step.
+  const other = r.task('Independent open work');
+  const part = r.base({ taskId: undefined, conversationId: undefined, split: { parentTaskId: todo.id, chat: other.id } as ToolContext['split'] });
+  const held = await r.call('shell.exec', {}, part);
+  assert.equal(held.isError, true);
+  assert.match(text(held), /Start the part from a turn on the open task/);
+  assert.doesNotMatch(text(await r.call('shell.exec', {}, ctx)), /Start the part/);
   // the colleague who dropped it, working on it in a turn of its own, is not held
   assert.equal((await r.call('shell.exec', {}, { ...ctx, agent: r.h.org.require('ag_lea') })).isError, undefined);
 });
