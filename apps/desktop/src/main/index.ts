@@ -24,7 +24,8 @@ import { launchFlags } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
-import { askInWindow, boxHeight, failStart, tellInWindow, type BoxSpec } from './box-in-window.ts';
+import { askInWindow, failStart, tellInWindow } from './box-in-window.ts';
+import { boxWindow, inWindows } from './box-window.ts';
 import { awaitMacKeyringCopy, deniedBox, guideOrigin, keychainDenied, prepareMacKeyringCopy, waitingPage } from './mac-keyring-copy.ts';
 import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
@@ -194,15 +195,6 @@ if (!launch) {
       }
     });
   }
-}
-
-/** An ordinary window for a box: a native box makes macOS refuse a Dock quit (box-in-window.ts). */
-function boxWindow(height: number): BrowserWindow {
-  return new BrowserWindow({ width: 520, height, useContentSize: true, center: true,
-    title: 'Autark', show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false });
-}
-function inWindows() {
-  return { whenReady: () => app.whenReady(), ask: (box: BoxSpec) => askInWindow(boxWindow(boxHeight(box)), box) };
 }
 
 function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>): void {

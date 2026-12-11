@@ -2,7 +2,8 @@
 // Why: the real-Mac check of 09.12.2026 – any native NSAlert (app-modal or a sheet) makes AppKit answer the quit Apple
 // Event (Dock › Quit, osascript, logout) with "cancelled" without asking the app, so 'before-quit' never comes. An
 // ordinary window lets every quit reach the app. So no code in src/main may call dialog.showMessageBox or showErrorBox
-// for a box that can show while the app is up (test/unit/main/box-in-window.test.ts guards index.ts).
+// for a box that can show while the app is up (test/unit/main/box-in-window.test.ts guards all of src/main; only the
+// Windows-only broker-consent.ts keeps its native box). The Electron window itself: box-window.ts.
 
 /** One box: what Electron's message box takes, as plain text. The button at `defaultId` is on the right; Escape picks `cancelId`. */
 export interface BoxSpec {
@@ -58,21 +59,28 @@ export interface BoxWindow {
   once(event: 'ready-to-show', listener: () => void): void;
   on(event: 'closed', listener: () => void): void;
   show(): void;
+  close(): void;
+  isDestroyed(): boolean;
   webContents: { on(event: 'will-navigate', listener: (event: { preventDefault(): void }, url: string) => void): void };
 }
 
-/** Shows the box in the window; the index of the button clicked – closing the window counts as cancelId. */
+/** Shows the box in the window; the index of the button clicked – closing the window counts as cancelId. Once answered
+ *  the window closes: in a running app nothing else would (the start-error paths end the process, a notice does not). */
 export function askInWindow(window: BoxWindow, box: BoxSpec): Promise<number> {
   return new Promise(resolve => {
+    const answer = (index: number) => {
+      resolve(index);
+      if (!window.isDestroyed()) window.close();
+    };
     window.webContents.on('will-navigate', (event, url) => {
       event.preventDefault(); // the page never leaves; any other address is no answer
       if (!url.startsWith(PICK_URL)) return;
       const index = Number(url.slice(PICK_URL.length));
-      resolve(Number.isInteger(index) && index >= 0 && index < box.buttons.length && !box.hide?.includes(index) ? index : box.cancelId);
+      answer(Number.isInteger(index) && index >= 0 && index < box.buttons.length && !box.hide?.includes(index) ? index : box.cancelId);
     });
     window.on('closed', () => resolve(box.cancelId));
     window.once('ready-to-show', () => window.show()); // no empty white window before the page is drawn
-    window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(specPage(box))).catch(() => resolve(box.cancelId));
+    window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(specPage(box))).catch(() => answer(box.cancelId));
   });
 }
 

@@ -93,11 +93,14 @@ function fakeWindow() {
   const listeners: Record<string, (...args: never[]) => void> = {};
   let url = '';
   let shown = false;
+  let destroyed = false;
   const window: BoxWindow = {
     loadURL: async (address) => { url = address; },
     once: (event, listener) => { listeners[event] = listener; },
     on: (event, listener) => { listeners[event] = listener; },
     show: () => { shown = true; },
+    close: () => { if (!destroyed) { destroyed = true; listeners.closed?.(); } },
+    isDestroyed: () => destroyed,
     webContents: { on: (event, listener) => { listeners[event] = listener as never; } },
   };
   return {
@@ -110,7 +113,7 @@ function fakeWindow() {
       (listeners['will-navigate'] as (event: { preventDefault(): void }, url: string) => void)({ preventDefault: () => { stopped = true; } }, to);
       return stopped;
     },
-    close: () => (listeners.closed as () => void)(),
+    close: () => window.close(),
   };
 }
 

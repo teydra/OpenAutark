@@ -2,24 +2,28 @@
 // box makes AppKit cancel a Dock / osascript quit (src/main/box-in-window.ts, index.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { askInWindow, boxHeight, failStart, noticeBox, specPage, tellInWindow, type BoxWindow, type NoticeStart } from '../../../src/main/box-in-window.ts';
 
 function fakeWindow() {
   const listeners: Record<string, (...args: never[]) => void> = {};
   let url = '';
+  let destroyed = false;
   const window: BoxWindow = {
     loadURL: async (address) => { url = address; },
     once: (event, listener) => { listeners[event] = listener; },
     on: (event, listener) => { listeners[event] = listener; },
     show: () => {},
+    close: () => { if (!destroyed) { destroyed = true; listeners.closed?.(); } },
+    isDestroyed: () => destroyed,
     webContents: { on: (event, listener) => { listeners[event] = listener as never; } },
   };
   return {
     window,
     page: () => decodeURIComponent(url.slice(url.indexOf(',') + 1)),
     navigate: (to: string) => (listeners['will-navigate'] as (event: { preventDefault(): void }, url: string) => void)({ preventDefault: () => {} }, to),
-    close: () => (listeners.closed as () => void)(),
+    close: () => window.close(),
+    closed: () => destroyed,
   };
 }
 
@@ -39,9 +43,24 @@ function fakeStart(overrides: Partial<NoticeStart> = {}) {
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-test('the source never opens a native box: no dialog.showMessageBox or showErrorBox in index.ts', () => {
-  const source = readFileSync(new URL('../../../src/main/index.ts', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /showMessageBox|showErrorBox/);
+test('the source never opens a native box: no dialog.showMessageBox or showErrorBox anywhere in src/main', () => {
+  const dir = new URL('../../../src/main/', import.meta.url);
+  const files = readdirSync(dir, { recursive: true }).map(String).filter(file => file.endsWith('.ts'));
+  assert.ok(files.includes('window.ts') && files.includes('index.ts'));
+  const native = files.filter(file => file !== 'broker-consent.ts') // Windows only: no Dock there
+    .filter(file => /dialog\.(showMessageBox|showErrorBox)\w*\(/.test(readFileSync(new URL(file, dir), 'utf8')));
+  assert.deepEqual(native, []);
+});
+
+test('a click answers and closes the window – in a running app nothing else would (the old-data notice stayed up)', async () => {
+  const w = fakeWindow();
+  const asked = askInWindow(w.window, { message: 'The window stopped working', detail: 'x', buttons: ['Try again', 'Close window'], defaultId: 0, cancelId: 1 });
+  assert.equal(w.closed(), false);
+  w.navigate('https://autark.invalid/pick/0');
+  assert.equal(await asked, 0, 'the click, not the close that follows it');
+  assert.equal(w.closed(), true);
+  w.navigate('https://autark.invalid/pick/1'); // a late second click changes nothing
+  assert.equal(await asked, 0);
 });
 
 test('a notice is a one-button page; its button, Escape or closing the window answers', async () => {
