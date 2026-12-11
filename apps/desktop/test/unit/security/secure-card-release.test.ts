@@ -46,7 +46,7 @@ test('a hold Secure mode causes: the to-do says Secure mode is the reason and wh
   const h = setup('secure', { commands: 'ask' });
   await textOf(h.sec, step());
   const [notes] = notesOf(h);
-  assert.match(notes, /Secure mode is on for this PC, so Autark asks you first\./);
+  assert.match(notes, /Secure mode is on for this computer, so Autark asks you first\./);
   assert.match(notes, /In Trust AI mode the team does this alone/);
   assert.ok(notes.includes('[Settings › Security](#/settings/security)'), notes);
   const push = h.notified.find((n) => n.kind === 'todo');
@@ -56,10 +56,45 @@ test('a hold Secure mode causes: the to-do says Secure mode is the reason and wh
 test('a switch the person set to Ask in Trust AI mode too (and Trust AI mode itself) keeps the old line on its to-do', async () => {
   const both = setup('secure', { message: 'ask' });
   await textOf(both.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.deepEqual(notesOf(both), [`${SECURITY_LABELS.message} is closed on this PC until you answer.`]);
+  assert.deepEqual(notesOf(both), [`${SECURITY_LABELS.message} is closed on this computer until you answer.`]);
   const trust = setup('trust', { message: 'ask' });
   await textOf(trust.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
-  assert.deepEqual(notesOf(trust), [`${SECURITY_LABELS.message} is closed on this PC until you answer.`]);
+  assert.deepEqual(notesOf(trust), [`${SECURITY_LABELS.message} is closed on this computer until you answer.`]);
+});
+
+// 3.1.230 (a tester's 0.3.52 on a Linux PC: "Secure mode is on for <host name>, so Autark asks you first"): the to-do's text
+// is one stored line every device shows, so one computer says "this computer"; the name stays where it tells PCs apart.
+const pc = (name: string, self: boolean, extra: Record<string, unknown> = {}) => ({ id: `dev_${name}`, name, kind: 'pc', self, status: self ? 'online' : 'offline', ...extra });
+const withPcs = (h: ReturnType<typeof setup>, ...devices: ReturnType<typeof pc>[]) => {
+  (h.services as { devices: unknown }).devices = { self: () => devices.find((d) => d.self), list: () => devices };
+};
+
+test('Secure card: the person\'s one computer is "this computer", never its host name (3.1.230)', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  withPcs(h, pc('my-pc-1234', true), { ...pc('S23', false), kind: 'phone' } as never, pc('old-laptop', false, { status: 'revoked' }));
+  await textOf(h.sec, step());
+  const [notes] = notesOf(h);
+  assert.match(notes, /^Secure mode is on for this computer, so Autark asks you first\./);
+  assert.doesNotMatch(notes, /my-pc-1234/);
+});
+
+test('Secure card: with another PC linked the PC keeps its name – it is what tells them apart (3.1.230)', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  withPcs(h, pc('my-pc-1234', true), pc('my-pc-5678', false));
+  await textOf(h.sec, step());
+  assert.match(notesOf(h)[0], /^Secure mode is on for my-pc-1234, so Autark asks you first\./);
+  const closed = setup('secure', { message: 'ask' });
+  withPcs(closed, pc('my-pc-1234', true), pc('my-pc-5678', false));
+  await textOf(closed.sec, step({ capability: 'message', summary: 'Send a mail to Anna' }));
+  assert.deepEqual(notesOf(closed), [`${SECURITY_LABELS.message} is closed on my-pc-1234 until you answer.`]);
+});
+
+test('Secure card in German: "diesem Computer" for the one computer', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  h.settings.update({ profile: { language: 'de' } } as never);
+  withPcs(h, pc('my-pc-1234', true));
+  await textOf(h.sec, step());
+  assert.match(notesOf(h)[0], /^Secure mode ist auf diesem Computer an, darum fragt Autark dich zuerst\./);
 });
 
 test('the answer the model reads while the ask waits names Secure mode first and sends the person to the request, not to Settings', async () => {

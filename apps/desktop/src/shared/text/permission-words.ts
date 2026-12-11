@@ -169,16 +169,19 @@ export function answerWords(request: { capability: SecuritySwitch; place?: Appro
   }
 }
 
+/** The PC a held step runs on, as its card names it: the PC's name, or – none given – "this computer". */
+export const pcWords = (pc: string | undefined, lang: PermissionLang): string => pc ?? (lang === 'de' ? 'diesem Computer' : 'this computer');
+
 /** The to-do's own reason when Secure mode holds the step (the app's names stay as Settings shows them). */
-export function secureWords(pc: string, lang: PermissionLang): string {
+export function secureWords(pc: string | undefined, lang: PermissionLang): string {
   return lang === 'de'
-    ? `Secure mode ist auf ${pc} an, darum fragt Autark dich zuerst. Im Modus Trust AI macht das Team so etwas allein – ändern unter [Settings › Security](#/settings/security).`
-    : `Secure mode is on for ${pc}, so Autark asks you first. In Trust AI mode the team does this alone – change it in [Settings › Security](#/settings/security).`;
+    ? `Secure mode ist auf ${pcWords(pc, lang)} an, darum fragt Autark dich zuerst. Im Modus Trust AI macht das Team so etwas allein – ändern unter [Settings › Security](#/settings/security).`
+    : `Secure mode is on for ${pcWords(pc, lang)}, so Autark asks you first. In Trust AI mode the team does this alone – change it in [Settings › Security](#/settings/security).`;
 }
 
 /** The to-do's reason when only a switch holds the step. */
-export function closedWords(capability: SecuritySwitch, pc: string, lang: PermissionLang): string {
-  return lang === 'de' ? `„${switchLabel(capability, lang)}“ ist auf ${pc} gesperrt, bis du antwortest.` : `${switchLabel(capability, lang)} is closed on ${pc} until you answer.`;
+export function closedWords(capability: SecuritySwitch, pc: string | undefined, lang: PermissionLang): string {
+  return lang === 'de' ? `„${switchLabel(capability, lang)}“ ist auf ${pcWords(pc, lang)} gesperrt, bis du antwortest.` : `${switchLabel(capability, lang)} is closed on ${pcWords(pc, lang)} until you answer.`;
 }
 
 /** Why a step did not run, in the chat line below. */
