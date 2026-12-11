@@ -14,7 +14,7 @@ import { fakeConnect } from './fake-socket.ts';
 /** ChatGPT's voices – the only names its plan route starts a call with (each tried 11.12.2026). */
 const CHATGPT = ['arbor', 'breeze', 'cove', 'ember', 'juniper', 'maple', 'sol', 'spruce', 'vale'];
 
-const config = (voice: string | undefined): LiveVoiceConfig => ({ instructions: 'You are Ava.', context: '', history: [], voice }) as LiveVoiceConfig;
+const config = (voice: string | undefined): LiveVoiceConfig => ({ instructions: 'You are Ava.', context: '', history: [], voice }) as unknown as LiveVoiceConfig;
 const spoken = (dialect: 'codex' | 'public', voice: string | undefined) =>
   ((liveSession({ model: dialect === 'codex' ? CODEX_LIVE_MODEL : GPT_LIVE_MODEL, dialect }, config(voice)).audio as { output: { voice: string } }).output.voice);
 
