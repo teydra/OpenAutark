@@ -280,7 +280,7 @@ public final class UseService extends AccessibilityService {
                 // facts and Autark's own log (PhoneReport), nothing on the screen.
                 if ("status".equals(op)) return () -> PhoneReport.status(this);
                 if ("logcat".equals(op)) return () -> PhoneReport.logcat(args);
-                return "state".equals(op) ? () -> readState(step, Boolean.TRUE.equals(args.get("aside"))) : () -> passiveTree();
+                return "state".equals(op) ? () -> readState(step, args) : () -> passiveTree();
             }
             UseState.Refusal refused = state.step(step);
             if (refused != null && !question && !(say && "paused".equals(refused.code))) {
@@ -703,29 +703,52 @@ public final class UseService extends AccessibilityService {
         return false;
     }
 
-    private Map<String, Object> readState(UseState.Run step, boolean aside) throws UseError {
+    /** `place` (the PC's permission ask): also whether the front is the home screen and, with `app` or `package`, which
+     *  app an open would start; the person's bubble line stays for the next wait. */
+    private Map<String, Object> readState(UseState.Run step, Map<String, Object> args) throws UseError {
+        boolean aside = Boolean.TRUE.equals(args.get("aside")), place = Boolean.TRUE.equals(args.get("place"));
         boolean on = interactive(), keyguard = locked();
         boolean auth = on && !keyguard && authenticationPrompt();
         AccessibilityNodeInfo root = on && !keyguard && !auth ? front() : null;
         String pkg = root == null ? "" : str(root.getPackageName());
-        String label = "";
-        if (!pkg.isEmpty()) {
-            try {
-                android.content.pm.PackageManager pm = getPackageManager();
-                label = str(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
-            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* package not visible to Autark */ }
-        }
+        String label = appLabel(pkg);
         notLate();
         boolean wrote;
         synchronized (state) {
             UseState.Refusal refused = state.read(step);
             if (refused != null) throw new UseError(refused.code, refused.message);
             if (aside && state.ownsBubble(step)) bubble.stepAside(on && (keyguard || auth));
-            wrote = state.takeWrote(step);
+            wrote = !place && state.takeWrote(step);
         }
         Map<String, Object> seen = Json.map("interactive", on, "locked", keyguard, "biometric", auth, "pkg", pkg, "title", label);
         if (wrote) seen.put("wrote", true);
+        if (place) {
+            if (!pkg.isEmpty() && pkg.equals(homePackage())) seen.put("home", true);
+            String named = Json.str(args, "package"), app = Json.str(args, "app");
+            if (named == null && app != null) {
+                String[] icon = AppNames.match(launcherApps(), app);
+                if (icon != null) named = icon[1];
+            }
+            if (named != null) seen.put("target", Json.map("pkg", named, "title", appLabel(named)));
+        }
         return seen;
+    }
+
+    /** The app's visible name, or "" (no package, or one not visible to Autark). */
+    private String appLabel(String pkg) {
+        if (pkg.isEmpty()) return "";
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            return str(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { return ""; }
+    }
+
+    /** The default home screen's package, or null ("android" is Android's chooser: no default). */
+    private String homePackage() {
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        android.content.pm.ResolveInfo info = getPackageManager().resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        String pkg = info == null || info.activityInfo == null ? null : info.activityInfo.packageName;
+        return "android".equals(pkg) ? null : pkg;
     }
 
     private Map<String, Object> open(String url, String pkg, String app) throws UseError {

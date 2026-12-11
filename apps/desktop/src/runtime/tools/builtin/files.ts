@@ -320,6 +320,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
     category: 'write_system', remote: true, waitsOn: 'screen',
     // commands, and write for the folder it runs in (as given); the step is its command and folder
+    refusedNow: (_ctx, args) => shellPhoneRefusal(args.command), // a rule, not a permission: refused before the gate asks anyone (S11, 10.12.2026)
     needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
     describe: (args, ctx) => commandAction(ctx, { summary: `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false, ask: { detail: args.command, ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
