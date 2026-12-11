@@ -39,11 +39,12 @@ export function ReadingVoiceRow() {
   const options: Array<Option<string>> = [{ value: '', label: 'Default' }, ...reading.offered.map((entry) => ({ value: entry.name, label: entry.name }))];
   if (name && !options.some((option) => option.value === name)) options.push({ value: name, label: name });
   // Nothing to pick (the phone's WebView has no voices): "Default" as plain text and the hint whole – a dropdown with one entry looks pickable and is not.
+  // A one-off for this row on purpose, not a pattern for every Select: other drop-downs with one option stay drop-downs.
   const nothingToPick = options.length === 1;
   const hint = reading.missing ? <Note>Not on this device – the default voice is used</Note>
     : reading.otherLanguage ? <Note>Not a voice for the profile language – replies are read with it anyway</Note>
     : phoneVoice() ? 'No voice to pick here – the phone’s own voice follows Android’s text-to-speech settings' : 'Reads replies aloud on this device';
-  if (nothingToPick) return <Row label="Reading voice" hint={hint}><span class="set-row-plain">Default</span></Row>;
+  if (nothingToPick) return <Row label="Reading voice" hint={hint}><Note tone="muted">Default</Note></Row>;
   return (
     <Row label="Reading voice" reserve hint={hint}>
       <Select label="Reading voice" value={name} options={options} onChange={pickReadingVoice} />
