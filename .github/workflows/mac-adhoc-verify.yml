@@ -14,6 +14,9 @@ permissions:
 concurrency:
   group: mac-adhoc-verify-${{ github.ref }}
   cancel-in-progress: false
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
 jobs:
   mac:
     if: github.repository == 'teydra/OpenAutark'

@@ -8,6 +8,7 @@
 import type { ScheduleSpec } from '../../../shared/model/tasks.ts';
 import { addDays, wallOf, weekdayOf } from '../../../shared/text/when.ts';
 import { hhmm, splitEvery } from './schedule-form.ts';
+import { watchWords } from '../../../shared/text/watch-words.ts';
 
 const LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -76,6 +77,7 @@ function everyText(ms: number): string {
 export function ruleWords(spec: ScheduleSpec, options: RuleOptions = {}): string {
   const tz = options.tz || spec.tz || 'UTC';
   const now = options.now ?? Date.now();
+  if (spec.watch) return watchWords(spec.watch); // 3.4.53: a watch fires on a change, not at a time
   if (!repeats(spec)) {
     if (spec.at === undefined) return 'never';
     const { date, minutes } = wallOf(spec.at, tz);

@@ -41,7 +41,8 @@ test('a closed switch asks: a request and a to-do with the choice; "once" lets t
   assert.equal(request.agentName, 'Tom');
   assert.equal(request.summary, 'Run: npm install');
   const [todo] = h.todos();
-  assert.equal(todo.title, 'Tom asks: Run: npm install');
+  assert.equal(todo.title, 'Tom: I want to run a command on this PC.', '3.4.26: the plain sentence, never the raw step');
+  assert.equal(todo.ledger.askDetail, 'Run: npm install', 'the exact step behind Details');
   assert.deepEqual((todo.widget as unknown as { options: Array<{ value: string }> }).options.map((o) => o.value), ['once', 'setting', 'decline']);
   assert.ok(h.notified.some((n) => n.kind === 'todo'), 'pushed like every new to-do');
   h.sec.answer(request.id, 'once');
@@ -87,7 +88,7 @@ test('"always the setting" opens the switch; "always the place" adds the folder'
   const read = h.sec.gate(req({ capability: 'read', path: outside, summary: `Read ${outside}`, fingerprint: 'fp_r' }));
   const [request] = h.sec.requests();
   assert.deepEqual(request.place, { kind: 'folder', value: path.dirname(outside) });
-  const todo = h.todos().find((t) => t.title.includes('Read'));
+  const todo = h.todos().find((t) => t.ledger.askDetail?.startsWith('Read'));
   assert.ok((todo?.widget as unknown as { options: Array<{ label: string }> }).options.some((o) => o.label === `Always: ${path.dirname(outside)}`));
   h.sec.answer(request.id, 'place');
   assert.equal((await read).ok, true);
@@ -177,6 +178,6 @@ test('the to-do notes the room that asked – the chat, else the task – so ans
   await h.sec.gate(req({ chatId: chat }));
   await h.sec.gate(req({ fingerprint: 'fp_task', summary: 'Run: npm test', taskId: 'task_room000001' }));
   await h.sec.gate(req({ fingerprint: 'fp_none', summary: 'Run: npm audit' }));
-  const noted = Object.fromEntries(h.todos().map((todo) => [todo.title, todo.ledger.askedIn]));
-  assert.deepEqual(noted, { 'Tom asks: Run: npm install': chat, 'Tom asks: Run: npm test': 'task_room000001', 'Tom asks: Run: npm audit': undefined });
+  const noted = Object.fromEntries(h.todos().map((todo) => [todo.ledger.askDetail, todo.ledger.askedIn]));
+  assert.deepEqual(noted, { 'Run: npm install': chat, 'Run: npm test': 'task_room000001', 'Run: npm audit': undefined });
 });

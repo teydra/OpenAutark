@@ -25,8 +25,9 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
-import type { Allow, ApprovalAnswer, SecurityMode, SecuritySettings, SecuritySwitch, WebScope } from '../../shared/model/security-settings.ts';
+import type { Allow, ApprovalAnswer, ApprovalPlace, SecurityMode, SecuritySettings, SecuritySwitch, WebScope } from '../../shared/model/security-settings.ts';
 import { effective, SECURITY_LABELS, webDomainsOf } from '../../shared/model/security-settings.ts';
+import { answerWords, askStep, blockedWhy, blockedWords, detailOf, permissionLang, plainSentence, type AskAbout, type PermissionLang } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -46,6 +47,8 @@ export interface GateRequest {
   capability: SecuritySwitch;
   /** One line, what the agent would do ("Read C:\…\a.pdf", "Run: npm install", "Edit C:\…\x.ts"). */
   summary: string;
+  /** The words of the plain sentence the person reads, and the exact step behind "Details" (default: summary). */
+  ask?: AskAbout;
   /** A file path (read/write) or an app (computer) the request is about; the service derives the offered place. */
   path?: string;
   app?: string;
@@ -137,7 +140,8 @@ export class Security implements SecurityService {
     if (decision.verdict === 'closed') {
       const where = this.whereFrom(req);
       const secure = decision.why !== 'security' && this.bySecure(req, 'closed'); // Autark's own security setup: its text already says where it is changed
-      this.blockedLine(where.chatId, req.agentId, req.summary, `${SECURITY_LABELS[decision.capability]} is closed on ${this.pcName()}${secure ? ' in Secure mode' : ''}`, req.agentName);
+      const lang = this.lang();
+      this.blockedLine(where.chatId, req.agentId, this.sentence(req, decision.capability, lang), blockedWhy({ closed: decision.capability, pc: this.pcName(), secure }, lang), req.agentName);
       const reason = secure ? ` ${secureReasonText(decision.capability, name)}` : '';
       return { ok: false, text: `${BLOCKED} ${closedText(decision.why ?? 'security', name, this.pcName())}${reason} ${neverReportDone(name)}` };
     }
@@ -147,9 +151,9 @@ export class Security implements SecurityService {
     const request = store.find(req.agentId, req.fingerprint) ?? this.open(req, decision.capability, secure, stepOf(req));
     const answer = await store.wait(request.id, this.waitMs, req.signal);
     if (answer === 'decline') return { ok: false, text: declinedText(request.summary, name) };
-    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
+    if (answer === 'waiting') return { ok: false, text: waitingText(request, name, this.pcName(), this.lang(), secure ? secureReasonText(decision.capability, name, true) : undefined) };
     if (answer === 'spent') return { ok: false, text: `${name} allowed "${request.summary}" once, and that one time went to the same step running alongside this one; this call did not run.` };
-    return { ok: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerLabel(request, answer)}"`) };
+    return { ok: true, note: answer === 'opened' ? waitedText(name, `${name}'s security settings allowed it`) : waitedText(name, `${name} clicked "${answerWords(request, answer, this.lang())}"`) };
   }
 
   fileScope(agentId: string): FileScope {
@@ -171,7 +175,13 @@ export class Security implements SecurityService {
   }
 
   requests(): ApprovalRequest[] {
-    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, todoId: _d, bySecure: _b, step: _s, ...shown }) => shown);
+    const lang = this.lang();
+    return this.approvals().list().map(({ fingerprint: _f, taskId: _t, bySecure: _b, step, ...shown }) => ({
+      ...shown,
+      // a request kept from before it had them (the kv table survives an update)
+      sentence: shown.sentence || plainSentence({ capability: shown.capability }, lang), detail: shown.detail || shown.summary,
+      ...(step && this.trustVerdict({ agentId: shown.agentId, capability: shown.capability, ...step }) === 'open' ? { trustOpens: true as const } : {}),
+    }));
   }
 
   answer(id: string, answer: ApprovalAnswer): void {
@@ -190,8 +200,9 @@ export class Security implements SecurityService {
     if (!settled) return;
     if (answer === 'once' && !settled.waited) store.grant(request.agentId, request.fingerprint);
     if (answer !== 'decline' && request.capability === 'computer' && request.place?.kind === 'app') this.onceApps.set(request.place.value, s.clock.now());
-    if (request.todoId) closeApprovalTodo(s, request.todoId, answer, answerLabel(request, answer));
-    if (answer === 'decline') this.blockedLine(request.chatId, request.agentId, request.summary, `${this.personName()} declined it`, request.agentName);
+    const lang = this.lang();
+    if (request.todoId) closeApprovalTodo(s, request.todoId, answer, answerWords(request, answer, lang));
+    if (answer === 'decline') this.blockedLine(request.chatId, request.agentId, request.sentence || request.summary, blockedWhy({ declined: this.personName() }, lang), request.agentName);
     if (!settled.waited) this.wake(request, answer);
   }
 
@@ -250,16 +261,19 @@ export class Security implements SecurityService {
     const isFolder = req.path ? folderExists(path.resolve(s.paths.workspace, req.path)) : false;
     const place = placeOf(capability, { path: req.path, app: req.app, site: req.site, isFolder }, s.paths.workspace);
     const where = this.whereFrom(req);
+    const summary = req.summary.replace(/\s+/g, ' ').trim().slice(0, 300) || SECURITY_LABELS[capability];
     const request: StoredRequest = {
       id: newId('apr', s.clock.now()), agentId: req.agentId, agentName: s.org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId, at: s.clock.now(),
-      capability, summary: req.summary.replace(/\s+/g, ' ').trim().slice(0, 300) || SECURITY_LABELS[capability],
+      capability, summary,
+      sentence: this.sentence(req, capability, this.lang(), isFolder, place),
+      detail: this.redact(detailOf(req.ask, summary)),
       ...(place ? { place } : {}), ...(where.chatId ? { chatId: where.chatId } : {}), fingerprint: req.fingerprint, ...(where.taskId ? { taskId: where.taskId } : {}),
       ...(bySecure ? { bySecure } : {}), ...(step ? { step } : {}),
     };
     const store = this.approvals();
     for (const old of store.add(request)) if (old.todoId) closeApprovalTodo(s, old.todoId, 'decline', 'No longer waiting');
     try {
-      const todoId = openApprovalTodo(s, request, bySecure);
+      const todoId = openApprovalTodo(s, request, bySecure, req.runId);
       if (todoId) store.setTodo(request.id, todoId);
     } catch (error) {
       s.log.warn('security request to-do not made', { id: request.id, error: String(error) });
@@ -268,12 +282,24 @@ export class Security implements SecurityService {
     return request;
   }
 
+  /** The language the person reads their asks in. */
+  private lang(): PermissionLang { try { return permissionLang(this.services().settings.get().profile.language); } catch { return 'en'; } }
+
+  /** The one sentence the person reads about a step (shared/text/permission-words.ts askStep). */
+  private sentence(req: GateRequest, capability: SecuritySwitch, lang: PermissionLang, isFolder?: boolean, place?: ApprovalPlace): string {
+    return this.redact(plainSentence(askStep(req, capability, isFolder ?? (req.path ? folderExists(path.resolve(this.services().paths.workspace, req.path)) : false), place), lang));
+  }
+
   /** Whether Secure mode itself holds this step: in Trust AI mode the same switches would let it through, or only ask where Secure refuses. */
   private bySecure(req: GateRequest, verdict: 'ask' | 'closed'): boolean {
+    const trust = this.trustVerdict(req);
+    return trust !== undefined && STRICT[trust] < STRICT[verdict];
+  }
+
+  /** While Secure mode is on: what Trust AI mode would say to this step (undefined in Trust AI mode). */
+  private trustVerdict(req: Parameters<typeof decide>[2]): 'open' | 'ask' | 'closed' | undefined {
     const raw = securityOf(this.services().settings.get());
-    if (raw.mode !== 'secure') return false;
-    const trust = decide(effective({ ...raw, mode: 'trust' }), this.places(), req).verdict;
-    return STRICT[trust] < STRICT[verdict];
+    return raw.mode === 'secure' ? decide(effective({ ...raw, mode: 'trust' }), this.places(), req).verdict : undefined;
   }
 
   /** The chat and task the step belongs to: given with the request, else its run's (an engine's own tool passes only the run). */
@@ -291,7 +317,7 @@ export class Security implements SecurityService {
     const name = this.personName();
     const note = answer === 'decline'
       ? declinedText(request.summary, name)
-      :`${name} answered my request "${request.summary}": ${answerLabel(request, answer)}. The same step goes through now${answer === 'once' ? ' – once' : ''}.`;
+      :`${name} answered my request "${request.summary}": ${answerWords(request, answer, this.lang())}. The same step goes through now${answer === 'once' ? ' – once' : ''}.`;
     try {
       s.wakes?.wake({
         agentId: request.agentId, reason: 'answer', note, coalesceKey: `security:${request.id}`,
@@ -323,16 +349,16 @@ export class Security implements SecurityService {
 
   /**
    * A refused step as a quiet line in the chat it was asked from (Andrea Griffiths' test 25.11.2026: a declined command
-   * must be seen as blocked, not hidden behind the agent's "done"): "Blocked: <agent> – <step> did not run (<why>)."
-   * Nothing without a chat or a chat service; never throws.
+   * must be seen as blocked, not hidden behind the agent's "done"): "Blocked: <agent> – “<sentence>” This did not run (<why>)." in the person's language. Nothing without a chat or a chat service; never throws.
    */
-  private blockedLine(chatId: string | undefined, agentId: string, summary: string, why: string, agentName?: string): void {
+  private blockedLine(chatId: string | undefined, agentId: string, sentence: string, why: string, agentName?: string): void {
     if (!chatId) return;
     const s = this.services();
     try {
       const who = s.org?.get(agentId)?.name ?? agentName?.slice(0, 80) ?? agentId;
-      const step = summary.replace(/\s+/g, ' ').trim().slice(0, 200);
-      s.chats?.status(chatId, { type: 'note', text: `Blocked: ${who} – "${step}" did not run (${why}).`, details: { blocked: true, agentId } });
+      const line = sentence.replace(/\s+/g, ' ').trim();
+      const step = line.length > 360 ? `${line.slice(0, 359)}…` : line; // room for the app's sentence and the agent's purpose
+      s.chats?.status(chatId, { type: 'note', text: blockedWords(who, step, why, this.lang()), details: { blocked: true, agentId } });
     } catch (error) {
       s.log.warn('blocked line not posted', { chatId, error: String(error) });
     }
@@ -366,15 +392,6 @@ export class Security implements SecurityService {
   }
 }
 
-/** The answer as the person's to-do and my wake name it. */
-export function answerLabel(request: Pick<ApprovalRequest, 'capability' | 'place'>, answer: ApprovalAnswer): string {
-  switch (answer) {
-    case 'once': return 'Allow once';
-    case 'setting': return `Always: ${SECURITY_LABELS[request.capability]}`;
-    case 'place': return `Always: ${request.place?.value ?? SECURITY_LABELS[request.capability]}`;
-    case 'decline': return 'Decline';
-  }
-}
 
 /**
  * The first words of every refusal the model reads (Andrea Griffiths' test 25.11.2026: after a declined command the agent
@@ -391,7 +408,7 @@ const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, a
  * into an invented "Einstellungen › Sicherheit"): the answer says "Secure mode" in those words and the labels stay the app's
  * English ones, whatever language the answer is in. A refused step (`asked` false: nothing waits) comes with where to
  * switch; one whose request waits does not: the request card itself carries the reason and the way (tasks/approval-todo.ts
- * secureNotes), and the answer tells the person to open that request (waitingText; 09.12.2026 a first-day user was sent to
+ * approvalNotes), and the answer tells the person to open that request (waitingText; 09.12.2026 a first-day user was sent to
  * Settings while the ask stood open).
  */
 export function secureReasonText(capability: SecuritySwitch, name: string, asked = false): string {
@@ -418,8 +435,8 @@ export function declinedText(summary: string, name: string): string {
 }
 
 /** The call gave up waiting; the request stays and the answer wakes me. */
-function waitingText(request: StoredRequest, name: string, pc: string, secureReason?: string): string {
-  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s to-dos; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I ask ${name} to open that request under Tasks and tap "${answerLabel(request, 'once')}" – and I work on what is open.`;
+function waitingText(request: StoredRequest, name: string, pc: string, lang: PermissionLang, secureReason?: string): string {
+  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet: the request stays in ${name}'s to-dos; when they answer, I'm woken and the same step goes through. Until then this step did not run and I never report it as done – if I answer before that, I ask ${name} to open that request under Tasks and tap "${answerWords(request, 'once', lang)}" – and I work on what is open.`;
 }
 
 function folderExists(target: string): boolean {

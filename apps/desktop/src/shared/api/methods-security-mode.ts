@@ -23,10 +23,18 @@ export interface ApprovalRequest {
   capability: SecuritySwitch;
   /** What the agent would do, one line: "Read C:\Users\…\taxes.pdf", "Run: npm install", "Open Excel". */
   summary: string;
+  /** The plain sentence the person reads first, in their language (shared/text/permission-words.ts). */
+  sentence: string;
+  /** The exact step, whole – the command with its line breaks – behind "Details". */
+  detail: string;
   /** Offered for "always allow this place": a folder (the file's folder), an app (process name) or a site (web 'chosen'). */
   place?: ApprovalPlace;
   /** The chat the agent was working for, when there is one. */
   chatId?: string;
+  /** The to-do that asks it (tasks/approval-todo.ts). */
+  todoId?: string;
+  /** Secure mode alone holds it: Trust AI mode would let this step run now, so its card offers the switch. Read live. */
+  trustOpens?: true;
 }
 
 declare module '../api/methods.ts' {

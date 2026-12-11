@@ -5,21 +5,25 @@
 //               that need them now – shared/model/todo-later.ts needsYou, the one rule of the badge, this list and the push;
 //   Yours       the person's other open tasks (their "Only me" lines that wait for their time): today's first, then Later;
 //   Asked by you  what the person gave to someone else, at any level (a to-do inside an agent's quest is its own row), until it
-//               is done – done ones stay faded for the day – or dropped: running first, then what waits on them, then the
+//               is done – done ones stay for the day, their answer ready – or dropped: running first, then what waits on them, then the
 //               newest; six rows, "All n" opens the rest (09.12.2026, Stanislaus: "I don't even see them anymore" – his asks
 //               drowned in Working). One row per task: it is not shown again under Working, Waiting or Done today;
 //   Working     everyone else's open tasks – agents', colleagues', the team's –, one row per job: a top task with the work
 //               of its parts (a part's owner running makes its task run), running ones first;
-//   Waiting     the same rows while they wait (on someone, a task or outside; Paused is a kind of wait), the longest first;
+//   Waiting     the same rows while they wait (on someone, a task or outside; Paused is a kind of wait), the longest first –
+//               without the team's own setup chores (setupChore);
 //   Done today  what finished since the day began: the person's own tasks and everyone else's jobs, in the order done.
 // A job a card or a needing part of the person stands for shows under Needs you only (its card or part).
 // Owns: these selections and their order. Never: the store, rpc, the DOM or a clock – callers pass the tasks, the time
 // and the day's bounds in the person's zone.
 
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { ORIGINS } from '../../shared/model/origin.ts';
+import { isHumanActor } from '../../shared/model/people.ts';
 import { isLater, needsYou, onForYouList } from '../../shared/model/todo-later.ts';
-import { giverOf, isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
+import { askedBy, giverOf, isFinished, type Schedule, type Task } from '../../shared/model/tasks.ts';
 import { cardAsks, type WaitingCard } from '../../shared/model/waiting-cards.ts';
+import { doneText, momentText } from './when-text.ts';
 
 /** How many quest colours there are (tokens.css --wf-c1 … --wf-c8, the mockup's eight). */
 export const HUES = 8;
@@ -85,6 +89,31 @@ export function forYou<T extends Task>(todos: readonly T[], now: number, dayEnd:
   out.now.sort(order);
   out.later.sort(order);
   return out;
+}
+
+/**
+ * A chore an agent gave itself from Autark's own setup (origin "system" – its face and voice) while it waits on something no
+ * person was asked for. It is the team's business: a person read it in their Waiting list as their own job (10.12.2026, first
+ * setup as an older user). The person's lists leave it out; the agent's own work (?owner=) still shows it.
+ */
+export function setupChore(task: Task): boolean {
+  if (task.assigneeKind !== 'agent' || giverOf(task) !== task.assigneeId || task.origin?.source !== ORIGINS.faceAndVoice.source
+    || task.origin.label !== ORIGINS.faceAndVoice.label) return false;
+  const wait = task.status === 'waiting' ? task.waitingOn : undefined;
+  return wait !== undefined && wait.on !== 'paused' && !(wait.on === 'who' && isHumanActor(wait.who));
+}
+
+/**
+ * The state line of a finished row. A job the person gave says its answer is there ("Answer ready · 15:58" – a struck-through,
+ * faded row read as cancelled), or that it is still being written while the turn runs; every other one "done 15:58".
+ */
+export function finishedText(row: Pick<WorkRow, 'task' | 'who' | 'running'>, doer: string, now: number, zone?: string): string {
+  const { task } = row;
+  const at = task.completedAt ?? task.updatedAt;
+  const result = task.result;
+  const answers = giverOf(task) === HUMAN_ID && !isMine(task) && result !== undefined && result.verification !== 'reported_by_human' && !result.quiet;
+  if (!answers) return doneText(at, now, zone);
+  return row.running ? `${doer} is writing the answer` : `Answer ready · ${momentText(at, now, zone)}`;
 }
 
 /** "Done today" of the person: their own to-dos finished since `dayStart`, in the order they were done. */
@@ -157,7 +186,7 @@ export function stillShown(done: PageLists['done'], news: (taskId: string) => bo
 }
 
 /**
- * "Asked by you": the tasks the person gave (giverOf = 'human') that someone else does – at any level, a to-do inside an
+ * "Asked by you": the tasks the person asked for (made or gave – askedBy) that someone else does, also after an agent passed them on, – at any level, a to-do inside an
  * agent's quest as its own row, but never both a quest and its to-do. Unfinished ones, and done ones of today (faded by the
  * row's `done`; a dropped one is gone). Order: running, then waiting on the person, then the unfinished newest first, then
  * the done ones. `cards`: the ids a Needs you card already answers – they show there. ?owner= narrows it like Working.
@@ -169,7 +198,7 @@ function askedByYou(index: ReadonlyMap<string, Task>, input: ListsInput, makeRow
   const all = new Map<string, Task>(index);
   for (const task of input.finished) if (!all.has(task.id)) all.set(task.id, task);
   const given = (task: Task) =>
-    giverOf(task) === HUMAN_ID && !isMine(task) && (isOpen(task) || (task.status === 'done' && (task.completedAt ?? 0) >= input.dayStart));
+    askedBy(task, HUMAN_ID) && !isMine(task) && (isOpen(task) || (task.status === 'done' && (task.completedAt ?? 0) >= input.dayStart));
   const underAsk = (task: Task) => {
     for (let id = task.parentId, hops = 0; id && hops < PARENT_HOPS; hops++) {
       const parent = all.get(id);
@@ -232,6 +261,7 @@ export function pageLists(input: ListsInput): PageLists {
     if (covered.has(task.id) || (isMine(task) && !others.length)) continue; // under Needs you, or the person's own (Yours, the quest column)
     const shown = row();
     const waits = !shown.running && (isMine(task) ? others.every((part) => part.status === 'waiting') : task.status === 'waiting');
+    if (waits && !input.owner && setupChore(task)) continue;
     (waits ? waiting : working).push(shown);
   }
   const since = (row: WorkRow) => row.task.waitingOn?.since ?? Math.min(row.task.updatedAt, ...row.parts.map((part) => part.waitingOn?.since ?? Infinity));

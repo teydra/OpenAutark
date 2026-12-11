@@ -29,10 +29,10 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
-import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
+import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { asCaller, byThePerson, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { returnChoice } from '../../agents/next-route.ts';
 import { boundaryOf } from '../../agents/boundary.ts';
@@ -40,6 +40,7 @@ import { MAIN_THREAD } from '../../../shared/model/origin.ts';
 import { personName } from '../../agents/publishing.ts';
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { tryAccount } from '../../accounts/try-turn.ts';
+import { chatModelFor } from '../../routing/test-model.ts';
 import { registerCreditApproval } from './credit-approval.ts';
 import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
@@ -148,15 +149,6 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   return result;
 }
 
-/**
- * The person's own click: the desktop window or their phone - not an agent's `wf` (owner scope with agentId), not the launch token alone.
- * Any `device` scope passes here; what keeps a device that is no person's out is the registration: every handler that asks personOnly is added with
- * `who: 'device-secure'` (the rpc table's own check) - a handler added with `who: 'device'` is open to every device on plain LAN http too.
- */
-function byThePerson(scope: ClientScope): boolean {
-  return scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && !scope.agentId);
-}
-
 function personOnly(ctx: HandlerContext, what: string): void {
   if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
 }
@@ -200,7 +192,7 @@ export function register(table: HandlerTable): void {
       baseUrl: baseUrlOf(o),
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
-    }, { away: ctx.scope.kind === 'device' }).then((added) => openOnPc(ctx, added));
+    }, { away: ctx.scope.kind === 'device', ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -214,10 +206,12 @@ export function register(table: HandlerTable): void {
       extraUsage: { type: ['boolean', 'null'] },
       thisPcOnly: { type: ['boolean', 'null'] },
       planVoice: { type: ['boolean', 'null'] },
+      apiKey: { type: ['string', 'null'], maxLength: 4096 },
     },
     additionalProperties: false,
-  } }, (params, ctx) => {
+  } }, async (params, ctx) => {
     const o = input(params);
+    const apiKey = optText(o, 'apiKey', { max: 4096 }); // 24.4.82: "Replace key"
     const patch: { label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean } = {};
     const label = optText(o, 'label', { max: 80 });
     if (label !== undefined) patch.label = label;
@@ -235,6 +229,7 @@ export function register(table: HandlerTable): void {
     const planVoice = optBool(o, 'planVoice'); // 07.12.2026 calls P4b: a ChatGPT plan speaks in calls (unofficial) – the person's switch
     if (planVoice === true) personOnly(ctx, 'Using a ChatGPT plan for calls');
     if (planVoice !== undefined) patch.planVoice = planVoice;
+    if (apiKey !== undefined) await ctx.services.accounts.replaceKey?.(id(o), apiKey);
     return ctx.services.accounts.update(id(o), patch);
   });
   // 23.11.2026 (task_pkzytj9m): "Let the AI set it up" – the personal manager's to-do for a Claude plan's monthly API credits
@@ -302,7 +297,7 @@ export function register(table: HandlerTable): void {
   // B-051: one tiny real turn on exactly this account (accounts/try-turn.ts) – never a routing change.
   table.add('accounts.try', { agent: 'accounts', secure: true, params: {
     type: 'object',
-    description: 'one tiny real tool-less turn on this account (first run\'s "Works – answered in 2 s").',
+    description: 'one tiny real chat turn on this account, on the model a chat would take ("Works – answered in 2 s").',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {
@@ -311,7 +306,8 @@ export function register(table: HandlerTable): void {
     const s = ctx.services;
     const decision = s.accounts.get(id(o));
     if (decision?.provider === DECISION_PROVIDER) return tryDecisionConnection(s, decision); // no engine: one question of its own protocol
-    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications }, id(o));
+    const chatModel = (account: Account) => chatModelFor(s, account, s.catalog.list().filter((model) => model.accounts.includes(account.id)));
+    return tryAccount({ engines: s.engines, catalog: s.catalog, accounts: s.accounts, paths: s.paths, clock: s.clock, notifications: s.notifications, chatModel }, id(o));
   });
   // B-044: redeem a banked Codex reset after the person confirmed (accounts/resets.ts).
   table.add('accounts.useReset', { agent: 'accounts', secure: true, params: {
@@ -328,7 +324,7 @@ export function register(table: HandlerTable): void {
   // B-044: the API key form's Test – the key reaches the engine for this one call, never storage or logs.
   table.add('accounts.test', { agent: 'open', secure: true, params: {
     type: 'object',
-    description: 'lists an API endpoint\'s model ids before it is saved; the key (typed, or a handle secret://<id>) is used for this call only.',
+    description: 'before an API endpoint is saved: lists its model ids and sends one tiny chat message on the model a chat would take; fails with the provider\'s reason. A key billed per use gets no message while paid use is off (untried). The key (typed, or a handle secret://<id>) is used for this call only.',
     properties: {
       provider: {
         type: 'string',
@@ -336,11 +332,15 @@ export function register(table: HandlerTable): void {
       },
       baseUrl: { type: ['string', 'null'] },
       apiKey: { type: ['string', 'null'], maxLength: 4096 },
+      allowPaid: { type: ['boolean', 'null'] },
     },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }) }) ?? notFound('Endpoint test');
+    // the cost lock (accounts/paid-lock.ts): only the person's own click on Test pays for its one message while paid use is off
+    const allowPaid = optBool(o, 'allowPaid') === true;
+    if (allowPaid) personOnly(ctx, 'A test that costs money');
+    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }), ...(allowPaid ? { allowPaid } : {}) }, callingAgent(ctx.scope)) ?? notFound('Endpoint test');
   });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
   table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params)));

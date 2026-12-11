@@ -195,6 +195,19 @@ public final class TodoTest {
         check(TodoPlace.aboveKeyboard(100, 400, 2400) == 100); // already above the keyboard
         check(TodoPlace.aboveKeyboard(1500, 400, 2400) == Math.round(2400 * TodoPlace.ABOVE_KEYBOARD) - 400);
         check(TodoPlace.aboveKeyboard(1500, 2000, 2400) == 0);
+        // S9, 10.12.2026 (picked a chat while typing): the screenshot's own numbers – screen 1568, panel 315, with the chat
+        // chooser 1045. Typing starts above the keyboard; the chooser stops at the top; closing it ends over the keyboard,
+        // so the panel is placed above it again.
+        int typingAt = TodoPlace.aboveKeyboard(900, 315, 1568);
+        int open = TodoPlace.grown(typingAt, 315, 1045, 0, 1568);
+        int closed = TodoPlace.grown(open, 1045, 315, 0, 1568);
+        check(typingAt == 344 && open == 0 && closed == 730);
+        check(TodoPlace.aboveKeyboard(closed, 315, 1568) == typingAt);
+        check(TodoPlace.grown(1000, 315, 600, 0, 1568) == 715 && TodoPlace.grown(715, 600, 315, 0, 1568) == 1000); // with room above it returns
+        for (String caller : new String[] { "private void typeHere(int at)", "private void moveBy(int before)", "private void keepSend()" }) {
+            int from = todo.indexOf(caller);
+            check(from > 0 && todo.substring(from, todo.indexOf("\n    }", from)).contains("keepAboveKeyboard()"));
+        }
         check(Arrays.equals(TodoPlace.shotSize(1080, 2400), new int[] {720, 1600}));
         check(Arrays.equals(TodoPlace.shotSize(2400, 1080), new int[] {1600, 720}));
         check(Arrays.equals(TodoPlace.shotSize(720, 1600), new int[] {720, 1600}) && Arrays.equals(TodoPlace.shotSize(800, 600), new int[] {800, 600}));

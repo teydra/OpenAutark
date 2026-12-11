@@ -1,5 +1,6 @@
-// 18.11.2026 (Mika, window check of the installed build): a chat whose newest line was a quick question showed the raw
-// word "[choice]" in the chat list. previewText labels a ui block by its title, else its question, else its type.
+// 18.11.2026 (Mika, window check of the installed build) and 10.12.2026 (Sara, first setup as an older user): a chat whose
+// newest line was a question showed the raw word "[choice]" in the chat list. previewText reads an ask block as what it
+// asks, whatever its type; any other block stays a bracketed label.
 // Owns: these assertions only.
 
 import { test } from 'node:test';
@@ -7,16 +8,40 @@ import assert from 'node:assert/strict';
 import { previewText } from '../../../src/shared/text/chat-names.ts';
 
 const block = (json: string) => `\`\`\`ui\n${json}\n\`\`\``;
+const line = (json: object) => previewText(block(JSON.stringify(json)));
 
-test('a quick question is labelled by its question, a titled block by its title, a block with neither by its type', () => {
-  assert.equal(previewText(block('{"type":"choice","question":"Install local.2 at 13:30?","options":["Yes","No"]}')), '[Install local.2 at 13:30?]');
-  assert.equal(previewText(block('{"type":"form","title":"Account","fields":[]}')), '[Account]');
-  assert.equal(previewText(block('{"type":"choice","title":"Window","question":"Which one?","options":["a"]}')), '[Window]', 'the title wins');
-  assert.equal(previewText(block('{"type":"timer","seconds":60}')), '[timer]');
-  assert.equal(previewText(block('{"type":"choice","options":["a","b"]}')), '[choice]');
+test('a long question – the first setup\'s own – reads as the question, cut like any preview, never as its type', () => {
+  const question = 'Soll ich die in deinem Browser gespeicherten Passwörter übernehmen? Sie landen ungelesen im Geheimnis-Katalog, und ich kann mich damit für dich auf Websites anmelden.';
+  const out = line({ type: 'choice', question, options: ['Ja', 'Nein'] });
+  assert.ok(out.startsWith('Soll ich die in deinem Browser gespeicherten Passwörter übernehmen?'), out);
+  assert.ok(out.length <= 120 && out.endsWith('…'), out);
 });
 
-test('an escaped quote in the question reads as the quote; a long question is cut', () => {
-  assert.equal(previewText(block('{"type":"choice","question":"Say \\"yes\\" or no","options":["a"]}')), '[Say "yes" or no]');
+test('every ask type reads as what it asks; the title wins over the question', () => {
+  assert.equal(line({ type: 'choice', question: 'Install local.2 at 13:30?', options: ['Yes', 'No'] }), 'Install local.2 at 13:30?');
+  assert.equal(line({ type: 'choice', title: 'Window', question: 'Which one?', options: ['a'] }), 'Window');
+  assert.equal(line({ type: 'yes_no', action: 'Send the invoice today?' }), 'Send the invoice today?');
+  assert.equal(line({ type: 'confirm', instructions: 'Press the button on your router.' }), 'Press the button on your router.');
+  assert.equal(line({ type: 'form', fields: [{ name: 'street', label: 'Your street' }] }), 'Your street');
+  assert.equal(line({ type: 'form', title: 'Account', fields: [{ name: 'a', label: 'A' }] }), 'Account');
+  assert.equal(line({ type: 'checklist', items: ['Bring your passport', 'Bring a photo'] }), 'Bring your passport');
+  assert.equal(line({ type: 'upload', label: 'A photo of the bill' }), 'A photo of the bill');
+  assert.equal(line({ type: 'timer', label: 'Take the pills', duration: '1h' }), 'Take the pills');
+  assert.equal(line({ type: 'record', mode: 'audio' }), 'Recording');
+  assert.equal(line({ type: 'review', src: 'a.png' }), 'Please take a look');
+  assert.equal(line({ type: 'review', src: 'a.png', question: 'Does the photo look right?' }), 'Does the photo look right?');
+});
+
+test('an ask that is broken or half written still shows its question, else "A question"', () => {
+  assert.equal(previewText(block('{"type":"choice","question":"Which day?"')), 'Which day?');
+  assert.equal(previewText(block('{"type":"choice","options":["a","b"]}')), 'A question');
+  assert.equal(previewText(block('{"type":"choice","question":"Say \\"yes\\" or no","options":["a"]}')), 'Say "yes" or no');
   assert.ok(previewText(block(`{"type":"choice","question":"${'long '.repeat(80)}","options":["a"]}`)).length <= 120);
+});
+
+test('a mini app the person has to use reads as its title; other blocks stay bracketed labels', () => {
+  assert.equal(previewText('```app title="Pick a seat" todo=true\n<p></p>\n```'), 'Pick a seat');
+  assert.equal(previewText('```app title="Calculator"\n<p></p>\n```'), '[Calculator]');
+  assert.equal(line({ type: 'chart', title: 'Sales', kind: 'bar', data: [{ a: 1 }], x: 'a', y: 'a' }), '[Sales]');
+  assert.equal(line({ type: 'chart', kind: 'bar', data: [{ a: 1 }], x: 'a', y: 'a' }), '[chart]');
 });

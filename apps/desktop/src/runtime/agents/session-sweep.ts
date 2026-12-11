@@ -139,7 +139,7 @@ export class SessionSweep {
       if (!engine?.deleteSession) { kv.delete(SUPERSEDED_NS, key); continue; }
       const account = value.accountId ? accounts.find((candidate) => candidate.id === value.accountId) : undefined;
       if (!account) { if (accounts.length) kv.delete(SUPERSEDED_NS, key); continue; } // gone with its home (no accounts listed yet: wait)
-      if (account.deviceId || !account.enabled || account.state === 'needs_login') continue; // waits for the account
+      if (account.deviceId || !account.enabled || (account.state === 'needs_login' || account.state === 'key_refused')) continue; // waits for the account
       try {
         const outcome = await engine.deleteSession(account, value.ref);
         kv.delete(SUPERSEDED_NS, key);

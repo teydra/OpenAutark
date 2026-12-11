@@ -1,6 +1,5 @@
 // Message actions: the message's right-click (long-press) menu – B-080: first, for each attachment, "Open <name>" and
-// (desktop) "Show <name> in folder"; then Reply, New task from this message (rebuild tasks P6: in place of the threads' Start
-// thread – message-task.ts), Copy selection, Edit, Remember why…, Delete,
+// (desktop) "Show <name> in folder"; then Reply, Copy selection, Edit, Remember why…, Delete,
 // each only where it applies – and the inline editor. Reply sets the composer's reply (draft.ts setReply) for a finished
 // text message; Edit and Delete are offered for the caller's own text messages only, where this connection
 // may call them. Edit opens the inline editor in place (Esc cancels, Ctrl+Enter or Save saves; the message
@@ -8,7 +7,7 @@
 // first, the runtime leaves a "Message deleted" tombstone.
 // F30 (owner 16.11.2026: "man soll unten drunter ein Copy-Symbol haben", "antworten können … auf dem PC unten drunter
 // Buttons"): the Copy button takes the whole message. The menu offers Copy selection only when text is selected
-// inside the message. A finger's long press is the phone's own selection with its own copy bar (FCMWSYY3, owner 23.11.2026: no sheet of ours).
+// inside the message, and never on a phone (09.12.2026). A finger's long press is the phone's own selection with its own copy bar (FCMWSYY3, owner 23.11.2026: no sheet of ours).
 // MessageTools puts Copy and Reply into the message's meta row; message-tools.ts owns their eligibility.
 // 16.11.2026: with a piece of the message marked, "Save as secret" stores it and puts its handle there (message-keys.ts).
 // Owns: the menu entries, the meta row's two tools and the inline editor. Never: decides who may edit (the runtime
@@ -27,11 +26,9 @@ import { can } from '../lib/session.ts';
 import { pushToast, toastError } from '../lib/toasts.ts';
 import { offersRemember } from './remember.ts';
 import { rememberTarget } from './RememberWhy.tsx';
-import { newTaskFrom } from './message-task.ts';
-import { conversationMap } from '../lib/store.ts';
 import { platform } from '../lib/platform.ts';
 import { openAttachment, showAttachment } from './Attachments.tsx';
-import { canReply, copyable, menuSelection, reply } from './message-tools.ts';
+import { canReply, copyable, fingerDevice, menuSelection, reply } from './message-tools.ts';
 import { markedSecret, saveAsSecret } from './message-keys.ts';
 
 /** The caller's own finished text message ('human' is the caller on every device) – the runtime's rule (chat/message-edits.ts). */
@@ -62,20 +59,15 @@ function fileItems(message: Message): MenuItem[] {
 }
 
 /**
- * The message's menu: files first, then Reply, New task from this message, Copy selection,
+ * The message's menu: files first, then Reply, Copy selection,
  * Edit, Remember why…, Delete – each only where it applies. Whole-message Copy lives in MessageTools.
  */
 export function messageMenu(message: Message, open: MenuOpen, actions: { edit: () => void }): MenuSection[] {
   const files = fileItems(message);
   const items: MenuItem[] = [];
   if (canReply(message)) items.push({ label: 'Reply', onSelect: () => { reply(message); } });
-  // Rebuild tasks P6: a side topic that needs work is a task – the message through the one task door (message-task.ts)
-  const chat = conversationMap.peek().get(message.conversationId);
-  if (canReply(message) && chat && !chat.settings.system && can('tasks.addLine')) {
-    items.push({ label: 'New task from this message', onSelect: () => void newTaskFrom(message) });
-  }
   const selected = menuSelection(open); // read now: the menu's own clicks may move the selection
-  if (selected && message.body && message.state !== 'streaming') items.push({ label: 'Copy selection', onSelect: () => void copy(selected) });
+  if (selected && !fingerDevice() && message.body && message.state !== 'streaming') items.push({ label: 'Copy selection', onSelect: () => void copy(selected) });
   const secret = markedSecret(message, selected);
   if (secret) items.push({ label: 'Save as secret', onSelect: () => void saveAsSecret(message, secret) });
   if (canEdit(message)) items.push({ label: 'Edit', onSelect: actions.edit });

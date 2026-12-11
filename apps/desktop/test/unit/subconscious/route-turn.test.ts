@@ -150,9 +150,10 @@ test('a runner error, a stop during the line and an answer after the stop: the t
   const stopped = new SubconsciousImpl({ services: () => w.h.services, runner: hanging.runner });
   const turn = stopped.beforeTurn({ agent: w.ada, thread: 'main', said: SAID, signal: cut.signal });
   await until(() => hanging.calls.length === 1, 'the line went out');
+  assert.equal(hanging.calls[0].signal?.aborted, false);
   cut.abort();
   assert.equal(await turn, undefined);
-  assert.equal(hanging.calls[0].signal, cut.signal, 'the turn\'s stop reaches the line\'s call');
+  assert.equal(hanging.calls[0].signal?.aborted, true, 'the turn\'s stop reaches the line\'s call');
   await stopped.settle();
 
   let release = () => {};
@@ -661,4 +662,41 @@ test('24.11.2026 (Konrad #390): while "auto" runs past the helper default a lane
   assert.equal(w.stored()?.effort, 'high', 'a lane measured fast is waited for');
   assert.equal(calls.length, 2);
   assert.ok(!lastLine(calls[1]).includes(BESIDE_LINE));
+});
+
+test('3.4.32: a line on a local model never runs beside a turn – one whose wait ran out is stopped, and on that slow lane no line starts beside the next turns', async () => {
+  const LOCAL = 'ollama:llama3.2:3b';
+  // Two ways the lines land on the PC's own model: "auto" sends them there (the router says so while the line routes), or Settings pins it.
+  for (const how of ['auto', 'pinned'] as const) {
+    const w = world({ models: [model(LUNA, 'small', 'GPT-6.1 Luna'), { ...model(LOCAL, 'local', 'Llama 3.2 3B'), provider: 'ollama' }] });
+    const events: Array<Record<string, unknown>> = [];
+    Object.assign(w.h.services, {
+      log: { debug() {}, warn() {}, error() {}, info: (message: string, data: Record<string, unknown>) => { if (message === 'subconscious route') events.push(data); } },
+      settings: { get: () => ({ profile: { name: 'Alex', timezone: 'UTC' }, routing: { allowPaidFallback: false, ...(how === 'pinned' ? { decision: LOCAL } : {}) } }) },
+    });
+    const calls: Call[] = [];
+    const runner: StructuredRunner = async (call) => {
+      calls.push(call);
+      if (how === 'auto') noteHelperRoute(w.h.services, { agent: { id: SYSTEM_ID }, text: 'x' } as never, { modelId: LOCAL, by: 'rules', reason: 'cheap chat · only local' } as never);
+      // a loaded PC: the local model answers only after minutes, or ends when its call is stopped
+      return new Promise((_resolve, reject) => call.signal?.addEventListener('abort', () => reject(new Error('stopped')), { once: true }));
+    };
+    const impl = new SubconsciousImpl({ services: () => w.h.services, runner });
+    mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    try {
+      const first = impl.beforeTurn({ agent: w.ada, thread: 'main', said: SAID });
+      await until(() => calls.length === 1, `${how}: the line before the first turn went out`);
+      mock.timers.tick(ROUTE_WAIT_MS);
+      await first;
+      // On the code before, the cut line ran on for up to 180 s beside the turn, on the same model the turn waited for.
+      assert.equal(calls[0].signal?.aborted, true, `${how}: the cut line is stopped`);
+      for (let i = 0; i < 3; i++) {
+        await impl.beforeTurn({ agent: w.ada, thread: 'main', said: SAID });
+        for (let j = 0; j < 200; j++) await flush();
+      }
+      await impl.settle();
+      assert.equal(calls.length, 1, `${how}: no line beside the next turns`);
+      assert.deepEqual(events.map((event) => event.outcome), ['cut: local model stopped', 'none: local model', 'none: local model', 'none: local model'], how);
+    } finally { mock.timers.reset(); }
+  }
 });

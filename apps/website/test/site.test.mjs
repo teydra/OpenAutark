@@ -269,8 +269,8 @@ test('after a version switch the built site names the previous release only in i
   assert.ok(!('analytics' in facts.privacy), 'no ambiguous analytics key');
   assert.equal(facts.privacy.individualTracking, false);
   assert.deepEqual(Object.keys(facts.privacy.anonymousUsageCounts).slice(0, 5), ['what', 'desktop', 'android', 'iphone', 'website']);
-  assert.match(facts.privacy.anonymousUsageCounts.desktop, /always on, no switch/);
-  assert.match(facts.privacy.anonymousUsageCounts.android, /switch under Settings/);
+  assert.match(facts.privacy.anonymousUsageCounts.desktop, /Count my use anonymously/);
+  assert.match(facts.privacy.anonymousUsageCounts.android, /Count my use anonymously/);
   assert.match(facts.privacy.anonymousUsageCounts.iphone, /sends no usage signal/);
   for (const f of ['llms.txt', 'llms-full.txt', 'facts.json']) assert.ok(!/no analytics/i.test(readFileSync(join(siteDir, f), 'utf8')), `${f}: no unqualified "no analytics"`);
 });
@@ -292,9 +292,22 @@ test('no page links to an installer file; the buttons lead to a page here or to 
   assert.ok(home(rel).includes(`href="${site.url}/get/windows" data-dl="windows"`), 'the home button starts the Windows download in one click (/get/windows)');
   assert.ok(!home(rel).includes('/download/windows/" data-dl="windows"'), 'the home button no longer goes through the Windows page first');
   for (const d of downloads) {
-    const target = d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.id === 'mac-zip' ? 'mac' : d.id}/`;
+    const target = d.id === 'checksums' ? release.asset(d.file) : `${site.url}/download/${d.page || d.id}/`;
     assert.doesNotMatch(target, /\.(?:exe|apk|dmg|AppImage|zip|msi)$/i, d.id);
   }
+});
+
+test('every download page the built files and facts name is a page that was built', () => {
+  const siteDir = join(root, 'dist', ...BASE.split('/').filter(Boolean));
+  const facts = JSON.parse(readFileSync(join(siteDir, 'facts.json'), 'utf8'));
+  const ids = new Set();
+  for (const d of Object.values(facts.downloads)) if (d.page.startsWith(`${site.url}/download/`)) ids.add(d.page.slice(site.url.length));
+  for (const f of [join(siteDir, 'llms.txt'), join(siteDir, 'llms-full.txt'), join(siteDir, 'facts.json'), join(root, 'dist', 'vercel.json')]) {
+    for (const m of readFileSync(f, 'utf8').matchAll(/\/download\/([a-z0-9-]+)\//g)) ids.add(`/download/${m[1]}/`);
+  }
+  assert.ok(ids.size >= 3, 'found the download pages');
+  for (const path of ids) assert.ok(existsSync(join(siteDir, path, 'index.html')), `${path} is built`);
+  assert.ok(!/download\/linux-deb\/|download\/mac-zip\//.test(readFileSync(join(siteDir, 'llms-full.txt'), 'utf8')), 'no link to a page that does not exist');
 });
 
 test('Android never asks to disable Play Protect and Windows explains how to verify the signer', () => {
@@ -395,7 +408,7 @@ test('macOS page names the local-network prompt and its Allow button; /access (i
 // Task 3.1.102: Linux opens with the mouse; the terminal line is a closed extra and no page asks for chmod.
 test('Linux: click steps under the download button, the terminal line closed under "Other ways to install", no chmod', () => {
   const linux = platformPages(rel).find((p) => p.slug === 'download/linux').html;
-  const order = ['data-dl="linux"', 'without a terminal</h2>', 'Zugriffsrechte', 'Der Datei erlauben sie als Programm auszuführen', 'Als Programm ausführbar', 'Nothing happens?', 'step 3', '<details class="more-ways">', 'install-linux.sh', '</details>', 'id="needs"'];
+  const order = ['data-dl="linux-deb"', 'data-dl="linux"', 'without a terminal</h2>', 'the .deb</h3>', 'autark-linux-x64.deb', 'Paket installieren', 'still says', 'the AppImage</h3>', 'Zugriffsrechte', 'Der Datei erlauben sie als Programm auszuführen', 'Als Programm ausführbar', 'Nothing happens?', 'step 3', '<details class="more-ways">', 'install-linux.sh', '</details>', 'id="needs"'];
   const from = linux.indexOf(order[0]); // the labels also stand in the HowTo data in <head>
   const at = order.map((s) => linux.indexOf(s, from));
   assert.ok(at.every((n, i) => n > (i ? at[i - 1] : -1)), `in this order: ${at}`);

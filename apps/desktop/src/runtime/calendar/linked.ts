@@ -37,6 +37,7 @@ export interface AskAnswer {
   entries?: PeerEntry[];
   /** op 'add': the appointment made there. */
   event?: { id: string; startAt: number; endAt: number };
+  stale?: { since?: number };
 }
 
 type Obj = Record<string, unknown>;
@@ -64,8 +65,9 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   }
   if (p.op !== 'busy' && p.op !== 'list') throw new WorkforceError('bad_request', 'Unknown calendar request.');
   if (!time(p.from) || !time(p.to) || p.to <= p.from || p.to - p.from > MAX_WINDOW) throw new WorkforceError('bad_request', 'Give from and to (at most 31 days).');
+  const stale = await s.calendarSources?.freshen([HUMAN_ID]); // the asking PC plans with this answer
   const local = localAvailability(s, HUMAN_ID, p.from, p.to);
-  const answer = facts(s, p.from, p.to, local);
+  const answer = { ...facts(s, p.from, p.to, local), ...(stale ? { stale } : {}) };
   if (p.op === 'busy' || link.kind === 'employee') return answer; // an employee's PC sees the company's free/busy only
   const entries: PeerEntry[] = (local.rows ?? []).slice(0, MAX_ENTRIES).map((row) => {
     let title = row.title ?? '';
@@ -91,6 +93,10 @@ export async function askPeer(s: Pick<RuntimeServices, 'devices'>, deviceId: str
   if (!online) throw new WorkforceError('unavailable', `${who.name} is offline (${who.pc}).`, { details: { deviceId, reachable: false } });
   const reply = await s.devices.call(deviceId, ASK_METHOD, params, signal);
   if (!plain(reply)) throw new WorkforceError('unavailable', `${who.pc} sent no calendar reply.`);
+  if (plain(reply.stale)) {
+    const since = time(reply.stale.since) ? ` Last successful sync: ${new Date(reply.stale.since).toISOString()}.` : '';
+    throw new WorkforceError('unavailable', `${who.pc}'s connected calendar could not be refreshed; appointments may be missing.${since}`);
+  }
   const hours = plain(reply.hours) && typeof reply.hours.start === 'string' && typeof reply.hours.end === 'string' ? { start: reply.hours.start, end: reply.hours.end } : undefined;
   const entries = Array.isArray(reply.entries)
     ? reply.entries.filter((entry): entry is PeerEntry => plain(entry) && typeof entry.title === 'string' && time(entry.startAt) && time(entry.endAt)).slice(0, MAX_ENTRIES)

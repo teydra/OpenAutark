@@ -1,6 +1,6 @@
-// Calls v3 (08.12.2026; workspace GLOBAL-CALLS.md): the ways into a running call through the real RPC table. Joining is the
-// default and never evicts the device holding the call; only the holder's own person moves it, and only when asked
-// (takeover) – another person's takeover joins instead, and calls.live offers the move to the holder's person only. A group's
+// Calls v3 (08.12.2026; workspace GLOBAL-CALLS.md) / 3.1.182: the ways into a running call through the real RPC table. Join
+// is the only way: another person's device joins beside and evicts nobody; the holder's own person joining on another
+// device takes the call there (one audio leg per person) – an older page's takeover flag changes nothing. A group's
 // call is its members'; a standalone room adds the person who comes in. The default company room holds a call of people
 // with no agent in it: its hub entry opens, calls.live lists the person, and chat.call {room} joins it instead of "Nobody".
 // The door (call-door.ts) at this table: membership and the chat's running call hold for a line said live as for calls.start,
@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord, type CallMember, type LiveCall } from '../../../src/shared/model/call.ts';
+import { audioLegs } from '../../../src/shared/model/call-audio.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { callRoster } from '../../../src/runtime/calls/live/call-people.ts';
@@ -50,13 +51,13 @@ function setup(t: { after: (fn: () => void) => void }) {
 
 const human = (f: ReturnType<typeof setup>['f'], chatId: string) => f.chats.members(chatId).some((m) => m.memberId === HUMAN_ID && m.leftAt === undefined);
 
-test('another person\'s takeover joins: the holder stays, calls.live offers them no move', async (t) => {
+test('another person\'s join (also with an older page\'s takeover flag) evicts nobody: the holder stays', async (t) => {
   const { f, owner, phone, rowOf, record, live } = setup(t);
   const chat = f.chats.create({ agentIds: ['ag_alex'], createdBy: HUMAN_ID });
   const { callId } = await phone.call<{ callId: string }>('calls.start', { conversationId: chat.id });
   // the call's holder is someone else (as a synced row of a colleague's PC would show it)
   writeCallRow(f.services as RuntimeServices, rowOf(chat.id, callId).id, (row) => ({ ...row, personId: 'user:9', person: 'Sam' }));
-  assert.equal((await live(owner)).find((call) => call.callId === callId)?.move, undefined, 'not the holder\'s person: no move offered');
+  assert.equal('move' in ((await live(owner)).find((call) => call.callId === callId) ?? {}), false, 'calls.live offers no move');
   const answer = await owner.call<{ callId: string; holder: string; joined?: boolean }>('calls.start', { conversationId: chat.id, callId, takeover: true });
   assert.equal(answer.callId, callId);
   assert.equal(record(chat.id, callId).participant, 'device:dev_phone', 'nobody is evicted');
@@ -64,18 +65,21 @@ test('another person\'s takeover joins: the holder stays, calls.live offers them
   assert.equal(record(chat.id, callId).personId, 'user:9');
 });
 
-test('the same person moves the call only when asked: a plain start joins, takeover moves it here', async (t) => {
-  const { f, owner, phone, record, live } = setup(t);
+test('3.1.182: the same person joining on another device takes the sound there – no button; the earlier device stays in, quiet', async (t) => {
+  const { f, owner, phone, record } = setup(t);
   const chat = f.chats.create({ agentIds: ['ag_alex'], createdBy: HUMAN_ID });
   const { callId } = await phone.call<{ callId: string }>('calls.start', { conversationId: chat.id });
-  await owner.call('calls.start', { conversationId: chat.id }); // no callId: the chat's running call, joined
-  assert.equal(record(chat.id, callId).participant, 'device:dev_phone', 'joining evicts nobody');
-  assert.deepEqual(record(chat.id, callId).joined?.map((leg) => leg.participant), ['device:pc']);
-  assert.equal((await live(owner)).find((call) => call.callId === callId)?.move, true, 'the holder\'s person may move it');
-  await owner.call('calls.start', { conversationId: chat.id, callId, takeover: true });
-  assert.equal(record(chat.id, callId).participant, 'device:pc', 'moved here');
-  assert.equal(record(chat.id, callId).endedAt, undefined);
-  assert.equal((record(chat.id, callId).joined ?? []).some((leg) => leg.participant === 'device:pc'), false, 'the window is the holder now, not a second leg of itself');
+  const answer = await owner.call<{ callId: string; holder: string; joined?: boolean }>('calls.start', { conversationId: chat.id }); // no callId: the chat's running call
+  assert.equal(answer.callId, callId, 'the same call, no second row');
+  assert.equal(answer.joined, undefined, 'this device holds the call\'s audio now');
+  assert.equal(record(chat.id, callId).participant, 'device:pc', 'the voice came here');
+  assert.equal(record(chat.id, callId).endedAt, undefined, 'the call goes on');
+  assert.deepEqual(record(chat.id, callId).joined?.map((leg) => leg.participant), ['device:dev_phone'], 'the phone stays in as a quiet leg: one sound per person, no echo');
+  await phone.call('calls.start', { conversationId: chat.id, callId });
+  assert.equal(record(chat.id, callId).participant, 'device:dev_phone', 'a join on the phone brings the sound back');
+  assert.deepEqual(record(chat.id, callId).joined?.map((leg) => leg.participant), ['device:pc'], 'and the PC is the quiet one');
+  await phone.call('calls.end', { callId });
+  assert.ok(record(chat.id, callId).endedAt !== undefined, 'a hang-up where the sound is ends the person\'s quiet legs too');
 });
 
 test('a group\'s call is its members\': an outsider is refused, in calls.start and calls.realtimeOpen', async (t) => {
@@ -142,7 +146,9 @@ test('one door: a live line and a start of another chat member never make a seco
   const { callId } = await phone.call<{ callId: string }>('calls.start', { conversationId: chat.id });
   await owner.call('messages.send', { conversationId: chat.id, body: 'Hallo', speech: { source: 'endpoint', live: true } });
   assert.equal(rows(chat.id), 1, 'the live line joined the running call');
-  assert.deepEqual(record(chat.id, callId).joined?.map((leg) => leg.participant), ['device:pc']);
+  assert.equal(record(chat.id, callId).participant, 'device:dev_phone', 'a speech line takes nothing: the phone still holds the call and has the sound');
+  assert.deepEqual(record(chat.id, callId).joined?.map((leg) => leg.participant), ['device:pc'], 'the PC joined quietly');
+  assert.deepEqual([...audioLegs(record(chat.id, callId))], ['/device:dev_phone'], 'the sound stays on the phone');
 
   const group = f.chats.create({ agentIds: ['ag_alex', 'ag_sam'], createdBy: HUMAN_ID });
   f.chats.setMembers(group.id, { remove: [HUMAN_ID] }, 'ag_alex', { quiet: true });

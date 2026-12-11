@@ -23,6 +23,7 @@ import { heldTakes } from '../blocks/ui/media-devices.ts';
 import { cancelDictation, dictateIntoDraft, dictating, dictationStarting, stopVoice, transcribing } from '../chat/composer/voice.ts';
 import { realtimeChat, realtimePhase, stopRealtime } from '../chat/call/realtime-call.ts';
 import { onNative, sendNative } from '../pwa/native-port.ts';
+import { watchUsageCount } from '../pwa/usage-sync.ts';
 import { recordingLive, stopRecordings } from '../blocks/ui/recorder.ts';
 import { changeNotifier, isPhoneUpdateReady, isRestartReady } from './readiness.ts';
 import { follow, reportToApp, voiceSignals } from './voice-live.ts';
@@ -124,6 +125,7 @@ export function startDesktopBridge(): void {
     };
     reportToApp(voice.kind, { send: sendNative, onPort: (fn) => onNative('port', fn), onVisible }, voice.connected);
     onNative('voice.stop', stopAllVoice);
+    watchUsageCount(); // the Android app's copy of "Count my use anonymously" follows the PC's one value
     // Answer the current native install check with fresh state, not the last voice/draft event it happened to see.
     onNative('update.idle', ({ id }) => {
       if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) return;

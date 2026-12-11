@@ -61,7 +61,7 @@ public final class PairScreens {
     /** Optional: paints the system bar strips (CSS colours top, bottom) for each level, e.g. SystemBars::apply. */
     public static void bars(BiConsumer<String, String> paint) { bars = paint; }
 
-    /** Optional (owner 25.11.2026): the anonymous usage count's switch on level 1 – its state and what a tap on it does; null shows no row. */
+    /** Optional (owner 25.11.2026): the anonymous usage count's switch on level 1 (its tick is pending until the PC's setting hears it, ui/pwa/usage-sync.ts) – its state and what a tap on it does; null shows no row. */
     public static void usage(BooleanSupplier on, Consumer<Boolean> set) { usageOn = on; usageSet = set; }
 
     /** Optional: what "How feedback works" on level 1 plays (MainActivity: the feedback video); null shows no link. */
@@ -145,7 +145,7 @@ public final class PairScreens {
         Runnable play = tour;
         if (play != null) page.addView(look.quiet("How feedback works", look.link, play), look.spaced(8, 0));
         page.addView(new View(activity), PairLook.fill());
-        if (usageOn != null && usageSet != null) page.addView(look.check("Anonymous usage count", UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
+        if (usageOn != null && usageSet != null) page.addView(look.check(UsageText.TITLE, UsageText.SENTENCE, usageOn.getAsBoolean(), usageSet), look.spaced(8, 0));
         page.addView(slot(), PairLook.row(look.dp(64)));
         page.addView(look.primary("Scan QR code", PairScreens::scan), PairLook.row(look.dp(56)));
         page.addView(look.quiet("Enter a code instead", look.link, PairScreens::code), look.spaced(8, 0));

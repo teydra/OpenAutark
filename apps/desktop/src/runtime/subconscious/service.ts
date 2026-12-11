@@ -51,6 +51,8 @@ import { chooseToolTimeout } from './tool-timeout.ts';
 import type { ToolTimeoutInput } from '../tools/timeout.ts';
 import { KvRepo } from '../store/kv.ts';
 import { HELPER_FAST_MS, helperAway, noteHelperTime } from '../routing/helper-default.ts';
+import { sourceOf } from '../routing/model-facts.ts';
+import { chosenFor, isProviderChoice } from '../../shared/model/models-uses.ts';
 
 /** The time limit of one helper call (a cold CLI start on a loaded 8 GB PC took up to 200 s to its first request, q2m live 02.11.2026). */
 const CALL_MS = 180_000;
@@ -169,6 +171,21 @@ export class SubconsciousImpl implements Subconscious {
     return sorted[Math.floor(sorted.length / 2)] < FAST_MS ? 'wait' : 'beside';
   }
 
+  /** The model the lines run on as far as known now: a Decisions model chosen in Settings, else where "auto" sends them, else the last that answered. */
+  private laneNow(services: RuntimeServices): string {
+    let pinned: string | undefined;
+    try { const chosen = chosenFor(services.settings.get().routing, 'decision'); pinned = chosen && !isProviderChoice(chosen) ? chosen : undefined; } catch { /* none */ }
+    return pinned ?? helperAway(services) ?? this.lane;
+  }
+
+  /** 3.4.32: whether that model runs on this PC (a local runtime – the turn's own model shares its processor). */
+  private onThisPc(services: RuntimeServices): boolean {
+    const lane = this.laneNow(services);
+    let model;
+    try { model = lane ? services.catalog.get(lane) : undefined; } catch { return false; }
+    return model ? sourceOf(model) === 'local' : false;
+  }
+
   /** One more call took `ms` on the lane of the model that answered it (`by`; a cut call: the lane it was sent on). */
   private took(ms: number, by?: string): void {
     this.lane = by ?? this.lane;
@@ -202,9 +219,15 @@ export class SubconsciousImpl implements Subconscious {
       if (!this.minds.ready(input.agent.id)) return [];
       const started = Date.now();
       const pace = input.callId ? 'beside' : this.pace(services); // FIXES-3 D2: a turn a running call hands over starts at once, as on a slow lane
+      // 3.4.32 (10.12.2026, a loaded PC with only a local model: 3 of 3 lines ran beside the person's turn, held its model up for
+      // 3 of 9 minutes and were cut at CALL_MS with nothing kept): a local model is this PC's own processor, which the turn needs.
+      // Its line never runs beside a turn – none starts, and one whose wait ran out is stopped and counts as slow.
+      if (pace === 'beside' && this.onThisPc(services)) { this.logRoute(input.agent.id, wake.from, 'none: local model', 0, {}, {}); return []; }
+      const stop = new AbortController();
+      const signal = input.signal ? AbortSignal.any([input.signal, stop.signal]) : stop.signal;
       const line = this.minds.look({
         agent: input.agent, ...(input.conversationId ? { conversationId: input.conversationId } : {}), thread: input.thread, said: wake.said, from: wake.from,
-        ...(input.mode ? { mode: input.mode } : {}), ...(held ? { held: true } : {}), ...(pace === 'beside' ? { beside: true } : {}), ...(input.signal ? { signal: input.signal } : {}),
+        ...(input.mode ? { mode: input.mode } : {}), ...(held ? { held: true } : {}), ...(pace === 'beside' ? { beside: true } : {}), signal,
       });
       this.track(line);
       // A line the turn does not wait for (or whose wait ran out) still keeps its notes; its pointers reach the thread's next turn and its effort is dropped.
@@ -224,7 +247,11 @@ export class SubconsciousImpl implements Subconscious {
       const stopped = new Promise<'cut'>((resolve) => input.signal?.addEventListener('abort', () => resolve('cut'), { once: true }));
       const look = await Promise.race([line, waited, stopped]).finally(() => clearTimeout(timer));
       if (look === 'cut') {
-        if (!input.signal?.aborted) void line.then((answer) => late(answer, 'cut'));
+        if (!input.signal?.aborted && this.onThisPc(services)) {
+          stop.abort();
+          this.took(Date.now() - started, this.laneNow(services) || undefined);
+          this.logRoute(input.agent.id, wake.from, 'cut: local model stopped', Date.now() - started, {}, {});
+        } else if (!input.signal?.aborted) void line.then((answer) => late(answer, 'cut'));
         else this.logRoute(input.agent.id, wake.from, 'cut', Date.now() - started, {}, {});
         return [];
       }

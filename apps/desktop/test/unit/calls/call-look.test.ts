@@ -72,7 +72,8 @@ test('what a device shows lives on its leg: calls.share sets and clears it; leav
   assert.equal(mine.device, 'pc');
   const phone = await f.joinPhone();
   await f.share(phone, 'camera');
-  assert.deepEqual(f.parts.log.shares(f.callId).map((one) => [one.device, one.kind]), [['pc', 'screen'], [PHONE.kind === 'device' ? PHONE.deviceId : '', 'camera']]);
+  // 3.1.182: the phone's join took the sound; the PC stays in as the person's quiet leg and still shows its screen
+  assert.deepEqual(f.parts.log.shares(f.callId).map((one) => [one.device, one.kind]), [[PHONE.kind === 'device' ? PHONE.deviceId : '', 'camera'], ['pc', 'screen']]);
   await f.share(f.owner, null);
   assert.deepEqual(f.parts.log.shares(f.callId).map((one) => one.kind), ['camera']);
   await phone.call('calls.start', { conversationId: f.chat.id, callId: f.callId });
@@ -95,16 +96,16 @@ test('the screens hear what the PC holds (CallLiveState.shares): after calls.sha
   assert.deepEqual(told.at(-1), ['pc'], 'said before calls.share answers');
   const phone = await f.joinPhone();
   await f.share(phone, 'camera');
-  assert.deepEqual(await now(), ['pc', phoneKey]);
-  await f.owner.call('calls.end', { callId: f.callId }); // the holder leaves, the call goes on with the phone
+  assert.deepEqual(await now(), [phoneKey, 'pc'], 'the phone holds the sound, the quiet PC still shows');
+  await f.owner.call('calls.end', { callId: f.callId }); // the quiet PC leaves, the call goes on with the phone
   assert.deepEqual(await now(), [phoneKey]);
   assert.deepEqual(told.at(-1), [phoneKey]);
   await f.owner.call('calls.start', { conversationId: f.chat.id, callId: f.callId, join: true });
   assert.deepEqual(await now(), [phoneKey], 'in again without its share');
   await f.share(f.owner, 'screen');
   assert.deepEqual((await now())?.sort(), ['pc', phoneKey].sort());
-  await f.owner.call('calls.end', { callId: f.callId }); // a joined device leaves
-  assert.deepEqual(await now(), [phoneKey]);
+  await f.owner.call('calls.end', { callId: f.callId }); // 3.1.182: the PC's Join took the sound back – its hang-up ends the quiet phone too
+  assert.equal(await now(), undefined, 'the call ended: nothing is shown');
 });
 
 test('a change from the live to the free voice keeps the share: call.look still finds it', async (t) => {
@@ -125,7 +126,7 @@ test('a change from the live to the free voice keeps the share: call.look still 
   await f.owner.call('calls.start', { conversationId: f.chat.id });
   await lookAt(f.owner, 'pc');
   await f.share(f.owner, null);
-  // a device that was beside the call moves it to itself for the live voice (its leg is made anew), which then fails
+  // the phone's join takes the sound (an older page's takeover flag changes nothing; its leg is made anew), the live voice then fails
   const phone = await f.joinPhone();
   await f.share(phone, 'camera');
   await phone.call('calls.start', { conversationId: f.chat.id, callId: f.callId, takeover: true });
@@ -225,7 +226,9 @@ test('several show: without `who` it names them, by the same labels `who` takes'
   const phone = await f.joinPhone();
   await f.share(f.owner, 'screen');
   await f.share(phone, 'camera');
-  const [pc, mobile] = f.parts.log.shares(f.callId);
+  const shares = f.parts.log.shares(f.callId);
+  const pc = shares.find((one) => one.kind === 'screen')!;
+  const mobile = shares.find((one) => one.kind === 'camera')!;
   const both = textOf(await f.run());
   assert.ok(both.includes(`${pc.name} (screen)`) && both.includes(`${mobile.name} (camera)`), both);
   assert.match(textOf(await f.run({ who: 'nobody' })), /Nothing is shared by "nobody"\. Name one as who:/);

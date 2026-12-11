@@ -8,6 +8,7 @@
 // Owns: the page list and the search text. Never: renders page content or header markup.
 
 import { signal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
 import { Icon } from '../lib/icons.tsx';
 import type { HeaderProps } from '../lib/header.tsx';
 import { isMobile, platform } from '../lib/platform.ts';
@@ -22,6 +23,18 @@ import { settingsWords, wantSettingsWords } from './settings-words.ts';
 export const settingsSearch = signal('');
 /** The search field is open (it stays open while it holds text). */
 const searchOpen = signal(false);
+
+/**
+ * 11.12.2026 (0.3.51 check: a search typed once still hid most pages the next time Settings opened): when the page list or a
+ * page goes (unmount of SettingsNav or Settings.tsx) and Settings itself was left, its search goes too. Moving between the
+ * phone's list and a page keeps it; the palette's "Settings › … holds" sets the search before it opens Settings, so it stays.
+ */
+export function leftSettings(): void {
+  if (route.value.view === 'settings') return;
+  settingsSearch.value = '';
+  searchOpen.value = false;
+  wantSettingsWords(false);
+}
 
 /** The Settings header: "Settings" and the magnifier, whose field takes the title's place. */
 export function settingsNavHeader(): HeaderProps {
@@ -44,6 +57,7 @@ export function settingsNavHeader(): HeaderProps {
 }
 
 export function SettingsNav() {
+  useEffect(() => leftSettings, []);
   // The phone's list shows only while no page is open: nothing is highlighted there.
   const current = route.value.view === 'settings' && !isMobile.value ? resolveVisibleSection(route.value.section, can).id : null;
   const found = new Set(searchSections(settingsSearch.value, visibleSections(can), settingsWords.value).map((section) => section.id));

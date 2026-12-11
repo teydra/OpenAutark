@@ -10,6 +10,7 @@
 @import "./call.css"; /* B-085: the floating call card and a call's row in the chat */
 @import "./calls.css"; /* Calls rebuilt 07.12.2026: the call sheet, in-call screen, pill, incoming card, Calls page */
 @import "./call-floor.css"; /* Meetings with AIs F2: who is next and who wants to speak in a call */
+@import "./meeting.css"; /* 3.1.184: a room's meeting screen, its bar in the chat, the meeting cards */
 @import "./chat-tree.css"; /* B-078: sub-chats under their parent */
 @import "./chat-area.css"; /* B-072: a chat's area – its tabs above the messages */
 @import "./live-bar.css"; /* 13.11.2026: who works for the chat, above the composer */

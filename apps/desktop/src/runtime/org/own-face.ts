@@ -5,25 +5,44 @@
 // no line in a chat and no ping to the person. Its key is stable – `face-voice:<agentId>` – so an agent gets it once, however
 // often a start runs, and a task the agent finished or the person dropped is not made again. The agent does the work in its own run
 // with the agent-portrait skill: a look line (agents.update look) and the portrait (media.image or its engine's image tool).
+// No step of it needs a shell or a permission (Konrad 10.12.2026: in Secure mode a dice roll in the shell asked the person,
+// and their first question waited behind that ask): the app rolls the portrait's dice into the task and picks the voice
+// (agents.update voice "auto").
 // A photo the person chose is never replaced (tools/builtin/agent-avatar.ts personPhoto): an agent with a photo and a voice gets no task,
-// one with a photo and no voice gets the task for its voice only. The voice is the last step of the same skill (agents.voices lists what
-// this company's calls can speak and who has which; agents.update voice sets it).
+// one with a photo and no voice gets the task for its voice only. The voice is the last step of the same skill (agents.update
+// voice "auto": the app picks one of this company's calls that no teammate has).
 // The task starts in a short wait (FACE_START_MS, staggered for a whole team): a portrait takes minutes, and the person's first chat
-// with a new agent must not stand behind it; the follow-up at the end of the wait wakes the agent, which sets the task open.
+// with a new agent must not stand behind it. It is a delayed start (`opens`, tasks/follow-up.ts): at the end of the wait the task
+// is open by itself and the agent is woken – a plain follow-up left it waiting, and agents read that as "not yet" (10.12.2026).
+// A new company's first answer never waits on this: until an agent has finished a first reply (onboarding/first-answer.ts)
+// the wait has no time at all; that reply runs the company open's function again (main.ts), which sets it.
 // "Make a new portrait" (Settings › agent) is the SAME task, made by the same function with an `again` stamp: a fresh key, no wait.
 // Owns: when an agent needs the task, its words and its key. Never: draws a portrait, changes an avatar or a look, or wakes
 // an agent that lives on another PC.
 
-import { HUMAN_ID } from '../../shared/ids.ts';
+import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { ORIGINS } from '../../shared/model/origin.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
+import { firstAnswered } from '../onboarding/first-answer.ts';
 
 export type FaceServices = Pick<RuntimeServices, 'tasks' | 'org' | 'db' | 'log' | 'clock'>;
 
 /** How long the task waits before the agent starts, and the step between agents when a whole team gets it (the company open). */
 export const FACE_START_MS = 5 * 60_000;
 export const FACE_STAGGER_MS = 90_000;
+
+/** Why the task waits before its start – and how a task from 0.3.44, made without `opens`, is told apart from a wait the agent set. */
+export const FACE_WAIT_WHY = 'it starts in a few minutes, so my first chat is not held up';
+
+/**
+ * The portrait's dice (skill agent-portrait step 2): its lists and how many sparks each has. The app rolls them – a model
+ * picks the same few by itself, and a shell roll asks the person for permission in Secure mode.
+ */
+export const PORTRAIT_DICE = { hair: 36, clothing: 32, artefact: 32, vibe: 16, age: 12, build: 12 } as const;
+
+const rollDice = (): string => Object.entries(PORTRAIT_DICE).map(([list, sparks]) => `${list} ${1 + Math.floor(Math.random() * sparks)}`).join(', ');
 
 /** The one key of an agent's face-and-voice task (tasks.client_id): never a second task for the same agent. */
 export const faceTaskKey = (agentId: string): string => `face-voice:${agentId}`;
@@ -51,7 +70,9 @@ export function needsFace(agent: Agent): boolean { return agent.avatar.kind !== 
  */
 export function faceTaskNotes(asked: boolean, agent: Agent): string {
   const needs = [...(needsFace(agent) ? ['face'] : []), ...(needsVoice(agent) ? ['voice'] : [])].join(' and ');
-  return ['Open the skill agent-portrait and follow it.', asked ? 'The person asked me for a new portrait.' : `I have no ${needs} of my own yet; this task is mine, the person is not asked.`].join('\n');
+  const why = asked ? 'The person asked me for a new portrait.' : `I have no ${needs} of my own yet; this task is mine, the person is not asked.`;
+  const dice = asked || needsFace(agent) ? [`Dice the app rolled for my portrait: ${rollDice()}.`] : [];
+  return ['Open the skill agent-portrait and follow it.', why, ...dice].join('\n');
 }
 
 /**
@@ -67,13 +88,20 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
   try {
     if (homeElsewhere(s, agent.id)) return undefined; // its home PC makes it when that PC runs this version
     const asked = again !== undefined;
+    // Before the first answer there is no face task at all: the first-answer callback (main.ts) gives the whole team theirs.
+    if (!asked && !firstAnswered(s)) return undefined;
+    const start = { until: s.clock.now() + startInMs };
     const view = s.tasks.create({
       title: asked ? NEW_PORTRAIT_TITLE : !needsVoice(agent) ? FACE_ONLY_TITLE : !needsFace(agent) ? VOICE_ONLY_TITLE : FACE_TASK_TITLE,
       notes: faceTaskNotes(asked, agent), createdBy: asked ? HUMAN_ID : agent.id, assigneeKind: 'agent', assigneeId: agent.id,
       doneWhen: asked || !needsVoice(agent) ? 'agents.list shows my avatar as image and my look line.' : needsFace(agent) ? 'agents.list shows my avatar as image, my look line and my voice.' : 'agents.list shows my voice.',
-      ...(asked ? {} : { waitingOn: { on: 'outside' as const, why: 'it starts in a few minutes, so my first chat is not held up', until: s.clock.now() + startInMs } }),
-      origin: { source: 'system', label: 'Face and voice' },
+      ...(asked ? {} : { waitingOn: { on: 'outside' as const, why: FACE_WAIT_WHY, ...start, opens: true as const } }),
+      origin: ORIGINS.faceAndVoice,
     }, { clientId: asked ? newPortraitKey(agent.id, again) : faceTaskKey(agent.id) });
+    // A 0.3.44 task without `opens` (its time passed, a follow-up note went out and the task stayed waiting) gets a start.
+    // Staggered again, so a whole team does not draw at once.
+    const wait = view.status === 'waiting' ? view.waitingOn : undefined;
+    if (wait?.why === FACE_WAIT_WHY && !wait.opens) s.tasks.update(view.id, { status: 'waiting', waitingOn: { on: wait.on, why: wait.why, ...start, opens: true } }, SYSTEM_ID);
     return view.id;
   } catch (error) {
     s.log.warn('face task not made', { agentId: agent.id, error: String(error) });
@@ -81,7 +109,7 @@ export function giveOwnFaceTask(s: FaceServices, agent: Agent, options: { startI
   }
 }
 
-/** The company open (main.ts): the task for every active agent that needs one (an agent that has one keeps it); how many tasks it came to. */
+/** The company open and its first answer (main.ts): the task for every active agent that needs one (an agent that has one keeps it); how many tasks it came to. */
 export function giveTeamFaceTasks(s: FaceServices): number {
   let given = 0;
   for (const agent of s.org.list()) if (giveOwnFaceTask(s, agent, { startInMs: FACE_START_MS + given * FACE_STAGGER_MS })) given++; // one after the other: 20 agents are not 20 image runs at once

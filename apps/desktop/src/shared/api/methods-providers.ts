@@ -31,7 +31,7 @@ declare module '../api/methods.ts' {
     'accounts.running': { params: void; result: Record<string, number> }; // 06.12.2026: running turns per account id on this PC (Settings › Models "Running now")
     'accounts.detect': { params: { force?: boolean } | void; result: DetectionReport };
     'accounts.add': { params: { provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string; envVar?: string; detected?: boolean }; result: Account & { signInUrl?: string } & AwaySignIn }; // apiKey: typed, or a handle secret://<id> of the catalog (the account then only names that entry); PR5: envVar = key variable name, detected = "Add again"; B-051: signInUrl = the page the CLI's sign-in printed (when it did within a few seconds)
-    'accounts.update': { params: { id: string; label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean }; result: Account }; // B-083 credits: the key holds a plan's monthly API credits (used like a plan)
+    'accounts.update': { params: { id: string; label?: string; priority?: number; enabled?: boolean; credits?: boolean; extraUsage?: boolean; thisPcOnly?: boolean; planVoice?: boolean; apiKey?: string }; result: Account }; // apiKey (24.4.82): a new key (typed, or secret://<id>) for a key connection – same account, checked at once // B-083 credits: the key holds a plan's monthly API credits (used like a plan)
     'accounts.creditApproval': { params: { id: string; action: 'prepare' | 'confirm' | 'revoke'; confirmation?: string }; result: { confirmation?: string } };
     /** 17.11.2026: "Use" – the offered plan login (DetectionReport.found) becomes an account here, switched on and checked; only the person (a window, the phone, a `wf` by hand), never an agent. */
     'accounts.useFound': { params: { key: string; thisPcOnly?: boolean }; result: Account }; // `thisPcOnly` (default false since 0.3.20 – Konrad #830): false: the account goes to all PCs of the company; true: it stays on this PC
@@ -48,8 +48,10 @@ declare module '../api/methods.ts' {
     /** B-051, owner: one tiny real tool-less turn on this account (first run's "Works – answered in 2 s"). One that costs
      *  money is only checked for free (paid use is off). */
     'accounts.try': { params: { id: string }; result: AccountTry };
-    /** B-044 (MODELS-ACCOUNTS), owner: lists an API endpoint's model ids before it is saved; the key (typed, or a handle secret://<id>) is used for this call only. */
-    'accounts.test': { params: { provider: ProviderId; baseUrl?: string; apiKey?: string }; result: { models: string[] } };
+    /** B-044 (MODELS-ACCOUNTS), owner: before an API endpoint is saved, lists its model ids and sends one tiny chat message on the model a chat would take
+     *  (`answered`); a refusal is the call's error. `allowPaid`: the person's own click, for a key billed per use while paid use is off – else `untried`.
+     *  The key (typed, or a handle secret://<id>) is used for this call only. */
+    'accounts.test': { params: { provider: ProviderId; baseUrl?: string; apiKey?: string; allowPaid?: boolean }; result: { models: string[]; answered?: string; untried?: 'paid' } };
     /**
      * B-044 (MODELS-ACCOUNTS), owner, after the person confirmed: redeems one banked Codex rate-limit
      * reset (`creditId`, else the next available one). `outcome` is the Codex app server's answer

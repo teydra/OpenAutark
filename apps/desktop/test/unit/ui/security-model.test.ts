@@ -101,7 +101,7 @@ test('the choices per switch, the values\' words and the lists', () => {
   assert.deepEqual([cleanSite('https://WWW.Example.com/a?b'), cleanSite('example.org'), cleanSite('docs.example.org:8443'), cleanSite('[::1]')], ['example.com', 'example.org', 'docs.example.org', '::1']);
   assert.deepEqual([cleanSite(''), cleanSite('two words'), cleanSite('file:///etc/passwd'), cleanSite('data:text/html,x')], [null, null, null, null]);
   assert.equal(placeName({ kind: 'site', value: 'example.com' }), 'example.com');
-  assert.deepEqual(answerOptions({ capability: 'web', place: { kind: 'site', value: 'example.com' } }).map((option) => option.label), ['Allow once', 'Always: Web', 'Always: example.com', 'Decline']);
+  assert.deepEqual(answerOptions({ capability: 'web', place: { kind: 'site', value: 'example.com' } }).map((option) => option.label), ['Allow once', 'Always: Web', 'Always: example.com', 'No']);
   // Konrad 25.11.2026: commands open in Secure mode reads past the folder rules – the row says so
   assert.equal(switchHint('secure', 'commands', 'yes'), COMMANDS_OPEN_HINT);
   assert.equal(COMMANDS_OPEN_HINT, 'Open: commands run without asking and can read any file or send data anywhere this user can, including keys');
@@ -153,7 +153,7 @@ test('folders and apps typed or picked are cleaned; a list takes an entry once',
 test('a waiting request offers the to-do\'s answers: once, always the setting, always the place, decline', () => {
   const folder = answerOptions({ capability: 'read', place: { kind: 'folder', value: 'C:\\Users\\Ada\\Taxes\\' } });
   assert.deepEqual(folder.map((option) => option.answer), ['once', 'setting', 'place', 'decline']);
-  assert.deepEqual(folder.map((option) => option.label), ['Allow once', 'Always: Reading files', 'Always: Taxes', 'Decline']);
+  assert.deepEqual(folder.map((option) => option.label), ['Allow once', 'Always: Reading files', 'Always: Taxes', 'No']);
   assert.equal(folder[2].title, 'C:\\Users\\Ada\\Taxes\\', 'the full place as the tooltip');
   assert.deepEqual(answerOptions({ capability: 'commands' }).map((option) => option.answer), ['once', 'setting', 'decline'], 'no place, no place answer');
   assert.equal(placeName({ kind: 'app', value: 'excel' }), 'excel');

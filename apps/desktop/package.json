@@ -2,7 +2,7 @@
   "name": "autark",
   "productName": "Autark",
   "desktopName": "autark.desktop",
-  "version": "0.3.47",
+  "version": "0.3.51",
   "private": true,
   "description": "Local-first AI workforce: agents, chats, tasks and a calm to-do list",
   "author": "Teydra",
@@ -21,7 +21,7 @@
     "build:mac-helper": "node scripts/build-mac-helper.mjs",
     "boundaries": "node scripts/check-boundaries.mjs",
     "test": "node --test --test-concurrency=2 \"test/unit/**/*.test.ts\"",
-    "test:ui": "node scripts/build.mjs && node --test --test-concurrency=1 \"test/ui/**/*.test.mjs\"",
+    "test:ui": "node scripts/build.mjs && node --test --test-concurrency=1 --import ./test/ui/lib/env.mjs \"test/ui/**/*.test.mjs\"",
     "test:e2e": "node --test --test-concurrency=1 \"test/e2e/**/*.test.mjs\"",
     "test:real-rtc": "node --test --test-concurrency=1 test/native/rendezvous/rtc-guards.test.ts test/native/rendezvous/pc-rtc.test.ts",
     "test:native-tcp": "node --test --test-concurrency=1 test/native/http/listen-ports.test.ts test/native/http/listen-companies.test.ts",
@@ -174,7 +174,8 @@
         "libuuid1",
         "libsecret-1-0",
         "libgbm1",
-        "libasound2t64 | libasound2"
+        "libasound2t64 | libasound2",
+        "curl"
       ],
       "recommends": [
         "libayatana-appindicator3-1 | libappindicator3-1",
@@ -182,7 +183,9 @@
       ],
       "fpm": [
         "resources/linux/com.teydralab.workforce.metainfo.xml=/usr/share/metainfo/com.teydralab.workforce.metainfo.xml",
-        "assets/linux-icon-512.png=/usr/share/icons/hicolor/512x512/apps/autark.png"
+        "assets/linux-icon-512.png=/usr/share/icons/hicolor/512x512/apps/autark.png",
+        "resources/linux/autark-update=/usr/lib/autark/update",
+        "resources/linux/com.teydralab.workforce.update.policy=/usr/share/polkit-1/actions/com.teydralab.workforce.update.policy"
       ]
     }
   }

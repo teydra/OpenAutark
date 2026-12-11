@@ -13,6 +13,7 @@
 // fixed (fire.ts postKey), an interval is stored anchored (so every PC computes the same occurrences), a post already in
 // the chat from another PC is not sent again (`posted`), and after a start, a resume or a clock jump they wait SETTLE_MS
 // (`settleUntil`) so the sync can bring what another PC sent, paused or changed meanwhile.
+// 3.4.53: a watch (spec.watch) has no time – it stays active without next_at and fires through runtime/watch/fire.ts.
 // Owns: schedule CRUD, timing and firing. Never: runs agents (the dispatcher claims wakes).
 
 import { HUMAN_ID, newId } from '../../shared/ids.ts';
@@ -183,7 +184,7 @@ export class SchedulerImpl implements Scheduler {
     if (input.conversationId) schedule.conversationId = input.conversationId;
     if (input.taskId) schedule.taskId = input.taskId;
     const first = this.firstFire(schedule.spec, now);
-    if (first === undefined) schedule.active = false; else schedule.nextAt = first;
+    if (first !== undefined) schedule.nextAt = first; else if (!schedule.spec.watch) schedule.active = false; // a watch has no time (runtime/watch)
     this.repo.insert(schedule);
     const shown = this.shown(schedule);
     this.s.bus.emit('schedule.upserted', shown);
@@ -213,7 +214,7 @@ export class SchedulerImpl implements Scheduler {
     if (patch.spec || patch.active === true) {
       const next = this.firstFire(schedule.spec, this.s.clock.now());
       const exhausted = schedule.spec.maxRuns !== undefined && schedule.runs >= schedule.spec.maxRuns;
-      if (next === undefined || exhausted) { schedule.active = false; delete schedule.nextAt; } else schedule.nextAt = next;
+      if ((next === undefined && !schedule.spec.watch) || exhausted) { schedule.active = false; delete schedule.nextAt; } else if (next !== undefined) schedule.nextAt = next;
     }
     this.repo.save(schedule);
     const shown = this.shown(schedule);
@@ -307,7 +308,7 @@ export class SchedulerImpl implements Scheduler {
       // A stored spec that no longer computes (e.g. restored from another version) must not
       // stop the single timer or the runtime start: switch it off, visibly.
       this.s.log?.error('schedule fire failed', { scheduleId: schedule.id, error: String(error) });
-      if (this.repo.take(schedule.id, occurrence, { lastAt: schedule.lastAt ?? now, addRuns: 0, active: false, lease: `${this.lease}:${now}`, spec })) {
+      if (this.repo.take(schedule.id, occurrence, { lastAt: schedule.lastAt ?? now, addRuns: 0, active: false, lease: `${this.lease}:${now}` })) {
         this.publishRuns(schedule.id, [{ plannedAt: occurrence, handledAt: now, status: 'failed', reason: 'Invalid schedule rule' }]);
       }
       return;
@@ -316,7 +317,7 @@ export class SchedulerImpl implements Scheduler {
     const active = next !== undefined && (spec.maxRuns === undefined || runs < spec.maxRuns);
     const taken = this.repo.take(schedule.id, occurrence, {
       nextAt: active ? next : undefined, lastAt: occurrences.length ? now : schedule.lastAt ?? now,
-      addRuns: occurrences.length, active, lease: `${this.lease}:${now}`, spec, // bridge 0.3.21: an old interval's start is stored with it
+      addRuns: occurrences.length, active, lease: `${this.lease}:${now}`,
     });
     if (!taken) return; // another process (or a re-entrant tick) fired this occurrence
     const history: ScheduleRun[] = [];

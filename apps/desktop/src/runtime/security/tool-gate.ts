@@ -28,7 +28,7 @@ import { defaultNeeds, type Need, type NeedContext, type ToolNeeds, type WebReac
 export type { Need, NeedContext } from './needs.ts';
 
 /** Arguments that do not change what a step does (left out of its fingerprint). */
-const FREE_TEXT: readonly string[] = ['reason', 'description', 'title', 'note', 'timeoutSeconds', 'timeoutMs', 'motion', 'waitFor'];
+const FREE_TEXT: readonly string[] = ['reason', 'why', 'description', 'title', 'note', 'timeoutSeconds', 'timeoutMs', 'motion', 'waitFor'];
 const HANDLE = /secret:\/\/([A-Za-z0-9_-]{1,128})/g;
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
@@ -122,6 +122,7 @@ function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, act
   return {
     agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args),
     ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}),
+    ...(action.ask ? { ask: action.ask } : {}),
     ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
   };
 }

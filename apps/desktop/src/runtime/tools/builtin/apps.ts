@@ -67,7 +67,7 @@ const reconnect = defineTool<ReconnectArgs>({
 
 const catalog = defineTool<{ query?: string }>({
   name: 'apps.catalog',
-  description: 'Finds services in the public Settings › Apps catalog by name or purpose, with the official address and sign-in type. It does not connect or contact the service.',
+  description: 'Finds services in the public Settings › Apps catalog by name or purpose, with the official address and sign-in type. It does not connect or contact the service. A password or key comes through a ui form’s secret field (a mailbox also: Settings › Apps › Add email), never as chat text.',
   inputSchema: { type: 'object', properties: { query: { type: 'string', maxLength: 100 } }, additionalProperties: false },
   category: 'read',
   needs: {},

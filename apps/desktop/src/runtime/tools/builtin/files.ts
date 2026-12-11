@@ -260,7 +260,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
   // A command line ends at 32,767 characters (os error 206), so files.write takes bytes too – base64 or a whole data: URL.
   const writeFileTool = defineTool<{ path: string; content: string; append?: boolean; base64?: boolean }>({
     name: 'files.write',
-    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms); its pictures come as data: URLs.',
+    description: 'Creates, overwrites or appends to a file anywhere on this PC, as text or bytes. Folders are created, and no command-line limit applies. A .pdf path with Markdown or a whole HTML page as content is printed to an A4 PDF (letters, forms). Nothing is loaded from outside: styles inline, pictures and fonts as data: URLs; <link> and <iframe> are left out. A fragment without <html> is read as Markdown.',
     inputSchema: {
       type: 'object',
       properties: { path: { type: 'string', minLength: 1 }, content: { type: 'string', maxLength: 20_000_000, description: 'With base64: base64 or a whole data: URL.' }, append: { type: 'boolean' }, base64: { type: 'boolean' } },
@@ -305,13 +305,15 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     },
   });
 
-  const shellExec = defineTool<{ command: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string> }>({
+  const shellExec = defineTool<{ command: string; why?: string; cwd?: string; timeoutSeconds?: number; env?: Record<string, string> }>({
     name: 'shell.exec',
     description: 'Runs a shell command on this PC or a linked PC, with stored secrets in its env if needed. With a shell of my own I use it for a linked PC or a stored secret. On Windows it runs in PowerShell (7 where installed, else 5.1): I chain with ";" and write cmd syntax as cmd /c "…"; output is capped.',
     inputSchema: {
       type: 'object',
       properties: {
-        command: { type: 'string', minLength: 1, maxLength: 8000 }, cwd: { type: 'string', description: 'Default the workspace; a split part: its own folder.' },
+        command: { type: 'string', minLength: 1, maxLength: 8000 },
+        why: { type: 'string', maxLength: 200, description: 'What it does, one sentence in the first person and the person\'s language ("Ich möchte Chrome nach deinem Lebenslauf durchsuchen.") – shown to them when the app asks first.' },
+        cwd: { type: 'string', description: 'Default the workspace; a split part: its own folder.' },
         timeoutSeconds: { type: 'integer', minimum: 1, maximum: 1800, description: 'Until the first timeout review, which extends or ends it; default estimated.' }, env: { ...ENV_SCHEMA },
       },
       required: ['command'], additionalProperties: false,
@@ -319,7 +321,7 @@ export function fileTools(deps: { shell?: ShellSpawn } = {}): ToolDef[] {
     category: 'write_system', remote: true, waitsOn: 'screen',
     // commands, and write for the folder it runs in (as given); the step is its command and folder
     needs: { gate: 'commands', effect: ['command', 'cwd'], more: (args) => (typeof args.cwd === 'string' && args.cwd.trim() ? [{ capability: 'write', path: args.cwd.trim() }] : []) },
-    describe: (args, ctx) => commandAction(ctx, { summary: `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false }, args.env),
+    describe: (args, ctx) => commandAction(ctx, { summary: `Run: ${clip(args.command, 200)}`, resource: shellResource(args.command, args.cwd), reversible: false, external: false, ask: { detail: args.command, ...(args.why ? { why: args.why } : {}) } }, args.env),
     async run(args, ctx) {
       const phone = shellPhoneRefusal(args.command);
       if (phone) return failure(phone);

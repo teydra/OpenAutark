@@ -69,7 +69,7 @@ test('Approvals: grants are keyed by agent and fingerprint; "decline" reaches ev
   store.grant('ag_a', 'fp');
   assert.equal(store.take('ag_b', 'fp'), false);
   assert.equal(store.take('ag_a', 'fp'), true);
-  store.add({ id: 'apr_1', agentId: 'ag_a', agentName: 'A', at: 1, capability: 'commands', summary: 'x', fingerprint: 'fp' });
+  store.add({ id: 'apr_1', agentId: 'ag_a', agentName: 'A', at: 1, capability: 'commands', summary: 'x', sentence: 'I want to run a command on this PC.', detail: 'x', fingerprint: 'fp' });
   const waits = [store.wait('apr_1', 5_000), store.wait('apr_1', 5_000)];
   store.settle('apr_1', 'decline');
   assert.deepEqual(await Promise.all(waits), ['decline', 'decline']);
@@ -179,6 +179,8 @@ test('fingerprints hold what a step does, not its free text', () => {
   const team = (args: Record<string, unknown>) => needFingerprint(realTool('agents.archive'), { capability: 'team' }, args);
   assert.equal(team({ agentId: 'ag_b', reason: 'done' }), team({ agentId: 'ag_b', reason: 'finished its work' }));
   assert.notEqual(team({ agentId: 'ag_b' }), team({ agentId: 'ag_c' }));
+  const del = (args: Record<string, unknown>) => needFingerprint(realTool('files.delete'), { capability: 'write', path: 'C:/x/a.md' }, args);
+  assert.equal(new Set([del({ to: 'bin' }), del({ to: 'gone' }), del({ dryRun: true })]).size, 3, 'a yes for the bin or a dry run is no yes for deleting for good');
   const write = (args: Record<string, unknown>) => needFingerprint(realTool('files.write'), { capability: 'write', path: 'C:/x/a.md' }, args);
   assert.equal(write({ path: 'C:/x/a.md', content: 'one' }), write({ path: 'C:/x/a.md', content: 'two' }), 'the file is the step');
   assert.notEqual(needFingerprint(realTool('files.write'), { capability: 'write', path: 'C:/x/a.md' }, {}), needFingerprint(realTool('files.read'), { capability: 'read', path: 'C:/x/a.md' }, {}));
@@ -187,6 +189,7 @@ test('fingerprints hold what a step does, not its free text', () => {
 /** Tools of a changing category that need no switch: they change only the company's own data. */
 const INTERNAL: ReadonlySet<string> = new Set([
   'agents.split_merge', // merges an agent's own parts
+  'call.phone', // its default action only reads; set needs setup (calls/phone-policy.test.ts)
   'media.describe', 'media.image', 'media.music', 'media.segments', 'media.sound', 'media.speak', 'media.video', // into the company's file store
   'skills.save', // my own skill (a shared one: setup, tested above)
 ]);

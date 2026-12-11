@@ -271,9 +271,11 @@ is everything that is sent:
   dropped, not retried, and never slow Autark down; a day on which none got through is not in the number.
 - **What the number cannot say:** each device counts for itself, so one person with two PCs and a phone is three. Where
   only few devices of a platform count in an hour, the counters are small – they still carry no identity.
-- **Always on:** since 02.12.2026 there is no switch on the desktop: the count is part of using Autark. An old
-  `usage.count: false` in `settings.json` is still read but ignored. The Android app still has its own switch in its
-  first-start screen and Settings until it is rebuilt without one.
+- **One switch, "Count my use anonymously":** on by default, in Settings › General on a PC and in the Android app. It is
+  one value for all your devices (`usage.count` in `settings.json`, which your PCs share, and the phone follows it): off on
+  one device is off on all of them, and an 'off' you chose on the phone earlier is carried over to your PCs once. Off sends
+  nothing and the small file above is dropped. Versions 0.3.29 to 0.3.48 had no switch on a PC. The environment variable
+  AUTARK_NO_COUNT stays as a test override that forces the count off.
 - **Where in the code:** desktop [`apps/desktop/src/runtime/usage/`](apps/desktop/src/runtime/usage) (`signal.ts` is the
   whole request, `service.ts` decides when), Android
   [`apps/android/app/src/main/java/com/teydralab/autark/android/usage/`](apps/android/app/src/main/java/com/teydralab/autark/android/usage)

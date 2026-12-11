@@ -88,7 +88,7 @@ export interface MailTarget {
   /** R64 review: the mailbox's login series – every IMAP login goes through it (mail/login-series.ts). */
   series?: LoginSeries;
   /** Called on new mail in INBOX while the connection holds IDLE (the service wakes the mailbox's agent). */
-  onNewMail?: (info: { count: number; from?: string; subject?: string; messageIds?: string[]; generation?: string }) => void;
+  onNewMail?: (info: { count: number; from?: string; subject?: string; messageIds?: string[]; generation?: string; mails?: Array<{ from?: string; subject?: string }> }) => void; // mails (3.4.53): every new message, automatic ones too, for watches
   /** B-059: where the IDLE watcher keeps its high-water mark (mail/idle.ts), so mail that came while it was away wakes once. */
   mark?: { get(): MailMark | undefined; set(mark: MailMark): void };
 }

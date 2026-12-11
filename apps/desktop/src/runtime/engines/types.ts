@@ -118,8 +118,8 @@ export type EngineEvent =
   // The block ended; `text` (when given) is the engine's authoritative full text of that block.
   // `signature`: Claude's signature of that thinking block.
   | { type: 'reasoning_end'; id?: string; text?: string; signature?: string }
-  // 30.11.2026: words the model wrote before a tool call came back only as the model API's summary (Claude Code
-  // `narration_block_indexes`, a thinking block): no 'text' event carries them, so no <chat> block in them posts.
+  // 30.11.2026: words the model wrote before a tool call came back only as the model API's summary, a thinking block (Claude
+  // Code `narration_block_indexes`, Messages API ./narration.ts): no 'text' event carries them, so no <chat> block in them posts.
   | { type: 'narration' }
   | { type: 'plan'; steps: Array<{ text: string; status: 'pending' | 'active' | 'done' }> }
   // own = engine-native tool; `title` = the engine's own human line for the call (ACP), when it has one;
@@ -177,8 +177,12 @@ export interface EngineTurnInput {
   /** Rechecks live dispatch policy after engine preparation, immediately before sending inference. */
   beforeDispatch?: () => void;
   signal: AbortSignal;
+  /** A connection test: a refused request keeps the provider's own words, the key removed (`error.details.providerSaid`; the HTTP engines). */
+  explain?: true;
   /** A turn that changes nothing (helpers): Codex opens a read-only sandbox, ACP rejects permission requests. */
   readOnly?: boolean;
+  /** models.ask (#570): only this model. ACP confirms it is selected and sends nothing otherwise (acp/turn.ts); Claude Code, Codex and the HTTP engines send the exact id to their CLI or API without a confirmation. */
+  exactModel?: true;
   /**
    * KI-Runde 17.11.2026: the caller keeps this lean, tool-less conversation for more turns – a call's voice, which says one
    * line at a time for as long as the call runs (decision/engine-runner.ts createChatOpener). The engine answers with its
@@ -258,8 +262,9 @@ export interface Engine {
    */
   checkAccount(account: Account, options?: { details?: boolean; background?: boolean }): Promise<AccountCheck>;
   run(input: EngineTurnInput): Promise<EngineTurnResult>;
-  /** Steer a running turn with extra input (important messages); `taken`: see steerConfirms. */
-  steer?(runId: string, text: string, taken?: () => void): Promise<boolean>;
+  /** Steer a running turn with extra input (important messages); `taken`: see steerConfirms. `aside`: a note about the turn's
+   *  own delivery, no new message – calls the model already chose still run (the HTTP loop holds them back for a message). */
+  steer?(runId: string, text: string, taken?: () => void, aside?: boolean): Promise<boolean>;
   /** steer()'s true only says the text was offered; `taken` is called once a model request has it. Absent: true is intake. */
   readonly steerConfirms?: boolean;
   /**

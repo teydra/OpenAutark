@@ -54,6 +54,8 @@ export interface VoiceSessionsDeps {
   replyTimeoutMs?: number;
   /** Owner 19.11.2026: what this device shows on the chat's call (its camera, its screen, a cut-out) – it goes with the line. */
   shown?(conversationId: string): Promise<Attachment[]>;
+  /** Meetings v2: the chat call's live voice arrives here from another person's PC: its agent lines are not read again. */
+  voicedElsewhere?(conversationId: string): boolean;
 }
 
 /** One talking chat inside the loop (conversation.ts VoiceSessions). */

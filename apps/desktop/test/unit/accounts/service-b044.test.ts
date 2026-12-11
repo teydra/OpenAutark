@@ -41,10 +41,10 @@ test('useReset: the Codex engine redeems with one key per attempt; the limits ar
 
 test('accounts.test: the engine gets the typed key for this call only; nothing is stored or kept', async () => {
   const seen: Array<[string, string | undefined, string | undefined]> = [];
-  const h = harness({ listModels: async (account, key) => { seen.push([account.provider, account.baseUrl, key]); return [{ model: 'kimi-k3' }, { model: 'kimi-k3-mini' }]; } });
+  const h = harness({ answers: 'OK', listModels: async (account, key) => { seen.push([account.provider, account.baseUrl, key]); return [{ model: 'kimi-k3' }, { model: 'kimi-k3-mini' }]; } });
   const call = rpc(h.service);
   const answer = await call('accounts.test', { provider: 'compatible', baseUrl: 'https://api.moonshot.ai/v1', apiKey: KEY });
-  assert.deepEqual(answer, { models: ['kimi-k3', 'kimi-k3-mini'] });
+  assert.deepEqual(answer, { models: ['kimi-k3', 'kimi-k3-mini'], untried: 'paid' }); // paid use is off: an agent's test sends no message
   assert.deepEqual(seen, [['compatible', 'https://api.moonshot.ai/v1', KEY]]);
   assert.equal(h.service.list().length, 0, 'no account is added');
   assert.equal(h.vault.size, 0, 'the key never reaches the vault');

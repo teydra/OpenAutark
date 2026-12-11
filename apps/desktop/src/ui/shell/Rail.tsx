@@ -30,7 +30,7 @@ interface Destination {
 const destinations: Readonly<Record<RailKey, Destination>> = {
   tasks: { icon: 'list-checks', views: ['tasks'], open: () => navigate({ view: 'tasks' }) },
   chats: { icon: 'chat-circle', views: ['chats', 'chat'], open: openChats },
-  calls: { icon: 'phone', views: ['calls'], open: () => navigate({ view: 'calls' }) }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
+  calls: { icon: 'phone', views: ['calls', 'meeting'], open: () => navigate({ view: 'calls' }) }, // Calls rebuilt 07.12.2026 (DESIGN §2.2)
   team: { icon: 'users-three', views: ['team'], open: () => navigate({ view: 'team' }) },
 };
 

@@ -13,8 +13,8 @@
 // B-072: no plan roles or rotation switch here – every signed-in plan takes turns, the one whose week resets first runs
 // first (09.11.2026, accounts/candidates.ts); the order decides the rest. 06.12.2026: the rows stand in that order
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
-// switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused for a
-// payment problem says "Off: payment problem" with a line of what the provider said (providers.ts billingHint).
+// switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused says
+// why ("Off: payment problem", "Off: no licence") with a line of what the provider said (providers.ts billingHint).
 // 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, on
 // by default since 09.12.2026, the person can turn it off; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
 // first run's AI card too (Stanislaus 07.12.2026: switchable at setup and when a plan is added later) – the one switch.
@@ -44,8 +44,8 @@ import { Button } from '../lib/ui.tsx';
 import { extraUsageView } from './extra-usage.ts';
 import { ApiCredits } from './ApiCredits.tsx';
 import { act, ActionButton, Row, Toggle, useBusy } from './controls.tsx';
-import { confirmRemove, inTerminal, recheckOnFocus, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
-import { billingHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
+import { confirmRemove, inTerminal, replaceKey, recheckOnFocus, repairText, signInStarted, signOutText, startLogin } from './account-actions.ts';
+import { billingHint, keyHint, needsSignIn, planLabel, planTitle, runningLabel, SIGN_IN, SIGN_OUT, stateLabel, unreachableHint } from './providers.ts';
 
 /** The plans accounts.add gives another sign-in profile (cli-homes.ts); the login found on this PC is one of them too. Antigravity and Copilot CLI have one per PC. */
 const OWN_HOMES: ReadonlySet<string> = new Set(['codex', 'claude', 'gemini-cli', 'kimi-cli', 'grok-cli']);
@@ -187,7 +187,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const plan = cli && isPlanProvider(account.provider);
   // 3.1.96 (Sara): Sign out stands in view beside Remove – Remove never signs out, and a menu-only Sign out was not found
   const canSignOut = cli && SIGN_OUT.has(account.provider) && account.state !== 'needs_login';
-  const repair = account.state === 'needs_login' && !signIn ? repairText(account) : undefined;
+  const newKey = keyHint(account); // 24.4.82: its own line and button
+  const repair = (account.state === 'needs_login' || account.state === 'key_refused') && !signIn && !newKey ? repairText(account) : undefined;
   const title = props.planNames && account.auth === 'cli' ? planTitle(account.provider, account.label) ?? account.label : account.label;
   const hint = hintOf(account, title, repair, listed.length);
   const signedIn = account.state !== 'needs_login'; // a signed-out plan row shows its sign-in line, nothing about quota or paid extra
@@ -215,7 +216,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const billing = billingHint(account);
   const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
   const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label)
-    : account.enabled && account.state === 'error' ? account.checkMessage : undefined; // why its check fails on this PC
+    : account.enabled && account.state === 'error' ? account.checkMessage : newKey; // why its check fails on this PC
   return (
     <Row
       class={`account-row provider-${account.provider}${plan ? ' plan' : ''}${running ? ' running' : ''}`} menu={menu}
@@ -293,6 +294,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
           ? <ActionButton class="account-switch-on" label="Switch on" disabled={busy} onClick={() => update({ enabled: true })} />
           : signIn && needsSignIn(account)
           ? <ActionButton class="account-sign-in" label="Sign in" disabled={busy} onClick={() => void startLogin(account.id)} />
+          : newKey ? <ActionButton class="account-replace-key" label="Replace key" disabled={busy} onClick={() => void replaceKey(account)} />
           : signIn && account.provider === 'codex' && (resetCount(account.limits?.resets) ?? 0) > 0 ? <ResetButton account={account} />
           : credits ? (
             <label class="account-credits">

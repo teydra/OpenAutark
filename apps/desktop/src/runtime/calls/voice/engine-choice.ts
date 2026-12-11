@@ -43,8 +43,22 @@ export interface ChoiceInput {
   held?(account: Account): string | undefined;
 }
 
-const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'error' && account.state !== 'unreachable' && account.state !== 'disabled';
+const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'unreachable' && account.state !== 'disabled';
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';
+
+/** 11.12.2026 (0.3.51 check): paid voices go on with the Voice row of Settings › Models (models-uses.ts) – there is no Settings › Voice. */
+export const REALTIME_OFF_WHY = 'paid voices are off – pick one at Voice in Settings › Models';
+
+/**
+ * Why ChatGPT Live cannot run while no plan login carries it, as it really is (0.3.51 check: the switch was on, the
+ * login itself was off, and the line said to turn the switch on): no plan login, the switch off, or the login off here.
+ */
+export function planOffWhy(accounts: readonly Account[]): string {
+  const logins = accounts.filter((account) => account.provider === 'codex');
+  if (!logins.length) return 'needs a ChatGPT plan login in Settings › Models';
+  if (!logins.some((account) => account.planVoice)) return `turn on "${PLAN_VOICE_LABEL}" at your ChatGPT plan in Settings › Models`;
+  return 'your ChatGPT plan login is off or signed out on this PC – Settings › Models';
+}
 
 /** Every engine in Auto's order, each available or with its reason. */
 export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
@@ -57,9 +71,9 @@ export function engineCandidates(input: ChoiceInput): EngineCandidate[] {
     const why = free ? undefined : open.length ? `${PLAN_LIVE_PER_LOGIN} calls already run on this login` : input.held!(plans[0]);
     out.push({ account: free ?? plans[0], model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: !!free,
       ...(why ? { why } : {}) } });
-  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: false, why: `turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account`, off: true } });
+  } else out.push({ model: CODEX_LIVE_MODEL, offer: { id: 'codex-live', model: CODEX_LIVE_MODEL, label: `${VOICE_NAME['codex-live']} · your plan`, paid: 'plan', unofficial: true, available: false, why: planOffWhy(input.accounts), off: true } });
 
-  const off = input.realtime !== 'auto' ? 'realtime voice is off in Settings › Voice' : undefined;
+  const off = input.realtime !== 'auto' ? REALTIME_OFF_WHY : undefined;
   const openai = input.accounts.filter((account) => account.provider === 'openai' && keyed(account) && usable(account)).sort((a, b) => a.priority - b.priority);
   const billable = openai.find((account) => input.mayBill(account));
   out.push({ account: billable ?? openai[0], model: GPT_LIVE_MODEL, offer: { id: 'gpt-live', model: GPT_LIVE_MODEL, label: `${VOICE_NAME['gpt-live']} · API key`, paid: 'api', perMinuteUsd: GPT_LIVE_USD_PER_MIN,

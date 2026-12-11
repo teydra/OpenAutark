@@ -5,7 +5,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AppPhones, FIELD_MAX, PHONE_USE_OFF, phoneGone, phoneLate, safeNode } from '../../../src/runtime/phone/app-driver.ts';
+import { AppPhones, FIELD_MAX, PHONE_USE_OFF, safeNode } from '../../../src/runtime/phone/app-driver.ts';
+import { phoneGone, phoneLate } from '../../../src/runtime/phone/late.ts';
 import { mergedPhones } from '../../../src/runtime/phone/drivers.ts';
 import type { PhoneUseRequest } from '../../../src/shared/api/methods-phone.ts';
 import { WorkforceError } from '../../../src/shared/errors.ts';
@@ -433,6 +434,17 @@ test('open with app sends the name; the phone\'s answer and its refusals come ba
   await tick();
   reply('dev_phone0000001', requests[1].id, { error: { code: 'not_found', message: 'No app named "Banking" is on this phone. Its apps: Chrome, WhatsApp.' } });
   await assert.rejects(missing, (error: unknown) => error instanceof WorkforceError && error.code === 'not_found' && /Its apps: Chrome/.test(error.message));
+});
+
+test('open sends a tel: link to the app in the one form the dialer takes, and refuses junk before the wire', async () => {
+  const { phones, requests, reply } = rig();
+  const dialer = phones.open(undefined, { url: 'tel:*#61#' });
+  await tick();
+  assert.deepEqual(requests[0].args, { url: 'tel:*%2361%23' });
+  reply('dev_phone0000001', requests[0].id, { result: { opened: 'tel:*%2361%23' } });
+  assert.equal(await dialer, 'tel:*%2361%23');
+  await assert.rejects(phones.open(undefined, { url: 'tel:abc' }), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
+  assert.equal(requests.length, 1);
 });
 
 // 09.12.2026: Emil's and Mia's recordings at 09:37 ended each other. One recording per phone: the phone refuses the second at

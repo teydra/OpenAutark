@@ -13,7 +13,7 @@
 
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
 import type { AccountService } from '../contracts/models.ts';
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import { keyRefused, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { engineFor } from '../accounts/candidates.ts';
@@ -121,7 +121,7 @@ export function nothingFits(input: {
 const MAX_NAMES = 3;
 /** F28: groups in the reason; accounts in further groups count as "+N more". */
 const MAX_GROUPS = 4;
-const STATE_GROUPS = ['signed out', 'failing', 'not running', 'switched off'] as const;
+const STATE_GROUPS = ['key refused', 'signed out', 'failing', 'not running', 'switched off'] as const;
 
 /**
  * F28/F02: why nothing runs, from the accounts – soonest first: the enabled accounts of the fitting `models` that wait for
@@ -139,7 +139,7 @@ export function accountsReason(s: AccountList & Pick<RuntimeServices, 'settings'
   for (const account of accounts) {
     if (!engineFor(account.provider)) continue; // media-only accounts run no turn
     const label = excerpt(account.label?.trim() || account.provider, 32);
-    const state = !account.enabled || account.state === 'disabled' ? 'switched off' : account.state === 'needs_login' ? 'signed out' : account.state === 'error' ? 'failing' : account.state === 'unreachable' ? 'not running' : undefined;
+    const state = !account.enabled || account.state === 'disabled' ? 'switched off' : keyRefused(account) ? 'key refused' : account.state === 'needs_login' ? 'signed out' : account.state === 'error' ? 'failing' : account.state === 'unreachable' ? 'not running' : undefined;
     if (state) {
       const why = state === 'failing' ? account.checkMessage?.replace(/\.$/, '') : undefined;
       const what = why ? `${state}: ${why}` : state;

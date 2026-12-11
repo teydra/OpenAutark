@@ -10,6 +10,7 @@ export function validateRelease(rel, plan = map, dmg = MAC_DMG) {
     ['mac', macDownload.file, rel.mac],
     ['mac-zip', files.macZip, rel.macZip || rel.mac],
     ['linux', files.linux, rel.linux],
+    ['linux-deb', files.linuxDeb, rel.linuxDeb],
     ['android', files.android, rel.android],
     ['android-lite', files.android, rel.android],
     ['android-full', files.androidFull, rel.android],

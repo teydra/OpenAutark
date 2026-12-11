@@ -19,12 +19,12 @@
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { BrowserWindow, Menu, Notification, app, dialog, protocol } from 'electron';
+import { BrowserWindow, Menu, Notification, app, dialog, protocol, screen } from 'electron';
 import { launchFlags } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
-import { askInWindow, awaitMacKeyringCopy, keychainDenied, prepareMacKeyringCopy, waitingPage } from './mac-keyring-copy.ts';
+import { askInWindow, awaitMacKeyringCopy, guideOrigin, keychainDenied, prepareMacKeyringCopy, waitingPage } from './mac-keyring-copy.ts';
 import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
@@ -150,6 +150,9 @@ if (!launch) {
             return;
           }
           const box = guide = window(180);
+          const size = box.getBounds(); // with the title bar
+          const at = guideOrigin(screen.getPrimaryDisplay().workArea, size.width, size.height);
+          box.setPosition(at.x, at.y); // below macOS's password window, not under it (3.4.51)
           box.on('close', event => { event.preventDefault(); app.quit(); });
           box.once('ready-to-show', () => {
             guideReady = true;
