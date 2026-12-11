@@ -1,5 +1,5 @@
 // Settings › Models › Uses (3.1.234, Sara on 0.3.53): "Text to speech" and "Speech" looked like one thing.
-// Each use's name must not be a word of another's (the row's two hint lines are measured in voice-settings-window.test.mjs).
+// Each use's name must not be a word of another's.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

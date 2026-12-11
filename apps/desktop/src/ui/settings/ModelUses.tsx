@@ -100,7 +100,7 @@ function UseRow(props: { use: ModelUse; now: UseNow | undefined }) {
     { label: 'Open settings.json', onSelect: () => void openInTab('settings.json') },
   ] }];
   return (
-    <Row class="use-row" reserve={2} hint={view.hint} menu={menu} label={(
+    <Row class="use-row" hint={view.hint} menu={menu} label={(
       <>
         <span class={`dot use-dot ${view.state}`} title={STATE_WORD[view.state] || undefined} aria-hidden="true" />
         <span>{USE_LABELS[use]}</span>

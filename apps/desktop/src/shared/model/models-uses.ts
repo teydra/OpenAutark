@@ -105,7 +105,7 @@ export const USE_LABELS: Readonly<Record<ModelUse, string>> = {
   image: 'Images', video: 'Video', music: 'Music', sound: 'Sound effects', embeddings: 'Embeddings',
 };
 
-/** What each use is for, one short line that fits a Settings row's two hint lines (voice-settings-window.test.mjs measures it). */
+/** What each use is for, one short line; the use row wraps it whole (no reserved line that would cut it with '…'). */
 export const USE_ABOUT: Readonly<Record<ModelUse, string>> = {
   work: 'Every agent turn – a chat\'s or an agent\'s own model choice comes first',
   decision: 'Small fast calls: choices, sorting, summaries, compaction',
