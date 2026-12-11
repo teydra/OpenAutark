@@ -132,7 +132,7 @@ test('compatible: 429 with Retry-After → stop limit with retryAfterMs; 401 →
   const denied = await engine.run(input);
   assert.equal(denied.stop, 'error');
   assert.equal(denied.error?.code, 'unavailable');
-  assert.equal(denied.error?.message, 'The provider did not accept this API key. Add a working key in Settings › AI.');
+  assert.equal(denied.error?.message, 'The provider did not accept this API key. Add a working key in Settings › Models.');
   assert.ok(!JSON.stringify({ denied, events }).includes(KEY));
 });
 

@@ -74,3 +74,13 @@ export async function mayAnswer(callId: string, calls: ReadonlySignal<readonly R
   if (!yes) setTaken(callId, false); // a bare address, or another phone's accept: its ring card shows as before
   return yes;
 }
+
+/**
+ * Answers a taken ring (CallPill.tsx takeAnswer, after mayAnswer said yes). When the answer did not get this page into the
+ * call – a refused microphone, a voice that would not open (answerCall says why in its own line) – the ring is given
+ * back, so its card shows again and one tap tries again while it still rings (review of #598, 11.12.2026).
+ */
+export async function answerTaken(callId: string, answer: () => Promise<void>, inCall: () => boolean): Promise<void> {
+  await answer().catch(() => undefined);
+  if (!inCall()) setTaken(callId, false);
+}

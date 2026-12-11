@@ -109,7 +109,8 @@ export const ask = defineTool<AskArgs>({
       const details = error instanceof WorkforceError ? error.details : undefined;
       // Billed (tokens reported) or unknown (sent, no usage reported) – a refusal before dispatch is billed: false.
       const usd = details?.paid === true && details.billed !== false ? book(ctx, account, route, details.usage as TokenUsage | undefined) : undefined;
-      return failure(`${error instanceof Error ? error.message : String(error)}${charged(usd)}`);
+      // 11.12.2026 (0.3.51 check: "grok" read as unknown when Grok was only at its limit): the reason names the model it found
+      return failure(`${info.name}: ${error instanceof Error ? error.message : String(error)}${charged(usd)}`);
     }
     const usd = book(ctx, ran.account, route, ran.usage);
     if (!ran.text.trim()) return failure(`${info.name} gave no answer. I ask again, perhaps more specifically.${charged(usd)}`);

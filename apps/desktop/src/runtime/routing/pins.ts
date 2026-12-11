@@ -115,8 +115,11 @@ export function modelMatches(models: readonly ModelInfo[], named: string, order:
 function familyMatches(models: readonly ModelInfo[], wanted: string, order: ModelOrder): ModelInfo[] {
   if (!/^[a-z]{2,}$/.test(wanted)) return [];
   const score = (model: ModelInfo) => model.smarts ?? model.aaIndex ?? -1;
-  return models
-    .filter((model) => !model.functions?.length && (plain(model.provider) === wanted || familyOf(model.model).family.split('-')[0] === wanted))
+  const chat = models.filter((model) => !model.functions?.length);
+  const words = (model: ModelInfo) => familyOf(model.model).family.split('-');
+  const first = chat.filter((model) => plain(model.provider) === wanted || words(model)[0] === wanted);
+  // 11.12.2026 (0.3.51 check): a line's own word – "haiku", "sonnet", "opus", "flash" – when no maker or family has that name
+  return (first.length ? first : chat.filter((model) => words(model).includes(wanted)))
     .sort((a, b) => Number(b.available) - Number(a.available) || Number(!b.newer) - Number(!a.newer) || score(b) - score(a) || order(a, b));
 }
 

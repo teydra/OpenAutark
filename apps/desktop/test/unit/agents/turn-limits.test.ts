@@ -256,7 +256,7 @@ test('accountFailure classifies the engines’ own messages', () => {
     [{ text: '', stop: 'error', error: { code: 'rate_limited', message: 'Too many requests.' } }, 'limit'],
     [unavailable('Claude Code is not signed in for this account.'), 'signed_out'],
     [unavailable('Codex is not signed in for this account.'), 'signed_out'],
-    [unavailable('The provider did not accept this API key. Add a working key in Settings › AI.'), 'signed_out'],
+    [unavailable('The provider did not accept this API key. Add a working key in Settings › Models.'), 'signed_out'],
     [unavailable('Add an API key for this connection.'), 'signed_out'],
     [unavailable('Claude Code is not installed.'), 'missing'],
     [unavailable('Codex is not installed or could not start.'), 'overload'],
