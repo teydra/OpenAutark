@@ -64,7 +64,7 @@ import { declinedLine, guarded, likeModel, refusalText } from './declined.ts';
 import { defaultNeeds } from '../security/needs.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
-import { missedChoice, postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
+import { postRunLine, routeLine, withMissed, type SwitchFrom } from './route-line.ts';
 import { takeNextModel, takeNextRoute } from './next-route.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
 import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
@@ -305,7 +305,7 @@ export class TurnExecutor {
       }
       attempt = { ...attempt, streamed: '', result: { ...attempt.result, text: '', error: { ...attempt.result.error!, message: declinedLine(declinedBy, kept) } } };
     }
-    attempt = this.missedChoice(services, plan, turn, attempt, missed);
+    attempt = withMissed(services, plan.agent.id, turn.route, attempt, missed);
     // Still unusable (tools ran, stopped, or the retry ended the same way): the next turn starts fresh.
     if (sessionEnded(attempt)) attempt = this.forgetSession(services, plan, turn, request, attempt);
     if (attempt.result.stop === 'done') out.segment(attempt.result.text || attempt.streamed, true); // the final text's blocks, its last open one closed
@@ -367,19 +367,6 @@ export class TurnExecutor {
     } catch (error) {
       services.log.warn('recording the account failure failed', { accountId: turn.account.id, failure: accountFailure(attempt.result), error: String(error) });
     }
-  }
-
-  /**
-   * 3.4.60: a stand-in that was too small for the turn is no news – why the chosen model did not run is: it goes into the
-   * error (details.modelMissed, the chat's card shows it; turn-finish.ts) and into the log.
-   */
-  private missedChoice(services: RuntimeServices, plan: TurnPlan, turn: RoutedTurn, attempt: AttemptResult, failed?: { name: string; why: string }): AttemptResult {
-    const error = attempt.result.error;
-    if (attempt.result.stop !== 'error' || typeof error?.details?.modelContextRequired !== 'number') return attempt;
-    const why = missedChoice(turn.route, failed);
-    if (!why) return attempt;
-    services.log.info('the chosen model did not run; its stand-in was too small for the turn', { agentId: plan.agent.id, standIn: turn.route.modelId, why });
-    return { ...attempt, result: { ...attempt.result, error: { ...error, details: { ...error.details, modelMissed: why } } } };
   }
 
   /** Drops the binding and keeps finishTurn from saving the ended session again. */
