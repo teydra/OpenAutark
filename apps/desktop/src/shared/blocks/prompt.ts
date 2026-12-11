@@ -83,6 +83,9 @@ export function blockPrompt(opts: PromptOptions = {}): string {
   return lines.join('\n');
 }
 
+/** A text the person copies out (a mail I cannot send, a letter) stands whole in the answer – "prepared" without it is no result (small models answered so, 11.12.2026). */
+const COPY_LINE = 'A text the person will copy – a mail, a letter – stands whole in my answer, in a ``` box with a copy button.';
+
 /** Display types the short line names as examples (each only when the tier's catalog has it). */
 const EXAMPLE_TYPES = ['table', 'chart', 'steps'];
 
@@ -98,12 +101,12 @@ export function blockLine(opts: PromptOptions = {}): string {
   const rare = app ? '; rarely an ```app mini-tool' : '';
   if (opts.helpTool) {
     const examples = EXAMPLE_TYPES.filter(type => specsFor('display', tier).some(spec => spec.type === type));
-    return ['## Rich answers', `Markdown is my default; a ${diagrams} or \`\`\`ui block (${examples.join(', ')}, quick replies to the person …) where it is faster to grasp than text – ${opts.helpTool} "blocks" lists every type with its fields${app ? ' and the ```app mini-tool' : ''}.`].join('\n');
+    return ['## Rich answers', `Markdown is my default; a ${diagrams} or \`\`\`ui block (${examples.join(', ')}, quick replies to the person …) where it is faster to grasp than text – ${opts.helpTool} "blocks" lists every type with its fields${app ? ' and the ```app mini-tool' : ''}. ${COPY_LINE}`].join('\n');
   }
   const names = (kind: BlockSpec['kind']) => specsFor(kind, tier).map(spec => spec.type).join(', ');
   return [
     '## Rich answers',
-    `Markdown is my default; a block where it is faster to grasp than text: ${diagrams} or \`\`\`ui JSON {"type":…} – display: ${names('display')}; quick replies to the person (important:true puts one on their list): ${names('ask')}${rare}.`,
+    `Markdown is my default; a block where it is faster to grasp than text: ${diagrams} or \`\`\`ui JSON {"type":…} – display: ${names('display')}; quick replies to the person (important:true puts one on their list): ${names('ask')}${rare}. ${COPY_LINE}`,
   ].join('\n');
 }
 

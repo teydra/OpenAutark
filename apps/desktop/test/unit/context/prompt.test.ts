@@ -129,6 +129,10 @@ test('rich-answer fragment: lite only for a local model, the full line with mini
   assert.ok(unknown.includes(blockLine({ tier: 'full', app: true })));
   assert.ok(!frontier.includes(blockPrompt({ tier: 'full', app: true })), 'not the whole guide');
   assert.doesNotMatch(blockLine({ tier: 'full', app: true }), /max ~3|the human/, 'the principle, no count; the person');
+  // 11.12.2026 (small local model): a mail it could not send was "prepared" with no text – the text to copy stands whole, in a box
+  for (const line of [blockLine({ tier: 'lite', app: false }), blockLine({ tier: 'full', app: true }), blockLine({ tier: 'full', app: true, helpTool: 'ui__help' }), blockLine({ tier: 'lite', app: false, helpTool: 'ui__help' })]) {
+    assert.match(line, /A text the person will copy – a mail, a letter – stands whole in my answer, in a ``` box with a copy button\./);
+  }
 });
 
 test('S2: a small-tier and a strong-tier route give the same agent the same stable prompt, section by section', () => {
