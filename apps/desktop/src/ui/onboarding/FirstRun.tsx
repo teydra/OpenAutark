@@ -2,7 +2,7 @@
 // the Tasks page's place (shell/views.ts asks first-run.ts firstRunActive) – no route or window of its own, the
 // frame, the sidebar and the header row stay where they are. B-085: a new install starts with the choice card
 // (ChoiceCard.tsx, step 'tour', no "Step n of 2"): "Set up my team" leads to the cards – AI (AiCard.tsx), then
-// About you (AboutCard.tsx), one at a time in a fixed column; About you ends the layer (onboarding.start opens the
+// About you (AboutCard.tsx) and "Bring in your saved passwords?" (BrowsersCard.tsx, skippable), one at a time in a fixed column; the last ends the layer (onboarding.start opens the
 // Manager's chat with the app's start text as the person's line). On the computer "Connect to an existing company" opens
 // the Connect card (ConnectCard.tsx: "Enter a code", identity-sync P5) in the same column; its Back returns to the
 // choice. The feedback video is no step any more (the choice card's "Watch how it works", Settings › Feedback, the
@@ -24,6 +24,7 @@ import { isMobile, settings } from '../lib/store.ts';
 import { FIRST_RUN_TITLE, TOUR_STEP, stepText } from './first-run-model.ts';
 import { AboutCard } from './AboutCard.tsx';
 import { AiCard } from './AiCard.tsx';
+import { BrowsersCard } from './BrowsersCard.tsx';
 import { ChoiceCard } from './ChoiceCard.tsx';
 import { ConnectCard } from './ConnectCard.tsx';
 import { OldDataChoices } from './OldDataChoices.tsx';
@@ -50,7 +51,7 @@ export function FirstRun() {
   const connect = platform === 'desktop' && can('remote.connect') ? () => { connecting.value = true; } : undefined;
   const card = step === TOUR_STEP
     ? (connect && connecting.value ? <ConnectCard key="connect" onClose={() => { connecting.value = false; }} /> : <ChoiceCard key="choice" onConnect={connect} />)
-    : step === 'ai' ? <AiCard key="ai" /> : <AboutCard key="about" />;
+    : step === 'ai' ? <AiCard key="ai" /> : step === 'about' ? <AboutCard key="about" /> : <BrowsersCard key="browsers" />;
   return (
     <div class="first-run-view">
       {!isMobile.value && <Header zone="main" class="first-run-header" title={FIRST_RUN_TITLE} />}

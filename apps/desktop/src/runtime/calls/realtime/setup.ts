@@ -22,6 +22,7 @@ import { chosenFor, talksLive, USE_LOCAL } from '../../../shared/model/models-us
 import { servesAuto } from '../../../shared/model/provider-entries.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
+import { accountUsable } from '../../../shared/model/plan-roles.ts';
 import { isRoomChat, joinCallsChat, systemLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
 import { DEFAULT_REALTIME_VOICE } from './openai.ts';
@@ -33,8 +34,7 @@ export const NO_REALTIME_ACCOUNT = 'Realtime voice needs a connected OpenAI or G
 
 export interface RealtimeChoice { account: Account; model: string }
 
-const usable = (account: Account) => account.enabled && adapterFor(account) !== undefined
-  && (account.auth === 'api_key' || account.auth === 'env') && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'disabled';
+const usable = (account: Account) => accountUsable(account) && adapterFor(account) !== undefined && (account.auth === 'api_key' || account.auth === 'env');
 
 /** The Voice use's model '<provider>:<model>' (or an older '<accountId>:<model>'), or undefined ('auto'). */
 export function chosenRealtime(value: unknown): { owner: string; model: string } | undefined {

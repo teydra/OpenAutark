@@ -16,6 +16,8 @@ export interface PhoneStepOptions {
   signal?: AbortSignal;
   /** Inspect without presenting an action or granting a typing target. */
   passive?: boolean;
+  /** A phone.wait is reading: the app keeps its bubble on the screen while the run waits for the person (3.4.13). */
+  waiting?: boolean;
   /** The run the step belongs to: the phone's ✕ ends exactly this job (owner 10.11.2026). */
   job?: string;
   /** The agent acting: the app's bubble names it (feedback 16.11.2026 F16). */

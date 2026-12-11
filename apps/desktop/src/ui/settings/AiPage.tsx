@@ -53,6 +53,8 @@ function UpdatesGroup(props: { editable: boolean }) {
   const feed = useAsync(() => rpc.call('texts.feed'), []);
   const view: FeedView | undefined = feed.data;
   const check = () => act(async () => { feed.set(await rpc.call('texts.check')); }, 'Could not check for updates');
+  // 3.1.234: off in this version (texts/standard.ts FEED_OFF) is a state, not a failed check – one line, no "Check now" that does nothing
+  if (view?.off) return <Group title="Updates from Autark"><Row label="Off in this version" hint={view.off} /></Group>;
   return (
     <Group title="Updates from Autark" hint="Autark fetches improved AI texts from GitHub by itself – no app update needed. A text you or an agent changed stays; the agent gets the changed lines and decides.">
       <Row label="Last check" hint={view?.checkedAt ? undefined : 'Not checked yet'}>

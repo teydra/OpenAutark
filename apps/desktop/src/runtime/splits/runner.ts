@@ -34,7 +34,7 @@ import type { Dispatcher } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import { BUSY_GROUPS, LIVE_SPLITS, isTerminal, type SplitCore } from './core.ts';
 import { coalesceKey, returned, settle } from './gather.ts';
-import { PUT_BACK, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
+import { MOVED_AGAIN, MOVED_NOTE, PUT_BACK, RESTART_NOTE, mayPutBack, putBack, putBackByRestart } from './reconcile.ts';
 import { SplitHolds, WAIT_TEXT } from './holds.ts';
 import { recordedParent } from './fork.ts';
 import { QUEUED_TEXT } from './results.ts';
@@ -58,7 +58,7 @@ export class SplitRunner {
   /** Worktree parts whose work is being committed (still running until that ends). */
   private readonly finishing = new Set<string>();
   /** Parts whose current attempt runs after a restart put them back (their input says so – reconcile.ts RESTART_NOTE). */
-  private readonly restarts = new Set<string>();
+  private readonly restarts = new Map<string, string>();
 
   /** Parts that waited for an account (holds.ts): queued; their next attempt says why it runs again. */
   readonly holds: SplitHolds;
@@ -68,8 +68,8 @@ export class SplitRunner {
   folderOf(splitId: string): string | undefined { return this.folders.get(splitId); }
   /** A worktree step of this part is in flight (reconcile leaves it alone). */
   busy(splitId: string): boolean { return this.opening.has(splitId) || this.finishing.has(splitId); }
-  /** Does the part's current attempt run because a restart put it back? */
-  restarted(splitId: string): boolean { return this.restarts.has(splitId); }
+  /** The line of a part whose current attempt runs because a restart or a move put it back, else undefined. */
+  restarted(splitId: string): string | undefined { return this.restarts.get(splitId); }
   private dispatcher(): Dispatcher | undefined { try { return this.core.deps.dispatcher(); } catch { return undefined; } }
   private readonly lost = (error: unknown): void => { this.core.deps.log.error('split worktree step failed', { error: message(error) }); }; // never unhandled
 
@@ -174,7 +174,7 @@ export class SplitRunner {
 
   private startOne(dispatcher: Dispatcher, split: Split): 'started' | 'busy' | 'refused' {
     const attempts = split.attempts + 1;
-    if (putBackByRestart(split.error)) this.restarts.add(split.id); // read by inputFor while the lane builds the turn; kept until an attempt really ran (onRunEnd)
+    if (putBackByRestart(split.error)) this.restarts.set(split.id, split.error === MOVED_AGAIN ? MOVED_NOTE : RESTART_NOTE); // read by inputFor while the lane builds the turn; kept until an attempt really ran (onRunEnd)
     this.core.repo.updateSplit(split.id, { status: 'running', attempts, startedAt: split.startedAt ?? this.core.now(), error: undefined });
     let result: 'started' | 'busy' | 'refused';
     try { result = dispatcher.startSplit!({ agentId: split.agentId, splitId: split.id }); } catch (error) {

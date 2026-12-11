@@ -54,7 +54,7 @@ export class Onboarding {
     if (answer && !(last?.authorId === manager.id && last.body === answer)) {
       // one transaction: a crash between the two never leaves the start line as an unanswered request (chat/delivery-recovery.ts)
       s.db.tx(() => {
-        if (start) s.chats.send({ conversationId, body: start, authorId: HUMAN_ID, authorKind: 'human', deliver: false });
+        if (start) s.chats.send({ conversationId, body: start, authorId: HUMAN_ID, authorKind: 'human', deliver: false, meta: { via: 'start' } }); // a note in every view; the agent still reads it as the person's line
         s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent' });
       });
     }

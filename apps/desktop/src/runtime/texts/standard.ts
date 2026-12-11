@@ -25,8 +25,9 @@ import { EMPTY_MANIFEST, fitsApp, isTextPath, MANIFEST_FILE, MAX_TEXT_BYTES, par
 
 /** Whether texts from the feed may be fetched and applied – false until the feed is signed (see the header). */
 export const FEED_TEXTS_APPLY: boolean = false;
-/** Why the feed is off, for Settings › AI and for a call that would look at it. */
-export const FEED_OFF = 'Text feed off until its signature can be checked; the app\'s own texts stand.';
+/** Why the feed is off, for Settings › AI and for a call that would look at it – a state, not a failed look (3.1.234: it read
+ *  as "The last check did not work" with nothing to do); only an app update turns it on. */
+export const FEED_OFF = 'The app\'s own AI texts are in use. Updates from GitHub stay off until they are signed – an app update turns them on, nothing to do here.';
 
 export const FEED_DIR = 'feed';
 export const FEED_NS = 'texts-feed';

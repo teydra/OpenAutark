@@ -163,7 +163,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
     await page.locator('.first-run-card[data-card="first-run-ai"]').waitFor({ timeout: 15_000 });
     assert.equal(await page.locator('dialog.tour-dialog[open]').count(), 0, 'Set up my team must not open the feedback video');
     assert.equal((await settings()).onboarding.step, 'ai');
-    assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 1 of 2');
+    assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 1 of 3');
   };
   await toAi();
   await page.locator('.first-run-card[data-card="first-run-ai"]').getByRole('button', { name: 'Back' }).click();
@@ -339,7 +339,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(await page.locator('.first-run-scroll').evaluate(el => el.scrollTop), 0, 'next step opens at its top');
   await size(1280, 820);
   assert.equal((await settings()).onboarding.step, 'about');
-  assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 2');
+  assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 2 of 3');
   // The card's one line: the model routing picks for the Manager now (the demo model here), by its short name –
   // the catalog name without the vendor word, as the composer's model chip says it ("Claude Opus 5.5" → "Opus 5.5").
   const { modelId } = await rpc.call('routing.preview', { agentId: manager.id });
@@ -413,6 +413,14 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   await size(1280, 820);
   await page.waitForTimeout(400);
   await about.getByRole('button', { name: 'Start with Secure', exact: true }).click();
+  // The last card: "Bring in your saved passwords?" – skippable; the first run is not complete until it is left.
+  const browsers = page.locator('.first-run-card[data-card="first-run-browsers"]');
+  await browsers.waitFor({ timeout: 15_000 });
+  assert.equal((await settings()).onboarding.step, 'browsers', 'Start moves on to the passwords card');
+  assert.equal((await page.locator('.first-run-step').textContent())?.trim(), 'Step 3 of 3');
+  assert.equal(await browsers.getByRole('button', { name: 'Skip for now' }).isEnabled(), true, 'Skip is always there');
+  await shot('first-run-07e-browsers-light');
+  await browsers.getByRole('button', { name: 'Skip for now' }).click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   const done = await settings();
@@ -439,8 +447,11 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   assert.equal(welcome[0].seq, startLine.seq + 1, "the Manager's first message directly below the start line");
   assert.deepEqual(messages.map((message) => message.id), [startLine.id, welcome[0].id], 'nothing else in the chat');
   assert.ok(messages.every((message) => !message.runId), 'both written by the app, no model run');
-  assert.deepEqual(await page.locator('article.message').evaluateAll((list) => list.map((item) => item.dataset.messageId)), [startLine.id, welcome[0].id], 'the window shows the start line, then the greeting');
-  assert.equal(await page.locator(`article.message.human[data-message-id="${startLine.id}"]`).count(), 1, 'the start line as the person\'s own');
+  assert.deepEqual(await page.locator('article.message').evaluateAll((list) => list.map((item) => item.dataset.messageId)), [welcome[0].id], 'the greeting is the one bubble');
+  const startRow = page.locator(`.status-line[data-message-id="${startLine.id}"]`);
+  assert.equal(await startRow.count(), 1, 'the start line Autark sent shows as a small system line, not as the person\'s bubble');
+  assert.ok((await startRow.boundingBox()).y < (await page.locator('article.message.agent').first().boundingBox()).y, 'the start line, then the greeting');
+  assert.equal(await startRow.locator('span').first().evaluate((el) => getComputedStyle(el).whiteSpace), 'normal', 'all its words, also on a phone: the start line wraps, never cut to "…"');
   assert.deepEqual((await rpc.call('agents.activity')).filter((run) => run.chats?.includes(chatId)), [], 'nobody works until the person answers');
   // 09.12.2026 (Sara's student run): the greeting asks nothing yet – the password and star cards come after the first useful answer.
   assert.equal(await page.locator('article.message.agent').first().getByRole('radio').count(), 0, 'no card in the greeting');

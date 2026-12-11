@@ -38,9 +38,14 @@ export const SHUTDOWN_CUT = 'The runtime stopped while the split ran.';
  */
 export const RESTART_NOTE = restartNote({ cause: 'restart', part: true }); // one wording (Einfach-Runde 29.11.2026)
 
+/** 23.1.75: the part ran when its agent moved to another PC; the new PC puts it back and runs it again from its brief (handover.ts). */
+export const MOVED_AGAIN = 'Its agent moved to another PC while this part ran; it runs again here.';
+/** The input note of that attempt (service.inputFor) – the restart line with the move as its cause. */
+export const MOVED_NOTE = restartNote({ cause: 'moved', part: true });
+
 /** Did a restart put this part back (the text its put-back left on it – boot: RESTART_AGAIN; a graceful stop: SHUTDOWN_CUT)? */
 export function putBackByRestart(error: string | undefined): boolean {
-  return error === RESTART_AGAIN || error === SHUTDOWN_CUT;
+  return error === RESTART_AGAIN || error === SHUTDOWN_CUT || error === MOVED_AGAIN;
 }
 /** How often a part may be put back without counting an attempt, beyond its attempts (SPLIT_LIMITS.attempts). */
 export const PUT_BACKS = 3;
@@ -66,7 +71,12 @@ export function putBack(core: SplitCore, end: SplitRunEnd): boolean {
 
 /** May this part be put back once more without counting an attempt? (PUT_BACKS, counted by its runs). */
 export function mayPutBack(core: SplitCore, split: Pick<Split, 'id'>): boolean {
-  return runsOf(core, split.id).length <= SPLIT_LIMITS.attempts + PUT_BACKS;
+  return withinPutBacks(runsOf(core, split.id).length);
+}
+
+/** The bound itself, for a caller that counts runs another way (handover.ts: the runs that came with a moved part). */
+export function withinPutBacks(runs: number): boolean {
+  return runs <= SPLIT_LIMITS.attempts + PUT_BACKS;
 }
 
 function runsOf(core: SplitCore, splitId: string): Run[] {
