@@ -1,25 +1,50 @@
 // The agent's actual model choice, used on its page and when a task needs a bigger model.
-// Owns: opening and applying the model picker. Never: retries a failed task.
+// 10.12.2026 (task 3.4.60): on the "too small" card (`required`) the list is what the router could run now (RPC
+// models.runnable, runtime routing/pool.ts runnableNow) and big enough; a model only a pay-per-use key runs asks "billed per
+// use – allow?" once (the paid-use switch the first-run AI card's Yes sets). One click saves it as the start model at once
+// and hands over to `onPicked` (the card's Retry) – no "Switch now?" step there; the agent page keeps its two ways.
+// Owns: opening and applying the model picker. Never: retries a failed task itself, or decides what can run.
 import { useRef, useState } from 'preact/hooks';
 import type { Agent } from '../../shared/model/org.ts';
 import { Icon, Popover } from '../lib/ui.tsx';
 import { confirm } from '../lib/dialog.tsx';
-import { models } from '../lib/store.ts';
+import { models, updateSettings } from '../lib/store.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 import { AUTO } from '../lib/route-preview.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
 import { toastError } from '../lib/toasts.ts';
-import { SWITCH_HINT, SWITCH_LABEL, SWITCH_NOW_CONFIRM, switchRequest, type SwitchWhen } from './agent-model.ts';
+import { PAID_DETAIL, SWITCH_HINT, SWITCH_LABEL, SWITCH_NOW_CONFIRM, paidPickConfirm, switchRequest, type SwitchWhen } from './agent-model.ts';
+import type { ModelInfo } from '../../shared/model/providers.ts';
+import type { ResultOf } from '../../shared/api/methods.ts';
 
-export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; required?: number; rejected?: string }) {
+/** What the router could run now; 'asking' while the answer is on its way; undefined: no answer (the catalog's word stands). */
+type Runnable = ResultOf<'models.runnable'> | 'asking' | undefined;
+
+export function AgentModelPicker(props: { agent: Agent; label: string; title?: string; className?: string; required?: number; rejected?: string; onPicked?: () => void }) {
   const { agent, required, rejected } = props;
   const agentId = agent.id;
   const pin = agent.modelPolicy?.pin;
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string>();
-  const show = (value: boolean) => { setOpen(value); setPicked(undefined); };
+  const [runnable, setRunnable] = useState<Runnable>();
+  const show = (value: boolean) => {
+    setOpen(value); setPicked(undefined);
+    if (value && required) { setRunnable('asking'); rpc.call('models.runnable').then(setRunnable, () => setRunnable(undefined)); }
+  };
+  const can = typeof runnable === 'object' ? runnable : undefined;
+  const paidOnly = (id: string) => Boolean(can && !can.runs.includes(id) && can.paid.includes(id));
+  // the card: one click – paid use asked once when only a pay-per-use key runs it, saved as the start model now, retried
+  const pickNow = async (model: ModelInfo) => {
+    setOpen(false);
+    if (paidOnly(model.id)) {
+      if (!(await confirm(paidPickConfirm(model.name)))) return;
+      try { await updateSettings({ routing: { allowPaidFallback: true } }); } catch (error) { toastError(error, 'Could not allow paid use'); return; }
+    }
+    try { await rpc.call('models.setPolicy', switchRequest(agentId, agent.modelPolicy, model.id, 'now')); } catch (error) { toastError(error, 'Could not save the model'); return; }
+    props.onPicked?.();
+  };
   const apply = async (model: string, when: SwitchWhen) => {
     setOpen(false);
     if (when === 'now' && model && !(await confirm(SWITCH_NOW_CONFIRM))) return;
@@ -29,7 +54,8 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
   const chat = models.value.filter((model) => {
     if (!required && model.id === pin) return true;
     const limit = model.caps.contextTokens;
-    return model.available && isChatModel(model) && (!required || (model.id !== rejected && (limit === undefined || limit >= required)));
+    const runs = !can || can.runs.includes(model.id) || can.paid.includes(model.id);
+    return model.available && isChatModel(model) && (!required || (runs && model.id !== rejected && (limit === undefined || limit >= required)));
   });
   if (required) chat.sort((a, b) => Number(a.caps.contextTokens === undefined) - Number(b.caps.contextTokens === undefined));
   const name = (id: string) => models.value.find((model) => model.id === id)?.name ?? id;
@@ -46,7 +72,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
               <span class="menu-label"><span>{`${AUTO} – chosen per task`}</span></span>
               {!pin && <Icon name="check" size={16} class="menu-check" />}
             </button>}
-            {required && !chat.length && (
+            {required && runnable !== 'asking' && !chat.length && (
               <>
                 <p class="menu-title">No connected model is big enough</p>
                 <button type="button" class="menu-item" role="menuitem" onClick={() => { show(false); go.settings('models'); }}>
@@ -54,12 +80,13 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
                 </button>
               </>
             )}
-            {chat.map((model) => (
+            {runnable !== 'asking' && chat.map((model) => (
               <button key={model.id} type="button" class={`menu-item model-option${model.available ? '' : ' unavailable'}`} role="menuitemradio" aria-checked={pin === model.id}
-                title={model.id} onClick={() => required ? void apply(model.id, 'now') : setPicked(model.id)}>
+                title={model.id} onClick={() => required ? void pickNow(model) : setPicked(model.id)}>
                 <span class="menu-label">
                   <span>{model.available ? model.name : `${model.name} (unavailable)`}</span>
-                  {model.newer && <small class="model-option-details">Older version</small>}
+                  {required && paidOnly(model.id) ? <small class="model-option-details">{PAID_DETAIL}</small>
+                    : model.newer && <small class="model-option-details">Older version</small>}
                 </span>
                 {pin === model.id && <Icon name="check" size={16} class="menu-check" />}
               </button>
