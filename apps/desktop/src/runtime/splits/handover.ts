@@ -62,7 +62,7 @@ export function splitsOf(s: RuntimeServices, agentId: string): SplitsWire | unde
       const items = runs.length ? s.db.all<Row>(
         `SELECT id, run_id, seq, kind, name, data, effect_status, created_at FROM run_items WHERE name = ? AND kind = 'note' AND run_id IN (${marks(runs.length)})`,
         [ANSWER_ITEM, ...runs.map((run) => run.id as string)]) : [];
-      const bytes = JSON.stringify([group, splits, runs, items]).length;
+      const bytes = Buffer.byteLength(JSON.stringify([group, splits, runs, items])); // bytes, not characters: the answer frame counts bytes
       if (wire.groups.length && size + bytes > BYTES) break;
       size += bytes;
       wire.groups.push({ ...group, parent_session: null }); // a native session of the old PC means nothing there
