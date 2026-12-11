@@ -19,7 +19,9 @@ const part = (name: string) => `export const ${name} = () => null;`;
 const STUBS: Record<string, string> = {
   'lib/chat-naming.ts': 'export const chatTitle = (chat) => chat.title;',
   'lib/shell-state.ts': `import { signal } from '@preact/signals'; export const voiceSessions = signal(globalThis.voiceChats ?? []); export const voicePhase = (chat) => chat.phase;`,
-  'lib/store.ts': `import { signal } from '@preact/signals'; export const conversationMap = signal(new Map());`,
+  'lib/store.ts': `import { signal } from '@preact/signals'; export const conversationMap = signal(new Map()); export const settings = signal(undefined); export const updateSettings = async () => {};`,
+  'lib/chat-lines.ts': `import { signal } from '@preact/signals'; export const messagesFor = () => signal([]);`,
+  'lib/session.ts': 'export const can = () => false;',
   'lib/ui.tsx': `export const Icon = (props) => 'icon-' + props.name + ' ';`,
   'chat/call/mute.ts': `import { signal } from '@preact/signals'; export const callMuted = signal(false); export const setCallMuted = () => {};`,
   'chat/composer/device-speech.ts': `import { signal } from '@preact/signals'; export const CANNOT_SPEAK = 'cannot speak'; export const cannotSpeak = signal(false);`,
