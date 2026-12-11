@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.55
+Settings › Models › Voice: when this device has no voice to pick (the phone app), "Reading voice" shows plain "Default" with its hint written out in full, not a drop-down with one entry. On the phone, the top of the Settings list now says "Settings on PC <name>", so it is clear these are the PC's settings. Nothing from an older version has to be repaired.
+
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
 Secure mode: when it holds a step, the AI now also learns where to change it (Settings › Security), hears the full reason once in a chat per turn – later held steps in that turn get a short "same as above", and another AI in the same group still hears it in full – and still gets the reason after you click No. A chat id written with a leading "ch_" now finds the chat. Nothing from an older version has to be repaired.
