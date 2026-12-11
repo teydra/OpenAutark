@@ -19,22 +19,23 @@ const BLOCK_WORDS = new Set(['do', 'then', 'else', 'elif', 'if', 'while', 'until
 const NO_PROGRAM = new Set(['cd', 'chdir', 'pushd', 'popd', 'set-location', 'sl', 'push-location', 'pop-location', 'for', 'foreach', 'select', 'true', 'false', ':']);
 /** Wrappers that start the next word as the program: read on when no option follows them. */
 const WRAPPERS = new Set(['sudo', 'doas', 'env', 'nohup', 'nice', 'time', 'command', 'exec', 'setsid']);
-/** Words that run another command the sentence would hide, or change what a later name runs. */
+/** Words that run another command the sentence would hide, or change what a later name runs – and programs whose argument IS
+ *  the program (awk, sed's `e` command, npx's package), never named: a file reaches them only through an option (`awk -f x.awk`). */
 const HIDES = new Set([
-  'sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'powershell', 'pwsh', 'eval', 'source', '.', 'xargs', 'parallel', 'watch', 'timeout',
+  'sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'ash', 'csh', 'tcsh', 'fish', 'nu', 'xonsh', 'elvish', 'yash', 'busybox', 'toybox',
+  'cmd', 'powershell', 'pwsh', 'eval', 'source', '.', 'xargs', 'parallel', 'watch', 'timeout',
   'su', 'runuser', 'chroot', 'nsenter', 'ssh', 'wsl', 'runas', 'iex', 'invoke-expression', 'invoke-command', 'icm', 'start-process', 'saps', 'start',
   'export', 'set', 'unset', 'alias', 'declare', 'typeset', 'local', 'readonly', 'trap', 'function', 'case', 'builtin', 'set-alias', 'new-alias', 'set-item', 'set-variable',
+  'awk', 'gawk', 'mawk', 'nawk', 'sed', 'gsed', 'npx', 'bunx', 'pnpx', 'uvx', 'pipx',
 ]);
 const EXEC_OPTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir']);
 /** Interpreters run their first argument: named only when it is a script file (`python build.py`), else the code is hidden. */
 const INTERPRETERS = new Set([
-  'python', 'py', 'pypy', 'pypy3', 'node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'perl', 'ruby', 'php', 'lua', 'luajit', 'osascript',
-  'rscript', 'tclsh', 'julia', 'groovy', 'expect',
+  'python', 'pythonw', 'ipython', 'py', 'pyw', 'pypy', 'pypy3', 'node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'perl', 'ruby', 'php', 'lua', 'luajit', 'osascript',
+  'rscript', 'tclsh', 'wish', 'julia', 'groovy', 'expect', 'elixir', 'escript', 'raku', 'swift', 'kotlin', 'scala',
 ]);
-/** Their argument IS the program (awk, sed's `e` command, npx's package): never named, a file only through an option (`awk -f x.awk`). */
-const PROGRAM_ARGUMENT = new Set(['awk', 'gawk', 'mawk', 'nawk', 'sed', 'gsed', 'npx', 'bunx', 'pnpx', 'uvx', 'pipx']);
-/** A script file: one plain word (no space, quote, brace or parenthesis) that ends in a script extension. */
-const SCRIPT_FILE = /^[\w.+@~:\\/-]*\w\.(py|pyw|js|mjs|cjs|ts|mts|cts|pl|pm|rb|php|lua|ps1|sh|awk|r|tcl|groovy|jl)$/i;
+/** A script file: one plain word (no space, quote, brace or parenthesis, not an option) that ends in a script extension. */
+const SCRIPT_FILE = /^(?!-)[\w.+@~:\\/-]*\w\.(py|pyw|js|mjs|cjs|ts|mts|cts|pl|pm|rb|php|lua|ps1|sh|awk|r|tcl|groovy|jl|exs|raku|swift|kts|sc)$/i;
 /** `python3.12`, `node22`, `pwsh7` → `python`, `node`, `pwsh`: the version never changes what the program is. */
 const baseName = (name: string): string => name.replace(/\d[\d.]*$/, '');
 const NAME = /^[a-z0-9][a-z0-9_.+-]{0,39}$/i;
@@ -62,7 +63,7 @@ function programOf(statement: Statement): string | null | 'unreadable' {
     const name = commandName(text);
     if (NO_PROGRAM.has(name)) return null;
     const base = baseName(name);
-    if (HIDES.has(name) || HIDES.has(base) || PROGRAM_ARGUMENT.has(base) || !NAME.test(name)) return 'unreadable';
+    if (HIDES.has(name) || HIDES.has(base) || !NAME.test(name)) return 'unreadable';
     if (INTERPRETERS.has(base)) {
       const script = words[i + 1] && textOf(words[i + 1]); // the very first argument, no option before it
       if (assigned || !script || !SCRIPT_FILE.test(script)) return 'unreadable';

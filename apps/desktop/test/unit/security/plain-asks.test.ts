@@ -103,6 +103,19 @@ test('the sentence never names fewer or other programs than run: anything not re
     'env NODE_OPTIONS=--require=x.js node app.js',
     'sudo python3.11 -c 1',
     'python build.py -c ok && python -c 1',
+    // Vera on 3c89ca166: an option that ends in a script name is still an option; shells and interpreters off the first lists
+    'python -cx.py',
+    'perl -Mx.pl',
+    'node -r./e.js',
+    'tcsh -c "rm x"',
+    'csh -c "rm x"',
+    'ash -c "rm x"',
+    'busybox sh -c "rm x"',
+    'nu -c "rm x"',
+    'xonsh -c "rm x"',
+    'pythonw -c "import os"',
+    'ipython -c "import os"',
+    'elixir -e "File.rm(\'x\')"',
   ];
   for (const detail of generic) {
     assert.equal(commandPrograms(detail), undefined, detail);
@@ -114,6 +127,7 @@ test('the sentence never names fewer or other programs than run: anything not re
   assert.deepEqual(commandPrograms('python build.py && node scripts/x.mjs'), ['python', 'node']); // a script file is named, inline code is not
   assert.deepEqual(commandPrograms('python3.12 .\\tools\\build.py --fast'), ['python3.12']); // the name as typed; the rest is the script's own arguments
   assert.deepEqual(commandPrograms('sudo node22 /srv/app/run.mjs'), ['node22']);
+  assert.deepEqual(commandPrograms('pythonw tools/tray.pyw'), ['pythonw']);
 });
 
 test('the card\'s Trust switch follows the ask\'s language; Details is the same word in both', () => {
