@@ -127,9 +127,11 @@ const refused = (status: number, body: string, headers?: Record<string, string>)
     (error: unknown) => { assert.ok(error instanceof HttpEngineError); return error.data; },
   );
 
+const unsent = (data: ReturnType<typeof statusError>) => ({ ...data, details: { ...data.details, sent: false } }); // a refusal before generation (postJson)
+
 test('errors: the providers\' "credit used up" answers are a limit with a day of cooling; other refusals stay as they were', async () => {
   const anthropic = await refused(400, '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}');
-  assert.deepEqual(anthropic, { ...creditError(), details: { anthropicCreditExhausted: true } });
+  assert.deepEqual(anthropic, { ...creditError(), details: { anthropicCreditExhausted: true, sent: false } });
   assert.deepEqual([anthropic.code, anthropic.retryAfterMs], ['rate_limited', CREDIT_EXHAUSTED_COOLDOWN_MS]);
   assert.equal(CREDIT_EXHAUSTED_COOLDOWN_MS, DAY);
   assert.ok(!/Plans & Billing|invalid_request/.test(anthropic.message), 'the provider\'s body never reaches the error');
@@ -141,13 +143,15 @@ test('errors: the providers\' "credit used up" answers are a limit with a day of
 
   const busy = await refused(429, '{"error":{"code":"rate_limit_exceeded"}}', { 'retry-after': '3' });
   assert.deepEqual([busy.code, busy.retryAfterMs], ['rate_limited', 3000], 'a plain rate limit keeps its hint');
-  assert.deepEqual(await refused(400, '{"error":{"message":"max_tokens: too large"}}'), statusError(400));
+  // 11.12.2026: a refused 400/403/404/422 also carries the provider's own message (redacted, cut) in `details`, for the log only – the user-facing error is the same
+  const plain = ({ details, ...rest }: Awaited<ReturnType<typeof refused>>) => { assert.deepEqual(Object.keys(details ?? {}).sort(), ['providerSaid', 'refused', 'sent']); return rest; };
+  assert.deepEqual(plain(await refused(400, '{"error":{"message":"max_tokens: too large"}}')), statusError(400));
   // only the providers' fields count: a body echoing the words (a request about this very code, an upstream text) stays a 400
-  assert.deepEqual(await refused(400, '{"error":{"message":"invalid content: Your credit balance is too low, insufficient_quota"}}'), statusError(400));
-  assert.deepEqual(await refused(400, '{"error":{"message":"bad input {\\"code\\":\\"insufficient_quota\\"}"}}'), statusError(400));
+  assert.deepEqual(plain(await refused(400, '{"error":{"message":"invalid content: Your credit balance is too low, insufficient_quota"}}')), statusError(400));
+  assert.deepEqual(plain(await refused(400, '{"error":{"message":"bad input {\\"code\\":\\"insufficient_quota\\"}"}}')), statusError(400));
   const echoed = await refused(429, '{"error":{"code":"rate_limit_exceeded","message":"retry: \\"credit_balance_exhausted\\""}}', { 'retry-after': '3' });
   assert.deepEqual([echoed.code, echoed.retryAfterMs], ['rate_limited', 3000]);
-  assert.deepEqual(await refused(402, ''), statusError(402));
+  assert.deepEqual(await refused(402, ''), unsent(statusError(402)));
   assert.equal(statusError(402).retryAfterMs, CREDIT_COOLDOWN_MS, 'B-079\'s 402 stays as it was');
   assert.equal(turnError(new HttpEngineError(anthropic), new AbortController().signal).stop, 'limit');
 });

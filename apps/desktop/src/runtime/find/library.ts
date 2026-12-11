@@ -148,6 +148,13 @@ const copyKeys = (entry: Pick<CatalogRow, 'name' | 'description'>): string[] => 
 ];
 
 /**
+ * The fit a public skill needs to be shown (10.12.2026): before, any skill that passed the bar came up, and in 78 % of the searches
+ * that showed one none fitted the job (3.4.62, 171 searches labelled). 0.5 kept 13 of the 16 that fitted; the three lost were long
+ * queries, which library.find answers.
+ */
+export const PUBLIC_FIT = 0.5;
+
+/**
  * Up to `max` skills of the catalogue that pass the bar for these words, each once, with the sizes of the repositories the search
  * met (a local read; nothing when it is empty). Among those that pass, the one that carries the query's telling words comes first
  * (06.12.2026): the weighed share of the query its name and description carry, plus the share its name carries when the name
@@ -165,10 +172,11 @@ export function barHits(services: Pick<RuntimeServices, 'paths' | 'clock'>, word
   const share = (text: string) => wordsCarried(tokens, text).reduce((sum, carried, index) => sum + (carried ? weights[index] : 0), 0) / total;
   const named = (name: string) => matchedWords(tokens, name) >= Math.min(2, tokens.length); // one shared word in a name is chance
   const fit = new Map(passing.map((hit) => [hit, share(`${hit.entry.name} ${hit.entry.description}`) + (named(hit.entry.name) ? share(hit.entry.name) : 0)]));
-  passing.sort((a, b) => (fit.get(b) ?? 0) - (fit.get(a) ?? 0) || b.score - a.score);
+  const fitting = passing.filter((hit) => (fit.get(hit) ?? 0) >= PUBLIC_FIT);
+  fitting.sort((a, b) => (fit.get(b) ?? 0) - (fit.get(a) ?? 0) || b.score - a.score);
   const seen = new Set<string>();
   const hits: CatalogHit[] = [];
-  for (const hit of passing) {
+  for (const hit of fitting) {
     if (hits.length >= max) break;
     const keys = copyKeys(hit.entry);
     if (keys.some((key) => seen.has(key))) continue;

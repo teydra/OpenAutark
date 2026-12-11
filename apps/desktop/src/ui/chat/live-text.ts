@@ -19,22 +19,34 @@ import type { Effort } from '../../shared/model/providers.ts';
 import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
 import { workNote } from '../lib/format.ts';
 import { partLabel } from '../splits/split-text.ts';
-import { askFor, WAITS_FOR_YOU } from '../tasks/asks.ts';
+import { askFor, waitsForYou } from '../tasks/asks.ts';
+import { settings } from '../lib/store.ts';
 
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
-export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; taskId?: string; split?: { groupId: string; of: number } };
+export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: { groupId: string; of: number } };
 type NameOf = (id: string) => string | undefined;
 
 /** What a context fold's line says instead of its step (22.11.2026: the fold belongs in the bar, with a status that says so). */
 export const FOLD_TEXT = 'Folding its context';
 
-/** What a live run does now: a fold says so, else its step, else its note. */
-export function doingOf(run: { step?: string; note?: string; fold?: true }): string | undefined {
-  return run.fold ? FOLD_TEXT : run.step ?? run.note;
+/** What a thought's line says to a person who does not read English (11.12.2026, Sara's round 2 S7): the model's own reasoning
+ *  headline is in a language nobody chose, so they see this plain word instead. UI words stay English everywhere (Vera, #614). */
+export const THINKING_TEXT = 'Thinking';
+
+/** Whether the person reads English (settings.json profile.language: none, "en", "en-US"): only then a thought's headline is shown as it is. */
+export function readsEnglish(code: string | undefined): boolean {
+  const base = (code ?? '').trim().toLowerCase().split(/[-_]/)[0];
+  return base === '' || base === 'en';
+}
+
+/** What a live run does now: a fold says so, else its step, else its note. A thought's headline (the model's own words, 11.12.2026) reads as "Thinking" to a person who does not read English (`language`: profile.language). */
+export function doingOf(run: { step?: string; note?: string; fold?: true; thinking?: true }, language?: string): string | undefined {
+  if (run.fold) return FOLD_TEXT;
+  return run.thinking && run.step && !readsEnglish(language) ? THINKING_TEXT : run.step ?? run.note;
 }
 
 /** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open waits for the person, tasks/asks.ts). */
-type Doing = { step?: string; note?: string; fold?: true; taskId?: string };
+type Doing = { step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
 
 /** A sentence's first letter in upper case ("running a command" → "Running a command"). */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -42,8 +54,8 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 /** What a run does in words ('' while it says nothing yet). */
 const doingWords = (run: Doing): string => {
-  if (run.taskId && askFor(run.taskId)) return WAITS_FOR_YOU; // 24.1.16: its step waits for the person's click on a card – not "Running …"
-  const doing = doingOf(run);
+  if (run.taskId && askFor(run.taskId)) return waitsForYou(); // 24.1.16: its step waits for the person's click on a card – not "Running …"
+  const doing = doingOf(run, settings.value?.profile?.language);
   return doing?.trim() ? workNote(doing) : '';
 };
 

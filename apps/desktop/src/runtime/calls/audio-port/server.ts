@@ -1,7 +1,7 @@
 // Calls rebuilt (workspace DESIGN.md 07.12.2026 §5.9, package P4): the Audio Port – ws://127.0.0.1:<port>/calls/audio,
 // for other apps on this PC (a softphone, OBS, a script, `wf call pipe`) to speak into a call and hear it. Only loopback
 // connections, only with the port's token (Authorization: Bearer, or ?token=). The client attaches with a chat (a new
-// call there, the port as its media leg) or a running call (the port takes its audio leg, like "Take over"), then sends
+// call there, the port as its media leg) or a running call (the port takes its audio leg, as attach says), then sends
 // binary PCM16 LE mono 24 kHz (960-byte 20 ms frames; any whole samples are taken) and gets the call's audio back the
 // same way, with JSON frames for state (attached, speaking, transcript, error, ended). Engines: a WebRTC engine
 // (codex-live, gpt-live) through the runtime's own leg (rtc-leg.ts; NOTES-P4.md §3), else a socket engine through today's
@@ -19,7 +19,6 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { AUDIO_PORT_FRAME_BYTES, AUDIO_PORT_RATE, LAST_WORDS_MS, type AudioPortClientFrame, type AudioPortServerFrame, type AudioSource } from '../../../shared/model/call-live.ts';
 import { AUDIO_PORT_LEG, type CallDevice, type RealtimeOut } from '../../../shared/model/call.ts';
-import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { validProof } from '../../security/agent-proof.ts';
 import type { CallLog } from '../call-log.ts';
@@ -110,12 +109,15 @@ export class AudioPortServer {
 /** One client of the port: its attach, its call's audio both ways and its state frames. */
 /**
  * Why the Audio Port finds no live voice. F3 (hand check 07.12.2026): a plan login that is set up but busy says so ("2 calls
- * already run on this login") – never the advice to switch on what is already on.
+ * already run on this login") – never the advice to switch on what is already on. Otherwise the two live voices' own lines,
+ * as the voice menu shows them (engine-choice.ts): each offer's label and why.
  */
 export function noPortVoice(candidates: EngineCandidate[]): string {
   const busy = candidates.find((candidate) => candidate.offer.id === 'codex-live' && candidate.account && !candidate.offer.available && candidate.offer.why);
   if (busy) return `No live voice is free for the Audio Port: ${busy.offer.label} – ${busy.offer.why}. End one of those calls and try again.`;
-  return `The Audio Port needs a live voice: turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account, or allow realtime voice with an API key. The free voice has no port leg yet.`;
+  const why = candidates.filter((candidate) => (candidate.offer.id === 'codex-live' || candidate.offer.id === 'gpt-live') && candidate.offer.why)
+    .map((candidate) => `${candidate.offer.label} – ${candidate.offer.why}`);
+  return `The Audio Port needs a live voice: ${why.join('; ')}. The free voice has no port leg yet.`;
 }
 class PortLink {
   private readonly ws: WebSocket;

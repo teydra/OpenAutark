@@ -19,6 +19,13 @@ const lineCallId = (message: Message): string | undefined => {
   return message.meta.call?.id ?? (typeof noted === 'string' ? noted : undefined);
 };
 
+/**
+ * The line that says why the person's message waits (runtime/agents/dispatch-wait-lines.ts): it never folds into a burst – it
+ * stays in sight until the runtime takes it away. Only lines marked `open` (3.1.185): the "this PC cannot reach" lines older
+ * versions wrote are never taken away, so they fold like any status line.
+ */
+export const isWaitLine = (message: Pick<Message, 'kind' | 'meta'>): boolean => message.kind === 'status' && (message.meta.status?.details?.waiting as { open?: unknown } | undefined)?.open === true;
+
 export type Row = { kind: 'message'; message: Message } | { kind: 'status'; messages: Message[] } | { kind: 'call'; callId: string; messages: Message[] };
 
 type CallRow = Extract<Row, { kind: 'call' }>;
@@ -90,7 +97,7 @@ export function groupRows(list: readonly Message[]): Row[] {
     if (into) { into.messages.push(message); continue; }
     if (callLine(message)) continue;
     const last = rows[rows.length - 1];
-    if (message.kind === 'status' && !quoteOf(message)) {
+    if (message.kind === 'status' && !quoteOf(message) && !isWaitLine(message)) {
       if (last?.kind === 'status') last.messages.push(message);
       else rows.push({ kind: 'status', messages: [message] });
     } else rows.push({ kind: 'message', message });

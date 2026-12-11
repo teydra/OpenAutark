@@ -10,13 +10,13 @@
 import { callLength, callRecord, callState, type CallLine, type CallRecord } from '../../../shared/model/call.ts';
 import type { CallSummary } from '../../../shared/model/call-live.ts';
 import type { Message } from '../../../shared/model/chat.ts';
-import { andList, engineBadge } from '../../calls/in-call-model.ts';
+import { andList, CONNECTING, engineBadge } from '../../calls/in-call-model.ts';
 import { listTime, plainPreview, time } from '../../lib/format.ts';
 
 export type CallPhase = 'connecting' | 'listening' | 'speaking' | 'working' | 'held' | 'waiting' | 'lost';
 
 const PHASE_TEXT: Record<CallPhase, string> = {
-  connecting: 'Connecting…', listening: 'Listening', speaking: 'Speaking', working: 'Working…', held: 'On hold', waiting: 'Reply waiting', lost: 'Connection lost',
+  connecting: CONNECTING, listening: 'Listening', speaking: 'Speaking', working: 'Working…', held: 'On hold', waiting: 'Reply waiting', lost: 'Connection lost',
 };
 const CAPTION_MAX = 160;
 
@@ -119,7 +119,7 @@ export function itemLine(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring'
   return `${state} · ${when}`;
 }
 
-/** The item's two lines under it: the end's summary, "Summarizing…" for a minute after the end, then the first thing an agent said; '' while it runs or rang out. */
+/** The item's lines under it (up to six): the end's summary – what the call produced, the result itself – "Summarizing…" for a minute after the end, then the first thing an agent said; '' while it runs or rang out. */
 export function itemSummary(call: Pick<CallRecord, 'startedAt' | 'endedAt' | 'ring' | 'lines' | 'summary'>, now: number): string {
   if (callState(call, now) !== 'ended') return '';
   if (call.summary?.text) return call.summary.text;

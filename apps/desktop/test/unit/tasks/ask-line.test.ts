@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { ASK_NEEDS } from '../../../src/shared/blocks/catalog.ts';
-import { repairNotesOf, uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
+import { repairNotesOf } from '../../../src/runtime/agents/repair-notes.ts';
+import { uiBlocksOf } from '../../../src/shared/blocks/parse.ts';
 import { blockTodo } from '../../../src/runtime/tasks/block-todo.ts';
 import { todos } from '../../../src/runtime/agents/chat-out.ts';
 import { TaskWatcher } from '../../../src/runtime/tasks/watch.ts';
@@ -169,4 +170,14 @@ test('a chat block that would become a to-do without what and why is no to-do, a
   assert.deepEqual(repairNotesOf(ui('{"type":"choice","question":"Tea?","options":["Yes","No"]}')), []);
   const chatBlock = `A long text outside the chat block about many other things that are not the ask.\n<chat to="${chat.id}">\n${ui('{"type":"choice","question":"Shall I publish 0.3.22 now?","options":["Yes","No"],"todo":true}')}\n</chat>`;
   assert.equal(repairNotesOf(chatBlock).length, 1, 'the text outside the block is not its context');
+});
+
+test('a <chat> tag written as code is prose for the repair notes too – the one grammar of chat-out.ts chatBlocks', () => {
+  const ask = ui('{"type":"choice","question":"Shall I publish 0.3.22 now?","options":["Yes","No"],"todo":true}');
+  const why = 'The release build is signed and uploaded; the store review takes a day.';
+  // The ask stands in my text, so the text around it is its context – the tag shown as code opens no block.
+  assert.deepEqual(repairNotesOf(`${why}\n\nA line to a chat begins with \`<chat to="ch_1">\`.\n\n${ask}`), []);
+  assert.deepEqual(repairNotesOf(`${why}\n\n> \`\`\`\n> <chat to="ch_1">\n> \`\`\`\n\n${ask}`), [], 'a fence in a quote is code too');
+  // A closing tag shown as code ends no block: the ask is still the block's, with the block's text as its context.
+  assert.deepEqual(repairNotesOf(`<chat to="ch_1">\n${why}\n\nSuch a line ends with \`</chat>\`.\n\n${ask}\n</chat>`), []);
 });

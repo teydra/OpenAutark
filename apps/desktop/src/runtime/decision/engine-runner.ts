@@ -139,7 +139,7 @@ function asNow(deps: { accounts?: Partial<Pick<AccountService, 'get'>> }, accoun
 /** One tool-less engine turn on a routed account and model – session-less, or on the kept session of a call's voice (`session`, `keep`). */
 export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts?: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'list'>> }, engine: EngineId, target: { account: Account; model: string; effort: Effort },
   turn: { system: string; input: TurnInputItem[]; schema?: Record<string, unknown>; signal: AbortSignal; onEvent?: (event: EngineEvent) => void; temperature?: number;
-    session?: { ref: string; generation: number }; keep?: true }): Promise<EngineTurnResult> {
+    session?: { ref: string; generation: number }; keep?: true; exact?: true }): Promise<EngineTurnResult> {
   const cwd = path.join(deps.paths.temp, HELPER_DIR);
   await mkdir(cwd, { recursive: true, mode: 0o700 }); // temp is scratch: the folder may be gone
   const held = new AbortController(); // 30.11.2026: the cost lock's stop of a turn that went onto paid extra usage
@@ -173,6 +173,7 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
     signal: AbortSignal.any([turn.signal, held.signal]),
     ...(turn.session ? { session: turn.session } : {}),
     ...(turn.keep ? { keep: turn.keep } : {}),
+    ...(turn.exact ? { exactModel: true as const } : {}), // models.ask: ACP confirms the model (types.ts exactModel)
     ...temperatureOf(turn.temperature), // B-078 D14: an engine that takes a temperature reads it, the others ignore the field
   });
   return refused && result.stop !== 'done' ? { ...result, stop: 'error', error: refused.toData() } : result;
@@ -214,9 +215,10 @@ export function createEngineRunner(deps: EngineRunnerDeps): StructuredRunner {
     // One failover like an agent turn's: a used-up or unreachable account goes once to another one, within the same time limit.
     if (done.failure && !cut.aborted) {
       const first = done;
-      const away = [first.route.accountId, ...first.twins.map((one) => one.id)];
+      const gone = first.failure === 'gone'; // 11.12.2026: that model is not there for the account – the account's other models may answer
+      const away = gone ? [first.route.modelId] : [first.route.accountId, ...first.twins.map((one) => one.id)];
       const other = await routeHelper(deps, purpose, { needs, exclude: [...paid, ...away] }, effort).catch(() => undefined);
-      if (other && !away.includes(other.accountId) && !cut.aborted) {
+      if (other && !away.includes(gone ? other.modelId : other.accountId) && !cut.aborted) {
         done = await attempt(other);
         if (!done.failure && done.result.stop === 'done') {
           try { deps.log?.info('helper call answered by another way', { purpose, failed: `${first.route.modelId} (${first.failure})`, by: other.modelId }); } catch { /* log only */ }

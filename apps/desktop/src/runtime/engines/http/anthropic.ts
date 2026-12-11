@@ -2,7 +2,8 @@
 // Owns: request shape (the cached stable system block, the live context first in the user message, tools, adaptive thinking with
 // summarized display, output_config.effort, structured output, B-078/B-083: the agent's temperature on the models that sample
 // without thinking anyway – thinking is never turned off for it, owner 09.11.), SSE assembly of content blocks
-// (thinking blocks as reasoning with an id per round and block, D5) and the tool_use loop. Assistant content (incl. thinking blocks + signatures) is appended unchanged.
+// (thinking blocks as reasoning with an id per round and block, D5; one that holds words written before a tool call also as
+// 'narration', ../narration.ts) and the tool_use loop. Assistant content (incl. thinking blocks + signatures) is appended unchanged.
 // A request's inputTokens counts its cache reads and writes; both also stand on their own in its usage when the API reports them.
 // Never: forces tool_choice (rejected by current models) or edits earlier turns (preserved thinking).
 
@@ -10,7 +11,8 @@ import type { EngineId, Effort } from '../../../shared/model/providers.ts';
 import type { CacheTokens, EngineEvent, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
 import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
-import { ToolNames, addCache, contextText, isRecord, nearestEffort, num, outputImages, outputText, str, tryJson } from '../shared.ts';
+import { ToolNames, addCache, contextText, isRecord, nearestEffort, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
+import { isNarration } from '../narration.ts';
 import { HttpEngine, splitInput, type LoopStep } from './base.ts';
 import { anthropicCreditError, HttpEngineError, postJson, readSse } from './common.ts';
 
@@ -105,7 +107,7 @@ export class AnthropicEngine extends HttpEngine {
         hold?.();
         throw new HttpEngineError({ code: 'forbidden', message: 'Anthropic credits ran out. Check the balance and confirm it in Settings › Models.' });
       };
-      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal)
+      const response = await postJson(this.fetchFn, url, { Accept: 'text/event-stream', ...this.authHeaders(key) }, { ...body, messages }, input.signal, undefined, input.explain && { key })
         .catch((error: unknown) => {
           if (hold && error instanceof HttpEngineError && error.data.details?.anthropicCreditExhausted === true) refuseCredit();
           throw error;
@@ -115,6 +117,7 @@ export class AnthropicEngine extends HttpEngine {
       const blocks: Array<Record<string, unknown>> = [];
       const json = new Map<number, string>();
       let stopReason: string | undefined;
+      let category: string | undefined; // of a refusal (stop_details)
       let inputTokens = 0, outputTokens = 0;
       let cache: CacheTokens = {}; // the cache reads and writes inside inputTokens, when reported
       let text = '';
@@ -145,10 +148,12 @@ export class AnthropicEngine extends HttpEngine {
             const block = blocks[index];
             if (block?.type === 'tool_use' && json.has(index)) block.input = tryJson(json.get(index)!);
             if (block?.type === 'thinking') emit({ type: 'reasoning_end', id: thought(index) });
+            if (block?.type === 'thinking' && isNarration(block.signature)) emit({ type: 'narration' }); // nobody saw those words
             break;
           }
           case 'message_delta': {
             if (isRecord(data.delta)) stopReason = str(data.delta.stop_reason) ?? stopReason;
+            if (isRecord(data.delta) && isRecord(data.delta.stop_details)) category = str(data.delta.stop_details.category) ?? category;
             if (isRecord(data.usage)) outputTokens = num(data.usage.output_tokens) ?? outputTokens;
             break;
           }
@@ -163,7 +168,7 @@ export class AnthropicEngine extends HttpEngine {
       }
       const usage = { inputTokens, outputTokens, ...cache };
       if (!stopReason) throw new HttpEngineError({ code: 'internal', message: 'The model response did not complete.' });
-      if (stopReason === 'refusal') throw new HttpEngineError({ code: 'forbidden', message: 'The model declined this request.' }, usage);
+      if (stopReason === 'refusal') throw new HttpEngineError(declinedError(category), usage);
       const assistant = blocks.filter(Boolean);
       // Messages history requires an object input. A placeholder pairs the rejected call with its error result;
       // execution still receives the original parsed value, so invalid JSON cannot become a default action.

@@ -51,7 +51,7 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { ScheduledLine } from './ScheduledLine.tsx';
 import { statusText } from './status-text.ts';
-import { burstView, quoteOf } from './message-rows.ts';
+import { burstView, isWaitLine, quoteOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
 import { answeredTag, messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
@@ -60,7 +60,7 @@ import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './messa
 import { ReceiptMark } from './Receipt.tsx';
 import type { Receipt } from './receipts.ts';
 import { pendingOf, sendingText } from './pending-sends.ts';
-import { modelLimitOf, MODEL_LIMIT_TITLE } from './model-limit.ts';
+import { modelLimitOf, modelLimitTitle, modelMissedOf } from './model-limit.ts';
 import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { can } from '../lib/session.ts';
 
@@ -74,14 +74,19 @@ function Failure(props: { message: Message }) {
   const required = modelLimitOf(message);
   const agent = required ? agentMap.value.get(message.authorId) : undefined;
   const canChoose = agent && can('models.setPolicy');
+  // 3.4.60: why the chosen model did not run, when that is the news; the button names the start model once one is picked
+  const missed = modelMissedOf(message);
+  const pin = agent?.modelPolicy?.pin;
+  const chosen = pin && pin !== 'auto' && pin !== message.meta.modelContextRejected ? modelShortName(pin) : undefined;
   if (required) return (
     <div class="message-failure model-limit state-failed">
       <div role="status">
-        <strong><Icon name="warning-circle" size={14} />{MODEL_LIMIT_TITLE}</strong>
-        <div>{canChoose ? 'Pick a bigger model, then press Retry.' : 'Ask for a bigger model, then press Retry.'}</div>
+        <strong><Icon name="warning-circle" size={14} />{modelLimitTitle(message)}</strong>
+        {missed && <div>{missed}</div>}
+        <div>{canChoose ? `Pick ${missed ? 'another' : 'a bigger'} model – Autark retries with it.` : 'Ask for a bigger model, then press Retry.'}</div>
       </div>
       <div class="model-limit-actions">
-        {canChoose && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label="Choose model" className="button secondary small model-limit-pick" />}
+        {canChoose && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
         <button type="button" class="text-button" disabled={busy} onClick={() => void retry()}>Retry</button>
       </div>
       {message.meta.error && <details><summary>Details</summary>{message.meta.error}</details>}
@@ -103,7 +108,7 @@ function ModelTag(props: { message: Message; suggested?: PickTag }) {
   return <ModelTagMark tag={messageModelTag(props.message, modelShortName) ?? answeredTag(props.message, props.suggested, modelShortName)} />;
 }
 
-function Actions(props: { message: Message; suggested?: PickTag; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt; receiptOn?: string[] }) {
+function Actions(props: { message: Message; suggested?: PickTag; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
   const { message } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
@@ -121,7 +126,7 @@ function Actions(props: { message: Message; suggested?: PickTag; own: boolean; m
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
-      {props.own && props.receipt && <ReceiptMark state={props.receipt} on={props.receiptOn} />}
+      {props.own && props.receipt && <ReceiptMark state={props.receipt} />}
       {!props.own && <MessageTools message={message} menu={props.menu} />}
     </div>
   );
@@ -166,7 +171,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt; receiptOn?: string[] }) {
+function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -209,7 +214,7 @@ function MessageItemInner(props: { message: Message; suggested?: PickTag; receip
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
-      <Actions message={message} suggested={props.suggested} own={human} menu={build} receipt={props.receipt} receiptOn={props.receiptOn} />
+      <Actions message={message} suggested={props.suggested} own={human} menu={build} receipt={props.receipt} />
     </article>
   );
 }
@@ -228,7 +233,7 @@ export function statusTaskId(message: Message): string | undefined {
 function StatusLineRow(props: { message: Message; text: string }) {
   const { message } = props;
   const taskId = statusTaskId(message);
-  const kind = 'status-line nested'; // a row of its burst (StatusGroup)
+  const kind = `status-line nested${isWaitLine(message) ? ' waiting' : ''}`; // a row of its burst (StatusGroup); the wait line wraps instead of being cut off
   // In a task's own thread – the line is about the task whose id its chat has – an agent's change line names who made it (the line carries no "(by …)" of its own then).
   const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;

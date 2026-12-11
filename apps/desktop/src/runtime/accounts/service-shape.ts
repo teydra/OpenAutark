@@ -14,6 +14,7 @@ import type { SignInDeps } from './sign-in.ts';
 import type { SecretPort } from './connect.ts';
 import type { EndpointTestInput } from './endpoint-test.ts';
 import type { ProviderSettings } from './provider-file.ts';
+import type { EndpointTestDeps, EndpointTestResult } from './endpoint-test.ts';
 
 export interface AddAccountInput {
   provider: ProviderId; label?: string; apiKey?: string; baseUrl?: string;
@@ -30,7 +31,7 @@ declare module '../contracts/models.ts' {
     /** #504: internal service reached by the dedicated, person-only RPC, not account update. */
     creditOwner?: Pick<import('./credit-owner.ts').CreditOwner, 'prepare' | 'confirm' | 'revoke'>;
     /** Addition (PR5): `envVar` connects a key from the environment, `detected` adds a dismissed login found on this PC again. B-051: `signInUrl` = the page a CLI sign-in printed (never stored). */
-    add(input: AddAccountInput, options?: { away?: boolean }): Promise<Account & { signInUrl?: string } & AwaySignIn>;
+    add(input: AddAccountInput, options?: { away?: boolean; as?: string }): Promise<Account & { signInUrl?: string } & AwaySignIn>;
     /**
      * B-051 L4: `page` – also the sign-in page the CLI printed (the person's own UI only; agent tools never ask for it).
      * B-091 `away`: the person is on another device (their phone) and finishes the sign-in there (`code`/`paste`, sign-in.ts).
@@ -40,8 +41,8 @@ declare module '../contracts/models.ts' {
     loginCode?(id: string, code: string): Promise<{ ok: boolean }>;
     /** B-044 (optional so simple fakes stay valid): redeems one banked Codex reset after the person confirmed (resets.ts). */
     useReset?(id: string, creditId?: string): Promise<ResetOutcome>;
-    /** B-044 (optional like useReset): the model ids an API endpoint lists before it is saved (endpoint-test.ts). */
-    test?(input: EndpointTestInput): Promise<{ models: string[] }>;
+    /** B-044 (optional like useReset): an API endpoint's models and one tiny chat turn, before it is saved (endpoint-test.ts). */
+    test?(input: EndpointTestInput, as?: string): Promise<EndpointTestResult>;
   }
 }
 
@@ -63,6 +64,8 @@ export interface AccountServiceDeps {
   mkdir?: (dir: string) => Promise<void>;
   /** Demo/test mode: the deterministic fake engine serves 'compatible' accounts; real logins are never detected. */
   demo?: boolean;
+  /** The model a chat would take on a tested endpoint (routing/test-model.ts). */
+  chatModel?: EndpointTestDeps['chatModel'];
   /** An isolated test profile installs no CLI by itself (default: the runtime's WORKFORCE_TEST_DATA, like engines/cli-update.ts). */
   testProfile?: boolean;
   /** Platform and PATH lookup of the sign-in terminal window (tests). */

@@ -10,7 +10,7 @@ import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.t
 import type { Account, ProviderId } from '../../../src/shared/model/providers.ts';
 
 const KEY = 'made-up-key-0123456789';
-const REJECTED = 'The provider did not accept this API key. Add a working key in Settings › AI.';
+const REJECTED = 'The provider did not accept this API key. Add a working key in Settings › Models.';
 const NOT_THE_REQUEST = 'The model did not accept this request. Check the selected model.';
 const GOOGLE = { error: { code: 400, message: 'Please pass a valid API key', status: 'INVALID_ARGUMENT' } };
 const GOOGLE_AQ = { error: { code: 400, message: 'Invalid Auth key.', status: 'INVALID_ARGUMENT' } };
@@ -43,20 +43,20 @@ test('Google: its 400 for a wrong key is a rejected key', async () => {
   for (const body of [GOOGLE, [GOOGLE], GOOGLE_AQ]) {
     const { tried, row } = await check('google', () => [400, body]);
     assert.equal(tried, REJECTED);
-    assert.deepEqual(row, { state: 'needs_login', message: REJECTED });
+    assert.deepEqual(row, { state: 'key_refused', message: REJECTED });
   }
 });
 
 test('xAI: its 400 for a wrong key is a rejected key', async () => {
   const { tried, row } = await check('xai', () => [400, XAI]);
   assert.equal(tried, REJECTED);
-  assert.deepEqual(row, { state: 'needs_login', message: REJECTED });
+  assert.deepEqual(row, { state: 'key_refused', message: REJECTED });
 });
 
 test('OpenRouter: its public model list does not count – GET /key decides', async () => {
   const wrong = await check('openrouter', (path) => (path.endsWith('/key') ? [401, OPENROUTER] : [200, LIST]));
   assert.equal(wrong.tried, REJECTED);
-  assert.deepEqual(wrong.row, { state: 'needs_login', message: REJECTED });
+  assert.deepEqual(wrong.row, { state: 'key_refused', message: REJECTED });
   const right = await check('openrouter', (path) => [200, path.endsWith('/key') ? { data: { label: 'k' } } : LIST]);
   assert.equal(right.tried, 'some/model');
   assert.equal(right.row.state, 'ok');

@@ -16,7 +16,7 @@ import { session } from '../../../src/ui/lib/session.ts';
 
 (rpc as unknown as { onOpen: unknown }).onOpen = () => () => undefined;
 (rpc as unknown as { call: unknown }).call = async () => ({ ok: true });
-const { canReply, copyable, menuSelection, reply, selectedIn } = await import('../../../src/ui/chat/message-tools.ts');
+const { canReply, copyable, fingerDevice, menuSelection, reply, selectedIn } = await import('../../../src/ui/chat/message-tools.ts');
 const { draftFor } = await import('../../../src/ui/chat/composer/draft.ts');
 
 const read = (file: string) => readFileSync(new URL(`../../../${file}`, import.meta.url), 'utf8');
@@ -45,7 +45,7 @@ test('Copy selection uses only marked text touching the message', () => {
 
 test('the menu: Copy selection is offered only with a selection; no Select text sheet of ours (a finger selects natively)', () => {
   const actions = read('src/ui/chat/MessageActions.tsx');
-  assert.match(actions, /const selected = menuSelection\(open\);[^\n]*\n\s*if \(selected && message\.body && message\.state !== 'streaming'\) items\.push\(\{ label: 'Copy selection', onSelect: \(\) => void copy\(selected\) \}\);/);
+  assert.match(actions, /const selected = menuSelection\(open\);[^\n]*\n\s*if \(selected && !fingerDevice\(\) && message\.body && message\.state !== 'streaming'\) items\.push\(\{ label: 'Copy selection', onSelect: \(\) => void copy\(selected\) \}\);/);
   assert.doesNotMatch(actions, /items\.push\(\{ label: 'Copy',/);
   assert.doesNotMatch(actions, /Select text|selectText/, 'FCMWSYY3: the phone\'s own selection and copy bar');
   assert.match(read('src/ui/chat/MessageItem.tsx'), /const build = \(open: MenuOpen\) => messageMenu\(message, open, \{ edit: \(\) => setEditing\(true\) \}\);\s*const menu = useContextMenu\(build, \{ touchByButton: true \}\);/, '17.11.2026: a finger selects natively, the menu is the More button');
@@ -53,6 +53,17 @@ test('the menu: Copy selection is offered only with a selection; no Select text 
   assert.match(menu, /if \(touch\.current\) dropTouchSelection\(\);\s*openContextMenu\(x, y, build\(\{ touch: touch\.current, at \}\), container\);/, 'a touch open drops the browser\'s one-word pick: one menu');
   assert.match(menu, /touch\.current = event\.pointerType === 'touch' \|\| event\.pointerType === '';/, 'adb\'s input events have an empty pointer type: a finger (S9 27.11.2026)');
   assert.equal(existsSync(new URL('../../../src/ui/chat/SelectText.tsx', import.meta.url)), false, 'the sheet is gone');
+});
+
+test('a phone is a finger device (its menu offers no Copy selection); a desktop with a mouse is not', () => {
+  const had = globalThis.matchMedia;
+  const pointer = (coarse: boolean) => { globalThis.matchMedia = ((query: string) => ({ matches: coarse && query === '(pointer: coarse)' })) as typeof matchMedia; };
+  try {
+    pointer(true);
+    assert.equal(fingerDevice(), true);
+    pointer(false);
+    assert.equal(fingerDevice(), false);
+  } finally { globalThis.matchMedia = had; }
 });
 
 test('the meta row: Copy and Reply on finished text messages only, after the time on the left, before the markers in the own bubble', () => {
@@ -70,8 +81,8 @@ test('the meta row: Copy and Reply on finished text messages only, after the tim
   const item = read('src/ui/chat/MessageItem.tsx');
   assert.match(item, /<div class="message-actions">\s*\{props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}/, 'own bubble: before the markers, the time keeps the edge');
   // Owner 24.11.2026 (task_3x012n3a, "wie bei WhatsApp"): the own bubble's ticks come right after its time, at the edge.
-  assert.match(item, /imported<\/span>\}\s*\{props\.own && props\.receipt && <ReceiptMark state=\{props\.receipt\} on=\{props\.receiptOn\} \/>\}\s*\{!props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}\s*<\/div>/, 'others: after the time');
-  assert.match(item, /<Actions message=\{message\} suggested=\{props\.suggested\} own=\{human\} menu=\{build\} receipt=\{props\.receipt\} receiptOn=\{props\.receiptOn\} \/>/);
+  assert.match(item, /imported<\/span>\}\s*\{props\.own && props\.receipt && <ReceiptMark state=\{props\.receipt\} \/>\}\s*\{!props\.own && <MessageTools message=\{message\} menu=\{props\.menu\} \/>\}\s*<\/div>/, 'others: after the time');
+  assert.match(item, /<Actions message=\{message\} suggested=\{props\.suggested\} own=\{human\} menu=\{build\} receipt=\{props\.receipt\} \/>/);
 });
 
 test('the tools never move anything: always rendered, opacity only, 24 px inside the 26 px row, always seen on touch', () => {

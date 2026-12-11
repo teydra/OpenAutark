@@ -16,7 +16,7 @@ import type { Account, Effort, EngineId } from '../../../shared/model/providers.
 import type { EngineEvent, EngineModel, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
 import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
-import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson } from '../shared.ts';
+import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
 import { AUDIO_INPUT_BYTES, HttpEngine, audioFormat, splitInput, type AudioPart, type LoopStep, type StepUsage } from './base.ts';
 import { contextError, localServer } from './context-error.ts';
 import { HttpEngineError, postJson, readSse } from './common.ts';
@@ -41,6 +41,22 @@ export function compatibleTemperature(model: string, value: number | undefined, 
   const bare = model.slice(model.lastIndexOf('/') + 1).toLowerCase();
   if (/^(gpt-|o\d)/.test(bare)) return openAiTemperature(bare, value);
   return Math.max(0, Math.min(2, value));
+}
+
+/** Google's documented value that skips the check for a call the model did not make itself (ai.google.dev/gemini-api/docs/thought-signatures). */
+export const SKIP_SIGNATURE = 'skip_thought_signature_validator';
+
+/**
+ * 11.12.2026 (3.4.24 proof on 0.3.52, the real cause of "the Manager turn fails on Gemini 3.5 Flash"): Gemini 3+ answers a
+ * tool call with `extra_content.google.thought_signature` and refuses the next request with HTTP 400 ("Function call is missing a
+ * thought_signature", checked live with models/gemini-3.5-flash) when the call comes back without it – every tool turn broke at
+ * its second request. The `extra_content` of each call (as given) goes back with it; a call that has none – a trace call the
+ * model never made, or a call the model sent without one – gets the dummy on Google's endpoint. Other servers get what they gave.
+ */
+export function googleSignatures(provider: string, given: ReadonlyArray<Record<string, unknown> | undefined>): Array<Record<string, unknown> | undefined> {
+  const google = provider === 'google';
+  const out = given.map((extra) => extra ?? (google ? { google: { thought_signature: SKIP_SIGNATURE } } : undefined));
+  return google || given.some(Boolean) ? out : given.map(() => undefined);
 }
 
 /** OpenRouter's `usage.cost` in USD (credits) plus, with BYOK, the upstream inference cost; undefined when absent or implausible. */
@@ -145,21 +161,21 @@ export class CompatibleEngine extends HttpEngine {
     if (input.outputSchema) body.response_format = { type: 'json_schema', json_schema: { name: 'result', schema: input.outputSchema } };
 
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
-      input.beforeDispatch?.();
       const request: Record<string, unknown> = { ...body, messages };
       const send = async () => {
         if (provider === 'ollama') request.model = await this.ollama.modelFor(base, this.authHeaders(key), input.model, JSON.stringify(request).length, input.signal);
-        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal, local);
+        input.beforeDispatch?.();
+        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal, local, input.explain && { key });
       };
       // a window model removed by hand (ollama rm) is made again once
       const response = await send().catch((error: unknown) => {
-        if (!(error instanceof HttpEngineError) || error.data.code !== 'bad_request' || request.model === input.model) throw error;
+        if (!(error instanceof HttpEngineError) || (error.data.code !== 'bad_request' && error.data.details?.modelGone !== true) || request.model === input.model) throw error; // Ollama says 404 "model not found" for it – 11.12.2026: that now reads as a gone model
         this.ollama.forget(base, String(request.model));
         return send();
       });
       let text = '';
       let finish: string | undefined;
-      const calls = new Map<number, { id: string; name: string; args: string }>();
+      const calls = new Map<number, { id: string; name: string; args: string; extra?: Record<string, unknown> }>();
       let usage: StepUsage | undefined;
       for await (const { data } of readSse(response)) {
         if (data === '[DONE]') break;
@@ -180,6 +196,7 @@ export class CompatibleEngine extends HttpEngine {
             const index = num(raw.index) ?? calls.size;
             const call = calls.get(index) ?? { id: '', name: '', args: '' };
             if (str(raw.id)) call.id = raw.id as string;
+            if (isRecord(raw.extra_content)) call.extra = raw.extra_content; // Gemini 3+: the call's thought signature, sent back with it (see googleSignatures)
             const fn = isRecord(raw.function) ? raw.function : {};
             if (str(fn.name)) call.name += fn.name as string;
             if (str(fn.arguments)) call.args += fn.arguments as string;
@@ -192,8 +209,12 @@ export class CompatibleEngine extends HttpEngine {
       const list = rawCalls.map((c, i) => ({ id: c.id || `call_${i}`, name: c.name, args: tryJson(c.args) }));
       const assistant: Record<string, unknown> = { role: 'assistant', content: text || null };
       // Keep the actual argument string in history, including malformed JSON; the loop returns its error.
-      if (list.length) assistant.tool_calls = list.map((c, i) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: rawCalls[i].args } }));
+      if (list.length) {
+        const extras = googleSignatures(provider, rawCalls.map((c) => c.extra));
+        assistant.tool_calls = list.map((c, i) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: rawCalls[i].args }, ...(extras[i] ? { extra_content: extras[i] } : {}) }));
+      }
       messages.push(assistant);
+      if (finish === 'content_filter' && !list.length) throw new HttpEngineError(declinedError(), usage);
       if (finish === 'length' && !list.length) throw new HttpEngineError({ code: 'internal', message: 'The model response was cut off.' }, usage);
       return { text, calls: list, done: list.length === 0, usage, structured: input.outputSchema ? tryJson(text.trim()) : undefined };
     };
@@ -208,7 +229,8 @@ export class CompatibleEngine extends HttpEngine {
     };
     const addUserText = (text: string) => { messages.push({ role: 'user', content: text }); }; // steering (base.ts)
     const injectTrace = (calls: readonly TraceCall[]) => {
-      messages.push({ role: 'assistant', content: null, tool_calls: calls.map((call, index) => ({ id: traceCallId(input.runId, index), type: 'function', function: { name: names.wire(call.tool), arguments: JSON.stringify(call.args) } })) });
+      const extras = googleSignatures(provider, calls.map(() => undefined)); // calls the model never made have no signature: Google's documented dummy
+      messages.push({ role: 'assistant', content: null, tool_calls: calls.map((call, index) => ({ id: traceCallId(input.runId, index), type: 'function', function: { name: names.wire(call.tool), arguments: JSON.stringify(call.args) }, ...(extras[index] ? { extra_content: extras[index] } : {}) })) });
       calls.forEach((call, index) => messages.push({ role: 'tool', tool_call_id: traceCallId(input.runId, index), content: call.output }));
     };
     return { step, addResults, addUserText, injectTrace };

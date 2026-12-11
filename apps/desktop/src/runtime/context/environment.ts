@@ -109,7 +109,7 @@ function screenLine(offered: ReadonlySet<string>): string {
 
 /** The workspace line ('' without a workspace). */
 export function workspaceLine(workspace: string): string {
-  return workspace ? `Workspace: ${workspace} – the team's working folder (projects and the files I make).` : '';
+  return workspace ? `Workspace: ${workspace} – the team's working folder (projects and everything else I make).` : '';
 }
 
 /** Codex and Claude Code run in an Autark-owned home without the person's instruction files; a folder's own ones are files. */
@@ -198,7 +198,7 @@ function fileTools(offered: ReadonlySet<string>): string {
 export function homeLine(offered: ReadonlySet<string>, home: string = os.homedir(), own = false): string {
   if (!home || !(own || fileTools(offered))) return '';
   const search = !own && offered.has('files.search') ? ' – files.search without a path searches the workspace, then this folder' : '';
-  return `The person's own files: ${home} and its folders${search}.`;
+  return `The person's own files: ${home} and its folders${search} – what I make from them goes beside them.`;
 }
 
 /** G1 (01.11.2026): the data folder as a fact, no instruction – where a file tool is offered or the engine has its own. */
@@ -214,7 +214,7 @@ function dataLine(services: RuntimeServices, offered: ReadonlySet<string>, own: 
  */
 export function deleteLine(offered: ReadonlySet<string>): string {
   if (!offered.has('files.delete')) return '';
-  return 'Deleting: files.delete takes each exact path as it is, shows with dryRun what would go and refuses company data, browser profiles and the app; a shell\'s rd /s, del /s, Remove-Item -Recurse or rm -rf splits an unquoted path at its spaces.';
+  return 'Deleting: files.delete takes each exact path as it is, into the Recycle Bin or Trash or for good as I pick (to), shows with dryRun what would go and refuses company data, browser profiles and the app; a shell\'s rd /s, del /s, Remove-Item -Recurse or rm -rf deletes for good and splits an unquoted path at its spaces.';
 }
 
 /**

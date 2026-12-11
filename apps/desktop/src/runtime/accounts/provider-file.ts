@@ -120,6 +120,9 @@ export class ProviderFile {
   /** The new name of a connection. */
   rename(id: string, label: string): void { this.write({ providers: { [id]: { name: label } } }); }
 
+  /** A new key for a connection (24.4.82): the entry's handle. */
+  setKey(id: string, secretId: string): void { this.write({ providers: { [id]: { key: `secret://${handleId(secretId) ?? secretId}` } } }); }
+
   /** The connection leaves the file, and with it its account (sync). */
   remove(id: string): void { this.write({ providers: { [id]: null } } as unknown as SettingsPatch); }
 

@@ -47,6 +47,12 @@ export function movingKey(name: string): boolean {
   try { return MOVING_KEYCODES.has(keycode(String(name ?? ''))); } catch { return false; }
 }
 
+/** True for a key that only leaves the app or wakes the screen (home, recents, wakeup): it presses nothing in an app. */
+export function leavingKey(name: string): boolean {
+  try { return LEAVING_KEYCODES.has(keycode(String(name ?? ''))); } catch { return false; }
+}
+const LEAVING_KEYCODES = new Set(['KEYCODE_HOME', 'KEYCODE_APP_SWITCH', 'KEYCODE_WAKEUP']);
+
 /** Candidate adb paths from the Android SDK environment and default install folders. */
 export function sdkCandidates(env: NodeJS.ProcessEnv, platform: NodeJS.Platform, home: string): string[] {
   const exe = platform === 'win32' ? 'adb.exe' : 'adb';

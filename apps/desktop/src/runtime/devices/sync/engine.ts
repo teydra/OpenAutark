@@ -71,12 +71,10 @@ export class SyncEngine {
   readonly links = new Map<string, Link>();
   /** Units being written from another device right now: their own events are no local change. */
   readonly quiet = new Set<string>();
-  /**
-   * Units that arrived and could not be applied here (kind/key → their stamp): no claim raises their source past them
-   * until they are here or a newer version is (apply.ts) – so the next link-up brings them again. Memory only: after a
-   * restart the vector is still below them.
-   */
+  /** Units that arrived and could not be applied here (kind/key → stamp): no claim passes their source until they are here
+   *  or a newer version is (apply.ts), so the next link-up brings them again. Memory only (after a restart the vector is below them). */
   readonly holes = new Map<string, string>();
+  readonly refused = new Map<string, string>(); // refused for good (Refused, kinds/kind.ts): that version is not tried or asked for again, a newer one is
   readonly claims = new Set<(peer: string) => void>(); // `peer`'s claim arrived: all it had is here (bridge/homes-follow.ts, accounts/relogin.ts)
   /** Called when a link became steady (the wakes that wait for that device go then). */
   onSteady?: (peer: string) => void;

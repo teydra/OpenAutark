@@ -1,6 +1,6 @@
 // Task 3.1.152: a star for teydra/OpenAutark only after the person's own yes, in every mode (Konrad 09.12.2026). The one
-// call that stars makes no network call without a recorded yes; the greeting and the task from Autark carry the same block
-// (id "autark-star", "todo": true, values yes/no) in every language; the person's click on that to-do is read by code –
+// call that stars makes no network call without a recorded yes; the offered card carries the same block in every language
+// (id "autark-star", "todo": true, values yes/no); the person's click on that to-do is read by code –
 // yes stars once (or opens the page without a sign-in), no records no and nothing happens, a removed to-do records
 // nothing; a second block changes nothing; only the Manager's home PC reads the answer.
 // Owns: these assertions only. Never: the network (fetch is a fake).
@@ -55,7 +55,7 @@ function starBlocks(text: string): Array<Record<string, unknown>> {
   return uiBlocksOf(text).map((item) => item.block as Record<string, unknown>).filter((block) => block.id === STAR_BLOCK_ID);
 }
 
-/** The cards (onboarding.md {{#cards}}) as the app posts them after the first useful answer; `cards: false` is the greeting itself. */
+/** The cards (onboarding.md {{#cards}}) the app offers one at a time (offers/offers.ts); `cards: false` is the greeting itself. */
 function greeting(lang: 'de' | 'fr' | 'es' | 'en' = 'en', cards = true): string {
   const template = readFileSync(path.join(RESOURCES, 'prompts/onboarding.md'), 'utf8').replace(/<!--[\s\S]*?-->/, '');
   return renderTemplate(template, { name: 'Alex', company: 'Acme', secure: '', start: '', cards: cards ? 'yes' : '', lang_de: lang === 'de' ? 'yes' : '', lang_fr: lang === 'fr' ? 'yes' : '', lang_es: lang === 'es' ? 'yes' : '', lang_en: lang === 'en' ? 'yes' : '' });
@@ -80,7 +80,7 @@ test('with a recorded yes: one PUT for teydra/OpenAutark with the sign-in, then 
   assert.equal(net.calls.length, 1);
 });
 
-test('the greeting asks in every language with the same block; the task from Autark carries it too', () => {
+test('the greeting asks in every language with the same block', () => {
   for (const lang of ['de', 'fr', 'es', 'en'] as const) {
     const text = greeting(lang);
     assert.ok(text.length <= BRIEF_MAX, `${lang}: ${text.length} characters fit one line`);
@@ -92,10 +92,6 @@ test('the greeting asks in every language with the same block; the task from Aut
     assert.deepEqual((block.options as Array<{ value: string }>).map((option) => option.value), ['yes', 'no'], lang);
     assert.equal(starBlocks(text.replace(/```ui\n\{"type":"choice","id":"autark-star"[^\n]*\n```/, '')).length, 0, 'the password question stays its own block');
   }
-  const task = readFileSync(path.join(RESOURCES, 'tasks/2026-12-09-github-star.md'), 'utf8');
-  const [block] = starBlocks(task);
-  assert.equal(block.todo, true);
-  assert.deepEqual((block.options as Array<{ value: string }>).map((option) => option.value), ['yes', 'no']);
 });
 
 test('09.12.2026: the greeting itself carries no card – both questions wait for the first useful answer', () => {

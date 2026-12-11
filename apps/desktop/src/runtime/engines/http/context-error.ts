@@ -95,9 +95,19 @@ export function overflowLine(overflow: Overflow, server: LocalServer): string {
   return `${what} Fix: ${fix}.`;
 }
 
+/**
+ * The context a model needs for this request: what it asked plus room for the answer, else more than the server holds
+ * (no numbers at all: 1 – any other model; the card's list leaves out the model that refused).
+ * 10.12.2026 (task 3.4.60): details.modelContextRequired, the field ollama-context.ts sets – so a local server's overflow
+ * gets the same "too small" card (choose a bigger model, Retry), with this line in its Details.
+ */
+export function requiredContext(overflow: Pick<Overflow, 'held' | 'needed'>): number {
+  return overflow.needed ? overflow.needed + ANSWER_TOKENS : (overflow.held ?? 0) + 1;
+}
+
 /** A local server's overflow as the turn's error; undefined when the body is not one (its own error stays). */
 export function contextError(value: unknown, server: LocalServer | undefined): WorkforceErrorData | undefined {
   if (!server) return undefined;
   const overflow = parseOverflow(value);
-  return overflow ? { code: 'bad_request', message: overflowLine(overflow, server), details: { setup: true } } : undefined;
+  return overflow ? { code: 'bad_request', message: overflowLine(overflow, server), details: { setup: true, modelContextRequired: requiredContext(overflow) } } : undefined;
 }

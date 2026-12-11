@@ -3,15 +3,17 @@
 //   pick – the picked agents in (the first is the lead), nobody listening; in this chat when every pick is a member of it,
 //          else in the standing "Calls" chat. Picked people are rung into the call (ring-person.ts ringColleague).
 //   system – the "Calls" chat; the lead (the personal manager) in as switchboard, every other active agent listening.
+// A meeting (a room, 3.1.184) opens with every member agent listening; the gate or the floor brings one in.
 // A ring the person answers starts with the ringing agent and the ones that joined its ring (or came `with` it) in.
 // calls.start (rpc/handlers/calls.ts) asks `startPlace` before it opens the row and `startRoles` after.
-// Owns: that mapping. Never: the call row (call-log.ts) or the roles' state (the hub).
+// Owns: that mapping and who is seated when a call's live state opens. Never: the call row (call-log.ts) or the roles' state (the hub).
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { CallRecord } from '../../../shared/model/call.ts';
 import type { CallLiveHub, CallLiveState, CallRole, CallScope } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
-import { activeAgents, callsChat, systemLead } from './calls-chat.ts';
+import { voiceAgent } from '../realtime/setup.ts';
+import { activeAgents, callsChat, isRoomChat, systemLead } from './calls-chat.ts';
 
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'clock'>;
 
@@ -50,6 +52,21 @@ export function startPlace(services: Services, requested: string, scope: CallSco
   for (const id of members) if (agentIds.has(id)) roles[id] = 'out';
   for (const id of pickedAgents) roles[id] = 'in';
   return { conversationId, scope: 'pick', lead, roles, people };
+}
+
+/**
+ * Who is seated when this PC opens a call's live state, of the chat's agents `ids`: a call that came here keeps who was in;
+ * else those brought in and, outside a room, the lead (a rung call's agent, else the chat's voice) – in a room only the
+ * agent that rang, everyone else listens. `lead` is whose voice the call speaks with.
+ */
+export function openingSeats(services: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, record: Pick<CallRecord, 'ring' | 'agents' | 'present'> | undefined, ids: readonly string[]): { lead: string; ins: string[] } {
+  const known = (id: string | undefined) => (id && ids.includes(id) ? id : undefined);
+  const room = isRoomChat(services, conversationId);
+  const kept = record?.present?.filter((id) => ids.includes(id));
+  const lead = kept?.[0] ?? (kept && !room ? '' : known(record?.ring?.by) ?? known(quiet(() => voiceAgent(services, conversationId), undefined)) ?? known(quiet(() => services.chats.lead(conversationId), undefined)) ?? ids[0] ?? '');
+  if (kept) return { lead, ins: kept };
+  const first = room ? known(record?.ring?.by) : lead || undefined;
+  return { lead, ins: [...(first ? [first] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))] };
 }
 
 /** After an answered ring: the ringing agent leads, it and the agents of its ring are in. */

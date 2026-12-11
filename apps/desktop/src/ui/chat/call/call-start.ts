@@ -1,14 +1,14 @@
-// How this device comes to talk in a chat's call – one path for starting, answering and moving it, and the join beside it:
+// How this device comes to talk in a chat's call – one path for starting and answering it, and joining it:
 // Calls rebuilt P4b: when Auto's engine runs on WebRTC (calls.engines) the call starts on this device's media leg
 // (realtime-call.ts startLive); else, with settings.voice.realtime 'auto', realtime voice; when either cannot start, or ends
 // by itself, the chat's voice conversation takes over (composer/voice.ts startVoice). A part that ends because another
 // device took the call (TAKEN_OVER) ends quietly: no fallback, no error.
-// Calls v3 (08.12.2026): Move call here moves the call (calls.start takeover) and then starts like any call, so a live voice
-// stays live; a microphone that fails here shows its error and the call stays – the old device is out already, so ending it
-// would end it for everyone. Join (beside the devices in the call) talks with the voice conversation, never a second voice of
-// the call; when that cannot start, this device leaves again – only when it joined beside a holder. A join that holds the
-// call's audio itself (the runtime's answer has no `joined`) and is offered a WebRTC voice starts like any call – the same rule
-// in a 1:1, a group and a room; the runtime's answer decides, no rule about the chat's members lives here.
+// 3.1.182 (owner 10.12.2026: no "Move call here" – every device just joins): Join is the one way into a running call. The
+// runtime's answer says what this device carries: it holds the call's audio (no `joined` – the person's own call came here
+// with its voice, runtime/calls/call-attach.ts, or this device held it already) → it talks like any start, so a live voice
+// stays live; a microphone that fails here shows its error and the call stays – the device it came from is out already, so
+// ending it would end it for everyone. Beside another person's device (`joined`) it talks with the voice conversation, never
+// a second voice of the call; when that cannot start, it leaves again. The same rule in a 1:1, a group and a room.
 // Owns: those paths. Never: the buttons (CallHeader.tsx), the voice loop (voice.ts) or realtime audio (realtime-call.ts).
 
 import { TAKEN_OVER } from '../../../shared/model/call.ts';
@@ -90,24 +90,17 @@ async function talk(conversationId: string, callId: string | undefined, deps: Ta
   }
 }
 
-/** Calls v3: moves this person's leg of the running call here, then talks the way a normal start does. The call outlives a failed start. */
-export function moveCall(conversationId: string, callId: string, deps: TalkDeps = DEPS): Promise<void> {
-  return startCall(conversationId, callId, deps, () => deps.call('calls.start', { conversationId, callId, takeover: true }));
-}
-
-/** Owner 19.11.2026: this device joins the running call beside the devices in it, then talks in it (the voice conversation finds it). */
+/** Owner 19.11.2026 / 3.1.182: this device joins the running call, then talks in it – with the call's voice when it holds it now. */
 export async function joinCall(conversationId: string, callId: string, deps: TalkDeps = DEPS): Promise<void> {
   if (iosStoreTextOnly()) throw new Error('Voice calls are unavailable in this app.');
   const output = deps.prepare(); // inside the tap, before the runtime's answer
   let started: Awaited<ReturnType<TalkDeps['call']>>;
-  try { started = await deps.call('calls.start', { conversationId, callId, join: true }); } catch (error) { deps.discard(output); throw error; }
-  // One rule for every chat (a 1:1, a group, a room): the runtime's answer says what this device carries. It holds the call's
-  // audio (not `joined` beside another device) and the runtime names a WebRTC voice → the live leg, like any start; else
-  // (beside a holder's voice, or a free voice) the voice conversation, as before. Two facts on purpose: `started.voice` is the
-  // voice this call already runs (a free-voice call never gets a live leg beside it); talk()'s deps.engine() then asks whether this
-  // device can open that engine now, and why not (the miss line) – which calls.start does not say.
-  if (!started.joined && started.voice?.transport === 'webrtc') { await talk(conversationId, callId, deps, output); return; }
+  try { started = await deps.call('calls.start', { conversationId, callId }); } catch (error) { deps.discard(output); throw error; }
+  // It holds the call's audio and the runtime names a live or realtime voice: it talks like any start (talk() asks which
+  // voice this device can open now, and says a miss). Else – beside another person's device, or the free voice named (a
+  // free-voice call never gets a live leg) – the voice conversation.
+  if (!started.joined && started.voice && started.voice.transport !== 'device-speech') { await talk(conversationId, callId, deps, output); return; }
   deps.discard(output);
-  // a device that holds the call already (a move whose microphone failed) is not "joined": it never ends the call from here
+  // a device that holds the call is not "joined": it never ends the call from here (that would end it for everyone)
   if (!(await deps.voice(conversationId)) && started.joined) await deps.call('calls.end', { callId }).catch(() => undefined);
 }

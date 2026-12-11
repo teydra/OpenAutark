@@ -3,7 +3,8 @@
 // text feed reads from GitHub main (src/runtime/texts/manifest.ts). A changed text gets `minApp` = this package's version
 // (it may lean on what this version brings, so an older app keeps its own) unless the text's first HTML comment names its
 // own window with lines "minApp: 0.3.21" / "maxApp: 0.3.40". A task (tasks/YYYY-MM-DD-name.md) carries its day from its name,
-// and from a line "needs: trust, feedback" in that comment what must hold on a device for it to be given.
+// and from a line "needs: trust, feedback" in that comment what must hold on a device for it to be given (`feedback` also
+// makes the task ask for its outcome in one report – texts/tasks.ts).
 //   node scripts/texts-manifest.mjs           write the manifest
 //   node scripts/texts-manifest.mjs --check   exit 1 when it is not current (the unit test and CI run this)
 // Owns: the manifest's content. Never: changes a text.
@@ -32,8 +33,9 @@ function walk(dir, rel, out) {
   }
 }
 
-/** The window a text names in its first HTML comment ("minApp: …", "maxApp: …"). */
-function windowOf(text) {
+/** The window a text names in its first HTML comment, after front matter for skills. */
+function windowOf(text, skill) {
+  if (skill) text = text.replace(/^﻿?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '');
   const comment = /^﻿?\s*<!--([\s\S]*?)-->/.exec(text)?.[1] ?? '';
   const pick = (key) => new RegExp(`^\\s*${key}:\\s*(v?\\d+(?:\\.\\d+){0,3}(?:-[0-9a-z.-]+)?)\\s*$`, 'mi').exec(comment)?.[1];
   const needs = /^\s*needs:\s*(.+?)\s*$/mi.exec(comment)?.[1].split(/[\s,]+/).filter(Boolean).map((need) => need.toLowerCase());
@@ -51,7 +53,7 @@ export function build(previous) {
     const sha256 = createHash('sha256').update(plain, 'utf8').digest('hex');
     const task = rel.startsWith('tasks/');
     const before = (task ? previous?.tasks : previous?.texts)?.[rel];
-    const named = windowOf(bytes.toString('utf8'));
+    const named = windowOf(bytes.toString('utf8'), rel.startsWith('skills/'));
     const entry = before && before.sha256 === sha256
       ? { ...before }
       : { v: (before?.v ?? 0) + 1, sha256, minApp: named.minApp ?? version, ...(named.maxApp ? { maxApp: named.maxApp } : {}) };

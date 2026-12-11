@@ -27,7 +27,7 @@ import { watchPages } from '../root/pages.ts';
 import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
-import { vaultRefusal } from '../security/policy.ts';
+import { isPayment, vaultRefusal } from '../security/policy.ts';
 import { Blobs } from '../files/store.ts';
 import { needBlob, onArrival } from '../devices/sync/blobs.ts';
 import { relayNotification } from '../devices/sync/notify.ts';
@@ -67,6 +67,7 @@ import { securityOf } from '../../shared/model/system.ts';
 import { ModeLibrary } from '../modes/service.ts';
 import { Notifications } from '../notify/service.ts';
 import { AccountServiceImpl } from '../accounts/service.ts';
+import { vaultReader } from '../accounts/connect.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { ExecutableFinder } from '../accounts/executables.ts';
 import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
@@ -74,6 +75,8 @@ import { agyCli } from '../models/agy/cli.ts';
 import { ManagedPathStore } from '../engines/managed-path.ts'; // 0.3.19: managed_paths, this PC's marks of native sessions
 import { selfId } from '../devices/sync/home.ts';
 import { Priors } from '../models/priors.ts';
+import { chatModelFor, listedModels } from '../routing/test-model.ts';
+import { engineFor } from '../accounts/candidates.ts';
 import { useStoredCopy } from '../models/priors-feed.ts'; // 14.11.: the global model rating's last good copy
 import { Catalog } from '../models/catalog.ts';
 import { RouterImpl } from '../routing/router.ts';
@@ -95,6 +98,7 @@ import { DispatcherImpl } from '../agents/dispatcher.ts';
 import { TurnMemoryGate, systemTurnMemory } from '../agents/dispatch-memory.ts';
 import { relieveMemory } from '../agents/memory-relief.ts'; // 08.12.2026
 import { HeavyApps, MemoryReadings } from '../system/memory-reading.ts'; // 08.12.2026
+import { watchLoopLag } from '../system/loop-lag.ts';
 import { WorkStop, bindWorkStop } from '../agents/work-stop.ts';
 import { createCalls } from '../calls/wiring.ts';
 import { createCalendar } from './calendar.ts'; // B-041: the Tasks page's calendar, its sources, keep-awake
@@ -293,9 +297,10 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     enginePrompts: enginePromptDir(paths), // B-049 F3: Gemini CLI's own prompt replaced by ours (engines/acp/providers.ts)
     engines: () => s.engines,
     settings, // settings.json's `providers` section is where API connections live (accounts/provider-file.ts)
+    chatModel: (account, listed) => chatModelFor(services(), account, listedModels(priors, account, engineFor(account.provider)!, listed)),
     secrets: {
       save: async (input) => ({ id: (await secrets.save(input)).id }),
-      read: async (id) => { try { return await secrets.use(id, SYSTEM_ID); } catch { return undefined; } },
+      read: vaultReader((id, agentId) => secrets.use(id, agentId), SYSTEM_ID, (id) => { const entry = secrets.entry(id); return entry !== undefined && isPayment(entry); }), // for an agent (`as`) the vault judges it like any tool's handle; card data is never a model key
       remove: (id) => secrets.remove(id),
       has: (id) => db.get('SELECT 1 AS present FROM secrets WHERE id = ?', [id]) !== undefined, // Konrad #1453: a key account whose entry is gone
     },
@@ -380,6 +385,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     (splitId) => s.splits?.waitingForSplit?.(splitId) === true,
     {
       readings,
+      lag: watchLoopLag().ms,
       relieve: () => relieveMemory(s),
       longWait: () => log.warn('turns wait long for memory – see the Memory line'),
       apps: () => heavyApps.list(),

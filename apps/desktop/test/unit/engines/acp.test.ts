@@ -180,7 +180,7 @@ test('acp: a cancel the agent never confirms still ends the turn as interrupted'
 test('acp: stopReason mapping and prompt errors (limit, sign-in, crash)', async () => {
   const cases: Array<[(t: FakeAcpTurn) => void, string, string | undefined, RegExp?]> = [
     [(t) => t.end('max_tokens'), 'error', 'internal', /length limit/],
-    [(t) => t.end('refusal'), 'error', 'internal', /refused/],
+    [(t) => t.end('refusal'), 'error', 'unavailable', /declined/],
     [(t) => t.end('max_turn_requests'), 'error', 'internal', /step limit/],
     [(t) => t.end('cancelled'), 'interrupted', 'cancelled'],
     [(t) => t.fail(-32603, 'Quota exceeded for this plan'), 'limit', 'rate_limited'],
@@ -201,10 +201,12 @@ test('acp: a CLI notice in place of an answer is a limit or a refusal, never pos
   const say = (text: string) => (t: FakeAcpTurn) => { t.update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } }); t.end(); };
   const quota = '\u26A0 Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 139h14m29s.';
   const license = '\u26A0 You do not have a valid license of this product. Please contact your administrator to request a license. (#3501)';
+  const expired = '\u26A0 Your subscription has expired.';
   const cases: Array<[string, string, string | undefined]> = [
     [quota, 'limit', 'rate_limited'],
     [`${quota}\n\n${quota}`, 'limit', 'rate_limited'],
     [license, 'error', 'unavailable'],
+    [expired, 'error', 'unavailable'],
     ['Your quota for the week is almost used up; here is the plan.', 'done', undefined],
     [`\u26A0 Careful: this deletes the folder.\n\nDone, the folder is gone.`, 'done', undefined],
   ];
@@ -215,6 +217,12 @@ test('acp: a CLI notice in place of an answer is a limit or a refusal, never pos
     assert.equal(result.error?.code, code, text);
     if (stop !== 'done') assert.equal(result.text, '', 'a notice is never posted as the agent\'s line');
     else assert.equal(result.text, text.trim());
+    await engine.dispose();
+  }
+  for (const [text, why] of [[license, 'licence'], [expired, undefined]] as const) { // a refused plan, which holds the account
+    const { engine } = setup({ onPrompt: say(text) });
+    const { error } = await engine.run(turnInput().input);
+    assert.deepEqual([error?.details?.billing, error?.details?.why], [true, why], text);
     await engine.dispose();
   }
   const { engine } = setup({ onPrompt: say(quota) });

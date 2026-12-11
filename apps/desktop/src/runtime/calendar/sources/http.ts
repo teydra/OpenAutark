@@ -52,27 +52,34 @@ export function formBody(fields: Record<string, string | undefined>): string {
   return params.toString();
 }
 
-/** A failed HTTP call: its status and the provider's short error code (e.g. 'invalid_grant'), never its body. */
+/** A failed HTTP call: its status, the provider's short error code (e.g. 'invalid_grant') and Google's project number, never its body. */
 export class HttpFailure extends Error {
   readonly status: number;
   readonly code?: string;
-  constructor(status: number, code?: string) {
+  readonly project?: string;
+  constructor(status: number, code?: string, project?: string) {
     super(`HTTP ${status}${code ? ` (${code})` : ''}`);
     this.name = 'HttpFailure';
     this.status = status;
     this.code = code;
+    this.project = project;
   }
 }
 
-/** The short error code of a JSON error body: OAuth's "error": "invalid_grant", Google's error.errors[0].reason, or Microsoft Graph's error.code. */
-function errorCode(text: string): string | undefined {
+/**
+ * The short facts of a JSON error body: its code (OAuth's "error": "invalid_grant", Google's error.errors[0].reason or
+ * error.details[].reason, Microsoft Graph's error.code) and the Google Cloud project it names (digits only).
+ */
+function errorFacts(text: string): { code?: string; project?: string } {
   try {
     const data = JSON.parse(text) as { error?: unknown };
-    if (typeof data.error === 'string') return data.error.slice(0, 40);
-    const nested = data.error as { status?: unknown; code?: unknown; errors?: Array<{ reason?: unknown }> } | undefined;
-    const reason = nested?.errors?.[0]?.reason ?? nested?.status ?? nested?.code;
-    return typeof reason === 'string' ? reason.slice(0, 40) : undefined;
-  } catch { return undefined; }
+    if (typeof data.error === 'string') return { code: data.error.slice(0, 40) };
+    const nested = data.error as { status?: unknown; code?: unknown; errors?: Array<{ reason?: unknown }>; details?: Array<{ reason?: unknown; metadata?: { consumer?: unknown } }> } | undefined;
+    const detail = Array.isArray(nested?.details) ? nested.details.find((one) => typeof one?.reason === 'string') : undefined;
+    const reason = nested?.errors?.[0]?.reason ?? detail?.reason ?? nested?.status ?? nested?.code;
+    const project = typeof detail?.metadata?.consumer === 'string' ? /^projects\/(\d{1,20})$/.exec(detail.metadata.consumer)?.[1] : undefined;
+    return { ...(typeof reason === 'string' ? { code: reason.slice(0, 40) } : {}), ...(project ? { project } : {}) };
+  } catch { return {}; }
 }
 
 /**
@@ -88,11 +95,15 @@ export async function callJson<T>(fetchFn: FetchFn, url: string, init: { method?
     response = await fetchFn(url, { method: init.method ?? (body === undefined ? 'GET' : 'POST'), headers, body, signal: AbortSignal.timeout(init.timeoutMs ?? 20_000) });
   } catch (error) {
     const name = (error as { name?: string } | undefined)?.name;
-    if (name === 'TimeoutError' || name === 'AbortError') throw new WorkforceError('timeout', `${what} did not answer in time.`);
-    throw new WorkforceError('unavailable', `${what} could not be reached.`);
+    const details = { network: true }; // no answer at all: a caller may say it in its own words
+    if (name === 'TimeoutError' || name === 'AbortError') throw new WorkforceError('timeout', `${what} did not answer in time.`, { details });
+    throw new WorkforceError('unavailable', `${what} could not be reached.`, { details });
   }
   const text = response.status === 204 ? '' : await response.text().catch(() => '');
-  if (!response.ok) throw new HttpFailure(response.status, errorCode(text));
+  if (!response.ok) {
+    const facts = errorFacts(text);
+    throw new HttpFailure(response.status, facts.code, facts.project);
+  }
   if (!text) return undefined as T;
   try { return JSON.parse(text) as T; } catch { throw new WorkforceError('unavailable', `${what} sent an answer that could not be read.`); }
 }

@@ -96,7 +96,7 @@
 .call-item.live .call-item-head { color: var(--success); }
 .call-item-when { flex: none; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }
 .call-item-summary {
-  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical;
   color: var(--secondary); font-size: calc(13px * var(--ui-text, 1)); line-height: 1.45;
 }
 .call-item-summary.muted { color: var(--muted); }

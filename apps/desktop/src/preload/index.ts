@@ -134,6 +134,7 @@ const api: WorkforceDesktopApi = {
   updates: {
     state: () => invoke<UpdateState>(IPC.updateGet),
     apply: () => invoke<UpdateState>(IPC.updateApply),
+    check: () => invoke<UpdateState>(IPC.updateCheck),
     defer: () => invoke<UpdateState>(IPC.updateDefer),
     setReady: ready => { ipcRenderer.send(IPC.updateReady, ready === true); },
   },

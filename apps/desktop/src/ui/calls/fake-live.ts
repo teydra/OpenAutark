@@ -4,8 +4,8 @@
 // A window shows one of them when localStorage 'autark.demoCall' names it (call-live-store.ts) – nothing else reads them.
 // Owns: these values. Never: reaches the runtime, starts audio.
 
-import type { CallLiveState, RecentCall, VoiceEngineOffer } from '../../shared/model/call-live.ts';
-import type { LiveCall } from '../../shared/model/call.ts';
+import type { CallAgentState, CallLiveState, CallPersonState, RecentCall, VoiceEngineOffer } from '../../shared/model/call-live.ts';
+import type { CallMember, LiveCall } from '../../shared/model/call.ts';
 import { FREE_VOICE_LABEL } from '../../shared/model/free-voice.ts';
 import { VOICE_NAME } from '../../shared/model/voice-line.ts';
 
@@ -43,7 +43,7 @@ function base(conversationId: string, now: number): CallLiveState {
 }
 
 /** The demo states by name (localStorage 'autark.demoCall'). */
-export const DEMO_STATES = ['normal', 'stopped', 'quiet', 'api', 'floor'] as const;
+export const DEMO_STATES = ['normal', 'stopped', 'quiet', 'api', 'floor', 'meeting', 'meeting-away', 'meeting-share'] as const;
 export type DemoState = (typeof DEMO_STATES)[number];
 
 /** A running call in `conversationId` as `name` shows it, its clock `now`. */
@@ -73,11 +73,74 @@ export function fakeLive(name: DemoState, conversationId: string = DEMO_CHAT, no
     };
     state.seq = 5;
   }
+  if (name === 'meeting' || name === 'meeting-away' || name === 'meeting-share') return meeting(state, name, now);
   if (name === 'api') {
     state.voice = { engine: 'gpt-live', model: 'gpt-live-1.1', transport: 'webrtc', account: 'OpenAI key', paid: 'api', mode: 'live', wordsSpoken: 98, costUsd: 0.21 };
     state.seq = 4;
   }
   return state;
+}
+
+/**
+ * A room's meeting (3.1.184): this device's person and Cleo, Ava speaking, Ben listening, Noel knocking; 'meeting-away'
+ * the same room before joining (Cleo and Dan in, only Ava with them); 'meeting-share' with Cleo's screen shown.
+ */
+function meeting(state: CallLiveState, name: 'meeting' | 'meeting-away' | 'meeting-share', now: number): CallLiveState {
+  const away = name === 'meeting-away';
+  const person = (id: string, label: string, here = true): CallPersonState => ({ id, name: label, state: here ? 'in' : 'left', devices: here ? ['PC'] : [] });
+  const ava: CallAgentState = { agentId: 'agent-ava', name: 'Ava', role: 'in', by: 'start', since: now - 192_000, doing: 'reading the calendar', working: true, speaking: !away };
+  return {
+    ...state,
+    people: [person('human', 'Mia', !away), person('leg:Cleo', 'Cleo'), ...(away ? [person('leg:Dan', 'Dan')] : [])],
+    agents: away ? [ava] : [
+      ava,
+      { agentId: 'agent-ben', name: 'Ben', role: 'listening', by: 'start', since: now - 190_000 },
+      { agentId: 'agent-noel', name: 'Noel', role: 'knocking', by: 'agent:agent-noel', why: 'I built that page', since: now - 8_000 },
+    ],
+    caption: [
+      { at: now - 6_000, from: 'person', name: 'Cleo', text: 'When is the next release?', source: 'person' },
+      { at: now - 2_000, from: 'voice:agent-ava', name: 'Ava', text: 'On Friday. I put it in the calendar.' },
+    ],
+  };
+}
+
+/** A demo call's roster as calls.live would list it (LiveCall.members): its own leg under this device's name. */
+export function fakeMembers(state: CallLiveState, ownName: string): CallMember[] {
+  return [
+    ...state.agents.filter((agent) => agent.role === 'in' || agent.role === 'listening').map((agent) => ({ kind: 'agent' as const, id: agent.agentId, name: agent.name })),
+    ...state.people.filter((person) => person.state === 'in').map((person) => ({ kind: 'person' as const, name: person.id === 'human' ? ownName : person.name, device: 'PC' })),
+  ];
+}
+
+/** The meeting demo's pictures: Cleo's camera, and with `share` her screen – drawn on a canvas, no real camera or screen. */
+export function fakePictures(share: boolean): { pictures: Array<{ callId: string; personId: string; kind: 'camera' | 'screen'; stream: MediaStream }>; stop(): void } {
+  const timers: ReturnType<typeof setInterval>[] = [];
+  const draw = (width: number, height: number, paint: (context: CanvasRenderingContext2D) => void): MediaStream => {
+    const canvas = Object.assign(document.createElement('canvas'), { width, height });
+    const context = canvas.getContext('2d')!;
+    paint(context);
+    const stream = canvas.captureStream(5);
+    timers.push(setInterval(() => paint(context), 400)); // a captured canvas sends a frame when it is drawn
+    return stream;
+  };
+  const camera = draw(640, 360, (c) => {
+    const sky = c.createLinearGradient(0, 0, 0, 360);
+    sky.addColorStop(0, '#6d7f99'); sky.addColorStop(1, '#2f3a4a');
+    c.fillStyle = sky; c.fillRect(0, 0, 640, 360);
+    c.fillStyle = '#d9b08c'; c.beginPath(); c.arc(320, 160, 72, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#3d6b57'; c.beginPath(); c.ellipse(320, 380, 170, 130, 0, Math.PI, 0); c.fill();
+  });
+  const pictures: Array<{ callId: string; personId: string; kind: 'camera' | 'screen'; stream: MediaStream }> = [{ callId: 'demo-call', personId: 'leg:Cleo', kind: 'camera', stream: camera }];
+  if (share) {
+    pictures.push({ callId: 'demo-call', personId: 'leg:Cleo', kind: 'screen', stream: draw(1280, 800, (c) => {
+      c.fillStyle = '#f7f7f5'; c.fillRect(0, 0, 1280, 800);
+      c.fillStyle = '#1a1c1f'; c.font = 'bold 56px sans-serif'; c.fillText('Release plan', 80, 130);
+      c.font = '34px sans-serif';
+      ['Monday: build', 'Wednesday: test on both PCs', 'Friday: ship'].forEach((line, index) => c.fillText(line, 110, 240 + index * 80));
+      c.fillStyle = '#367d55'; c.fillRect(80, 560, 1120, 16);
+    }) });
+  }
+  return { pictures, stop: () => { for (const timer of timers) clearInterval(timer); } };
 }
 
 /** The engines a call could use now (calls.engines' answer), the plan voice first. */

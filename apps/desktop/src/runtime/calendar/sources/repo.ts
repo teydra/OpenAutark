@@ -1,7 +1,6 @@
 // Connected calendars in the database (B-041 track G; migration 068 calendar_sources): the source rows – a vault id
 // (`secret_id`: the ICS address or Google's refresh token, never the value), the Google calendar written to
-// (`write_calendar_id`, the own "Workforce" calendar), the incremental sync token, the one PC that writes
-// (`pc_device_id`), status, last error (a user-safe sentence) and the last good sync. A source's mirrored
+// (`write_calendar_id`, the own "Workforce" calendar), the incremental sync token, status, last error (a user-safe sentence) and the last good sync. A source's mirrored
 // calendar_events rows are read and written with calendar/repo.ts (track A1: bySource, bySeries, byExternal) through
 // sources/apply.ts. A source's per-sync state that has no column (the Google window horizon, the client id used at
 // connect) lives in kv namespace 'calendar-sources'.
@@ -11,6 +10,7 @@ import { bool, int, type Db } from '../../db/database.ts';
 import { nul, opt } from '../../store/rows.ts';
 import { KvRepo } from '../../store/kv.ts';
 import type { CalendarSource, CalendarSourceKind } from '../../../shared/model/calendar.ts';
+import { accountKeyOf } from '../writer-record.ts';
 
 type Row = Record<string, unknown>;
 /** The stored status ('syncing' is held in memory only: a crash never leaves a source "syncing"). */
@@ -27,7 +27,6 @@ export interface SourceRecord {
   secretId?: string;
   writeCalendarId?: string;
   syncToken?: string;
-  pcDeviceId?: string;
   status: StoredStatus;
   error?: string;
   lastSyncAt?: number;
@@ -42,6 +41,8 @@ export interface SourceState {
   clientId?: string;
   /** Google, Microsoft: the scopes the person granted (one may be left out on the consent page). */
   scopes?: string[];
+  /** Google: the account's stable id (`sub`, from the consent's ID token); cleared at every connect, so it is the account whose token this source holds. None: not known – the source only reads. */
+  account?: string;
   /** Microsoft, CalDAV: the account's own address – who the person is in an entry's organizer and attendees. */
   address?: string;
   /** Microsoft: the online meeting kind the account makes ('teamsForBusiness', 'teamsForConsumer' …); none: no link. */
@@ -54,6 +55,8 @@ export interface SourceState {
 }
 
 const KV_NS = 'calendar-sources';
+// Local crash journal, not a distributed lock across PCs.
+const CREATE_NS = 'calendar-google-mirror-create';
 
 function toRecord(row: Row): SourceRecord {
   const record: SourceRecord = {
@@ -62,7 +65,7 @@ function toRecord(row: Row): SourceRecord {
     createdAt: Number(row.created_at),
   };
   const optional = { color: opt<string>(row.color), secretId: opt<string>(row.secret_id), writeCalendarId: opt<string>(row.write_calendar_id),
-    syncToken: opt<string>(row.sync_token), pcDeviceId: opt<string>(row.pc_device_id), error: opt<string>(row.error) };
+    syncToken: opt<string>(row.sync_token), error: opt<string>(row.error) };
   for (const [key, value] of Object.entries(optional)) if (value !== undefined) (record as unknown as Record<string, unknown>)[key] = value;
   if (row.last_sync_at !== null && row.last_sync_at !== undefined) record.lastSyncAt = Number(row.last_sync_at);
   return record;
@@ -74,13 +77,12 @@ export function publicSource(record: SourceRecord, status: CalendarSource['statu
   if (record.color) source.color = record.color;
   if (record.error && status !== 'ok' && status !== 'syncing') source.error = record.error;
   if (record.lastSyncAt !== undefined) source.lastSyncAt = record.lastSyncAt;
-  if (record.pcDeviceId) source.pcDeviceId = record.pcDeviceId;
   return source;
 }
 
 const COLUMNS: Readonly<Record<string, string>> = {
   label: 'label', color: 'color', visible: 'visible', writable: 'writable', secretId: 'secret_id', writeCalendarId: 'write_calendar_id',
-  syncToken: 'sync_token', pcDeviceId: 'pc_device_id', status: 'status', error: 'error', lastSyncAt: 'last_sync_at',
+  syncToken: 'sync_token', status: 'status', error: 'error', lastSyncAt: 'last_sync_at',
 };
 
 export class SourcesRepo {
@@ -102,10 +104,10 @@ export class SourcesRepo {
 
   insert(record: SourceRecord): void {
     this.db.run(
-      `INSERT INTO calendar_sources (id, owner_id, kind, label, color, visible, writable, secret_id, write_calendar_id, sync_token, pc_device_id, status, error,
-         last_sync_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO calendar_sources (id, owner_id, kind, label, color, visible, writable, secret_id, write_calendar_id, sync_token, status, error,
+         last_sync_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [record.id, record.ownerId, record.kind, record.label, nul(record.color), int(record.visible), int(record.writable), nul(record.secretId),
-        nul(record.writeCalendarId), nul(record.syncToken), nul(record.pcDeviceId), record.status, nul(record.error), nul(record.lastSyncAt), record.createdAt],
+        nul(record.writeCalendarId), nul(record.syncToken), record.status, nul(record.error), nul(record.lastSyncAt), record.createdAt],
     );
   }
 
@@ -120,6 +122,35 @@ export class SourcesRepo {
       values.push(typeof value === 'boolean' ? int(value) : (value as string | number | null));
     }
     if (sets.length) this.db.run(`UPDATE calendar_sources SET ${sets.join(', ')} WHERE id = ?`, [...values, id]);
+  }
+
+  /** The create journal's key: the Google account's canonical identity (owner + account id, hashed) – never a source row id, so a new row cannot bypass it. Undefined: the account is not known. */
+  mirrorKey(source: Pick<SourceRecord, 'id' | 'ownerId'>): string | undefined {
+    return accountKeyOf(source.ownerId, this.state(source.id).account);
+  }
+
+  /** Claim before POST; a surviving claim means its outcome must be checked (listed), never retried blindly. */
+  beginMirrorCreate(key: string, at: number): boolean {
+    return this.kv.insert(CREATE_NS, key, { at }, at);
+  }
+
+  /** When the claim of `key` was made (0: an older claim without a time); undefined: none. */
+  mirrorCreateAt(key: string): number | undefined {
+    const claim = this.kv.get<{ at?: number } | true>(CREATE_NS, key);
+    return claim === undefined ? undefined : typeof claim === 'object' && typeof claim.at === 'number' ? claim.at : 0;
+  }
+
+  /** The claim is settled: its calendar was found (or none exists any more). */
+  clearMirrorCreate(key: string): void {
+    this.kv.delete(CREATE_NS, key);
+  }
+
+  finishMirrorCreate(sourceId: string, key: string, calendarId: string): void {
+    this.db.tx(() => {
+      if (!this.get(sourceId)) throw new Error('Calendar source was removed during creation');
+      this.patch(sourceId, { writeCalendarId: calendarId });
+      this.kv.delete(CREATE_NS, key);
+    });
   }
 
   delete(id: string): void {

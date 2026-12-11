@@ -21,6 +21,7 @@ import { isUsableState } from '../../shared/model/plan-roles.ts';
 import { extraUsageAllowed, quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { resetClock } from '../lib/limits.ts';
 import { securityOf, type Settings } from '../../shared/model/system.ts';
+import { permissionLang, secureNoticeWords } from '../../shared/text/permission-words.ts';
 import { navigate } from '../lib/router.ts';
 import { can } from '../lib/session.ts';
 import { accounts, loaded, models, route, settings, updateSettings } from '../lib/store.ts';
@@ -36,10 +37,10 @@ export const PAID_NOTICE_TEXT = "Your AI key is billed per use, and paid use is 
 const HELD_TEXT = 'Work is waiting: no AI model can run it.';
 /** 09.12.2026: a model is set up and only pauses after an error (slow PC, busy server): no setup button, it goes on by itself. */
 const HELD_BUSY_TEXT = 'The model is slow or busy – work starts again by itself.';
+/** 10.12.2026 (task 24.4.82): the provider refused the key – no retry helps, so none is promised. */
+export const keyRefusedText = (name: string) => `The API key of ${name} was refused – your work waits for a new one.`;
 const HELD_PAID_TEXT = 'Work is waiting: only paid use could run it, and paid use is off.';
 export const SECURE_NOTICE_ID = 'secure-mode';
-export const SECURE_NOTICE_TEXT = 'Secure mode: the app asks you before the team goes beyond what you opened.';
-export const SECURE_NOTICE_ACTION = 'Security settings';
 /** Below every other line: a standing state, never pushing a to-do or a status out of the three shown. */
 export const SECURE_NOTICE_PRIORITY = 10;
 
@@ -62,11 +63,13 @@ export interface AiNoticeInput {
 }
 
 /** The band line while no model can answer after the first run, or null. */
-export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined): Notice | null {
+export function aiNotice(input: AiNoticeInput, connect: () => void, now = Date.now(), allowPaid: () => unknown = () => undefined, replace: (accountId: string) => unknown = () => connect()): Notice | null {
   if ((!input.tasks && !input.chat) || !input.loaded || !input.readable || input.onboarding?.step !== 'done') return null;
   if (input.held) {
-    const { why, until, paid, busy, notRunning } = input.held;
+    const { why, until, paid, busy, notRunning, keyRefused } = input.held;
     if (notRunning) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${notRunningText(notRunning)} – your work goes on by itself.`, detail: why }; // 09.12.2026: the same words as Settings; nothing to set up, it goes on once the server answers
+    if (keyRefused?.auth === 'env') return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `The API key of ${keyRefused.name} was refused. Update its environment variable in your configuration.`, detail: why };
+    if (keyRefused) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: keyRefusedText(keyRefused.name), detail: why, ...(keyRefused.auth === 'api_key' ? { actions: [{ label: 'Replace key', run: () => replace(keyRefused.accountId) }] } : {}) };
     if (busy) return { id: AI_NOTICE_ID, tone: 'warn', priority: NOTICE_PRIORITY.setup, text: `${HELD_BUSY_TEXT}${until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : ''}`, detail: why };
     const next = until !== undefined && until > now ? ` Next try ${resetClock(until, now)}.` : paid ? '' : ' It starts by itself when one can.';
     return {
@@ -108,7 +111,7 @@ function firstQuotaReset(accounts: readonly Account[], now: number): number | un
 }
 
 export interface SecureNoticeInput {
-  settings: Pick<Settings, 'onboarding' | 'security'> | null | undefined;
+  settings: (Pick<Settings, 'onboarding' | 'security'> & { profile?: Pick<Settings['profile'], 'language'> }) | null | undefined;
   loaded: boolean;
   /** This connection may write the settings. */
   writable: boolean;
@@ -122,13 +125,14 @@ export function secureNotice(input: SecureNoticeInput, open: () => unknown): Not
   if (!s || !input.loaded || !input.writable || s.onboarding.step !== 'done' || securityOf(s).mode !== 'secure' || input.chat) return null;
   return {
     id: SECURE_NOTICE_ID, tone: 'info', priority: SECURE_NOTICE_PRIORITY,
-    text: SECURE_NOTICE_TEXT,
-    actions: [{ label: SECURE_NOTICE_ACTION, run: open }],
+    // 3.4.26: in the person's language, like the asks it announces
+    text: secureNoticeWords(permissionLang(s.profile?.language)).text,
+    actions: [{ label: secureNoticeWords(permissionLang(s.profile?.language)).action, run: open }],
   };
 }
 
 /** Registers both providers (once per app start); returns the function that removes them. */
-export function registerAiNotice(): () => void {
+export function registerAiNotice(newKey: (account: Account) => unknown): () => void {
   const quotaTick = signal(0);
   const offs = [
     effect(() => {
@@ -153,7 +157,11 @@ export function registerAiNotice(): () => void {
         routing: settings.value?.routing,
         held: openWork.value.find((entry) => entry.held)?.held,
       }, () => navigate({ view: 'settings', section: 'models' }), Date.now(),
-      () => updateSettings({ routing: { allowPaidFallback: true } }));
+      () => updateSettings({ routing: { allowPaidFallback: true } }),
+      (id) => {
+        const account = accounts.value.find((entry) => entry.id === id);
+        if (account) newKey(account);
+      });
     }),
     registerNotice(() => secureNotice({ settings: settings.value, loaded: loaded.value, writable: can('settings.update'), chat: route.value.view === 'chat' },
       () => navigate({ view: 'settings', section: 'security' }))),

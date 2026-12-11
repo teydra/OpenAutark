@@ -25,6 +25,7 @@ import { isLocalDate } from '../../shared/model/calendar.ts';
 export type Route =
   | { view: 'chats' }
   | { view: 'calls'; chat?: string }
+  | { view: 'meeting'; chat: string; messages?: true }
   | { view: 'chat'; id: string }
   | { view: 'tasks'; task?: string; date?: string; owner?: string }
   | { view: 'team'; agentId?: string; personId?: string; splitId?: string; work?: true; prompt?: true; addPerson?: true }
@@ -70,6 +71,7 @@ export function parseRoute(hash: string): Route {
   switch (parts[0]) {
     case 'chat': return parts[1] ? { view: 'chat', id: parts[1] } : { view: 'chats' };
     case 'chats': return { view: 'chats' };
+    case 'meeting': return !parts[1] ? { view: 'calls' } : { view: 'meeting', chat: parts[1], ...(parts[2] === 'chat' ? { messages: true as const } : {}) }; // 3.1.184: a room's meeting screen
     case 'calls': return parts[1] ? { view: 'calls', chat: parts[1] } : { view: 'calls' }; // Calls rebuilt 07.12.2026: the Calls page; 3.1.91: a chat opened from it
     case 'tasks': {
       const search = new URLSearchParams(query);
@@ -109,6 +111,7 @@ export function formatRoute(route: Route): string {
       return route.agentId ? `#/team/${enc(route.agentId)}` : '#/team';
     case 'settings': return route.section ? `#/settings/${enc(route.section)}` : '#/settings';
     case 'calls': return route.chat ? `#/calls/${enc(route.chat)}` : '#/calls';
+    case 'meeting': return `#/meeting/${enc(route.chat)}${route.messages ? '/chat' : ''}`;
     default: return `#/${route.view}`;
   }
 }

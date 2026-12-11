@@ -151,10 +151,10 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   // the Calls tab: in the tab bar, and it moves with the saved order
   const tabs = async () => (await page.locator('.tab-bar .tab-label').allTextContents()).map((label) => label.trim());
   await go('#/tasks', '.tab-bar');
-  assert.ok((await tabs()).includes('Calls'), `the Calls tab (${await tabs()})`);
+  assert.ok((await tabs()).includes('Meetings'), `the Meetings tab (${await tabs()})`);
   await rpc.call('settings.update', { preferences: { navOrder: ['calls', 'tasks', 'chats', 'team'] } });
-  for (const end = Date.now() + 10_000; Date.now() < end && (await tabs())[0] !== 'Calls'; ) await page.waitForTimeout(200);
-  assert.equal((await tabs())[0], 'Calls', 'reordered');
+  for (const end = Date.now() + 10_000; Date.now() < end && (await tabs())[0] !== 'Meetings'; ) await page.waitForTimeout(200);
+  assert.equal((await tabs())[0], 'Meetings', 'reordered');
   await rpc.call('settings.update', { preferences: { navOrder: [] } });
 
   // ---------------------------------------------------------------- the Calls page (3.1.91, Felix's CALLS-PAGE.md)
@@ -166,16 +166,16 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   await page.evaluate(() => localStorage.setItem('wf.callsSeenAt', '1')); // nothing seen yet: the missed call counts
   await demo({ recent: true, chat: group.id, recentIn: { direct: direct.id, other: other.id, itemId: callItem.id } });
   await go('#/tasks', '.tab-bar');
-  const callsTab = page.locator('.tab-bar .tab', { hasText: 'Calls' });
+  const callsTab = page.locator('.tab-bar .tab', { hasText: 'Meetings' });
   for (const end = Date.now() + 10_000; Date.now() < end && !(await callsTab.locator('.tab-badge').count()); ) await page.waitForTimeout(200);
   assert.equal((await callsTab.locator('.tab-badge').textContent()).trim(), '1', 'a missed call puts a red count on the Calls tab');
   await go('#/calls', '.calls-entry');
-  const entry = (chat) => page.locator(`.calls-page .calls-section:not([aria-label="Rooms"]) .calls-entry[data-chat="${chat.id}"]`).first();
-  const rooms = page.locator('.calls-section[aria-label="Rooms"]');
-  assert.equal(await page.locator('.calls-section').first().getAttribute('aria-label'), 'Rooms', 'rooms appear first');
-  assert.equal(await rooms.locator('.calls-entry').first().getAttribute('data-chat'), defaultRoom.id, 'default room is first');
-  await rooms.locator(`.calls-entry[data-chat="${group.id}"] .calls-pill.join`).waitFor();
-  if (new Date().getHours() >= 4) assert.deepEqual((await page.locator('.calls-section:not([aria-label="Rooms"]) .calls-day').allTextContents()).slice(0, 2), ['Today', 'Yesterday'], 'day sections, newest first'); // the demo's calls lie 25 min, 3 h and 26 h back
+  const entry = (chat) => page.locator(`.calls-page .calls-section:not([aria-label="Meetings"]) .calls-entry[data-chat="${chat.id}"]`).first();
+  const rooms = page.locator('.calls-section[aria-label="Meetings"]');
+  assert.equal(await page.locator('.calls-section').first().getAttribute('aria-label'), 'Meetings', 'meetings appear first');
+  assert.equal(await rooms.locator('.meeting-card').first().getAttribute('data-chat'), defaultRoom.id, 'default room is first');
+  await rooms.locator(`.meeting-card[data-chat="${defaultRoom.id}"] .calls-pill.join`).waitFor();
+  if (new Date().getHours() >= 4) assert.deepEqual((await page.locator('.calls-section:not([aria-label="Meetings"]) .calls-day').allTextContents()).slice(0, 2), ['Today', 'Yesterday'], 'day sections, newest first'); // the demo's calls lie 25 min, 3 h and 26 h back
   assert.equal(await entry(group).getAttribute('class').then((name) => name.includes('bar')), true, 'a group is a bar');
   assert.match(await entry(group).locator('.calls-name').textContent(), /Leadership · 2/);
   assert.match(await entry(group).locator('.calls-line').textContent(), /^Call ended · .+ · 4:22$/, 'the call item\'s own words');
@@ -193,8 +193,8 @@ test('calls: sheet, in-call screen, pill, incoming, Calls page and Settings → 
   // the search filters by name; no match says so
   await page.locator('.mobile-top [data-cell="search"]').first().click();
   await page.locator('.mobile-top input').fill('lead');
-  for (const end = Date.now() + 5_000; Date.now() < end && (await page.locator('.calls-page .calls-section:not([aria-label="Rooms"]) .calls-entry').count()) !== 1; ) await page.waitForTimeout(100);
-  assert.equal(await page.locator('.calls-page .calls-section:not([aria-label="Rooms"]) .calls-entry').count(), 1, 'only Leadership history');
+  for (const end = Date.now() + 5_000; Date.now() < end && (await page.locator('.calls-page .calls-section:not([aria-label="Meetings"]) .calls-entry').count()) !== 1; ) await page.waitForTimeout(100);
+  assert.equal(await page.locator('.calls-page .calls-section:not([aria-label="Meetings"]) .calls-entry').count(), 1, 'only Leadership history');
   await page.locator('.mobile-top input').fill('zzz');
   await page.getByText('No calls with “zzz”').waitFor({ timeout: 5_000 });
   await page.keyboard.press('Escape');

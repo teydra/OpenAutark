@@ -140,7 +140,7 @@ export function providerNotes(): string[] {
     'One entry per connection: "<id>": { "name": "…", "protocol": "…", "url": "…", "key": "secret://<id>", "models": ["extra", { "id": "x", "uses": ["embeddings"] }] }',
     'The id names the account: routing.<use> "<id>:<model>" takes that model on it, also one the server does not list. Skill ai-providers walks through it.',
     'An id of the table below may leave out its url and protocol. models adds names; uses says what a model is for when its name does not tell.',
-    'Automatic media and realtime voice routing respects the uses declared for each model (a voice key does not take images); a use set to "<id>:<model>" takes that model all the same.',
+    'Automatic routing respects the uses declared for each model – agent turns, decisions, media and realtime voice (an image key does not take agent turns); a use set to "<id>:<model>" takes that model all the same.',
     'Plans and logins found on this PC are not listed here, they stay detected.',
     'Protocols:',
     ...PROVIDER_PROTOCOLS.map((protocol) => `  ${protocol}: ${PROTOCOL_ABOUT[protocol]}`),

@@ -11,7 +11,7 @@ import type { Account, ProviderId } from '../../shared/model/providers.ts';
 import { openExternal, platform } from '../lib/platform.ts';
 import { rpc } from '../lib/rpc.ts';
 import { accounts, forgetSignInFailure } from '../lib/store.ts';
-import { confirm } from '../lib/dialog.tsx';
+import { askText, confirm } from '../lib/dialog.tsx';
 import { pushToast } from '../lib/toasts.ts';
 import { clearPlanSignInError } from '../onboarding/plan-status.ts';
 import { showOpenedOnPc } from '../workspace/phone-tabs.ts';
@@ -28,7 +28,13 @@ export const inTerminal = (provider: ProviderId | undefined) => provider !== und
 export function repairText(account: Account): string {
   if (account.auth === 'env') return `The key in ${account.envVar} is missing or was rejected – set a valid key and restart Autark, or remove this connection`;
   return account.auth === 'local' ? 'The server rejected this connection – fix its access settings, then remove it and add it again'
-    : 'The key is missing or was rejected – remove this connection and add it again with a valid key';
+    : 'The key is missing or was refused – replace it';
+}
+
+/** 10.12.2026 (task 24.4.82): a new key for a connection whose key was refused or is gone – the account keeps its place. */
+export async function replaceKey(account: Pick<Account, 'id' | 'label'>): Promise<void> {
+  const apiKey = await askText({ title: `Replace key: ${account.label}`, label: 'New API key', body: 'The connection keeps its place.', confirmLabel: 'Replace key', secret: true });
+  if (apiKey) await act(() => rpc.call('accounts.update', { id: account.id, apiKey }), 'Could not replace the key');
 }
 
 /** What removing an account does (the confirm text); 17.11.2026: it also leaves this company's other PCs, where the account row travels to. */

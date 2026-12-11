@@ -7,13 +7,14 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SECURE_NOTICE_ACTION, SECURE_NOTICE_ID, SECURE_NOTICE_PRIORITY, SECURE_NOTICE_TEXT, secureNotice, type SecureNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
+import { SECURE_NOTICE_ID, SECURE_NOTICE_PRIORITY, secureNotice, type SecureNoticeInput } from '../../../src/ui/onboarding/ai-notice.ts';
 import { SECURE_MODE_LINE, setSecurityMode, TRUST_MODE_LINE } from '../../../src/ui/onboarding/security-mode.ts';
 import { NOTICE_PRIORITY } from '../../../src/ui/shell/notices.ts';
 import type { SessionInfo } from '../../../src/shared/api/methods.ts';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { securityDefaults, type SecurityMode } from '../../../src/shared/model/security-settings.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
+import { secureNoticeWords } from '../../../src/shared/text/permission-words.ts';
 import { rpc } from '../../../src/ui/lib/rpc.ts';
 import { session } from '../../../src/ui/lib/session.ts';
 import { allAgents, conversations, settings } from '../../../src/ui/lib/store.ts';
@@ -29,9 +30,9 @@ test('Secure mode after the first run: one quiet info line that opens Settings â
   assert.ok(notice);
   assert.equal(notice.id, SECURE_NOTICE_ID);
   assert.equal(notice.tone, 'info');
-  assert.equal(notice.text, SECURE_NOTICE_TEXT);
+  assert.equal(notice.text, secureNoticeWords('en').text);
   assert.ok(Object.values(NOTICE_PRIORITY).every((priority) => priority > SECURE_NOTICE_PRIORITY), 'lowest priority');
-  assert.deepEqual(notice.actions?.map((action) => action.label), [SECURE_NOTICE_ACTION]);
+  assert.deepEqual(notice.actions?.map((action) => action.label), [secureNoticeWords('en').action]);
   notice.actions?.[0].run();
   assert.equal(opened, 1);
   assert.equal(notice.onDismiss, undefined, 'a state, no Dismiss');

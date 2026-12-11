@@ -2,7 +2,7 @@
 // (event calls.state on the chat's topic, RPC calls.state), the agents' "## Live call" section, the Bridge, the Gate and
 // the voice's context. Opened on the call log's start (call-log.ts onStart) with the default roles – the lead in (the
 // ringing agent, else the chat's voice agent, else its lead, else its first agent), the agents it brought in too, the
-// chat's other agents listening –, dropped on its end, where it writes the call's summary on the call row (§2.7).
+// chat's other agents listening; in a room all of them listen (3.1.184) –, dropped on its end, where it writes the call's summary on the call row (§2.7).
 // It keeps the call's final lines (the Bridge's cursors point into them) and the caption, and emits calls.state at most
 // every 250 ms per call, at once on a role, stop or voice-mode change. With a call floor (calls/floor, F1) it tells the
 // floor when the call's roles change and when the person speaks; without one, nothing of the floor runs.
@@ -13,7 +13,7 @@
 // (stop.ts), the work lines (digest.ts), voice engines (P4), the call row's lines (call-log.ts) or the floor's rules.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { callDevices, callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
+import { callDevices, callHolder, callState, LEG_PERSON, type CallRecord } from '../../../shared/model/call.ts';
 import { speakable } from '../../../shared/voice/conversation-parts.ts';
 import {
   CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
@@ -26,9 +26,10 @@ import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { ownerPersonId, quiet } from '../call-row.ts';
 import { voiceAgent } from '../realtime/setup.ts';
-import { callPeople, LEG_PERSON, writePresent } from './call-people.ts';
+import { callPeople, writePresent } from './call-people.ts';
 import { writeCallSummary } from './call-summary.ts';
 import { CallMouths } from './mouths.ts';
+import { openingSeats } from './start-scope.ts';
 import { StopDetector, personSource, wordsFrom, type StopWords } from './stop-detector.ts';
 import { voiceSink } from './voice-events.ts';
 
@@ -87,7 +88,7 @@ export interface LiveParts {
   stop(entry: LiveEntry, by: CallStopState['by']): void;
   resume(entry: LiveEntry, how: string, note?: string): void;
   roles(entry: LiveEntry, agentId: string): void;
-  brief(entry: LiveEntry, key: string): Array<{ name: string; text: string }>;
+  brief(entry: LiveEntry, key: string, as?: string): Array<{ name: string; text: string }>;
   ended(entry: LiveEntry, handOver: boolean): void;
   toolCall(entry: LiveEntry, name: VoiceToolName, args: Record<string, unknown>): Promise<string>;
 }
@@ -140,11 +141,11 @@ export class CallLive implements CallLiveHub {
   personCall(): CallLiveState | undefined { return this.all().find((entry) => entry.state.people.some((person) => person.state === 'in'))?.state; }
   /** The agents with this role, in roster order. */
   withRole(entry: LiveEntry, role: CallRole): CallAgentState[] { return entry.state.agents.filter((agent) => agent.role === role); }
-  /** The agent the shared voice speaks as now: the speaking one, else the floor's next (it was brought in to speak), else the lead when in, else the first in – never one with a mouth of its own. */
+  /** The agent the shared voice speaks as now: the one it is (voice.agentId), else the speaking one, else the floor's next (it was brought in to speak), else the lead when in, else the first in – never one with a mouth of its own. */
   speaker(entry: LiveEntry): string {
+    if (entry.voices.has(SHARED_VOICE) && entry.state.voice?.agentId) return entry.state.voice.agentId;
     const ins = this.withRole(entry, 'in').filter((agent) => !entry.voices.has(agent.agentId));
-    const next = entry.state.floor?.next?.agentId;
-    return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === next) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? entry.state.lead;
+    return (ins.find((agent) => agent.speaking) ?? ins.find((agent) => agent.agentId === entry.state.floor?.next?.agentId) ?? ins.find((agent) => agent.agentId === entry.state.lead) ?? ins[0])?.agentId ?? entry.state.lead;
   }
   /** The calls an agent is in or listens to. */
   callsOf(agentId: string): LiveEntry[] {
@@ -160,13 +161,11 @@ export class CallLive implements CallLiveHub {
     if (held) { if (record) this.refresh(held, record); return held; }
     const agents = this.chatAgents(conversationId);
     const ids = agents.map((agent) => agent.id);
-    const known = (id: string | undefined) => (id && ids.includes(id) ? id : undefined);
     const s = this.s;
     // a call of people only: no lead until an agent comes in (applyRole)
-    const kept = record?.present?.filter((id) => ids.includes(id)); // a call that came here (moved from another PC): who was in stays in
-    const lead = kept ? kept[0] ?? '' : known(record?.ring?.by) ?? known(quiet(() => voiceAgent(s, conversationId), undefined)) ?? known(quiet(() => s.chats.lead(conversationId), undefined)) ?? ids[0] ?? '';
+    const { lead, ins: seated } = openingSeats(s, conversationId, record, ids); // a room: every member agent listens
     const now = this.now();
-    const ins = new Set(kept ?? [...(lead ? [lead] : []), ...(record?.agents ?? []).filter((id) => ids.includes(id))]);
+    const ins = new Set(seated);
     const state: CallLiveState = {
       callId, conversationId, scope: 'chat', state: record ? callState(record, now) : 'running', startedAt: record?.startedAt ?? now, lead,
       agents: agents.map((agent) => ({ agentId: agent.id, name: agent.name, role: ins.has(agent.id) ? 'in' : 'listening', by: 'start', since: now })),
@@ -290,9 +289,9 @@ export class CallLive implements CallLiveHub {
     try { this.parts?.roles(entry, agentId); } catch (error) { this.s.log.warn('call role hook failed', { callId: entry.state.callId, error: String(error) }); }
   }
 
-  brief(callId: string, agentId?: string): Array<{ name: string; text: string }> | undefined {
+  brief(callId: string, agentId?: string, as?: string): Array<{ name: string; text: string }> | undefined {
     const entry = this.entries.get(callId);
-    return entry && this.parts?.brief(entry, agentId ?? SHARED_VOICE);
+    return entry && this.parts?.brief(entry, agentId ?? SHARED_VOICE, as);
   }
 
   onUtterance(listener: (callId: string, text: string, source: AudioSource) => void): () => void {

@@ -67,7 +67,7 @@ import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
 import { ClaudeStatus, USER_SETTINGS_ONLY } from './status.ts';
 import { HUB_SERVER } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
-import { ERR, contextText, sameFolder } from '../shared.ts';
+import { ERR, contextText, sameFolder, declinedError } from '../shared.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import { billingError } from '../billing.ts'; // 06.12.2026
@@ -80,7 +80,7 @@ import { withOwnTemp } from '../temp-env.ts'; // 25.11.2026
 import { ClaudeKept, KEPT_GONE } from './kept.ts'; // KI-Runde 17.11.2026: a call voice's kept process
 import { ClaudeTurns, type Attempt } from './turns.ts';
 import { secureTurn } from './permissions.ts'; // Sicher-Runde 19.11.2026: Secure mode
-import { secureService, type SecurityLookup } from '../codex/native-gate.ts';
+import { gateSteer, secureService, type SecurityLookup } from '../codex/native-gate.ts';
 
 export { CLAUDE_MODELS } from './models.ts';
 
@@ -206,7 +206,7 @@ export class ClaudeEngine implements Engine {
     const temp = [promptFile, input.mcp ? mcpFile : undefined].filter((file): file is string => Boolean(file));
     // Sicher-Runde 19.11.2026: an agent turn in Secure mode asks the gate (permissions.ts); Trust mode keeps bypassPermissions.
     const security = input.mcp ? secureService(this.deps.security) : undefined;
-    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }) : undefined;
+    const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { void this.turns.steer(input.runId, gateSteer(note)).catch(() => undefined); }) : undefined; // 11.12.2026: the agent is told a step waited too
     let ran: Attempt;
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
@@ -263,7 +263,7 @@ export class ClaudeEngine implements Engine {
       }
       // 19.11.2026 (Vera, company-2: Sonnet declined her history six turns in a row, each renewal on the same model): the model's
       // safeguards declined – a model outage, never the account's (details.local: no cooling); turn.ts leaves this model out of the turn.
-      if (parser.declined()) return { ...result, session: undefined, stop: 'error', error: { ...ERR.unavailable('This model declined the conversation (its safeguards); another model takes it.'), details: { local: true, declined: true } } };
+      if (parser.declined()) return { ...result, session: undefined, stop: 'error', error: declinedError(parser.declinedCategory()) };
       // B-059 #184: the API overloaded or unreachable is an outage of the account (provider-outage.ts).
       if (claudeDown(s.assistantError, s.errorText)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('Anthropic')) };
       const failed: EngineTurnResult = { ...result, stop: 'error', error: ERR.failed() };

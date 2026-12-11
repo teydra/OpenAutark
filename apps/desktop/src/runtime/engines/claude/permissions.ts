@@ -20,7 +20,8 @@
 import * as path from 'node:path';
 import type { FileScope, SecurityService } from '../../security/service.ts';
 import { siteOfUrl, type SecuritySwitch } from '../../../shared/model/security-settings.ts';
-import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, type NativeTurn } from '../codex/native-gate.ts';
+import type { AskAbout } from '../../../shared/text/permission-words.ts';
+import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, WaitedSteps, type NativeTurn } from '../codex/native-gate.ts';
 import { isRecord, str } from '../shared.ts';
 import { HUB_SERVER } from './stream.ts';
 import { nativeNeed } from '../../security/native-needs.ts';
@@ -30,6 +31,8 @@ export interface ClaudeSecure {
   args: string[];
   settings: string;
   answer(request: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>>;
+  /** 11.12.2026 (task 24.4.44): the steps this turn's person held up – the turn's events put the wait first in their results (turns.ts). */
+  waited?: WaitedSteps;
 }
 
 /** A folder as a Claude Code rule path (`//` + POSIX form); undefined when it cannot be one safely. */
@@ -78,31 +81,39 @@ export function secureArgs(scope: FileScope): string[] {
 const clip = (text: string, max = 200) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 /** What a can_use_tool request is about – its switch from the shared native table (security/native-needs.ts), its files and one line for the person. */
-export function nativeStep(tool: string, input: Record<string, unknown>, blocked?: string): { capability: SecuritySwitch; paths: string[]; summary: string; site?: string; web?: 'search' } {
+export function nativeStep(tool: string, input: Record<string, unknown>, blocked?: string): { capability: SecuritySwitch; paths: string[]; summary: string; site?: string; web?: 'search'; ask?: AskAbout } {
   const need = nativeNeed('claude', tool) ?? { capability: 'commands' as const };
   const file = str(input.file_path) ?? str(input.notebook_path) ?? str(input.path) ?? blocked;
   const paths = need.files ? [file, blocked].filter((one, i, all): one is string => Boolean(one) && all.indexOf(one) === i) : [];
   const where = file ? ` in ${file}` : '';
-  if (need.capability === 'read') return { capability: 'read', paths, summary: clip(tool === 'Read' ? `Read ${file ?? 'a file'}` : `Search ${str(input.pattern) ?? 'files'}${where}`) };
+  if (need.capability === 'read') {
+    if (tool === 'Read') return { capability: 'read', paths, summary: clip(`Read ${file ?? 'a file'}`) };
+    return { capability: 'read', paths, summary: clip(`Search ${str(input.pattern) ?? 'files'}${where}`), ask: { verb: 'search', ...(str(input.pattern) ? { text: str(input.pattern) } : {}) } };
+  }
   if (need.capability === 'write') return { capability: 'write', paths, summary: clip(`${tool === 'Write' ? 'Write' : 'Edit'} ${file ?? 'a file'}`) };
-  if (need.web === 'search') return { capability: 'web', paths, summary: clip(`Search the web: ${str(input.query) ?? ''}`), web: 'search' };
+  if (need.web === 'search') return { capability: 'web', paths, summary: clip(`Search the web: ${str(input.query) ?? ''}`), web: 'search', ...(str(input.query) ? { ask: { text: str(input.query) } } : {}) };
   if (need.web === 'url') {
     const url = str(input.url);
     const site = url ? siteOfUrl(url) : '';
     return { capability: 'web', paths, summary: clip(`Open ${url ?? 'a page'}`), ...(site ? { site } : {}) };
   }
   // a shell names no files (what a command touches is not checkable); a tool the table does not know names its files
-  return { capability: need.capability, paths, summary: clip(need.files ? `Use ${tool}` : `Run: ${str(input.command) ?? tool}`) };
+  const command = need.files ? undefined : str(input.command);
+  const why = need.files ? undefined : str(input.description); // Claude Code's own line for a command
+  const ask = { ...(command ? { detail: command } : {}), ...(why ? { why } : {}) };
+  return { capability: need.capability, paths, summary: clip(need.files ? `Use ${tool}` : `Run: ${str(input.command) ?? tool}`), ...(command || why ? { ask } : {}) };
 }
 
-/** Secure mode's part of an agent turn (its agent and run), from the service's current scope. */
-export function secureTurn(security: SecurityService, turn: NativeTurn, platform: NodeJS.Platform = process.platform): ClaudeSecure {
+/** Secure mode's part of an agent turn (its agent and run), from the service's current scope. `onWaited`: told the note of a step the person held up. */
+export function secureTurn(security: SecurityService, turn: NativeTurn, platform: NodeJS.Platform = process.platform, onWaited?: (note: string) => void): ClaudeSecure {
   let scope: FileScope;
   try { scope = security.fileScope(turn.agentId); }
   catch { scope = { mode: 'secure', read: [], write: [], commands: 'ask', web: 'ask', sites: [], closed: [] }; } // no scope: every step goes to the gate
+  const waited = new WaitedSteps();
   return {
     args: secureArgs(scope),
     settings: secureSettings(scope, platform),
+    waited,
     async answer(request, signal) {
       const tool = str(request.tool_name) ?? '';
       const input = isRecord(request.input) ? request.input : {};
@@ -110,6 +121,8 @@ export function secureTurn(security: SecurityService, turn: NativeTurn, platform
       if (tool.startsWith(`mcp__${HUB_SERVER}__`)) return allow; // our tools: the registry gates each call
       const step = nativeStep(tool, input, str(request.blocked_path));
       const result = await gateNative(security, { ...turn, ...step, fingerprint: nativeFingerprint('claude', tool, effectOf(input)), signal });
+      waited.note(str(request.tool_use_id), result);
+      if (result.ok && result.note) onWaited?.(result.note); // the model reads it on its next request, right after the tool's result
       return result.ok ? allow : { behavior: 'deny', message: result.text };
     },
   };

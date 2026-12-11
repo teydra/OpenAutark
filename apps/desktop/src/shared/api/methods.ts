@@ -45,6 +45,8 @@ export interface Methods {
   'settings.update': { params: SettingsPatch; result: Settings };
   /** 16.11.2026: Settings › Security's change log – who changed the security mode, a switch or a topic text, when, old → new (newest first). */
   'settings.securityLog': { params: void; result: import('../model/security-log.ts').SecurityChange[] };
+  /** The person just opened the app (a page's first paint, or back to the front): a quiet moment for one offer (runtime/offers/offers.ts). */
+  'ui.opened': { params: void; result: { ok: true } };
   'ui.state': { params: void; result: { drafts: Record<string, string>; secretDrafts?: Record<string, string[]>; draftFiles?: Record<string, Attachment[]>; lastConversationId?: string } };
   'ui.saveDraft': { params: { conversationId: string; text: string; attachments?: Attachment[]; secrets?: string[] }; result: { ok: true } };
   /** Added for the desktop updater (package B): may the app restart now without losing work? */

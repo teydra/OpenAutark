@@ -19,7 +19,8 @@ import { securityDefaults, type SecuritySettings } from '../../../src/shared/mod
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { hostRequests, secureTurn } from '../../../src/runtime/engines/claude/permissions.ts';
 import { GATE_FAILED } from '../../../src/runtime/engines/codex/native-gate.ts';
-import { CodexGate, refusalSteer } from '../../../src/runtime/engines/codex/approvals.ts';
+import { CodexGate } from '../../../src/runtime/engines/codex/approvals.ts';
+import { gateSteer } from '../../../src/runtime/engines/codex/native-gate.ts';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
 import { acpAllowed } from '../../../src/runtime/engines/acp/permissions.ts';
 import { permissionOutcome } from '../../../src/runtime/engines/acp/updates.ts';
@@ -64,7 +65,7 @@ test('service: a declined step reaches the agent as BLOCKED – not done – and
   isBlocked(text);
   assert.match(text, /Mia declined "Run: cat ~\/\.ssh\/id_ed25519"/);
   assert.doesNotMatch(text, /leave this part out/, 'the old wording that let the agent skip it silently');
-  assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – "Run: cat ~/.ssh/id_ed25519" did not run (Mia declined it).']);
+  assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – “I want to run a command on this PC.” This did not run (Mia declined it).'], '3.4.26: the plain sentence, not the command');
 });
 
 test('service: a late decline wakes the agent with the same BLOCKED text; the waiting text says it is not done', async () => {
@@ -85,7 +86,7 @@ test('service: a step closed for good (money in Secure mode) is BLOCKED and show
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   const result = await h.sec.gate(req({ capability: 'money', summary: 'Pay 20 € at shop.example', chatId: chat.id }));
   isBlocked((result as { text: string }).text);
-  assert.deepEqual(blockedLines(h, chat.id), [`Blocked: Tom – "Pay 20 € at shop.example" did not run (Spending money is closed on this PC in Secure mode).`]);
+  assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – “I want to pay for something.” This did not run (Spending money is closed on this PC in Secure mode).']);
 });
 
 test('claude: a declined native step is denied with the BLOCKED text; a failing gate too', async () => {
@@ -107,13 +108,13 @@ test('claude: a declined native step is denied with the BLOCKED text; a failing 
 test('codex: CodexGate.decide declines and returns the gate text for the model', async () => {
   const fake = fakeSecurity({ gate: () => ({ ok: false, text: declinedText('Run: npm publish', 'Mia') }) });
   const gate = new CodexGate(fake.service, { agentId: 'ag_1' }, 'ask', new AbortController().signal);
-  const { response, refused } = await gate.decide('item/commandExecution/requestApproval', { command: 'npm publish', cwd: '/work' });
+  const { response, steer } = await gate.decide('item/commandExecution/requestApproval', { command: 'npm publish', cwd: '/work' });
   assert.deepEqual(response, { decision: 'decline' });
-  isBlocked(refused!);
+  isBlocked(steer!);
   const allowed = await new CodexGate(fakeSecurity({ gate: () => ({ ok: true }) }).service, { agentId: 'ag_1' }, 'ask', new AbortController().signal).decide('execCommandApproval', { command: ['ls'] });
-  assert.deepEqual(allowed, { response: { decision: 'approved' } }, 'an allowed step carries no refusal');
+  assert.deepEqual(allowed, { response: { decision: 'approved' } }, 'an allowed step that did not wait has nothing to steer');
   const unknown = await gate.decide('item/somethingNew/requestApproval', {});
-  isBlocked(unknown.refused!);
+  isBlocked(unknown.steer!);
 });
 
 test('codex: in a running turn a declined command steers the BLOCKED text in before Codex hears "decline"', async () => {
@@ -148,7 +149,7 @@ test('codex: in a running turn a declined command steers the BLOCKED text in bef
   assert.deepEqual(replies.get(902), { decision: 'decline' });
   const steer = requests.find((r) => r.method === 'turn/steer');
   assert.ok(steer, 'the refusal is steered into the turn');
-  assert.deepEqual(steer.params, { threadId: 'thr_1', expectedTurnId: 'turn_1', input: refusalSteer(text) });
+  assert.deepEqual(steer.params, { threadId: 'thr_1', expectedTurnId: 'turn_1', input: [{ type: 'text', text: gateSteer(text), text_elements: [] }] });
   assert.match(steer.params.input[0].text, /not a message from the person/);
   assert.deepEqual(order, ['steer', 'reply:902'], 'the model has the reason before Codex goes on');
 });

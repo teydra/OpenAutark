@@ -74,6 +74,8 @@ export interface ConversationSummary extends Conversation {
   task?: true;
   openTasks: number;
   draft?: string;
+  /** chats.list and chats.get only: the chat's name as this caller sees it (shared/text/chat-names.ts displayTitle). */
+  displayTitle?: string;
 }
 
 export type MessageKind =
@@ -129,6 +131,7 @@ export interface MessageMeta {
   error?: string; // short safe failure text for failed/stopped messages
   modelContextRequired?: number; // estimated minimum model context for a failed answer, including room for the answer
   modelContextRejected?: string; // catalog id of the model that reported this limit
+  modelMissed?: string; // 3.4.60: with modelContextRequired – the chosen model did not run ("<model>: <why>"); the one that was too small stood in
   status?: StatusLine; // for kind 'status'
   answer?: { blockKey: string; taskId?: string; summary: string; question?: string }; // for kind 'answer'; question: what the block asked (B-076)
   level?: 'normal' | 'push' | 'quiet'; // an agent's line: the level it asked for (agents/chat-line.ts) – `silent` alone also marks a task room's normal line

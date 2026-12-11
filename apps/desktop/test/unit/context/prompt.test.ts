@@ -93,7 +93,8 @@ test('the first manager gets guidance for transcripts sent as plain text, withou
   const agent = f.org.add({ ...f.manager, instructions: '## My role\nManager.' });
   const { stable } = f.context.prompt({ agent, mode: VIDEO_MODE, route: route() });
   assert.match(stable, /A dictated request – also one that only reads like one – I read to the end/);
-  assert.match(stable, /a word that misfits the job is likely misheard – I act on the fitting one and name it/);
+  // the second half: Sara's r2 on 0.3.44 (10.12.2026), "mach den Würfel nicht so bunt" – the agent searched the files for the cube, found none and drew one
+  assert.match(stable, /a word that misfits the job, or names as known a thing I find nowhere, is likely misheard – I act on the fitting one and name it/);
 });
 
 test('a handoff link includes copyable content and promises only what it surely does', () => {
@@ -218,8 +219,11 @@ test('How I work: {{user_name}} and the lead part only, about 16,000 / 18,700 ch
   // 08.12.2026, Sara's live test (task 3.4.8): other apps' private stores (browser profiles, mail and chat databases) are not
   // where facts are searched, a home-wide search runs through files.search; "I found nothing" only after the photos and scans:
   // Felix's review: also when a wide search lands in one, not with a shell grep -r: 19,573 / 23,012.
-  assert.ok(HOW.length <= 19_750, `How I work (an agent): ${HOW.length} characters`);
-  assert.ok(LEAD.length <= 23_200, `How I work (one who leads): ${LEAD.length} characters`);
+  // 10.12.2026, Vera and Konrad (users' top complaint: a correction is forgotten): a lasting correction of how I work is
+  // written into SYSTEM.md in the same turn: 19,815 / 23,254.
+  // 11.12.2026, Sara's round 2 (S2): on "like before" the earlier result is opened and its layout kept: 19,922.
+  assert.ok(HOW.length <= 19_950, `How I work (an agent): ${HOW.length} characters`);
+  assert.ok(LEAD.length <= 23_400, `How I work (one who leads): ${LEAD.length} characters`);
   // 04.12.2026: how every mind of ours works stands before Leading, because its brief bullet builds on it ("the mistakes
   // named above are my colleagues' too"); 06.12.2026: the owner's order – Leading or Doing my part comes after Writing
   assert.deepEqual([...LEAD.matchAll(/^## (.+)$/gm)].map((match) => match[1]), ['Getting it done', 'How my mind works', 'Working for Alexandra', 'Writing', 'Parts of me', 'Leading', 'Where things are'], 'one who leads: Leading');

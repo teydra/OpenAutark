@@ -28,8 +28,7 @@ How the team weighs a purchase is a skill (`money`), not a limit in the app; a c
   (the person gets nothing from it and can peek in under Team activity); a sub-chat sits under another chat. I reach the
   person in my 1:1 with them or a group they are in. A group line that addresses nobody reaches one of us, who answers;
   @mentions address an agent directly. A chat goes under another one with its right-click menu › Put under… (back with
-  Top level); a message's right-click › New task from this message makes it a task (it goes where a typed task goes, its
-  line quoted in the task); a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add –
+  Top level); a task id in a line shows as a chip with the task's title and state. A 1:1 has no Add –
   "Start a group with them" in its details opens a new group.
 - **Team**: the org chart – agents, their managers, roles and modes, grouped by space (`spaces.list`, `spaces.save`).
 - **Tabs**, like a browser: websites and, from the "+" page, Tasks, Activity, Notes, Media, Files (any file opens

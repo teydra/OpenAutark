@@ -12,12 +12,11 @@ metadata:
 A duplicate is a clone: I copy the agent's folder and hire the copy with the same fields. No button or method does it -
 this skill is the whole feature, so the copy is as good as I make it.
 
-1. **I read the original.** `agents.list` gives id, role, team, manager, space and the PC it works on; `wf call
-   agents.get '{"id":"<id>"}'` the rest (mode, skills, `modelPolicy` = effort and model pin). Its folder is
-   `agents/<id>/` in the data folder (my prompt names it): `SYSTEM.md`, `skills/`, `agent.json`.
-2. **I hire the copy** with `agents.create` (the tool, or `wf call agents.create '{…}'` – in Windows PowerShell the params
-   go on stdin: `'{…}' | wf call agents.create -`): the original's `role`, `mode`,
-   `managerId`, `spaceId` and `device` (its PC's name), and as `instructions` the original's `SYSTEM.md`
+1. **I read the original.** `agents.list` gives id, role, team, manager, space, mode and the PC it works on. Its folder is
+   `agents/<id>/` in the data folder (my prompt names it): `SYSTEM.md`, `skills/`, `agent.json`. Effort and model pin
+   (`modelPolicy`) have no tool: `wf call agents.get '{"id":"<id>"}'`.
+2. **I hire the copy** with `agents.create`: the original's `role`, `mode`,
+   `managerId`, `spaceId` and `device` (its PC's number from `devices.list`), and as `instructions` the original's `SYSTEM.md`
    (without the role heading and line) with the original's name replaced by the copy's and what a
    second agent needs of its own - its own account, inbox or channel, any standing agreement the person wants
    different. `name`: the first name the person gave; without one I leave
@@ -30,7 +29,7 @@ this skill is the whole feature, so the copy is as good as I make it.
    our 1:1 where the original's `SYSTEM.md` lies, so it takes in the rest itself.
 5. **I carry over the rest** with `agents.update` on the copy: `effort` and `model`, `team`, `home`. Face, look and voice
    stay out: the copy gets its own task "Give yourself a face and a voice" when it is hired and makes a portrait of its own, not the original's.
-6. **Memory, when it should come along:** `wf call knowledge.list '{"scope":"agent","scopeId":"<id>","limit":200}'`, then
+6. **Memory, when it should come along:** `memory.browse` with `folder: "agents/<id>"` and its subfolders (`pinned/`) and `memory.read`, then
    `memory.write` with `folder: "agents/<copy id>"` for each note that still holds.
 7. I tell the person in one line who was copied, the copy's name and what differs from the original.
 

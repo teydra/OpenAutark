@@ -60,7 +60,7 @@ export function apiCreditsView(account: Plan, stored: boolean): ApiCreditsView |
  * passes over it) or Anthropic rejected the key. The block then shows the field again instead of "Key stored ✓".
  */
 export function creditsKeyMissing(stored: Pick<Account, 'state'> | undefined): boolean {
-  return stored?.state === 'needs_login';
+  return stored?.state === 'needs_login' || stored?.state === 'key_refused';
 }
 
 /** The line under the block while its key is missing (creditsKeyMissing). */

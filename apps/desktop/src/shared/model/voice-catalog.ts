@@ -1,5 +1,6 @@
 // The one list of voices an agent can have (3.4.24 faces & voices, PR B): id, provider, label and a low/high tag. Every voice here
-// speaks on EVERY route of its provider that a company uses – OpenAI: Live (codex-live, gpt-live), the Realtime API socket and the
+// speaks on EVERY route of its provider that a company uses – OpenAI: Live (gpt-live; codex-live speaks ChatGPT's voice of the same
+// tone, live-voices.ts), the Realtime API socket and the
 // speech model of media.speak; Google: Gemini Live and Gemini speech. A voice that only some of these know (OpenAI's "cove" speaks only
 // in Live, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file.
 // The agent's voice is plain: Agent.voice.name = an id of this list (no provider prefix). When a call runs on the other provider than the
@@ -58,6 +59,22 @@ export function companyVoiceProviders(accounts: ReadonlyArray<{ provider: string
 export function offeredVoices(accounts: ReadonlyArray<{ provider: string; enabled?: boolean; planVoice?: true }>): CatalogVoice[] {
   const providers = companyVoiceProviders(accounts);
   return VOICE_CATALOG.filter((entry) => providers.includes(entry.provider));
+}
+
+/**
+ * The voice for an agent that has none (agents.update voice "auto"): one the fewest teammates have, of the tone the team has
+ * less of, by chance among those – so two voices side by side are told apart blind, and no two companies sound the same.
+ * `tone`: the agent's name clearly reads as a man's (low) or a woman's (high) – then only that tone (Konrad 10.12.2026: a
+ * gendered name sets the presentation, the voice included).
+ */
+export function freeVoice(offered: readonly CatalogVoice[], teamVoices: ReadonlyArray<string | undefined>, random: () => number = Math.random, tone?: CatalogVoice['tone']): CatalogVoice | undefined {
+  if (tone && offered.some((entry) => entry.tone === tone)) offered = offered.filter((entry) => entry.tone === tone);
+  const holders = (entry: CatalogVoice) => teamVoices.filter((name) => voiceOn(entry.provider, name) === entry.id).length;
+  const ofTone = (tone: CatalogVoice['tone']) => teamVoices.filter((name) => catalogVoice(name)?.tone === tone).length;
+  const rank = (entry: CatalogVoice) => holders(entry) * 1000 + ofTone(entry.tone);
+  const best = Math.min(...offered.map(rank));
+  const free = offered.filter((entry) => rank(entry) === best);
+  return free[Math.floor(random() * free.length)];
 }
 
 /**

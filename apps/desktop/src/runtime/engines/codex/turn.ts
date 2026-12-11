@@ -26,9 +26,9 @@ import type { RpcClient } from './rpc.ts';
 import type { RpcNote } from '../line-rpc.ts';
 import { RpcError } from './rpc.ts';
 import type { CodexServer } from './server.ts';
-import { APPROVAL_METHODS, approvalResponse, declineUserInput, refusalSteer, type CodexSecure } from './approvals.ts';
+import { APPROVAL_METHODS, approvalResponse, declineUserInput, gateSteer, type CodexSecure } from './approvals.ts';
 import { turnPermissions, type TurnAccess } from './isolation.ts';
-import { ERR, ToolNames, contextText, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson } from '../shared.ts';
+import { ERR, ToolNames, contextText, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson, declinedError } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
@@ -180,7 +180,7 @@ export async function runCodexTurn(args: {
   secure?: CodexSecure; // Sicher-Runde 19.11.2026: Secure mode's sandbox and gate (approvals.ts)
 }): Promise<EngineTurnResult> {
   const { server, rpc, threadId, input, names, control } = args;
-  const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* UI listener errors never break a turn */ } };
+  const emit = (event: EngineEvent) => { try { input.onEvent(args.secure ? args.secure.gate.waited.stamp(event) : event); } catch { /* UI listener errors never break a turn */ } }; // 11.12.2026: a step the person held up says so first (native-gate.ts WaitedSteps)
   control.emit = emit; // B-080: setTurnModel reports the switch into this turn
   const texts = new Map<string, string>(); // agentMessage itemId → text (deltas, replaced by completed text)
   const done = new Set<string>(); // B-080: agentMessage items Codex completed – a sampling it dropped for a steered line or a stream retry never completes
@@ -346,11 +346,11 @@ export async function runCodexTurn(args: {
         params.kind !== 'humanCommand' && (typeof command === 'string' || (Array.isArray(command) && command.every((arg) => typeof arg === 'string'))) ?
         shellPhoneRefusal(command) : undefined;
       if (!phone && !args.secure) return approvalResponse(method, params, args.access !== 'read');
-      // 25.11.2026: a refused step's reason reaches the model as a steered line – Codex's decline carries none of ours.
-      const { response, refused } = phone ? { response: approvalResponse(method, params, false), refused: phone } :
+      // 25.11.2026: a refused step's reason (11.12.2026: a wait's note) reaches the model as a steered line – Codex's decline carries none of ours.
+      const { response, steer } = phone ? { response: approvalResponse(method, params, false), steer: phone } :
         await args.secure!.gate.decide(method, params);
       const approvalTurn = turnId ?? str(params.turnId); // a server request can arrive with the turn/start response
-      if (refused && approvalTurn) await rpc.request('turn/steer', { threadId, expectedTurnId: approvalTurn, input: refusalSteer(refused) }, 10_000).catch(() => undefined);
+      if (steer && approvalTurn) await rpc.request('turn/steer', { threadId, expectedTurnId: approvalTurn, input: [{ type: 'text', text: gateSteer(steer), text_elements: [] }] }, 10_000).catch(() => undefined);
       return response;
     }
     if (method === 'item/tool/requestUserInput') return declineUserInput();
@@ -419,6 +419,7 @@ export async function runCodexTurn(args: {
     if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: ERR.limit(undefined, { reason: info }) };
     if (info === 'unauthorized') return { ...result, stop: 'error', error: ERR.unavailable('Codex is not signed in for this account.') };
     const said = isRecord(error) ? String(error.message ?? '') : lastError?.message;
+    if (info === 'cyberPolicy' || /flagged (for|as) (potential|possible)|violat\w+ (our |the )?usage polic/i.test(said ?? '')) return { ...result, stop: 'error', error: declinedError(info === 'cyberPolicy' ? 'cyber' : undefined) };
     if (billingText(said) || (typeof info === 'string' && /payment|billing/i.test(info))) return { ...result, stop: 'error', error: billingError('OpenAI', said) }; // 06.12.2026: a payment problem of the plan
     if (info === 'contextWindowExceeded') return { ...result, stop: 'error', error: { code: 'conflict', message: 'The conversation is too long for this session.', details: { rebase: true } } };
     if (codexDown(info)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('OpenAI')) }; // B-059 #184: an outage, not a model failure

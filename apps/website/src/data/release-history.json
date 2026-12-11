@@ -1,22 +1,26 @@
 [
   {
-    "tag": "v0.3.44",
-    "version": "0.3.44",
-    "date": "2026-12-10",
-    "title": "Version 0.3.44",
-    "summary": "<p>Autark 0.3.44 makes your own tasks easier to find and lets you type to an AI from the Android bubble while it uses your phone.</p><ul><li>Tasks: “Asked by you” shows what you handed off, who has it, and where it stands. Tasks waiting for your permission now say so and take you straight to the question.</li><li>Android: with the 0.3.44 app, type to the AI from its bubble. If a message cannot be sent, your words return to the input. The call button no longer waits for the chat name and can start with your last chat if none is chosen.</li><li>Android: when recording a code or pattern for the AI, you choose when recording starts and stops. Existing unlock recordings still work.</li><li>Calls: hourly and per-AI cooldown limits are gone. One ring per AI at a time, Display only, and quiet hours still apply.</li><li>Setup: plan options are clearer, and the first extra prompts wait until an AI has answered.</li><li>Calendar: calendars added by link are marked read-only, with an explanation of how to connect a calendar that can add appointments.</li><li>Faces and voices: agents missing a portrait or voice get a quiet task to make or choose one. Your own choices stay in place.</li><li>macOS: some older installs show two Keychain prompts once while Autark moves its saved key to its own name. Choose Allow for both.</li></ul>",
+    "tag": "v0.3.51",
+    "version": "0.3.51",
+    "date": "2026-12-11",
+    "title": "Version 0.3.51",
+    "summary": "<p>Autark 0.3.51 for Windows, macOS, Linux and Android – a new Meetings screen, plain permission questions, agents that wake when something changes, and easier updates on Linux.</p><p>What's new</p><ul><li>Calls is now called Meetings. Rooms come first, each with how many are in it and one Join button. \"+ New meeting\" makes a new one.</li><li>A meeting has its own screen: a tile for every person and AI, your camera or screen, the buttons Mute, Camera, Share, Chat and Leave, the room's chat beside it, and a soft sound when someone joins or leaves. Leave takes only you out; the meeting goes on for the others.</li><li>Meetings across PCs: people on each of your PCs now hear the AI voices of the agents in the meeting, and see whether a camera or shared screen is on. Both PCs need this version. Phones work as before.</li><li>Join on another of your own devices brings your voice there. The first device stays in the call quietly. A call between two people now ends for both when one hangs up.</li><li>Linux (.deb): Settings › About has a \"Check for updates\" button. The password window now says \"Autark needs your password to install its update\" and names the version. Autark checks that the package is the real, newer release before it installs it. If you close the window, nothing changes and the button shows \"Update\" again.</li><li>When an AI asks before it does something, the question now starts with one plain sentence in your language. The exact command is under Details. In Secure mode, a step that waits only because of Secure mode has a \"Switch to Trust AI\" button.</li><li>Publish: say \"put this online\" and your AI puts the files on a public link, on your own free Cloudflare account. It works even before you have an account: the link then stays open for 60 minutes until you claim it.</li><li>Watch: an AI can now wake up when something changes, not only at a time – a web page or a price on it, a folder, new mail with certain words, or a link that another program calls. It wakes with a note about what changed.</li><li>An AI can now ask another AI you have a login or key for (Grok, Gemini, GPT, or a cheap or local model) one question. Only the question is sent: no files, no memory, no profile.</li><li>Calendar: only one of your PCs writes to a Google account now. Changing it no longer makes a second copy of your to-dos in Google. Connect Google once more on each PC, then an agent can choose the writer for you.</li><li>Android phone: when you type in the bubble, your line goes straight to the agent that is using your phone, and its answer shows in the same bubble when it answers with the phone's say tool. The \"Chat for call\" list now shows names, and a line says whom a tap rings. A call from the bubble runs in the background and you stay where you were.</li><li>An AI can fill your phone's dialer with a number or a code. Nothing is dialled until you tap Call. With Phone use on, it can also read your phone's status and Autark's own log, without a cable.</li><li>An AI can answer your phone when you don't pick up. It says it is an AI, takes one message, and shows it in your chat. It is off until you turn it on, and it needs your own phone number at a provider and a public web address that leads to your PC.</li><li>Models: Test on an API key now sends one tiny chat message. A key that is refused turns red at once, with the reason.</li><li>A refused API key is now named as refused, with a \"Replace key\" button. A key from one maker is never sent to another provider.</li><li>Settings › General has one switch, \"Count my use anonymously\". It is on by default. It is one value for all your devices: off on one means off on all.</li><li>Letters now come with a PDF to print. Letters shown as a web page have a Print button.</li><li>First setup is clearer: the company name is optional, each AI plan is listed once with \"Sign in\", and the language field says \"Your team's language\".</li><li>The first greeting tells you that you can type your first small job or say it with the microphone.</li><li>Calls show \"Connecting\", \"Listening\" or \"Speaking\" to match what the call is really doing.</li><li>Models: the list under the chat box shows each model once. A model that cannot run now is greyed with the reason.</li><li>New teammates get many more faces to choose from, and an AI that makes its own face and voice no longer asks you for permission.</li><li>Skills: a search shows a skill from the public library only when it fits the job well.</li><li>When an AI deletes files, it now chooses the Recycle Bin (macOS and Linux: Trash) or deleting for good, as a person would.</li><li>Secure mode: an AI can no longer use a stored card or payment secret through the connection test. Your own Test and Add buttons work as before.</li></ul><p>Fixed</p><ul><li>Android: after you accept an AI's call on the phone's own ring screen, a second ring screen no longer opens on top of the call.</li><li>Speed: with many agents at work, Autark no longer falls behind until they lose their tools. What you ask for yourself is never held back.</li><li>Linked PCs: when one PC froze for a while, the link to your other PC could stay dead for minutes. They now find each other again within about a minute.</li><li>Chat: call cards show \"Call ended\" after hang-up. Old lines, edits and streamed answers no longer stay unshown in a window with many chats. You can scroll back in chats with many calls.</li><li>A Claude API key: an answer written right before a tool was used could stay hidden. It now reaches the chat.</li><li>A short broken answer from a small or slow model now shows \"nothing ran – press Retry or pick a model that can use tools\", not raw code.</li><li>A \"&lt;/chat&gt;\" written inside code no longer cuts a message off, and the internal \"&lt;idle/&gt;\" mark is no longer shown.</li><li>A task you asked for keeps showing in \"Asked by you\" after an agent passes it on. Finished tasks say \"Answer ready\" and are no longer struck through. The Waiting list no longer shows setup chores.</li><li>A failed connection to a cloud AI no longer pauses that account for 5 minutes.</li><li>After a PC wakes, it waits for your other PCs to bring a newer Codex or Claude Code sign-in before it asks you to sign in again.</li><li>Windows: after an update, every company that was running starts again.</li><li>Group calls: the speaking mark and the lines agents read now show the right agent. If the live voice drops before it speaks, the free voice says the lines instead of staying silent.</li><li>Calendar: Google refusals and a lost network now say their cause. Calendars are refreshed before an AI reads them.</li><li>When a model plan is out of quota or its licence is not valid, Autark moves on to another model and no longer posts the warning as the AI's answer.</li><li>Meetings: the model that picks who speaks is now ready when the meeting starts, so more people join in and the first sentence is not late.</li><li>Offers (for example \"give OpenAutark a star\") no longer stand under an answer. They come at most once a day.</li><li>A spoken request that names something that does not exist is now taken as a misheard word, and the AI says so.</li><li>Linux: apps started by an agent now show up for computer use.</li><li>Mac: the Keychain help now opens below the password window, and Autark no longer piles up password windows.</li><li>Phone: recording your unlock keeps only the last try.</li><li>Phone apps: when the PC your phone talks to restarts and another PC takes over, the app now loads again from that PC. Before, Settings and About could keep showing the old PC's name and version.</li><li>Secure mode: a task an AI made for your request now says \"Waits for you: allow a step\" while a step is held.</li></ul><p>Please note</p><ul><li>Linux (.deb): the new password window for updates works from 0.3.48 on. The first update from an older version can still show the old window once.</li><li>Meetings between PCs: both PCs need 0.3.51 to hear each other's AI voices.</li><li>Android: typing in the phone bubble needs the Android app 0.3.44 or newer. The dialer and the unlock recording need 0.3.48 or newer. The name list in \"Chat for call\" needs Autark 0.3.47 or newer on the PC.</li></ul><p>Platforms</p><ul><li>Windows: the installer and program files are code-signed.</li><li>macOS: universal app, Developer ID signed and notarized by Apple. Not yet tested on a real Mac.</li><li>Linux: AppImage for x64, and a .deb.</li><li>Android: full and lite APK (version code 53).</li></ul>",
     "assets": [
       {
         "label": "autark-windows-x64.exe · 138 MB",
         "href": "/get/windows"
       },
       {
-        "label": "Autark-0.3.44-mac-universal-notarized.dmg · 306 MB",
+        "label": "Autark-0.3.51-mac-universal-notarized.dmg · 305 MB",
         "href": "/get/mac"
       },
       {
-        "label": "autark-mac-universal-notarized.zip · 273 MB",
+        "label": "autark-mac-universal-notarized.zip · 274 MB",
         "href": "/get/mac-zip"
+      },
+      {
+        "label": "autark-linux-x64.deb · 130 MB",
+        "href": "/get/linux-deb"
       },
       {
         "label": "autark-linux-x64.AppImage · 154 MB",
@@ -33,6 +37,46 @@
       {
         "label": "SHA256SUMS.txt",
         "href": "/get/checksums"
+      }
+    ],
+    "rss": {
+      "title": "Autark 0.3.51",
+      "link": "https://openautark.com/changelog/#v0.3.51",
+      "published": "2026-12-11T03:26:49Z",
+      "description": "Autark 0.3.51 for Windows, macOS, Linux and Android: a new Meetings screen, plain permission questions, agents that wake when something changes, and easier updates on Linux. Full notes: https://openautark.com/changelog/"
+    },
+    "llms": {
+      "date": "2026-12-11",
+      "url": "https://openautark.com/changelog/"
+    }
+  },
+  {
+    "tag": "v0.3.44",
+    "version": "0.3.44",
+    "date": "2026-12-10",
+    "title": "Version 0.3.44",
+    "summary": "<p>Autark 0.3.44 makes your own tasks easier to find and lets you type to an AI from the Android bubble while it uses your phone.</p><ul><li>Tasks: “Asked by you” shows what you handed off, who has it, and where it stands. Tasks waiting for your permission now say so and take you straight to the question.</li><li>Android: with the 0.3.44 app, type to the AI from its bubble. If a message cannot be sent, your words return to the input. The call button no longer waits for the chat name and can start with your last chat if none is chosen.</li><li>Android: when recording a code or pattern for the AI, you choose when recording starts and stops. Existing unlock recordings still work.</li><li>Calls: hourly and per-AI cooldown limits are gone. One ring per AI at a time, Display only, and quiet hours still apply.</li><li>Setup: plan options are clearer, and the first extra prompts wait until an AI has answered.</li><li>Calendar: calendars added by link are marked read-only, with an explanation of how to connect a calendar that can add appointments.</li><li>Faces and voices: agents missing a portrait or voice get a quiet task to make or choose one. Your own choices stay in place.</li><li>macOS: some older installs show two Keychain prompts once while Autark moves its saved key to its own name. Choose Allow for both.</li></ul>",
+    "assets": [
+      {
+        "label": "autark-windows-x64.exe · 138 MB"
+      },
+      {
+        "label": "Autark-0.3.44-mac-universal-notarized.dmg · 306 MB"
+      },
+      {
+        "label": "autark-mac-universal-notarized.zip · 273 MB"
+      },
+      {
+        "label": "autark-linux-x64.AppImage · 154 MB"
+      },
+      {
+        "label": "autark-android-lite.apk · 6 MB"
+      },
+      {
+        "label": "autark-android.apk · 6 MB"
+      },
+      {
+        "label": "SHA256SUMS.txt"
       }
     ],
     "rss": {

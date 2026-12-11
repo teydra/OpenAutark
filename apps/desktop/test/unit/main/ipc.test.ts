@@ -45,6 +45,7 @@ function setup(overrides: Partial<IpcDeps> = {}) {
     updates: {
       state: () => STATE,
       apply: async () => { calls.push('apply'); return STATE; },
+      check: async () => { calls.push('check'); return STATE; },
       defer: () => STATE,
       setRendererReady: ready => { calls.push(`ready:${ready}`); },
     },
@@ -113,10 +114,11 @@ test('trust check refuses sub-frames, other windows and navigated pages', async 
 test('trusted invokes answer IpcResult envelopes; errors keep their code', async () => {
   const { ipc, calls, e } = setup();
   assert.deepEqual(await ipc.invoke(e.app, IPC.updateGet), { ok: true, value: STATE });
+  assert.deepEqual(await ipc.invoke(e.app, IPC.updateCheck), { ok: true, value: STATE });
   assert.deepEqual(await ipc.invoke(e.app, IPC.mediaArm, ['audio']), { ok: true, value: null });
   assert.deepEqual(await ipc.invoke(e.app, IPC.captureScreen), { ok: false, error: { code: 'unavailable', message: 'The screen could not be captured.' } });
   assert.deepEqual(await ipc.invoke(e.app, IPC.filesPickFolder, 'restore'), { ok: true, value: null });
-  assert.deepEqual(calls, ['arm:audio', 'folder:restore']);
+  assert.deepEqual(calls, ['check', 'arm:audio', 'folder:restore']);
 });
 
 test('argument validation: bad input never reaches the action', async () => {

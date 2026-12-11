@@ -26,7 +26,7 @@ test('the shared table: reads, writes, commands and web for every engine', () =>
 
 test('the adapters read it: a Claude Code step and an ACP step', () => {
   assert.deepEqual(nativeStep('Read', { file_path: 'C:\\a.txt' }), { capability: 'read', paths: ['C:\\a.txt'], summary: 'Read C:\\a.txt' });
-  assert.deepEqual(nativeStep('Bash', { command: 'npm i', path: 'C:\\w' }), { capability: 'commands', paths: [], summary: 'Run: npm i' });
+  assert.deepEqual(nativeStep('Bash', { command: 'npm i', path: 'C:\\w' }), { capability: 'commands', paths: [], summary: 'Run: npm i', ask: { detail: 'npm i' } });
   assert.deepEqual(nativeStep('WebFetch', { url: 'https://www.Example.com/x' }), { capability: 'web', paths: [], summary: 'Open https://www.Example.com/x', site: 'example.com' });
   assert.deepEqual(nativeStep('Task', { path: 'C:\\w' }), { capability: 'commands', paths: ['C:\\w'], summary: 'Use Task' });
   assert.equal(acpStep({ kind: 'think' }), undefined);

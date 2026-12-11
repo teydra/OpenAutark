@@ -17,7 +17,7 @@ const bundle = await build({
     name: 'stubs',
     setup(esbuild) {
       esbuild.onResolve({ filter: /^\./ }, (args) => ({ path: args.path, namespace: 'stub' }));
-      const names = ['openExternal', 'platform', 'rpc', 'accounts', 'forgetSignInFailure', 'pushToast', 'clearPlanSignInError', 'showOpenedOnPc', 'openAwaySignIn', 'act', 'SIGN_IN', 'signInHint', 'confirm'];
+      const names = ['openExternal', 'platform', 'rpc', 'accounts', 'forgetSignInFailure', 'pushToast', 'clearPlanSignInError', 'showOpenedOnPc', 'openAwaySignIn', 'act', 'SIGN_IN', 'signInHint', 'confirm', 'askText'];
       esbuild.onLoad({ filter: /.*/, namespace: 'stub' }, () => ({ contents: names.map((name) => `export const ${name} = undefined;`).join(''), loader: 'js' }));
     },
   }],

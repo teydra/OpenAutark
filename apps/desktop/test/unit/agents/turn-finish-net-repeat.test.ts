@@ -138,6 +138,21 @@ test('3.4.32: the JSON shape of a call (also in a fence) is the same; a tool nam
   assert.deepEqual(other.mine(other.h.chat.id), ['<made.up>{"path":"/x"}</made.up>']);
 });
 
+// 10.12.2026 (3.4.32, Sara on 0.3.44, llama3.2:3b under load): the answer was a broken chat block with child tags and no to=,
+// posted as it was.
+test('3.4.32: a final text that starts with a broken chat block posts the failed line, not the markup; prose that shows it later is posted', async () => {
+  const { h, finish, mine } = await turn();
+  finish('<chat> <id>1.1.2</id> <type>message</type> <text>Hello.</text> </chat>');
+  assert.deepEqual(mine(h.chat.id), ['']);
+  const line = h.chats.messages(h.chat.id, { limit: 50 }).filter((message) => message.authorId === h.tom.id);
+  assert.equal(line.length, 1);
+  assert.equal(line[0]!.state, 'failed');
+  assert.equal(line[0]!.meta.error, WRITTEN_CALL_LINE);
+  const prose = await turn();
+  prose.finish('Gespeichert. Der Tag <chat> allein reicht nicht.');
+  assert.deepEqual(prose.mine(prose.h.chat.id), ['Gespeichert. Der Tag <chat> allein reicht nicht.'], 'a text that names the tag later is an answer');
+});
+
 test('3.4.32 (Felix): the Qwen/Hermes wrapper, our own trace shape and the Llama array are calls too; the run keeps the text', async () => {
   const shapes = [
     '<tool_call>\n{"name": "files.delete", "arguments": {"path": "/x"}}\n</tool_call>',

@@ -8,6 +8,7 @@
 // choice once: an app phone answers status and Autark's own log over the link, the rest needs an ADB serial (app-maintenance.ts).
 // Which phones hang off this PC right now (PhonesHere) says so without asking a phone again: the device caps carry it to
 // my other PCs (devices/tools.ts localCaps), so every PC's prompt names the PC a phone is attached to.
+// Notifications and their actions (3.1.216 Messages, notifications.ts) work through the Autark app only: an ADB-only phone is refused.
 // Owns: that choice. Never: drives a phone itself.
 
 import type { PhoneDriver, PhoneShot, PhoneStepOptions, PhoneTree, PhoneWireless } from './driver.ts';
@@ -19,6 +20,7 @@ import type { AdbPhone } from './adb.ts';
 import type { CheckPhone, MaintainPhone } from './maintenance.ts';
 import { appMaintenance } from './app-maintenance.ts';
 import type { ManageEmulator } from './sdk-tools.ts';
+import { appNoticeAction, appNotices, NEEDS_APP_NOTICES, type NoticePhone } from './notifications.ts';
 
 export interface MaintenancePhone { maintenance?: MaintainPhone; emulator?: ManageEmulator }
 
@@ -37,7 +39,7 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wakeup', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'fileStep' | 'record' | 'gesture' | 'hardwareModel' | 'maintainStep'>>): Adb & PhonesHere & MaintenancePhone & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
   /**
    * The app phone that is the same phone as this ADB serial, when its phone use is on – and only then (06.12.2026, S23: no
    * bubble, flicker). Only the app has a bubble, and it carries the person's Pause and ✕. Worse, `uiautomator dump` (every
@@ -97,6 +99,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
     },
     screenshot: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> => { const to = await route(serial); return to.driver.screenshot(to.serial, step); },
     state: async (serial, step, aside) => { const to = await route(serial); return to.driver.state(to.serial, step, aside); },
+    appFor: async (serial, open, step) => { const to = await route(serial); return to.driver.appFor?.(to.serial, open, step); },
     uiTree: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> => { const to = await route(serial); return to.driver.uiTree(to.serial, step); },
     tap: async (serial, x, y, step) => { const to = await route(serial); return to.driver.tap(to.serial, x, y, step); },
     swipe: async (serial, from, to, durationMs, step, via) => { const at = await route(serial); return at.driver.swipe(at.serial, from, to, durationMs, step, via); },
@@ -112,6 +115,17 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
     // Input secrets (owner 06.12.2026): recording and replay run through the Autark app only – its bubble, its Pause and ✕.
     record: async (serial, step) => { const to = await route(serial); if (!to.driver.record) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.record(to.serial, step); },
     gesture: async (serial, strokes, expect, step) => { const to = await route(serial); if (!to.driver.gesture) throw new WorkforceError('unavailable', NEEDS_APP); return to.driver.gesture(to.serial, strokes, expect, step); },
+    // Messages (3.1.216): notifications and their actions exist only through the Autark app; an ADB-only phone is refused, nothing falls back.
+    notices: async (serial, since, step) => {
+      const to = await route(serial);
+      if (to.driver !== app || !app.notifyStep) throw new WorkforceError('unavailable', NEEDS_APP_NOTICES);
+      return appNotices({ notifyStep: app.notifyStep.bind(app) }, to.serial, since, step);
+    },
+    noticeAction: async (serial, action, step) => {
+      const to = await route(serial);
+      if (to.driver !== app || !app.notifyStep) throw new WorkforceError('unavailable', NEEDS_APP_NOTICES);
+      return appNoticeAction({ notifyStep: app.notifyStep.bind(app) }, to.serial, action, step);
+    },
     pair: (address, code) => adb.pair(address, code),
     connect: (address) => adb.connect(address),
     disconnect: (serial) => adb.disconnect(serial),

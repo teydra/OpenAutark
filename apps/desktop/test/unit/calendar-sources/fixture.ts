@@ -20,6 +20,11 @@ import { vienna, VIENNA } from './ics-fixtures.ts';
 export { tick };
 
 export const PC = 'dev_pc1';
+/** This PC's public key in the numbers list (the calendar writer record names PCs by key). */
+export const PC_KEY = 'key_pc1';
+
+/** Another PC of the person, as the numbers list and the device list know it; `online` can be changed by the test. */
+export interface Peer { key: string; name: string; online: boolean }
 export const LOOPBACK_PORT = 50_123;
 
 /** A fetch answer. */
@@ -48,7 +53,7 @@ export function fakeLoopback() {
   return { factory, hit, isOpen: () => open };
 }
 
-export function world(options: { now?: number; fetch?: FetchFn; env?: Record<string, string>; googleClientId?: string; start?: boolean } = {}) {
+export function world(options: { now?: number; fetch?: FetchFn; env?: Record<string, string>; googleClientId?: string; start?: boolean; pcId?: string; pcKey?: string; pcName?: string; peers?: Peer[] } = {}) {
   const h = harness();
   const s = h.services as RuntimeServices;
   const settings = {
@@ -62,7 +67,19 @@ export function world(options: { now?: number; fetch?: FetchFn; env?: Record<str
     decrypt: async (cipher: Uint8Array) => Buffer.from(Uint8Array.from(cipher, (byte) => byte ^ 0x5a)).toString('utf8'),
   } });
   s.secrets = vault;
-  s.devices = { self: () => ({ id: PC, name: 'Laptop' }) } as unknown as RuntimeServices['devices'];
+  const pcKey = options.pcKey ?? PC_KEY;
+  const peers: Peer[] = options.peers ?? [];
+  s.devices = {
+    self: () => ({ id: options.pcId ?? PC, name: options.pcName ?? 'Laptop' }),
+    list: () => [{ id: options.pcId ?? PC, name: options.pcName ?? 'Laptop', self: true, publicKey: pcKey }, ...peers.map((peer) => ({ id: `dev_${peer.key}`, name: peer.name, self: false, publicKey: peer.key }))],
+    online: (id: string) => peers.some((peer) => `dev_${peer.key}` === id && peer.online),
+  } as unknown as RuntimeServices['devices'];
+  const entry = (n: number, key: string, name: string) => ({ n, user: 1, kind: 'pc' as const, name, key, commOnly: false, addedAt: 0 });
+  s.numbers = {
+    self: () => ({ user: 1, device: 1 }),
+    device: (n: number) => (n === 1 ? entry(1, pcKey, options.pcName ?? 'Laptop') : undefined),
+    devices: () => [entry(1, pcKey, options.pcName ?? 'Laptop'), ...peers.map((peer, index) => entry(index + 2, peer.key, peer.name))],
+  } as unknown as RuntimeServices['numbers'];
   const opened: string[] = [];
   (s.host as unknown as { openExternal: (url: string) => Promise<void> }).openExternal = async (url) => { opened.push(url); };
   const calendar = new CalendarServiceImpl(s);
@@ -98,5 +115,5 @@ export function world(options: { now?: number; fetch?: FetchFn; env?: Record<str
     }
     return out.join('\n');
   };
-  return { ...h, s, settings, vault, calendar, sources, calls, feeds, loopback, opened, todo, sourceRows, eventRows, secretRows, dump };
+  return { ...h, s, settings, vault, calendar, sources, calls, feeds, loopback, opened, todo, sourceRows, eventRows, secretRows, dump, peers, pcKey };
 }

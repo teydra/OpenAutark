@@ -12,9 +12,12 @@
 // connection's address as with any request; we store none.
 // What is kept: one line, the last UTC hour counted and the earlier days of the last 7 that had a count
 // ('2026-12-08T11 2026-12-07 2026-12-05'), in one small file beside the companies of this PC (so two companies on one PC
-// are still one device). The days never leave the PC, and a day on which no count got through is not among them. Always on since 02.12.2026 (owner: no switch; settings.usage.count
-// is still accepted in an old settings file but ignored, a stored false too). A build that is not packaged
+// are still one device). The days never leave the PC, and a day on which no count got through is not among them. One switch for
+// all of the person's devices since 10.12.2026: settings.usage.count (Settings › General "Count my use anonymously", default on, false =
+// off), which travels with the settings and which the Android app follows (ui/pwa/usage-sync.ts). A build that is not packaged
 // (a developer's, a test, headless) never reaches Google: only a loopback receiver of a test is answered.
+// AUTARK_NO_COUNT (any non-empty value, 10.12.2026) is a test override: it forces the count off whatever the setting says – nothing
+// is read, sent or written.
 // A failed count is dropped: no retry in the same hour, no queue, never awaited by the app, nothing logged.
 // Owns: when a count is due, the state file and the request. Never: blocks a turn or a send, retries, or reads what it sends.
 
@@ -42,7 +45,7 @@ export class UsageCount {
     this.platform = deps.platform ?? process.platform;
   }
 
-  /** Nothing to listen for any more (there is no switch); kept so the caller's start/stop stays one shape. */
+  /** Nothing to listen for (the setting is read at each count); kept so the caller's start/stop stays one shape. */
   start(): () => void {
     return () => undefined;
   }
@@ -58,7 +61,9 @@ export class UsageCount {
   }
 
   private count(): void {
+    if (process.env.AUTARK_NO_COUNT) return; // a test setup
     const s = this.services();
+    if (s.settings.get().usage?.count === false) return; // the person's switch: off on any of their devices is off here
     const hour = hourKey(s.clock.now());
     if (hour === this.tried) return;
     const platform = platformOf(this.platform);

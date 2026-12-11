@@ -20,7 +20,9 @@ export interface PhoneStepOptions {
   job?: string;
   /** The agent acting: the app's bubble names it (feedback 16.11.2026 F16). */
   by?: string;
-  /** The person's 1:1 with that agent: what they type into the app's bubble goes there. */
+  /** The agent's id: a line typed into the bubble is told to its running turn (phone/bubble-input.ts). */
+  agent?: string;
+  /** The person's 1:1 with that agent: an older app (and a line the run ended without reading) sends it there. */
   chat?: string;
   /** See and reach Autark's own overlays, to check them (the Autark app, which hides them from the AI otherwise):
    *  screenshot and uiTree include its bubble and to-do button, tap lands on the to-do button. ADB hides nothing. */
@@ -28,7 +30,7 @@ export interface PhoneStepOptions {
 }
 
 /** What phone.say brought back: the person's answer when it asked. */
-/** `wrote`: no answer – the person typed into the bubble instead, and that line reaches the agent through the chat. */
+/** `wrote`: no answer – the person typed into the bubble instead, and that line reaches the run through phoneUse.line (an older app: the chat, 3.4.13). */
 export interface PhoneSaid { serial: string; answer?: PhoneSayAnswer; wrote?: true }
 
 export interface PhoneShot { serial: string; data: Uint8Array; mime: string; width: number; height: number; scale: number; screen: { width: number; height: number } }
@@ -44,12 +46,17 @@ export interface PhoneState {
   wrote?: true;
 }
 
-export type PhoneOpened = string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean };
+/** An app as the security gate names it: its package, its visible name where the phone tells it, `home`: the home screen. */
+export interface PhoneApp { pkg: string; label?: string; home?: true }
+
+export type PhoneOpened =string | { opened: string; already?: boolean; biometric?: boolean; stateUnknown?: boolean };
 
 export interface PhoneDriver {
   available(): Promise<boolean>;
   devices(): Promise<PhoneDevice[]>;
   state(serial?: string, step?: PhoneStepOptions, aside?: boolean): Promise<PhoneState>;
+  /** The app a step would act in: the one in front, or the one `open` names. undefined: not known (locked, screen off, an older app). */
+  appFor?(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined>;
   screenshot(serial?: string, step?: PhoneStepOptions): Promise<PhoneShot>;
   uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree>;
   tap(serial: string | undefined, x: number, y: number, step?: PhoneStepOptions): Promise<void>;

@@ -1,6 +1,6 @@
 // Org tools: who is in the company and editing agents (hiring, templates and archiving: agents-org.ts; giving work to a
 // colleague is tasks.add / tasks.update for).
-// Owns: agents.list (each agent with its avatar kind and palette colour, B-044, and its status: paused, working while it
+// Owns: agents.voices (org/voices.ts); agents.list (each agent with its avatar kind and palette colour, B-044, and its status: paused, working while it
 // has a running run – chat/live.ts allActivity –, open while it is not running but has work left, else idle – 04.12.2026:
 // idle/presence.ts presenceOf, with `open` (tasks), `nextLook` and `stuck`),
 // agents.update (including the PC an agent works on, `device`, B-044 its home project – `home`, agent-home.ts –, who a report reports to, its space,
@@ -37,6 +37,7 @@ import { moveRefused, movingMyself } from '../../agents/move.ts';
 import { allActivity } from '../../chat/live.ts';
 import { presenceOf } from '../../idle/presence.ts';
 import { profileZone, stampText } from '../../context/time.ts';
+import { voiceList } from '../../org/voices.ts';
 
 /** Review L3: what agents.update says when a part of my work tries to change my own PC. */
 export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from a part of my work – this part goes on where it is.';
@@ -45,6 +46,7 @@ export const OWN_MOVE_IN_PART = 'I change my own PC from my main turn, not from 
 export function notMineLine(name: string): string {
   return `SYSTEM.md is ${name}'s own – they write it themselves. I tell ${name} in a chat what I would change there (chat.direct, or the group we work in), and they take in what fits.`;
 }
+import { freeVoice, offeredVoices } from '../../../shared/model/voice-catalog.ts';
 import { avatarPatch, portraitLine, type AvatarArgs } from './agent-avatar.ts';
 import { HOME_ARG, applyHome, homeAction } from './agent-home.ts';
 import { pinFor } from './agent-pin.ts';
@@ -96,7 +98,7 @@ const listAgents = defineTool<{ team?: string; includeArchived?: boolean }>({
 
 type UpdateArgs = {
   agentId?: string; name?: string; role?: string; instructions?: string; mode?: string; skills?: string[]; team?: string; effort?: Effort | 'auto'; model?: string; device?: number; homes?: number[];
-  managerId?: string; spaceId?: string; avatar?: AvatarArgs; look?: string; voice?: { name?: string; speed?: number }; home?: string; reason?: string;
+  managerId?: string; spaceId?: string; avatar?: AvatarArgs; look?: string; voice?: { name?: string; speed?: number; tone?: 'low' | 'high' }; home?: string; reason?: string;
 };
 
 /** Who an agent reports to and where it works. */
@@ -110,6 +112,12 @@ function placementPatch(args: UpdateArgs, ctx: ToolContext): Partial<Agent> | st
     patch.spaceId = space.id;
   }
   return patch;
+}
+
+/** A voice of this company's calls for `agentId` that no teammate has (shared/model/voice-catalog.ts freeVoice). */
+function pickVoice(ctx: ToolContext, agentId: string, tone?: 'low' | 'high'): string | undefined {
+  const team = ctx.services.org.list().filter((agent) => agent.id !== agentId).map((agent) => agent.voice?.name);
+  return freeVoice(offeredVoices(ctx.services.accounts.list()), team, Math.random, tone)?.id;
 }
 
 const updateAgent = defineTool<UpdateArgs>({
@@ -132,7 +140,7 @@ const updateAgent = defineTool<UpdateArgs>({
         description: "emoji ('' = initials), color, or fileId of a portrait my run made; a photo the person chose stays.",
       },
       look: { type: 'string', maxLength: 240, description: "My look line: at least two things visible at thumbnail size (hair outline, face shape or age, collar). '' clears it. Skill agent-portrait." },
-      voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 } }, additionalProperties: false, description: 'Voice name and speed; {} restores defaults. Names depend on the engine. Speed is supported by OpenAI Realtime (0.25–1.5, clamped); Live, Gemini and Talker ignore it. Shared voices speak with the session owner’s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
+      voice: { type: 'object', properties: { name: { type: 'string', maxLength: 40 }, speed: { type: 'number', minimum: 0.25, maximum: 4 }, tone: { type: 'string', enum: ['low', 'high'] } }, additionalProperties: false, description: 'Voice name and speed; name "auto": the app picks one no teammate has, with tone "low" for a name that clearly reads as a man\'s, "high" for a woman\'s; {} restores defaults. Names depend on the engine. Speed is supported by OpenAI Realtime (0.25–1.5, clamped); Live, Gemini and Talker ignore it. Shared voices speak with the session owner’s settings.' }, home: HOME_ARG, reason: { type: 'string', maxLength: 300, description: 'Shown in the summary.' },
     },
     additionalProperties: false,
   },
@@ -192,7 +200,12 @@ const updateAgent = defineTool<UpdateArgs>({
     if (args.skills !== undefined) patch.skills = args.skills;
     if (args.team !== undefined) patch.team = args.team;
     if (args.look !== undefined) patch.look = args.look;
-    if (args.voice !== undefined) patch.voice = args.voice; // OrgService validates the name
+    if (args.voice !== undefined) {
+      const { tone, ...voice } = args.voice; // tone only steers "auto"; it is not stored
+      const picked = voice.name === 'auto' ? pickVoice(ctx, targetId, tone) : undefined;
+      if (voice.name === 'auto' && !picked) return failure('No call voice is offered here yet – the task waits on a speech model.');
+      patch.voice = picked ? { ...voice, name: picked } : voice; // OrgService validates the name
+    }
     let pin: { pin?: string; note?: string } | undefined;
     if (args.effort !== undefined || args.model !== undefined) {
       const checked = args.model === undefined ? undefined : await pinFor(ctx, args.model);
@@ -279,4 +292,16 @@ function worksOnLabel(ctx: ToolContext, value: number): string {
   return 'error' in pc ? `PC ${value}` : pc.name;
 }
 
-export const agentTools: ToolDef[] = [listAgents, updateAgent];
+const listVoices = defineTool<Record<string, never>>({
+  name: 'agents.voices',
+  description: 'Lists the voices this company\'s calls can speak: id, tone (low or high) and takenBy, the agents who have it. agents.update voice: { name } takes one of these ids.',
+  inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  category: 'read',
+  needs: {},
+  describe: () => internal('List voices'),
+  async run(_args, ctx) {
+    return json(voiceList(ctx.services));
+  },
+});
+
+export const agentTools: ToolDef[] = [listAgents, updateAgent, listVoices];
