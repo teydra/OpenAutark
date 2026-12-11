@@ -11,11 +11,14 @@
 // tool call – and an answer that ended while text waited gets one more request to take it in. Not
 // after a provider pause (pause_turn is resumed unchanged). A call of the round that has not started
 // when text waits is not run (NOT_RUN_STEERED as its result): the model decides it again with the
-// message – a call in flight always finishes.
+// message – a call in flight always finishes. An `aside` (a note about the turn's own delivery)
+// joins the next request the same way and holds no call back.
 // The subconscious's trace (input.trace): each adapter's injectTrace appends real tool-call + tool-result messages before the
 // first request – the whole projection is one user message, so the calls follow it and the model's next turn follows them.
 // Never: stores keys, puts them in events/errors, or retries a tool call.
 
+import { KEY_MISSING } from '../../../shared/model/providers.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
@@ -25,6 +28,9 @@ import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.t
 import { localRuntime } from '../provider-outage.ts';
 import { streamFetch } from './stream-fetch.ts';
 import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
+
+/** 11.12.2026 (follow-up to #596): the account service refused the stored key itself (a card or payment entry, accounts/connect.ts vaultReader) – no request was made. */
+const isCardKeyRefusal = (error: unknown): error is WorkforceError => error instanceof WorkforceError && error.details?.keyRefused === true;
 
 /** A call the model chose before a steered message arrived is not started; the model re-checks it with the message. */
 export const NOT_RUN_STEERED = 'Not run: a new message from the person arrived. Read it and decide again before doing this.';
@@ -100,7 +106,7 @@ export abstract class HttpEngine implements Engine {
   protected readonly fetchFn: FetchFn;
   protected readonly deps: HttpEngineDeps;
   /** runId → steered text waiting for the next request (only while that turn runs). */
-  private readonly steering = new Map<string, Array<{ text: string; taken?: () => void }>>();
+  private readonly steering = new Map<string, Array<{ text: string; taken?: () => void; aside?: boolean }>>();
   readonly steerConfirms = true;
 
   constructor(deps: HttpEngineDeps) {
@@ -120,10 +126,10 @@ export abstract class HttpEngine implements Engine {
   }>;
 
   /** Queues text for the running turn `runId` (its next request); false when that turn is not running here. */
-  async steer(runId: string, text: string, taken?: () => void): Promise<boolean> {
+  async steer(runId: string, text: string, taken?: () => void, aside?: boolean): Promise<boolean> {
     const queue = this.steering.get(runId);
     if (!queue || !text.trim()) return false;
-    queue.push({ text, taken });
+    queue.push({ text, taken, aside });
     return true;
   }
 
@@ -196,8 +202,10 @@ export abstract class HttpEngine implements Engine {
   }
 
   async checkAccount(account: Account): Promise<AccountCheck> {
-    const key = await this.deps.apiKey(account).catch(() => undefined);
-    if (!key && this.keyRequired(account)) return { state: 'needs_login', message: 'Add an API key for this connection.' };
+    let cardKey: string | undefined;
+    const key = await this.deps.apiKey(account).catch((error: unknown) => { if (isCardKeyRefusal(error)) cardKey = error.message; return undefined; });
+    if (cardKey) return { state: 'key_refused', message: cardKey }; // 11.12.2026 (follow-up to #596): a card or payment entry is no key – nothing is sent
+    if (!key && this.keyRequired(account)) return { state: 'needs_login', message: KEY_MISSING };
     try {
       const models = await this.listModels(account);
       return models.length ? { state: 'ok', plan: LOCAL_PROVIDERS.has(account.provider) ? 'local' : 'api' } : { state: 'error', message: 'The server is reachable, but no models are available.' };
@@ -205,7 +213,7 @@ export abstract class HttpEngine implements Engine {
       const data = error instanceof HttpEngineError ? error.data : undefined;
       if (data?.code === 'rate_limited') return { state: 'cooling', message: data.message };
       if (data?.details?.unreachable === true && localRuntime(account)) return { state: 'unreachable' }; // 09.12.2026: nothing listens on this PC – its own state, not a pause
-      if (data?.message === statusError(401).message) return { state: 'needs_login', message: data.message };
+      if (data?.details?.keyRefused === true && (account.auth === 'api_key' || account.auth === 'env')) return { state: 'key_refused', message: data.message };
       return { state: 'error', message: data?.message ?? (error instanceof Error ? error.message : 'The connection check failed.') };
     }
   }
@@ -218,9 +226,11 @@ export abstract class HttpEngine implements Engine {
       base = endpointFor(input.account);
       key = await this.deps.apiKey(input.account);
     } catch (error) {
-      return { text: '', stop: 'error', error: { code: 'bad_request', message: error instanceof Error ? error.message : 'Invalid connection.' } };
+      // 11.12.2026 (follow-up to #596): a card or payment entry as the key fails like a refused one (accounts/failure.ts → key_refused); nothing was read or sent
+      if (isCardKeyRefusal(error)) return { text: '', stop: 'error', error: { code: 'unavailable', message: error.message, details: { keyRefused: true, sent: false } } };
+      return { text: '', stop: 'error', error: { code: 'bad_request', message: error instanceof Error ? error.message : 'Invalid connection.', details: { sent: false } } };
     }
-    if (!key && this.keyRequired(input.account)) return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Add an API key for this connection.' } };
+    if (!key && this.keyRequired(input.account)) return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Add an API key for this connection.', details: { sent: false } } };
     const names = new ToolNames(input.tools);
     const usage = new TurnUsage();
     const texts: string[] = [];
@@ -255,7 +265,7 @@ export abstract class HttpEngine implements Engine {
           const name = names.ours(call.name);
           let output: ToolOutput;
           if (!name) output = { content: [{ type: 'text', text: `Unknown tool: ${call.name}` }], isError: true };
-          else if (this.steering.get(input.runId)?.length) output = { content: [{ type: 'text', text: NOT_RUN_STEERED }], isError: true }; // decided before the new message
+          else if (this.steering.get(input.runId)?.some((line) => !line.aside)) output = { content: [{ type: 'text', text: NOT_RUN_STEERED }], isError: true }; // decided before the new message
           // A malformed call is not a no-argument action: let the model correct it before any tool runs.
           else if (!isRecord(call.args)) output = { content: [{ type: 'text', text: 'Tool arguments must be a valid JSON object. Correct the arguments and try again.' }], isError: true };
           else {

@@ -153,7 +153,8 @@ li.tasks-sec.later { margin-top: 6px; list-style: none; }
 .todo-row.done .todo-check { border-color: var(--success); background: var(--success); color: var(--badge-fg); }
 .todo-open { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; color: var(--text); text-align: left; }
 .todo-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: calc(14px * var(--ui-text, 1)); line-height: 1.4; overflow-wrap: anywhere; }
-.todo-row.done .todo-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
+/* struck through means dropped only: a finished title reads as it was (a struck, faded one read as cancelled) */
+.todo-row.dropped .todo-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
 .todo-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; color: var(--muted); font-size: calc(12.5px * var(--ui-text, 1)); }
 .todo-meta .late { color: var(--warn); }
 .todo-quest, .todo-only { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
@@ -180,10 +181,9 @@ li.tasks-sec.later { margin-top: 6px; list-style: none; }
 .ai-what { display: flex; flex-direction: column; min-width: 0; }
 .ai-title { overflow-wrap: anywhere; }
 .ai-title .task-dot { margin-right: 6px; vertical-align: 1px; }
-.work-row.done .ai-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
-/* Asked by you keeps today's done asks (still the person's answer to read), faded so the open ones lead */
-.asked-rows .work-row.done { opacity: .62; }
-.asked-rows .work-row.done:hover, .asked-rows .work-row.done.on { opacity: 1; }
+.work-row.dropped .ai-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--field); }
+.work-row.done .ai-state { color: var(--secondary); }
+.ai-state .icon.ai-done { flex: none; color: var(--success); }
 .work-note { display: flex; align-items: flex-start; gap: 5px; color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); }
 .work-note .icon { flex: none; margin-top: 2px; }
 .ai-state { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); }

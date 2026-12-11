@@ -139,7 +139,7 @@ function asNow(deps: { accounts?: Partial<Pick<AccountService, 'get'>> }, accoun
 /** One tool-less engine turn on a routed account and model – session-less, or on the kept session of a call's voice (`session`, `keep`). */
 export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' | 'clock'> & Partial<Pick<EngineRunnerDeps, 'settings'>> & { accounts?: Pick<AccountService, 'get'> & Partial<Pick<AccountService, 'list'>> }, engine: EngineId, target: { account: Account; model: string; effort: Effort },
   turn: { system: string; input: TurnInputItem[]; schema?: Record<string, unknown>; signal: AbortSignal; onEvent?: (event: EngineEvent) => void; temperature?: number;
-    session?: { ref: string; generation: number }; keep?: true }): Promise<EngineTurnResult> {
+    session?: { ref: string; generation: number }; keep?: true; exact?: true }): Promise<EngineTurnResult> {
   const cwd = path.join(deps.paths.temp, HELPER_DIR);
   await mkdir(cwd, { recursive: true, mode: 0o700 }); // temp is scratch: the folder may be gone
   const held = new AbortController(); // 30.11.2026: the cost lock's stop of a turn that went onto paid extra usage
@@ -173,6 +173,7 @@ export async function runOnce(deps: Pick<EngineRunnerDeps, 'engines' | 'paths' |
     signal: AbortSignal.any([turn.signal, held.signal]),
     ...(turn.session ? { session: turn.session } : {}),
     ...(turn.keep ? { keep: turn.keep } : {}),
+    ...(turn.exact ? { exactModel: true as const } : {}), // models.ask: ACP confirms the model (types.ts exactModel)
     ...temperatureOf(turn.temperature), // B-078 D14: an engine that takes a temperature reads it, the others ignore the field
   });
   return refused && result.stop !== 'done' ? { ...result, stop: 'error', error: refused.toData() } : result;

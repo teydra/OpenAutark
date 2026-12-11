@@ -18,7 +18,7 @@ import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { SecretInfo } from '../../shared/model/security.ts';
 import type { ActionDescription, ToolContext, ToolDef } from '../tools/types.ts';
-import type { GateRequest, SecurityService } from './service.ts';
+import { BLOCKED, neverReportDone, type GateRequest, type SecurityService } from './service.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { siteOfUrl } from '../../shared/model/security-settings.ts';
@@ -28,7 +28,7 @@ import { defaultNeeds, type Need, type NeedContext, type ToolNeeds, type WebReac
 export type { Need, NeedContext } from './needs.ts';
 
 /** Arguments that do not change what a step does (left out of its fingerprint). */
-const FREE_TEXT: readonly string[] = ['reason', 'description', 'title', 'note', 'timeoutSeconds', 'timeoutMs', 'motion', 'waitFor'];
+const FREE_TEXT: readonly string[] = ['reason', 'why', 'description', 'title', 'note', 'timeoutSeconds', 'timeoutMs', 'motion', 'waitFor'];
 const HANDLE = /secret:\/\/([A-Za-z0-9_-]{1,128})/g;
 
 const str = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
@@ -52,7 +52,10 @@ export function needsOf(tool: Pick<ToolDef, 'category' | 'needs'>, args: Record<
   else if (own.gate === 'computer') {
     const app = own.app && action.resource && action.resource !== 'this PC' && action.resource !== ctx.deviceId ? action.resource : undefined;
     needs.push({ capability: 'computer', ...(app ? { app } : {}) });
-  } else if (own.gate) needs.push({ capability: own.gate });
+  } else if (own.gate) {
+    const job = typeof own.job === 'function' ? own.job(args) : own.job;
+    needs.push({ capability: own.gate, ...(job ? { job } : {}) });
+  }
   for (const need of own.more?.(args, ctx) ?? []) needs.push(need);
   for (const path of fileUrls(args, 0)) add({ capability: 'read', path });
   if (!ofFiles) for (const key of own.files ?? []) for (const path of pathsIn(args[key])) add({ capability: access, path });
@@ -107,6 +110,7 @@ function handles(args: Record<string, unknown>): string[] {
 
 /** One need's fingerprint: the tool, the switch and what the step does with it – never free text. */
 export function needFingerprint(tool: Pick<ToolDef, 'name' | 'needs'>, need: Need, args: Record<string, unknown>): string {
+  if (need.job) return `job:${need.capability}:${need.job}${need.job === 'use' && need.scope ? `:${need.scope.id}` : ''}`; // one ask for the job's kind (and app), whichever tool asks first
   let effect: unknown;
   const keys = tool.needs?.effect;
   if (keys) effect = { ...Object.fromEntries(keys.map((key) => [key, args[key] ?? null])), ...(need.path !== undefined ? { path: need.path } : {}) };
@@ -122,6 +126,8 @@ function requestOf(tool: ToolDef, need: Need, args: Record<string, unknown>, act
   return {
     agentId: ctx.agent.id, agentName: ctx.agent.name, capability: need.capability, summary: action.summary, fingerprint: needFingerprint(tool, need, args),
     ...(need.path ? { path: need.path } : {}), ...(need.app ? { app: need.app } : {}), ...(need.site ? { site: need.site } : {}), ...(need.web ? { web: need.web } : {}),
+    ...(need.job ? { job: need.job } : {}), ...(need.job === 'use' && need.scope ? { scope: need.scope } : {}),
+    ...(action.ask ? { ask: action.ask } : {}),
     ...(ctx.conversationId ? { chatId: ctx.conversationId } : {}), ...(ctx.taskId ? { taskId: ctx.taskId } : {}), runId: ctx.runId, signal: ctx.signal,
   };
 }
@@ -148,12 +154,40 @@ export async function gateToolCall(security: SecurityService | undefined, tool: 
   try { data = ctx.services.paths.data; } catch { data = undefined; }
   const needs = needsOf(tool, args, action, { agentId: ctx.agent.id, deviceId: ctx.deviceId, skill, data }, () => { try { return ctx.services.secrets.list(); } catch { return []; } });
   const notes: string[] = [];
-  for (const need of needs) {
-    const result = await security.gate(requestOf(tool, need, args, action, ctx));
+  for (const declaredNeed of needs) {
+    const need = await scoped(security, tool, declaredNeed, args, action, ctx);
+    const request = requestOf(tool, need, args, action, ctx);
+    if (declaredNeed.job && !need.job) request.noLateGrant = true;
+    const result = await security.gate(request);
     if (!result.ok) return { refused: result.text };
+    // A yes for one app never becomes a step in another: the app may have changed while the call waited for the answer
+    // (the person answers on the phone itself). Not looked at again when the answer opened the whole switch.
+    if (result.held && need.scope && security.check(request) !== 'open') {
+      const now = await scopeOf(tool, args, ctx);
+      if (typeof now !== 'object' || now.id !== need.scope.id) return { refused: movedText(need.scope.name, personName(ctx)) };
+    }
     if (result.note) notes.push(result.note);
   }
   return notes.length ? { note: notes.join(' ') } : {};
+}
+
+/** The tool's answer on where the step acts; a phone that cannot be asked means unknown. */
+async function scopeOf(tool: ToolDef, args: Record<string, unknown>, ctx: ToolContext) {
+  return tool.needs?.scope?.(args, ctx).catch(() => undefined);
+}
+
+/** A 'use' need with the app it acts in (ToolNeeds.scope) – looked up only when the switch would ask. */
+async function scoped(security: SecurityService, tool: ToolDef, need: Need, args: Record<string, unknown>, action: ActionDescription, ctx: ToolContext): Promise<Need> {
+  if (need.job !== 'use' || !tool.needs?.scope || security.check(requestOf(tool, need, args, action, ctx)) !== 'ask') return need;
+  const found = await scopeOf(tool, args, ctx);
+  if (found === 'look') return { ...need, job: 'look' };
+  if (found) return { ...need, scope: found };
+  const { job: _job, ...step } = need; // unknown app: this step asks for itself, no yes is reused or kept
+  return step;
+}
+
+function movedText(app: string, name: string): string {
+  return `${BLOCKED} The app in front changed while this step waited for ${name}'s answer, which was about "${app}", so nothing was done. ${neverReportDone(name)} The yes for "${app}" stands for this job: I open it again, look, and then do the step.`;
 }
 
 /** The company's mode; undefined when it cannot be read (then the stricter rule holds). */

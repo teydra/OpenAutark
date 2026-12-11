@@ -5,9 +5,12 @@
 // from the first bytes of a refused 400/429 body – read only to classify – and cools the account for a day. A 400 body that
 // calls the key wrong (Google, xAI) reads like a 401. #388: a local server's refused 400/413/422/500 body is read the same
 // way for a context that is too small (context-error.ts: its numbers only).
-// Never: puts provider response bodies or keys into errors, logs or events.
+// A connection test asks for the provider's own words of a refusal (`quote`): only the body's error message, redacted and cut.
+// Never: puts provider response bodies or keys into errors, logs or events (but for that test's one message line).
 
 import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
+import { redactText } from '../../../shared/secrets/redact-text.ts';
+import { excerpt } from '../../../shared/text/chat-names.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { ERR, tryJson } from '../shared.ts';
 import { limitFromText } from '../quota-wait.ts';
@@ -79,7 +82,8 @@ export function creditError(): WorkforceErrorData {
 }
 
 export function statusError(status: number): WorkforceErrorData {
-  if (status === 401) return { code: 'unavailable', message: 'The provider did not accept this API key. Add a working key in Settings › AI.' };
+  // 10.12.2026 (task 24.4.82): `keyRefused` marks it for accounts/failure.ts – a refused key waits for a new one, no short pause.
+  if (status === 401) return { code: 'unavailable', message: 'The provider did not accept this API key. Add a working key in Settings › Models.', details: { keyRefused: true } };
   // B-079 (live 07.11.: a gateway's free credit ran out and every decision call failed with 402 for hours, never moving
   // on): a used-up credit is a limit of the account – it cools, and routing takes another model until it is topped up.
   if (status === 402) return { code: 'rate_limited', message: 'The credit of this key is used up (HTTP 402). Another model takes over until it is topped up.', retryAfterMs: CREDIT_COOLDOWN_MS };
@@ -124,11 +128,26 @@ async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promi
  */
 export function noAnswer(message: string, cause: unknown): HttpEngineError {
   const slow = cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
-  return new HttpEngineError({ code: 'unavailable', message, ...(slow ? {} : { details: { unreachable: true } }) });
+  return new HttpEngineError({ code: 'unavailable', message, ...(slow ? {} : { details: { unreachable: true, ...(neverConnected(cause) ? { sent: false } : {}) } }) });
 }
 
-/** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. `local`: the server whose too small context a refusal may name. */
-export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer): Promise<Response> {
+/** Felix on #612: "not billed" only where no connection was ever made – no name, refused, no route, a failed TLS handshake.
+ *  A reset after the body went out (ECONNRESET, UND_ERR_SOCKET) may already be generating, so it stays 'unknown'.
+ *  The code sits on the error itself (streamFetch: Node's request error) or on its cause (fetch: TypeError 'fetch failed'). */
+const NO_CONNECTION = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
+function neverConnected(cause: unknown): boolean {
+  const codeOf = (value: unknown) => (value && typeof value === 'object' && typeof (value as { code?: unknown }).code === 'string' ? (value as { code: string }).code : undefined);
+  const code = codeOf(cause) ?? codeOf((cause as { cause?: unknown } | undefined)?.cause);
+  return code !== undefined && (NO_CONNECTION.has(code) || /CERT|^ERR_TLS_|^ERR_SSL_/.test(code));
+}
+
+/** The statuses a provider answers before it generates anything (wrong key, no credit, a limit, a refused request): nothing was billed. A 5xx or a stream that broke later may have been. */
+const REFUSED_BEFORE_GENERATION = new Set([400, 401, 402, 403, 429]);
+/** 3.4.63 (Felix's SHOULD on #570): `details.sent: false` – the one marker (acp/turn.ts too) that models.ask reads as "not billed". */
+const notSent = (status: number, data: WorkforceErrorData): WorkforceErrorData => (REFUSED_BEFORE_GENERATION.has(status) ? { ...data, details: { ...data.details, sent: false } } : data);
+
+/** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. `local`: the server whose too small context a refusal may name; `quote`: a connection test, which shows the provider's words (`details.providerSaid`). */
+export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer, quote?: { key?: string }): Promise<Response> {
   let response: Response;
   try {
     response = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), redirect: 'error', signal });
@@ -136,8 +155,22 @@ export async function postJson(fetchFn: FetchFn, url: string, headers: Record<st
     if (signal.aborted) throw new HttpEngineError(ERR.cancelled());
     throw noAnswer('Could not reach the model. Check the connection before retrying.', error);
   }
-  if (!response.ok) throw new HttpEngineError(await refusal(response, local));
-  return response;
+  if (response.ok) return response;
+  if (!quote) throw new HttpEngineError(notSent(response.status, await refusal(response, local)));
+  const text = await peek(response);
+  const data = notSent(response.status, await refusal(new Response(text, { status: response.status, headers: response.headers }), local));
+  const said = providerSaid(text, quote.key);
+  throw new HttpEngineError(said ? { ...data, details: { ...data.details, providerSaid: said } } : data);
+}
+
+/** The error message of a refused request's body (OpenAI, Anthropic, Google, xAI, Mistral shapes) in one short line, without the key; anything else stays unread. */
+function providerSaid(body: string, key: string | undefined): string | undefined {
+  const json = tryJson(body) as unknown;
+  const top = (Array.isArray(json) ? json[0] : json) as { error?: unknown; message?: unknown; detail?: unknown } | undefined;
+  const error = (top?.error ?? top) as { message?: unknown; detail?: unknown } | string | undefined;
+  const text = typeof error === 'string' ? error : [error?.message, error?.detail, top?.message, top?.detail].find((value): value is string => typeof value === 'string');
+  const line = text?.replace(/\s+/g, ' ').trim();
+  return line ? excerpt(redactText(redact(line, key)), 200) : undefined;
 }
 
 /** The safe error of a refused request: by its status, or what its body names – a used-up credit (B-083), a wrong key, or a local server's too small context (#388). */

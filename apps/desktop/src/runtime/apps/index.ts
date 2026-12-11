@@ -1,7 +1,7 @@
 // Connectors – composition of runtime/apps/: the kv namespace 'apps' (tool caches, mail marks and the sign-ins'
 // 'oauth:*' keys), MCP authorization (oauth/), the MCP client (client/) with stdio servers started through the
 // runtime's process supervisor, mailboxes (mail/, servers found with mailAutoconfig, new mail waking the mailbox's
-// agent through mail-wake.ts), the system browser through the host and the files in <data>/connectors (service.ts).
+// agent through mail-wake.ts and the mail watches through watch/mail.ts), the system browser through the host and the files in <data>/connectors (service.ts).
 // compose/services.ts calls createApps() once the registry and the vault exist and starts it; compose/lifecycle.ts
 // stops it (step 'apps').
 // Owns: this wiring and the KV adapter. Never: behaviour, a token, header or env value, or starting a server.
@@ -15,6 +15,7 @@ import { mailAutoconfig } from './mail/index.ts';
 import { MailWaker } from './mail-wake.ts';
 import { createAppOAuth } from './oauth/index.ts';
 import { Apps } from './service.ts';
+import { noticeMailWatches } from '../watch/mail.ts';
 import type { AppKv, StdioSpawner } from './types.ts';
 
 export type { AppsService } from './types.ts';
@@ -72,7 +73,11 @@ export function createApps(services: RuntimeServices, deps: CreateAppsDeps = {})
       if ('unsupported' in found) return { unsupported: found.unsupported };
       return { imap: found.imap, smtp: found.smtp, ...(found.user ? { user: found.user } : {}) };
     },
-    onNewMail: (id, info) => waker.notice(id, info),
+    onNewMail: (id, info) => {
+      waker.notice(id, info);
+      const connector = apps?.connected(id); // 3.4.53: a watch on mail sees every new message (watch/mail.ts)
+      try { noticeMailWatches(services, id, connector?.mail?.address || connector?.name || 'a mailbox', info.mails); } catch (error) { services.log.warn('mail watches failed', { error: String(error) }); }
+    },
   });
   const stop = apps.stop.bind(apps);
   apps.stop = async () => { waker.close(); await stop(); };

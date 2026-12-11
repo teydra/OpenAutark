@@ -2,6 +2,7 @@
 // "Claude plan", "Codex plan" and "Google plan" – each adding an account through plan-setup.ts (install if needed, sign in). The flow
 // and its line live in a module signal, not in the component, so a remount (the window crossing the phone layout)
 // keeps a sign-in the person is finishing in the browser; a finished flow asks the mounted setup to scan again.
+// 10.12.2026: the first run shows each as "Sign in" on the plan's own row (PlanSignIn), Settings as the buttons.
 // Owns: wiring the flow to the runtime, the accounts and refused-sign-in signals, timers and the window's focus, and the buttons.
 // Never: the flow's steps or texts (plan-setup.ts) or settings writes.
 
@@ -87,6 +88,14 @@ export function PlanButtons(props: { report: () => DetectionReport | null; disab
           onClick={() => startPlan(provider, props.report)}>{PLAN_LABELS[provider]}</Button>
       ))}
     </>
+  );
+}
+
+/** A plan's "Sign in" on its own row (the first run): the same flow as its button, busy while that flow runs. */
+export function PlanSignIn(props: { provider: PlanProvider; disabled?: boolean }) {
+  return (
+    <Button variant="secondary" class="small model-setup-plan" busy={planFlow.value.running === props.provider} disabled={props.disabled}
+      onClick={() => signInPlan(props.provider)}>Sign in</Button>
   );
 }
 

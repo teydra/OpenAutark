@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { PC, world } from './fixture.ts';
+import { world } from './fixture.ts';
 import { CLIENT, setup, timed, until } from './google-world.ts';
 import { vienna } from './ics-fixtures.ts';
 
@@ -111,7 +111,7 @@ test('connect: PKCE S256 consent on the loopback, opened in the browser; the tok
   const params = Object.fromEntries(url.searchParams);
   assert.deepEqual([params.client_id, params.redirect_uri, params.response_type, params.code_challenge_method, params.access_type, params.prompt],
     [CLIENT, 'http://127.0.0.1:50123', 'code', 'S256', 'offline', 'consent']);
-  assert.deepEqual(params.scope.split(' ').sort(), ['https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/calendar.events.owned', 'https://www.googleapis.com/auth/calendar.events.readonly']);
+  assert.deepEqual(params.scope.split(' ').sort(), ['https://www.googleapis.com/auth/calendar.app.created', 'https://www.googleapis.com/auth/calendar.events.owned', 'https://www.googleapis.com/auth/calendar.events.readonly', 'openid']);
   assert.deepEqual(w.opened, [authUrl], 'opened in the system browser');
   assert.equal(page.status, 200);
   assert.match(page.body, /signed in/);
@@ -119,7 +119,7 @@ test('connect: PKCE S256 consent on the loopback, opened in the browser; the tok
   const exchange = google.tokenForms[0];
   assert.deepEqual([exchange.get('grant_type'), exchange.get('code'), exchange.get('client_secret'), exchange.get('redirect_uri')], ['authorization_code', 'code-1', 'GOCSPX-secret-1', 'http://127.0.0.1:50123']);
   assert.equal(createHash('sha256').update(exchange.get('code_verifier')!).digest('base64url'), params.code_challenge, 'the verifier matches the challenge');
-  assert.deepEqual([source.label, source.pcDeviceId, source.writable, source.status], ['robin@example.com', PC, true, 'ok']);
+  assert.deepEqual([source.label, source.writable, source.status], ['robin@example.com', true, 'ok']);
   const dump = w.dump();
   for (const secret of ['rt-1', 'at-1', 'GOCSPX-secret-1', 'code-1', exchange.get('code_verifier')!]) assert.equal(dump.includes(secret), false, `${secret} is not stored in plain text`);
   const vaulted = w.secretRows().find((row) => row.label === 'Google Calendar sign-in')!;

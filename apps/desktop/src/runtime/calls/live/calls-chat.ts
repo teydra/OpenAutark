@@ -51,6 +51,11 @@ export function callsChat(services: Services, lead: string): string {
   return chat.id;
 }
 
+/** Whether a chat is a room (settings.room) – a meeting is nothing else. */
+export function isRoomChat(services: Pick<RuntimeServices, 'chats'>, conversationId: string): boolean {
+  return quiet(() => services.chats.get(conversationId)?.settings.room === true, false);
+}
+
 /** Whether a chat is the standing "Calls" chat. */
 export function isCallsChat(services: Pick<RuntimeServices, 'db'>, conversationId: string): boolean {
   return quiet(() => new KvRepo(services.db).get<{ id: string }>(NS, KEY)?.id === conversationId, false);

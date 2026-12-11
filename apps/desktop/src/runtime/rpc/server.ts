@@ -36,11 +36,13 @@ import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
+import { callSignalFor } from './call-signal.ts';
 import { parseFrame } from './connection.ts';
 import type { RpcConnection } from './connection.ts';
 import type { RpcExtras } from './extras.ts';
 import { createHandlerTable } from './handlers/index.ts';
 import { openWorkOf } from './handlers/org.ts';
+import { OpenWorkLook, stillOpen } from './open-work.ts';
 import { mayReceive, visibleData } from './scopes.ts';
 import { scopeDenial, secureScope } from './table.ts';
 import { personMayReceive, personRemoval, personRights, personView } from '../people/events.ts';
@@ -93,6 +95,7 @@ export class RpcServer {
   /** The `open` list last sent (openKey) and the timer of the next look at it. */
   private lastOpen = '';
   private openTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly openWork = new OpenWorkLook(() => openWorkOf(this.deps.services()));
 
   constructor(deps: RpcServerDeps) {
     this.deps = deps;
@@ -267,9 +270,11 @@ export class RpcServer {
     }
     // Windows and phones hear the running runs with their steps and chats, this PC's and the person's other PCs' (chat/live.ts).
     if (event === 'agent.activity') {
-      const open = openWorkOf(this.deps.services());
+      const last = this.openWork.look(); // first: it reads the dispatcher's list into chat/live.ts, the event's own list has the last word
+      const active = allActivity(this.deps.services().bus, (data as { active: AgentActivity[] }).active);
+      const open = stillOpen(last, active);
       this.lastOpen = openKey(open);
-      data = { active: allActivity(this.deps.services().bus, (data as { active: AgentActivity[] }).active), open };
+      data = { active, open };
     }
     const shared: { frame?: RpcEvent } = {};
     for (const client of this.clients) {
@@ -284,19 +289,21 @@ export class RpcServer {
     this.openTimer = setTimeout(() => {
       this.openTimer = undefined;
       try { this.refreshOpen(); } catch (error) { this.log()?.warn('rpc open-work refresh failed', { error: error instanceof Error ? error.message : String(error) }); }
-    }, OPEN_LOOK_MS);
+    }, Math.max(OPEN_LOOK_MS, this.openWork.wait()));
     this.openTimer.unref?.();
   }
 
   /** Sends the running runs with a changed `open` list to the owner's windows and phones; nothing when it is the one they have. */
   private refreshOpen(): void {
     if (!this.clients.size) return;
-    const services = this.deps.services();
-    const open = openWorkOf(services);
+    if (this.openWork.wait() > 0) { this.soonOpen(); return; } // the list rests: look when it may be fresh
+    const last = this.openWork.look();
+    const active = runsNow(this.deps.services());
+    const open = stillOpen(last, active);
     const key = openKey(open);
     if (key === this.lastOpen) return;
     this.lastOpen = key;
-    const data = { active: runsNow(services), open };
+    const data = { active, open };
     const shared: { frame?: RpcEvent } = {};
     for (const client of this.clients) {
       if (!client.closed && client.scope.kind !== 'person' && client.topics.has('org')) this.deliver(client, 'org', 'agent.activity', data, shared);
@@ -306,15 +313,21 @@ export class RpcServer {
   /** A client that just joined 'org' hears who has work open at once (nothing when nobody has: the window drops what it held at each reconnect). */
   private sendOpen(client: Client, before: ReadonlySet<Topic>): void {
     if (client.scope.kind === 'person' || before.has('org') || !client.topics.has('org')) return;
-    const services = this.deps.services();
-    const open = openWorkOf(services);
+    const last = this.openWork.look();
+    const active = runsNow(this.deps.services());
+    const open = stillOpen(last, active);
     if (!open.length) return;
-    this.deliver(client, 'org', 'agent.activity', { active: runsNow(services), open });
+    this.deliver(client, 'org', 'agent.activity', { active, open });
   }
 
   /** One event to one subscribed client, as its scope may see it; `shared` reuses one frame for the clients that see it unchanged. */
   private deliver(client: Client, topic: Topic, event: EventName, data: unknown, shared: { frame?: RpcEvent } = {}): void {
     if (client.scope.kind === 'person') { this.forwardPerson(client, topic, event, data); return; }
+    if (event === 'calls.signal') {
+      const visible = callSignalFor(this.deps.services(), client.scope, data);
+      if (visible) this.send(client, { event, data: visible });
+      return;
+    }
     if (!mayReceive(client.scope, topic, event, data)) return;
     const visible = visibleData(client.scope, event, data); // per-scope payload (an external agent's messages)
     this.send(client, visible === data ? (shared.frame ??= { event, data }) : { event, data: visible });
@@ -322,7 +335,8 @@ export class RpcServer {
 
   /** F-52: an event for a person's device – only what they may see, from their perspective. */
   private forwardPerson(client: Client, topic: Topic, event: EventName, data: unknown): void {
-    if (client.scope.kind !== 'person') return;
+    // A non-owner person's scope cannot attach a call leg on this runtime.
+    if (client.scope.kind !== 'person' || event === 'calls.signal') return;
     const services = this.deps.services();
     if (!personMayReceive(services, client.scope, topic, event, data)) {
       const removal = personRemoval(services, client.scope, topic, event, data); // a chat they left: the row goes

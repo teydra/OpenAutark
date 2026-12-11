@@ -131,11 +131,17 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   // ---- 08.12.2026: an HTML file opens as the page it is (no script runs in it), from a path and from a chat's attachment
   const html = '<!doctype html><html><head><meta charset="utf-8"><style>body{font:16px sans-serif;margin:32px}</style></head>'
     + '<body><h1 id="t">Sehr geehrte Frau Grün</h1><p>Ein Brief zum Drucken.</p><script>document.getElementById("t").textContent="SCRIPT RAN"</script>'
-    // 10.12.2026 (22.4.6): every kind of reference to a host a page can hold – showing and printing it asks for none
+    // 10.12.2026 (22.4.6): every kind of reference to a host a page can hold – printing it asks for none
     + '<link rel="dns-prefetch" href="//page-probe.invalid"><link rel="preconnect" href="http://page-probe.invalid"><meta http-equiv="refresh" content="0;url=http://page-probe.invalid/">'
+    + '<style>@import url(http://page-probe.invalid/s.css);</style><svg width="10" height="10"><use href="http://page-probe.invalid/i.svg#a"/></svg>'
+    + '<video poster="http://page-probe.invalid/v.png"></video><object data="http://page-probe.invalid/o.pdf"></object>'
+    + '<link rel="modulepreload" href="http://page-probe.invalid/m.js"><link rel="prefetch" href="http://page-probe.invalid/f"><link rel="preload" as="image" href="http://page-probe.invalid/l.png">'
+    // a page that asks for look-ups itself, before its link: the header's off holds
+    + '<meta http-equiv="x-dns-prefetch-control" content="on">'
     + '<p><a href="http://page-probe.invalid/beleg">Beleg</a></p><img src="http://page-probe.invalid/a.png"><img srcset="//page-probe.invalid/b.png 2x">'
     + '<div style="background:url(http://page-probe.invalid/c.png)">.</div><form action="http://page-probe.invalid/"></form>'
-    + '<iframe srcdoc="&lt;link rel=dns-prefetch href=//page-probe.invalid>"></iframe></body></html>';
+    + '<iframe srcdoc="&lt;link rel=dns-prefetch href=//page-probe.invalid>"></iframe>'
+    + '<IFRAME title="a > b" srcdoc="</iframe>">FALLBACK words<a href="http://page-probe.invalid/in">in</a></IFRAME ></body></html>';
   // the PDF the open Media tab shows: a real PDF with the letter's words, not the script's
   const assertLetterPdf = async () => {
     const id = /([0-9a-f]{64})/.exec(await page.locator('iframe.pane-media-pdf').getAttribute('src'))?.[1];
@@ -149,6 +155,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
     const words = await extractPdfText(new Uint8Array(bytes));
     assert.match(words, /Sehr geehrte Frau Grün/);
     assert.doesNotMatch(words, /SCRIPT RAN/);
+    assert.doesNotMatch(words, /FALLBACK/, 'an iframe goes whole, with the text between its tags');
   };
   const letter = path.join(elsewhere, 'letter.html');
   await writeFile(letter, html);
@@ -161,6 +168,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   assert.equal(await readPage.locator('iframe.pane-html').getAttribute('sandbox'), '');
   assert.match(await readPage.locator('iframe.pane-html').getAttribute('srcdoc'), /^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'/);
   assert.equal(await page.frameLocator('.pane-file iframe.pane-html').locator('h1').textContent(), 'Sehr geehrte Frau Grün');
+  assert.doesNotMatch(await page.frameLocator('.pane-file iframe.pane-html').locator('body').textContent(), /FALLBACK/);
   await shot('04c-html-read-light');
   await scheme('dark'); await shot('04d-html-read-dark'); await scheme('light');
   // ---- 09.12.2026 (22.4.6): Print on the page's line makes its PDF and shows it in a Media tab, where the viewer prints
@@ -176,7 +184,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await printSession('return session.netLog.stopLogging();');
   const asked = await readFile(netLog, 'utf8');
   assert.match(asked, /control-probe\.invalid/, 'the log does show a look-up');
-  assert.doesNotMatch(asked, /page-probe/, 'showing and printing the page looked up no host it names');
+  assert.doesNotMatch(asked, /page-probe/, 'printing the page looked up no host it names');
   await page.locator('.browser-strip-tab', { hasText: 'letter.html' }).click();
   await readPage.locator('iframe.pane-html').waitFor();
   await mode.getByRole('button', { name: 'Edit' }).click();

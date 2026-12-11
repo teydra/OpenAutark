@@ -390,7 +390,9 @@ export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
     return;
   }
   if (owner === by) return; // the person's own to-do
-  tell(t.s, owner, { kind: 'todo', title: `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id }); // a Markdown link is its words in a push
+  // 3.4.26: a permission ask already names its agent ("Paula: Ich möchte …") – the app as its giver would only stand in front
+  const ask = by === SYSTEM_ID && task.origin?.source === 'security';
+  tell(t.s, owner, { kind: 'todo', title: ask ? excerpt(task.title, 120) : `${nameOf(t.s, by)}: ${excerpt(task.title, 80)}`, body: excerpt(linkWords(task.notes), 160), taskId: task.id }); // a Markdown link is its words in a push
 }
 
 type Tell = { reason: WakeReason; note?: string; taskId?: string; conversationId?: string; key?: string } | NotificationInput;

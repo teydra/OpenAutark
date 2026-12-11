@@ -16,7 +16,7 @@ import type { Account, Effort, EngineId } from '../../../shared/model/providers.
 import type { EngineEvent, EngineModel, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
 import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
-import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson } from '../shared.ts';
+import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
 import { AUDIO_INPUT_BYTES, HttpEngine, audioFormat, splitInput, type AudioPart, type LoopStep, type StepUsage } from './base.ts';
 import { contextError, localServer } from './context-error.ts';
 import { HttpEngineError, postJson, readSse } from './common.ts';
@@ -145,11 +145,11 @@ export class CompatibleEngine extends HttpEngine {
     if (input.outputSchema) body.response_format = { type: 'json_schema', json_schema: { name: 'result', schema: input.outputSchema } };
 
     const step = async (key: string | undefined, emit: (e: EngineEvent) => void): Promise<LoopStep> => {
-      input.beforeDispatch?.();
       const request: Record<string, unknown> = { ...body, messages };
       const send = async () => {
         if (provider === 'ollama') request.model = await this.ollama.modelFor(base, this.authHeaders(key), input.model, JSON.stringify(request).length, input.signal);
-        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal, local);
+        input.beforeDispatch?.();
+        return postJson(this.fetchFn, `${base}/chat/completions`, { Accept: 'text/event-stream', ...this.authHeaders(key) }, request, input.signal, local, input.explain && { key });
       };
       // a window model removed by hand (ollama rm) is made again once
       const response = await send().catch((error: unknown) => {
@@ -194,6 +194,7 @@ export class CompatibleEngine extends HttpEngine {
       // Keep the actual argument string in history, including malformed JSON; the loop returns its error.
       if (list.length) assistant.tool_calls = list.map((c, i) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: rawCalls[i].args } }));
       messages.push(assistant);
+      if (finish === 'content_filter' && !list.length) throw new HttpEngineError(declinedError(), usage);
       if (finish === 'length' && !list.length) throw new HttpEngineError({ code: 'internal', message: 'The model response was cut off.' }, usage);
       return { text, calls: list, done: list.length === 0, usage, structured: input.outputSchema ? tryJson(text.trim()) : undefined };
     };

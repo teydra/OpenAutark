@@ -210,6 +210,8 @@ export interface TurnOutcome {
    * due after againIn(its attempts, PACE.work) (agents/dispatch-runs.ts). Absent: the failure is the person's to see.
    */
   wait?: { note: string };
+  /** The turn ended because its model declined it (agents/declined.ts): its wakes are never retried. */
+  declined?: boolean;
   /** 04.12.2026 (idle mark, DESIGN B1): the final text held the mark `<idle/>` (agents/chat-out.ts chatBlocks) – runtime/idle/turn-end.ts reads it. */
   idle?: boolean;
   /** 04.12.2026: a call of the turn did something (effectful) – a check-in turn that worked starts its count over. */

@@ -73,3 +73,40 @@ export function serviceOfAccount(account: Pick<Account, 'provider' | 'baseUrl'>)
   if (account.provider === 'compatible') return undefined;
   return ALL.find((service) => service.provider === account.provider && service.base);
 }
+
+/**
+ * 3.4.66 (10.12.2026, Sara on 0.3.44: a Claude key pasted on the OpenAI form went to OpenAI): the key shapes that name
+ * their maker – the one table every key form and accounts.add/accounts.test read. A plain "sk-" names none (OpenAI,
+ * DeepSeek, Kimi and Qwen all use it), nor does a key without a prefix (Mistral, DeepInfra).
+ */
+const KEY_SHAPES: readonly { prefix: string; service: string }[] = [
+  { prefix: 'sk-ant-', service: 'anthropic' },
+  { prefix: 'sk-or-', service: 'openrouter' },
+  { prefix: 'sk-proj-', service: 'openai' },
+  { prefix: 'sk-svcacct-', service: 'openai' },
+  { prefix: 'sk-admin-', service: 'openai' },
+  { prefix: 'AIza', service: 'google' },
+  { prefix: 'gsk_', service: 'groq' },
+  { prefix: 'xai-', service: 'xai' },
+  { prefix: 'sk_', service: 'elevenlabs' },
+];
+
+/** The named API service a key comes from, by its prefix; undefined when its shape names none. */
+export function serviceOfKey(key: string | undefined): ConnectService | undefined {
+  const value = key?.trim() ?? '';
+  const shape = KEY_SHAPES.find((entry) => value.startsWith(entry.prefix));
+  return shape ? connectService(shape.service) : undefined;
+}
+
+/**
+ * Why a key must not go to this connection: it names its maker and the address belongs to another named service. An
+ * address of no named service (a proxy, "Other") takes any key – the person chose where it goes.
+ */
+export function keyMismatch(key: string | undefined, target: Pick<Account, 'provider' | 'baseUrl'>): string | undefined {
+  const owner = serviceOfKey(key);
+  if (!owner) return undefined;
+  const base = target.baseUrl?.trim() || API_SERVICES.find((service) => service.provider === target.provider && service.base)?.base;
+  const at = serviceAt(base);
+  if (!at || hostOf(at.base) === hostOf(owner.base)) return undefined;
+  return `This is ${/^[AEIOU]/.test(owner.name) ? 'an' : 'a'} ${owner.name} key – pick ${owner.name} as the provider. Nothing was sent.`;
+}

@@ -99,7 +99,7 @@ test('the consent creates the source with the account address and Teams as its m
   const exchange = w.fake.tokenForms[0];
   assert.deepEqual([exchange.get('grant_type'), exchange.get('client_secret'), exchange.get('scope')], ['authorization_code', null, 'offline_access User.Read Calendars.ReadWrite']);
   assert.ok(w.verifierMatches(exchange, url.searchParams.get('code_challenge')!));
-  assert.deepEqual([source.label, source.status, source.writable, source.pcDeviceId], ['Robin@Example.com', 'ok', true, 'dev_pc1']);
+  assert.deepEqual([source.label, source.status, source.writable], ['Robin@Example.com', 'ok', true]);
   assert.deepEqual(w.repo.state(source.id), { clientId: CLIENT, scopes: FULL_SCOPE.split(' '), address: 'robin@example.com', meetingProvider: 'teamsForBusiness' });
   const rows = w.h.db.all<Record<string, unknown>>('SELECT * FROM calendar_sources');
   assert.equal(JSON.stringify(rows).includes('rt-1'), false);

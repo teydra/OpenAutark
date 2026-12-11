@@ -2,7 +2,7 @@
 // isolated test profile:
 //   * the first-run layer goes card by card (AI → About you) and each card writes its step; "Back" goes to the card
 //     before; another window moving the step on is followed;
-//   * About you's Start waits for the company name, then creates nobody, completes the onboarding and opens the Manager's first chat with the app's
+//   * About you's Start is enabled without a company name (the company is optional), then creates nobody, completes the onboarding and opens the Manager's first chat with the app's
 //     start text as the person's line, once (the spotlight tour over it is skipped); the Tasks page shows no setup line;
 //   * Team's Add menu offers "Start setup again" (its confirm's Cancel changes nothing); the command palette's
 //     "Set up team again" asks the same confirm, then resets onboarding (step 'ai', not completed) and shows the layer
@@ -82,11 +82,11 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await about.waitFor({ timeout: 15_000 });
 
   // Start: nobody is created, the Manager's first chat opens with the start text as the person's line, once.
-  // The company name is required since the first-minute round (6f5c6464, 03.12.2026: agents use it to know who they work for).
+  // The company is optional (one-row setup, #563: Start is never grey for a missing company; name it later in Settings › General).
   const startButton = about.getByRole('button', { name: 'Start' });
-  assert.equal(await startButton.isDisabled(), true, 'Start waits for the company name');
+  assert.equal(await startButton.isEnabled(), true, 'Start is enabled without a company name');
   await about.getByLabel('Company').fill('Studio North');
-  assert.equal(await startButton.isEnabled(), true, 'a company name enables Start');
+  assert.equal(await startButton.isEnabled(), true, 'a company name keeps Start enabled');
   // This company takes Trust AI and sharing – both equal a new install's stored settings (about-defaults.test.ts).
   await about.getByRole('radio', { name: /^Trust AI/ }).check();
   await about.getByRole('checkbox', { name: /^Public library/ }).check();

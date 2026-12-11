@@ -121,6 +121,19 @@ test('openai: rate-limit failure → limit; incomplete → cut off with its usag
   assert.equal(open.error?.message, 'The model response did not complete.');
 });
 
+test('openai: a content filter or a refusal part ends the turn declined, never as an empty answer', async (t) => {
+  let mode = 'filtered';
+  const { server, engine, acc } = await setup((_req, res) => {
+    if (mode === 'filtered') sendSse(res, [{ type: 'response.incomplete', response: { status: 'incomplete', incomplete_details: { reason: 'content_filter' } } }]);
+    else sendSse(res, [completed([{ type: 'message', id: 'm', role: 'assistant', content: [{ type: 'refusal', refusal: 'I cannot help with that.' }] }], 3, 4)]);
+  });
+  t.after(() => server.close());
+  for (mode of ['filtered', 'refusal']) {
+    const result = await engine.run(turnInput({ account: acc }).input);
+    assert.deepEqual([result.stop, result.error?.code, result.error?.details?.declined], ['error', 'unavailable', true], mode);
+  }
+});
+
 test('openai: 401 is unavailable without the key; efforts per model family in listModels', async (t) => {
   let models = false;
   const { server, engine, acc } = await setup((req, res) => {
@@ -157,4 +170,22 @@ test('paid lock at HTTP dispatch: a late refusal sends no inference request', as
   const result = await engine.run(turnInput({ account: acc, model: 'gpt-6.1', beforeDispatch }).input);
   assert.equal(result.error?.details?.reason, 'paid_fallback_off');
   assert.equal(server.hits('/v1/responses').length, 0);
+});
+
+test('account check identifies only HTTP 401 as a refused stored or environment key', async (t) => {
+  let status = 401;
+  const server = await serve((_req, res) => sendJson(res, status, {}));
+  t.after(() => server.close());
+  let key: string | undefined = 'synthetic-key-123456';
+  const engine = new OpenAiEngine({ apiKey: async () => key, readFile: async () => new Uint8Array() });
+  for (const auth of ['api_key', 'env'] as const) {
+    const acc = account({ provider: 'openai', auth, baseUrl: `${server.url}/v1` });
+    status = 401;
+    assert.equal((await engine.checkAccount(acc)).state, 'key_refused');
+    status = 403;
+    assert.equal((await engine.checkAccount(acc)).state, 'error');
+    key = undefined;
+    assert.equal((await engine.checkAccount(acc)).state, 'needs_login');
+    key = 'synthetic-key-123456';
+  }
 });

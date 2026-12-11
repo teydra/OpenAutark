@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN" "http://www.freedesktop.org/standards/PolicyKit/1.0/policyconfig.dtd">
+<!-- The password window of Autark's own update on a Linux .deb install: instead of "run /bin/sh -c ... as the super user"
+     it says who asks and for which version. pkexec fills no field but the command line, so the version shows there. -->
+<policyconfig>
+  <vendor>Teydra Lab</vendor>
+  <vendor_url>https://github.com/teydra/OpenAutark</vendor_url>
+  <action id="com.teydralab.workforce.update">
+    <description>Install an Autark update</description>
+    <message>Autark needs your password to install its update: $(command_line)</message>
+    <icon_name>autark</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/autark/update</annotate>
+  </action>
+</policyconfig>

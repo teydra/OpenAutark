@@ -149,7 +149,7 @@ interface ConfirmRequest {
   /** A second line under the body (e.g. the account a step uses). */
   note?: string;
   /** askText: the field's label and starting value (no text field without it). */
-  field?: { label: string; value: string };
+  field?: { label: string; value: string; secret?: boolean };
   /** choose: the options (radio buttons) and the one picked at the start. */
   choices?: Array<{ value: string; label: string; hint?: string }>;
   choice?: string;
@@ -173,9 +173,10 @@ export async function confirm(options: { title: string; body?: string; note?: st
   return (await ask({ confirmLabel: 'Confirm', ...options })) !== null;
 }
 
-/** Asks for one line of text (Rename); resolves the trimmed text, or null when cancelled or left empty. */
-export async function askText(options: { title: string; label: string; value?: string; confirmLabel?: string }): Promise<string | null> {
-  const text = await ask({ title: options.title, confirmLabel: options.confirmLabel ?? 'Save', field: { label: options.label, value: options.value ?? '' } });
+/** Asks for one line of text (Rename); resolves the trimmed text, or null when cancelled or left empty. `secret`: typed hidden (a key). */
+export async function askText(options: { title: string; label: string; value?: string; confirmLabel?: string; body?: string; secret?: boolean }): Promise<string | null> {
+  const field = { label: options.label, value: options.value ?? '', ...(options.secret ? { secret: true } : {}) };
+  const text = await ask({ title: options.title, ...(options.body ? { body: options.body } : {}), confirmLabel: options.confirmLabel ?? 'Save', field });
   return text?.trim() || null;
 }
 
@@ -207,7 +208,8 @@ export function ConfirmHost() {
           </div>
         )}
         {request?.field && (
-          <input class="input dialog-field" value={text} aria-label={request.field.label} maxLength={120} autoFocus
+          <input class="input dialog-field" value={text} aria-label={request.field.label} autoFocus
+            {...(request.field.secret ? { type: 'password', autocomplete: 'off', placeholder: request.field.label, maxLength: 4096 } : { maxLength: 120 })}
             onInput={(event) => setText((event.currentTarget as HTMLInputElement).value)} />
         )}
         <div class={`dialog-actions${request?.careful ? ' careful' : ''}`}>

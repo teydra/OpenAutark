@@ -17,7 +17,7 @@ import { fieldRows, groupRow } from '../../../secrets/groups.ts';
 import { newEntryId } from '../../../secrets/entry-id.ts';
 import { readUnit, type SecretUnit } from '../../../secrets/units.ts';
 import { hashOf } from '../units.ts';
-import type { Changed, Ctx, Kind, State } from './kind.ts';
+import { Refused, type Changed, type Ctx, type Kind, type State } from './kind.ts';
 
 /** A unit's id: a grouped field belongs to its group. */
 const unitOf = (db: Db, id: string) => db.get<{ group_id: string | null }>('SELECT group_id FROM secrets WHERE id = ?', [id])?.group_id ?? id;
@@ -73,7 +73,8 @@ export function secretKind(s: RuntimeServices): Kind {
         remove: local.filter((row) => !fields.some((field) => field.id === row.id)).map((row) => row.id),
       });
     } catch (error) {
-      throw new Error(`secret not stored (${code(error)})`); // its text could quote a value
+      const why = `secret not stored (${code(error)})`; // its text could quote a value
+      throw error instanceof WorkforceError && error.code === 'bad_request' ? new Refused(why) : new Error(why); // the vault refused the entry itself: the same entry is refused again; a keychain or database fault is not
     }
   };
 

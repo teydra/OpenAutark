@@ -19,12 +19,14 @@
 import os from 'node:os';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
-import { BrowserWindow, Menu, Notification, app, dialog, protocol } from 'electron';
+import { BrowserWindow, Menu, Notification, app, protocol, screen } from 'electron';
 import { launchFlags } from './app-paths.ts';
 import { elevatedBrokerRequest, runElevatedBrokerSetup } from './broker-elevated.ts';
 import { companiesDir, companyArgs, companyDir, companyFlag, spawnApp, startingCompany, wakeCompanies } from './companies.ts';
 import type { Desktop } from './desktop.ts';
-import { askInWindow, awaitMacKeyringCopy, keychainDenied, prepareMacKeyringCopy, waitingPage } from './mac-keyring-copy.ts';
+import { askInWindow, failStart, tellInWindow } from './box-in-window.ts';
+import { boxWindow, inWindows } from './box-window.ts';
+import { awaitMacKeyringCopy, deniedBox, guideOrigin, keychainDenied, prepareMacKeyringCopy, waitingPage } from './mac-keyring-copy.ts';
 import { applyKeyringName, finishKeyringCopy, mayCopyKeyring } from './keyring-name.ts';
 import { addedPasswordStore } from './linux-keyring.ts';
 import { linuxPackageDeps, settleMenuEntry } from './linux-package.ts';
@@ -137,8 +139,7 @@ if (!launch) {
     let guideReady = false;
     const relaunch = () => app.relaunch({ args: afterFreshStartArgs(process.argv) });
     const markQuit = () => new RunStateMarks(dataDir).quit('person');
-    const window = (height: number) => new BrowserWindow({ width: 520, height, useContentSize: true, center: true,
-      title: 'Autark', show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false });
+    const window = boxWindow;
     void awaitMacKeyringCopy({
       copy: migrate,
       acceptCopy: () => finishKeyringCopy(dataDir),
@@ -150,6 +151,9 @@ if (!launch) {
             return;
           }
           const box = guide = window(180);
+          const size = box.getBounds(); // with the title bar
+          const at = guideOrigin(screen.getPrimaryDisplay().workArea, size.width, size.height);
+          box.setPosition(at.x, at.y); // below macOS's password window, not under it (3.4.51)
           box.on('close', event => { event.preventDefault(); app.quit(); });
           box.once('ready-to-show', () => {
             guideReady = true;
@@ -182,7 +186,7 @@ if (!launch) {
         void keychainDenied({
           whenReady: () => app.whenReady(),
           // A native modal box or sheet blocks Dock quits before Electron sees them (#490).
-          ask: () => askInWindow(window(result === 'busy' ? 250 : 210), result),
+          ask: () => askInWindow(window(result === 'busy' ? 250 : 210), deniedBox(result)),
           markQuit,
           relaunch,
           exit: code => app.exit(code),
@@ -224,7 +228,7 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
       settleMenu(); // before desktop.ts registers the sign-in start
       desktop = await startDesktop({ background: flags.background, testData, company, companies });
       if (fresh?.kind === 'failed' && !fresh.told) { // a refused restore is told by the old-data to-do instead
-        void dialog.showMessageBox({ type: 'warning', title: 'Autark', message: fresh.restore ? 'Could not bring back your old data' : 'Could not start fresh', detail: fresh.message });
+        void tellInWindow(inWindows(), fresh.restore ? 'Could not bring back your old data' : 'Could not start fresh', fresh.message);
       }
       if (updated && companies) wakeCompanies(companies, company);
       if (showWhenStarted) desktop.show();
@@ -233,7 +237,6 @@ function startNormalDesktop(launch: NonNullable<ReturnType<typeof beginLaunch>>)
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : 'Unknown error.';
       console.error('Could not start:', message);
-      dialog.showErrorBox('Could not start', message);
-      app.exit(1);
+      void failStart({ ...inWindows(), exit: code => app.exit(code), onQuit: listener => { app.on('before-quit', listener); } }, 'Could not start', message);
     });
 }

@@ -24,7 +24,7 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * args `{text (≤ PHONE_SAY_MAX), ask?: true, buttons?: string[]}` – the line stays in the bubble until the next say or
  * the job's end and answers `{ok: true}`; with ask the bubble adds ✓ and ✕, with buttons (owner 19.11.2026) the AI's
  * own labels – small ones beside the line, bigger ones under it – and ✕; it answers `{answer: PhoneSayAnswer}`, or
- * `{wrote: true}` when the person typed into the bubble instead (their line comes through the chat). An
+ * `{wrote: true}` when the person typed into the bubble instead (their line comes to that run with phoneUse.line, 3.4.13). An
  * older app answers bad_request "Unknown step say." and shows buttons as ✓. 'done' (owner 19.11.2026, args `{}`): the
  * PC's run `job` is over, the bubble goes at once; an older app answers bad_request, which nobody waits for.
  * Input secrets (owner 06.12.2026, app 0.3.32+): 'record' (args `{seconds}`) shows the recording state and answers, on the
@@ -44,6 +44,9 @@ export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_ta
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;
+
+/** The longest line the person can type into the bubble (the app's field keeps the same cap). */
+export const PHONE_LINE_MAX = 8000;
 
 /** The most buttons one question carries, and the longest label (the app keeps the same). */
 export const PHONE_SAY_BUTTONS_MAX = 8;
@@ -104,6 +107,13 @@ declare module '../api/methods.ts' {
   interface Methods {
     /** The Android app's own socket: phone use is reachable on this connection until it closes; the answer lists my PCs. */
     'phoneUse.attach': { params: PhoneUseAttach; result: { pcs: PhonePc[] } };
+    /**
+     * 3.4.13: the person's line from the use bubble, for the ONE run that holds this phone (`job` = the run id the bubble was
+     * showing; `id` = the app's durable client id, so a resend after a lost answer delivers once). It goes to that run's
+     * running turn at once (dispatcher.tell, main lane or part), read at its next step – no chat line; its answer is that run's phone.say. Refused
+     * with `not_found` (final) when that run does not hold this phone, is not running on this PC or phone use is off.
+     */
+    'phoneUse.line': { params: { job: string; id: string; text: string }; result: { ok: true } };
     /** A diagnostic event from the paired phone. */
     'phone.log': { params: { id: string; at: string; event: string; fields: Record<string, string | number | boolean> }; result: { ok: true } };
     /** The paired phone itself (the iPhone web app, which has no phone use): my PCs it pins and tunnels to. */

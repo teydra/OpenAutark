@@ -2,10 +2,8 @@
 // star; Konrad's decision: never without the person's own yes, in every mode – GitHub's Acceptable Use Policies forbid
 // automated starring, and one tap from a real person keeps each star real). One way to ask (Vera 09.12.2026): a ```ui
 // choice with id STAR_BLOCK_ID, "todo": true and the option values "yes" / "no", which tasks/human.ts turns into the
-// person's to-do – in the Manager's greeting at first setup (resources/prompts/onboarding.md), and for a company set up
-// before this version in the Manager's chat, posted by the Manager from the task from Autark
-// resources/tasks/2026-12-09-github-star.md (texts/tasks.ts gives it once, on the Manager's home PC, and never to a new
-// install). One reader for both, on the Manager's home PC only (to-dos sync; the record and the browser are one PC's own):
+// person's to-do – in the card Autark offers once (runtime/offers/offers.ts; versions up to 0.3.45 asked in the greeting or
+// by a task from Autark). One reader for both, on the Manager's home PC only (to-dos sync; the record and the browser are one PC's own):
 // the first finished to-do with that block id writes the record (kv 'github' / 'star-consent'); only the option value "yes"
 // is a yes (tasks/consent-answer.ts). Yes: starOpenAutark() stars teydra/OpenAutark with the GitHub sign-in
 // (github/signin.ts) – or, without a sign-in, the repository page opens in the person's browser, where one click stars it.

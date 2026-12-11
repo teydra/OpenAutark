@@ -185,7 +185,7 @@ test('tool calls map to switches', () => {
   assert.deepEqual(needsOf(realTool('shell.exec'), { command: 'ls', cwd: 'C:/x' }, action(), ctx), [{ capability: 'commands' }, { capability: 'write', path: 'C:/x' }]);
   assert.deepEqual(needsOf(realTool('computer.click'), {}, action('excel'), ctx), [{ capability: 'computer', app: 'excel' }]);
   assert.deepEqual(needsOf(realTool('computer.click'), {}, action('this PC'), ctx), [{ capability: 'computer' }]);
-  assert.deepEqual(needsOf(realTool('phone.tap'), {}, action(), ctx), [{ capability: 'phone' }]);
+  assert.deepEqual(needsOf(realTool('phone.tap'), {}, action(), ctx), [{ capability: 'phone', job: 'use' }]); // one ask for the job (one-ask-per-job.test.ts)
   assert.deepEqual(needsOf(realTool('web.fetch'), {}, action(), ctx), [{ capability: 'web' }]);
   // 25.11.2026: the site a call reaches; a search and work in an open tab name none
   assert.deepEqual(needsOf(realTool('web.fetch'), { url: 'https://www.Example.com/a?b' }, action(), ctx), [{ capability: 'web', site: 'example.com' }]);

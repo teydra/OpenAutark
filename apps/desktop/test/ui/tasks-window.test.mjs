@@ -2,7 +2,7 @@
 // engine in an isolated profile:
 //   * #/tasks (and the default route): the head – ‹ › before the day, Day | Week –, the quest column in the sidebar
 //     ("Tasks" with + – the day's title size), the one field ("What should be done?") with nothing to choose under it
-//     (08.12.2026: no owner chooser), the lists by state (rebuild tasks P5: "Needs you 0", "Working", "Done today (0)"), the calendar beside the list;
+//     (08.12.2026: no owner chooser), the lists by state (rebuild tasks P5: "Needs you 0", "Working", "Done today (n)" once it holds something), the calendar beside the list;
 //   * the field: a time in the words with a clock time is marked blue at once and used (its chip, its × drops it): a timed
 //     line goes on the person's calendar; a day alone ("am Freitag") is only offered; the owner's sentence with two times
 //     uses none until one is picked; Enter gives the task at once – the used phrase leaves the title, a timed one stands on
@@ -98,13 +98,13 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   assert.equal(await page.locator('.sidebar [data-cell="new-quest"]').count(), 0, 'the quest column has no "+" (04.12.2026)');
   await view.locator('.task-input').waitFor();
   assert.match((await view.locator('.tasks-sec').first().textContent()) ?? '', /^Needs you\s*0$/);
-  assert.equal((await view.locator('.tasks-fold').textContent())?.trim(), 'Done today (0)');
+  assert.equal(await view.locator('.tasks-fold').count(), 0, 'no "Done today (0)" while nothing is in it');
   assert.equal(await view.locator('.tasks-sec', { hasText: /^Working/ }).count(), 1, 'the others\' work stands open on the list');
   assert.equal(await view.locator('.task-input-field').getAttribute('placeholder'), 'What should be done?');
   const chooser = '.task-input [aria-haspopup], .task-input select, .task-input-chips button'; // the row under the field holds times and files only
   assert.equal(await view.locator(chooser).count(), 0, 'nothing to choose in the add-task box: no owner chooser');
   await view.locator('.tasks-side .task-cal .cal-grid').waitFor({ timeout: 15_000 });
-  assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Calls', 'Team'], 'one Tasks destination'); // Calls since 07.12.2026
+  assert.deepEqual(await page.locator('.rail .rail-top .icon-button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))), ['Tasks', 'Chats', 'Meetings', 'Team'], 'one Tasks destination'); // Calls since 07.12.2026
   assert.equal(await page.locator('.rail .rail-top .icon-button[aria-label="Tasks"]').getAttribute('aria-current'), 'page');
   await shot('tasks-01-empty-light');
 
@@ -311,7 +311,7 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   assert.deepEqual(label, { ellipsis: true, truncated: true, fits: true }, 'long quest title ends inside its chip with an ellipsis');
   await until(async () => (await overflow()) <= 1, `no horizontal page scroll at 390 px (${await overflow()}px)`, 5_000);
   assert.equal(await phone.locator(chooser).count(), 0, 'on the phone too: no owner chooser');
-  assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Calls', 'Team'], 'one Tasks tab');
+  assert.deepEqual((await page.locator('.mobile-shell .tab-bar .tab-label').allTextContents()).map((text) => text.trim()), ['Tasks', 'Chats', 'Meetings', 'Team'], 'one Tasks tab');
   await shot('tasks-10-phone-light');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('tasks-10-phone-dark');

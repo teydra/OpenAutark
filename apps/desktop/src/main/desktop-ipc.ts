@@ -44,6 +44,7 @@ export function desktopIpcDeps<P extends PortLike>(parts: DesktopIpcParts<P>): I
     updates: {
       state: () => updates.state(),
       apply: () => updates.apply(),
+      check: () => updates.check(),
       defer: () => updates.defer(),
       setRendererReady: ready => renderer.setReady(ready),
     },

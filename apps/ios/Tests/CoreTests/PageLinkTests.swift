@@ -197,6 +197,22 @@ final class PageLinkTests: XCTestCase {
         XCTAssertEqual(try failed.get(timeout: 3).code, "unavailable")
     }
 
+    // #351, 10.12.2026: the shown device went (a restart) and another channel was open, so no one said unlinked() – the page
+    // kept the first device's name, version and data.
+    func testTheShownChannelsEndWithAnotherDeviceCarryingOnTellsThePageDownAndUp() throws {
+        let first = try makeLinkRig()
+        let second = try makeLinkRig(pcSeed: Bytes(repeating: 0x23, count: 32))
+        let link = first.link
+        let page = FakePage()
+        link.attach(page)
+        link.linked(first.channel, pc: "A", otherPc: true)
+        first.channel.close()
+        link.channelClosed(first.channel)
+        link.linked(second.channel, pc: "B", otherPc: true)
+        XCTAssertEqual(page.states.map { $0.up }, [false, true, false, true], "down, then up: the page starts a new session there")
+        XCTAssertEqual(page.states.last?.pc, "B")
+    }
+
     func testAMoveToAnotherDeviceTellsThePageDownAndUpAndABetterWayNothing() throws {
         let first = try makeLinkRig()
         let second = try makeLinkRig(pcSeed: Bytes(repeating: 0x23, count: 32))

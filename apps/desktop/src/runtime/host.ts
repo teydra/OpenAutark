@@ -78,6 +78,11 @@ export interface Host {
   };
   /** 08.12.2026: an HTML page as PDF bytes (host op 'pdf.print'). Missing headless – files.write says so there. */
   printPdf?(html: string): Promise<Uint8Array>;
+  /**
+   * 10.12.2026 (files.delete): one file or folder into this PC's Recycle Bin or Trash (host op 'trash'); rejects when it cannot
+   * go there, and it is never deleted for good instead. Missing headless – files.delete says so there.
+   */
+  trash?(path: string): Promise<void>;
   /** Seconds since last user input on this machine (human-presence for computer use). */
   idleSeconds(): Promise<number>;
   /** Keeps the system awake while long work runs; returns a release function. */

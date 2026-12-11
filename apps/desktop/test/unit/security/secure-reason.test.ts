@@ -43,7 +43,8 @@ test('a request that waits: the reason once, and the way is the request itself w
     assert.ok(text.includes(secureReasonText(req.capability as 'commands' | 'web', 'Mia', true)), text);
     assert.ok(text.indexOf('Secure mode') < text.indexOf('to-dos'), 'the reason comes before the sentence about the to-dos');
     assert.match(text, /Unless this chat already says so, my answer tells Mia once, in plain words, that Secure mode is why/);
-    assert.match(text, /I ask Mia to open that request under Tasks and tap "Allow once"/);
+    assert.match(text, /if they tap "Allow once" meanwhile/); // 10.12.2026: the ask ends with the turn; after it, a yes in the chat
+    assert.match(text, /that I do it when Mia says yes \(the app then asks once more\)/);
     assert.doesNotMatch(text, /Settings/);
   }
 });
@@ -62,7 +63,7 @@ test('a step Secure mode refuses outright names Secure mode in the "Blocked" lin
   const text = await textOf(h.sec, step({ chatId: chat.id, capability: 'money', summary: 'Pay 20 € at shop.example' }));
   assert.ok(text.includes(secureReasonText('money', 'Mia')), text);
   assert.match(text, /with where to change it: Settings › Security/, 'a refused step has no request: Settings is the way');
-  assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – "Pay 20 € at shop.example" did not run (Spending money is closed on this PC in Secure mode).']);
+  assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – “I want to pay for something.” This did not run (Spending money is closed on this PC in Secure mode).']);
 });
 
 test('Autark\'s own security setup keeps its own text (it already says where it is changed), no Secure-mode reason added', async () => {

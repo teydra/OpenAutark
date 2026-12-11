@@ -1,7 +1,8 @@
 // Owns: host checks of BubbleTarget (task_244tjyzf, Mika's S9 check 1.12.2026: the bubble named no recipient, opening a chat
 // on the phone did not make it the target, and the PC moved the shared ui.lastConversationId unseen) – a chat opened in
 // the app becomes the phone's target per company, the PC's last chat only seeds it while the phone has none, a draft keeps
-// its recipient, a send goes only to the pinned chat (never another, never a gone one), the chooser's rows – and the
+// its recipient, a send goes only to the pinned chat (never another, never a gone one), the chooser's rows and their names
+// (S9, 10.12.2026: they listed chat ids; a chat goes by the PC's displayTitle, and the line by Call says whom it rings) – and the
 // wiring read from the sources (the page tells the activity every address, the activity stores the chat, the bubble pins
 // the head's chat at Send, at the hold and at the call, and asks ui.state only for the seed). Never: a device test.
 package com.teydralab.autark.android.phoneuse;
@@ -28,7 +29,7 @@ public final class BubbleTargetTest {
 
     private static Map<String, Object> chat(String id, String title, Object lastMessageAt, boolean agent) {
         List<Object> members = new ArrayList<>();
-        members.add(map("kind", "human", "memberId", "per_1"));
+        members.add(map("kind", "human", "memberId", "human")); // the caller, as the PC shows every phone's own person
         if (agent) members.add(map("kind", "agent", "memberId", "ag_" + id, "role", "lead"));
         return map("id", id, "title", title, "members", members, "lastMessageAt", lastMessageAt);
     }
@@ -92,7 +93,7 @@ public final class BubbleTargetTest {
         check("An: …".equals(BubbleTarget.label("ch_a", null, true)), "a title still loading shows as …");
         check("An: Chat wählen".equals(BubbleTarget.label(null, null, true)) && "To: choose a chat".equals(BubbleTarget.label(null, null, false)), "no recipient: the head asks for one");
         check(BubbleTarget.says("ch_a", "Anton", true).endsWith("tippen zum Wechseln"), "a screen reader hears that a tap changes it");
-        check("Anton".equals(BubbleTarget.title(chat("ch_a", "Anton", 1, true))) && BubbleTarget.title(map("title", " ")) == null && BubbleTarget.title(null) == null, "a summary's title");
+        check("Anton".equals(BubbleTarget.name(chat("ch_a", "Anton", 1, true))) && BubbleTarget.name(map("title", " ")) == null && BubbleTarget.name(null) == null, "an older PC's summary goes by its title");
 
         // the chooser
         List<Object> list = new ArrayList<>();
@@ -106,8 +107,27 @@ public final class BubbleTargetTest {
         List<String[]> rows = BubbleTarget.pickable(list, 8);
         check(rows.size() == 3, "only chats with an agent, not archived, no task thread: " + rows.size());
         check("ch_new".equals(rows.get(0)[0]) && "ch_mid".equals(rows.get(1)[0]) && "ch_old".equals(rows.get(2)[0]), "newest first");
-        check("ch_mid".equals(rows.get(1)[1]), "a chat without a title shows its id");
+        check(!"ch_mid".equals(rows.get(1)[1]) && rows.get(1)[1] == null, "a chat without a title is never named by its id");
         check(BubbleTarget.pickable(list, 2).size() == 2 && BubbleTarget.pickable(null, 8).isEmpty(), "at most max rows; nothing from no answer");
+
+        // the name a chat goes by is the PC's (displayTitle), so it is the app's own
+        Map<String, Object> shown = chat("ch_d", "", 1, true);
+        shown.put("displayTitle", "Lukas");
+        check("Lukas".equals(BubbleTarget.name(shown)), "an untitled 1:1 goes by what the PC calls it");
+        shown.put("title", "Pricing");
+        shown.put("displayTitle", "Lukas · Pricing");
+        check("Lukas · Pricing".equals(BubbleTarget.name(shown)), "the PC's name before the stored title");
+        check("Lukas · Pricing".equals(BubbleTarget.pickable(Arrays.asList(shown), 8).get(0)[1]), "the chooser's rows go by it too");
+
+        // whom Call rings
+        check("Call Lukas".equals(BubbleTarget.calls("ch_a", false, "Lukas")), "the line by Call names whom it rings");
+        check("Call".equals(BubbleTarget.calls("ch_a", false, null)), "no id while the name is on its way");
+        check("Choose chat for call".equals(BubbleTarget.calls(null, false, null)) && "Choose chat for call".equals(BubbleTarget.calls("ch_a", true, "Lukas")), "no chat or a gone one: choose");
+
+        // the line under the call button: only ever "Call <name>"
+        check("Call Lukas".equals(BubbleTarget.callLine("ch_a", false, "Lukas")), "the line names whom Call rings");
+        check(BubbleTarget.callLine("ch_a", false, null) == null && BubbleTarget.callLine("ch_a", false, "  ") == null, "no name known (offline): no line, never a bare Call");
+        check(BubbleTarget.callLine(null, false, "Lukas") == null && BubbleTarget.callLine("ch_a", true, "Lukas") == null, "no chat or a gone one: no line");
 
         // wiring
         String nav = source("app/src/main/java/com/teydralab/autark/android/PhoneNavigation.java");
@@ -133,24 +153,38 @@ public final class BubbleTargetTest {
         String call = method(button, "private void call()");
         check(call.contains("PhoneRoutes.call(headId)") && call.contains("putExtra(PhoneRoutes.EXTRA, route)"), "the call opens the page call in the head's chat");
         check(!button.contains("BubbleCall"), "the bubble has no call of its own");
+        String render = method(button, "private void renderHead()");
+        check(render.contains("BubbleTarget.calls(headId, headGone, headTitle)") && render.contains("callIcon.setContentDescription(calls)") && render.contains("BubbleTarget.callLine(headId, headGone, headTitle)") && render.contains("rings == null ? View.GONE : View.VISIBLE") && render.contains("keepSend()"), "the call button and the line under it say whom it rings");
+        check(!method(button, "private void loadPick()").contains("agents.get") && !button.contains("showNames"), "the chooser asks the PC once, the names come with the list");
+        check(method(button, "private void callWhenChat(UseLink link)").contains("BubbleTarget.name(summary)"), "the first-tap call names its chat the same way");
         String head = method(button, "private void refreshHead()");
         check(head.contains("BubbleTarget.needsSeed(phone)") && head.contains("seed ? BubbleChat.lastChatId(link.request(\"ui.state\""), "ui.state is asked only for the seed");
         check(head.contains("phoneTarget(device) == null) place.edit().putString(idKey, chat)"), "the seed is kept on the phone, so the PC's later chats never move it");
         check(button.contains("if (next == Look.PANEL) refreshHead();"), "every way into the panel shows the recipient");
         check(button.contains("key.startsWith(\"target.\")) main.post(this::refreshHead)"), "a chat opened in the app updates the head at once");
 
-        // The use bubble's line (owner 08.12.2026): with an agent on the phone, Send posts into the 1:1 the step named – never a task.
+        // The use bubble's line (owner 08.12.2026, exact holder 10.12.2026): with an agent on the phone, Send goes to the exact run
+        // the bubble showed (its job), as one phoneUse.line – never a task, never a chat line, no dependency on the step's `chat`.
         String link = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseLink.java");
-        check(link.contains("Json.str(request, \"chat\")"), "with an agent on the phone, the bubble's line goes into the 1:1 the step frame names");
+        check(link.contains("Json.str(request, \"chat\")"), "the step's chat id is kept only for a PC from before phoneUse.line; the holder is still the run");
         String bubble = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseBubble.java");
-        check(method(bubble, "private void send()").contains("person.wrote(to, words)") && method(bubble, "private void startTyping()").contains("to = chat;"), "Send goes to the holder the field was opened for");
+        check(method(bubble, "private void send()").contains("person.wrote(to, words)") && method(bubble, "private void startTyping()").contains("to = holder;"), "Send goes to the holder the field was opened for");
+        check(method(bubble, "private void startTyping()").contains("holder == null") && !method(bubble, "private void startTyping()").contains("chat"), "a field is offered only for a holder with a job");
+        check(method(bubble, "void stepFrom(String agent, UseState.Run run, boolean sameJob)").contains("holder = run != null && run.job != null ? run : null;"), "the bubble keeps the step's exact holder");
         check(method(bubble, "private void field(TextView words)").contains("BubbleChat.destination(german, toName)"), "the empty field names the agent");
-        String line = method(button, "    void line(String chat, String words, Runnable taken, Runnable lost)");
-        check(line.contains("outbox.putLine(company, chat,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine"), "the line is a message, never a task");
+        String line = method(button, "    void line(String job, String chat, String words, Runnable taken, Runnable lost)");
+        check(line.contains("outbox.putLine(company, job, chat,") && !line.contains("outbox.put(") && !line.contains("tasks.addLine") && !line.contains("messages.send"), "the line is a phoneUse.line for the run, never a task or a message");
+        check(method(button, "private Outbox.Wire wire(UseLink link)").contains("Outbox.forGood(method, refused.code)"), "not_found is final for phoneUse.line only, decided by the method");
         String service = source("app/src/main/java/com/teydralab/autark/android/phoneuse/UseService.java");
-        String wrote = method(service, "private void personWrote(String chat, String words)");
-        check(wrote.contains("button.line(chat, words, () -> {") && wrote.contains("open.accept(null)") && !wrote.contains("accept(words") && !wrote.contains("SayChoices"),
-                "once Autark has the typed line it ends a waiting question, which gets none of the words");
+        String wrote = method(service, "private void personWrote(UseState.Run holder, String words)");
+        check(wrote.contains("button.line(holder.job, holder.chat, words, () -> {") && wrote.contains("open.accept(null)") && !wrote.contains("accept(words") && !wrote.contains("SayChoices"),
+                "once the PC has the typed line it ends a waiting question, which gets none of the words");
+        check(wrote.contains("state.ownsBubble(holder)") && wrote.contains("lost.run(); return;") && wrote.indexOf("state.ownsBubble(holder)") < wrote.indexOf("button.line("),
+                "a holder that no longer has the bubble sends nothing: the words go back into the field");
+        check(wrote.contains("holder.equals(openRun)") && wrote.contains("state.wrote(holder)") && !wrote.contains("state.wrote()"),
+                "only the holder's own open question ends; else exactly that holder is told");
+        check(method(service, "private Step beginAsk(UseState.Run step, String line, List<String> buttons)").contains("askRun = step;"), "the open question remembers its run");
+        check(method(service, "Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by, String chat) throws UseError {").contains("bubble.stepFrom(by, step, sameJob)"), "the bubble gets the exact run the step was admitted with");
         check(method(service, "private Step beginAsk(UseState.Run step, String line, List<String> buttons)").contains("SayChoices.reply(label)"), "and the question's reply says so");
 
         System.out.println("BubbleTargetTest: " + assertions + " assertions passed");

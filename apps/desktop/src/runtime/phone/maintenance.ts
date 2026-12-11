@@ -44,6 +44,37 @@ function displayState(value: string): Power {
   return value === 'DOZE' || value === 'DOZE_SUSPEND' ? 'doze' : 'unknown';
 }
 
+/** The lines of `dumpsys display` parseDisplay reads (the rest – brightness and mode logs – stays on the phone). */
+const DISPLAY_LINES = 'DisplayDeviceInfo\\{|Display Power: *state=';
+/** The lines of `dumpsys diskstats` parseStorage reads. */
+const STORAGE_LINES = '^(Data-Free|App Size|App Data Size|App Cache Size|Photos Size|Videos Size|Audio Size|Downloads Size|System Size|Other Size|Package Names|App Sizes|App Data Sizes|Cache Sizes):';
+
+const GB = (bytes: number): number => Math.round(bytes / 1e8) / 10; // decimal GB, as Android's Settings shows them
+
+/**
+ * Free space and what takes the most, from `dumpsys diskstats` (Android measures the kinds and app sizes about once a day; the
+ * free space is current). Undefined when the dump names no free space. Sizes in GB, the biggest first.
+ */
+export function parseStorage(dump: string): { freeGB: number; totalGB: number; biggest: { kind: string; GB: number }[]; biggestApps: { package: string; GB: number }[]; measured: string } | undefined {
+  const free = /^Data-Free:\s*(\d+)K\s*\/\s*(\d+)K/m.exec(dump);
+  if (!free) return undefined;
+  const size = (name: string): number => Number(new RegExp(`^${name}:\\s*(\\d+)`, 'm').exec(dump)?.[1] ?? 0);
+  const kinds: [string, number][] = [
+    ['apps', size('App Size') + size('App Data Size') + size('App Cache Size')], ['photos', size('Photos Size')], ['videos', size('Videos Size')],
+    ['audio', size('Audio Size')], ['downloads', size('Downloads Size')], ['system', size('System Size')], ['other', size('Other Size')],
+  ];
+  const list = (name: string): unknown[] => { try { const value = JSON.parse(new RegExp(`^${name}:\\s*(\\[.*\\])\\s*$`, 'm').exec(dump)?.[1] ?? '[]'); return Array.isArray(value) ? value : []; } catch { return []; } };
+  const names = list('Package Names');
+  const parts = [list('App Sizes'), list('App Data Sizes'), list('Cache Sizes')];
+  const apps = names.flatMap((name, i) => typeof name === 'string' && PACKAGE.test(name) ? [{ package: name, bytes: parts.reduce((sum, part) => sum + (Number(part[i]) || 0), 0) }] : []);
+  return {
+    freeGB: GB(Number(free[1]) * 1024), totalGB: GB(Number(free[2]) * 1024),
+    biggest: kinds.filter(([, bytes]) => bytes > 0).sort((a, b) => b[1] - a[1]).map(([kind, bytes]) => ({ kind, GB: GB(bytes) })),
+    biggestApps: apps.sort((a, b) => b.bytes - a.bytes).slice(0, 5).filter((app) => app.bytes > 0).map((app) => ({ package: app.package, GB: GB(app.bytes) })),
+    measured: 'free space now; kinds and app sizes as Android last measured them (about once a day)',
+  };
+}
+
 /** Prefer the physical built-in panel; never infer OFF from an asleep CPU. */
 export function parseDisplay(dump: string): { display: Power; displaySource?: string } {
   const builtIn = (dump.match(/DisplayDeviceInfo\{[^}\n]+\}/g) ?? []).filter((line) => /\btype\s+(?:INTERNAL|BUILT_IN)\b/.test(line));
@@ -129,15 +160,23 @@ export async function maintain(driver: Driver, check: CheckPhone, serial: string
 
   switch (op.kind) {
     case 'status': {
-      const display = parseDisplay(await out(['shell', 'dumpsys', 'display'], 1024 * 1024));
-      const power = /\bmWakefulness=(Awake|Asleep|Dreaming|Dozing)\b/.exec(await shell('dumpsys', 'power'))?.[1];
-      const battery = await shell('dumpsys', 'battery');
+      // 10.12.2026 (Sara's scout round 2, S11 on an emulator: "The phone returned too much data.", so the agent clicked through
+      // Settings instead): the dumps are filtered on the phone – a whole `dumpsys power` or `display` runs far past its cap there
+      // (wake-lock and brightness logs) –, and a field whose read still overflows is left out instead of failing the status.
+      const soft = async <T>(read: () => Promise<T>, fallback: T): Promise<T> => {
+        try { return await read(); } catch (error) { if (error instanceof WorkforceError && error.code === 'conflict' && !signal.aborted) return fallback; throw error; }
+      };
+      const grep = (service: string, pattern: string, cap: number, first = false) => out(['shell', `dumpsys ${service} | grep ${first ? '-m 1 ' : ''}-E ${shQuote(pattern)}`], cap);
+      const display = await soft(async () => parseDisplay(await grep('display', DISPLAY_LINES, 256 * 1024)), { display: 'unknown' as Power });
+      const power = await soft(async () => /\bmWakefulness=(Awake|Asleep|Dreaming|Dozing)\b/.exec(await grep('power', 'mWakefulness=', 8192, true))?.[1], undefined);
+      const battery = await soft(() => grep('battery', '^ *(level|scale):', 8192), '');
       const level = /^\s*level:\s*(\d+)\s*$/m.exec(battery)?.[1];
       const scale = /^\s*scale:\s*(\d+)\s*$/m.exec(battery)?.[1];
       const batteryPercent = level && scale && Number(scale) > 0 && Number(level) <= Number(scale) ? Math.round(Number(level) / Number(scale) * 100) : null;
+      const storage = await soft(async () => parseStorage(await grep('diskstats', STORAGE_LINES, 512 * 1024)), undefined);
       const androidVersion = (await shell('getprop', 'ro.build.version.release')).trim().slice(0, 80) || null;
       const model = (await shell('getprop', 'ro.product.model')).trim().slice(0, 120) || device.model || null;
-      return { ...result, online: true, state: device.state, ...display, power: power === 'Dozing' ? 'doze' : power === 'Asleep' ? 'off' : power ? 'on' : 'unknown', batteryPercent, androidVersion, model };
+      return { ...result, online: true, state: device.state, ...display, power: power === 'Dozing' ? 'doze' : power === 'Asleep' ? 'off' : power ? 'on' : 'unknown', batteryPercent, ...(storage ? { storage } : {}), androidVersion, model };
     }
     case 'install': {
       await check(device.serial, device);

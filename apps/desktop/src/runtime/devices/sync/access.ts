@@ -81,7 +81,7 @@ function beside(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id'>, a: Side, b: Pe
   if (wire.k === 'reads') return same(a, b); // the owner's read marks: their own devices only (B-078)
   if (HOMES.has(wire.k)) return !windowed(a.device) && !windowed(b.device) && homePeers(s, wire.id.split(/[:@]/)[0]).includes(b.id); // an agent's homes, both ways (files/roots.ts)
   if (CEO_PCS.has(wire.k)) return ceo(a.user) && ceo(b.user) && !windowed(a.device) && !windowed(b.device);
-  if (wire.k === 'tabs') return same(a, b) && !windowed(a.device) && !windowed(b.device);
+  if (wire.k === 'tabs' || wire.k === 'calendar_writer') return same(a, b) && !windowed(a.device) && !windowed(b.device); // the calendar's writer record: the person's own PCs
   if (wire.k === 'readings' || wire.k === 'logins') return !windowed(a.device) && !windowed(b.device) && planShared(s.db, s.accounts.get(wire.id), a, b);
   return undefined;
 }

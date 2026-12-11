@@ -58,6 +58,7 @@ export const shownConversationId = computed<string | null>(() => {
   const at = route.value;
   if (at.view === 'chat') return at.id;
   if (at.view === 'calls') return at.chat ?? null; // 3.1.91: a chat opened from the Calls page
+  if (at.view === 'meeting') return at.chat; // 3.1.184: the meeting's room – its chat stands beside it
   if (at.view !== 'tasks' || !at.task) return null;
   const task = taskViews.value.get(at.task);
   return task ? roomOf(task) : at.task;

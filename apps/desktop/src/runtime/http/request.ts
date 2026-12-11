@@ -39,9 +39,9 @@ export function requestInfo(req: IncomingMessage, viaProxyHost: (host: string | 
   return { url, remote, loopback };
 }
 
-/** Path for logs: never the query (it may carry `?token=`). */
+/** Path for logs: never the query (it may carry `?token=`), never a watch hook's token (/watch/<id>/<token>, watch/hook.ts). */
 export function safePath(req: IncomingMessage): string {
-  return (req.url ?? '').split('?')[0].slice(0, 200);
+  return (req.url ?? '').split('?')[0].replace(/^(\/watch\/[^/]*\/).*$/s, '$1…').slice(0, 200);
 }
 
 /** Answers a refused WebSocket upgrade with a bare status line and closes the socket. */

@@ -6,6 +6,7 @@
 // Owns: tool definition (with its security needs, security/needs.ts), call context, output shape and the argument schemas
 // several tools share.
 
+import type { AskAbout } from '../../shared/text/permission-words.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Origin } from '../../shared/model/origin.ts';
@@ -137,6 +138,8 @@ export interface ActionDescription {
   reversible?: boolean;
   /** Reaches people/systems outside the PC: its effect is journaled pending → confirmed / unknown. */
   external: boolean;
+  /** For a permission ask: the words of its plain sentence and the exact step behind "Details". */
+  ask?: AskAbout;
 }
 
 /** 'device': only modes that work on a computer or browser (or name the tool). */
@@ -186,8 +189,11 @@ export interface ToolDef<A = Record<string, unknown>> extends ToolSpec {
   watches?: SurfaceWatch;
   /** Withhold a prior result that may have been recorded before the current output policy. Never re-run it. */
   suppressResultReplay?(): boolean;
-  /** Why no call can run as things stand (a priced app tool while paid use is off): refused before anyone is asked to approve it. */
-  refusedNow?(ctx: ToolContext): string | undefined;
+  /**
+   * Why this call cannot run as things stand – a priced app tool while paid use is off, a hard rule the call breaks (shell.exec:
+   * adb from an agent's shell): refused before anyone is asked to approve it, with the rule's own sentence.
+   */
+  refusedNow?(ctx: ToolContext, args: A): string | undefined;
   /** The journal's one-line summary; without it the journal shows the tool's name. */
   describe?(args: A, ctx: ToolContext): ActionDescription;
   run(args: A, ctx: ToolContext): Promise<ToolOutput>;

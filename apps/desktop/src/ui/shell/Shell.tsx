@@ -36,7 +36,7 @@ import { canStartChat } from './gates.ts';
 import { FeedbackCell, toggleSidebar, WorkspaceCell } from './WindowBar.tsx';
 import { Rail } from './Rail.tsx';
 import { Sidebar, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from './Sidebar.tsx';
-import { desktopViews, ZoneHeader } from './views.ts';
+import { desktopViews, fullWidth, ZoneHeader } from './views.ts';
 import { StatusLine, registerShellNotices } from './StatusLine.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { ShortcutsDialog } from './ShortcutsDialog.tsx';
@@ -110,7 +110,7 @@ function Overlays() {
 
 function DesktopShell() {
   const prefs = preferences.value;
-  const sidebarShown = prefs.sidebarOpen;
+  const sidebarShown = prefs.sidebarOpen && !fullWidth(route.value); // 3.1.184: a meeting takes the whole width
   const live = useSignal<number | null>(null);
   const paneLive = useSignal<number | null>(null);
   const stored = Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, prefs.sidebarWidth || SIDEBAR_DEFAULT));

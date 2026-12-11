@@ -421,9 +421,7 @@ Telegram long poll §7, the watcher's ring and morning-pass timers §4.3).
   fill the fields nobody changed on the page (`seedDrafts`), and the chat list's "Draft: …" reads the field itself. A
   `messages.send` `clientId` names the message (`chat/message-repo.ts messageIdFor`: a message id is the id, any other
   key is hashed with the chat), so the same line given twice – to one PC, or to two that sync later – is one row; the same
-  id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. A line stored
-  by 0.3.23 or older (a random id, its key in `client_id`) is still recognised when its sender repeats it
-  (`MessageRepo.sent`, bridge 0.3.24 `bridge/message-client-id.ts`). No answer is no
+  id in another chat or by another author is a conflict. Only a refusal gives the line back to the field. No answer is no
   failure (Einfach-Runde 29.11.2026: the phone said "not on a PC yet" for lines the PC had): the line keeps its clock and
   goes again after every reconnect and, while connected, after 5 s doubling to a minute – no warning, no "Send again".
 * **A chat's lines on a device** (Einfach-Runde 29.11.2026, `ui/lib/store.ts`): one list per chat is the only place a view
@@ -693,8 +691,7 @@ reminder is an agent's only "look again later"; a repeat lives in its spec, a pe
 `routine` (tasks per fire, "Post as task") and `timer` are gone (migration 110 maps them: an agent's routine → a repeating reminder, a person's → a repeating message,
 a timer → its to-do's `at`). A spec is `at`, `cron` (croner, IANA zone, DST-safe) or `every`, plus times, window,
 exceptions and catch-up (`spec.ts`, zone math from `shared/text/when.ts`); an interval is stored anchored
-(`anchoredSpec`), so every PC computes the same runs – an older one without a start starts at its synced `createdAt`
-(bridge 0.3.24, the release it ships in, `bridge/interval-start-1129.ts`: on read and in `placeSchedules`, stored with the next write). Agents use `tasks.remind {text, at | repeat, about?, list?,
+(`anchoredSpec`), so every PC computes the same runs. Agents use `tasks.remind {text, at | repeat, about?, list?,
 cancel?}` (`tools/builtin/tasks-remind.ts`; times through `when.ts`, words read in the person's zone) – their own time:
 a note once is how an agent waits (it wakes with "I am awake again – at <set> I set this note for <time>: <note>",
 `fire.ts reminderNote`); the check-in after a turn without `<idle/>` comes by itself (§4.1); each result echoes the next runs. A schedule another PC fires
@@ -1572,7 +1569,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   a key from an environment variable). Detection scans installed CLIs, their login state, ACP probes and local model
   servers (`detect.ts`); sign-in and sign-out run the official CLIs (browser, or a visible terminal for Copilot and
   Kimi – `sign-in.ts`, `terminal-login.ts`); a status command that gives no answer (a CLI that crashed on a loaded PC)
-  leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn.
+  leaves the login unknown, never "signed out" (`cli.ts`, `detect.ts`); official installers (`install.ts`); `accounts.try` runs one tiny real turn, and `accounts.test` (the key form, `endpoint-test.ts`) one on a not yet saved endpoint – both on the model a chat would take (`routing/test-model.ts`), a plan on its cheapest.
   The first-run and Settings plan buttons (`ui/onboarding/plan-setup.ts`) always add an account and start its
   sign-in (installing the CLI if missing); they never reuse a connected account or send an `accounts.try` turn.
   `monitor.ts` keeps limits current (provider pushes, plus one timer reading Codex every 15 s and Claude every 60 s
@@ -2503,7 +2500,14 @@ nearby list, connect by address, the PC-served pairing links, `people.invite`/`j
   in front); since 19.11.2026 `buttons` (≤ 8 labels ≤ 40) are the AI's own answers – short ones beside the line, longer
   ones as bubbles under it (`phoneuse/SayChoices.java`), the answer is the tapped label – and a run that used a phone
   sends it op `done` when it ends (`run.upserted`), so the bubble goes at once (else 2 min after the last step); `phone.type`
-  answers what the field reads afterwards (masked; a password field is not read back). Setup over adb (installing it
+  answers what the field reads afterwards (masked; a password field is not read back). A line the person types into the
+  bubble (3.4.13) is the reverse of `phone.say`: the app sends `phoneUse.line {job, id, text}` for the exact run the bubble
+  showed (paired phone only; refused `not_found` when phone use is off or that run no longer holds this phone; `id` is the
+  app's durable client id, a resend is the same line); `phone/bubble-input.ts` hands it over at once with `dispatcher.tell` to
+  that exact running turn (main lane or split part, read at its next step; `not_found` when no such run works on this PC; a turn
+  that ends without reading it posts the line as the person's line into the agent's 1:1) – no chat line otherwise. The answer is
+  the run's own `phone.say`, which shows in the same bubble. A PC from before `phoneUse.line` answers "Unknown method.": the app
+  then sends the same words with `messages.send` into the step's `chat`. Setup over adb (installing it
   through the shell, pairing, `adb tcpip`) is the skill `phone-adb`; the app phone's facts are the skill `phone-access`.
 * **Computer use** (`runtime/computer`): a persistent Windows helper (PowerShell with UI Automation,
   `resources/computer/windows-helper.ps1`) and a Linux AT-SPI helper. Tools: screenshot, windows, ui_tree, act (by
@@ -3426,7 +3430,7 @@ All paths below `code/apps/desktop/src` unless stated.
 | Data folder and files | `runtime/root/*`, `runtime/settings/*` (`schema.ts` is the one table; `read.ts`, `service.ts`), `runtime/system/paths.ts`, `runtime/agent-core/*`, `runtime/secrets/files.ts`, `runtime/apps/connectors.ts`, `runtime/chat-files/*`, `shared/files/{mime,serving}.ts` (content types, blob layout, Range – runtime and main) |
 | Companies | `main/companies.ts`, `main/company-remove.ts` (leave, delete), `runtime/root/companies.ts`, `shared/model/companies.ts`, `runtime/tools/builtin/companies.ts` (`companies.list`, `runCompanyTool` → `runtime/tools/guest.ts`), `runtime/rpc/handlers/companies.ts`, `runtime/portability/company.ts` (export, import), UI `ui/shell/ProfileMenu.tsx`, `ui/settings/CompaniesGroup.tsx`, `assets/installer.nsh` |
 | Database | `runtime/db/*` (`migrate.ts` with `BASELINE`, `upgrade.ts`, `migrations/113-baseline.ts`, `114-managed-paths.ts`), `runtime/store/*` |
-| Bridges (one-time, named by release) | `runtime/bridge/*` (`homes-follow.ts`, `interval-start-1129.ts`, `message-client-id.ts`) |
+| Bridges (one-time, named by release) | `runtime/bridge/*` (`homes-follow.ts`) |
 | Chats | `runtime/chat/*` (`publish-message.ts`; `live.ts` – who is working: the running runs with their step and chats, the other PCs' included), `runtime/notes/store.ts`, UI `ui/chat/*` (`message-tools.ts` Copy/Reply, `SelectText.tsx`, `message-keys.ts` masked keys, `LiveBar.tsx`, `live-text.ts`, `list-order.ts`), `ui/lib/working.ts` |
 | Quests, to-dos, threads | `runtime/tasks/*` (`quests.ts`, `thread.ts`, `quick.ts` the one intake, `watch.ts`, `morning.ts`, `related.ts`), `runtime/context/quest-text.ts`, `runtime/tools/builtin/{tasks,tasks-list,tasks-remind,tasks-util}.ts`, `shared/model/tasks.ts`, UI `ui/tasks/*` (`TaskChat.tsx`, `TaskFacts.tsx`), `ui/chat/TaskStart.tsx`, `ui/chat/KeptLine.tsx` |
 | Wakes, scheduler, dispatcher, turns | `runtime/wakes/queue.ts`, `runtime/schedules/*`, `runtime/agents/*`, `runtime/runs/journal.ts` |
@@ -3469,7 +3473,7 @@ All commands run in `code/apps/desktop`.
 | Call the running app | `node app/wf.mjs call <method> '<json>'`, or `POST /rpc` with the bearer token from `<data>/runtime.json` |
 | Typecheck per layer, import rules | `npm run typecheck`, `npm run boundaries` |
 | Unit tests (4,271; 666 s in the 0.2.9 snapshot, 3,608 s with 4 timing failures at the B-064 check on an overloaded machine) | `npm test`; one area: `node --test "test/unit/<area>/*.test.ts"` |
-| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each push and pull request (`build.yml` job `window`, four shards, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
+| Window tests (Electron) | `npm run test:ui` – every `test/ui/*.test.mjs`, one at a time on a fresh build. CI runs them all on each pull request and each push to main (`build.yml` job `window`, four shards, Linux with its own fonts, so a layout check must not depend on Windows' font); three skip themselves without a recording, a video or an AppImage (`ui-tour.mjs` and `design-tour.mjs` are stale scripts) |
 | End-to-end over real WebSocket RPC | `npm run build && npm run test:e2e` – 39 files; three real-provider tests skip themselves |
 | Live checks on this PC (opt-in) | `npm run test:live` with `WORKFORCE_LIVE=1` (real browser window, mouse/keyboard; own test pages) |
 | Windows package | `npm run package -- --win --x64` (`scripts/package-desktop.mjs`, NSIS) |

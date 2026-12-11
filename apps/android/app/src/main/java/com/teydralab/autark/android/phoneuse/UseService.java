@@ -13,8 +13,9 @@
 // with the tapped label (SayChoices); KI-Runde 17.11.2026: the question also vibrates once and, with the screen off or
 // the app not in front, is a notification whose buttons answer it the same way – AskNotice, answerAsk) and done (owner
 // 19.11.2026: the PC's run is over – the bubble goes at once instead of lingering).
-// Each step shows the bubble (UseBubble, naming the request's agent `by`; what the person types there goes into their chat
-// `chat` with that agent and ends its open question or its phone.wait – personWrote); the AI's screenshot leaves it out and its own
+// Each step shows the bubble (UseBubble, naming the request's agent `by`; what the person types there goes to the exact run
+// that holds the phone (UseState.Run, the step's `job`) as one phoneUse.line – no chat line – and ends that run's open question
+// or its phone.wait – personWrote); the AI's screenshot leaves it out and its own
 // gestures pass through it – unless it asks for the screen as the person sees it (`bubble`, to check Autark's own
 // overlays): then screenshot keeps the bubble and the to-do button, ui_tree lists both first (ScreenTree.withOverlays)
 // and bubble_tap lets the to-do button take the finger. The AI's bubble never takes one: Pause, ✕ and the answers to its
@@ -83,6 +84,8 @@ public final class UseService extends AccessibilityService {
     private volatile UseBubble bubble;
     /** The running question's answer (phone.say ask), for a tap on its notification; null while none runs. */
     private volatile Consumer<String> asking;
+    /** The run that asked `asking` (set with it, under the state lock): only a line for that run answers it. */
+    private volatile UseState.Run askRun;
     private volatile TodoButton todo;
     private final Object shooting = new Object();
     private volatile Awake awake;
@@ -178,7 +181,7 @@ public final class UseService extends AccessibilityService {
             @Override public void resume() { synchronized (state) { if (state.resume()) show(); } }
             @Override public void end() { synchronized (state) { state.end(); bubble.close(); } }
             @Override public boolean mayWrite() { return todo != null && todo.mayWrite(); }
-            @Override public void wrote(String chat, String words) { personWrote(chat, words); }
+            @Override public void wrote(UseState.Run holder, String words) { personWrote(holder, words); }
             @Override public void moved() { TodoButton button = todo; if (button != null) button.dodgeAgent(); }
         });
         current = this;
@@ -236,15 +239,26 @@ public final class UseService extends AccessibilityService {
 
     @Override public void onInterrupt() { /* Android's feedback interruption: no step of ours speaks */ }
 
-    /** The person's line from the use bubble: it goes into their chat with that agent. Once Autark has it, it ends the AI's
-     *  open question (SayChoices.reply, no words of its own), else the agent's phone.wait (UseState.wrote). */
-    private void personWrote(String chat, String words) {
+    /** The person's line from the use bubble: it goes to `holder`, the exact run the bubble showed (one phoneUse.line, never a
+     *  chat line). A holder that no longer has the bubble (done, ✕, another agent's run) gets nothing: the words go back into
+     *  the field. Once the PC has the line, it ends that run's open question (SayChoices.reply, no words of its own), else
+     *  that run's phone.wait (UseState.wrote) – no other run's. */
+    private void personWrote(UseState.Run holder, String words) {
         TodoButton button = todo;
-        Consumer<String> open = asking; // the question open when they wrote: a line that waited out a dead link ends no newer one
-        if (button != null) button.line(chat, words, () -> {
-            if (open != null && asking == open) open.accept(null);
-            else synchronized (state) { state.wrote(); }
-        }, () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); });
+        Consumer<String> open; // the question open when they wrote: a line that waited out a dead link ends no newer one
+        UseState.Run openRun;
+        boolean holds;
+        synchronized (state) { holds = state.ownsBubble(holder); open = asking; openRun = askRun; }
+        Runnable lost = () -> { UseBubble shown = bubble; if (shown != null) shown.notSent(words); };
+        if (button == null || !holds || holder.job == null) { lost.run(); return; }
+        button.line(holder.job, holder.chat, words, () -> {
+            boolean answers;
+            synchronized (state) {
+                answers = open != null && asking == open && holder.equals(openRun);
+                if (!answers) state.wrote(holder);
+            }
+            if (answers) open.accept(null);
+        }, lost);
     }
 
     interface Step { Object run() throws UseError; }
@@ -256,7 +270,7 @@ public final class UseService extends AccessibilityService {
         List<String> buttons = say ? SayChoices.of(args.get("buttons"), ask) : Collections.emptyList();
         boolean question = say && SayChoices.asks(args.get("buttons"), ask);
         String line = say ? sayLine(Json.str(args, "text")) : null;
-        UseState.Run step = new UseState.Run(owner, job);
+        UseState.Run step = new UseState.Run(owner, job, chat);
 
         synchronized (state) {
             if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
@@ -266,7 +280,7 @@ public final class UseService extends AccessibilityService {
                 // facts and Autark's own log (PhoneReport), nothing on the screen.
                 if ("status".equals(op)) return () -> PhoneReport.status(this);
                 if ("logcat".equals(op)) return () -> PhoneReport.logcat(args);
-                return "state".equals(op) ? () -> readState(step, Boolean.TRUE.equals(args.get("aside"))) : () -> passiveTree();
+                return "state".equals(op) ? () -> readState(step, args) : () -> passiveTree();
             }
             UseState.Refusal refused = state.step(step);
             if (refused != null && !question && !(say && "paused".equals(refused.code))) {
@@ -274,7 +288,7 @@ public final class UseService extends AccessibilityService {
                 if (say) throw new UseError("ended", "The person ended my phone use for this task with ✕, so the bubble stays closed for it; I tell them in the chat.");
                 throw new UseError(refused.code, refused.message);
             }
-            state.present(step, sameJob -> bubble.stepFrom(by, chat, sameJob));
+            state.present(step, sameJob -> bubble.stepFrom(by, step, sameJob));
             Awake hold = awake;
             if (hold != null) hold.step();
             if (say) {
@@ -332,6 +346,7 @@ public final class UseService extends AccessibilityService {
         CountDownLatch done = new CountDownLatch(1);
         // a tapped label, or null: they wrote into the bubble instead
         Consumer<String> reply = (label) -> { if (answer.compareAndSet(null, SayChoices.reply(label))) done.countDown(); };
+        askRun = step;
         asking = reply;
         bubble.ask(line, buttons, reply);
         return () -> {
@@ -688,29 +703,52 @@ public final class UseService extends AccessibilityService {
         return false;
     }
 
-    private Map<String, Object> readState(UseState.Run step, boolean aside) throws UseError {
+    /** `place` (the PC's permission ask): also whether the front is the home screen and, with `app` or `package`, which
+     *  app an open would start; the person's bubble line stays for the next wait. */
+    private Map<String, Object> readState(UseState.Run step, Map<String, Object> args) throws UseError {
+        boolean aside = Boolean.TRUE.equals(args.get("aside")), place = Boolean.TRUE.equals(args.get("place"));
         boolean on = interactive(), keyguard = locked();
         boolean auth = on && !keyguard && authenticationPrompt();
         AccessibilityNodeInfo root = on && !keyguard && !auth ? front() : null;
         String pkg = root == null ? "" : str(root.getPackageName());
-        String label = "";
-        if (!pkg.isEmpty()) {
-            try {
-                android.content.pm.PackageManager pm = getPackageManager();
-                label = str(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
-            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { /* package not visible to Autark */ }
-        }
+        String label = appLabel(pkg);
         notLate();
         boolean wrote;
         synchronized (state) {
             UseState.Refusal refused = state.read(step);
             if (refused != null) throw new UseError(refused.code, refused.message);
             if (aside && state.ownsBubble(step)) bubble.stepAside(on && (keyguard || auth));
-            wrote = state.takeWrote(step);
+            wrote = !place && state.takeWrote(step);
         }
         Map<String, Object> seen = Json.map("interactive", on, "locked", keyguard, "biometric", auth, "pkg", pkg, "title", label);
         if (wrote) seen.put("wrote", true);
+        if (place) {
+            if (!pkg.isEmpty() && pkg.equals(homePackage())) seen.put("home", true);
+            String named = Json.str(args, "package"), app = Json.str(args, "app");
+            if (named == null && app != null) {
+                String[] icon = AppNames.match(launcherApps(), app);
+                if (icon != null) named = icon[1];
+            }
+            if (named != null) seen.put("target", Json.map("pkg", named, "title", appLabel(named)));
+        }
         return seen;
+    }
+
+    /** The app's visible name, or "" (no package, or one not visible to Autark). */
+    private String appLabel(String pkg) {
+        if (pkg.isEmpty()) return "";
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            return str(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+        } catch (android.content.pm.PackageManager.NameNotFoundException ignored) { return ""; }
+    }
+
+    /** The default home screen's package, or null ("android" is Android's chooser: no default). */
+    private String homePackage() {
+        Intent home = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME);
+        android.content.pm.ResolveInfo info = getPackageManager().resolveActivity(home, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+        String pkg = info == null || info.activityInfo == null ? null : info.activityInfo.packageName;
+        return "android".equals(pkg) ? null : pkg;
     }
 
     private Map<String, Object> open(String url, String pkg, String app) throws UseError {
@@ -726,8 +764,12 @@ public final class UseService extends AccessibilityService {
             if (intent == null) throw new UseError("not_found", pkg + " is not installed on this phone; phone.open with app opens an app by the name under its icon.");
         } else if (url != null && (url.startsWith("https://") || url.startsWith("http://"))) {
             intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        } else if (url != null && url.startsWith("tel:")) {
+            // The dialer only fills the number or code in: the person's tap on Call is the one confirm, so never ACTION_CALL.
+            // fromParts keeps a # (in a parsed URI it would cut the code off).
+            intent = new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", Uri.decode(url.substring(4)), null));
         } else {
-            throw new UseError("bad_request", "Give an http(s) link, a package name or an app's name.");
+            throw new UseError("bad_request", "Give an http(s) or tel: link, a package name or an app's name.");
         }
         if (locked()) throw new UseError("conflict", "Nothing was opened. The phone is locked; the person unlocks it on the phone.");
         if (!interactive()) throw new UseError("conflict", "Nothing was opened. The screen is off; the person turns it on.");
@@ -911,7 +953,7 @@ public final class UseService extends AccessibilityService {
     /** The app name a recording on the lock screen carries (the PC compares the lock instead of an app there). */
     static final String KEYGUARD = "keyguard";
 
-    /** What one take of a recording has counted so far; "Nochmal" starts a new one. */
+    /** What one take of a recording has counted so far; each Start begins a new one. */
     private static final class RecordTake {
         final List<Map<String, Object>> elements = new ArrayList<>();
         final Map<String, Integer> known = new java.util.HashMap<>();
@@ -930,8 +972,9 @@ public final class UseService extends AccessibilityService {
      * phone.record_input: the small bar (RecordOverlay) until the person's Start – the phone works as always meanwhile and
      * nothing is seen –, then the recording state until Stop; each stroke between them is read – the element under each
      * point, from the window in front before the app got the touch – and then passed on to that app as it was made, so the
-     * screen reacts as if the layer were not there. "Nochmal" clears the take. Answers the screen, the app, the strokes with
-     * their elements, the clickable boxes at Start and whether the screen changed. ✕ answers "cancelled", the time limit
+     * screen reacts as if the layer were not there. "Try again" goes back to Start. On the lock screen only the last try – a
+     * drawing, or a run of taps up to the confirm key – is kept (RecordSession.startsOver), with the screen it was made on. Answers the screen, the app, the strokes with
+     * their elements, the clickable boxes of that screen (else of the one at Start) and whether the screen changed. ✕ answers "cancelled", the time limit
      * "timeout"; neither keeps anything. A recording the app got more of than the recorder (RecordRule.incomplete) answers
      * "conflict" and keeps nothing either. One recording per phone: a second call is refused and the first left alone.
      * A dark or locked screen does not end it (the bar keeps the screen on, over the lock screen). Never logs a point or a label.
@@ -970,6 +1013,7 @@ public final class UseService extends AccessibilityService {
                 }
                 screen.clickables = RecordRule.clickables(startRows);
                 seen.set(screen);
+                take.set(new RecordTake());
                 session.arm(System.nanoTime(), seconds); // Stop gets its own 90 s from here
                 watchClicks(true); // from Start on only: the person's own swipes before it are not counted
                 return true;
@@ -979,8 +1023,18 @@ public final class UseService extends AccessibilityService {
                 passOn.execute(() -> {
                     RecordTake now = take.get();
                     if (session.ended() && session.phase() != RecordSession.Phase.DONE) return;
-                    if (session.size() >= RecordRule.MAX_STROKES) { now.tooMany.incrementAndGet(); incomplete.run(); return; }
                     List<Map<String, Object>> rows = rows(); // the window as the touch found it: the app has not had it yet
+                    RecordScreen screen = seen.get();
+                    if (screen == null) return; // "Try again" meanwhile: back at Start, nothing to add to
+                    boolean drawn = RecordRule.drawn(points, screen.size);
+                    int tapped = drawn ? -1 : RecordRule.hit(rows, points.get(0)[0], points.get(0)[1]);
+                    if (session.startsOver(screen.locked && locked(), drawn, tapped >= 0 && RecordRule.confirmKey(rows, tapped))) {
+                        now.elements.clear();
+                        now.known.clear();
+                        now.firstDown = -1;
+                        screen.clickables = RecordRule.clickables(rows);
+                    }
+                    if (session.size() >= RecordRule.MAX_STROKES) { now.tooMany.incrementAndGet(); incomplete.run(); return; }
                     List<Object> flat = new ArrayList<>();
                     for (float[] point : points) {
                         int row = RecordRule.hit(rows, point[0], point[1]);
@@ -1011,13 +1065,12 @@ public final class UseService extends AccessibilityService {
             @Override public void lost() { take.get().lost.incrementAndGet(); incomplete.run(); }
             @Override public void stop() { if (session.stop()) finish.countDown(); }
             @Override public void redo() {
-                passOn.execute(() -> { // behind the strokes already queued: they reach the app, then the take starts over
-                    SystemClock.sleep(150); // their clicks reach this service
-                    if (session.redo()) {
-                        take.set(new RecordTake());
-                        java.util.concurrent.atomic.AtomicInteger counted = recordClicks;
-                        if (counted != null) counted.set(0);
-                    }
+                passOn.execute(() -> { // behind the strokes already queued: they reach the app, then back to Start
+                    // Screen reads stay refused: the screen may still show the first try. Start counts and reads anew.
+                    if (!session.redo()) return;
+                    seen.set(null);
+                    session.arm(System.nanoTime(), seconds);
+                    layer.get().waitAgain();
                 });
             }
             @Override public void cancel() { if (session.cancel()) finish.countDown(); }
@@ -1052,7 +1105,11 @@ public final class UseService extends AccessibilityService {
             if (failed != null) { overlay.say(false); throw failed; }
             switch (session.phase()) {
                 case CANCELLED: throw new UseError("cancelled", "The person tapped ✕. Nothing was recorded.");
-                case TIMEOUT: overlay.say(true); throw new UseError("timeout", (seen.get() == null ? "No Start within " : "No Stop within ") + seconds + " s. Nothing was recorded.");
+                case TIMEOUT:
+                    overlay.say(true);
+                    String waited = (seen.get() == null ? "No Start within " : "No Stop within ")
+                            + (session.capped() ? 2 * seconds + " s in all." : seconds + " s.");
+                    throw new UseError("timeout", waited + " Nothing was recorded.");
                 default: break;
             }
             RecordTake last = take.get();
@@ -1062,6 +1119,7 @@ public final class UseService extends AccessibilityService {
                         + " Nothing was recorded. Record it again: one touch at a time, each after the red frame is bright again.");
             }
             if (session.kept().isEmpty()) throw new UseError("conflict", "The person tapped Stop without touching the screen. Nothing was recorded.");
+            overlay.saved();
         } finally {
             passOn.shutdownNow();
             overlay.close();

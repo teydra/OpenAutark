@@ -9,6 +9,7 @@
 // Owns: that translation and wording. Never: stores or fires schedules (the scheduler does), or reads times itself.
 
 import type { ScheduleSpec, TodoRepeat } from '../../shared/model/tasks.ts';
+import { watchWords } from '../../shared/text/watch-words.ts';
 import { addDays, findTimes, stripTime, wallOf, wallTime, weekdayOf } from '../../shared/text/when.ts';
 import { parseWhen } from '../tools/builtin/util.ts';
 import { MAX_TIMES, isOneOff, nextFire, validateSpec } from './spec.ts';
@@ -64,7 +65,7 @@ const EVERY = /^(\d+(?:\.\d+)?)\s*(m|min|mins|minutes?|h|hrs?|hours?|d|days?|w|w
 const UNIT_MS: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
 
 /** "until": a day ("2026-12-24", "Freitag", "24.12.") is its whole local day in `tz`; anything else the point it names. */
-function untilOf(value: unknown, now: number, tz?: string): number | undefined {
+export function untilOf(value: unknown, now: number, tz?: string): number | undefined {
   const text = typeof value === 'string' ? value.trim() : '';
   const found = findTimes(text, now, tz);
   if (found.length === 1 && found[0].allDay && !stripTime(text, found[0])) return wallTime(addDays(wallOf(found[0].at, tz).date, 1), 0, tz) - 1;
@@ -174,7 +175,7 @@ function everyText(ms: number): string {
 /** The rule in a few words: "once 2026-10-26T09:00+01:00", "daily at 09:00, 13:30 on Mon, Tue · until …". */
 export function ruleWords(spec: ScheduleSpec): string {
   if (isOneOff(spec)) return `once ${isoIn(spec.at!, spec.tz)}`;
-  const base = spec.cron !== undefined ? `cron "${spec.cron}"` : spec.times ? `daily at ${spec.times.join(', ')}` : spec.everyMs ? everyText(spec.everyMs) : 'once';
+  const base = spec.watch ? watchWords(spec.watch) : spec.cron !== undefined ? `cron "${spec.cron}"` : spec.times ? `daily at ${spec.times.join(', ')}` : spec.everyMs ? everyText(spec.everyMs) : 'once';
   const parts = [spec.days ? `${base} on ${spec.days.map((day) => WEEKDAYS[day]).join(', ')}` : base];
   if (spec.window) parts.push(`between ${spec.window.from}–${spec.window.to}`);
   if (spec.except?.length) parts.push(`skips ${spec.except.length} date${spec.except.length === 1 ? '' : 's'}`);

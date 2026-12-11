@@ -68,7 +68,7 @@ export function fromResponse(body: unknown, request: DecisionRequest, by: string
   return { score, confidence: score === undefined ? 0 : num(answer.confidence) ?? 0.6, by };
 }
 
-const usable = (account: Account): boolean => account.provider === DECISION_PROVIDER && account.enabled && account.state !== 'needs_login' && account.state !== 'disabled';
+const usable = (account: Account): boolean => account.provider === DECISION_PROVIDER && account.enabled && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'disabled';
 
 /** The connection and model that answer decisions now; undefined: none (another backend answers). */
 export function decisionConnection(s: Services): { account: Account; model: string } | undefined {

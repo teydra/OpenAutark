@@ -1,4 +1,4 @@
-// The first run's last card, About you: the person's name and the company (settings.profile, also in
+// The first run's last card, About you: the person's name and the company (both optional; settings.profile, also in
 // Settings › General) and the company's security mode (owner 19.11.2026: "Beim Onboarding nur den Modus wählen") – two
 // radio rows at the top, "Trust AI" or "Secure", with short summaries (settings/security-model.ts
 // MODE_ROWS; a choice changes only the rows' colour, nothing moves). Start writes settings.json `security` as that
@@ -19,8 +19,12 @@
 // 08.12.2026 (Konrad, on Sara's first-setup test, task 3.1.83): a company in its first ever run finds Secure chosen and
 // "Public library" unticked; one that ran before sees what it has (first-run-model.ts aboutDefaults). Only the form:
 // the settings' defaults stay, so an update changes nothing.
-// 07.12.2026 (Vera, task 3.1.83): a "Language" choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
+// 07.12.2026 (Vera, task 3.1.83): a language choice next to the name – the greeting's four languages (shared/text/welcome-languages.ts);
 // it writes only profile.language, the team's internal language stays in Settings › AI.
+// 10.12.2026 (Sara on 0.3.44, German system): people picked Deutsch and expected the app to switch. The app's own words
+// stay English (owner 15.11 + 18.11.2026: "immer Englisch"; the preselected language too), so the field says whose
+// language it is. And Start waits for nothing the person has to type: a grey button without a reason read as broken, so
+// the company is optional (unnamed until named in Settings › General).
 // 08.12.2026 (benchmark: a first reply came from a model nobody expected): the status line names the model the Manager
 // answers with – routing.preview, no turn and nothing spent. No answer, no line; Start never waits; a Start error takes it.
 // 09.12.2026 (task 3.4.38): Start no longer ends the layer – it saves these choices and goes on to the skippable
@@ -41,7 +45,7 @@ import { firstRunSecurity, MODE_ROWS } from '../settings/security-model.ts';
 import { USAGE_LINE } from '../settings/usage-count.ts';
 import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
-import { aboutDefaults, hasCompany, libraryPatch, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
+import { aboutDefaults, libraryPatch, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
 import { goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
@@ -53,6 +57,10 @@ const draft: { name?: string; company?: string; language?: WelcomeLanguage; mode
 /** The mode choice's heading (the website's words) and where it can be changed later. */
 export const MODE_QUESTION = 'How far may your team go?';
 export const MODE_LATER = 'You can change this later in Settings › Security.';
+
+/** The language field: it sets what the team writes and speaks, not the app's menus. */
+export const LANGUAGE_LABEL = 'Your team\'s language';
+export const LANGUAGE_HELP = 'Menus stay in English.';
 
 /** The tick's text (the README's "The public library" says the same in full). */
 export const SHARE_TITLE = 'Public library';
@@ -90,7 +98,7 @@ export function AboutCard() {
   const route = useRoutePreview(managerAgent(agents.value)?.id, undefined, [models.value], false); // asked anew when the catalog changes
   const model = modelShortName(route?.modelId);
 
-  const canStart = busy === null && hasCompany(company);
+  const canStart = busy === null;
   const start = async (pick?: SecurityMode) => {
     if (!canStart) return;
     if (!pick && untouched && !noted) { setNoted(true); return; }
@@ -137,16 +145,17 @@ export function AboutCard() {
           <input class="input" autocomplete="name" maxLength={120} value={name} onInput={(event) => setName(value(event))} />
         </label>
         <div class="first-run-field">
-          <label class="field-label" for="first-run-company">Company</label>
-          <input id="first-run-company" class="input" required aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
+          <label class="field-label" for="first-run-company">Company <span class="first-run-access-note">(optional)</span></label>
+          <input id="first-run-company" class="input" aria-describedby="first-run-company-help" autocomplete="organization" maxLength={200} placeholder="e.g. Studio North" value={company} onInput={(event) => setCompany(value(event))} />
           <small id="first-run-company-help" class="first-run-access-note">Your agents use this name to know who they work for.</small>
         </div>
-        <label class="first-run-field">
-          <span class="field-label">Language</span>
-          <select class="select" value={language} onChange={(event) => setLanguage((event.currentTarget as HTMLSelectElement).value as WelcomeLanguage)}>
+        <div class="first-run-field">
+          <label class="field-label" for="first-run-language">{LANGUAGE_LABEL}</label>
+          <select id="first-run-language" class="select" aria-describedby="first-run-language-help" value={language} onChange={(event) => setLanguage((event.currentTarget as HTMLSelectElement).value as WelcomeLanguage)}>
             {(Object.keys(WELCOME_LANGUAGE_NAMES) as WelcomeLanguage[]).map((code) => <option key={code} value={code}>{WELCOME_LANGUAGE_NAMES[code]}</option>)}
           </select>
-        </label>
+          <small id="first-run-language-help" class="first-run-access-note">{LANGUAGE_HELP}</small>
+        </div>
       </div>
       <p class="first-run-note first-run-usage">{USAGE_LINE}</p>
       {secureNote && (

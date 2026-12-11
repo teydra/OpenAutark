@@ -65,7 +65,7 @@ function ScheduleRow(props: { schedule: Schedule }) {
       <Icon name={kind.icon} size={16} title={kind.label} />
       <div class="details-schedule-text">
         <span class="details-schedule-title">{schedule.title}</span>
-        {repeats(schedule.spec) && <span class="details-schedule-rule">{ruleLine(schedule.spec, { tz: schedule.spec.tz || localZone() })}</span>}
+        {(repeats(schedule.spec) || schedule.spec.watch) && <span class="details-schedule-rule">{ruleLine(schedule.spec, { tz: schedule.spec.tz || localZone() })}</span>}
         {(level || owner) && <span class="details-schedule-meta">{[level, owner].filter(Boolean).join(' · ')}</span>}
         <ScheduleTiming schedule={schedule} />
       </div>

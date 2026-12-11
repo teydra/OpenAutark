@@ -13,7 +13,7 @@
 
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
 import type { AccountService } from '../contracts/models.ts';
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import { keyRefused, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { engineFor } from '../accounts/candidates.ts';
@@ -121,7 +121,7 @@ export function nothingFits(input: {
 const MAX_NAMES = 3;
 /** F28: groups in the reason; accounts in further groups count as "+N more". */
 const MAX_GROUPS = 4;
-const STATE_GROUPS = ['signed out', 'failing', 'not running', 'switched off'] as const;
+const STATE_GROUPS = ['key refused', 'signed out', 'failing', 'not running', 'switched off'] as const;
 
 /**
  * F28/F02: why nothing runs, from the accounts – soonest first: the enabled accounts of the fitting `models` that wait for
@@ -139,7 +139,7 @@ export function accountsReason(s: AccountList & Pick<RuntimeServices, 'settings'
   for (const account of accounts) {
     if (!engineFor(account.provider)) continue; // media-only accounts run no turn
     const label = excerpt(account.label?.trim() || account.provider, 32);
-    const state = !account.enabled || account.state === 'disabled' ? 'switched off' : account.state === 'needs_login' ? 'signed out' : account.state === 'error' ? 'failing' : account.state === 'unreachable' ? 'not running' : undefined;
+    const state = !account.enabled || account.state === 'disabled' ? 'switched off' : keyRefused(account) ? 'key refused' : account.state === 'needs_login' ? 'signed out' : account.state === 'error' ? 'failing' : account.state === 'unreachable' ? 'not running' : undefined;
     if (state) {
       const why = state === 'failing' ? account.checkMessage?.replace(/\.$/, '') : undefined;
       const what = why ? `${state}: ${why}` : state;
@@ -198,8 +198,12 @@ export function cannotRun(input: AskedInput): string {
 
 interface AskedInput { s: RuntimeServices; request: RouteRequest; pool: Pool; named?: ModelInfo; category: string; now: number; settled?: boolean }
 
-function missWhy({ s, request, pool, named, category, now, settled }: AskedInput): string {
-  if (!named || !named.available) return 'no account of it is connected';
+/** Why a model named or pinned cannot run now – one reason without " · " (router.ts names it for a pin that cannot run). */
+export function missWhy({ s, request, pool, named, category, now, settled }: AskedInput): string {
+  if (!named) return 'no account of it is connected';
+  // 3.4.60: what holds its accounts is accountsReason's to say (signed out, key refused, paused until …) – one wording
+  const accountsWhy = () => accountsReason({ settings: s.settings, accounts: { list: () => s.accounts.list().filter((account) => account.provider === named.provider && (!named.accounts.length || named.accounts.includes(account.id))) } }, [named], now)?.replaceAll(' · ', ', ');
+  if (!named.available) return accountsWhy() ?? 'no account of it is connected';
   const exclude = new Set(request.exclude ?? []);
   if (exclude.has(named.id) || named.accounts.some((id) => exclude.has(id))) return 'it just failed in this turn';
   const why = pool.unusable(named) ?? (pool.inBand(named) ? undefined : 'policy');
@@ -207,7 +211,6 @@ function missWhy({ s, request, pool, named, category, now, settled }: AskedInput
   if (!settled && !pool.tiered.some((model) => model.id === named.id)) return 'below the tier this mode asks for';
   const locked = pool.accountsFor(named).length ? [] : pool.lockedFor(named);
   if (locked.length) return `${lockedWhy(locked.map((item) => item.cause))} while paid use is off`;
-  const back = backAt(s, [named], now);
-  const when = back.until !== undefined ? ` (${pausedOnly(back, now) ? 'paused' : 'limited'} until ${stampText(back.until, profileZone(s), now)})` : '';
-  return `no account of it can run now${when}`;
+  const held = accountsWhy();
+  return `no account of it can run now${held ? ` (${held})` : ''}`;
 }

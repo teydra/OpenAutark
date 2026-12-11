@@ -17,6 +17,7 @@
 // as the next line, in the order it was said. The page discards what its microphone picks up while a reading is heard (the
 // echo guard) and a person talking stops the reading, so a take that arrives here during one is the person's own words. Talking
 // never stops agent work. Besides the agents' lines, a system line of the chat's own call is read (runtime/calls/no-lane.ts).
+// A line of the call itself (its voice, that system line) is read before the person's first line too (23.1.102).
 // B-081: start with a callId takes that call (an agent's ring, or a call on another device): from then on every new
 // agent line of the chat is read – the agent's opening line first. When the speaker changes, its name goes in front
 // (one reading voice for every agent). A chat whose call row shows another holder (another device took it over) ends
@@ -29,6 +30,8 @@
 // Owner 21.11.2026 (people in one call): only my own lines ('human' on every device of mine) move the reading; another
 // person's line leaves it, so each person's devices read the replies to everybody. While another device reads, a take
 // here that repeats what others just said in the call (echoOf) is that device's voice and goes nowhere.
+// Meetings v2: while the call's live voice arrives here from another person's PC (voicedElsewhere), agent lines are not
+// read here – they are heard already – and count as said for echoOf.
 // Owns: the chats, the reading queue and the microphone's view (publish's first argument; every chat is its
 // third). Never: touches a microphone, timer or platform global (all injected), or changes what was said.
 
@@ -159,7 +162,7 @@ export class VoiceSessions {
       this.transcribing = false;
       const target = this.chats.includes(chat) ? chat : this.chats[0];
       if (!text || !target) { this.hint = REPEAT_HINT; this.publish(); return; } // no words heard: say it again
-      if (otherReads(target) && echoOf(text, target.lately?.values() ?? [])) { this.publish(); return; } // another device of the call speaking
+      if ((otherReads(target) || this.deps.voicedElsewhere?.(target.conversationId)) && echoOf(text, target.lately?.values() ?? [])) { this.publish(); return; } // another device of the call speaking
       this.submit(target, text);
     } catch {
       if (micId !== this.micId) return;
@@ -280,10 +283,15 @@ export class VoiceSessions {
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.authorId === HUMAN_ID && message.kind !== 'status' && message.meta.call?.id === chat.callId) { this.personSaid(chat, message); return; }
     if (chat?.callId !== undefined && message.authorKind === 'human' && message.kind !== 'status' && message.meta.call?.id === chat.callId) remember(chat, message.id, message.body); // another person's line: its sound may reach my microphone (echoOf)
     const voice = message.authorKind === 'agent' || (message.authorKind === 'system' && chat?.callId !== undefined && message.meta.call?.id === chat.callId); // a system line of my call: the program speaks (runtime/calls/no-lane.ts)
-    if (chat && voice && message.kind !== 'status' && !message.silent) remember(chat, message.id, message.body);
+    const elsewhere = chat !== undefined && this.deps.voicedElsewhere?.(chat.conversationId) === true;
+    if (chat && voice && message.kind !== 'status' && (!message.silent || (elsewhere && message.meta.call?.spoken))) remember(chat, message.id, message.body);
     const begun = chat?.said?.id === message.id; // already being read: its rest follows, whatever was said meanwhile
-    if (!chat || chat.sentSeq === null || !voice || (message.seq <= chat.sentSeq && !begun) || message.kind === 'status' || message.silent || otherReads(chat)) return;
-    const older = message.seq <= chat.sentSeq; // the wait for the newer line's reply goes on
+    // 23.1.102 (Sara, 11.12.2026: a free-voice call showed the voice's lines as captions and was silent): a line of my call
+    // itself – its voice or the program speaking in it – is read before the person said anything here too (call.say, the
+    // free voice taking over from a live voice); other agent lines still wait for the person's first line.
+    const ofMyCall = chat?.callId !== undefined && message.meta.call?.id === chat.callId;
+    if (!chat || (chat.sentSeq === null && !ofMyCall) || !voice || (chat.sentSeq !== null && message.seq <= chat.sentSeq && !begun) || message.kind === 'status' || message.silent || otherReads(chat)) return;
+    const older = chat.sentSeq !== null && message.seq <= chat.sentSeq; // the wait for the newer line's reply goes on
     if (message.state === 'streaming') { this.piece(chat, message); if (!older) this.working(chat); return; }
     if (chat.spoken.has(message.id)) return;
     chat.spoken.add(message.id);
@@ -334,6 +342,7 @@ export class VoiceSessions {
 
   /** One piece of an agent's answer into the reading queue, with the speaker's name when it changed. */
   private read(chat: Chat, message: Message, text: string): void {
+    if (message.authorKind === 'agent' && this.deps.voicedElsewhere?.(chat.conversationId)) { this.publish(); return; } // heard already, over the call
     const changed = chat.speaker !== undefined && chat.speaker !== message.authorId;
     chat.speaker = message.authorId;
     const name = changed ? speakable(this.deps.nameOf?.(message.authorId) ?? message.meta.call?.name ?? '', 60) : '';

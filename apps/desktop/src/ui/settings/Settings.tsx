@@ -35,7 +35,7 @@ import { SecretsPage } from './SecretsPage.tsx';
 import { SecurityPage } from './SecurityPage.tsx';
 import { clearSearchMarks, markSearch } from './search-marks.ts';
 import { resolveVisibleSection } from './sections.ts';
-import { settingsSearch } from './SettingsNav.tsx';
+import { leftSettings, settingsSearch } from './SettingsNav.tsx';
 import { SkillsPage } from './SkillsPage.tsx';
 import { SpeechModelRows } from './speech-models-rows.tsx';
 import { LearnedWordsRow, ReadingVoiceRow } from './voice-words.tsx';
@@ -55,7 +55,7 @@ function ModelsPage() {
   const running = useAccountsRunning();
   return (
     <>
-      {providers && <Group title="Providers" id="settings-models">
+      {providers && <Group title="Providers" id="settings-models" hint="On and Off are for this company only. Every company on this PC has its own switch for each account.">
         <ModelSetup everyPlan>
           {others.flatMap(({ accounts: list }) => list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />))}
         </ModelSetup>
@@ -107,7 +107,7 @@ export function Settings() {
   const body = useRef<HTMLDivElement>(null);
   const search = settingsSearch.value;
   useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [info.id]);
-  useEffect(() => () => clearSearchMarks(), []); // the page went: its marks go
+  useEffect(() => () => { clearSearchMarks(); leftSettings(); }, []); // the page went: its marks go; Settings left: its search too
   // Re-apply the marks while searching (content may render late, so observe changes briefly).
   useEffect(() => {
     const el = body.current;

@@ -38,7 +38,10 @@ export function selectedIn(element: Node | null, selection: SelectionLike | null
   return '';
 }
 
-/** The selection the menu may copy for a menu opened on `at`: the mouse's, never a touch long press's. */
+/** A finger is this device's pointer (a phone): its own selection bar copies, so our menu offers no Copy selection. */
+export const fingerDevice = (): boolean => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+/** The selection the menu may use for a menu opened on `at`: the mouse's, never a touch long press's. */
 export function menuSelection(open: { touch: boolean; at: Node | null }, selection: SelectionLike | null = currentSelection()): string {
   return open.touch ? '' : selectedIn(open.at, selection);
 }

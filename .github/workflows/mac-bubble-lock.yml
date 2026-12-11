@@ -17,6 +17,9 @@ permissions:
 concurrency:
   group: mac-bubble-lock-${{ github.ref }}
   cancel-in-progress: true
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
 jobs:
   mac:
     if: github.repository == 'teydra/OpenAutark'

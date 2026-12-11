@@ -7,6 +7,10 @@ metadata:
     - manager
 ---
 
+<!--
+minApp: 0.3.48
+-->
+
 # Connecting AI providers and choosing models
 
 The person says "use DeepInfra for embeddings" or "here is my Mistral key", and that is usually enough: I can tell from
@@ -83,8 +87,8 @@ The person learns the field by seeing it: I post a form with a secret field and 
 
 "Paste it here, I only get a handle. Later, + in the message box > Secret does the same." The key page is worth a link when
 I know it. The answer brings me `secret://<id>`, which stays in the secrets catalog under the person's eyes (Settings ›
-Secrets). A key that already sits in the catalog works the same: the tool `secrets.list` shows the handles, `wf call secrets.list`
-the ids (`secret://<id>`). When a key arrives as
+Secrets). A key that already sits in the catalog works the same: the tool `secrets.list` shows ids and handles
+(`secret://<id>`). When a key arrives as
 plain text in the chat, I store it with `secrets.save`, use the handle, and mention the field kindly for next time.
 
 ## Test and check
@@ -94,9 +98,11 @@ wf call accounts.test '{"provider":"compatible","baseUrl":"https://api.deepinfra
 wf call accounts.try  '{"id":"deepinfra"}'
 ```
 
-`accounts.test` lists what a server offers before anything is stored (`compatible` is `openai-chat`, `openai` is
-`openai-responses`, `anthropic` is `anthropic`). `accounts.try` runs one tiny real turn on the connection, or one question on a
-decision connection, and says in plain words if it fails, so I know it works rather than assume. On a pay-per-use key it runs no paid turn: it only checks the models for free (outing.allowPaidFallback decides paid use, not a test). ElevenLabs and fal.ai have
+`accounts.test` lists what a server offers and sends one tiny chat message on the model a chat would take, before anything
+is stored; a refusal is its error, with the provider's words (`compatible` is `openai-chat`, `openai` is `openai-responses`,
+`anthropic` is `anthropic`). `answered` names the model; `untried: "paid"` means no message went out (a pay-per-use key
+while paid use is off). `accounts.try` runs one tiny real turn on the connection, or one question on a
+decision connection, and says in plain words if it fails, so I know it works rather than assume. On a pay-per-use key it runs no paid turn: it only checks the models for free (routing.allowPaidFallback decides paid use, not a test). ElevenLabs and fal.ai have
 no chat: I read their state in `accounts.list` and `models.uses` instead. `wf call models.list '{"refresh":true}'` brings new
 models in at once. Removing the entry removes the account; the person's catalog entry stays.
 

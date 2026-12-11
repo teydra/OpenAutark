@@ -27,10 +27,11 @@
 // asks (an ask block or an app to-do in it – asks()) or @mentions a person (chat/service.ts quietUnlessPerson makes that a
 // normal line); `push` stays push. The end of a task tells whoever gave it, once (tasks/lifecycle.ts).
 // 30.11.2026 (lost blocks in mid-turn text): words before a tool call that the model API returns only as a summary
-// ('narration', engines/claude/stream.ts) are never scanned or posted – the summary is no block of mine. The running
-// turn is told to write a missing block again; only when it cannot be told, the next turn is (untold). Neither counts
-// as having addressed a chat, so the closing text still answers the person. Each chat of a block on its own: one that
-// fails never keeps the block from the others; a failed block may be written again (release).
+// ('narration', engines/claude/stream.ts and, 10.12.2026, engines/http/anthropic.ts) are never scanned or posted – the
+// summary is no text of mine. The running turn is told to write again what is missing (an aside: no call waits for it);
+// only when it cannot be told, the next turn is (untold). Neither counts as having addressed a chat, so the closing text
+// still answers the person. Each chat of a block on its own: one that fails never keeps the block from the others; a
+// failed block may be written again (release).
 // 04.12.2026 (idle mark, DESIGN B1): chatBlocks also reads the mark – `<idle/>` (`<idle>`, `<idle />`,
 // `<idle></idle>`), not inside a ``` fence, leaves `rest` and every block body (stripIdle), and `idle` is true for a whole
 // text – so the mark never reaches a chat, a spoken answer or the live bar; finishTurn puts it on the turn's outcome.
@@ -55,17 +56,16 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
 import { quotedTags, type InlineSeen } from './chat-quoted.ts';
 import { idleMarks, markedAt, stripIdle, tidy } from './idle-mark.ts';
-
-import { lineList, linesSince, type NewLine } from './pre-send.ts';
+import { heldNote, heldWakeNote, linesSince, type NewLine } from './pre-send.ts';
+import { refusalText } from './declined.ts';
 
 export { asks, todos, type ChatLevel } from './chat-line.ts';
-export type { NewLine } from './pre-send.ts';
+export { heldNote, heldWakeNote, type NewLine } from './pre-send.ts';
 export { stripIdle };
 
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
@@ -98,7 +98,8 @@ const closesTag = (text: string, before: number): boolean => {
 const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=/.test(match[1] ?? '') && text[(match.index ?? 0) - 1] !== '`';
 
 /**
- * The complete blocks in `text`, in order, and `rest` – the text outside them. `final`: `text` is a whole text (a
+ * The complete blocks in `text`, in order, `rest` – the text outside them – and `around`, that text piece by piece:
+ * before each block and after the last (blocks.length + 1, for a reader that needs the order). `final`: `text` is a whole text (a
  * commentary segment or the final text) – an open block ends where the next opener begins, or at the end of the text.
  * Otherwise (a stream buffer) the last open block stays out of `blocks` (`open` is true), and an opener left open before
  * the next one is skipped: its own whole text posts it, it never takes a later block's closing tag.
@@ -107,7 +108,7 @@ const addressing = (text: string, match: RegExpMatchArray): boolean => /\bto\s*=
  * stream buffer is always read from its start (`from`: only openers at or after it count) – a cut-off remainder would not know
  * whether its first line begins inside a fence or a code span – and `through` is where the last real closing tag ends.
  */
-export function chatBlocks(text: string, options: { final?: boolean; from?: number; seen?: InlineSeen } = {}): { blocks: ChatBlock[]; rest: string; open: boolean; idle: boolean; through: number; waiting: boolean } {
+export function chatBlocks(text: string, options: { final?: boolean; from?: number; seen?: InlineSeen } = {}): { blocks: ChatBlock[]; rest: string; around: string[]; open: boolean; idle: boolean; through: number; waiting: boolean } {
   const blocks: ChatBlock[] = [];
   const outside: string[] = [];
   const first = options.from ?? 0;
@@ -144,7 +145,8 @@ export function chatBlocks(text: string, options: { final?: boolean; from?: numb
   outside.push(markedAt(text, marks, at, text.length));
   const rest = tidy(outside.join('')).text;
   const last = closes.at(-1);
-  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), open, idle: options.final === true && marks.length > 0, through: Math.max(at, last ? last.at + last.length : 0), waiting };
+  const around = outside.map((piece) => tidy(piece).text);
+  return { blocks, rest: rest.replace(/\n{3,}/g, '\n\n').trim(), around, open, idle: options.final === true && marks.length > 0, through: Math.max(at, last ? last.at + last.length : 0), waiting };
 }
 
 /** The repair note of a block to a chat I am no member of (the agent's next turn reads it). */
@@ -154,18 +156,10 @@ export const notMemberNote = (id: string) => `My <chat to="${id}"> block was not
 const UNREADABLE_NOTE = 'My <chat> block was not posted: its to= names no chat id in straight quotes (to="ch_…").';
 
 /** The line about mid-turn words that arrived only as a summary (the running turn, else the next one, reads it). */
-export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only as the model API\'s summary: nobody saw it, and no <chat> block in it was posted. If it held one that is not in its chat, I write that block again in my closing text, after my last tool call.';
+export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only as the model API\'s summary: nobody saw it, and no <chat> block in it was posted. If someone waits for what it said, or it held a block that is not in its chat, I write that again in my closing text, after my last tool call.';
 
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
-
-/** 06.12.2026: the line the running turn reads when its block to `to` is held (its own voice). */
-export const heldNote = (to: string, lines: readonly NewLine[]) =>
-  `My <chat to="${to}"> block is held: since my turn began, others wrote there – ${lineList(lines)}. If mine still adds something, I write it anew (or the same words again) and it goes out; if not, I let it go.`;
-
-/** 06.12.2026: the wake note when the turn could no longer be told – the lines stand in that chat above it. */
-export const heldWakeNote = (to: string, body: string) =>
-  `My <chat to="${to}"> block from the end of my last turn was held: others wrote there meanwhile, after what I had seen. It said: "${excerpt(body, 1500)}". If it still adds something to what is there now, I write it anew; if not, I end with only <idle/>.`;
 
 /** The outbox of one run: posts each block once, as soon as it is complete. */
 export class ChatOutbox {
@@ -177,6 +171,7 @@ export class ChatOutbox {
   readonly untold: string[] = [];
   /** The blocks to the call's chat (`skip`) it left out, in order – also those of a mid-turn text; the turn's end joins them to its call line. */
   readonly held: ChatBlock[] = [];
+  private readonly refusing: Array<{ block: ChatBlock; live: boolean; key: string; source: 'stream' | number }> = [];
   private readonly seen = new Set<string>();
   /** Explicit rejections, not failed attempts or delivered messages. */
   private readonly refused = new Set<string>();
@@ -200,7 +195,7 @@ export class ChatOutbox {
   /** A call's chat: its blocks are spoken with the call's answer at the end, never posted on their own. */
   private readonly skip?: string;
   /** Tells the running turn about a mid-turn block that was not posted (engine.steer; false: it takes no line); absent: the repair note only. */
-  private tell?: (line: string) => unknown;
+  private tell?: (line: string, aside?: boolean) => unknown;
   /** Whether this attempt's turn was already told about a summary: once per attempt, the run log keeps each one. */
   private toldUnseen = false;
   /** 06.12.2026: chats a block of this run was held for (once each); a later block there posts without a look. */
@@ -231,7 +226,7 @@ export class ChatOutbox {
   }
 
   /** A new attempt (runAttempt): its engine's steer, and a stream buffer without the last attempt's leftovers. */
-  attach(tell?: (line: string) => unknown): void {
+  attach(tell?: (line: string, aside?: boolean) => unknown): void {
     this.tell = tell;
     this.restart();
     this.toldUnseen = false;
@@ -296,9 +291,19 @@ export class ChatOutbox {
     this.record(UNSEEN_NOTE, 'mid-turn text arrived only as a summary');
     this.queue = this.queue.then(async () => {
       if (this.toldUnseen) return;
-      if (!tell || (await tell(`[chat delivery] ${UNSEEN_NOTE}`)) === false) later();
+      if (!tell || (await tell(`[chat delivery] ${UNSEEN_NOTE}`, true)) === false) later();
       else this.toldUnseen = true;
     }).catch(later);
+  }
+
+  /** ★2: the blocks that only refused, held till the turn's end – posted as written (`post`), else dropped; their words for the run log. */
+  refusals(post: boolean): string[] {
+    const taken = this.refusing.splice(0);
+    for (const { block, live, key, source } of post ? taken : []) {
+      if (this.skip && block.to.includes(this.skip)) this.held.push(block);
+      this.queue = this.queue.then(() => this.post(block, live, key, source));
+    }
+    return taken.map(({ block }) => block.body);
   }
 
   /** Waits for every post started so far. */
@@ -321,6 +326,8 @@ export class ChatOutbox {
         this.heldKeys.delete(key);
       }
       this.seen.add(key);
+      // 10.12.2026 (★2, agents/declined.ts): a block that only refuses waits for the turn's end – another model's answer may take its place.
+      if (refusalText(block.body)) { this.refusing.push({ block, live, key, source }); continue; }
       // 30.11.2026 (feedback CC08DBC5): an address that cannot be read is told, never dropped in silence.
       if (!block.to.length) { this.note(UNREADABLE_NOTE, live); continue; }
       // 20.11.2026 (feedback 33b2e3af): a block that only imitates a call ("[ran …]") never reaches a chat, like a final text.

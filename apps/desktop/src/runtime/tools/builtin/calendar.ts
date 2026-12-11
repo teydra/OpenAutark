@@ -22,7 +22,7 @@ import '../../contracts/calendar.ts';
 import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
 import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
-import { profileZone } from '../../context/time.ts';
+import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
 import { GOOGLE_ICS_WAY } from '../../calendar/sources/google.ts';
 import { firstMeetingUrl, isMeetingUrl } from '../../calendar/sources/ics.ts';
 import { MICROSOFT_ICS_WAY } from '../../calendar/sources/microsoft/index.ts';
@@ -102,12 +102,14 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     if (typeof range === 'string') return failure(range);
     const members = membersOf(ctx, args.who);
     if (isOutput(members)) return members;
+    const behind = await ctx.services.calendarSources?.freshen(members.flatMap((member) => (member.where === 'here' ? [member.ownerId] : [])));
+    const stale = behind ? { stale: staleText(behind.since, ctx.services.clock.now(), tz) } : {};
     const gaps = args.minutes ? await gapsOf(ctx, members, range, args.minutes, tz) : {};
     const span = { tz, from: new Date(range.from).toISOString(), to: new Date(range.to).toISOString() };
     const only = members.length === 1 ? members[0] : undefined;
     if (!only || only.where !== 'here' || only.ownerId !== turnPerson(ctx.services.db, readChat(ctx))) {
       const busy = await membersBusy(ctx.services, members, range.from, range.to, tz, ctx.signal);
-      return json({ ...span, members: busy, ...gaps, note: 'Busy times: I read titles only of the person whose calendar it is, in a turn only they read.' });
+      return json({ ...span, members: busy, ...gaps, note: 'Busy times: I read titles only of the person whose calendar it is, in a turn only they read.', ...stale });
     }
     const list = calendar.list(only.ownerId, range.from, range.to);
     const entries = list.events.map((row) => {
@@ -116,9 +118,16 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     });
     const untrusted = entries.some((entry) => entry.source === 'connected');
     return json({ ...span, tz: list.tz, entries, ...gaps, ...(untrusted ? { note: UNTRUSTED_NOTE } : {}),
-      ...(list.staleSources.length ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}) });
+      ...(list.staleSources.length ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
   },
 });
+
+/** Said when a connected calendar could not be read just now (calendar.list). */
+function staleText(since: number | undefined, now: number, tz: string): string {
+  if (since === undefined) return 'A connected calendar was not read yet; its appointments may be missing (calendar.connect list says why).';
+  const at = wallOf(since, tz).date === wallOf(now, tz).date ? clockText(since, tz) : fullDateTime(since, tz);
+  return `A connected calendar could not be read just now: its entries may be from ${at} (calendar.connect list says why).`;
+}
 
 /**
  * The person's connected calendars (ICS addresses, Google, Microsoft, CalDAV), set up by the agent: list them, add an ICS
@@ -129,13 +138,13 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
  * address or token. 'google' / 'microsoft' without a client of their own answer with the ICS way (GOOGLE_ICS_WAY,
  * MICROSOFT_ICS_WAY).
  */
-const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google' | 'microsoft' | 'caldav'; url?: string; label?: string; sourceId?: string; room?: string; address?: string; password?: string; server?: string; user?: string }>({
+const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sync' | 'google' | 'microsoft' | 'caldav' | 'writer'; pc?: string; cutOff?: boolean; url?: string; label?: string; sourceId?: string; room?: string; address?: string; password?: string; server?: string; user?: string }>({
   name: 'calendar.connect',
   description: "Lists, adds, syncs or removes the person's and the rooms' connected calendars; once added, a calendar shows on the Tasks page and calendar.list reads it (calendar.meeting writes into the ones that can). Which way: Outlook.com / Microsoft 365 / Teams – 'microsoft' (a sign-in link for the person), else the calendar's published ICS address; iCloud (an app-specific password from appleid.apple.com), Fastmail, Nextcloud, GMX, web.de, Posteo, mailbox.org – 'caldav'; Google – 'google' (a sign-in link) when this app has the person's own Google client, else the secret address in iCal format (Google Calendar › Settings › the calendar › Integrate calendar), which I read where that Google account is signed in – the person's pane or their Chrome; anything else – add_ics with its https ICS address (read only).",
   inputSchema: {
     type: 'object',
     properties: {
-      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav'], description: "list (also room ids and, per calendar, meetingKinds: the links it makes – meet, teams; microsoft/google: configured, connected), add_ics, remove, sync, google or microsoft: a sign-in link for the person when this app can sign in there (list shows configured), or caldav: connect an account by address and app password." },
+      action: { type: 'string', enum: ['list', 'add_ics', 'remove', 'sync', 'google', 'microsoft', 'caldav', 'writer'], description: "writer: which of the person's PCs writes to a Google calendar (sourceId; without pc it shows who writes and why this PC may not; with pc it chooses that PC – every PC of the person must be on; when a PC that wrote before is not linked any more, cutOff must be true, and only once the person removed Autark's access in the Google account at myaccount.google.com/permissions or confirmed that PC is wiped; removing Autark's access also ends the new writer's sign-in, so the new writer PC must connect Google again before it writes – same Google account, so nothing else changes). list (also room ids and, per calendar, meetingKinds: the links it makes – meet, teams; microsoft/google: configured, connected), add_ics, remove, sync, google or microsoft: a sign-in link for the person when this app can sign in there (list shows configured), or caldav: connect an account by address and app password." },
       url: { type: 'string', maxLength: 2000, description: "An https ICS address – Google's secret iCal address and Outlook's published one work –, or a secret://<id> handle that holds it." },
       label: { type: 'string', maxLength: 80 }, sourceId: { type: 'string', maxLength: 100, description: 'For remove or sync; sync without it: all.' },
       room: { type: 'string', minLength: 1, maxLength: 80, description: 'The room it belongs to.' },
@@ -143,6 +152,8 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
       password: { type: 'string', maxLength: 200, description: "caldav: the app password as a secret://<id> handle only – the person (or secrets.save) stores it first; never the password itself." },
       server: { type: 'string', maxLength: 300, description: "caldav: the server when the address does not tell it (Nextcloud: https://cloud.example.com)." },
       user: { type: 'string', maxLength: 254, description: 'caldav: the login name when it is not the address.' },
+      pc: { type: 'string', maxLength: 100, description: "writer: the PC that writes to Google – its name, or 'this' for the PC this runs on." },
+      cutOff: { type: 'boolean', description: "writer: true only when the person said that a PC that wrote before and is not linked any more is cut off – Autark's access removed at myaccount.google.com/permissions, or that PC wiped." },
     },
     required: ['action'], additionalProperties: false,
   },
@@ -184,6 +195,12 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         case 'microsoft':
           if (!sources.microsoft().configured) return failure(`${MICROSOFT_ICS_WAY} add_ics takes it.`);
           return json({ ok: true, link: (await sources.connectMicrosoft()).authUrl, note: SIGN_IN_NOTE });
+        case 'writer': {
+          if (!args.sourceId) return failure('Give sourceId of a Google calendar (action "list" shows them).');
+          const pc = args.pc?.trim();
+          const status = pc ? sources.chooseWriter(args.sourceId, pc.toLowerCase() === 'this' ? undefined : pc, args.cutOff === true) : sources.writerStatus(args.sourceId);
+          return json({ ok: true, writer: status.writer?.name, thisPcWrites: status.canWrite, state: status.state, ...(status.reason ? { why: status.reason } : {}), pcs: status.pcs.map((one) => ({ name: one.name, thisPc: one.self, on: one.online })) });
+        }
         case 'caldav': {
           const address = args.address?.trim();
           if (!address) return failure("Give address: the account's e-mail address (or its login name with server).");
@@ -340,7 +357,14 @@ const meeting = defineTool<MeetingArgs>({
       }
       const id = args.id?.trim();
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
+      if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
+      const before = sources.row(id);
+      // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
+      if (args.action === 'change' && before && !before.readOnly && before.sourceId !== LOCAL_SOURCE_ID) {
+        if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");
+      }
       const row = sources.row(id);
+      if (args.action === 'change' && row && row.sourceId !== before?.sourceId) return failure('The event changed calendars. Nothing was changed. Find it again with calendar.list.');
       if (!row) return failure('No calendar entry with this id (calendar.list shows them).');
       if (row.sourceId === LOCAL_SOURCE_ID) return failure("This entry is in Autark's own calendar: a to-do with a time moves with tasks.update, an appointment on the Tasks page.");
       const cannot = row.readOnly ? sources.whyNot(row.sourceId) : undefined;

@@ -160,6 +160,10 @@ const platformGlobal = /\b(?:process|Buffer|document|navigator|localStorage|sess
 // it imports src/shared and its own folder only (packages: node: builtins only), and nothing in
 // src imports it.
 const cliDir = 'src/runtime/wf-cli/';
+// 3.1.161 (PHONE-ANSWER-DESIGN.md): a phone caller is a stranger – the phone leg (src/runtime/calls/phone/) gets narrow
+// injected inputs, never the runtime's services, a chat, a task, the agent dispatcher, the call rows or the chat voice.
+const phoneDir = 'src/runtime/calls/phone/';
+const PHONE_FORBIDDEN = [/^src\/runtime\/chat\//, /^src\/runtime\/tasks\//, /^src\/runtime\/contracts(\.ts|\/)/, /^src\/runtime\/calls\/live\/(bridge|voice-events)\.ts$/, /^src\/runtime\/calls\/call-log\.ts$/, /^src\/runtime\/calls\/voice\/voice-calls\.ts$/];
 
 /** Layer imports, file sizes, the wf-cli rules and shared code's platform globals. */
 export function layerProblems(files) {
@@ -188,6 +192,7 @@ export function layerProblems(files) {
       if (layers.includes(targetLayer) && !allowed[layer].includes(targetLayer)) problems.push(`${file}: imports ${spec} (${layer} → ${targetLayer} not allowed)`);
       if (inCli && !target.startsWith(cliDir) && !target.startsWith('src/shared/')) problems.push(`${file}: imports ${spec} (wf-cli may import shared and wf-cli only)`);
       if (!inCli && target.startsWith(cliDir)) problems.push(`${file}: imports ${spec} (wf-cli is a separate bundle; nothing imports it)`);
+      if (file.startsWith(phoneDir) && PHONE_FORBIDDEN.some((rule) => rule.test(target))) problems.push(`${file}: imports ${spec} (the phone leg gets injected inputs only – no services, chats, tasks, dispatcher or call rows)`);
     }
     if (layer === 'shared') {
       for (const match of codeOnly(text).matchAll(platformGlobal)) {

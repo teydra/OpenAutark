@@ -269,7 +269,7 @@ export class UpdateService {
     this.busy = true;
     this.timers.clear('restart');
     const message = password ? `Type your password in the system window to install ${version ?? 'the update'}.` : undefined;
-    this.emit({ status: 'installing', percent: 100, message, failure: undefined, restartAt: undefined });
+    this.emit({ status: 'installing', percent: 100, message, cancelled: undefined, failure: undefined, restartAt: undefined });
     let authorized: AuthorizedInstall | undefined;
     try {
       if (password) {
@@ -304,7 +304,7 @@ export class UpdateService {
     this.options.log?.(`update not installed (${refusal.next})`);
     if (refusal.next === 'redownload') this.emit({ status: 'error', failure: 'download', message: refusal.message });
     else if (refusal.next === 'manual') this.emit({ status: 'available', automaticInstall: false, needsPassword: undefined, failure: undefined, message: refusal.message });
-    else this.emit({ status: 'downloaded', failure: 'restart', message: refusal.message });
+    else this.emit({ status: 'downloaded', message: refusal.message, ...(refusal.quiet ? { cancelled: true, failure: undefined } : { failure: 'restart' }) });
   }
 
   /**
@@ -353,13 +353,13 @@ export class UpdateService {
     if (event === 'checking-for-update' && !this.value.availableVersion) this.emit({ status: 'checking', message: undefined, failure: undefined });
     if (event === 'update-available') {
       if (info.version !== this.value.availableVersion) this.options.log?.(`update available: ${info.version ?? 'unknown version'}`);
-      this.emit({ status: 'available', message: undefined, failure: undefined, availableVersion: info.version });
+      this.emit({ status: 'available', message: undefined, failure: undefined, cancelled: undefined, availableVersion: info.version });
       if (this.options.autoDownload() && this.value.automaticInstall && this.automaticFor(info.version)) this.pendingDownload = true;
     }
     if (event === 'update-not-available') this.emit({ status: 'current', availableVersion: undefined, percent: 0, message: undefined, failure: undefined });
     if (event === 'download-progress') this.emit({ status: 'downloading', percent: Math.max(0, Math.min(100, Math.round(info.percent ?? 0))) });
     if (event === 'update-downloaded') {
-      this.emit({ status: 'downloaded', percent: 100, restartAt: undefined, message: undefined, failure: undefined });
+      this.emit({ status: 'downloaded', percent: 100, restartAt: undefined, message: undefined, failure: undefined, cancelled: undefined });
       queueMicrotask(() => { void this.evaluateRestart(); });
     }
     // The updater reports a failed call twice (this event and the rejected call): the call's rejection is the one path.

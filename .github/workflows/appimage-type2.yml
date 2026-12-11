@@ -12,6 +12,9 @@ permissions:
 concurrency:
   group: appimage-type2-${{ github.ref }}
   cancel-in-progress: true
+env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
+
 jobs:
   build:
     runs-on: ubuntu-24.04

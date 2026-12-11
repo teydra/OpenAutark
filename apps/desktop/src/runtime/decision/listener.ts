@@ -1,4 +1,4 @@
-// MM10: createListener – the one-shot helper turn of engine-runner.ts with one recording (media.listen) on a model
+// MM10: createListener – the one-shot helper turn of run-on.ts (runOn, shared with models.ask) with one recording (media.listen) on a model
 // that hears audio (caps.audioIn; while the catalog does not say, a known listening family).
 // Recordings go through the compatible chat adapter (input_audio): compatible models, and
 // OpenAI API models, whose API speaks the same chat completions. B-058 G7: a plan CLI model whose
@@ -20,7 +20,8 @@ import { accountCharge } from '../../shared/model/charge.ts';
 import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { PAID_HINT, paidAllowed, paidCause, paidOffError, paidOffText } from '../accounts/paid-lock.ts';
-import { callSignal, routeHelper, runOnce, type EngineRunnerDeps } from './engine-runner.ts';
+import { routeHelper, type EngineRunnerDeps } from './engine-runner.ts';
+import { runOn } from './run-on.ts';
 
 export const NO_LISTENER = 'No connected model can listen to recordings. Connect one that hears audio in Settings › Models – for example Gemini (a Google API key or OpenRouter) or GPT-4o audio (an OpenAI API key); a local server works when its model hears audio.';
 const ONLY_PAID = 'listening to this recording would cost money beyond a plan';
@@ -143,22 +144,10 @@ export function createListener(deps: ListenerDeps): Listener {
     const account = deps.accounts.get(route.accountId);
     const model = deps.catalog.get(route.modelId);
     if (!account || !model || !hearing.has(model.id) || !canListen(account.id, model.model, providerEntries(deps))) throw new WorkforceError('unavailable', NO_LISTENER);
-    const paid = accountCharge(account) === 'paid';
-    if (paid && !allowPaid) {
-      const refused = paidOffError(ONLY_PAID, { purpose: 'listening', cause: 'pay_per_use', accountId: account.id });
-      throw new WorkforceError(refused.code, refused.message, { details: { ...refused.details, modelId: model.id, paid: false, billed: false } });
-    }
-    const result = await runOnce(deps, listenEngine(model), { account, model: model.model, effort: route.effort }, {
-      system, input: [{ type: 'text', text: prompt }, { type: 'audio', ...audio }], signal: callSignal(deps, signal),
+    const ran = await runOn(deps, route, {
+      system, input: [{ type: 'text', text: prompt }, { type: 'audio', ...audio }], allowPaid, purpose: 'listening', only: ONLY_PAID,
+      failed: 'The model could not listen to the recording.', engine: listenEngine(model), signal,
     });
-    const costUsd = result.usage?.costUsd;
-    if (result.stop !== 'done') {
-      const billed = (result.usage?.inputTokens ?? 0) + (result.usage?.outputTokens ?? 0) > 0;
-      const code = result.stop === 'interrupted' ? 'cancelled' : result.error?.code ?? 'internal';
-      throw new WorkforceError(code, result.error?.message ?? 'The model could not listen to the recording.', {
-        retryAfterMs: result.error?.retryAfterMs, details: { ...result.error?.details, modelId: model.id, paid, billed, ...(costUsd !== undefined ? { costUsd } : {}) },
-      });
-    }
-    return { text: result.text, modelId: model.id, paid, ...(costUsd !== undefined ? { costUsd } : {}) };
+    return { text: ran.text, modelId: ran.modelId, paid: ran.paid, ...(ran.costUsd !== undefined ? { costUsd: ran.costUsd } : {}) };
   };
 }
