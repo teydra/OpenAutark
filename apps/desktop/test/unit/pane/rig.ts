@@ -9,13 +9,14 @@ import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import type { SideBrowserCall } from '../../../src/shared/model/side-browser.ts';
 import type { DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { startBrowserView } from '../../../src/runtime/browser/view.ts';
 import { readSideTabs, sideTabsFile } from '../../../src/runtime/root/side-tabs.ts';
 import { record } from '../devices/sync-net.ts';
 import { memoryDb } from '../devices/fakes.ts';
 
 export interface Call { device: string; method: string; params: Record<string, unknown> }
 
-export function paneRig(options: { self?: string; pcs?: Array<[string, Partial<DeviceRecord>]>; online?: string[]; manager?: string; reply?: (call: Call) => unknown } = {}) {
+export function paneRig(options: { self?: string; pcs?: Array<[string, Partial<DeviceRecord>]>; online?: string[]; manager?: string; own?: string | null; reply?: (call: Call) => unknown } = {}) {
   const db = memoryDb();
   const repo = new DevicesRepo(db);
   const self = options.self ?? 'dev_tower';
@@ -42,7 +43,19 @@ export function paneRig(options: { self?: string; pcs?: Array<[string, Partial<D
     host: { sideBrowser: async (call: SideBrowserCall) => { opened.push(call); return { ok: true, tab: 'web-new' }; } },
     people: { list: () => people, nameOf: (id: string) => people.find((person) => person.id === id)?.name },
     org: { get: (id: string) => ({ id, name: 'Ada', ...(options.manager ? { managerId: options.manager } : {}) }) },
+    secrets: { redact: (text: string) => text },
+    bus: { emit: () => undefined },
+    log: { debug: () => undefined },
   } as unknown as RuntimeServices;
+  // The live view of agents' own browsers (what the pane draws from): every agent has one open at `own` (null: none open).
+  const own = options.own === undefined ? 'https://example.com/' : options.own;
+  const page = { url: () => own ?? '', title: async () => '' };
+  const browser = {
+    onChange: () => () => undefined,
+    takeovers: { onEnd: () => undefined, state: () => undefined },
+    viewOf: () => (own === null ? undefined : { tabs: [{ page, tab: 't1' }], active: page, context: {} }),
+  };
+  startBrowserView(() => services, browser as never);
   return {
     services, calls, opened, data, repo,
     spaces: () => readSideTabs(sideTabsFile(data)) ?? {},
