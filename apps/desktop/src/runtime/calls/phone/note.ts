@@ -18,7 +18,7 @@ export interface CallerNote {
   name: string | null;
   message: string;
   urgent: boolean;
-  /** The caller's own words after a "yes, but …" (kept as they said them): the note was confirmed with a correction. */
+  /** The caller's own words from the "but" of a "yes, but …" on (kept as they said them): the note was confirmed with a correction. */
   correction?: string;
   callerNumber: string | null;
   callKey: string;
@@ -56,19 +56,22 @@ export function confirms(line: string | undefined): boolean {
 }
 
 /** The "but" that turns a yes into a correction ("Ja, aber …", "stimmt, nur …", "right, except …"). */
-const BUT = /^(?:aber|nur|außer|ausser|allerdings|but|except|only|however)\b[\s,;:–—-]*/i;
+const BUT = /^(?:aber|nur|außer|ausser|allerdings|but|except|only|however)\b/i;
 
 /**
- * A yes that goes on with a "but": the caller's words after it, as they said them (plain text), else null. Only the
- * yes-words themselves may stand before the "but" – "Ja, passt, aber …" and "Yes. But …" count, a "but" deep in a
- * longer sentence ("Yes, call me after five, but not Friday") is part of the answer and stays a plain yes.
+ * A yes that goes on with a "but": the caller's words from the "but" on, as they said them (plain text), else null.
+ * The "but" word stays in: for außer/nur/except/only it is the correction ("Ja – außer Freitag" is not "Freitag").
+ * A "but" with nothing after it ("Ja, aber") has no correction and stays a plain yes. Only the yes-words themselves
+ * may stand before the "but" – "Ja, passt, aber …" and "Yes. But …" count; other words before it ("Ja, das stimmt,
+ * aber …") or a "but" deep in a longer sentence ("Yes, call me after five, but not Friday") keep it a plain yes.
  */
 export function correctionOf(line: string | undefined): string | null {
   if (!confirms(line)) return null;
   let rest = (line ?? '').trim().replace(/^[^\p{L}]+/u, '');
   for (let yes = YES.exec(rest); yes; yes = YES.exec(rest)) rest = rest.slice(yes[0].length).replace(/^[\s,.;:!?–—-]+/, '');
   const but = BUT.exec(rest);
-  return but ? plainCallerText(rest.slice(but[0].length), MESSAGE_MAX) || null : null;
+  if (!but || !/\p{L}|\p{N}/u.test(rest.slice(but[0].length))) return null;
+  return plainCallerText(rest, MESSAGE_MAX) || null;
 }
 
 export type NoteVerdict = 'kept' | 'kept-corrected' | 'not-confirmed' | 'not-a-note' | 'too-early' | 'already' | 'closed';

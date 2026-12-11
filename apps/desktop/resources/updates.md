@@ -6,7 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.55
-Phone answering: when a caller confirms the read-back with a "yes, but …" ("Ja, aber die Nummer ist …", "Yes but call after 5"), their words after the "but" now go into the note, word for word, as "Caller's correction" under the message; before, the note went out as confirmed and the correction was lost. A plain yes works as before. Nothing from an older version has to be repaired.
+Phone answering: when a caller confirms the read-back with a "yes, but …" ("Ja, aber die Nummer ist …", "Yes but call after 5"), their words from the "but" on now go into the note, word for word, as "Caller's correction" under the message; before, the note went out as confirmed and the correction was lost. A plain yes works as before. Nothing from an older version has to be repaired.
 
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.

@@ -152,20 +152,25 @@ test('the posted line: the caller\'s words as data, the number as unverified met
   assert.match(noteBody({ ...note, callerNumber: '+12025550123', urgent: true, name: 'Alex' }, 'de'), /Nummer: \+12025550123 \(vom Netz gemeldet, nicht geprüft\)\nDringend \(laut Anrufer\): ja/);
 });
 
-test('"yes, but …" is a yes with the caller\'s correction: their words after the but are kept as said, de and en (Vera, #554)', () => {
-  assert.equal(correctionOf('Ja, aber die Nummer ist 0664 555 0100'), 'die Nummer ist 0664 555 0100');
-  assert.equal(correctionOf('Yes but call after 5'), 'call after 5');
-  assert.equal(correctionOf('Yes. But call after 5.'), 'call after 5.', 'a speech-to-text full stop after the yes does not hide it');
-  assert.equal(correctionOf('Stimmt, nur nicht dringend'), 'nicht dringend');
-  assert.equal(correctionOf('Right, except the name is Sam'), 'the name is Sam');
-  assert.equal(correctionOf('Ja, genau, aber ohne Dringend'), 'ohne Dringend', 'several yes words before the but');
+test('"yes, but …" is a yes with the caller\'s correction: their words from the but on are kept as said, de and en (Vera, #554)', () => {
+  assert.equal(correctionOf('Ja, aber die Nummer ist 0664 555 0100'), 'aber die Nummer ist 0664 555 0100');
+  assert.equal(correctionOf('Yes but call after 5'), 'but call after 5');
+  assert.equal(correctionOf('Yes. But call after 5.'), 'But call after 5.', 'a speech-to-text full stop after the yes does not hide it');
+  assert.equal(correctionOf('Stimmt, nur nicht dringend'), 'nur nicht dringend');
+  assert.equal(correctionOf('Right, except the name is Sam'), 'except the name is Sam');
+  assert.equal(correctionOf('Ja, genau, aber ohne Dringend'), 'aber ohne Dringend', 'several yes words before the but');
+  // for außer/nur/except/only the but word is the correction itself (Vera on #683)
+  assert.equal(correctionOf('Ja – außer Freitag'), 'außer Freitag');
+  assert.equal(correctionOf('Ja nur kurz'), 'nur kurz');
+  assert.equal(correctionOf('Yes, only after five'), 'only after five');
   // a plain yes, a no, no line, and a "but" that is not the start of the answer stay as they were
-  for (const line of ['ja', 'Yes', 'Ja, genau.', 'Yes, call me after five, but not Friday', 'Ja, passt.', 'Nein, aber danke', 'No but yes', undefined, '']) assert.equal(correctionOf(line), null, String(line));
+  for (const line of ['ja', 'Yes', 'Ja, genau.', 'Yes, call me after five, but not Friday', 'Ja, passt.', 'Ja, das stimmt, aber nicht dringend', 'Nein, aber danke', 'No but yes', undefined, '']) assert.equal(correctionOf(line), null, String(line));
   // a but with nothing after it has no correction; the yes still stands
   assert.equal(correctionOf('Ja, aber'), null);
+  assert.equal(correctionOf('Yes, but …'), null);
   assert.equal(confirms('Ja, aber'), true);
   // caller words stay plain text here too
-  assert.equal(correctionOf('Yes but @all <b>call</b> me'), 'all b call /b me');
+  assert.equal(correctionOf('Yes but @all <b>call</b> me'), 'but all b call /b me');
 });
 
 test('a corrected yes keeps the correction in the note; the voice is told; the posted line marks it as the caller\'s', async () => {
@@ -177,10 +182,10 @@ test('a corrected yes keeps the correction in the note; the voice is told; the p
   c.phone.hangUp();
   await c.call.done;
   assert.equal(c.notes.length, 1);
-  assert.equal(c.notes[0].correction, 'call after 5.');
+  assert.equal(c.notes[0].correction, 'but call after 5.');
   assert.equal(c.notes[0].message, 'Please call me back about the invoice.', 'the voice\'s message is not rewritten');
-  assert.match(noteBody(c.notes[0], 'en'), /\n\nPlease call me back about the invoice\.\n\nCaller's correction \(verbatim\): call after 5\.$/);
-  assert.match(noteBody({ ...c.notes[0], correction: 'die Nummer ist 0664 555 0100' }, 'de'), /\n\nKorrektur des Anrufers \(wörtlich\): die Nummer ist 0664 555 0100$/);
+  assert.match(noteBody(c.notes[0], 'en'), /\n\nPlease call me back about the invoice\.\n\nCaller's correction \(verbatim\): but call after 5\.$/);
+  assert.match(noteBody({ ...c.notes[0], correction: 'aber die Nummer ist 0664 555 0100' }, 'de'), /\n\nKorrektur des Anrufers \(wörtlich\): aber die Nummer ist 0664 555 0100$/);
   const plain = await answered();
   plain.events().heard('Alex here, call me back.', 'caller:phone');
   plain.events().heard('Yes, that is right.', 'caller:phone');
