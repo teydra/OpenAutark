@@ -24,6 +24,7 @@ export const MOVED_TEXT = 'Stopped: the agent moved to another PC before this pa
 const GROUPS = 50;
 const BYTES = 3 * 1024 * 1024;
 const OPEN = ['pending', 'queued', 'running'] as const;
+/** Not `SELECT *`: account_id, device_id, route and mail_origin name this PC's own accounts, device and mailbox – they must not travel. */
 const RUN_COLUMNS = ['id', 'agent_id', 'conversation_id', 'task_id', 'trigger', 'engine', 'model', 'effort', 'status', 'started_at', 'ended_at', 'input_tokens',
   'output_tokens', 'cost_usd', 'error', 'summary', 'cost_basis', 'notional_usd', 'source', 'source_label', 'split_id', 'cached_tokens', 'model_calls', 'cache_write_tokens'];
 const FINAL = new Set(['done', 'failed', 'interrupted', 'unknown']);
@@ -63,7 +64,11 @@ export function splitsOf(s: RuntimeServices, agentId: string): SplitsWire | unde
         `SELECT id, run_id, seq, kind, name, data, effect_status, created_at FROM run_items WHERE name = ? AND kind = 'note' AND run_id IN (${marks(runs.length)})`,
         [ANSWER_ITEM, ...runs.map((run) => run.id as string)]) : [];
       const bytes = Buffer.byteLength(JSON.stringify([group, splits, runs, items])); // bytes, not characters: the answer frame counts bytes
-      if (wire.groups.length && size + bytes > BYTES) break;
+      if (bytes > BYTES) { // one group alone over the cap would fail the whole answer, record and notes included
+        s.log.warn('split group too big to move; it stays on this PC', { agentId, groupId: group.id, bytes });
+        continue;
+      }
+      if (size + bytes > BYTES) break;
       size += bytes;
       wire.groups.push({ ...group, parent_session: null }); // a native session of the old PC means nothing there
       wire.splits.push(...splits);

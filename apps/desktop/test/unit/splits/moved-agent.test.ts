@@ -62,6 +62,19 @@ test('a part that was still open in a snapshot (an older release answered it) co
   assert.deepEqual(next.lanes.started, []);
 });
 
+test('a group too big for the answer frame stays behind; the rest of the hand-over still goes', () => {
+  const old = world();
+  const groupId = splitAndEnd(old, [part('Read the logs')]);
+  old.lanes.end(old.splits.list({ groupId })[0].splits[0].id, 'done', { answer: 'One retry loop.' });
+  const big = splitAndEnd(old, [part('Dump the whole log')]);
+  const bigPart = old.splits.list({ groupId: big })[0].splits[0].id;
+  old.lanes.end(bigPart, 'done', { answer: 'Done.' });
+  old.services.db.run('UPDATE runs SET summary = ? WHERE split_id = ?', ['x'.repeat(4 * 1024 * 1024), bigPart]); // 4 MiB in one group
+  old.services.db.run('UPDATE split_groups SET created_at = created_at + 1000 WHERE id = ?', [big]); // the newest one
+  const wire = splitsOf(old.services, 'ag_ava');
+  assert.deepEqual(wire?.groups.map((group) => group.id), [groupId], 'the 4 MiB group is skipped, the older one travels');
+});
+
 test('only the moved agent\'s own groups are taken', () => {
   const { old } = movingAva();
   stopForMove(old.services, 'ag_ava');
