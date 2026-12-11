@@ -18,7 +18,8 @@ import type { ModelUse } from '../../shared/model/models-uses.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { functionStatus } from '../models/functions.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
-import { assertChargeAllowed, paidOffError } from '../accounts/paid-lock.ts';
+import { assertChargeAllowed, isPaidLock, paidOffError } from '../accounts/paid-lock.ts';
+import { goneWindow } from '../accounts/failure.ts';
 import { adapterFor } from './providers/index.ts';
 import { speechRetired } from './providers/openai.ts';
 import type { Generated, GenerationKind, GenerationRequest, MediaAdapter, MediaFetch } from './providers/types.ts';
@@ -196,6 +197,18 @@ export interface GenerateOptions {
   timeoutMs?: number;
 }
 
+/** How long a media model that answered "quota exceeded" stays out of the choice before one call tries it again. */
+export const NO_QUOTA_MS = 60 * 60_000;
+
+/** Records the model's own used-up window on its account (bookkeeping only: a failure to record never changes the call's error). */
+function noQuota(s: GenerateServices, target: MediaTarget, error: WorkforceError): void {
+  try {
+    const now = s.clock?.now() ?? Date.now();
+    const window = goneWindow(target.model, now, Math.max(error.retryAfterMs ?? 0, NO_QUOTA_MS));
+    if (window) s.accounts.updateLimits?.(target.account.id, window);
+  } catch { /* bookkeeping only */ }
+}
+
 /**
  * One generation on `target`: the request checked, the adapter called with the deadline, and – should the
  * adapter not end by itself – the call cut GRACE_MS after its deadline or after a stop (effect unknown:
@@ -237,7 +250,13 @@ export async function generateMedia(s: GenerateServices, target: MediaTarget, in
   try {
     return checkMade(target.kind, await Promise.race([job, forced]));
   } catch (error) {
-    if (error instanceof WorkforceError) throw error;
+    if (error instanceof WorkforceError) {
+      // 11.12.2026 (3.4.24 proof: "Images: Ready – Nano Banana 2 Lite" while every call answered 429): a provider's quota answer
+      // keeps that model out for this account for a while – Settings stops saying Ready and the next image model (or the plan's) is
+      // tried at once, like a used-up model window of a plan (accounts/failure.ts goneWindow).
+      if (error.code === 'rate_limited' && !isPaidLock(error)) noQuota(s, target, error);
+      throw error;
+    }
     throw new WorkforceError('unavailable', `${what} failed.`, reached('sent')); // an adapter's own failure: it may have been sent
   } finally {
     clearTimeout(deadline);

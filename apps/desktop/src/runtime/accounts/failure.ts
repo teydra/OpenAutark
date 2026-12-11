@@ -63,7 +63,9 @@ const SIGNED_OUT = /not signed in|not logged in|sign in|api key/i;
 /** Only the unambiguous message: "Codex is not installed or could not start." also covers a slow or crashed start. */
 const NOT_INSTALLED = /\bis not installed\.?$/i;
 
-export type AccountFailure = 'limit' | 'signed_out' | 'missing' | 'overload' | 'billing';
+export type AccountFailure = 'limit' | 'signed_out' | 'missing' | 'overload' | 'billing' | 'gone';
+/** 11.12.2026: how long a model the provider called gone (404 "no longer available to new users") stays out for that account – then one call tries it again. */
+export const GONE_MODEL_MS = 24 * 60 * 60_000;
 
 /** B-047 D10: the sign-in work of an account service instance (see the header); returns the detach function. */
 const attached = new WeakMap<object, ReloginService>();
@@ -81,6 +83,7 @@ export function accountFailure(result: EngineTurnResult): AccountFailure | undef
   if (result.stop === 'limit' || (result.stop === 'error' && result.error?.code === 'rate_limited')) return 'limit';
   if (result.stop !== 'error' || result.error?.code !== 'unavailable') return undefined;
   if (isPaidLock(result.error)) return 'overload'; // 30.11.2026: the cost lock's refusal (its words may name an API key): another account may go on
+  if (result.error.details?.modelGone === true) return 'gone'; // 11.12.2026: the provider says this model is not there for this account (engines/http/common.ts goneError)
   if (result.error.details?.billing === true) return 'billing'; // 06.12.2026: before SIGNED_OUT – the provider's words may say 'account'
   if (SIGNED_OUT.test(result.error.message)) return 'signed_out';
   return NOT_INSTALLED.test(result.error.message) ? 'missing' : 'overload';
@@ -103,6 +106,11 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   const failure = accountFailure(result);
   if (!failure) return undefined;
   if (isPaidLock(result.error)) return failure; // 30.11.2026 (feedback 3EF84743): the person's setting refused – nothing about the account changed
+  if (failure === 'gone') { // that model only: a used-up window of its own (like weekly-opus) keeps routing off it for a day; the account serves the others
+    const window = goneWindow(model, deps.clock.now());
+    if (window && deps.accounts.updateLimits) deps.accounts.updateLimits(account.id, window);
+    return failure;
+  }
   // Only Codex/Claude Code plans have a sign-in to repeat (Settings › Sign in), so only they get needs_login.
   const signIn = failure === 'signed_out' && account.auth === 'cli' && isPlanProvider(account.provider);
   const refusedKey = failure === 'signed_out' && (account.auth === 'api_key' || account.auth === 'env') && result.error?.details?.keyRefused === true;
@@ -144,6 +152,12 @@ export function recordAccountFailure(deps: FailureDeps, account: Account, model:
   const unverified = prior?.accountWideReadAt ? { ...prior, accountWideReadAt: undefined } : undefined;
   deps.accounts.markLimited(account.id, now + Math.max(MIN_COOLDOWN_MS, wait), daily ?? unverified);
   return failure;
+}
+
+/** The "1d-<model>" window of a model that is gone for the account; the scope is the id without the provider's prefix ("models/", "vendor/"), so every spelling of it matches. */
+export function goneWindow(model: string, now: number, forMs = GONE_MODEL_MS): AccountLimits | undefined {
+  const scope = (model.toLowerCase().split('/').pop() ?? '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return scope ? { windows: [{ name: `1d-${scope}`, windowMinutes: 1440, usedPercent: 100, resetsAt: now + forMs }], readAt: now, partial: true } : undefined;
 }
 
 /** AF-024: the used-up daily window a limit error names; `partial`, so it replaces no other reading (accounts/limits.ts). */

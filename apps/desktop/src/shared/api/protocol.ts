@@ -16,7 +16,7 @@ export const TOPICS_PER_CALL = 40;
  * identity-sync rebuild (the release after 0.3.23); a side that sends none is 1. The floor: runtime/devices/floor.ts.
  * 3 since identity-sync P8: a phone link carries the one frame set (shared/link/frames.ts) – PCs at 2 still link with
  * PCs at 3 (the floor stays 2), a phone and a PC below 3 tell each other to update. 4 since 23.1.110 (11.12.2026): a
- * synced change carries the picture it was made on (`b`); PCs below 4 link only for their update (floor.ts).
+ * synced change carries its logical time (`l`, shared/stamp.ts compareVersions); PCs below 4 link only for their update (floor.ts).
  */
 export const LINK_PROTOCOL = 4;
 

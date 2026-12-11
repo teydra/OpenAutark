@@ -17,6 +17,7 @@ import { routesFor } from '../media/generate-route.ts';
 import { GENERATION_KINDS, type GenerationKind } from '../media/providers/types.ts';
 import { functionStatus } from '../models/functions.ts';
 import { loginName } from '../../shared/model/models-uses.ts';
+import { windowApplies, windowScope } from '../../shared/model/plan-quota.ts';
 import { hearingLogin } from '../voice/hear-file.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { isInstalled } from '../voice/local/store.ts';
@@ -72,7 +73,18 @@ function makeFact(s: Services, kind: GenerationKind, offers: readonly LocalSpeec
     const fetch = voices.find((offer) => offer.recommended) ?? voices[0];
     return installed ? { via: 'local', installed: true } : { via: 'local', installed: false, ...(fetch ? { id: fetch.id, downloadMb: fetch.downloadMb } : {}) };
   }
-  return { via: 'none', off: false };
+  return { via: 'none', off: false, ...noQuotaOf(s, kind) };
+}
+
+/** 11.12.2026 (3.4.24): a model of this kind that answered "quota exceeded" lately (media/generate.ts noQuota) – the row says so instead of "not set up". */
+function noQuotaOf(s: Services, kind: GenerationKind): { noQuota: string } | Record<string, never> {
+  const now = quiet(() => s.clock.now(), Date.now());
+  const models = quiet(() => s.catalog.list(), [] as ModelInfo[]).filter((model) => model.available && model.functions?.includes(FUNCTION_OF[kind]));
+  for (const account of quiet(() => s.accounts.list(), [] as Account[])) {
+    const blocked = models.find((model) => model.provider === account.provider && (account.limits?.windows ?? []).some((window) => windowScope(window.name) !== undefined && window.usedPercent >= 100 && (window.resetsAt ?? 0) > now && windowApplies(window.name, model.model)));
+    if (blocked) return { noQuota: blocked.name };
+  }
+  return {};
 }
 
 /** Everything abilityList needs, read now. */
