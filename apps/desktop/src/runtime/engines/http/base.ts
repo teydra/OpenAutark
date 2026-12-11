@@ -18,6 +18,7 @@
 // Never: stores keys, puts them in events/errors, or retries a tool call.
 
 import { KEY_MISSING } from '../../../shared/model/providers.ts';
+import { WorkforceError } from '../../../shared/errors.ts';
 import { promises as fsp } from 'node:fs';
 import type { Account, EngineId } from '../../../shared/model/providers.ts';
 import type { AccountCheck, CacheTokens, Engine, EngineCaps, EngineEvent, EngineModel, EngineTurnInput, EngineTurnResult } from '../types.ts';
@@ -27,6 +28,9 @@ import { ToolNames, addCache, safeCall, outputText, isRecord } from '../shared.t
 import { localRuntime } from '../provider-outage.ts';
 import { streamFetch } from './stream-fetch.ts';
 import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
+
+/** 11.12.2026 (follow-up to #596): the account service refused the stored key itself (a card or payment entry, accounts/connect.ts refuseCard) – no request was made. */
+const isCardKeyRefusal = (error: unknown): error is WorkforceError => error instanceof WorkforceError && error.details?.keyRefused === true;
 
 /** A call the model chose before a steered message arrived is not started; the model re-checks it with the message. */
 export const NOT_RUN_STEERED = 'Not run: a new message from the person arrived. Read it and decide again before doing this.';
@@ -198,7 +202,9 @@ export abstract class HttpEngine implements Engine {
   }
 
   async checkAccount(account: Account): Promise<AccountCheck> {
-    const key = await this.deps.apiKey(account).catch(() => undefined);
+    let cardKey: string | undefined;
+    const key = await this.deps.apiKey(account).catch((error: unknown) => { if (isCardKeyRefusal(error)) cardKey = error.message; return undefined; });
+    if (cardKey) return { state: 'key_refused', message: cardKey }; // 11.12.2026 (follow-up to #596): a card or payment entry is no key – nothing is sent
     if (!key && this.keyRequired(account)) return { state: 'needs_login', message: KEY_MISSING };
     try {
       const models = await this.listModels(account);
@@ -220,6 +226,8 @@ export abstract class HttpEngine implements Engine {
       base = endpointFor(input.account);
       key = await this.deps.apiKey(input.account);
     } catch (error) {
+      // 11.12.2026 (follow-up to #596): a card or payment entry as the key fails like a refused one (accounts/failure.ts → key_refused); nothing was read or sent
+      if (isCardKeyRefusal(error)) return { text: '', stop: 'error', error: { code: 'unavailable', message: error.message, details: { keyRefused: true } } };
       return { text: '', stop: 'error', error: { code: 'bad_request', message: error instanceof Error ? error.message : 'Invalid connection.' } };
     }
     if (!key && this.keyRequired(input.account)) return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Add an API key for this connection.' } };

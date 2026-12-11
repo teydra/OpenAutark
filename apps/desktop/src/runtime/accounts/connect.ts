@@ -48,12 +48,17 @@ export function mustFit(key: string | undefined, target: Pick<Account, 'provider
   if (problem) throw new WorkforceError('bad_request', problem);
 }
 
+/** What a card or Payment entry named as a model key is told – for anyone, in any mode. */
+export const NOT_A_KEY = 'That secret is a card or payment entry, not an API key. Pick the API key instead.';
+
 /**
  * `SecretPort.read` over the vault's `use`: the app's own read (no `as`) gets the value or undefined; a read made for an agent (`as`)
  * is judged by the vault like web.fetch's or shell.exec's handle – a refusal (Secure mode: card data) is thrown, never turned into "no value".
+ * `isCard(id)`: card data (security/policy.ts isPayment) is refused first, with `keyRefused` – a turn or check marks the account like a refused key.
  */
-export function vaultReader(use: (id: string, agentId: string) => Promise<string>, ownId: string): SecretPort['read'] {
+export function vaultReader(use: (id: string, agentId: string) => Promise<string>, ownId: string, isCard: (id: string) => boolean): SecretPort['read'] {
   return async (id, as) => {
+    if (isCard(id)) throw new WorkforceError('bad_request', NOT_A_KEY, { details: { keyRefused: true } }); // 11.12.2026 (follow-up to #596): the one place – card data is no model key, for anyone, in any mode; before the read, outside the try, so nothing is read and nothing swallows it
     try { return await use(id, as ?? ownId); }
     catch (error) { if (as && error instanceof WorkforceError && error.code === 'forbidden') throw error; return undefined; }
   };
