@@ -10,7 +10,7 @@
 // Owns: these pure translations. Never: keeps, logs or shows a value, or talks RPC itself (the page passes the call).
 
 import { SYSTEM_ID } from '../../shared/ids.ts';
-import { SECRET_ROUTES, type SecretExportSummary, type SecretFileEntry, type SecretGroup, type SecretInfo } from '../../shared/model/security.ts';
+import { SECRET_ROUTES, type SecretExportSummary, type SecretFileEntry, type SecretGroup, type SecretInfo, type SecretRefused } from '../../shared/model/security.ts';
 import { fieldsOf } from './secret-groups.ts';
 
 const ROUTE_LABELS: Record<string, string> = { logins: 'Logins', payment: 'Payment', keys: 'Keys and tokens', servers: 'Servers', notes: 'Notes' };
@@ -98,4 +98,31 @@ export async function deleteEntries(
 export function exportNote(result: SecretExportSummary): { title: string; body: string } {
   const skipped = result.skipped ? ` ${result.skipped} skipped (a group of free fields, or a value this PC cannot read).` : '';
   return { title: `${result.count} ${result.count === 1 ? 'entry' : 'entries'} exported`, body: `${result.file} – it holds every value in plain text.${skipped}` };
+}
+
+/** Most lines the page shows for entries a linked PC refused; the rest is one more line. */
+export const MAX_REFUSED_LINES = 5;
+
+/**
+ * 23.1.77: one quiet line per entry (and PC) a linked PC refuses for good – its name, what is wrong in plain words (a
+ * login or card without fields, else "could not be stored there"; never the PC's own error text) and the way out. The
+ * entry syncs again by itself once it changes. Pure; an entry that is not here (deleted since) has no line.
+ */
+/** The notes a linked PC's refusals show, each with a key that is its entry's id and the device (two entries of one name stay two rows). */
+export function refusedNotes(refused: readonly SecretRefused[], entries: readonly CatalogEntry[], secrets: readonly SecretInfo[]): Array<{ key: string; text: string }> {
+  const notes: Array<{ key: string; text: string }> = [];
+  for (const { id, devices } of refused) {
+    const entry = entries.find((one) => one.id === id && one.type !== 'missing');
+    if (!entry) continue;
+    const empty = entry.type === 'group' && fieldsOf(entry.group, secrets).length === 0;
+    for (const device of devices) {
+      notes.push({ key: `${id}/${device}`, text: empty ? `1 secret was not copied to ${device}: ${entry.name} has no fields – fill it in or delete it.` : `1 secret was not copied to ${device}: ${entry.name} could not be stored there – change it or delete it.` });
+    }
+  }
+  return notes.length > MAX_REFUSED_LINES ? [...notes.slice(0, MAX_REFUSED_LINES), { key: 'more', text: `${notes.length - MAX_REFUSED_LINES} more secrets were not copied to another PC.` }] : notes;
+}
+
+/** The same notes as text lines (the catalog's words, for tests and plain readers). */
+export function refusedLines(refused: readonly SecretRefused[], entries: readonly CatalogEntry[], secrets: readonly SecretInfo[]): string[] {
+  return refusedNotes(refused, entries, secrets).map((note) => note.text);
 }

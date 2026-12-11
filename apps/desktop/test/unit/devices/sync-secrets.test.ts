@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { WorkforceError } from '../../../src/shared/errors.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { fakeHost } from './fakes.ts';
+import { refusedBy } from '../../../src/runtime/devices/sync/refusals.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 const KEY = 'sk-live-9f8e7d6c5b4a';
@@ -117,11 +118,17 @@ test('an entry the other device refuses for good is not sent again and again –
   assert.equal(notices.length, 1, 'one notice');
   assert.ok(JSON.stringify(notices).includes('Odd key') && JSON.stringify(notices).includes(odd.id), 'it names the entry');
   assert.ok(!all(b, net).includes(KEY) && !all(a, net).includes(KEY), 'and no value');
+  const where = refusedBy(a.h.services, 'secrets'); // the sender's person is told which entry was not copied, and where (Settings › Secrets)
+  assert.deepEqual(where.map((item) => item.id), [odd.id], 'the sender knows the refused entry');
+  assert.equal(where[0].devices.length, 1, 'and the one PC that refused it');
+  assert.deepEqual(refusedBy(b.h.services, 'secrets'), [], 'the refusing PC has nothing to show: it never held the entry');
+  assert.ok(!all(a, net).includes(KEY) && !JSON.stringify(a.h.db.all("SELECT * FROM kv WHERE ns = 'sync.refused'")).includes('Odd key'), 'the notice keeps no value and no name');
 
   refused.mode = 'off'; // the entry was corrected on A: a new version
   await a.vault.save({ id: odd.id, label: 'Odd key', kind: 'api_key', value: 'corrected-value' });
   for (let i = 0; i < 6; i++) await settle();
   assert.equal(await b.vault.use(odd.id, 'ag_test'), 'corrected-value', 'the changed entry is tried again and arrives');
+  assert.deepEqual(refusedBy(a.h.services, 'secrets'), [], 'and its notice is gone with the correction');
 });
 
 test('a fault that may pass (the keychain failed) keeps its retries', async () => {
@@ -140,6 +147,7 @@ test('a fault that may pass (the keychain failed) keeps its retries', async () =
   assert.ok(await a.sync.catchUp('dev_b'));
   for (let i = 0; i < 6; i++) await settle();
   assert.equal(await b.vault.use(busy.id, 'ag_test'), 'busy-value', 'it arrives once the fault is gone');
+  assert.deepEqual(refusedBy(a.h.services, 'secrets'), [], 'a fault that may pass is never shown as a refusal');
 });
 
 test('a link-up cut after its first page of secrets sends no further page; the next one resends from the vector', async () => {

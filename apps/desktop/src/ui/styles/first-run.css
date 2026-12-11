@@ -113,3 +113,7 @@
 /* 02.12.2026: the usage count's line (no tick) sits a little below the ticks */
 .first-run-note.first-run-usage { margin-top: 8px; }
 .first-run-note.first-run-secure-note { scroll-margin-bottom: 112px; /* clears the phone layout's sticky buttons */ display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 8px; color: var(--text); }
+
+/* The old-data questions under the Welcome card (onboarding/OldDataChoices.tsx) */
+.first-run-old { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.first-run-old-title { margin: 0; color: var(--text); font-size: calc(14px * var(--ui-text, 1)); font-weight: 600; }

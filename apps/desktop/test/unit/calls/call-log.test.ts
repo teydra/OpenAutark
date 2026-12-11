@@ -32,17 +32,30 @@ const PHONE_DEVICE = { key: 'dev_phone', name: 'Pixel' };
 /** 3.1.91: a line of a call carries its id (the voice and turn-finish.ts mark it); an unmarked row stays the chat's. */
 const of = (id: string, participant = 'device:pc', name = 'laptop') => ({ meta: { call: { id, participant, name } } });
 
+/** Timers that run only when the test says (the grace of a closed connection, 3.1.237). */
+function fakeTimers() {
+  const tasks = new Map<number, () => void>();
+  let next = 0;
+  return {
+    set: (fn: () => void) => { tasks.set(++next, fn); return next; },
+    clear: (handle: unknown) => { tasks.delete(handle as number); },
+    run: () => { for (const [key, fn] of [...tasks]) { tasks.delete(key); fn(); } },
+    pending: () => tasks.size,
+  };
+}
+
 function setup() {
   const h = harness();
   h.org.add(agent('ag_jonas', 'Jonas'));
   h.org.add(agent('ag_mia', 'Mia'));
   const chat = h.chats.create({ agentIds: ['ag_jonas', 'ag_mia'], createdBy: HUMAN_ID, lead: 'ag_jonas' });
   Object.assign(h.services, { settings: { get: () => ({ profile: { name: 'Gerd' } }) } });
-  const log = new CallLog(() => h.services as RuntimeServices);
+  const timers = fakeTimers();
+  const log = new CallLog(() => h.services as RuntimeServices, timers);
   const record = (callId: string): CallRecord => h.chats.messages(chat.id, { limit: 200 }).map((m) => callRecord(m)).find((call) => call?.id === callId)!;
   const say = (body: string, extra: Partial<Parameters<typeof h.chats.send>[0]> = {}) => h.chats.send({ conversationId: chat.id, body, authorId: HUMAN_ID, authorKind: 'human', ...extra });
   const answer = (agentId: string, body: string, extra: Partial<Parameters<typeof h.chats.send>[0]> = {}) => h.chats.send({ conversationId: chat.id, body, authorId: agentId, authorKind: 'agent', ...extra });
-  return { ...h, chat, log, record, say, answer };
+  return { ...h, chat, log, timers, record, say, answer };
 }
 
 test('calls.start: one quiet row per chat, returned again while open; an unknown chat is not found', () => {
@@ -424,7 +437,8 @@ test('rpc: the person\'s second device joins and gets the sound, the first stays
   const f = rpcFixture({ table });
   t.after(f.cleanup);
   f.org.add(agent('ag_jonas', 'Jonas'));
-  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener });
+  const timers = fakeTimers();
+  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener, timers });
   t.after(() => stopCalls(f.services));
   const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
   const owner = new TestClient(f.server, OWNER);
@@ -439,6 +453,7 @@ test('rpc: the person\'s second device joins and gets the sound, the first stays
   assert.deepEqual(bare(await owner.call('calls.start', { conversationId: chat.id, callId })), { callId, holder: '/device:pc' }, 'its Join takes the sound back');
   assert.deepEqual(record(callId).joined?.map((device) => device.participant), ['device:dev_phone']);
   phone.detach();
+  timers.run(); // its closed connection waits for it first (3.1.237)
   assert.deepEqual([record(callId).joined, record(callId).endedAt], [undefined, undefined], 'only the quiet phone left');
   await owner.call('calls.end', { callId });
   assert.ok(record(callId).endedAt !== undefined);
@@ -458,4 +473,85 @@ test('rpc: a group start without flags: the person\'s second device gets the sou
   const record = f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === callId)!;
   assert.equal(record.participant, 'device:dev_phone');
   assert.deepEqual(record.joined?.map((d) => d.participant), ['device:pc']);
+});
+
+test('a phone whose link closed and came back within the grace keeps its call (3.1.237: S9 call ended 17 s in when its direct link was dialed again)', () => {
+  const h = setup();
+  const S9 = { ...PHONE_DEVICE, personId: ME }; // the person's phone, as its connection proves it (a leg that is no person leaves at once)
+  const first = new AbortController();
+  const id = h.log.start(h.chat.id, S9, first.signal);
+  first.abort(); // the link closed ...
+  assert.equal(h.record(id).endedAt, undefined, 'the call waits');
+  assert.equal(h.timers.pending(), 1);
+  const second = new AbortController();
+  assert.equal(h.log.start(h.chat.id, S9, second.signal, id), id, '... and the device\'s next request comes on its new link: the same call');
+  assert.equal(h.timers.pending(), 0, 'the wait is over');
+  h.timers.run();
+  assert.equal(h.record(id).endedAt, undefined, 'still running after the old wait would have ended it');
+  second.abort(); // the new link closes for good
+  h.timers.run();
+  assert.ok(h.record(id).endedAt !== undefined, 'the new link ends the call as before');
+});
+
+test('a hang-up or a take clears the wait of a closed connection: nothing ends later', () => {
+  const h = setup();
+  const link = new AbortController();
+  const id = h.log.start(h.chat.id, { ...PHONE_DEVICE, personId: ME }, link.signal);
+  link.abort();
+  assert.equal(h.timers.pending(), 1);
+  h.log.end(id, PHONE_DEVICE.key); // calls.end
+  assert.equal(h.timers.pending(), 0);
+  assert.ok(h.record(id).endedAt !== undefined);
+});
+
+/** 3.1.237: a call of the person's phone in which nobody speaks – only the phone's link is closed and dialed again. */
+function silentPhoneCall(t: { after(fn: () => void): void }) {
+  const table = s1Table(); calls(table);
+  const f = rpcFixture({ table }); t.after(f.cleanup);
+  f.org.add(agent('ag_jonas', 'Jonas'));
+  const timers = fakeTimers();
+  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener, timers });
+  t.after(() => stopCalls(f.services));
+  const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
+  const record = (id: string) => f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === id)!;
+  return { f, timers, chat, record, link: new TestClient(f.server, PHONE) };
+}
+
+test('rpc: a phone\'s new connection takes its silent call up – no spoken line, no calls.start – and the call outlives the grace', async (t) => {
+  const s = silentPhoneCall(t);
+  const { callId } = await s.link.call<{ callId: string }>('calls.start', { conversationId: s.chat.id });
+  s.link.detach(); // the app killed the direct link that did not answer within 2 s ...
+  assert.equal(s.timers.pending(), 1, 'the call waits for the phone');
+  const again = new TestClient(s.f.server, PHONE); // ... and dialed again at once; it sends nothing into the call
+  assert.equal(s.timers.pending(), 0, 'the new connection took the leg up');
+  s.timers.run(); // 30 s and 1 ms of silence later
+  assert.equal(s.record(callId).endedAt, undefined, 'the call is still running');
+  again.detach(); // the phone leaves for good
+  s.timers.run();
+  assert.ok(s.record(callId).endedAt !== undefined, 'the last connection of the device closing still ends the call after the grace');
+});
+
+test('rpc: on a network change the phone\'s new connection comes up before its old one is found dead – the call goes on with the new one', async (t) => {
+  const s = silentPhoneCall(t);
+  const { callId } = await s.link.call<{ callId: string }>('calls.start', { conversationId: s.chat.id });
+  const again = new TestClient(s.f.server, PHONE); // the new link is up first ...
+  assert.equal(s.timers.pending(), 0, 'nothing waits yet');
+  s.link.detach(); // ... then the PC notices the old socket is dead
+  assert.equal(s.timers.pending(), 0, 'the leg went on with the new connection at once');
+  s.timers.run();
+  assert.equal(s.record(callId).endedAt, undefined, 'the call outlives the grace');
+  again.detach(); // the phone leaves for good
+  s.timers.run();
+  assert.ok(s.record(callId).endedAt !== undefined, 'its last connection closing still ends the call after the grace');
+});
+
+test('rpc: a phone that never comes back leaves its call after the grace; another device\'s new connection does not keep it', async (t) => {
+  const s = silentPhoneCall(t);
+  const { callId } = await s.link.call<{ callId: string }>('calls.start', { conversationId: s.chat.id });
+  s.link.detach();
+  const other = new TestClient(s.f.server, { kind: 'device', deviceId: 'dev_other' }); // a different device connects: not this leg's link
+  assert.equal(s.timers.pending(), 1, 'still waiting for the phone');
+  s.timers.run();
+  assert.ok(s.record(callId).endedAt !== undefined, 'the grace is over: the call ends');
+  other.detach();
 });
