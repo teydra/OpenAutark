@@ -23,6 +23,7 @@ import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
 import { conversationMap, shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
+import { isTaken } from '../../calls/accepted-call.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
 
@@ -37,9 +38,9 @@ export interface CallNoticeActions { answer(conversationId: string, callId: stri
 
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-/** The calls that ring on this device now (not where it already talks in that chat). */
+/** The calls that ring on this device now (not where it already talks in that chat, not a ring the page is answering). */
 export function ringingHere(calls: readonly LiveCall[], context: Pick<CallNoticeContext, 'now' | 'talking'>): LiveCall[] {
-  return calls.filter((call) => call.state === 'ringing' && (call.until ?? 0) > context.now && !context.talking(call.conversationId));
+  return calls.filter((call) => call.state === 'ringing' && (call.until ?? 0) > context.now && !context.talking(call.conversationId) && !isTaken(call.callId));
 }
 
 /**

@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.51
+Android: when you accept an AI's call on the phone's own ring screen, the app no longer shows a second ring screen (with its own sound) on top of the call in the seconds before the voice starts. Nothing from an older version has to be repaired.
+
 ## 0.3.49
 Updates on Linux (.deb): Settings › About has a "Check for updates" button. It asks for a new version right away instead of waiting for the next automatic check.
 Updates on Linux (.deb): the password window now says "Autark needs your password to install its update" and names the version, instead of a long system command. Before anything is installed, the system itself checks with the published Autark release on GitHub that the package is exactly that release and newer than the Autark you have; any other package is not installed. This check needs the internet: without it, Autark says the update could not be checked and offers the download with the terminal command.

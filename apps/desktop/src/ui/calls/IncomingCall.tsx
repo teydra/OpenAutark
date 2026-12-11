@@ -15,6 +15,7 @@ import { isMobile, knownAgentMap } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Icon } from '../lib/ui.tsx';
 import { answerCall, talking } from '../chat/call/CallHeader.tsx';
+import { isTaken } from './accepted-call.ts';
 import { demo, rings } from './call-live-store.ts';
 import { incomingView, ringingNow, type RingingCall } from './calls-page-model.ts';
 import { useNow } from './InCall.tsx';
@@ -42,7 +43,7 @@ export function acceptRing(call: RingingCall): void {
 export function IncomingCall() {
   const now = useNow();
   const [gone, setGone] = useState<readonly string[]>([]);
-  const call = ringingNow(rings.value, now, talking).find((entry) => !gone.includes(entry.callId));
+  const call = ringingNow(rings.value, now, talking).find((entry) => !gone.includes(entry.callId) && !isTaken(entry.callId));
   if (!call) return null;
   const view = incomingView(call);
   const hide = () => setGone([...gone, call.callId]);
