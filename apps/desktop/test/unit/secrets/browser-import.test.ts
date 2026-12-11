@@ -82,7 +82,7 @@ test('scan: every Chromium profile of Local State is its own direct source, name
     mkdirSync(path.join(t.home, '.mozilla', 'firefox'), { recursive: true });
     writeFileSync(path.join(t.home, '.mozilla', 'firefox', 'profiles.ini'), '[Profile0]\nPath=x\n');
     const withFirefox = scanBrowsers({ home: t.home, platform: 'linux' });
-    assert.deepEqual(withFirefox.at(-1), { id: 'firefox', browser: 'firefox', label: 'Firefox', method: 'guided', page: exportAddress('firefox') });
+    assert.deepEqual(withFirefox.at(-1), { id: 'firefox', browser: 'firefox', label: 'Firefox', method: 'guided', page: exportAddress('firefox'), dirs: [path.join(t.home, '.mozilla', 'firefox'), path.join(t.home, '.mozilla', 'firefox', 'Profiles')] });
     // Windows: the same kind of folder names the browser, but nothing is read directly there
     const win = path.join(t.home, 'AppData', 'Local');
     mkdirSync(path.join(win, 'Microsoft', 'Edge', 'User Data'), { recursive: true });
@@ -92,16 +92,34 @@ test('scan: every Chromium profile of Local State is its own direct source, name
   } finally { t.done(); }
 });
 
-test('listing opens and copies no Login Data: names from the folders only, until the person picks one', async () => {
+test('listing counts the logins of each profile without a key; no file path leaves the runtime and no copy stays', async () => {
   const t = chromeHome();
   try {
-    // not a database: a listing that opened or counted it would fail or drop the profile
-    writeFileSync(path.join(t.home, '.config', 'google-chrome', 'Default', 'Login Data'), 'never opened by a listing');
     const tmp = path.join(t.tmp, 'copies');
     const listed = await listBrowserSources({ home: t.home, platform: 'linux', tmp, keys: async () => { throw new Error('a list needs no key'); } });
-    assert.deepEqual(listed.map((s) => s.label), ['Chrome (Person 1)', 'Chrome (Work)']);
-    assert.ok(listed.every((s) => !('loginData' in s) && !('logins' in s)), 'no file path and no count leaves the runtime');
-    assert.equal(existsSync(tmp), false, 'nothing was copied');
+    assert.deepEqual(listed.map((s) => [s.label, s.logins]), [['Chrome (Person 1)', 2], ['Chrome (Work)', 1]], 'rows with a password only: no passkey-only row, no "never save" row');
+    assert.ok(listed.every((s) => !('loginData' in s) && !('dirs' in s)), 'no file path leaves the runtime');
+    assert.deepEqual(readdirSync(tmp), [], 'every copy is gone');
+    // a file that cannot be opened (Windows Chrome keeps its own locked) has no count: the list says "export needed"
+    writeFileSync(path.join(t.home, '.config', 'google-chrome', 'Default', 'Login Data'), 'not a database');
+    const broken = await listBrowserSources({ home: t.home, platform: 'linux', tmp });
+    assert.deepEqual(broken.map((s) => [s.label, s.logins]), [['Chrome (Person 1)', undefined], ['Chrome (Work)', 1]]);
+  } finally { t.done(); }
+});
+
+test('listing counts a guided browser too: Windows Chrome rows and Firefox logins.json entries, "export needed" when it cannot', async () => {
+  const t = chromeHome();
+  try {
+    const local = path.join(t.home, 'AppData', 'Local');
+    loginData(path.join(local, 'Google', 'Chrome', 'User Data', 'Default', 'Login Data'), [{ origin: 'https://win.example.test', user: 'a', password: lock('x', KEY) }, { origin: 'https://win2.example.test', user: 'b', password: lock('y', KEY) }]);
+    mkdirSync(path.join(local, 'Microsoft', 'Edge', 'User Data', 'Default'), { recursive: true });
+    writeFileSync(path.join(local, 'Microsoft', 'Edge', 'User Data', 'Default', 'Login Data'), 'locked');
+    const roaming = path.join(t.home, 'AppData', 'Roaming');
+    mkdirSync(path.join(roaming, 'Mozilla', 'Firefox', 'Profiles', 'abc.default'), { recursive: true });
+    writeFileSync(path.join(roaming, 'Mozilla', 'Firefox', 'profiles.ini'), '[Profile0]\nPath=x\n');
+    writeFileSync(path.join(roaming, 'Mozilla', 'Firefox', 'Profiles', 'abc.default', 'logins.json'), JSON.stringify({ logins: [{ id: 1 }, { id: 2 }, { id: 3 }] }));
+    const listed = await listBrowserSources({ home: t.home, platform: 'win32', env: { LOCALAPPDATA: local, APPDATA: roaming }, tmp: path.join(t.tmp, 'copies') });
+    assert.deepEqual(listed.map((s) => [s.id, s.logins]), [['chrome', 2], ['edge', undefined], ['firefox', 3]]);
   } finally { t.done(); }
 });
 

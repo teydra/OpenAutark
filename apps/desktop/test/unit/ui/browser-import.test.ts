@@ -21,8 +21,11 @@ const summary = (patch: Partial<SecretImportSummary>): SecretImportSummary => ({
 
 test('every direct source starts ticked, a guided one has an Export… button instead of a tick', () => {
   assert.deepEqual([...startTicks(sources)], ['chrome:Default', 'chrome:Profile_1']);
-  assert.equal(sourceText(sources[0]), 'Chrome (Person 1)', 'a name only: nothing is counted before the person picks');
-  assert.equal(sourceText(sources[2]), 'Firefox');
+  assert.equal(sourceText(sources[0]), 'Chrome (Person 1)', 'a direct source whose count failed shows its name only');
+  assert.equal(sourceText({ ...sources[0], logins: 12 }), 'Chrome (Person 1) · 12 logins');
+  assert.equal(sourceText({ ...sources[1], logins: 1 }), 'Chrome (Work) · 1 login');
+  assert.equal(sourceText(sources[2]), 'Firefox · export needed');
+  assert.equal(sourceText({ ...sources[2], logins: 0 }), 'Firefox · 0 logins');
 });
 
 test('Take all sends every direct source, Take selected the ticked ones; a guided source is never sent', () => {

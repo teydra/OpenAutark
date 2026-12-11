@@ -1,5 +1,5 @@
 // The first run's last card, "Bring in your saved passwords?" (owner 09.12.2026: after the safety choice, skippable):
-// the same panel as Settings › Secrets › Find browser passwords (settings/BrowserImportPanel.tsx) so the agents can sign in
+// the same panel as Settings › Secrets › Import from browsers (settings/BrowserImportPanel.tsx) so the agents can sign in
 // to sites for the person without asking each time. "Skip for now" is always there; it and Continue (once something came in)
 // end the layer the way About you used to: onboarding.start opens the Manager's chat, then the short spotlight tour runs.
 // Owns: this card. Never: reads a browser itself (the panel's RPCs do, on the person's click) or changes a setting.

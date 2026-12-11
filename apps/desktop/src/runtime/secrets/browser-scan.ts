@@ -2,7 +2,7 @@
 // browsers (Chrome, Chromium, Brave, Edge, Vivaldi, Opera) are read directly on Linux and Mac – every profile of Local State's
 // profile.info_cache is its own source – and are guided on Windows; Firefox is guided everywhere. The folders come from a
 // `home` and an environment passed in, so a test (or a proof) never looks at the real home. Nothing is opened but
-// Local State and a directory listing; no key is touched, no password read.
+// Local State and a directory listing; no key is touched, no password read (browser-count.ts counts the rows afterwards).
 // Owns: where to look and what it finds. Never: reads a Login Data, a password or a key.
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { exportAddress, type BrowserKind, type BrowserSource } from '../../share
 export interface ScanEnv { home: string; platform: NodeJS.Platform; env?: Record<string, string | undefined> }
 
 /** A found source with the file a direct read needs (never part of an RPC answer). */
-export interface FoundSource extends BrowserSource { loginData?: string }
+export interface FoundSource extends BrowserSource { loginData?: string; dirs?: string[] }
 
 const NAMES: Record<BrowserKind, string> = { chrome: 'Chrome', chromium: 'Chromium', brave: 'Brave', edge: 'Edge', vivaldi: 'Vivaldi', opera: 'Opera', firefox: 'Firefox' };
 export const browserName = (browser: BrowserKind): string => NAMES[browser];
@@ -69,7 +69,7 @@ function firefoxFolders(scan: ScanEnv): string[] {
 }
 
 /** The profiles of a Chromium user-data folder: its folder and the name the person gave it (Local State's info_cache), else the folder's own. */
-function profilesOf(dir: string): Array<{ folder: string; name: string }> {
+export function profilesOf(dir: string): Array<{ folder: string; name: string }> {
   const found = new Map<string, string>();
   try {
     const cache = (JSON.parse(readFileSync(path.join(dir, 'Local State'), 'utf8')) as { profile?: { info_cache?: Record<string, { name?: unknown }> } }).profile?.info_cache ?? {};
@@ -87,12 +87,12 @@ function profilesOf(dir: string): Array<{ folder: string; name: string }> {
 export function scanBrowsers(scan: ScanEnv): FoundSource[] {
   const out: FoundSource[] = [];
   const direct = scan.platform === 'linux' || scan.platform === 'darwin';
-  const guided = (browser: BrowserKind): FoundSource => ({ id: browser, browser, label: NAMES[browser], method: 'guided', page: exportAddress(browser) });
+  const guided = (browser: BrowserKind, dirs: string[]): FoundSource => ({ id: browser, browser, label: NAMES[browser], method: 'guided', page: exportAddress(browser), dirs });
   const folders = chromiumFolders(scan);
   for (const browser of new Set(folders.map(([kind]) => kind))) {
     const dirs = folders.filter(([kind, dir]) => kind === browser && existsSync(dir)).map(([, dir]) => dir);
     if (!dirs.length) continue;
-    if (!direct) { out.push(guided(browser)); continue; }
+    if (!direct) { out.push(guided(browser, dirs)); continue; }
     const profiles = dirs.flatMap((dir) => profilesOf(dir).map((profile) => ({ ...profile, dir })))
       .filter((profile) => existsSync(path.join(profile.dir, profile.folder, 'Login Data')));
     for (const profile of profiles) {
@@ -102,9 +102,10 @@ export function scanBrowsers(scan: ScanEnv): FoundSource[] {
       });
     }
   }
-  if (firefoxFolders(scan).some((dir) => existsSync(path.join(dir, 'profiles.ini')))) out.push(guided('firefox'));
+  const firefox = firefoxFolders(scan).filter((dir) => existsSync(path.join(dir, 'profiles.ini')));
+  if (firefox.length) out.push(guided('firefox', firefox.flatMap((dir) => [dir, path.join(dir, 'Profiles')]))); // Windows and Mac keep the profiles one folder deeper
   return out;
 }
 
 /** What the RPC and the panel see of a source: no file path. */
-export const publicSource = ({ loginData: _loginData, ...source }: FoundSource): BrowserSource => source;
+export const publicSource = ({ loginData: _loginData, dirs: _dirs, ...source }: FoundSource): BrowserSource => source;

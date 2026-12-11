@@ -56,7 +56,7 @@ export function problemText(problem: StartProblem, backups: readonly UpgradeBack
       return {
         title: 'Autark can’t open your computer’s password store',
         more: KEYRING_MORE,
-        body: ['Choose Try again. If it still doesn’t work, choose Help for setup steps.', 'Autark hasn’t opened your data.'],
+        body: ['Choose Try again. If it still doesn’t work, choose Help for setup steps.', 'Autark keeps your saved logins and keys in that store, so it needs one to start. It hasn’t opened your data.'],
       };
     case 'keyring_locked':
       return {

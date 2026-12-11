@@ -1,5 +1,5 @@
 // "Find browser passwords" (owner 09.12.2026): the pure rules of BrowserImportPanel.tsx, tested in
-// test/unit/ui/browser-import.test.ts – which sources start ticked, the row's text (names only), which sources a "Take" sends, the lines
+// test/unit/ui/browser-import.test.ts – which sources start ticked, the row text (name and login count), which sources a "Take" sends, the lines
 // an import leaves (the existing importLine, one per source, as for several files) and the reasons a browser gave for rows
 // it could not open.
 // Owns: these translations. Never: keeps, logs or shows a value, or talks RPC.
@@ -19,8 +19,11 @@ export function takeIds(sources: readonly BrowserSource[], ticked: ReadonlySet<s
   return directSources(sources).filter((source) => all || ticked.has(source.id)).map((source) => source.id);
 }
 
-/** A row's text: the name only ("Chrome (Work)") – no login count: counting needs the profile's Login Data copied, which waits for the person's click. */
-export const sourceText = (source: BrowserSource): string => source.label;
+/** A row's text: the name and what it holds ("Chrome (Work) · 12 logins"), or "export needed" when the browser keeps its file locked. */
+export function sourceText(source: BrowserSource): string {
+  if (source.logins === undefined) return source.method === 'guided' ? `${source.label} · export needed` : source.label;
+  return `${source.label} · ${source.logins} ${source.logins === 1 ? 'login' : 'logins'}`;
+}
 
 /** How long the export may wait before the panel says it cannot find the file and offers the file picker (the wait itself goes on). */
 export const QUIET_MS = 2 * 60_000;
@@ -43,6 +46,7 @@ export function takenFileLines(taken: { results: readonly SecretImportSummary[];
   const left = leftLine(taken.left);
   return [
     ...taken.results.map((result) => ({ text: importLine(result, 'browser', check), tone: 'ok' as const })),
+    ...reasonLines(taken.results).map((text) => ({ text, tone: 'muted' as const })),
     ...taken.files.map((file) => ({ text: fileLine(file), tone: file.kept ? 'error' as const : 'muted' as const })),
     ...(left ? [{ text: left, tone: 'error' as const }] : []),
   ];

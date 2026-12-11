@@ -75,6 +75,8 @@ export interface BrowserSource {
   method: 'direct' | 'guided';
   /** guided: the page Export… opens. */
   page?: string;
+  /** How many logins it holds, counted without opening any password; absent when that needs an export (Windows Chrome keeps its file locked). */
+  logins?: number;
 }
 
 /** What the guided export came to (secrets.browserExport): the import's results, or why none. */

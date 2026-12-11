@@ -17,7 +17,7 @@ import { exportInstruction, opensExportPage, type BrowserSource } from '../../sh
 import { bridge } from '../lib/platform.ts';
 import { errorText, rpc } from '../lib/rpc.ts';
 import { Button } from '../lib/ui.tsx';
-import { deletedLine, directSources, fileLine, leftLine, QUIET_LINE, QUIET_MS, sourceText, startTicks, takeIds, takenFileLines, takenLines, timeoutLine } from './browser-import.ts';
+import { deletedLine, directSources, fileLine, leftLine, QUIET_LINE, QUIET_MS, reasonLines, sourceText, startTicks, takeIds, takenFileLines, takenLines, timeoutLine } from './browser-import.ts';
 import { importLine } from './secret-groups.ts';
 
 interface Line { text: string; tone: 'muted' | 'error' | 'ok' }
@@ -108,6 +108,7 @@ export function BrowserImportPanel(props: {
         setExported((now) => new Set(now).add(source.id));
         setLines([
           { text: importLine(result, 'browser', check), tone: 'ok' },
+          ...reasonLines([result]).map((text) => ({ text, tone: 'muted' as const })), // why a row was skipped
           ...(file ? [{ text: fileLine(file), tone: file.kept ? 'error' as const : 'muted' as const }] : []),
           ...(others ? [{ text: others, tone: 'error' as const }] : []), // a second export file that is still there (the kept one has its own line)
         ]);
