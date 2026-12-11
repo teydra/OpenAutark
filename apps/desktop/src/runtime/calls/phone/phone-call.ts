@@ -49,6 +49,7 @@ export function phoneInstructions(agent: PhoneCallDeps['agent'], language: Phone
 
 const NOTE_SAID: Record<NoteVerdict, string> = {
   kept: 'The note is saved. It reaches the person after this call. Tell the caller so and say goodbye if they are done.',
+  'kept-corrected': 'The note is saved with the caller\'s own correction added word for word, marked as theirs. Tell the caller so and say goodbye if they are done.',
   'not-confirmed': 'Nothing was saved: the caller has not clearly confirmed the read-back yet. Read name and message back and ask "Shall I pass this on?" – hand it over again only after their yes.',
   'not-a-note': 'On this line I can only take a note. Tell the caller so and offer to take one.',
   'too-early': 'Nothing was saved: the caller has not said anything yet.',

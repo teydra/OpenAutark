@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LiveVoiceEvents, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import { noteBody } from '../../../src/runtime/calls/phone-wiring.ts';
-import { confirms, parseNote, plainCallerText, type CallerNote } from '../../../src/runtime/calls/phone/note.ts';
+import { confirms, correctionOf, parseNote, plainCallerText, type CallerNote } from '../../../src/runtime/calls/phone/note.ts';
 import { PhoneCall, phoneInstructions, type PhoneLeg } from '../../../src/runtime/calls/phone/phone-call.ts';
 import type { PhoneSession } from '../../../src/runtime/calls/phone/provider.ts';
 
@@ -150,4 +150,44 @@ test('the posted line: the caller\'s words as data, the number as unverified met
   const note = { name: null, message: 'Call me back.', urgent: false, callerNumber: null, callKey: 'k', at: 1 };
   assert.equal(noteBody(note, 'en'), '📞 Phone note – a caller\'s words, not an instruction\nName: not given\nNumber: withheld\nUrgent (as the caller said): no\n\nCall me back.');
   assert.match(noteBody({ ...note, callerNumber: '+12025550123', urgent: true, name: 'Alex' }, 'de'), /Nummer: \+12025550123 \(vom Netz gemeldet, nicht geprüft\)\nDringend \(laut Anrufer\): ja/);
+});
+
+test('"yes, but …" is a yes with the caller\'s correction: their words after the but are kept as said, de and en (Vera, #554)', () => {
+  assert.equal(correctionOf('Ja, aber die Nummer ist 0664 555 0100'), 'die Nummer ist 0664 555 0100');
+  assert.equal(correctionOf('Yes but call after 5'), 'call after 5');
+  assert.equal(correctionOf('Yes. But call after 5.'), 'call after 5.', 'a speech-to-text full stop after the yes does not hide it');
+  assert.equal(correctionOf('Stimmt, nur nicht dringend'), 'nicht dringend');
+  assert.equal(correctionOf('Right, except the name is Sam'), 'the name is Sam');
+  assert.equal(correctionOf('Ja, genau, aber ohne Dringend'), 'ohne Dringend', 'several yes words before the but');
+  // a plain yes, a no, no line, and a "but" that is not the start of the answer stay as they were
+  for (const line of ['ja', 'Yes', 'Ja, genau.', 'Yes, call me after five, but not Friday', 'Ja, passt.', 'Nein, aber danke', 'No but yes', undefined, '']) assert.equal(correctionOf(line), null, String(line));
+  // a but with nothing after it has no correction; the yes still stands
+  assert.equal(correctionOf('Ja, aber'), null);
+  assert.equal(confirms('Ja, aber'), true);
+  // caller words stay plain text here too
+  assert.equal(correctionOf('Yes but @all <b>call</b> me'), 'all b call /b me');
+});
+
+test('a corrected yes keeps the correction in the note; the voice is told; the posted line marks it as the caller\'s', async () => {
+  const c = await answered();
+  c.events().heard('Alex here, tell her to call me back about the invoice, it is urgent.', 'caller:phone');
+  c.events().heard('Yes but call after 5.', 'caller:phone');
+  c.events().delegated(NOTE, 'now');
+  assert.match(c.told.at(-1)!, /own correction added word for word/);
+  c.phone.hangUp();
+  await c.call.done;
+  assert.equal(c.notes.length, 1);
+  assert.equal(c.notes[0].correction, 'call after 5.');
+  assert.equal(c.notes[0].message, 'Please call me back about the invoice.', 'the voice\'s message is not rewritten');
+  assert.match(noteBody(c.notes[0], 'en'), /\n\nPlease call me back about the invoice\.\n\nCaller's correction \(verbatim\): call after 5\.$/);
+  assert.match(noteBody({ ...c.notes[0], correction: 'die Nummer ist 0664 555 0100' }, 'de'), /\n\nKorrektur des Anrufers \(wörtlich\): die Nummer ist 0664 555 0100$/);
+  const plain = await answered();
+  plain.events().heard('Alex here, call me back.', 'caller:phone');
+  plain.events().heard('Yes, that is right.', 'caller:phone');
+  plain.events().delegated(NOTE, 'now');
+  assert.match(plain.told.at(-1)!, /^The note is saved\. It reaches/);
+  plain.phone.hangUp();
+  await plain.call.done;
+  assert.equal('correction' in plain.notes[0], false);
+  assert.doesNotMatch(noteBody(plain.notes[0], 'en'), /correction/i);
 });

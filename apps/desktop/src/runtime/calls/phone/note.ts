@@ -18,6 +18,8 @@ export interface CallerNote {
   name: string | null;
   message: string;
   urgent: boolean;
+  /** The caller's own words after a "yes, but …" (kept as they said them): the note was confirmed with a correction. */
+  correction?: string;
   callerNumber: string | null;
   callKey: string;
   at: number;
@@ -53,7 +55,23 @@ export function confirms(line: string | undefined): boolean {
   return YES.test(text) && !NO.test(text);
 }
 
-export type NoteVerdict = 'kept' | 'not-confirmed' | 'not-a-note' | 'too-early' | 'already' | 'closed';
+/** The "but" that turns a yes into a correction ("Ja, aber …", "stimmt, nur …", "right, except …"). */
+const BUT = /^(?:aber|nur|außer|ausser|allerdings|but|except|only|however)\b[\s,;:–—-]*/i;
+
+/**
+ * A yes that goes on with a "but": the caller's words after it, as they said them (plain text), else null. Only the
+ * yes-words themselves may stand before the "but" – "Ja, passt, aber …" and "Yes. But …" count, a "but" deep in a
+ * longer sentence ("Yes, call me after five, but not Friday") is part of the answer and stays a plain yes.
+ */
+export function correctionOf(line: string | undefined): string | null {
+  if (!confirms(line)) return null;
+  let rest = (line ?? '').trim().replace(/^[^\p{L}]+/u, '');
+  for (let yes = YES.exec(rest); yes; yes = YES.exec(rest)) rest = rest.slice(yes[0].length).replace(/^[\s,.;:!?–—-]+/, '');
+  const but = BUT.exec(rest);
+  return but ? plainCallerText(rest.slice(but[0].length), MESSAGE_MAX) || null : null;
+}
+
+export type NoteVerdict = 'kept' | 'kept-corrected' | 'not-confirmed' | 'not-a-note' | 'too-early' | 'already' | 'closed';
 
 /** The note slot of one call. `post` is called at most once, after end(), with the confirmed note. */
 export class NoteSlot {
@@ -83,8 +101,9 @@ export class NoteSlot {
     if (!this.heard) return 'too-early';
     if (this.note) return 'already';
     if (!confirms(lastHeard)) return 'not-confirmed';
-    this.note = Object.freeze({ ...parsed, callerNumber: this.callerNumber, callKey: this.key, at: this.now() });
-    return 'kept';
+    const correction = correctionOf(lastHeard);
+    this.note = Object.freeze({ ...parsed, ...(correction ? { correction } : {}), callerNumber: this.callerNumber, callKey: this.key, at: this.now() });
+    return correction ? 'kept-corrected' : 'kept';
   }
 
   /** The call ended: the one note goes out, or nothing. 'posted' | 'none' | 'failed'; a second end does nothing. */
