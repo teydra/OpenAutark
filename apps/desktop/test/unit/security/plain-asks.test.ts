@@ -48,7 +48,7 @@ test('a shell ask without the agent\'s purpose names the program, in the person\
   // what a quoted argument holds is no program
   assert.equal(say('echo "rm -rf x; sudo reboot"', 'en'), 'I want to run echo on this PC.');
   // PowerShell (shell.exec on Windows)
-  assert.equal(say('Get-ChildItem C:\\Users | Select-Object Name', 'en'), 'I want to run get-childitem and select-object on this PC.');
+  assert.equal(say('Get-ChildItem C:\\Users | Select-Object Name', 'en'), 'I want to run Get-ChildItem and Select-Object on this PC.');
   for (const detail of [undefined, '', 'cd /tmp', '$HOME/x', '-rf']) assert.equal(say(detail, 'en'), 'I want to run a command on this PC.', String(detail));
   assert.equal(say(undefined, 'de'), 'Ich möchte einen Befehl auf diesem PC ausführen.');
 });
@@ -71,6 +71,12 @@ test('the sentence never names fewer or other programs than run: anything not re
     'Invoke-Expression "rm x"',
     '& $tool x',
     'export PATH=/tmp/bin:$PATH; ls',
+    'wsl.exe -d Ubuntu -e rm -rf /x',
+    'runas /user:admin cmd',
+    'python -c "import os; os.system(\'rm -rf x\')"',
+    'node -e "require(\'fs\').rmSync(\'x\')"',
+    'perl -e "unlink q(x)"',
+    'pwsh -Command "Remove-Item x"',
   ];
   for (const detail of generic) {
     assert.equal(commandPrograms(detail), undefined, detail);
@@ -79,6 +85,7 @@ test('the sentence never names fewer or other programs than run: anything not re
   }
   // a quoted program word is still that program: both are named, so nothing hides
   assert.deepEqual(commandPrograms('"rm" -rf / ; echo ok'), ['rm', 'echo']);
+  assert.deepEqual(commandPrograms('python build.py && node scripts/x.mjs'), ['python', 'node']); // a script file is named, inline code is not
 });
 
 test('the card\'s Trust switch follows the ask\'s language; Details is the same word in both', () => {

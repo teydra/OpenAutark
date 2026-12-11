@@ -3,7 +3,8 @@
 // splitter of its own – once as sh (Claude Code's Bash, macOS, Linux) and once as PowerShell (shell.exec on Windows):
 // a program is named only where both readings agree. The sentence must never name fewer or other programs than will
 // run (Vera on #654: `"rm" -rf / ; echo ok` must not read as "run echo"), so anything it cannot read for sure – a
-// substitution, a variable or wildcard as the program, eval, a shell inside the shell, find -exec, xargs, more than two
+// substitution, a variable or wildcard as the program, eval, a shell or launcher inside the shell (wsl, runas), inline code
+// (python -c, node -e), find -exec, xargs, more than two
 // programs – leaves the generic "run a command".
 // Owns: that reading. Never: decides a step or writes the sentence.
 
@@ -20,11 +21,16 @@ const WRAPPERS = new Set(['sudo', 'doas', 'env', 'nohup', 'nice', 'time', 'comma
 /** Words that run another command the sentence would hide, or change what a later name runs. */
 const HIDES = new Set([
   'sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'cmd', 'powershell', 'pwsh', 'eval', 'source', '.', 'xargs', 'parallel', 'watch', 'timeout',
-  'su', 'runuser', 'chroot', 'nsenter', 'ssh', 'iex', 'invoke-expression', 'invoke-command', 'icm', 'start-process', 'saps', 'start',
+  'su', 'runuser', 'chroot', 'nsenter', 'ssh', 'wsl', 'runas', 'iex', 'invoke-expression', 'invoke-command', 'icm', 'start-process', 'saps', 'start',
   'export', 'set', 'unset', 'alias', 'declare', 'typeset', 'local', 'readonly', 'trap', 'function', 'case', 'builtin', 'set-alias', 'new-alias', 'set-item', 'set-variable',
 ]);
 const EXEC_OPTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir']);
-const NAME = /^[a-z0-9][a-z0-9_.+-]{0,39}$/;
+/** Interpreters: `python build.py` is named, inline code (`python -c "…os.system('rm …')"`) is not readable. */
+const INTERPRETERS = new Set(['python', 'python3', 'python2', 'py', 'node', 'nodejs', 'deno', 'bun', 'perl', 'ruby', 'php', 'lua', 'osascript', 'rscript', 'tclsh', 'awk', 'gawk']);
+const INLINE_CODE = /^(-c|-e|-p|-r|--eval|--print|-command|-encodedcommand|-ec)(=|$)/i;
+const NAME = /^[a-z0-9][a-z0-9_.+-]{0,39}$/i;
+/** The name as typed, for the sentence: without its folder and `.exe` (commandName, lower case, is for the lists above). */
+const typed = (text: string): string => (text.replace(/^@/, '').split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|bat|com)$/i, '');
 
 type Reading = string[] | 'unreadable';
 
@@ -46,7 +52,8 @@ function programOf(statement: Statement): string | null | 'unreadable' {
     const name = commandName(text);
     if (NO_PROGRAM.has(name)) return null;
     if (HIDES.has(name) || !NAME.test(name)) return 'unreadable';
-    if (!WRAPPERS.has(name)) return name;
+    if (INTERPRETERS.has(name) && words.slice(i + 1).some((word) => INLINE_CODE.test(word.raw))) return 'unreadable';
+    if (!WRAPPERS.has(name)) return typed(text);
     i++;
     if (words[i]?.raw.startsWith('-')) return 'unreadable'; // `sudo -u x rm`: an option may take the next word
   }
