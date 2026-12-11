@@ -6,7 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.55
-Agents can now keep a window or region screenshot as evidence: computer.screenshot with saveTo writes exactly the PNG picture the agent sees to a file (only with a window or region, never the whole screen; a window picture holds only that window). agents.split_results now says its steps argument is a number from 1 to 30. Nothing from an older version has to be repaired.
+Agents can now keep a window or region screenshot as evidence: computer.screenshot with saveTo writes exactly the PNG picture the agent sees to a file (only with a window or region, never the whole screen; a window picture holds only that window, and says so when it is a screen copy instead). agents.split_results now says its steps argument is a number from 1 to 30. Nothing from an older version has to be repaired.
 
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.

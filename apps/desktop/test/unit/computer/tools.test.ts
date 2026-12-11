@@ -207,6 +207,24 @@ test('computer.screenshot saveTo: writes exactly the returned picture (PNG asked
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test('computer.screenshot: a window picture that is a screen copy (the window did not draw itself) says so, with or without saveTo', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'shot-'));
+  try {
+    let fromScreen = true;
+    const rig = computerRig({ screenshot: () => ({ data: Buffer.from('x').toString('base64'), mime: 'image/png', width: 6, height: 3, x: 0, y: 0, srcWidth: 6, ...(fromScreen ? { fromScreen: true } : {}) }) });
+    const sentence = 'The window did not draw itself, so this is a copy of the screen at its place – a window in front of it would show.';
+    const plain = await rig.run('computer.screenshot', { window: 7 });
+    assert.ok(plain.includes(`\n${sentence}`), 'one line of the result text');
+    const file = path.join(dir, 'w.png');
+    const saved = (await rig.run('computer.screenshot', { window: 7, saveTo: file })).split('\n');
+    assert.match(saved[0]!, /^Saved 6×3 PNG to /, 'the Saved line stays first');
+    assert.ok(saved.indexOf(sentence) > 0, 'the sentence follows it');
+    fromScreen = false;
+    assert.doesNotMatch(await rig.run('computer.screenshot', { window: 7, saveTo: file }), /did not draw itself/);
+    assert.doesNotMatch(await rig.run('computer.screenshot', { window: 7 }), /did not draw itself/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('computer.screenshot saveTo: its path is a write file of the gate (the verdicts match files.write in test/unit/security/tool-needs.test.ts), and the schema names the limits', () => {
   const shot = byName.get('computer.screenshot')!;
   assert.deepEqual([shot.needs?.files, shot.needs?.access, shot.needs?.gate], [['saveTo'], 'write', 'computer']);

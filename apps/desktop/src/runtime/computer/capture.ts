@@ -21,6 +21,8 @@ export interface Screenshot extends ShotGeometry {
   ocr?: Array<{ text: string; rect: [number, number, number, number] }>;
   /** B-080: a window picture of a window that is behind another one or off the screen (it draws itself; a click by coordinates hits what is in front). */
   covered?: boolean;
+  /** A window picture the window did not draw itself (PrintWindow failed): a copy of the screen at its place, where a window in front would show. */
+  fromScreen?: boolean;
   /** Host captures on a PC with several screens: all of them (by number) and which one the picture shows. */
   screens?: ScreenArea[];
   shown?: number | 'all';
@@ -42,7 +44,7 @@ export interface HelperShotInput {
 export async function helperShot(helper: HelperClient, input: HelperShotInput, at: number): Promise<Screenshot> {
   const target = { screen: input.display, hwnd: input.window, region: input.region };
   const quality = Math.min(95, Math.max(30, Math.round(input.quality ?? 70)));
-  const result = await helper.call<{ data: string; mime?: string; width: number; height: number; x: number; y: number; srcWidth: number; covered?: boolean }>('screenshot', {
+  const result = await helper.call<{ data: string; mime?: string; width: number; height: number; x: number; y: number; srcWidth: number; covered?: boolean; fromScreen?: boolean }>('screenshot', {
     ...target, maxEdge: input.maxEdge, quality, format: input.format ?? 'jpeg', secretLabel: SECRET_LABEL.source, // 22.11.2026: card, code and password fields painted black
   }, { signal: input.signal });
   const shot: Screenshot = {
@@ -55,6 +57,7 @@ export async function helperShot(helper: HelperClient, input: HelperShotInput, a
     source: 'helper',
     at,
     ...(result.covered === true ? { covered: true } : {}),
+    ...(result.fromScreen === true ? { fromScreen: true } : {}),
   };
   if (input.ocr) {
     const ocr = await helper.call<{ lines?: Array<{ text?: string; rect?: number[] }> }>('ocr', target, { signal: input.signal });
