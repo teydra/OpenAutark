@@ -2,28 +2,33 @@
 // results lived only in this PC's tables (splits, split_groups, the parts' runs and their 'Answer' items – none of them a
 // synced table), so the new PC could neither read the group ids nor show the results, and a part still waiting here would
 // have started on the old PC after the move. Now:
-// - stopForMove (agents/move.ts leaveHere, before the work stops): every part of the agent that has not ended is stopped with
-//   MOVED_TEXT through the normal stop (a running one is cut, a waiting one never starts – no second run of its side effects on
-//   any PC; the group settles with the parts that did end, so the origin hears of it as of any group).
+// - stopForMove (agents/move.ts leaveHere, before the work stops): every group of the agent that has not ended is stopped with
+//   MOVED_TEXT through the normal whole-group stop – a running part is cut, a waiting one never starts here, so no part runs on
+//   two PCs; the group ends 'stopped' and wakes nobody (its origin hears at the new PC, below).
 // - splitsOf (the hand-over answer, agents/move.ts serveHandover): the agent's newest groups with their parts, the parts' runs
 //   and the texts of their answers – the one canonical copy of a result (results.ts) – within BYTES.
 // - takeSplits (agents/move.ts arriveHere): writes them here – a group this PC already holds stays unless the incoming one ended
-//   later – and tells the app. A part that was still open in a snapshot (an older release answered it) comes in as stopped.
+//   later – and tells the app. 23.1.75: a group the move stopped goes on here: its parts the move cut or kept waiting are put back
+//   (reconcile.ts MOVED_AGAIN, the same put-back as after a restart – no attempt used, the part reads MOVED_NOTE and runs from its
+//   brief again; what it already did before the cut is done twice if it is not repeatable, which its note says) and the group runs
+//   again, so its results wake the agent here as any group's. A part still open in a snapshot of an older release comes in stopped.
 //   The parts' steps (digests) and native sessions stay on the old PC: a result text and what each part was and became travel.
-// Owns: these three steps. Never: starts or runs a part, decides where an agent runs, logs result text.
+// Owns: these three steps. Never: starts or runs a part (the split service does), decides where an agent runs, logs result text.
 
 import type { RuntimeServices } from '../contracts.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { upsert } from '../devices/sync/tables.ts';
 import type { Db } from '../db/database.ts';
+import { MOVED_AGAIN } from './reconcile.ts';
 
 /** Why a part that had not ended stopped when its agent moved (Split.error). */
-export const MOVED_TEXT = 'Stopped: the agent moved to another PC before this part ended. It did not run again; start it anew if it is still needed.';
+export const MOVED_TEXT = 'Stopped: the agent moved to another PC before this part ended.';
 /** At most this many groups travel (the newest) and this many bytes of rows and texts. */
 const GROUPS = 50;
 const BYTES = 3 * 1024 * 1024;
 const OPEN = ['pending', 'queued', 'running'] as const;
+const isOpenGroup = (status: unknown) => status === 'pending' || status === 'running';
 /** Not `SELECT *`: account_id, device_id, route and mail_origin name this PC's own accounts, device and mailbox – they must not travel. */
 const RUN_COLUMNS = ['id', 'agent_id', 'conversation_id', 'task_id', 'trigger', 'engine', 'model', 'effort', 'status', 'started_at', 'ended_at', 'input_tokens',
   'output_tokens', 'cost_usd', 'error', 'summary', 'cost_basis', 'notional_usd', 'source', 'source_label', 'split_id', 'cached_tokens', 'model_calls', 'cache_write_tokens'];
@@ -37,14 +42,10 @@ const marks = (count: number) => Array.from({ length: count }, () => '?').join('
 const isRow = (value: unknown): value is Row => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const text = (row: Row, column: string): string | undefined => (typeof row[column] === 'string' && row[column] ? row[column] as string : undefined);
 
-/** The agent leaves this PC: every part of it that has not ended stops now, as the system – waiting ones first, so nothing starts in their place. */
+/** The agent leaves this PC: its groups that have not ended stop now, as the system (the group ends 'stopped', its wake is dropped). */
 export function stopForMove(s: RuntimeServices, agentId: string): number {
   try {
-    if (!s.splits) return 0;
-    const open = s.db.all<{ id: string; status: string }>(`SELECT id, status FROM splits WHERE agent_id = ? AND status IN (${marks(OPEN.length)})`, [agentId, ...OPEN]);
-    let count = 0;
-    for (const split of [...open].sort((a, b) => Number(a.status === 'running') - Number(b.status === 'running'))) count += s.splits.stop({ splitId: split.id }, SYSTEM_ID, MOVED_TEXT);
-    return count;
+    return s.splits?.stop({ agentId }, SYSTEM_ID, MOVED_TEXT) ?? 0;
   } catch (error) {
     s.log.warn('parts not stopped for the move', { agentId, error: String(error) });
     return 0;
@@ -91,17 +92,22 @@ export function takeSplits(s: RuntimeServices, agentId: string, from: string, wi
     const { groups, splits, runs, items } = wire as unknown as SplitsWire;
     const now = s.clock.now();
     const took = new Set<string>();
+    let back = 0;
     s.db.tx(() => {
       for (const group of groups.filter((row) => isRow(row) && row.agent_id === agentId && text(row, 'id'))) {
         const mine = held(s.db, 'split_groups', group.id);
-        const open = group.status === 'pending' || group.status === 'running';
-        if (mine && !(mine.status === 'pending' || mine.status === 'running') && Number(group.ended_at ?? 0) <= Number(mine.ended_at ?? 0)) continue; // what is here is as new
+        if (mine && !isOpenGroup(mine.status) && Number(group.ended_at ?? 0) <= Number(mine.ended_at ?? 0)) continue; // what is here is as new
         const own = splits.filter((split) => isRow(split) && split.group_id === group.id && split.agent_id === agentId && text(split, 'id'));
-        upsert(s.db, 'split_groups', open ? { ...group, status: 'stopped', ended_at: group.ended_at ?? now } : group);
+        const cut = (split: Row) => split.status === 'stopped' && split.error === MOVED_TEXT;
+        const resume = group.status === 'stopped' && own.some(cut); // the move stopped it: it goes on here
+        upsert(s.db, 'split_groups', resume ? { ...group, status: 'running', ended_at: null } : isOpenGroup(group.status) ? { ...group, status: 'stopped', ended_at: group.ended_at ?? now } : group);
         for (const split of own) {
           const unended = OPEN.includes(split.status as typeof OPEN[number]);
-          upsert(s.db, 'splits', unended ? { ...split, status: 'stopped', ended_at: split.ended_at ?? now, error: MOVED_TEXT } : split);
+          // Put back like a restart: a part that had started does not count that attempt; one that never started just waits.
+          const again = cut(split) ? { ...split, status: 'pending', ended_at: null, error: Number(split.attempts) > 0 ? MOVED_AGAIN : null, attempts: Math.max(0, Number(split.attempts) - 1) } : undefined;
+          upsert(s.db, 'splits', resume && again ? again : unended ? { ...split, status: 'stopped', ended_at: split.ended_at ?? now, error: MOVED_TEXT } : split);
         }
+        if (resume) back++;
         const ids = new Set(own.map((split) => split.id));
         for (const run of runs.filter((row) => isRow(row) && row.agent_id === agentId && ids.has(row.split_id) && text(row, 'id') && !held(s.db, 'runs', row.id))) {
           upsert(s.db, 'runs', { ...run, status: FINAL.has(String(run.status)) ? run.status : 'unknown', device_id: from });
@@ -111,7 +117,8 @@ export function takeSplits(s: RuntimeServices, agentId: string, from: string, wi
       }
     });
     for (const id of took) for (const view of s.splits?.list({ groupId: id }) ?? []) s.bus.emit('split.upserted', view);
-    if (took.size) s.log.info('parts came with the agent', { agentId, from, groups: took.size });
+    if (back) s.splits?.reconcile(); // queues the ready parts of the groups that go on and starts them
+    if (took.size) s.log.info('parts came with the agent', { agentId, from, groups: took.size, goingOn: back });
     return took.size;
   } catch (error) {
     s.log.warn('parts that came with the agent not kept', { agentId, from, error: String(error) });

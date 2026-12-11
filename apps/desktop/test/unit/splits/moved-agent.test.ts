@@ -1,11 +1,14 @@
 // Feedback 0DEC6EB3 (23.1.75): an agent that moves to another PC takes its split groups with it – the group, its finished
-// results and an explicit end for every part that had not ended – and nothing of it starts again on either PC.
+// results – and a part still running or waiting is not lost: it is cut here and runs again from its brief on the new PC, once.
 // Owns: the hand-over of parts (splits/handover.ts) on two real split services. Never: the sync of the record (move.test.ts).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { MOVED_NOTE } from '../../../src/runtime/splits/reconcile.ts';
 import { MOVED_TEXT, splitsOf, stopForMove, takeSplits } from '../../../src/runtime/splits/handover.ts';
 import { part, splitAndEnd, world } from './fixture.ts';
+
+const told = (notes: Array<{ text: string }>) => notes.some((note) => note.text === MOVED_NOTE);
 
 /** Ava split three parts, one at a time: the first is done with a result, the second runs, the third waits. */
 function movingAva() {
@@ -17,18 +20,20 @@ function movingAva() {
   return { old, groupId, first, second, third };
 }
 
-test('a move stops the parts that have not ended – with the reason – and the group settles with the one that did', () => {
+test('a move stops the group: the running part is cut, the waiting one never starts here, and nobody is woken for it', () => {
   const { old, groupId, second, third } = movingAva();
+  old.wakes.claim('ag_ava'); // the wake of the part that ended is not what this checks
   assert.equal(stopForMove(old.services, 'ag_ava'), 2);
   const group = old.splits.list({ groupId })[0];
   assert.deepEqual(group.splits.map((split) => [split.status, split.error]), [['done', undefined], ['stopped', MOVED_TEXT], ['stopped', MOVED_TEXT]]);
-  assert.equal(group.status, 'settled', 'it ends like any group: its origin gets the results');
+  assert.equal(group.status, 'stopped');
   assert.ok(old.lanes.stopped.some((stop) => stop.splitId === second), 'the running part is cut');
-  assert.equal(old.lanes.started.includes(third), false, 'the waiting one never starts in its place');
+  assert.equal(old.lanes.started.includes(third), false, 'the waiting one never starts here');
+  assert.deepEqual(old.wakes.claim('ag_ava'), [], 'the group does not wake the agent on the PC it left');
 });
 
-test('the new PC reads the original group and its finished result, gets the stopped parts with their reason, and starts nothing', () => {
-  const { old, groupId } = movingAva();
+test('23.1.75: on the new PC the running part is put back and runs again from its brief, the waiting one after it, and the group wakes the agent there', () => {
+  const { old, groupId, second, third } = movingAva();
   stopForMove(old.services, 'ag_ava');
   const wire = JSON.parse(JSON.stringify(splitsOf(old.services, 'ag_ava'))); // as the peer channel carries it
 
@@ -36,17 +41,22 @@ test('the new PC reads the original group and its finished result, gets the stop
   assert.equal(takeSplits(next.services, 'ag_ava', 'dev_old', wire), 1);
   const group = next.splits.list({ groupId })[0];
   assert.equal(group.id, groupId, 'the same group id');
-  assert.deepEqual(group.splits.map((split) => split.status), ['done', 'stopped', 'stopped']);
-  const full = next.splits.results('ag_ava', { groupId });
-  assert.match(full, /The logs show one retry loop in the sender\./, 'agents.split_results shows the finished result');
-  assert.match(full, /agent moved to another PC/, 'and says why the other two did not end');
-  const pending = next.splits.pendingResults('ag_ava', 'ch_launch');
-  assert.match(pending?.text ?? '', /The logs show one retry loop/, 'the origin\'s next turn gets its "Split results" block');
-  assert.equal(next.splits.get(group.splits[0].id)?.group.id, groupId, 'a part id finds its group (agents.split_tell)');
+  assert.equal(group.status, 'running', 'the group goes on');
+  assert.deepEqual(group.splits.map((split) => split.status), ['done', 'running', 'queued'], 'the cut part runs again, the next one waits for its lane');
+  assert.deepEqual(next.lanes.started, [second], 'the part the move cut starts here');
+  const turn = next.lanes.turns[0];
+  assert.match(turn.notes[0].text, /^I have just split myself: /, 'from its brief');
+  assert.equal(turn.notes.at(-1)?.text, MOVED_NOTE, 'and it reads why it runs again');
+  assert.equal(next.splits.get(second)?.split.attempts, 1, 'the cut attempt does not count');
+  assert.match(next.splits.results('ag_ava', { groupId }), /The logs show one retry loop in the sender\./, 'the finished result came along');
 
-  next.splits.pump();
-  next.splits.reconcile();
-  assert.deepEqual(next.lanes.started, [], 'no part starts here');
+  next.lanes.end(second, 'done', { answer: 'The fix is in the sender.' });
+  assert.deepEqual(next.lanes.started, [second, third]);
+  assert.equal(told(next.lanes.turns[1].notes), false, 'a part that never started reads no restart line');
+  next.lanes.end(third, 'done', { answer: 'The docs are fine.' });
+  assert.equal(next.splits.list({ groupId })[0].status, 'settled');
+  assert.ok(next.wakes.claim('ag_ava').length > 0, 'the agent is woken here with the three results');
+  assert.match(next.splits.pendingResults('ag_ava', 'ch_launch')?.text ?? '', /The fix is in the sender\./);
   assert.equal(takeSplits(next.services, 'ag_ava', 'dev_old', wire), 0, 'a second hand-over of the same groups changes nothing');
 });
 
