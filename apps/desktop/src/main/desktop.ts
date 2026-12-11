@@ -424,8 +424,7 @@ export async function startDesktop(options: DesktopOptions): Promise<Desktop> {
       ...quitWake({ by: runMarks.by, call: (method, params) => link.rpc.call(method, params), start: { exe: process.execPath, script: sleeperScript(path.dirname(paths.runtime)), helper: wakeHelperExe(paths.root, platform), dataDir: paths.data, args: companyArgs(company), log: line => log.line(line) } }),
     }),
     armDueStart: () => armDueStart(settings.preferences().openAtLogin, runMarks.by, launcher), // B-044: next-due.json is settled once the runtime stops
-    appendSwitch: name => app.commandLine.appendSwitch(name), // shutdown.ts QUIT_SWITCHES: a SIGTERM that also kills the GPU process must not end in Chromium's own crash
-    quit: () => app.quit(), exit: () => app.exit(0), log,
+    appendSwitch: name => app.commandLine.appendSwitch(name), quit: () => app.quit(), exit: () => app.exit(0), log, // appendSwitch: shutdown.ts QUIT_SWITCHES
   }));
 
   nativeUpdater.on('before-quit-for-update', () => { desktopUpdates.markUpdateQuit(); mainWindow.letGo(); }); // an update closes windows first
