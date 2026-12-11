@@ -14,6 +14,7 @@ import type { SecuritySwitch } from '../../../shared/model/security-settings.ts'
 import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import type { GateResult, SecurityService } from '../../security/service.ts';
 import { isRecord } from '../shared.ts';
+import type { EngineEvent } from '../types.ts';
 
 /** How an engine reaches the service: built after the engines, so it is looked up at each turn (undefined: Trust mode as today). */
 export type SecurityLookup = () => SecurityService | undefined;
@@ -71,6 +72,31 @@ export interface NativeStep extends NativeTurn {
   ask?: AskAbout;
   fingerprint: string;
   signal?: AbortSignal;
+}
+
+/**
+ * Native steps that were held for the person's permission and let through (11.12.2026, task 24.4.44, after #478 did it for
+ * Autark's own tools): an engine runs its own tool after its permission callback and reports the result itself, so that
+ * result said nothing of the wait – and an agent could claim the step "ran straight away". The gate's `note` (the one text,
+ * security/wait-notes.ts) is kept under the step's call id and put first in that call's `tool_end` output, where the ledger
+ * and the person's view read the result. One instance per turn; `stamp` is the turn's emit filter.
+ */
+export class WaitedSteps {
+  private readonly notes = new Map<string, string>();
+
+  /** The gate's answer for the step `callId`: a note (held, or let through after an earlier "once") is kept for its result. */
+  note(callId: string | undefined, result: GateResult): void {
+    if (callId && result.ok && result.note) this.notes.set(callId, result.note);
+  }
+
+  /** The event itself; the `tool_end` of a step that waited gets the note as its first line (once). */
+  stamp(event: EngineEvent): EngineEvent {
+    if (event.type !== 'tool_end') return event;
+    const note = this.notes.get(event.callId);
+    if (!note) return event;
+    this.notes.delete(event.callId);
+    return { ...event, output: event.output ? `${note}\n${event.output}` : note };
+  }
 }
 
 /** The text a step gets when the gate itself failed: nothing ran. */

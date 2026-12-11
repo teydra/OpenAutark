@@ -180,7 +180,7 @@ export async function runCodexTurn(args: {
   secure?: CodexSecure; // Sicher-Runde 19.11.2026: Secure mode's sandbox and gate (approvals.ts)
 }): Promise<EngineTurnResult> {
   const { server, rpc, threadId, input, names, control } = args;
-  const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* UI listener errors never break a turn */ } };
+  const emit = (event: EngineEvent) => { try { input.onEvent(args.secure ? args.secure.gate.waited.stamp(event) : event); } catch { /* UI listener errors never break a turn */ } }; // 11.12.2026: a step the person held up says so first (native-gate.ts WaitedSteps)
   control.emit = emit; // B-080: setTurnModel reports the switch into this turn
   const texts = new Map<string, string>(); // agentMessage itemId → text (deltas, replaced by completed text)
   const done = new Set<string>(); // B-080: agentMessage items Codex completed – a sampling it dropped for a steered line or a stream retry never completes

@@ -17,7 +17,7 @@ import type { SecurityService } from '../../security/service.ts';
 import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import { isRecord, str } from '../shared.ts';
 import type { TurnAccess } from './isolation.ts';
-import { gateNative, nativeFingerprint, secureService, type NativeStep, type NativeTurn, type SecurityLookup } from './native-gate.ts';
+import { gateNative, nativeFingerprint, secureService, WaitedSteps, type NativeStep, type NativeTurn, type SecurityLookup } from './native-gate.ts';
 import { nativeNeed } from '../../security/native-needs.ts';
 
 export const APPROVAL_METHODS = new Set([
@@ -100,6 +100,8 @@ export class CodexGate {
   private readonly commands: Allow;
   private readonly signal: AbortSignal;
   private readonly files = new Map<string, string[]>(); // fileChange item id → its files (from item/started)
+  /** 11.12.2026 (task 24.4.44): the steps the person held up – the turn's events put the wait first in their results (turn.ts). */
+  readonly waited = new WaitedSteps();
 
   constructor(security: SecurityService, turn: NativeTurn, commands: Allow, signal: AbortSignal) {
     this.security = security;
@@ -126,6 +128,7 @@ export class CodexGate {
   async decide(method: string, params: Record<string, unknown>): Promise<{ response: Record<string, unknown>; refused?: string }> {
     const step = this.step(method, params);
     const result = step ? await gateNative(this.security, { ...step, ...this.turn, signal: this.signal }) : { ok: false as const, text: UNKNOWN_STEP };
+    this.waited.note(str(params.itemId) ?? str(params.callId), result); // the item's id is the call id its result comes under
     return { response: approvalResponse(method, params, result.ok, true), ...(result.ok ? {} : { refused: result.text }) };
   }
 
