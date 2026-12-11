@@ -28,7 +28,7 @@ fetch() { # fetch <url> <file>
   if command -v curl >/dev/null 2>&1; then
     curl -fL --retry 3 --progress-bar -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q --show-progress --tries=3 -O "$2" "$1"
+    wget -q --show-progress --progress=bar:force:noscroll --tries=3 -O "$2" "$1"
   else
     die 'curl or wget is needed.'
   fi
@@ -159,6 +159,7 @@ install_deb() {
   [ -n "$want" ] || die "SHA256SUMS.txt has no line for $asset."
   got=$(sha256sum "$work/$asset" | awk '{print $1}')
   [ "$got" = "$want" ] || die 'the download does not match its published checksum. Nothing was installed; run the line again.'
+  echo 'Checksum OK (SHA-256 matches the published value).'
   chmod 644 "$work/$asset"
 
   say 'Installing Autark. Linux asks for your password once.'
