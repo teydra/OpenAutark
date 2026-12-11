@@ -21,6 +21,7 @@ import { limitFromText } from '../quota-wait.ts';
 import { acpDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import type { SecurityService } from '../../security/service.ts';
 import { acpAllowed } from './permissions.ts';
+import { WaitedSteps } from '../codex/native-gate.ts';
 import { shellPhoneRefusal } from '../../files/shell-phone.ts';
 
 const CANCEL_GRACE_MS = 10_000;
@@ -100,7 +101,8 @@ export async function runAcpTurn(args: {
 }): Promise<EngineTurnResult> {
   const { proc, session, input } = args;
   const name = proc.launch.name;
-  const emit = (event: EngineEvent) => { try { input.onEvent(event); } catch { /* UI listener errors never break a turn */ } };
+  const waited = new WaitedSteps(); // 11.12.2026 (task 24.4.44): a step the person held up says so first in its result
+  const emit = (event: EngineEvent) => { try { input.onEvent(waited.stamp(event)); } catch { /* UI listener errors never break a turn */ } };
   const state = newTurnState();
   let grace: ReturnType<typeof setTimeout> | undefined;
   let giveUp!: () => void;
@@ -121,7 +123,7 @@ export async function runAcpTurn(args: {
       const command = (call.kind === 'execute' || call.kind === undefined) && isRecord(call.rawInput) ? str(call.rawInput.command) : undefined;
       if (input.readOnly || (command && shellPhoneRefusal(command))) return permissionOutcome(options, 'deny');
       // Sicher-Runde 19.11.2026: Secure mode – the agent's own step goes through the gate (permissions.ts).
-      if (args.security) return permissionOutcome(options, (await acpAllowed(args.security, { agentId: input.agentId, runId: input.runId }, call, input.signal)) ? 'allow' : 'deny');
+      if (args.security) return permissionOutcome(options, (await acpAllowed(args.security, { agentId: input.agentId, runId: input.runId }, call, input.signal, waited)) ? 'allow' : 'deny');
       return permissionOutcome(options, 'allow');
     },
   };
