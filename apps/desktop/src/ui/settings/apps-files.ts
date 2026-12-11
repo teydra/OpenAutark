@@ -6,7 +6,7 @@
 // Owns: pure editor transforms, entries forms/paste make, secret extraction, and the legacy desktop mailbox edit.
 // Never: holds a value after handing it to secrets.save, writes a key into a file, or connects anything itself (the runtime does).
 
-import { homeOrigin } from '../../shared/home-address.ts';
+import { addressKind, homeOrigin } from '../../shared/home-address.ts';
 import type { AppStatus, ConnectedApp, MailServer } from '../../shared/model/apps.ts';
 import { isSecretPair, kindForName } from '../../shared/model/key-values.ts';
 import type { SecretInfo } from '../../shared/model/security.ts';
@@ -234,8 +234,22 @@ function preflightEntry(entry: Json): Json {
 /** 3.1.138: the one line read before a plain http:// home-network address connects. */
 export const UNENCRYPTED = 'Not encrypted: for your home network only';
 
+/** 3.1.215: the line for a plain http:// address that is neither at home nor on this PC – the runtime refuses it, so the
+ *  dialog stops before adding a failed row. */
+export const NEEDS_HTTPS = 'This address needs https://. Plain http:// works only in your home network.';
+
 /** The add form's line under its fields: that warning for such an address, else `otherwise`. */
 export const addLine = (address: string, otherwise: string): string => (homeOrigin(address) ? UNENCRYPTED : otherwise);
+
+/** What stops the add form's Connect for a typed web address: the runtime would refuse it (shared/home-address.ts addressKind
+ *  decides with the client's own rules), else ''. */
+export const addressBlock = (address: string): string => (addressKind(address) === 'needsHttps' ? NEEDS_HTTPS : '');
+
+/** The paste dialog's stop for the same case: a pasted server whose address the runtime would refuse names itself, else ''. */
+export function pasteBlock(servers: readonly PastedServer[]): string {
+  const refused = servers.find((server) => addressBlock(serverAddress(server.entry)));
+  return refused ? `${refused.name}: ${NEEDS_HTTPS}` : '';
+}
 
 /** The paste dialog's check line for servers that parsed: their names, how many keys go into Secrets, a ${…} still to fill
  *  in, the plain-http warning (once). */
