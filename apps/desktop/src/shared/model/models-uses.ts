@@ -100,23 +100,24 @@ export interface UseNow {
 export const OFFABLE_USES: ReadonlySet<ModelUse> = new Set<ModelUse>(['stt', 'tts', 'speech', 'image', 'video', 'music', 'sound', 'embeddings']);
 
 export const USE_LABELS: Readonly<Record<ModelUse, string>> = {
-  work: 'Work', decision: 'Decisions', voice: 'Voice conversation', stt: 'Speech to text', tts: 'Text to speech', speech: 'Speech',
+  // 3.1.234 (Sara): "Speech" read like "Text to speech" – the media.speak use is named for what it makes
+  work: 'Work', decision: 'Decisions', voice: 'Voice conversation', stt: 'Speech to text', tts: 'Text to speech', speech: 'Voiceovers',
   image: 'Images', video: 'Video', music: 'Music', sound: 'Sound effects', embeddings: 'Embeddings',
 };
 
-/** What each use is for, one line (Settings rows and settings.json comments). */
+/** What each use is for, one short line that fits a Settings row's two hint lines (voice-settings-window.test.mjs measures it). */
 export const USE_ABOUT: Readonly<Record<ModelUse, string>> = {
   work: 'Every agent turn – a chat\'s or an agent\'s own model choice comes first',
   decision: 'Small fast calls: choices, sorting, summaries, compaction',
-  voice: 'The live spoken call with an agent: a real-time model, or this PC hearing with Speech to text and speaking with Text to speech',
+  voice: 'Live spoken calls: a real-time model, or this PC hearing and speaking',
   stt: 'Dictation and call transcripts',
-  tts: 'The voice that reads replies aloud and speaks in calls on this PC',
-  speech: 'Makes spoken audio – voiceovers, narration; with nothing picked it speaks with Text to speech',
+  tts: 'Reads replies aloud and speaks in calls on this PC',
+  speech: 'Narration and voiceovers – none picked: like Text to speech',
   image: 'Makes images',
   video: 'Makes videos',
   music: 'Makes music and songs',
   sound: 'Makes sound effects',
-  embeddings: 'Searches files and memory by meaning with the model chosen here – without one, finding goes by words',
+  embeddings: 'Finds files and memory by meaning – without a model, by words',
 };
 
 /** The settings change one value of a use makes (routing.<use>, for speech and voice also the voice keys; a local model not on this PC yet: its download). */

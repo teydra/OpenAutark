@@ -2,7 +2,7 @@
 // that makes no sense. You should see much better who is running now. A plan that expires in 7 hours is at the very bottom."):
 // each provider's rows stand in the router's order (shared/model/account-order.ts) – the Claude plan whose week resets in 7 hours
 // first although its priority is 4, a used-up one after the usable ones –, the account that carries turns says "Running now ·
-// 2 turns" (accounts.running), and a switched-off plan with quota left says "Switched off" with a "Switch on" button (never a
+// 2 turns" (accounts.running), and a switched-off plan with quota left says "Switched off" with only its Off switch (never a
 // quota). The demo engine has no plan accounts, so the page's answers for accounts.list / detect / running are replaced from a
 // small in-page state (as accounts-consent-window.test.mjs does); nothing is switched on, signed in or changed.
 // Screenshots first (so the same file shows the old order on an older build), then the assertions.
@@ -108,8 +108,10 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   assert.equal(await group.locator('.state-chip.running').count(), 1, 'only the account that carries turns says so');
   const off = group.locator('.account-row.provider-codex').nth(1);
   assert.equal((await off.locator('.state-chip').textContent())?.trim(), 'Switched off');
-  assert.equal((await off.locator('.account-switch-on').textContent())?.trim(), 'Switch on', 'one tap brings it back');
+  // 3.1.234 (Sara): one control per thing – the On/Off switch brings it back, no "Switch on" button beside it
+  assert.equal(await off.locator('.account-slot button').count(), 0, 'no second control in the action slot');
   assert.equal((await off.locator('.account-power').textContent())?.trim(), 'Off');
+  assert.equal(await off.locator('.account-power input, .account-power [role="switch"]').count(), 1, 'the one switch');
   assert.equal((await page.locator('#settings-models .set-group-hint').textContent())?.trim(), 'On and Off are for this company only. Every company on this PC has its own switch for each account.', 'visible at every width, not only as a hover title');
   assert.match((await group.locator('.account-row.provider-claude').nth(3).locator('.state-chip').textContent()) ?? '', /^Used up until /);
   assert.deepEqual(await page.evaluate(() => window.__wfView.calls), [], 'looking changes nothing');

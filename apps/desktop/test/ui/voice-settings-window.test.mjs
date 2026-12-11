@@ -118,7 +118,10 @@ test('Settings › Models: the Voice group, the voice conversation use saved, th
   await provider.scrollIntoViewIfNeeded();
   assert.equal((await voice()).realtime, 'off', 'calls use this PC by default');
   assert.match(await provider.textContent(), /This PC/);
-  assert.match(await conversation.locator('.set-row-hint').textContent(), /^The live spoken call with an agent: a real-time model, or this PC/);
+  assert.match(await conversation.locator('.set-row-hint').textContent(), /^Live spoken calls: a real-time model, or this PC/);
+  // 3.1.234 (Sara): no use's description ends in '…' – each hint shows whole inside its two lines
+  const clipped = await page.locator('#settings-uses .use-row .set-row-hint').evaluateAll((hints) => hints.filter((hint) => hint.scrollHeight > hint.clientHeight + 1).map((hint) => hint.textContent));
+  assert.deepEqual(clipped, [], 'every use row shows its whole description');
   // Nothing on this PC yet: the group says where they come from; nothing is downloaded from that group.
   await page.locator('#settings-speech-models .set-row-label', { hasText: 'None yet' }).waitFor({ timeout: 15_000 });
   assert.equal(await page.locator('#settings-speech-models').getByRole('button', { name: 'Download', exact: true }).count(), 0, 'no download in the speech models group');

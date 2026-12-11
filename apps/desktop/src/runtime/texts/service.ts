@@ -37,6 +37,8 @@ export interface FeedStatus {
   checkedAt?: number;
   okAt?: number;
   error?: string;
+  /** The feed is off in this version (FEED_OFF says why) – no look happens, so no error and no "Check now". */
+  off?: string;
   /** Texts the feed brought that are in use now (newer than the app's own). */
   texts: Array<{ rel: string; v: number }>;
   tasks: Array<{ rel: string; date: string }>;
@@ -66,7 +68,7 @@ export class Texts {
   }
 
   status(): FeedStatus {
-    if (!FEED_TEXTS_APPLY) return { error: FEED_OFF, texts: [], tasks: [] };
+    if (!FEED_TEXTS_APPLY) return { off: FEED_OFF, texts: [], tasks: [] };
     const state = this.standards.state();
     return {
       ...(state.checkedAt !== undefined ? { checkedAt: state.checkedAt } : {}),

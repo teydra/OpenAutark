@@ -13,7 +13,8 @@
 // B-072: no plan roles or rotation switch here – every signed-in plan takes turns, the one whose week resets first runs
 // first (09.11.2026, accounts/candidates.ts); the order decides the rest. 06.12.2026: the rows stand in that order
 // (shared/model/account-order.ts) and a running account says "Running now · N turns" in place of its state chip; a
-// switched-off one says "Switched off" (never a quota) and its action slot offers "Switch on"; one the provider refused says
+// switched-off one says "Switched off" (never a quota) and its On/Off switch is the one way back (3.1.234: a "Switch on"
+// button beside it was a second control for the same thing), its action slot empty; one the provider refused says
 // why ("Off: payment problem", "Off: no licence") with a line of what the provider said (providers.ts billingHint).
 // 07.12.2026 (calls rebuilt P4b): a Codex plan login the switch "Live voice with my ChatGPT plan" (Account.planVoice, on
 // by default since 09.12.2026, the person can turn it off; words in shared/model/plan-voice.ts) with its line that it is unofficial. It shows on the
@@ -290,8 +291,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
       </>}
     >
       <span class="account-slot">
-        {!account.enabled
-          ? <ActionButton class="account-switch-on" label="Switch on" disabled={busy} onClick={() => update({ enabled: true })} />
+        {!account.enabled ? null
           : signIn && needsSignIn(account)
           ? <ActionButton class="account-sign-in" label="Sign in" disabled={busy} onClick={() => void startLogin(account.id)} />
           : newKey ? <ActionButton class="account-replace-key" label="Replace key" disabled={busy} onClick={() => void replaceKey(account)} />
