@@ -55,7 +55,7 @@ function ModelsPage() {
   const running = useAccountsRunning();
   return (
     <>
-      {providers && <Group title="Providers" id="settings-models">
+      {providers && <Group title="Providers" id="settings-models" hint="On and Off are for this company only. Every company on this PC has its own switch for each account.">
         <ModelSetup everyPlan>
           {others.flatMap(({ accounts: list }) => list.map((account) => <AccountRow key={account.id} account={account} siblings={list} running={running[account.id]} />))}
         </ModelSetup>
