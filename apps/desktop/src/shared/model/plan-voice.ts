@@ -16,7 +16,8 @@ export const PLAN_VOICE_HINT = 'Calls use your ChatGPT plan\'s voice limit. Unof
 /** Sara's 0.3.52 check: the switch can show On while its account is Off, and calls then never use it
  *  (runtime/calls/voice/engine-choice.ts `usable` needs account.enabled). So its line says so while the account is off. */
 export const PLAN_VOICE_ACCOUNT_OFF = 'Works only while this account is on.';
-export function planVoiceHint(account: Pick<Account, 'enabled'>): string {
+export function planVoiceHint(account: Pick<Account, 'enabled'> & Partial<Pick<Account, 'state' | 'planVoice'>>): string {
+  if (planVoiceOffLine(account)) return PLAN_VOICE_HINT; // the off line already says it – never twice
   return account.enabled ? PLAN_VOICE_HINT : `${PLAN_VOICE_ACCOUNT_OFF} ${PLAN_VOICE_HINT}`;
 }
 
@@ -24,11 +25,12 @@ export function planVoiceHint(account: Pick<Account, 'enabled'>): string {
  * 11.12.2026 (Sara, 0.3.53 check): the Live switch row says in one plain line why it is off while its ChatGPT account is off
  * or signed out – the same rule the voice offer reads (accountUsable), so the switch and the call never disagree.
  */
-export function planVoiceOffLine(account: Pick<Account, 'enabled' | 'state' | 'planVoice'>): string | undefined {
-  if (account.planVoice !== true || accountUsable(account)) return undefined;
-  if (!account.enabled) return 'Off because the ChatGPT account is switched off – turn it on in Settings › Models';
-  if (account.state === 'needs_login') return 'Off because the ChatGPT account is signed out – sign in again in Settings › Models';
-  return 'Off because the ChatGPT account is not working on this PC – see Settings › Models';
+export function planVoiceOffLine(account: Pick<Account, 'enabled'> & Partial<Pick<Account, 'state' | 'planVoice'>>): string | undefined {
+  if (account.planVoice !== true || accountUsable({ enabled: account.enabled, state: account.state ?? 'ok' })) return undefined;
+  // The row sits on the account's own card (Settings › Models, the first run's AI card): the way out is on that card.
+  if (!account.enabled) return 'Calls can\'t use it while this ChatGPT account is switched off – switch the account on.';
+  if (account.state === 'needs_login') return 'Calls can\'t use it while this ChatGPT account is signed out – sign in again.';
+  return 'Calls can\'t use it while this ChatGPT account does not work on this PC – see the account\'s line.';
 }
 
 /** The accounts that can speak in calls: a Codex plan login (ChatGPT sign-in), never an API key. */

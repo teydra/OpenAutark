@@ -51,7 +51,7 @@ import type { MenuSection } from '../lib/popover.tsx';
 import { ReplyQuote } from './ReplyQuote.tsx';
 import { ScheduledLine } from './ScheduledLine.tsx';
 import { statusText } from './status-text.ts';
-import { burstView, quoteOf } from './message-rows.ts';
+import { burstView, isWaitLine, quoteOf } from './message-rows.ts';
 import { KeptLine } from './KeptLine.tsx';
 import { answeredTag, messageModelTag } from './model-tag-view.ts';
 import { temperatureTitle } from './live-text.ts';
@@ -108,7 +108,7 @@ function ModelTag(props: { message: Message; suggested?: PickTag }) {
   return <ModelTagMark tag={messageModelTag(props.message, modelShortName) ?? answeredTag(props.message, props.suggested, modelShortName)} />;
 }
 
-function Actions(props: { message: Message; suggested?: PickTag; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt; receiptOn?: string[] }) {
+function Actions(props: { message: Message; suggested?: PickTag; own: boolean; menu: (open: MenuOpen) => MenuSection[]; receipt?: Receipt }) {
   const { message } = props;
   const warmth = temperatureTitle(message.meta.temperature); // B-083
   const via = message.meta.model ? ` · ${message.meta.model}${message.meta.effort ? ` ${message.meta.effort}` : ''}${warmth ? ` · ${warmth}` : ''}` : '';
@@ -126,7 +126,7 @@ function Actions(props: { message: Message; suggested?: PickTag; own: boolean; m
       <time class="tabular" dateTime={new Date(message.createdAt).toISOString()} title={`${fullDate(message.createdAt)}${via}`}>{time(message.createdAt)}</time>
       {message.editedAt !== undefined && <span class="edited-marker" title={`Edited ${fullDate(message.editedAt)}`}>edited</span>}
       {message.meta.imported === true && <span class="edited-marker" title="Imported from a chat folder (another device or an export)">imported</span>}
-      {props.own && props.receipt && <ReceiptMark state={props.receipt} on={props.receiptOn} />}
+      {props.own && props.receipt && <ReceiptMark state={props.receipt} />}
       {!props.own && <MessageTools message={message} menu={props.menu} />}
     </div>
   );
@@ -171,7 +171,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt; receiptOn?: string[] }) {
+function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -214,7 +214,7 @@ function MessageItemInner(props: { message: Message; suggested?: PickTag; receip
         <SecretAttachments ids={message.meta.secrets} />
       </div>
       {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
-      <Actions message={message} suggested={props.suggested} own={human} menu={build} receipt={props.receipt} receiptOn={props.receiptOn} />
+      <Actions message={message} suggested={props.suggested} own={human} menu={build} receipt={props.receipt} />
     </article>
   );
 }
@@ -233,7 +233,7 @@ export function statusTaskId(message: Message): string | undefined {
 function StatusLineRow(props: { message: Message; text: string }) {
   const { message } = props;
   const taskId = statusTaskId(message);
-  const kind = 'status-line nested'; // a row of its burst (StatusGroup)
+  const kind = `status-line nested${isWaitLine(message) ? ' waiting' : ''}`; // a row of its burst (StatusGroup); the wait line wraps instead of being cut off
   // In a task's own thread – the line is about the task whose id its chat has – an agent's change line names who made it (the line carries no "(by …)" of its own then).
   const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;

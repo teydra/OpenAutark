@@ -50,6 +50,7 @@ test('the voice offer without a usable plan says what is really missing, and whe
 test('the Live switch row says why it is off while its ChatGPT account is switched off or signed out (21.1.104)', () => {
   assert.equal(planVoiceOffLine({ enabled: true, state: 'ok', planVoice: true }), undefined);
   assert.equal(planVoiceOffLine({ enabled: true, state: 'ok' }), undefined, 'a switch that is off explains itself');
-  assert.equal(planVoiceOffLine({ enabled: false, state: 'ok', planVoice: true }), 'Off because the ChatGPT account is switched off – turn it on in Settings › Models');
-  assert.equal(planVoiceOffLine({ enabled: true, state: 'needs_login', planVoice: true }), 'Off because the ChatGPT account is signed out – sign in again in Settings › Models');
+  assert.equal(planVoiceOffLine({ enabled: false, state: 'ok', planVoice: true }), 'Calls can\'t use it while this ChatGPT account is switched off – switch the account on.');
+  assert.equal(planVoiceHint({ enabled: false, state: 'ok', planVoice: true }), PLAN_VOICE_HINT, 'the off line is not said twice');
+  assert.equal(planVoiceOffLine({ enabled: true, state: 'needs_login', planVoice: true }), 'Calls can\'t use it while this ChatGPT account is signed out – sign in again.');
 });
