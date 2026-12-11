@@ -23,6 +23,8 @@ export interface Wire {
   id: string;
   v: Stamp;
   at: number;
+  /** Its logical time (stamp.ts compareVersions); none from before 23.1.110. */
+  l?: number;
   s: State | null;
   /** Part of a device's first link-up history (it counts as read there, wakes nobody). */
   f?: 1;

@@ -23,21 +23,22 @@ const signer = (app?: string) => {
 };
 
 test('the hello and the welcome name the link protocol and the app version; a side that names none is protocol 1', async () => {
-  assert.equal(LINK_PROTOCOL, 3, 'identity-sync P8: a phone link carries the one frame set');
-  assert.equal(LINK_FLOOR, 2, 'this release links fully only with this release or newer');
+  assert.equal(LINK_PROTOCOL, 4, '23.1.110: a synced change carries the picture it was made on');
+  assert.equal(LINK_FLOOR, 4, 'this release links fully only with this release or newer');
   const hello = (await clientHello(signer('0.3.24'))).message;
   assert.equal(hello.v, 1, 'the handshake format stays 1: a PC from before still answers it');
   assert.equal(hello.p, LINK_PROTOCOL);
   assert.equal(hello.app, '0.3.24');
   const server = await serverWelcome(signer('0.3.24'), hello);
-  assert.deepEqual(server.peer, { p: 3, app: '0.3.24' });
+  assert.deepEqual(server.peer, { p: LINK_PROTOCOL, app: '0.3.24' });
   assert.equal(server.message.p, LINK_PROTOCOL);
   const { p: _p, app: _app, ...old } = (await clientHello(signer())).message;
   assert.deepEqual((await serverWelcome(signer(), old as typeof hello)).peer, { p: 1 }, 'a hello from before');
   assert.deepEqual(peerVersionOf({ p: 3, app: '0.4.0-local.2' }), { p: 3, app: '0.4.0-local.2' });
   assert.deepEqual(peerVersionOf({ p: 'x', app: '<b>' }), { p: 1 }, 'anything else in them is not read');
   assert.equal(belowFloor({ p: 1 }), true);
-  assert.equal(belowFloor({ p: 2 }), false);
+  assert.equal(belowFloor({ p: 3 }), true, 'a PC before 23.1.110 links only for its update');
+  assert.equal(belowFloor({ p: 4 }), false);
   assert.equal(belowFloor(undefined), true);
 });
 

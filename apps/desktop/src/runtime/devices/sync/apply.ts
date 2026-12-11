@@ -1,7 +1,7 @@
 // What arrives from a linked device (identity-sync §3.5, P6): 'sync.have' (its vector at link-up – answered with this
 // one's), 'sync.units' (units, and with the last call of a complete batch its claim) and 'sync.seen' (vectors passed on).
 // Each unit is checked and shaped by access.ts, then applied in the fixed kind order when its version is newer than the
-// one here (stamp.ts compareVersions: the newer `at`, then the larger stamp) – written with its stamp in one transaction,
+// one here (stamp.ts compareVersions: the larger logical time, then the newer `at`, then the larger stamp) – written with its stamp in one transaction,
 // so its own service event finds nothing new and nothing echoes back – and passed on at once to the other linked devices.
 // A removal is null, or – for a kind whose removal says what it removed (Kind.removal, a home file's vector) – a state that
 // goes through the kind's write and is kept as a tombstone.
@@ -17,7 +17,7 @@
 // Owns: receiving, applying and the claim. Never: sends (the engine pushes what won) or logs a unit's content.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { compareVersions, isStamp, parseStamp } from '../../../shared/stamp.ts';
+import { compareVersions, isStamp, parseStamp, type Versioned } from '../../../shared/stamp.ts';
 import { DevicesRepo } from '../repo.ts';
 import { claimable, taken, type Taken } from './access.ts';
 import { moveStatus, takeSetup } from './employee.ts';
@@ -46,6 +46,7 @@ function valid(engine: SyncEngine, raw: unknown): raw is Wire {
   const wire = raw as Wire;
   return Boolean(wire) && typeof wire.k === 'string' && engine.kinds.has(wire.k) && typeof wire.id === 'string' && wire.id.length > 0 && wire.id.length <= MAX_KEY
     && isStamp(wire.v) && typeof wire.at === 'number' && Number.isFinite(wire.at)
+    && (wire.l === undefined || (Number.isSafeInteger(wire.l) && wire.l >= 0))
     && (wire.s === null || (Boolean(wire.s) && typeof wire.s === 'object' && !Array.isArray(wire.s)));
 }
 
@@ -149,7 +150,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
  * version of the device that came first wins – the company's state over a joiner's, as "a fresh PC adopts the existing
  * setup" before; every device orders them the same, so they agree. Otherwise stamp.ts compareVersions.
  */
-export function arrivingOrder(engine: Pick<SyncEngine, 'numbers'>, incoming: { at: number; v: string }, local: { at: number; v: string }): number {
+export function arrivingOrder(engine: Pick<SyncEngine, 'numbers'>, incoming: Versioned, local: Versioned): number {
   if (incoming.at !== 0 || local.at !== 0 || incoming.v === local.v) return compareVersions(incoming, local);
   const a = parseStamp(incoming.v);
   const b = parseStamp(local.v);
@@ -168,11 +169,11 @@ async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boole
   const key = `${wire.k}/${wire.id}`;
   if (engine.refused.get(key) === wire.v) return 'skipped'; // refused at this very version before (Refused)
   if (local && (isGone(wire.s) ? local.gone : !local.gone && local.h === hash(wire.s!))) { // the same state under another version (both held it before the sync): only the version moves
-    engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: local.gone, h: local.h });
+    engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, l: wire.l, gone: local.gone, h: local.h });
     return 'skipped';
   }
   const v = wire.v;
-  const keep = (state: State | undefined, gone: boolean) => { engine.units.put(wire.k, wire.id, { v, at: wire.at, gone, h: state ? hash(state) : '' }); };
+  const keep = (state: State | undefined, gone: boolean) => { engine.units.put(wire.k, wire.id, { v, at: wire.at, l: wire.l, gone, h: state ? hash(state) : '' }); };
   engine.quiet.add(key);
   try {
     // 'kept': the version kept is the one that came – what is here now differs from it and goes back as this device's change.

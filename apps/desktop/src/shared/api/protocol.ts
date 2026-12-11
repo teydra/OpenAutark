@@ -15,9 +15,10 @@ export const TOPICS_PER_CALL = 40;
  * the link core's shared/link/handshake.ts – the runtime's and the iPhone web app's –, Android's and iOS's PeerChannel) – 2 since the
  * identity-sync rebuild (the release after 0.3.23); a side that sends none is 1. The floor: runtime/devices/floor.ts.
  * 3 since identity-sync P8: a phone link carries the one frame set (shared/link/frames.ts) – PCs at 2 still link with
- * PCs at 3 (the floor stays 2), a phone and a PC below 3 tell each other to update.
+ * PCs at 3 (the floor stays 2), a phone and a PC below 3 tell each other to update. 4 since 23.1.110 (11.12.2026): a
+ * synced change carries the picture it was made on (`b`); PCs below 4 link only for their update (floor.ts).
  */
-export const LINK_PROTOCOL = 3;
+export const LINK_PROTOCOL = 4;
 
 /**
  * Fest round 22.11.2026: a page's socket hears a frame from the PC at least every 15 s (its beat, runtime/http/keepalive.ts),
