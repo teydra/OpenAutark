@@ -1,6 +1,7 @@
 // 3.4.53 Watch: keeps the watches that need something running – pages read on the scheduler's one timer (a job of the
 // runtime's own, every minute: each URL is read when its own time has come, page.ts) and an fs.watch per folder watch
-// (folder.ts, debounced). It follows the schedules: a watch made, changed, ended or removed (bus schedule.*) is picked up
+// (folder.ts, debounced), and – on that same minute, 3.1.216 – the notifications of every phone that has a notification watch
+// (notification.ts: the PC pulls, one call per phone). It follows the schedules: a watch made, changed, ended or removed (bus schedule.*) is picked up
 // or dropped at once, and a new page or folder watch takes its first look right away. Mail (mail.ts) and hook (hook.ts)
 // watches need nothing running: the mail report and the HTTP request bring their change.
 // A watch past its `until` ends at the next sync (each minute), also when nothing changed (Vera's review).
@@ -12,6 +13,7 @@ import { realTimers } from '../flow/timers.ts';
 import { watchesHere, watchesOver, type WatchDeps } from './fire.ts';
 import { DEBOUNCE_MS, seeFolder } from './folder.ts';
 import { PageReader, type PageFetch } from './page.ts';
+import { NoticeReader } from './notification.ts';
 
 export interface WatchOptions {
   fetch?: PageFetch;
@@ -31,6 +33,7 @@ interface Held { folder: string; watcher?: { close(): void }; timer?: unknown }
 export class Watches {
   private readonly s: WatchDeps;
   private readonly pages: PageReader;
+  private readonly notices: NoticeReader;
   private readonly timers: Timers;
   private readonly o: WatchOptions;
   private readonly folders = new Map<string, Held>();
@@ -41,6 +44,7 @@ export class Watches {
     this.s = s;
     this.o = options;
     this.pages = new PageReader(s, options.fetch);
+    this.notices = new NoticeReader(s);
     this.timers = options.timers ?? realTimers;
   }
 
@@ -60,7 +64,7 @@ export class Watches {
   /** Each minute: the pages whose time has come; a folder whose watcher could not open is tried again. */
   async tick(): Promise<void> {
     this.sync();
-    await this.pages.check();
+    await Promise.all([this.pages.check(), this.notices.check()]);
   }
 
   /** Ends the watches past their `until`; holds a watcher for every folder watch that runs here, drops the rest; a new page watch is read soon. */
@@ -76,6 +80,7 @@ export class Watches {
       this.soon(id, 0); // first look: a baseline, or what came while the PC was off
     }
     if (!this.stopped && watchesHere(this.s, 'page').length) void this.pages.check().catch(() => undefined);
+    if (!this.stopped && watchesHere(this.s, 'notification').length) void this.notices.check().catch(() => undefined); // a new notification watch takes its baseline now
   }
 
   private soon(id: string, delay = this.o.debounceMs ?? DEBOUNCE_MS): void {

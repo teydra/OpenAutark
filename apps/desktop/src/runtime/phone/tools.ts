@@ -32,8 +32,10 @@ import { maintenanceTools } from './maintenance-tools.ts';
 import { lockLine, phoneProbe, waitForPhone, WAIT_CONDITIONS, type PhoneWait } from './wait.ts';
 import { waitLine } from '../waits/engine.ts';
 import { phoneStep } from './step.ts';
+import { notificationTools } from './notification-tools.ts';
+import type { NoticePhone } from './notifications.ts';
 
-type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & { fileStep?: PhoneFileStep };
+type Phone = PhoneDriver & PhoneWireless & MaintenancePhone & NoticePhone & { fileStep?: PhoneFileStep };
 
 const SERIAL = { type: 'string', maxLength: 120, description: 'Needed only with several phones (phone.devices).' };
 /** Autark's own bubble and to-do button: left out unless I ask, to check them or to see what the person sees. */
@@ -368,6 +370,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
 
   return [
     ...maintenanceTools(adb),
+    ...notificationTools(adb),
     ...[devices, pair, connect, disconnect, screenshot, uiTree, tap, swipe, type, key, open, say, wait, files].map((tool) => ({ ...tool, worksWhen: PHONE_LINKED })),
   ];
 }

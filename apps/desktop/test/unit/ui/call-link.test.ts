@@ -25,7 +25,7 @@ test('both cards read the signal and neither writes an end of its own', () => {
   const card = read('CallCard.tsx');
   const row = read('CallTranscript.tsx');
   assert.match(card, /callLinkLost\.value/);
-  assert.match(card, /lost \? 'lost' : phaseOf\(/, 'the card shows the lost phase over any other');
+  assert.match(card, /lost \? 'lost' : callPhaseOf\(/, 'the card shows the lost phase over any other');
   assert.match(card, /useLevels\(card, realtime && !lost/, 'the ring stops moving');
   assert.match(row, /callLinkLost\.value/);
   assert.match(row, /itemHead\(call, now, lost\)/);

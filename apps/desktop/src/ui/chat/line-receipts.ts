@@ -1,7 +1,7 @@
 // The delivery receipts of the chat's own lines (identity-sync P6, owner: "the vector is the receipt – no timeouts, no
 // 'not sent'"): which devices hold each line and which members it reached, read from the device this window talks to
 // (sync.receipts) – again when any device's vector grew there ('sync.seen', gathered for a moment) and when the lines
-// change. A connection that may not ask (a person's own variant) reads none: the ticks fall back to this device alone.
+// change. A connection that may not ask (a person's own variant) reads none: it always shows one tick ("Sent").
 // Owns: loading and refreshing the receipts. Never: decides a tick (receipts.ts) or draws one (Receipt.tsx).
 
 import { useEffect, useState } from 'preact/hooks';
