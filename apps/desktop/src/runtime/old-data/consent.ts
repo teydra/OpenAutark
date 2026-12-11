@@ -100,6 +100,21 @@ export function recoverBrief(t: Takeover, reportFile: string): string {
   ].join('\n\n');
 }
 
+/**
+ * One open question per data set: a new set-aside folder (takeover.ts starts a fresh marker for it – e.g. after bring back and
+ * switch back) replaces the question an earlier folder left open in this data. That one names a folder that is gone or
+ * renamed, and no marker reads its answer any more – so it is closed before the new one is made, never shown twice.
+ */
+function retireOpenQuestions(s: Services): void {
+  const open = s.tasks.list({ status: ['open', 'waiting'] }).filter((todo) =>
+    todo.origin?.source === ORIGIN.source && todo.origin.label === ORIGIN.label && (todo.title === QUESTION || todo.title === RESTORE_QUESTION));
+  for (const todo of open) {
+    try { s.tasks.finish(todo.id, { status: 'dropped', summary: 'Replaced by the question about the data set aside now.', quiet: true }, SYSTEM_ID); } catch (error) {
+      s.log.warn('old data: an earlier question could not be closed', { taskId: todo.id, error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+}
+
 /** Asks the person once, when the takeover left something behind; the to-do's id goes into the marker. */
 export function askConsent(s: Services): TaskView | undefined {
   const t = readMarker(s.paths.data);
@@ -107,6 +122,7 @@ export function askConsent(s: Services): TaskView | undefined {
   const note = oldProfileNote(s.paths.data);
   const canRestore = restorable(s.paths.data, note);
   if (t.consentTaskId || t.answer || !leftOver(t)) return askRestore(s, t, note, canRestore);
+  retireOpenQuestions(s);
   const reportFile = path.join(oldDataDir(s.paths.data), REPORT);
   const options = [{ label: 'Yes, let my AI try carefully', value: YES }, ...(canRestore ? [restoreOption(t.reason)] : []), { label: 'No, leave it', value: NO }];
   const todo = s.tasks.create({
