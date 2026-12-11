@@ -50,8 +50,20 @@ import { hasContent } from './wake.ts';
 import { chooseToolTimeout } from './tool-timeout.ts';
 import type { ToolTimeoutInput } from '../tools/timeout.ts';
 import { KvRepo } from '../store/kv.ts';
-import { HELPER_FAST_MS, helperAway, noteHelperTime } from '../routing/helper-default.ts';
+import { HELPER_FAST_MS, helperAway, helperModel, noteHelperTime } from '../routing/helper-default.ts';
 import { sourceOf } from '../routing/model-facts.ts';
+import { isChatModel } from '../../shared/model/models-uses.ts';
+
+/**
+ * helperModel's guess, only on a PC whose every chat model is local (Felix's review of #626): there it is the lane for sure. With a
+ * cloud chat model beside it the router can send the line there – so the line runs and is measured, as before 23.1.107.
+ */
+function onlyLocalGuess(services: RuntimeServices): string | undefined {
+  try {
+    const chat = services.catalog.list().filter((model) => model.available && isChatModel(model));
+    return chat.length && chat.every((model) => sourceOf(model) === 'local') ? helperModel(services)?.model.id : undefined;
+  } catch { return undefined; }
+}
 import { chosenFor, isProviderChoice } from '../../shared/model/models-uses.ts';
 
 /** The time limit of one helper call (a cold CLI start on a loaded 8 GB PC took up to 200 s to its first request, q2m live 02.11.2026). */
@@ -171,11 +183,15 @@ export class SubconsciousImpl implements Subconscious {
     return sorted[Math.floor(sorted.length / 2)] < FAST_MS ? 'wait' : 'beside';
   }
 
-  /** The model the lines run on as far as known now: a Decisions model chosen in Settings, else where "auto" sends them, else the last that answered. */
+  /**
+   * The model the lines run on as far as known now: a Decisions model chosen in Settings, else where "auto" sends them, else the last that
+   * answered, else the one a line would be routed to now (helperModel) – 11.12.2026 (task 23.1.107, Sara on 0.3.52: nothing was known
+   * before the first line, so on the first turn of a PC with only a local model the line went out and held the turn's model).
+   */
   private laneNow(services: RuntimeServices): string {
     let pinned: string | undefined;
     try { const chosen = chosenFor(services.settings.get().routing, 'decision'); pinned = chosen && !isProviderChoice(chosen) ? chosen : undefined; } catch { /* none */ }
-    return pinned ?? helperAway(services) ?? this.lane;
+    return pinned ?? helperAway(services) ?? (this.lane || onlyLocalGuess(services)) ?? '';
   }
 
   /** 3.4.32: whether that model runs on this PC (a local runtime – the turn's own model shares its processor). */
@@ -222,7 +238,12 @@ export class SubconsciousImpl implements Subconscious {
       // 3.4.32 (10.12.2026, a loaded PC with only a local model: 3 of 3 lines ran beside the person's turn, held its model up for
       // 3 of 9 minutes and were cut at CALL_MS with nothing kept): a local model is this PC's own processor, which the turn needs.
       // Its line never runs beside a turn – none starts, and one whose wait ran out is stopped and counts as slow.
-      if (pace === 'beside' && this.onThisPc(services)) { this.logRoute(input.agent.id, wake.from, 'none: local model', 0, {}, {}); return []; }
+      // 23.1.107: also on the first turn, where no lane is measured yet (pace 'wait'): on a PC with only local chat models the lane is
+      // known from helperModel (laneNow, onlyLocalGuess). There the line NEVER runs beside a turn – every turn logs 'none: local model' and
+      // the lane is never measured (took() runs only after a line), so even a fast local helper (a GPU) is not tried. Measuring it while
+      // the agent is idle would be a second path; left out on purpose until a real PC shows it is missed. A PC with a cloud chat model
+      // too keeps main's way: the line runs and its lane is measured.
+      if (this.onThisPc(services)) { this.logRoute(input.agent.id, wake.from, 'none: local model', 0, {}, {}); return []; }
       const stop = new AbortController();
       const signal = input.signal ? AbortSignal.any([input.signal, stop.signal]) : stop.signal;
       const line = this.minds.look({

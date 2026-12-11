@@ -9,6 +9,8 @@
 // palette). B-078: a company started from the company menu's "+" to join (companies.list current entry's `start`
 // 'join') opens that card at once – one card, no role; the code typed decides. The phone stack draws its own top row
 // (shell/views.ts tabTitle), so the layer draws its header row on the desktop only.
+// 11.12.2026: under the choice card, the app's open old-data questions (OldDataChoices.tsx) – the Tasks page that lists them
+// is not drawn until the first run is through.
 // Owns: the layer's frame and the card switch. Never: a card's choices (the cards), the step rules
 // (first-run-model.ts) or the tour itself (ui/tour).
 
@@ -25,6 +27,7 @@ import { AiCard } from './AiCard.tsx';
 import { BrowsersCard } from './BrowsersCard.tsx';
 import { ChoiceCard } from './ChoiceCard.tsx';
 import { ConnectCard } from './ConnectCard.tsx';
+import { OldDataChoices } from './OldDataChoices.tsx';
 
 /** The Connect card is open over the choice (outlives a remount across the phone layout). */
 const connecting = signal(false);
@@ -56,6 +59,7 @@ export function FirstRun() {
         <div class="first-run-column">
           <p class="first-run-step" aria-live="polite">{stepText(step)}</p>
           {card}
+          {step === TOUR_STEP && !connecting.value && <OldDataChoices />}
         </div>
       </div>
     </div>
