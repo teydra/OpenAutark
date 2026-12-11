@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.54
 Models: with only a Google Gemini key, the Manager now answers. Gemini 3 models need a short "thought signature" sent back with every tool call, and Autark dropped it, so the second step of every turn failed. When a provider says a model is not available for your account (Google: "no longer available to new users"), Autark skips that model for a day and uses your next model in the same turn; before, it asked the same model again. The log now holds the provider's own words of a refused request (never your key or your text). Settings no longer says "Ready" for an image model that answers "no quota": the row says so, and another image model or your plan makes the image.
+Settings › Models: a plan sign-in that ran out after 5 minutes now shows its "stopped" line once (it showed on the account row and again under the buttons), and it says to press Start again and use the new link, because a link from an earlier try no longer works. Nothing from an older version has to be repaired.
 
 ## 0.3.53
 Chat header: while an AI thinks, a person whose language is not English now reads a plain "Thinking" instead of the model's own long English thought; an English profile sees it as before.

@@ -37,6 +37,7 @@ import { dailyLines, limitSlots, nextCredit, otherWindows, resetButtonLabel, res
 import type { MenuItem, MenuSection } from '../lib/popover.tsx';
 import { rpc } from '../lib/rpc.ts';
 import { models, signInFailures } from '../lib/store.ts';
+import { planFlow, rowRefusal } from '../onboarding/plan-status.ts';
 import { shortModelName } from '../chat/live-text.ts';
 import { serviceOfAccount } from '../../shared/model/providers-connect.ts';
 import { pushToast } from '../lib/toasts.ts';
@@ -214,7 +215,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const stateClass = account.prepaidCreditHeld ? 'error' : !account.enabled ? (account.hold ? 'error' : 'disabled') : isUsableState(account) && quotaResetAt(account.limits, now) !== undefined ? 'cooling' : account.state;
   const running = runningLabel(props.running);
   const billing = billingHint(account);
-  const refused = account.state === 'needs_login' ? signInFailures.value[account.id]?.message : undefined;
+  const refused = rowRefusal(account, signInFailures.value, planFlow.value.view); // the card says it once when it holds the same line
   const failing = notRunning ? unreachableHint(serviceOfAccount(account)?.name ?? PROVIDER_NAMES[account.provider] ?? account.label)
     : account.enabled && account.state === 'error' ? account.checkMessage : newKey; // why its check fails on this PC
   return (
