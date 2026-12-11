@@ -276,7 +276,7 @@ export class CallTalker {
       return;
     }
     if (!said) {
-      if (noLane(failed)) sayNoLane(this.s, entry.conversationId, entry.callId || undefined); // no model can run: the call hears it at once
+      if (noLane(failed)) sayNoLane(this.s, entry.conversationId, entry.callId || undefined, failed); // no model can run: the call hears it at once
       else if (last) tellCall(this.s, entry, LATE_LINE, lateNote(cut.aborted ? limitMs : undefined)); // cut at the limit, mid-sentence too, or failed: never silent
       this.keep(row, spoken, true);
       if (last) this.deliver(last, entry.team ? entry.agentId : undefined);

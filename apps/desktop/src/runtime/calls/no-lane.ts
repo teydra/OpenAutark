@@ -3,7 +3,7 @@
 // the call hears that at once – in words true on every PC (07.12.2026, 1.4.7679: the agent may still answer from its home PC,
 // as Emil did; 'No model can answer' was wrong there). It is a line of the call (shared/model/call.ts callLine), never the chat's: the device reads a system line of its own
 // call aloud (shared/voice/conversation.ts), in the profile's language (German or English). It goes out without delivery,
-// so it wakes nobody, and it is said once per call – every further line that finds no lane adds nothing. The person's
+// so it wakes nobody, and it is said once since the person's latest line in the call (their next speech may cut it before a sound; a line that finds no lane while it stands unanswered adds nothing). The person's
 // line still goes to the agent's delivery (talker.ts), so the answer follows once a model is free.
 // The same way carries the program's other lines of a call – a call voice slow to its first word, and one whose answer was
 // cut or failed (23.1.105, 11.12.2026; talker.ts) – and the notes on the call card (voice-calls.ts).
@@ -14,10 +14,16 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { FREE_VOICE_NAME } from '../../shared/model/free-voice.ts';
+import { isPaidLock } from '../accounts/paid-lock.ts';
 
 export const NO_LANE_LINE = {
   en: 'One moment, please – the answer is coming.',
   de: 'Einen Moment bitte – die Antwort kommt.',
+} as const;
+/** No lane because paid use is off (accounts/paid-lock.ts): nothing comes until the person allows it – with the Allow of the notice that work is waiting (ui/onboarding/ai-notice.ts), 3.4.69. */
+export const PAID_LINE = {
+  en: "I can't answer yet: paid use is off. Press Allow in Autark to turn it on.",
+  de: 'Ich kann noch nicht antworten: Bezahlte Nutzung ist aus. Tippe in Autark auf Erlauben, um sie einzuschalten.',
 } as const;
 /** A call voice whose model has written nothing by its slow mark: the ask waits on, and the call hears this once per ask. */
 export const SLOW_LINE = { en: 'This is taking a little longer – one moment, please.', de: 'Das dauert gerade etwas länger – einen Moment bitte.' } as const;
@@ -36,20 +42,23 @@ export function noLane(error: unknown): boolean {
 /** The rows of the call looked at to see whether it has already heard the line. */
 const ROWS = 40;
 
-/** The line in the call `callId` of the chat, read aloud by the device – once per call, delivered to nobody (never throws). */
-export function sayNoLane(s: Pick<RuntimeServices, 'chats' | 'settings' | 'log'>, conversationId: string, callId: string | undefined): void {
-  sayInCall(s, conversationId, callId, NO_LANE_LINE, true);
+/** The line for `failed` in the call `callId` of the chat, read aloud by the device – once since the person's latest line, delivered to nobody (never throws). */
+export function sayNoLane(s: Pick<RuntimeServices, 'chats' | 'settings' | 'log'>, conversationId: string, callId: string | undefined, failed: unknown): void {
+  sayInCall(s, conversationId, callId, failed instanceof WorkforceError && isPaidLock(failed) ? PAID_LINE : NO_LANE_LINE, true);
 }
 
-/** The program's line `words` in the call, in the profile's language, read aloud by the device and delivered to nobody; `once`: not when this call already heard it (never throws). */
+/** The program's line `words` in the call, in the profile's language, read aloud by the device and delivered to nobody; `once`: not when it already stands after the person's latest line in this call (never throws). */
 export function sayInCall(s: Pick<RuntimeServices, 'chats' | 'settings' | 'log'>, conversationId: string, callId: string | undefined, words: { en: string; de: string }, once = false): void {
   if (!callId) return;
   let language = '';
   try { language = s.settings.get().profile?.language?.trim().toLowerCase() ?? ''; } catch { language = ''; }
   const body = language.startsWith('de') ? words.de : words.en;
   let said = false;
-  if (once) try { said = s.chats.messages(conversationId, { limit: ROWS }).some((row) => row.authorKind === 'system' && row.kind === 'text' && row.meta.call?.id === callId && row.body === body); } catch { said = false; }
-  if (said) return; // this call has heard it: a further line that finds no lane says nothing more
+  if (once) try { // newest first, back to the person's latest line: the line standing after it has been (or is being) heard
+    const rows = s.chats.messages(conversationId, { limit: ROWS });
+    for (let i = rows.length - 1; i >= 0 && !said && rows[i].authorKind !== 'human'; i -= 1) said = rows[i].authorKind === 'system' && rows[i].kind === 'text' && rows[i].meta.call?.id === callId && rows[i].body === body;
+  } catch { said = false; }
+  if (said) return; // no word of the person since: a further line that finds no lane says nothing more
   try {
     s.chats.send({ conversationId, body, authorId: SYSTEM_ID, authorKind: 'system', mentions: [], meta: { call: { id: callId, participant: 'system', name: 'Autark' } }, deliver: false });
   } catch (error) {
