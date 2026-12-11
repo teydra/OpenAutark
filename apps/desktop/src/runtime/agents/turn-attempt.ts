@@ -114,7 +114,7 @@ export function sendsTemperature(turn: Pick<RoutedTurn, 'engine' | 'model' | 'ro
 export function liveRoute(turn: RoutedTurn, temperature: number | undefined): LiveRoute {
   return {
     model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id,
-    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}), ...(localRuntime(turn.account) ? { local: true as const } : {}), // 23.1.108 D: local wait line
+    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {})
   };
 }
 
@@ -138,7 +138,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // this running turn at once (its next model request reads the line), not only to the next turn.
   const steer = turn.engine.steer?.bind(turn.engine);
   out?.attach(steer ? (line, aside) => steer(request.runId, line, undefined, aside).catch(() => false) : undefined);
-  const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account) });
+  const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account), onWait: status }); // 23.1.108 D: a local model's long wait is the run's note
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting
   // agents.split – ends 'stopped' then, so its parts wake the origin instead of counting as read.
   const ended = new AbortController();

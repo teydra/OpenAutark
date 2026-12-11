@@ -16,7 +16,6 @@
 // (chat-face.tsx chatSubtitle), the task's menu on its title (chat-actions.ts) and "Task details" as its panel's name.
 // Owns: the chat header's data and title markup. Never: shows provider logos or invented titles.
 
-import { useEffect, useState } from 'preact/hooks';
 import type { ConversationSummary } from '../../shared/model/chat.ts';
 import { Icon } from '../lib/ui.tsx';
 import { ChatFace, chatPartner, chatSubtitle, chatTitle, partnerPage } from '../lib/chat-face.tsx';
@@ -59,22 +58,11 @@ export function chatLead(chat?: Pick<ConversationSummary, 'task'>): HeaderCell |
   return isMobile.value ? backCell(back) : undefined;
 }
 
-/** 23.1.108 D: a fresh render each minute while `on` (a run on a local model is in view), so its wait's minutes count on (live-text.ts localWaitText). */
-function useMinute(on: boolean): void {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    if (!on) return undefined;
-    const timer = setInterval(() => setTick((tick) => tick + 1), 60_000);
-    return () => clearInterval(timer);
-  }, [on]);
-}
-
 function ChatTitle(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const partner = chatPartner(chat);
   const solo = partner?.kind === 'agent' ? partner.memberId : undefined; // a 1:1 names only what its agent does
   const runs = runsIn(chat.id);
-  useMinute(runs.some((run) => run.local === true));
   const nameOf = (id: string) => knownAgentMap.value.get(id)?.name;
   const asking = chat.task && askFor(chat.id) !== undefined; // its agent's step waits for the person's click: said above the live line, one tap to the card
   const status = asking ? '' : liveStatus(solo, runs, nameOf);

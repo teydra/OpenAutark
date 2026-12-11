@@ -179,7 +179,6 @@ export class RunningTurns {
         if (entry.origin) item.origin = entry.origin;
         if (entry.route) Object.assign(item, { model: entry.route.model, modelName: entry.route.modelName, effort: entry.route.effort, engine: entry.route.engine }); // never the account
         if (entry.route?.temperature !== undefined) Object.assign(item, { temperature: entry.route.temperature, temperatureSent: entry.route.temperatureSent === true }); // B-083
-        if (entry.route?.local) item.local = true; // 23.1.108 D: a local model – its live line counts a long wait
         if (entry.boundary.inFlight) item.toolCalls = entry.boundary.inFlight;
         const split = entry.split; // B-057: a split's lane – its row reports its parent's chat (the chat's live block, F-52 views)
         if (split) item.split = { id: split.splitId, groupId: split.groupId, idx: split.idx, of: split.of, parentRunId: split.parentRunId, title: split.title };
@@ -354,10 +353,9 @@ export class RunningTurns {
     entry.route = {
       model: route.model, modelName: route.modelName, effort: route.effort, engine: route.engine, ...(route.accountId ? { accountId: route.accountId } : {}),
       ...(route.temperature !== undefined ? { temperature: route.temperature, temperatureSent: route.temperatureSent === true } : {}), // B-083
-      ...(route.local ? { local: true as const } : {}), // 23.1.108 D
     };
     if (before && before.model === route.model && before.modelName === route.modelName && before.effort === route.effort && before.engine === route.engine
-      && before.temperature === route.temperature && before.temperatureSent === entry.route.temperatureSent && before.local === entry.route.local) return; // shown the same
+      && before.temperature === route.temperature && before.temperatureSent === entry.route.temperatureSent) return; // shown the same
     this.live.emit();
   }
 

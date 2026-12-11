@@ -11,8 +11,6 @@
 // B-083: the turn's temperature follows it when it has one ("Opus 5.5 · High · T 0.3", withTemperature) – "T ≈0.3" with a
 // title where the model samples at its own setting and the value is carried as the agent's stance.
 // 22.11.2026: a context fold's run says "Folding its context" instead of its step (doingOf; its steps stay in the ▾ list).
-// 11.12.2026 (23.1.108 D): a run on a local model that has said nothing for LOCAL_WAIT_MS says it still works, for how long
-// and why (localWaitText) – a weak PC takes many minutes for a first answer, and a bare "Working" read as broken.
 // F20/F21: which run a live bar line's Stop ends (barStopRun). 20.11.2026: the bar keeps its height for a click inside
 // its open lines (keptHeight) – the bar grows upward from the composer, so whatever opened there moved the rows above it.
 // Owns: the texts, those Stop rules and when the bar keeps its height. Never: markup, widths or a name or model the rows do not give.
@@ -25,16 +23,8 @@ import { askFor, waitsForYou } from '../tasks/asks.ts';
 import { settings } from '../lib/store.ts';
 
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
-export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; thinking?: true; local?: true; startedAt?: number; taskId?: string; split?: { groupId: string; of: number } };
+export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: { groupId: string; of: number } };
 type NameOf = (id: string) => string | undefined;
-
-/** How long a run on a local model says nothing before its line counts the wait (23.1.108 D). */
-export const LOCAL_WAIT_MS = 3 * 60_000;
-
-/** What a run on a local model says while it has said nothing for LOCAL_WAIT_MS: that it works, how long, and why (23.1.108 D). */
-export function localWaitText(minutes: number): string {
-  return `Still working · ${minutes} min – local models are slow`;
-}
 
 /** What a context fold's line says instead of its step (22.11.2026: the fold belongs in the bar, with a status that says so). */
 export const FOLD_TEXT = 'Folding its context';
@@ -56,7 +46,7 @@ export function doingOf(run: { step?: string; note?: string; fold?: true; thinki
 }
 
 /** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open waits for the person, tasks/asks.ts). */
-type Doing = { step?: string; note?: string; fold?: true; thinking?: true; local?: true; startedAt?: number; taskId?: string };
+type Doing = { step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
 
 /** A sentence's first letter in upper case ("running a command" → "Running a command"). */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -66,9 +56,7 @@ const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => let
 const doingWords = (run: Doing): string => {
   if (run.taskId && askFor(run.taskId)) return waitsForYou(); // 24.1.16: its step waits for the person's click on a card – not "Running …"
   const doing = doingOf(run, settings.value?.profile?.language);
-  if (doing?.trim()) return workNote(doing);
-  const waited = run.local && run.startedAt !== undefined ? Date.now() - run.startedAt : 0; // 23.1.108 D: a local model's long silence
-  return waited >= LOCAL_WAIT_MS ? localWaitText(Math.floor(waited / 60_000)) : '';
+  return doing?.trim() ? workNote(doing) : '';
 };
 
 /** The one text for what a running run does now: "Reading invoices.pdf", "Running a command", "Folding its context"; "Working" while it says nothing yet. */
