@@ -60,8 +60,7 @@ function sharePeople(ctx: ToolContext, share: readonly string[] | undefined, giv
 
 /** Checks my own browser is open (the live view's state – what the pane draws); fails when it is not. A sentence to add when its tab is still blank, else ''. */
 async function ownShown(ctx: ToolContext): Promise<string> {
-  let state;
-  try { state = (await browserViewOf(ctx.services).current(ctx.agent.id)).state; } catch { state = undefined; }
+  const { state } = await browserViewOf(ctx.services).current(ctx.agent.id);
   if (!state?.open) throw new WorkforceError('unavailable', OWN_NOT_OPEN);
   const url = state.tabs.find((tab) => tab.active)?.url ?? '';
   return !url || url === 'about:blank' ? OWN_BLANK : '';
