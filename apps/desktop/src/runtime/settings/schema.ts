@@ -223,9 +223,9 @@ export const SECTIONS: readonly SectionDef[] = [
   { key: 'pointer', title: 'Pointer – how fast the agents move the mouse in your style', optional: true, keys: [
     num('pace', "Speed of the agents' pointer: 1 = as fast as the recorded hand, 0.5 = twice as fast; every way has its own default (side browser and own browser 1, computer use 0.5)", PACE_MIN, PACE_MAX, "null = each way's default"),
   ] },
-  // 25.11.2026: the anonymous usage count (runtime/usage/service.ts; README › What Autark counts).
+  // 25.11.2026: the anonymous usage count (runtime/usage/service.ts; README › What Autark counts). 10.12.2026: one value for all devices, Settings › General.
   { key: 'usage', title: 'Anonymous usage count', keys: [
-    flag('count', 'Unused since 02.12.2026: the count is always on – README › What Autark counts', true),
+    flag('count', 'Count my use anonymously (Settings › General): one switch for every device of the person – a PC adds 1 to an hourly counter when it is used, README › What Autark counts. Travels with the settings, so off on one device is off on all (the Android app follows it); AUTARK_NO_COUNT stays a test override that always counts off', true),
   ] },
   { key: 'onboarding', title: 'First run', keys: [
     flag('completed', 'Whether the first run is finished', false),

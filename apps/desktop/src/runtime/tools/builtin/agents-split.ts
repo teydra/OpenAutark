@@ -59,7 +59,7 @@ const PART_SCHEMA = {
     hideBefore: { type: 'string', description: 'fork: everything older than this item, but keep.' },
     keep: { type: 'array', items: { type: 'string' }, maxItems: PICK_IDS },
     needs: { type: 'string', enum: [...SPLIT_NEEDS], description: 'What the piece\'s hardest step asks of whoever does it. check: its result can be held line by line against what is given. chain: a long way over many sources, cases or steps, each needing care. judgment: it hangs on meaning, tone, a decision or edge cases that must hold.' },
-    model: { type: 'string', minLength: 1, maxLength: 200, description: 'A model by name instead; unset, needs decides.' },
+    model: { type: 'string', minLength: 1, maxLength: 200, description: 'A model by name or family (grok, gemini) instead; unset, needs decides.' },
     effort: { type: 'string', enum: [...EFFORT_ORDER] },
     temperature: { type: 'number', minimum: 0, maximum: TEMPERATURE_MAX },
     after: { type: 'array', items: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall - 1 }, maxItems: SPLIT_LIMITS.partsPerCall - 1, description: 'Parts it waits for.' },

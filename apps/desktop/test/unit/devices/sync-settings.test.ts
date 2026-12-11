@@ -9,6 +9,10 @@
 // moves into settings.json without a change of its own. The security section stays on each PC, as does the Audio Port of calls.
 
 import { test } from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import type { Settings } from '../../../src/shared/model/system.ts';
 import { settingsPatch, syncedSettings } from '../../../src/runtime/devices/sync/settings.ts';
@@ -16,6 +20,8 @@ import { KvRepo } from '../../../src/runtime/store/kv.ts';
 import { SECTIONS } from '../../../src/runtime/settings/schema.ts';
 import { link, makePc, Net, relink, settle, type Pc } from './sync-net.ts';
 import { withSettings } from './sync-kinds-rig.ts';
+import { UsageCount } from '../../../src/runtime/usage/service.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 
 const AVATAR = 'a'.repeat(64);
 type SettingsPc = Pc & { store: { current: Settings } };
@@ -234,13 +240,14 @@ test('22.11.2026: the sections keep the form PCs since 0.3.13 send; every other 
   assert.deepEqual(settingsPatch(settings as unknown as Settings, { 'calls.audioPort': true, 'calls.audioPortNumber': 5555 }), {}, "another PC's port switch is not taken");
   const units: string[] = [];
   for (const section of SECTIONS) {
-    if (['devices', 'pwa', 'security', 'usage'].includes(section.key)) { assert.equal(shared[section.key], undefined, `${section.key} stays on each PC`); continue; }
+    if (['devices', 'pwa', 'security'].includes(section.key)) { assert.equal(shared[section.key], undefined, `${section.key} stays on each PC`); continue; }
     if (section.free) { assert.deepEqual(shared[section.key], { prv_1: { kind: 'openai' } }, `${section.key} travels whole`); continue; }
     assert.deepEqual(Object.keys((shared[section.key] ?? {}) as object).sort(), [...(SECTION_FORM[section.key] ?? [])].sort(), `${section.key}: the frozen form (a section added later: units only)`);
     for (const key of section.keys) if (!SECTION_FORM[section.key]?.includes(key.key) && !(section.key === 'preferences' && LOCAL_PREFERENCE_KEYS.includes(key.key)) && !(section.key === 'calls' && (key.key.startsWith('audioPort') || key.key === 'phone'))) units.push(`${section.key}.${key.key}`);
   }
   assert.deepEqual(Object.keys(shared).filter((name) => name.includes('.')).sort(), units.sort(), 'each other key as its own unit');
   assert.ok(units.includes('profile.notes') && units.includes('notifications.computerUse'), 'the two keys older PCs know as units');
+  assert.ok(units.includes('usage.count'), 'the usage switch (10.12.2026) travels as its own unit');
 });
 
 test('review 07.12.2026 P4-4: switching the Audio Port on here opens nothing on the other PC; the other call settings travel', async () => {
@@ -255,4 +262,44 @@ test('review 07.12.2026 P4-4: switching the Audio Port on here opens nothing on 
   await send(b, a, [unit(a, 'calls.audioPort', true, 900, 99_000)]); // a PC on an older build still sends it
   assert.equal((b.store.current as unknown as { calls: Record<string, unknown> }).calls.audioPort, undefined);
   assert.equal(await heldOf(b, 'calls.audioPort'), undefined, 'and it goes no further');
+});
+
+test('10.12.2026 (22.1.26): "Count my use anonymously" is one value – off on one PC, the other PC sends no count after the sync; AUTARK_NO_COUNT still wins', async () => {
+  delete process.env.AUTARK_NO_COUNT;
+  const net = new Net();
+  const a = withStore(net, 'dev_a', { profile: { name: 'Alex' } });
+  const b = withStore(net, 'dev_b', { profile: { name: 'Alex' } });
+  link(a, b);
+  await settled();
+  // b's counter reads b's own settings, as the app's does; `sent` collects what would go to the counter
+  const sent: string[] = [];
+  let hours = 0;
+  const folder = mkdtempSync(path.join(tmpdir(), 'usage-sync-'));
+  const counter = new UsageCount({
+    services: () => ({
+      clock: { now: () => Date.UTC(2026, 11, 10, 12) + hours * 3_600_000 }, settings: { get: () => b.store.current },
+      paths: { data: folder, resources: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../resources') }, host: { app: { packaged: true } },
+    }) as unknown as RuntimeServices,
+    run: (async (url: unknown) => { sent.push(String(url)); return new Response('{}', { status: 200 }); }) as typeof fetch, platform: 'win32',
+  });
+  const touch = async () => { counter.touch(); await new Promise((resolve) => setTimeout(resolve, 30)); };
+  assert.equal((b.store.current as Settings).usage?.count ?? true, true, 'default: on');
+  await touch();
+  assert.equal(sent.length, 1, 'on (the default): b counts');
+  edit(a, { usage: { count: false } });
+  await settled();
+  assert.equal((b.store.current as Settings).usage?.count, false, 'the choice reached the other PC');
+  hours = 1;
+  await touch();
+  assert.equal(sent.length, 1, 'off on a, so b sends no count in the next hour');
+  edit(a, { usage: { count: true } });
+  await settled();
+  await touch();
+  assert.equal(sent.length, 2, 'on again travels too: b counts again');
+  try {
+    process.env.AUTARK_NO_COUNT = '1';
+    hours = 2;
+    await touch();
+    assert.equal(sent.length, 2, 'AUTARK_NO_COUNT forces off whatever the setting says');
+  } finally { delete process.env.AUTARK_NO_COUNT; rmSync(folder, { recursive: true, force: true }); }
 });

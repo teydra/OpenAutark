@@ -67,6 +67,7 @@ import { securityOf } from '../../shared/model/system.ts';
 import { ModeLibrary } from '../modes/service.ts';
 import { Notifications } from '../notify/service.ts';
 import { AccountServiceImpl } from '../accounts/service.ts';
+import { vaultReader } from '../accounts/connect.ts';
 import type { AccountMonitor } from '../accounts/monitor.ts';
 import { ExecutableFinder } from '../accounts/executables.ts';
 import { claudeTranscriptsDir, createEngineRegistry, type EngineRegistry } from '../engines/registry.ts';
@@ -299,7 +300,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     chatModel: (account, listed) => chatModelFor(services(), account, listedModels(priors, account, engineFor(account.provider)!, listed)),
     secrets: {
       save: async (input) => ({ id: (await secrets.save(input)).id }),
-      read: async (id) => { try { return await secrets.use(id, SYSTEM_ID); } catch { return undefined; } },
+      read: vaultReader((id, agentId) => secrets.use(id, agentId), SYSTEM_ID), // for an agent (`as`) the vault judges it like any tool's handle
       remove: (id) => secrets.remove(id),
       has: (id) => db.get('SELECT 1 AS present FROM secrets WHERE id = ?', [id]) !== undefined, // Konrad #1453: a key account whose entry is gone
     },

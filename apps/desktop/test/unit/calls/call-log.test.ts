@@ -162,8 +162,8 @@ test('B-081 take: the person\'s other device of this PC joins and takes the call
   h.log.onStart((_chat, callId) => told.push(`start ${callId}`));
   h.log.onEnd((_chat, callId, handOver) => told.push(`end ${callId} ${handOver}`));
   const id = h.log.start(h.chat.id, { ...PC, personId: ME });
-  const attached = h.log.attach(h.chat.id, id, { ...PHONE_DEVICE, personId: ME });
-  assert.equal(attached.kind, 'take', 'the same person\'s join brings the call here');
+    const attached = h.log.attach(h.chat.id, id, { ...PHONE_DEVICE, personId: ME }, { handoff: true });
+  assert.equal(attached.kind, 'take', 'the same person\'s explicit Join brings the call here');
   const taken = attached.taken!;
   assert.deepEqual(told, [`start ${id}`, `start ${id}`], 'the voice hears of the start (and of the take: it keeps its session), no end');
   assert.deepEqual([taken.callId, taken.answered, taken.holder], [id, false, '/device:dev_phone']);
@@ -311,7 +311,7 @@ test('join: a take keeps the devices joined; a line of a device whose connection
   const id = h.log.start(h.chat.id, { ...PC, personId: ME });
   h.log.joinDevice(h.chat.id, id, PHONE_DEVICE);
   h.log.joinDevice(h.chat.id, id, LAPTOP);
-  assert.equal(h.log.attach(h.chat.id, id, LAPTOP).kind, 'take');
+  assert.equal(h.log.attach(h.chat.id, id, LAPTOP, { handoff: true }).kind, 'take');
   assert.deepEqual([h.record(id).participant, h.record(id).joined?.map((device) => device.participant)], ['device:dev_laptop', ['device:dev_phone', 'device:pc']], 'the taker holds it, the phone stays in, the PC as its person\'s quiet leg');
   h.log.end(id, LAPTOP.key);
   assert.deepEqual([h.record(id).participant, h.record(id).endedAt, h.record(id).joined], ['device:dev_phone', undefined, undefined], 'the quiet PC left with the laptop; the phone (no proven person) holds it');

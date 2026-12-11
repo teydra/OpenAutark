@@ -32,7 +32,7 @@ import { GLOBAL_SPACE } from '../../../shared/api/workspace-browser.ts';
 import { DECISION_PROVIDER, ENV_KEY_PROVIDERS, INSTALLABLE_CLIS, type Account, type ModelPolicy, type ProviderId } from '../../../shared/model/providers.ts';
 import { tryDecisionConnection } from '../../decision/systemone.ts';
 import { bad, id, input, notFound, obj, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
-import type { ClientScope } from '../../../shared/api/protocol.ts';
+import { asCaller, byThePerson, callingAgent } from './provider-caller.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { returnChoice } from '../../agents/next-route.ts';
 import { boundaryOf } from '../../agents/boundary.ts';
@@ -149,15 +149,6 @@ async function openOnPc<T>(ctx: HandlerContext, result: T): Promise<T> {
   return result;
 }
 
-/**
- * The person's own click: the desktop window or their phone - not an agent's `wf` (owner scope with agentId), not the launch token alone.
- * Any `device` scope passes here; what keeps a device that is no person's out is the registration: every handler that asks personOnly is added with
- * `who: 'device-secure'` (the rpc table's own check) - a handler added with `who: 'device'` is open to every device on plain LAN http too.
- */
-function byThePerson(scope: ClientScope): boolean {
-  return scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && !scope.agentId);
-}
-
 function personOnly(ctx: HandlerContext, what: string): void {
   if (!byThePerson(ctx.scope)) throw new WorkforceError('forbidden', `${what} is the person's own click – an agent or a script cannot do it for them.`);
 }
@@ -201,7 +192,7 @@ export function register(table: HandlerTable): void {
       baseUrl: baseUrlOf(o),
       ...(envVar ? { envVar } : {}),
       ...(detected ? { detected } : {}),
-    }, { away: ctx.scope.kind === 'device' }).then((added) => openOnPc(ctx, added));
+    }, { away: ctx.scope.kind === 'device', ...asCaller(ctx.scope) }).then((added) => openOnPc(ctx, added));
   });
   table.add('accounts.update', { agent: 'accounts', secure: true, params: {
     type: 'object',
@@ -349,7 +340,7 @@ export function register(table: HandlerTable): void {
     // the cost lock (accounts/paid-lock.ts): only the person's own click on Test pays for its one message while paid use is off
     const allowPaid = optBool(o, 'allowPaid') === true;
     if (allowPaid) personOnly(ctx, 'A test that costs money');
-    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }), ...(allowPaid ? { allowPaid } : {}) }) ?? notFound('Endpoint test');
+    return ctx.services.accounts.test?.({ provider: oneOf(o, 'provider', TESTABLE), baseUrl: baseUrlOf(o), apiKey: optText(o, 'apiKey', { max: 4096 }), ...(allowPaid ? { allowPaid } : {}) }, callingAgent(ctx.scope)) ?? notFound('Endpoint test');
   });
   // refresh = the quota details opened: the account monitor asks the providers at most once a minute.
   table.add('usage.list', { agent: 'open', params: { type: 'object', properties: { refresh: { type: ['boolean', 'null'] } } } }, (params, ctx) => ctx.services.accounts.usage(mayRefresh(params)));

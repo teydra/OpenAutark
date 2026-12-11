@@ -13,7 +13,7 @@
 // (stop.ts), the work lines (digest.ts), voice engines (P4), the call row's lines (call-log.ts) or the floor's rules.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { callDevices, callHolder, callState, type CallRecord } from '../../../shared/model/call.ts';
+import { callDevices, callHolder, callState, LEG_PERSON, type CallRecord } from '../../../shared/model/call.ts';
 import { speakable } from '../../../shared/voice/conversation-parts.ts';
 import {
   CALL_CAPTION_LINES, LAST_WORDS_MS, SHARED_VOICE, type VoiceMouth, type AudioSource, type CallAgentState, type CallCaptionLine, type CallDeltaLine, type CallLiveHub, type CallLiveState,
@@ -25,7 +25,8 @@ import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import type { CallFloor } from '../floor/floor-of.ts';
 import { ownerPersonId, quiet } from '../call-row.ts';
-import { callPeople, LEG_PERSON, writePresent } from './call-people.ts';
+import { voiceAgent } from '../realtime/setup.ts';
+import { callPeople, writePresent } from './call-people.ts';
 import { writeCallSummary } from './call-summary.ts';
 import { CallMouths } from './mouths.ts';
 import { openingSeats } from './start-scope.ts';

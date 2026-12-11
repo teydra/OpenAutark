@@ -47,13 +47,14 @@ const LOCAL_TIMEOUT_MS = 180_000;
 const KEY_REFUSED = 'Check that your API key has access to this model and your API account has enough credit, or try another key.';
 const KEY_LIMITED = 'Wait a moment and try again, or check your API limits and credit with the provider.';
 
-export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestDeps): Promise<EndpointTestResult> {
+/** `as`: the agent that asks – its handle is resolved as that agent (a refusal ends the test before anything is sent); absent: the person's own Test. */
+export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestDeps, as?: string): Promise<EndpointTestResult> {
   const engineId = engineFor(input.provider);
   if (!engineId || !HTTP_ENGINES.has(engineId)) throw new WorkforceError('bad_request', 'Only an API endpoint can be tested.');
   const baseUrl = input.baseUrl?.trim() || undefined;
   try { endpointFor({ provider: input.provider, baseUrl }); }
   catch (error) { throw new WorkforceError('bad_request', error instanceof Error ? error.message : 'Enter a valid server URL.'); }
-  const key = handleId(input.apiKey) ? await handleValue(input.apiKey!, deps.secrets) : input.apiKey?.trim().slice(0, 4096) || undefined;
+  const key = handleId(input.apiKey) ? await handleValue(input.apiKey!, deps.secrets, as) : input.apiKey?.trim().slice(0, 4096) || undefined;
   mustFit(key, { provider: input.provider, baseUrl }); // before anything is sent
   const local = LOCAL_PROVIDERS.has(input.provider);
   const account: Account = {
