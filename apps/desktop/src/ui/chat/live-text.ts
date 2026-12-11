@@ -20,21 +20,25 @@ import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
 import { workNote } from '../lib/format.ts';
 import { partLabel } from '../splits/split-text.ts';
 import { askFor, waitsForYou } from '../tasks/asks.ts';
+import { settings } from '../lib/store.ts';
+import { readsEnglish, thinkingWords } from '../../shared/text/live-words.ts';
 
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
-export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; taskId?: string; split?: { groupId: string; of: number } };
+export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: { groupId: string; of: number } };
 type NameOf = (id: string) => string | undefined;
 
 /** What a context fold's line says instead of its step (22.11.2026: the fold belongs in the bar, with a status that says so). */
 export const FOLD_TEXT = 'Folding its context';
 
-/** What a live run does now: a fold says so, else its step, else its note. */
-export function doingOf(run: { step?: string; note?: string; fold?: true }): string | undefined {
-  return run.fold ? FOLD_TEXT : run.step ?? run.note;
+/** What a live run does now: a fold says so, else its step, else its note. A thought's headline (the model's own words, 11.12.2026) reads as "Denkt nach" to a person who does not read English. */
+export function doingOf(run: { step?: string; note?: string; fold?: true; thinking?: true }): string | undefined {
+  if (run.fold) return FOLD_TEXT;
+  const language = settings.value?.profile?.language;
+  return run.thinking && run.step && !readsEnglish(language) ? thinkingWords(language) : run.step ?? run.note;
 }
 
 /** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open waits for the person, tasks/asks.ts). */
-type Doing = { step?: string; note?: string; fold?: true; taskId?: string };
+type Doing = { step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
 
 /** A sentence's first letter in upper case ("running a command" → "Running a command"). */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);

@@ -109,6 +109,8 @@ export interface AgentActivity {
   deviceId?: string;
   /** 22.11.2026: the run is a context fold (none starts since 29.11.2026) – the live bar says so instead of its step. */
   fold?: true;
+  /** 11.12.2026: its `step` is the model's own reasoning headline (in whatever language it thought in) – a person who does not read English sees a neutral line instead (shared/text/live-words.ts). */
+  thinking?: true;
 }
 
 /** The running runs that work for `chatId` (their `chats`), in start order – the one rule for "working in this chat". */

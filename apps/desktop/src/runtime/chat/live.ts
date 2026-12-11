@@ -6,7 +6,8 @@
 // - the person's other PCs' come from their live state (devices/sync/live.ts → setRemote: they leave with that PC's next
 //   state, LIVE_TTL_MS after its last message, or when its link goes).
 // Nothing about running work is stored, so no lost write can leave an agent "working". To each running run this adds:
-// - `step`: what it does now – its current step from the run journal (run.item: itemStep, thoughtStep), or the agent's
+// - `step`: what it does now – its current step from the run journal (run.item: itemStep, thoughtStep; a thought's headline
+//   also sets `thinking`, so the person's language can replace it, shared/text/live-words.ts), or the agent's
 //   own sentence (the first sentence of its newest working note 'Update' outside its <chat> blocks), which stays the step
 //   against its tool steps for SAID_HOLD_MS (its next sentence replaces it at once);
 // - `chats`, by one rule: its own chat (the chat whose line woke it; a split part's: the chat its group came from), a
@@ -80,7 +81,7 @@ export function stepOf(item: RunItem): string | undefined {
 /** What this PC knows of one of its running runs beyond the dispatcher's entry. `said`: when the step became the agent's
  *  own sentence; `steered`: chats whose lines were folded into it; `handed`: the chat its work was started from
  *  (read once per task – `handedFor`); `lastPosted`: the chat it posted into last. */
-interface Work { step?: string; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string }
+interface Work { step?: string; thought?: true; said?: number; steered?: Set<string>; handed?: string; handedFor?: string; lastPosted?: string }
 
 /** The chat a running run's work was started from: its task's origin chat (a part's: its group's task's). */
 export type HandedChat = (activity: AgentActivity) => string | undefined;
@@ -238,6 +239,7 @@ export class ChatLive {
     const at = Date.now();
     if (!step || step === work.step || (work.said !== undefined && !said && at - work.said < SAID_HOLD_MS)) return;
     work.step = step;
+    work.thought = item.kind === 'reasoning' ? true : undefined;
     work.said = said ? at : undefined;
     this.changed();
   }
@@ -254,7 +256,7 @@ export class ChatLive {
   /** The run with its step and chats. */
   private withWork(run: AgentActivity): AgentActivity {
     const work = this.work.get(run.runId);
-    return { ...run, ...(work?.step ? { step: work.step } : {}), chats: chatsOf(run, work) };
+    return { ...run, ...(work?.step ? { step: work.step } : {}), ...(work?.step && work.thought ? { thinking: true as const } : {}), chats: chatsOf(run, work) };
   }
 
   /** The chat `run`'s work was given away from, when it is another than its own. */
