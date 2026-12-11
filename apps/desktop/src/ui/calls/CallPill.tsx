@@ -26,7 +26,7 @@ import { realtimeChat } from '../chat/call/realtime-call.ts';
 import { callShare } from '../chat/call/call-view.ts';
 import { watchShare } from '../chat/call/share-link.ts';
 import { demo, demoHere, inCallOpen, liveStates, rings, watchLive } from './call-live-store.ts';
-import { mayAnswer } from './accepted-call.ts';
+import { answerTaken, mayAnswer } from './accepted-call.ts';
 import { InCall, useNow } from './InCall.tsx';
 import { pillLine } from './in-call-model.ts';
 
@@ -91,7 +91,7 @@ export function takeAnswer(ask: AnswerRequest): void {
   void mayAnswer(ask.callId, rings).then((yes) => {
     if (!yes || talking(ask.conversationId)) return;
     if (demo) { document.documentElement.dataset.demoAnswer = JSON.stringify(ask); return; }
-    void answerCall(ask.conversationId, ask.callId);
+    void answerTaken(ask.callId, () => answerCall(ask.conversationId, ask.callId), () => talking(ask.conversationId));
   });
 }
 
