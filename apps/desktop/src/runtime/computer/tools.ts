@@ -91,7 +91,7 @@ export function computerTools(computer: ComputerService): ToolDef[] {
   const forgetFront = () => { apps.front = undefined; };
   const screenshot = defineTool<{ display?: number | 'all'; window?: number; region?: { x: number; y: number; width: number; height: number }; ocr?: boolean; maxEdge?: number; saveTo?: string }>({
     name: 'computer.screenshot',
-    description: 'Takes a screenshot of a screen, a window or a region. The text says how its pixels map to the screen; for drawn content it is the way, for structure computer.ui_tree. saveTo also keeps the picture I see as a PNG file, as evidence: a window picture holds only that window, a region everything on the screen there.',
+    description: 'Takes a screenshot of a screen, a window or a region. The text says how its pixels map to the screen; for drawn content it is the way, for structure computer.ui_tree. saveTo also keeps the picture I see as a PNG file, as evidence: a window picture is that window's own drawing (windows in front stay out), a region is the screen there.',
     inputSchema: {
       type: 'object',
       properties: {
