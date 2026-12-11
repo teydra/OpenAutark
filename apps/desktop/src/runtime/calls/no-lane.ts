@@ -20,10 +20,10 @@ export const NO_LANE_LINE = {
   en: 'One moment, please – the answer is coming.',
   de: 'Einen Moment bitte – die Antwort kommt.',
 } as const;
-/** No lane because paid use is off (accounts/paid-lock.ts): nothing comes until the person allows it – 3.4.69. */
+/** No lane because paid use is off (accounts/paid-lock.ts): nothing comes until the person allows it – with the Allow of the notice that work is waiting (ui/onboarding/ai-notice.ts), 3.4.69. */
 export const PAID_LINE = {
-  en: "I can't answer yet: paid use is off. You can allow it on the screen.",
-  de: 'Ich kann noch nicht antworten: Bezahlte Nutzung ist aus. Du kannst sie am Bildschirm erlauben.',
+  en: "I can't answer yet: paid use is off. Press Allow in Autark to turn it on.",
+  de: 'Ich kann noch nicht antworten: Bezahlte Nutzung ist aus. Tippe in Autark auf Erlauben, um sie einzuschalten.',
 } as const;
 /** A call voice whose model has written nothing by its slow mark: the ask waits on, and the call hears this once per ask. */
 export const SLOW_LINE = { en: 'This is taking a little longer – one moment, please.', de: 'Das dauert gerade etwas länger – einen Moment bitte.' } as const;
