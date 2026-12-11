@@ -169,8 +169,8 @@ export function answerWords(request: { capability: SecuritySwitch; place?: Appro
   }
 }
 
-/** The PC a held step runs on, as its card names it: the PC's name, or – none given – "this computer". */
-export const pcWords = (pc: string | undefined, lang: PermissionLang): string => pc ?? (lang === 'de' ? 'diesem Computer' : 'this computer');
+/** The PC a held step runs on, as its card names it: the PC's name, or – none given – "your computer". */
+export const pcWords = (pc: string | undefined, lang: PermissionLang): string => pc ?? (lang === 'de' ? 'deinem Computer' : 'your computer');
 
 /** The to-do's own reason when Secure mode holds the step (the app's names stay as Settings shows them). */
 export function secureWords(pc: string | undefined, lang: PermissionLang): string {

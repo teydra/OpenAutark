@@ -31,8 +31,8 @@ function langOf(s: TodoServices): PermissionLang {
 /**
  * The PC whose rules closed it (Umzug 21.11.2026: each PC keeps its own mode; the to-do reaches every PC). The to-do's text
  * is one stored line that every device shows, so it cannot say "this" for one viewer only: while this is the person's only
- * computer the line says "this computer" (3.1.230: a tester's Linux PC showed its raw host name); with another PC linked it
- * keeps the name, which is what tells them apart. Undefined = "this computer" (permission-words.ts pcWords).
+ * computer the line says "your computer" (3.1.230: a tester's Linux PC showed its raw host name); with another PC linked it
+ * keeps the name, which is what tells them apart. Undefined = "your computer" (permission-words.ts pcWords).
  */
 function pcName(s: TodoServices): string | undefined {
   try {

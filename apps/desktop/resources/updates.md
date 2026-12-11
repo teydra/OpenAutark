@@ -6,7 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.54
-Secure mode: the card of a held step now says "Secure mode is on for this computer" (German: "diesem Computer") while that is your only computer, instead of its raw host name. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
+Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
 
 ## 0.3.53
 Chat header: while an AI thinks, a person whose language is not English now reads a plain "Thinking" instead of the model's own long English thought; an English profile sees it as before.
