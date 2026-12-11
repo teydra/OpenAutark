@@ -31,7 +31,7 @@ export const BROWSER_SHOW_TOOL = 'browser.show';
 const SHOW_NO_CHAT = "This run has no chat, so there is no chat area: I give it to a person (person, pc) or put a page in my area (where: 'agent').";
 const OWN_NOT_OPEN = 'My browser is not open, so there is nothing to show and nothing was put in a pane: I open a page with browser.open (no where) first, then show it.';
 const OWN_BLANK = ' Its tab is still blank (about:blank), so they see an empty page until I open one.';
-const OWN_ON_MY_PAGE ='My agent page shows my own browser already; I give it to a person or put it in a chat\'s area.';
+const OWN_ON_MY_PAGE = 'My agent page shows my own browser already; I give it to a person or put it in a chat\'s area.';
 
 /** The address as the person's browser opens it; a bad one fails with the reason. */
 export function showUrl(input: string): string {
