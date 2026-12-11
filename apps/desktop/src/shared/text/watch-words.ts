@@ -9,5 +9,9 @@ export function watchWords(watch: WatchSource): string {
   if ('page' in watch) return `when ${watch.part ? `the value after ${q(watch.part)} on ` : ''}${watch.page.slice(0, 160)} changes`;
   if ('folder' in watch) return `when a file is added or changed in ${watch.folder.slice(0, 160)}`;
   if ('mail' in watch) return `when mail comes${watch.mail.from ? ` from ${q(watch.mail.from)}` : ''}${watch.mail.subject ? ` with ${q(watch.mail.subject)} in the subject` : ''}`;
+  if ('notification' in watch) {
+    const { app, from, text } = watch.notification;
+    return `when a notification comes${app ? ` in ${q(app)}` : ''}${from ? ` from ${q(from)}` : ''}${text ? ` with ${q(text)} in its text` : ''}`;
+  }
   return 'when its URL is called';
 }

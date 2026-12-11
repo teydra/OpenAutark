@@ -61,6 +61,8 @@ const KEYWORDS: Readonly<Record<string, string>> = {
   'phone.install': 'adb install apk Android sideload',
   'phone.setting': 'adb shell settings get put Android system secure global',
   'phone.apps': 'adb shell pm list packages uninstall disable enable clear am force-stop Android',
+  'phone.notifications': 'notification notifications messages whatsapp telegram signal sms chat unread incoming read new',
+  'phone.notification_action': 'notification reply answer respond mark read dismiss snooze whatsapp telegram signal sms message action',
   'phone.logcat': 'adb logcat Android logs diagnostics priority tag package autark app link',
   'phone.emulator': 'Android SDK emulator AVD boot headless virtual device',
   'phone.files': 'android phone files photos videos shared storage list copy pull download push upload resume',
