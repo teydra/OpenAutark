@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { missOf, NoWay, tryWays, type Way } from '../../../src/runtime/flow/ways.ts';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 
 const answers = <T>(name: string, value: T, calls?: string[]): Way<T> => ({ name, run: async () => { calls?.push(name); return value; } });
 const fails = (name: string, error: unknown, calls?: string[]): Way<string> => ({ name, run: async () => { calls?.push(name); throw error; } });
@@ -124,4 +125,30 @@ test('NoWay names every miss; its cause is the last error; missOf finds a way\'s
     return true;
   });
   await assert.rejects(tryWays([]), (error: unknown) => error instanceof NoWay && error.cause === undefined && error.misses.length === 0);
+});
+
+// 3.4.73: the one place that writes the route log (media/generate-route.ts, voice/transcribe.ts pass `log`).
+const logTo = (lines: string[]) => ({ info: (message: string) => { lines.push(message); }, line: (way: string) => `thing via ${way}` });
+
+test('log: one line per way that ran – answered, or failed with its code only; a skipped way writes nothing', async () => {
+  const lines: string[] = [];
+  const skipped: Way<string> = { name: 'off', skip: () => 'not set up', run: async () => 'never' };
+  const result = await tryWays([skipped, fails('bad', new WorkforceError('unavailable', 'private provider words')), fails('odd', new Error('secret detail')), answers('good', 'ok')], { log: logTo(lines) });
+  assert.equal(result.by, 'good');
+  assert.deepEqual(lines, ['thing via bad failed (unavailable)', 'thing via odd failed (internal)', 'thing via good']);
+});
+
+test('log: a way that hits its limit and ignores its signal is logged failed (timeout) before the next way\'s line', async () => {
+  const lines: string[] = [];
+  const result = await tryWays([hangs('slow'), answers('fast', 'done')], { perWayMs: 30, log: logTo(lines) });
+  assert.equal(result.by, 'fast');
+  assert.deepEqual(lines, ['thing via slow failed (timeout)', 'thing via fast']);
+});
+
+test('log: a way that answers after its limit is not logged a second time', async () => {
+  const lines: string[] = [];
+  const late: Way<string> = { name: 'late', run: () => new Promise((resolve) => setTimeout(() => resolve('too late'), 60)) };
+  await tryWays([late, answers('fast', 'done')], { perWayMs: 20, log: logTo(lines) });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(lines, ['thing via late failed (timeout)', 'thing via fast']);
 });

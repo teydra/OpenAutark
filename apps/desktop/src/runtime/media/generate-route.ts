@@ -113,22 +113,12 @@ export async function generateRouted(s: RouteServices, routes: Routes, request: 
   const all = [first, ...(routes.fallbacks ?? [])];
   const ways: Way<Made>[] = all.map((route, index) => ({
     name: wayName(route),
-    run: async () => {
-      if (index) options.onStatus?.(`trying ${sourceOf(route)}`);
-      try {
-        const made = await runRoute(s, route, request, options);
-        s.log?.info?.(routeLine(route)); // which login or model made it
-        return made;
-      } catch (error) {
-        const code = error instanceof WorkforceError ? error.code : 'internal'; // the code only, never the provider's text
-        s.log?.info?.(`${routeLine(route)} failed (${code})`, { code });
-        throw error;
-      }
-    },
+    run: () => { if (index) options.onStatus?.(`trying ${sourceOf(route)}`); return runRoute(s, route, request, options); },
   }));
+  const lines = new Map(all.map((route) => [wayName(route), routeLine(route)])); // the log names a way by its route
   try {
     // Each route keeps its own deadline inside runRoute (generate.ts DEADLINE_MS, a login's, the local voice's by text length).
-    const { value, by, misses } = await tryWays(ways, { signal: options.signal, movesOn: (error, way) => !options.signal?.aborted && (way !== 'model' || mayFallBack(error)) });
+    const { value, by, misses } = await tryWays(ways, { signal: options.signal, log: { info: (message, data) => s.log?.info?.(message, data), line: (way) => lines.get(way) ?? way }, movesOn: (error, way) => !options.signal?.aborted && (way !== 'model' || mayFallBack(error)) });
     if (by === wayName(first)) return routes.note && first.via !== 'model' ? { ...value, note: `${routes.note} Made with ${sourceOf(first)} instead.` } : value;
     const winner = all.find((route) => wayName(route) === by)!;
     return { ...value, note: `${(missOf(misses, wayName(first)) as Error).message} Made with ${sourceOf(winner)} instead.` };
