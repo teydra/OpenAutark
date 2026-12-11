@@ -111,6 +111,10 @@ test('Android main button is Lite; Full is separate; Chrome and Android prompts 
   assert.match(html, /installing it over a full installation removes phone control/);
   assert.match(html, /tap <em>Download anyway<\/em>/);
   assert.match(html, /tap <em>Scan app<\/em>/);
+  // Samsung Auto Blocker: two steps, English menu path plus the German names Stanislaus's tablet shows
+  assert.match(html, /Unbekannte App gesperrt/);
+  assert.match(html, /Settings › Security and privacy › Auto Blocker/);
+  assert.match(html, /Einstellungen › Sicherheit und Datenschutz › Automatische Sperre/);
   const js = readFileSync(join(root, 'src', 'assets', 'site.js'), 'utf8');
   assert.ok(js.includes(`os === 'android' ? '?start' : ''`) && !js.includes('Get the Android app'));
   assert.ok(js.includes("a[data-dl=\"android\"]") && js.includes('history.replaceState'));
