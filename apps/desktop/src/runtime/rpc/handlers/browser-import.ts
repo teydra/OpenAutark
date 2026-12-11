@@ -4,7 +4,8 @@
 // importParsed) and answers one SecretImportSummary each – the panel joins their importLine like the lines of several files;
 // secrets.browserExport runs the guided export of one browser (open it, take the CSV from Downloads, Documents or the
 // Desktop, import, delete it, say where it was) and ends when the file is imported, the person cancelled (secrets.browserCancel) or the wait is over.
-// secrets.browserDeleteLeft is the person's "Delete it" for the export files a cancelled or timed-out export named: it takes no
+// secrets.browserDeleteLeft is the person's "Delete it" for the export files the last export named (left behind after any outcome:
+// a cancelled or timed-out wait, a second export CSV, or the file that was imported but could not be deleted): it takes no
 // path, only the files this PC's last export listed (deleteLeftExports re-checks each one).
 // Declared 'person' (the person's own step in EVERY mode, also Trust AI – security review 09.12.2026: "read all my browser
 // passwords" is the one call an agent's `wf` must never make) and secure: only the person's click starts a read; these are no
@@ -89,16 +90,19 @@ export function registerBrowserImport(table: HandlerTable, base: () => BrowserRp
     ctx.signal.addEventListener('abort', hangup, { once: true });
     let result: SecretImportSummary | undefined;
     let file: ExportedFile | undefined;
+    let kept: LeftExport | undefined; // the file Autark took and could not delete: "Delete it" takes it by device and inode
     const folders = await exportFolders(ctx, env);
     const since = Date.now();
     try {
       const outcome = await runGuidedExport({
         folders, browser: source.browser, since, signal: mine.signal,
-        taken: (one) => { const cloud = cloudOf(env, one.path); file = { ...one, ...(cloud ? { cloud } : {}) }; },
+        taken: (one, same) => { const cloud = cloudOf(env, one.path); file = { ...one, ...(cloud ? { cloud } : {}) }; kept = one.kept ? same : undefined; },
         launch: () => (env.launch ?? ((one) => launchBrowser(one, env.platform)))(source),
         take: async (parsed, fileName) => { result = startReview(ctx.services, await importParsed(ctx.services.secrets, parsed, { fileName, now: ctx.services.clock.now(), fromBrowser: true }), check); },
       });
-      const files = outcome === 'imported' ? [] : leftExports(folders, since); // a plaintext CSV that arrived and was not imported: the panel names it
+      // every plaintext CSV that is still there, after any outcome – one that arrived and was not imported, a second export, the
+      // file that could not be deleted (it may no longer pass the header check after the wipe): the panel names them
+      const files = [...(kept ? [kept] : []), ...leftExports(folders, since).filter((one) => one.path !== kept?.path)];
       if (files.length && waiting === mine) named = { folders, since, files };
       const left = files.map((one) => one.path);
       const cloud = cloudAmong(env, left);

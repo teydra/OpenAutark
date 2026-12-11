@@ -14,7 +14,7 @@
 // Owns: opening the browser, the watch, picking the file and deleting it. Never: logs, returns or keeps a value; picks a file for
 // the person; imports a file it cannot show is newer than the click.
 
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, watch as fsWatch, writeSync, type FSWatcher } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, rmSync, watch as fsWatch, writeSync, type FSWatcher } from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnDesktopApp } from '../../host/child-process.ts';
 import { exportHeaders, opensExportPage, type BrowserKind, type BrowserSource, type ExportedFile, type GuidedOutcome } from '../../shared/model/browser-export.ts';
@@ -38,8 +38,8 @@ export interface GuidedOptions {
   launch: () => Promise<void>;
   /** Stores what the file holds (the caller's importParsed + review); the file is deleted afterwards. */
   take: (parsed: ParsedExport, fileName: string) => Promise<void>;
-  /** Says which file was taken, once it is deleted (or could not be) – also when `take` failed. */
-  taken?: (file: ExportedFile) => void;
+  /** Says which file was taken, once it is deleted (or could not be) – also when `take` failed; `same` is that file's identity, for "Delete it" when it is kept. */
+  taken?: (file: ExportedFile, same: LeftExport) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
   settleMs?: number;
@@ -68,7 +68,7 @@ function candidates(folders: readonly string[], since: number, now: number): Arr
 }
 
 /** One file's identity: the path and which file it named when it was looked at. */
-export interface LeftExport { path: string; dev: number; ino: number }
+export interface LeftExport { path: string; dev: number; ino: number; /** Autark took this file itself and could not delete it: the same device and inode is enough. */ ours?: true }
 
 /** The password exports written since `since` that are still there – what a cancelled or timed-out export may have left (which files, never content). */
 export function leftExports(folders: readonly string[], since: number): LeftExport[] {
@@ -83,11 +83,20 @@ export function leftExports(folders: readonly string[], since: number): LeftExpo
   }).slice(0, 10);
 }
 
-/** The plain-text passwords are overwritten with zeros before the file goes (best effort: a locked file is only deleted). */
-function overwrite(file: string, size: number): void {
+/**
+ * The plain-text passwords are overwritten with zeros (and synced to disk) before the file goes (best effort: a locked file is only
+ * deleted). The path is opened anew, so the handle is checked: only the file that was looked at, with no second name (a hard link
+ * would zero the other name's file too), is written to – anything else is only unlinked by the caller. O_NOFOLLOW is 0 on Windows.
+ */
+function overwrite(file: string, size: number, dev: number, ino: number): void {
   try {
     const fd = openSync(file, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
-    try { for (let at = 0; at < size; at += 65536) writeSync(fd, Buffer.alloc(Math.min(65536, size - at)), 0, Math.min(65536, size - at), at); } finally { closeSync(fd); }
+    try {
+      const own = fstatSync(fd);
+      if (!own.isFile() || own.dev !== dev || own.ino !== ino || own.nlink !== 1) return;
+      for (let at = 0; at < size; at += 65536) writeSync(fd, Buffer.alloc(Math.min(65536, size - at)), 0, Math.min(65536, size - at), at);
+      fsyncSync(fd);
+    } finally { closeSync(fd); }
   } catch { /* read-only or locked: the delete below still tries */ }
 }
 
@@ -96,20 +105,24 @@ function removeSame({ path: file, dev, ino }: LeftExport): boolean {
   try {
     const now = lstatSync(file);
     if (now.isFile() && now.dev === dev && now.ino === ino) {
-      overwrite(file, now.size);
-      try { rmSync(file, { force: true }); } catch { return true; } // locked or read-only: the person is told
+      overwrite(file, now.size, dev, ino);
+      try { rmSync(file, { force: true, maxRetries: 5, retryDelay: 200 }); } catch { return true; } // Defender may hold a new file for a moment; still locked or read-only: the person is told
     }
   } catch { /* already gone */ }
   return false;
 }
 
-/** The person's "Delete it": of the files `named` to them, deletes those that still pass every check (leftExports); `left` are the others that are still there. */
+/**
+ * The person's "Delete it": of the files `named` to them, deletes those that still pass every check (leftExports) – or, for a file
+ * Autark itself took (`ours`: its first line was checked then, and the wipe may have changed it), those that are still the same
+ * file by device and inode; `left` are the others that are still there.
+ */
 export function deleteLeftExports(folders: readonly string[], since: number, named: readonly LeftExport[]): { deleted: string[]; left: string[] } {
   const still = leftExports(folders, since);
   const deleted: string[] = [];
   const left: string[] = [];
   for (const one of named) {
-    if (still.some((now) => now.path === one.path && now.dev === one.dev && now.ino === one.ino) && !removeSame(one)) deleted.push(one.path);
+    if ((one.ours || still.some((now) => now.path === one.path && now.dev === one.dev && now.ino === one.ino)) && !removeSame(one)) deleted.push(one.path);
     else if (existsSync(one.path)) left.push(one.path);
   }
   return { deleted, left };
@@ -201,8 +214,9 @@ async function takeFile(file: string, browser: BrowserKind, take: GuidedOptions[
   try {
     await take(parsed, path.basename(file));
   } finally {
-    const kept = removeSame({ path: file, dev: read.dev, ino: read.ino }); // before the optional call: `taken?.()` would skip its arguments
-    taken?.({ path: file, kept });
+    const same: LeftExport = { path: file, dev: read.dev, ino: read.ino, ours: true };
+    const kept = removeSame(same); // before the optional call: `taken?.()` would skip its arguments
+    taken?.({ path: file, kept }, same);
   }
   return true;
 }

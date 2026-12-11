@@ -73,12 +73,14 @@ export function BrowserImportPanel(props: {
     try {
       const { outcome, result, file, left, cloud } = await rpc.call('secrets.browserExport', { id: source.id, check });
       const stray = leftLine(left, cloud);
+      const others = leftLine(left?.filter((one) => one !== file?.path), cloud);
       setStrays(left?.length ?? 0);
       if (outcome === 'imported' && result) {
         setExported((now) => new Set(now).add(source.id));
         setLines([
           { text: importLine(result, 'browser', check), tone: 'ok' },
           ...(file ? [{ text: fileLine(file), tone: file.kept ? 'error' as const : 'muted' as const }] : []),
+          ...(others ? [{ text: others, tone: 'error' as const }] : []), // a second export file that is still there (the kept one has its own line)
         ]);
         props.onImported();
       } else {

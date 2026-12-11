@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -294,20 +294,88 @@ test('an export saved to the Desktop is taken, with the folders the app names an
   }
 });
 
-test('the exported file is overwritten before it is deleted: a second name for it holds no passwords afterwards', async () => {
+test('the exported file is overwritten with zeros before it is deleted', { skip: process.platform === 'win32' }, async () => {
   const t = folder();
+  let held: number | undefined;
   try {
     const file = path.join(t.downloads, 'Chrome Passwords.csv');
-    const twin = path.join(t.downloads, 'twin.bin');
     const outcome = await runGuidedExport({
       folders: [t.downloads], browser: 'chrome', since: Date.now() - 5, settleMs: 30, timeoutMs: 2000,
       launch: async () => { setTimeout(() => writeFileSync(file, CSV('u', 'p-overwrite')), 10); },
-      take: async () => { linkSync(file, twin); },
+      take: async () => { held = openSync(file, 'r'); }, // a handle opened now still reads the file after the unlink
     });
     assert.equal(outcome, 'imported');
     assert.equal(existsSync(file), false);
-    assert.equal(readFileSync(twin, 'utf8').includes('p-overwrite'), false);
+    const rest = readFileSync(held!);
+    assert.ok(rest.length > 0 && rest.every((byte) => byte === 0), 'only zeros were left in the file');
+  } finally { if (held !== undefined) closeSync(held); t.done(); }
+});
+
+test('a file with a second name (hard link) is only unlinked, never written to: the other name keeps its content', async () => {
+  const t = folder();
+  try {
+    const file = path.join(t.downloads, 'Chrome Passwords.csv');
+    const twin = path.join(t.base, 'twin.bin');
+    const outcome = await runGuidedExport({
+      folders: [t.downloads], browser: 'chrome', since: Date.now() - 5, settleMs: 30, timeoutMs: 2000,
+      launch: async () => { setTimeout(() => writeFileSync(file, CSV('u', 'p-twin')), 10); },
+      take: async () => { linkSync(file, twin); },
+    });
+    assert.equal(outcome, 'imported');
+    assert.equal(existsSync(file), false, 'the export file is deleted');
+    assert.equal(readFileSync(twin, 'utf8'), CSV('u', 'p-twin'), 'no zeros reached the other name');
   } finally { t.done(); }
+});
+
+/** A Firefox browserExport call against temp folders: `files` are written when the browser "opens", `after` runs once they are there. */
+function firefoxRun(t: ReturnType<typeof folder>, files: Array<[string, string]>, after?: () => void) {
+  const home = path.join(t.base, 'home');
+  mkdirSync(path.join(home, '.mozilla', 'firefox'), { recursive: true });
+  writeFileSync(path.join(home, '.mozilla', 'firefox', 'profiles.ini'), '[Profile0]\n');
+  const db = new Db(':memory:');
+  migrate(db);
+  const host = { encrypt: async (plain: string) => Uint8Array.from(Buffer.from(plain, 'utf8')), decrypt: async (cipher: Uint8Array) => Buffer.from(cipher).toString('utf8') };
+  const secrets = new SecretVault({ db, host, clock: new ManualClock() });
+  const table = new HandlerTable();
+  registerBrowserImport(table, () => ({
+    home, platform: 'linux', folders: [t.downloads], tmp: path.join(t.base, 'tmp'),
+    launch: async () => { setTimeout(() => { for (const [name, text] of files) writeFileSync(path.join(t.downloads, name), text); after?.(); }, 20); },
+  }));
+  const ctx = { scope: { kind: 'owner', person: true }, services: { secrets, clock: new ManualClock(), org: { list: () => [] } }, extras: {}, topics: new Set(), signal: new AbortController().signal } as never;
+  return (method: string, params?: unknown) => Promise.resolve(table.get(method)!.handler(params as never, ctx)) as Promise<{ outcome?: string; file?: { path: string; kept: boolean }; left?: string[]; deleted?: string[] }>;
+}
+const FIREFOX = (user: string, pass: string) => `url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://example.test,${user},${pass},,,{g},1,1,1\n`;
+
+test('a second export CSV (Export clicked twice) is named after a successful import, and Delete it removes it', async () => {
+  const t = folder();
+  try {
+    const first = path.join(t.downloads, 'a-first.csv');
+    const second = path.join(t.downloads, 'b-second.csv');
+    const call = firefoxRun(t, [['a-first.csv', FIREFOX('u1', 'p-one')], ['b-second.csv', FIREFOX('u2', 'p-two')]]);
+    const answer = await call('secrets.browserExport', { id: 'firefox' });
+    assert.equal(answer.outcome, 'imported');
+    const left = [first, second].filter((file) => existsSync(file));
+    assert.equal(left.length, 1, 'one was imported and deleted, the other is still there');
+    assert.deepEqual(answer.left, left, 'the one that is still there is named');
+    assert.deepEqual(await call('secrets.browserDeleteLeft'), { deleted: left, left: [] });
+    assert.deepEqual(readdirSync(t.downloads), []);
+  } finally { t.done(); }
+});
+
+test('a file that was imported but could not be deleted is named too, and Delete it takes it by device and inode although the wipe changed it', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
+  const t = folder();
+  try {
+    const file = path.join(t.downloads, 'logins.csv');
+    const call = firefoxRun(t, [['logins.csv', FIREFOX('u', 'p-kept')]], () => chmodSync(t.downloads, 0o500)); // no delete in a read-only folder
+    const answer = await call('secrets.browserExport', { id: 'firefox' });
+    assert.deepEqual([answer.outcome, answer.file, answer.left], ['imported', { path: file, kept: true }, [file]]);
+    assert.equal(readFileSync(file, 'utf8').includes('p-kept'), false, 'the passwords were zeroed even though the delete failed');
+    assert.deepEqual(leftExports([t.downloads], 0), [], 'it no longer looks like an export: only its identity names it');
+    assert.deepEqual(await call('secrets.browserDeleteLeft'), { deleted: [], left: [file] }, 'still read-only: still there, still named');
+    chmodSync(t.downloads, 0o700);
+    assert.deepEqual(await call('secrets.browserDeleteLeft'), { deleted: [file], left: [] });
+    assert.equal(existsSync(file), false);
+  } finally { chmodSync(t.downloads, 0o700); t.done(); }
 });
 
 test('a file that cannot be deleted is reported as still there', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, async () => {
