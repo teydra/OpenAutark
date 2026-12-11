@@ -354,7 +354,8 @@ test('the stopped line shows once: the card says it, the account row stays silen
   assert.equal(rowRefusal(row, failures, card), undefined, 'the card holds this line: one line, not two');
   assert.equal(rowRefusal(row, failures, undefined), stopped, 'no card line (a remount, another flow): the row still says why');
   assert.equal(rowRefusal(row, failures, { ...card, accountId: 'acc_other' }), stopped, 'the card speaks for another account');
-  assert.equal(rowRefusal(row, failures, { ...card, text: 'Another reason.' }), stopped, 'a different reason is not a repeat');
+  assert.equal(rowRefusal(row, failures, { ...card, text: 'Reworded later.' }), undefined, 'the card speaks for this account, whatever its words');
+  assert.equal(rowRefusal(row, failures, { ...card, tone: 'ok' }), stopped, 'a card without an error line: the row says why');
   assert.equal(rowRefusal({ ...row, state: 'ok' }, failures, undefined), undefined, 'a signed-in account shows no old refusal');
 });
 
