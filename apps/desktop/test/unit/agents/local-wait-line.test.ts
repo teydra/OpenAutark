@@ -25,7 +25,7 @@ function rig(options: { local?: boolean } = {}) {
     set: (fn, ms) => { const timer = { fn, at: clock.now() + ms }; pending.push(timer); return timer; },
     clear: (handle) => { pending = pending.filter((timer) => timer !== handle); },
   };
-  const notes: string[] = [];
+  const notes: (string | undefined)[] = [];
   const watch = new StallWatch({ now: () => clock.now(), parent: new AbortController().signal, timers, onWait: (note) => notes.push(note), ...(options.local ? { local: true } : {}) });
   const run = (ms: number) => {
     const until = clock.now() + ms;
@@ -47,11 +47,12 @@ test('a local model silent for 3 minutes says it still works, and the minutes co
   run(3 * MINUTE - 1);
   assert.deepEqual(notes, [], 'a short wait stays plain');
   run(1);
-  assert.deepEqual(notes, ['Still working · 3 min – local models are slow']);
+  assert.deepEqual(notes, ['Still working · 3 min – local models can be slow']);
   run(2 * MINUTE);
   assert.deepEqual(notes.slice(1), [localWaitLine(4), localWaitLine(5)]);
   watch.activity(); // its first words
-  assert.equal(notes.at(-1), 'Working', 'the first sign of life ends the line');
+  assert.equal(notes.at(-1), undefined, 'the first sign of life ends the line: the wait is over, the caller writes the plain note');
+  assert.ok(!(notes as unknown[]).includes('Working'), 'StallWatch itself never writes Working');
   const said = notes.length;
   run(10 * MINUTE);
   assert.equal(notes.length, said, 'nothing more once it streams');
@@ -72,7 +73,8 @@ test('a cloud model says nothing; a running tool call is no wait for the model; 
   run(3 * MINUTE);
   assert.deepEqual(notes, [localWaitLine(3)]);
   watch.call('c2', true);
-  assert.equal(notes.at(-1), 'Working');
+  assert.equal(notes.at(-1), undefined);
+  assert.ok(!(notes as unknown[]).includes('Working'), 'StallWatch itself never writes Working');
   const said = notes.length;
   run(5 * MINUTE);
   assert.equal(notes.length, said);

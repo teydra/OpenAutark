@@ -109,12 +109,12 @@ export function turnTemperature(plan: Pick<TurnPlan, 'temperature'>, turn: Pick<
 export function sendsTemperature(turn: Pick<RoutedTurn, 'engine' | 'model' | 'route'>): boolean {
   return takesTemperature(turn.engine.id, turn.model, turn.route.effort);
 }
-
+const WORKING = 'Working'; // the plain run's note, written only here (StallWatch says only when a local wait is over)
 /** B-048 E4.5: what the turn runs on, as its activity row reports it (B-080: with its account; B-083: with its temperature). */
 export function liveRoute(turn: RoutedTurn, temperature: number | undefined): LiveRoute {
   return {
     model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id,
-    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {})
+    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}),
   };
 }
 
@@ -138,7 +138,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   // this running turn at once (its next model request reads the line), not only to the next turn.
   const steer = turn.engine.steer?.bind(turn.engine);
   out?.attach(steer ? (line, aside) => steer(request.runId, line, undefined, aside).catch(() => false) : undefined);
-  const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account), onWait: status }); // 23.1.108 D: a local model's long wait is the run's note
+  const watch = new StallWatch({ now: () => services.clock.now(), parent: request.signal, local: localRuntime(turn.account), onWait: (note) => status(note ?? WORKING) }); // 23.1.108 D: a local model's long wait is the run's note; undefined = it answered
   // Our calls also end with the attempt itself (a failover starts the next one): a call still holding – a waiting
   // agents.split – ends 'stopped' then, so its parts wake the origin instead of counting as read.
   const ended = new AbortController();
@@ -359,7 +359,7 @@ export async function runAttempt(services: RuntimeServices, plan: TurnPlan, turn
   const offCuts = guard.cuts();
   try {
     if (accountSwitchedOff(services, turn.account.id)) watch.cutSwitchedOff();
-    status('Working'); // D5: the reasoning headline or the running step replaces it as soon as there is one
+    status(WORKING); // D5: the reasoning headline or the running step replaces it as soon as there is one
     watch.start();
     watch.signal.throwIfAborted(); // an engine that subscribes on startup won't hear an earlier abort
     services.log.info('engine dispatch attempt', { runId: request.runId, engine: turn.engine.id, model: turn.model });
