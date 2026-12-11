@@ -12,13 +12,21 @@
 import os from 'node:os';
 import type { RuntimeServices } from '../contracts.ts';
 import { servesUse, useValue, USE_AUTO, USE_LOCAL, USE_OFF } from '../../shared/model/models-uses.ts';
-import { autoEmbedding, LOCAL_EMBEDDINGS, LOCAL_EMBEDDING_KEYS, type LocalEmbeddingKey } from '../vectors/local-catalog.ts';
+import { autoEmbedding, embeddingReady, LOCAL_EMBEDDINGS, LOCAL_EMBEDDING_KEYS, type LocalEmbeddingKey } from '../vectors/local-catalog.ts';
 import { DECISION_PROVIDER, type Account } from '../../shared/model/providers.ts';
 import { endpointFor, LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { PAID_SETTING, paidAllowed, withinPlan } from '../accounts/paid-lock.ts';
 
 /** The name of a local choice's model. */
 export const localName = (choice: { model: LocalEmbeddingKey }): string => LOCAL_EMBEDDINGS[choice.model].name;
+
+/** The one place that words a local choice for people and agents: its name ("Auto: …" while the setting is auto) and, until its files are here, what that means. */
+export function localState(dataDir: string, model: LocalEmbeddingKey, auto: boolean): { name: string; note?: string } {
+  const spec = LOCAL_EMBEDDINGS[model];
+  let here = false;
+  try { here = embeddingReady(dataDir, spec); } catch { here = false; }
+  return { name: auto ? `Auto: ${spec.name}` : spec.name, ...(here ? {} : { note: 'The model is downloading – until it is here, finding goes by words' }) };
+}
 
 export type EmbeddingChoice =
   | { kind: 'local'; model: LocalEmbeddingKey }

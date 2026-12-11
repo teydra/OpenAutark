@@ -1,8 +1,7 @@
 // The embedding models this PC runs itself, no account needed (catalog and measurements: local-catalog.ts): fetched by the local
 // speech download (resumes, checks the SHA-256, checks the disk) and run in a worker thread that ends after IDLE_MS, which
 // gives its memory back.
-// MiniLM's first measurement (01.11.2026, the 8 GB reference PC, i3-1215U, busy, ONNX Runtime WebAssembly, 2 threads): load 2-3.5 s;
-// a query 30-60 ms; a 1800-character chunk (~380 tokens) 415-600 ms; 430-530 MB while loaded, back to 90 MB when the worker ends.
+// Measured 11.12.2026 for both models: local-catalog.ts (Standard: ~1 GB while loaded, ~41 ms per 200 characters at 4 threads).
 // The WebAssembly build is on purpose: the native onnxruntime-node crashed this process on load (segfault) and needs
 // binaries Windows may block.
 // Owns: the model's files, the runtime's location, the worker's life. Never: stores vectors or decides what is embedded.
@@ -11,16 +10,12 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import { WorkforceError } from '../../shared/errors.ts';
 import { installModel, type DownloadFetch } from '../voice/local/download.ts';
-import { modelDir } from '../voice/local/store.ts';
+import { LOW_DISK_BYTES, modelDir } from '../voice/local/store.ts';
 import type { Embedder } from './embedders.ts';
-import { embeddingReady, LOCAL_EMBEDDINGS, type LocalEmbeddingSpec } from './local-catalog.ts';
+import { embeddingReady, type LocalEmbeddingSpec } from './local-catalog.ts';
 import { WORKER_SOURCE } from './local-worker.ts';
-
-/** The id of the legacy MiniLM's vectors. */
-export const LOCAL_EMBEDDING_ID = LOCAL_EMBEDDINGS.minilm.id;
-/** The legacy model's name. */
-export const LOCAL_EMBEDDING_NAME = LOCAL_EMBEDDINGS.minilm.name;
 
 const THREADS = 2;
 const IDLE_MS = 2 * 60_000;
@@ -48,8 +43,8 @@ export interface LocalEmbedderDeps {
   /** Default: not in an isolated test profile. */
   enabled?: boolean;
   fetch?: DownloadFetch;
-  /** Threads of the model's runtime (default 2: it works beside the person's own work). */
-  threads?: number;
+  /** Free bytes on the disk of a folder (tests; default statfs). */
+  freeDisk?: (dir: string) => Promise<number | undefined>;
 }
 
 export class LocalEmbedder implements Embedder {
@@ -76,7 +71,7 @@ export class LocalEmbedder implements Embedder {
 
   /** Can serve (downloaded, or able to download). */
   possible(): boolean {
-    return (this.deps.enabled ?? !process.env.WORKFORCE_TEST_DATA) && Boolean(this.files) && this.failures < MAX_FAILURES;
+    return localPossible(this.deps.enabled) && this.failures < MAX_FAILURES;
   }
 
   /** Its files are on this PC: only then does a search use it (until then the words stand alone). */
@@ -84,14 +79,23 @@ export class LocalEmbedder implements Embedder {
     return embeddingReady(this.deps.dataDir, this.spec);
   }
 
-  /** Fetches the files when they are not here yet (joins a running download); rejects when the download fails. */
-  install(): Promise<void> {
+  /**
+   * Fetches the files when they are not here yet (joins a running download); rejects when the download fails or `signal` ends it
+   * (a stopped download or a full disk is no failure of the model). The signal of the call that starts the download counts.
+   */
+  install(signal?: AbortSignal): Promise<void> {
     if (this.ready()) return Promise.resolve();
     this.installing ??= (async () => {
-      const options = { dataDir: this.deps.dataDir, ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}) };
+      const download = new AbortController();
+      if (signal?.aborted) download.abort(); else signal?.addEventListener('abort', () => download.abort(), { once: true });
+      const options = { dataDir: this.deps.dataDir, keepFree: LOW_DISK_BYTES, signal: download.signal, ...(this.deps.fetch ? { fetch: this.deps.fetch } : {}), ...(this.deps.freeDisk ? { freeDisk: this.deps.freeDisk } : {}) };
       await installModel(this.spec.tokenizerFile, options);
       await installModel(this.spec.model, options);
-    })().catch((error: unknown) => { this.failures++; throw error; }).finally(() => { this.installing = undefined; });
+    })().catch((error: unknown) => {
+      const skipped = error instanceof WorkforceError && (error.code === 'cancelled' || error.details?.disk === true);
+      if (!skipped) this.failures++;
+      throw error;
+    }).finally(() => { this.installing = undefined; });
     return this.installing;
   }
 
@@ -102,9 +106,11 @@ export class LocalEmbedder implements Embedder {
     return out;
   }
 
-  /** Ends the worker now (shutdown). */
-  stop(): void {
+  /** Ends the worker now (shutdown, or memory relief); true when one was running. */
+  stop(): boolean {
+    const running = Boolean(this.worker);
     this.end(new Error('The embedding model was stopped.'));
+    return running;
   }
 
   private one(text: string, purpose: 'query' | 'document'): Promise<Float32Array> {
@@ -127,7 +133,7 @@ export class LocalEmbedder implements Embedder {
     const worker = new Worker(WORKER_SOURCE, {
       eval: true,
       workerData: {
-        ...files, threads: this.deps.threads ?? THREADS, tokenizer: spec.tokenizer, pooled: spec.pooled,
+        ...files, threads: THREADS, tokenizer: spec.tokenizer, pooled: spec.pooled,
         modelFile: path.join(modelDir(this.deps.dataDir, spec.model), spec.model.files[0]),
         tokenizerFile: path.join(modelDir(this.deps.dataDir, spec.tokenizerFile), spec.tokenizerFile.files[0]),
       },

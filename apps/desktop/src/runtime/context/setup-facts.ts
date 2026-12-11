@@ -24,13 +24,12 @@ import { TokenService } from '../pwa/tokens.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
-import { embeddingChoice, embeddingLockNote } from '../models/embeddings.ts';
+import { embeddingChoice, embeddingLockNote, localState } from '../models/embeddings.ts';
 import { helperModel } from '../routing/helper-default.ts';
 import { resolvePin, routeOrder } from '../routing/pins.ts';
 import { factsLine, specialistKinds } from '../routing/model-facts.ts';
 import { availableEntries, modelAccess } from '../routing/pool.ts';
 import { RunRepo } from '../store/runs.ts';
-import { embeddingReady, LOCAL_EMBEDDINGS } from '../vectors/local-catalog.ts';
 import { localPossible } from '../vectors/local-model.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts'; // B-080
 import { profileZone } from './time.ts';
@@ -94,8 +93,8 @@ function searchWords(services: RuntimeServices): string {
   const possible = quiet(() => localPossible(), false);
   const choice = embeddingChoice(services, possible);
   if (choice?.kind === 'local') {
-    const spec = LOCAL_EMBEDDINGS[choice.model];
-    return `${spec.name} on this PC${quiet(() => embeddingReady(services.paths.data, spec), false) ? '' : ' (still downloading: finding goes by words until it is here)'}`;
+    const now = localState(services.paths.data, choice.model, stored === USE_AUTO || stored === USE_LOCAL);
+    return `${now.name} on this PC${now.note ? ` (${now.note})` : ''}`;
   }
   if (stored === USE_AUTO) return 'off (this PC cannot run a model)';
   if (choice) return onAccount(services, choice.model, choice.accountId, choice.provider);

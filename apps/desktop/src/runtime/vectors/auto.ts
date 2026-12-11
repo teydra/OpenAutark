@@ -4,30 +4,42 @@
 // changes), then queues every memory note for the model (services.knowledge.indexMeaning; the vectors' background queue embeds them,
 // resumable: a note that has its vector is skipped). Until the files are here nothing hands the search an embedder, so it goes by
 // words alone; a model change finds every note without a vector of the new model and embeds it again. A disk that would be left with
-// less than LOW_DISK_BYTES, or an isolated test profile (WORKFORCE_TEST_DATA), downloads nothing; a failed download is tried again at
-// the next start or settings change (the embedder stops offering itself after MAX_FAILURES, local-model.ts).
+// less than LOW_DISK_BYTES (checked by the download itself, voice/local/download.ts keepFree), or an isolated test profile
+// (WORKFORCE_TEST_DATA), downloads nothing; a failed download is tried again at the next start or settings change (the embedder stops
+// offering itself after MAX_FAILURES, local-model.ts). A running download ends when the choice stops being this model (Off, another
+// model, a connected one) and at the stop; its .part file stays for a later try.
 // Owns: when the model's files are fetched and the notes queued. Never: embeds, ranks or changes a setting.
 
+import { rm, stat } from 'node:fs/promises';
 import type { RuntimeServices } from '../contracts.ts';
 import { embeddingChoice } from '../models/embeddings.ts';
-import { diskFree } from '../voice/local/download.ts';
-import { speechRoot } from '../voice/local/store.ts';
+import { WorkforceError } from '../../shared/errors.ts';
+import { modelDir, partFile, START_DELAY_MS } from '../voice/local/store.ts';
 import type { LocalEmbeddingKey } from './local-catalog.ts';
 import { localPossible, type LocalEmbedder } from './local-model.ts';
 
-export const START_DELAY_MS = 30_000;
-/** Disk space that must stay free after the download. */
-export const LOW_DISK_BYTES = 2_000_000_000;
+/** The folders of the MiniLM that 0.3.x downloaded for the search by meaning (135 MB): no model of this version uses them. */
+export const LEGACY_MODEL_IDS = ['embedding-minilm-l12-int8', 'embedding-minilm-l12-tokenizer'] as const;
+
+/** Deletes the old MiniLM's folders and partial downloads; returns how many existed. */
+export async function removeLegacyModels(dataDir: string): Promise<number> {
+  let removed = 0;
+  for (const id of LEGACY_MODEL_IDS) {
+    for (const target of [modelDir(dataDir, { id }), partFile(dataDir, { id })]) {
+      const found = await stat(target).then(() => true, () => false);
+      if (found) { await rm(target, { recursive: true, force: true }); removed++; }
+    }
+  }
+  return removed;
+}
 
 export interface SearchModelAutoDeps {
   services: () => RuntimeServices;
   /** The local embedder of a model (one per model, vectors/create.ts). */
   local: (key: LocalEmbeddingKey) => LocalEmbedder;
   delayMs?: number;
-  /** Default: not in an isolated test profile (WORKFORCE_TEST_DATA – no network download there). */
+  /** Default: not in an isolated test profile (WORKFORCE_TEST_DATA – no network download there); see localPossible. */
   enabled?: boolean;
-  /** Free bytes on the disk of `dir` (default statfs; undefined = unknown, not checked). */
-  freeDisk?: (dir: string) => Promise<number | undefined>;
 }
 
 export class SearchModelAuto {
@@ -39,17 +51,22 @@ export class SearchModelAuto {
   private again = false;
   /** The model whose notes are queued in this run of the app. */
   private indexed?: string;
+  /** The old MiniLM's files were looked for in this run of the app. */
+  private tidied = false;
+  /** The running download: its model and the signal that ends it. */
+  private download?: { model: string; abort: AbortController };
 
   constructor(deps: SearchModelAutoDeps) { this.deps = deps; }
 
   start(): void {
-    if (this.offs.length || !(this.deps.enabled ?? !process.env.WORKFORCE_TEST_DATA)) return;
-    this.offs.push(this.deps.services().bus.on('settings.updated', () => { if (this.armed) void this.check(); }));
+    if (this.offs.length || !localPossible(this.deps.enabled)) return;
+    this.offs.push(this.deps.services().bus.on('settings.updated', () => { if (!this.armed) return; this.endUnchosen(); void this.check(); }));
     this.timer = setTimeout(() => { this.timer = undefined; this.armed = true; void this.check(); }, this.deps.delayMs ?? START_DELAY_MS);
     (this.timer as { unref?: () => void }).unref?.();
   }
 
   stop(): void {
+    this.download?.abort.abort();
     for (const off of this.offs.splice(0)) off();
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
@@ -66,6 +83,15 @@ export class SearchModelAuto {
     return this.job;
   }
 
+  /** The download of a model the person no longer chose (Off, another model, a connected one) ends at once. */
+  private endUnchosen(): void {
+    if (!this.download) return;
+    try {
+      const choice = embeddingChoice(this.deps.services(), localPossible(this.deps.enabled));
+      if (choice?.kind !== 'local' || choice.model !== this.download.model) this.download.abort.abort();
+    } catch { this.download.abort.abort(); }
+  }
+
   private async run(): Promise<void> {
     const s = this.deps.services();
     try {
@@ -74,20 +100,21 @@ export class SearchModelAuto {
       const embedder = this.deps.local(choice.model);
       if (!embedder.possible()) return;
       if (!embedder.ready()) {
-        const { spec } = embedder;
-        const needed = spec.model.download.bytes + spec.tokenizerFile.download.bytes + LOW_DISK_BYTES;
-        const free = await (this.deps.freeDisk ?? diskFree)(speechRoot(s.paths.data)).catch(() => undefined);
-        if (free !== undefined && free < needed) { s.log.info('search model not downloaded: disk low', { model: spec.id }); return; }
-        s.log.info('search model download', { model: spec.id });
-        await embedder.install();
-        s.log.info('search model installed', { model: spec.id });
+        const abort = new AbortController();
+        this.download = { model: choice.model, abort };
+        s.log.info('search model download', { model: embedder.spec.id });
+        try { await embedder.install(abort.signal); } finally { this.download = undefined; }
+        s.log.info('search model installed', { model: embedder.spec.id });
       }
+      if (!this.tidied) { this.tidied = true; if (await removeLegacyModels(s.paths.data)) s.log.info('the older search model removed from this PC'); }
       if (this.indexed === embedder.id) return; // every note is queued once per start and model; a note that changes queues itself (knowledge/memory-follow.ts)
       this.indexed = embedder.id;
       const queued = await s.knowledge.indexMeaning?.();
       if (queued) s.log.info('notes queued for the search model', { model: embedder.id, notes: queued });
     } catch (error) {
-      s.log.warn('search model not ready', { error: String(error) });
+      if (error instanceof WorkforceError && error.code === 'cancelled') s.log.info('search model download stopped', { error: error.message });
+      else if (error instanceof WorkforceError && error.details?.disk === true) s.log.info('search model not downloaded: disk low', { error: error.message });
+      else s.log.warn('search model not ready', { error: String(error) });
     }
   }
 }

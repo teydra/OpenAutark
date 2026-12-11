@@ -165,3 +165,46 @@ test('an unpack failure is a clear error and the next try starts from the kept p
     assert.equal(again.requests.length, 0, 'a complete part is not fetched again');
   } finally { data.done(); }
 });
+
+test('a signal ends a running download at once: "cancelled", the part stays for a later try; a signal that is already set fetches nothing', async () => {
+  const data = tempData();
+  try {
+    const model = fileModel();
+    const abort = new AbortController();
+    let started!: () => void;
+    const first = new Promise<void>((resolve) => { started = resolve; });
+    const fetch: DownloadFetch = async (_url, init) => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(BYTES.subarray(0, 4096)); // then it hangs, as a stalled server does
+        init.signal?.addEventListener('abort', () => controller.error(new Error('aborted')));
+        started();
+      },
+    }), { status: 200 });
+    const running = installModel(model, { dataDir: data.dir, fetch, freeDisk: async () => undefined, signal: abort.signal });
+    await first;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    abort.abort();
+    await assert.rejects(running, (error: unknown) => error instanceof WorkforceError && error.code === 'cancelled');
+    assert.equal(readFileSync(partFile(data.dir, model)).byteLength, 4096, 'the part stays');
+    assert.ok(!isInstalled(data.dir, model));
+    let asked = 0;
+    await assert.rejects(installModel(model, { dataDir: data.dir, fetch: async () => { asked++; throw new Error('no'); }, freeDisk: async () => undefined, signal: abort.signal }), (error: unknown) => error instanceof WorkforceError && error.code === 'cancelled');
+    assert.equal(asked, 0);
+  } finally { data.done(); }
+});
+
+test('keepFree: the disk must hold the model and the margin to keep; the refusal says it is the disk (no failure of the model)', async () => {
+  const data = tempData();
+  try {
+    const model = fileModel();
+    const enough = BYTES.byteLength + model.sizeMb * 1_000_000 + 50_000_000;
+    const { fetch, requests } = server(BYTES);
+    await assert.rejects(
+      installModel(model, { dataDir: data.dir, fetch, freeDisk: async () => enough + 1_999_999_999, keepFree: 2_000_000_000 }),
+      (error: unknown) => error instanceof WorkforceError && error.details?.disk === true && /Not enough disk space/.test(error.message),
+    );
+    assert.equal(requests.length, 0, 'nothing fetched');
+    await installModel(model, { dataDir: data.dir, fetch, freeDisk: async () => enough + 2_000_000_000, keepFree: 2_000_000_000 });
+    assert.ok(isInstalled(data.dir, model));
+  } finally { data.done(); }
+});

@@ -34,8 +34,14 @@ export interface VectorDeps {
   readFile?: ReadFile;
   platform?: NodeJS.Platform;
   queryWaitMs?: number;
-  /** A rest after each text of the background queue (default none). */
-  paceMs?: number;
+  /** The background queue rests this many times as long as its last text took (default 0). */
+  pace?: number;
+  /** True while memory is short (turns wait for it): the background queue starts nothing. */
+  paused?: () => boolean;
+  holdMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  /** Ends the local model's worker now, to free its memory (not the stop of the system: the next text starts it again); how many ended. */
+  relieve?: () => number;
   /** A stored text whose source is gone; asked once, at the first ranking. */
   gone?: (key: string) => boolean;
 }
@@ -44,7 +50,7 @@ export interface VectorDeps {
 export function vectorSystem(deps: VectorDeps): VectorService & { settled(ms?: number): Promise<void> } {
   const now = deps.now ?? Date.now;
   const store = new VectorStore(deps.db, now);
-  const meaning = new Meaning({ store, embedder: deps.embedder, now, redact: deps.redact, log: deps.log, release: deps.release, queryWaitMs: deps.queryWaitMs, paceMs: deps.paceMs });
+  const meaning = new Meaning({ store, embedder: deps.embedder, now, redact: deps.redact, log: deps.log, release: deps.release, queryWaitMs: deps.queryWaitMs, pace: deps.pace, paused: deps.paused, holdMs: deps.holdMs, sleep: deps.sleep });
   const files = new FileTexts({ store, meaning, places: new Places(deps.platform), now, redact: deps.redact, readFile: deps.readFile });
   let swept = !deps.gone;
   const sweep = () => {
@@ -60,6 +66,7 @@ export function vectorSystem(deps: VectorDeps): VectorService & { settled(ms?: n
     search: (input) => files.search(input),
     forget: (key) => store.removeUnder(key),
     stop: () => meaning.stop(),
+    relieve: () => deps.relieve?.() ?? 0,
     settled: (ms) => meaning.settled(ms),
   };
 }
@@ -67,8 +74,8 @@ export function vectorSystem(deps: VectorDeps): VectorService & { settled(ms?: n
 /** A memory note's file (knowledge/search.ts noteKey of a file item); a stored row of the knowledge table has no .md. */
 const NOTE_FILE = /^memory\/.+\.md$/i;
 
-/** A rest after each text of the background queue: the embedding works beside the person's own work. */
-const BACKGROUND_PACE_MS = 25;
+/** The background queue rests as long as its last text took (half the CPU): the embedding works beside the person's own work. */
+const BACKGROUND_PACE = 1;
 
 export function createVectors(s: RuntimeServices): VectorService {
   const locals = new Map<LocalEmbeddingKey, LocalEmbedder>();
@@ -100,7 +107,9 @@ export function createVectors(s: RuntimeServices): VectorService {
   const auto = new SearchModelAuto({ services: () => s, local });
   auto.start(); // fetches the model of this PC by itself and queues the notes (vectors/auto.ts)
   return vectorSystem({
-    db: s.db, embedder, log: s.log, redact: (text) => s.secrets.redact(text), now: () => s.clock.now(), paceMs: BACKGROUND_PACE_MS,
+    db: s.db, embedder, log: s.log, redact: (text) => s.secrets.redact(text), now: () => s.clock.now(), pace: BACKGROUND_PACE,
+    paused: () => Boolean(s.memoryWaits?.()), // while turns wait for memory the queue starts nothing (agents/dispatch-memory.ts)
+    relieve: () => [...locals.values()].filter((own) => own.stop()).length,
     gone: (key) => NOTE_FILE.test(key) && !existsSync(path.join(s.paths.data, key)), // a note's key is its path under <data> (memory/…)
     release: () => { auto.stop(); for (const own of locals.values()) own.stop(); spend.flush(); },
   });

@@ -59,8 +59,8 @@ test('the selects show what really runs, also when it is not listed; a cell name
   assert.deepEqual([plan.provider, plan.model, plan.models[0].label, plan.button], ['acc_codex', 'codex', 'GPT-6.1 Sol · each turn', undefined]);
   assert.equal(plan.models[0].hint, 'Best for each turn');
   assert.equal(modelOptions('work', 'acc_codex', undefined, MODELS, ACCOUNTS, [])[0].label, 'Best for each turn', 'a plan not in use: its pick is not known yet');
-  const local = useRowView('embeddings', now('embeddings', { kind: 'this-pc', modelId: 'local', name: 'MiniLM-L12 multilingual', thisPc: true }), MODELS, ACCOUNTS, [], undefined, true);
-  assert.deepEqual([local.provider, local.model, local.models.map((option) => option.label)], [THIS_PC, 'local', ['MiniLM-L12 multilingual']]);
+  const local = useRowView('embeddings', now('embeddings', { kind: 'this-pc', modelId: 'local', name: 'Standard (bekko-embedding-v1-a8m)', thisPc: true }), MODELS, ACCOUNTS, [], undefined, true);
+  assert.deepEqual([local.provider, local.model, local.models.map((option) => option.label)], [THIS_PC, 'local', ['Standard (bekko-embedding-v1-a8m)']]);
   const usual = useRowView('embeddings', now('embeddings', { accountId: 'acc_or', modelId: 'openrouter:qwen/qwen3-embedding-8b', name: 'qwen/qwen3-embedding-8b' }), MODELS, ACCOUNTS, [], undefined, true);
   assert.deepEqual([usual.provider, usual.model, usual.models[0].label], ['acc_or', 'openrouter:qwen/qwen3-embedding-8b', 'qwen/qwen3-embedding-8b']);
   const gone = useRowView('decision', now('decision', { accountId: 'acc_or', modelId: 'openrouter:qwen/qwen3-8b', gone: 'openai:gpt-6-luna' }), MODELS, ACCOUNTS, [], undefined, true);

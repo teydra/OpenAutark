@@ -25,7 +25,7 @@ export interface MeaningDoc {
 export interface RankInput {
   query: string;
   /** The word search's hits, best first, scores 0..1 relative to the best. */
-  words: ReadonlyArray<{ key: string; score: number }>;
+  words: ReadonlyArray<{ key: string; score: number; /** This text holds every word of the query (the word guard 'strong' reads it). */ full?: true }>;
   /** Every text the search could return within the caller's reach: what the words missed may come by meaning. */
   docs: readonly MeaningDoc[];
   limit: number;
@@ -60,6 +60,8 @@ export interface VectorService {
   forget(key: string): void;
   /** The app stops: the queue ends, a running local model ends. */
   stop?(): void;
+  /** Memory is short: a running local model's worker ends (the next text starts it again). Returns how many ended. */
+  relieve?(): number;
 }
 
 declare module '../contracts.ts' {

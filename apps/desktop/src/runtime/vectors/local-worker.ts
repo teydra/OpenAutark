@@ -7,15 +7,14 @@
 // thread gives all its memory back.
 // Owns: the thread's code – load, tokenize, run, pool, normalize. Never: downloads, SQL, or decides what is embedded.
 
-import { BpeTokenizer, UnigramTokenizer, WordPieceTokenizer } from './tokenizer.ts';
+import { BpeTokenizer, WordPieceTokenizer } from './tokenizer.ts';
 
 export const WORKER_SOURCE = `
 const { parentPort, workerData } = require('node:worker_threads');
 const { readFileSync } = require('node:fs');
-const UnigramTokenizer = ${UnigramTokenizer.toString()};
 const BpeTokenizer = ${BpeTokenizer.toString()};
 const WordPieceTokenizer = ${WordPieceTokenizer.toString()};
-const Tokenizers = { unigram: UnigramTokenizer, bpe: BpeTokenizer, wordpiece: WordPieceTokenizer };
+const Tokenizers = { bpe: BpeTokenizer, wordpiece: WordPieceTokenizer };
 const ort = require(workerData.ortFile);
 ort.env.wasm.numThreads = workerData.threads;
 ort.env.wasm.wasmPaths = workerData.wasmUrl;
@@ -38,7 +37,7 @@ async function vector(text) {
   const ids = tokenizer.encode(text, 512);
   const size = ids.length;
   if (workerData.pooled) {
-    if (!size) return new Float32Array(workerData.dims || 1);
+    if (!size) return new Float32Array(0); // no token: no vector (the queue skips it), never a made-up one
     const answer = await session.run({
       input_ids: new ort.Tensor('int64', BigInt64Array.from(ids, BigInt), [1, size]),
       attention_mask: new ort.Tensor('int64', new BigInt64Array(size).fill(1n), [1, size]),

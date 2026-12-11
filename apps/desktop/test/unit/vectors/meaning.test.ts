@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { unit, type Embedder } from '../../../src/runtime/vectors/embedders.ts';
-import { fuse, meaningDoc, meaningText, NO_MODEL } from '../../../src/runtime/vectors/meaning.ts';
+import { fuse, meaningDoc, meaningText, MEANING_WEIGHT, NO_MODEL, WORD_GUARD } from '../../../src/runtime/vectors/meaning.ts';
 import { vectorSystem } from '../../../src/runtime/vectors/create.ts';
 import { CHUNK_CHARS } from '../../../src/runtime/vectors/chunk.ts';
 import { VectorStore } from '../../../src/runtime/vectors/store.ts';
@@ -27,15 +27,18 @@ class FakeEmbedder implements Embedder {
   /** Only documents fail; queries are answered. */
   documentsOnly = false;
   hang = false;
+  /** Runs while a document is embedded (a test's clock moves by it). */
+  tick?: () => void;
   async embed(texts: string[], purpose: 'query' | 'document'): Promise<Float32Array[]> {
     (purpose === 'query' ? this.queries : this.documents).push(...texts);
+    if (purpose === 'document') this.tick?.();
     if (this.hang) return new Promise(() => undefined);
     if (this.fail && (purpose === 'document' || !this.documentsOnly)) throw new Error(this.fail);
     return texts.map((text) => unit([...MEANINGS.map((words) => (words.some((word) => text.toLowerCase().includes(word)) ? 1 : 0)), 0.05]));
   }
 }
 
-function setup(t: { after(fn: () => void): void }, options: { redact?: (text: string) => string; queryWaitMs?: number; gone?: (key: string) => boolean } = {}) {
+function setup(t: { after(fn: () => void): void }, options: Partial<Pick<Parameters<typeof vectorSystem>[0], 'redact' | 'queryWaitMs' | 'gone' | 'pace' | 'paused' | 'holdMs' | 'sleep' | 'relieve'>> = {}) {
   const db = new Db(':memory:');
   migrate(db);
   const embedder = new FakeEmbedder();
@@ -65,12 +68,56 @@ test('fuse: a paraphrase gains, an exact word hit keeps its lead, a hit without 
   // c has no vector yet: it counts the average meaning of a and b, so it is not pushed below a text that has one
   const words = [{ key: 'a', score: 1 }, { key: 'b', score: 0.8 }, { key: 'c', score: 0.6 }];
   const hits = fuse(words, new Map([['a', 0.4], ['b', 0.9], ['d', 0.2]]), 10);
-  assert.deepEqual(hits.map((hit) => hit.key), ['b', 'a', 'c', 'd']);
+  assert.deepEqual(hits.map((hit) => hit.key), ['b', 'c', 'a', 'd']);
   assert.equal(hits[0].score, 1);
-  assert.equal(hits[2].score, Number((0.45 / 0.85).toFixed(3)));
+  assert.equal(hits[1].score, Number(((0.3 * 0.6 + 0.7 * ((0.4 / 0.9 + 1) / 2)) / (0.3 * 0.8 + 0.7)).toFixed(3)), 'c counts the average meaning of a and b, each as its share of the best cosine');
   assert.deepEqual(fuse(words, new Map(), 2).map((hit) => hit.key), ['a', 'b'], 'no vectors: the words as they are');
   assert.deepEqual(fuse(words, new Map([['c', 1], ['a', 0.5]]), 3, 0).map((hit) => hit.key), ['a', 'b', 'c'], 'weight 0: the words alone');
   assert.deepEqual(fuse(words, new Map([['c', 1], ['a', 0.5]]), 3, 1).map((hit) => hit.key), ['c', 'b', 'a'], 'weight 1: the meaning alone; b has no vector and counts the average of the others');
+});
+
+/** Cosines of 60 unrelated notes at 0.45 … 0.391 – more than any limit returns. */
+const noise = (): Map<string, number> => new Map(Array.from({ length: 60 }, (_, index) => [`other${String(index).padStart(2, '0')}`, 0.45 - index * 0.001] as [string, number]));
+const keys = (hits: ReadonlyArray<{ key: string }>): string[] => hits.map((hit) => hit.key);
+
+test('fuse, guard always: no text the words missed ranks above the words\' first hit – Vera\'s three counter-examples (PR #678 review)', () => {
+  // A: one exact word hit with a cosine (0.38) below the best 50 of the meaning side (0.39–0.45): it stays #1, whatever the weight
+  const exact = new Map(noise()).set('exact', 0.38);
+  for (const weight of [0.5, 0.7, 0.85, 1]) {
+    const a = fuse([{ key: 'exact', score: 1 }], exact, 8, { weight, guard: 'always' });
+    assert.equal(a[0].key, 'exact', `weight ${weight}: ${keys(a).join(', ')}`);
+    assert.equal(a.length, 8);
+    assert.ok(a.slice(1).every((hit) => hit.byMeaning), 'the meaning-only notes follow');
+  }
+  // B: word scores 1.00 and 0.99 are two equal hits, not 1 and 0; meaning-only notes at 0.53–0.55 never pass w1 (w2 does: it is a word hit with a better cosine)
+  const b = fuse([{ key: 'w1', score: 1 }, { key: 'w2', score: 0.99 }], new Map([['w1', 0.30], ['w2', 0.52], ['m1', 0.55], ['m2', 0.54], ['m3', 0.53], ['low', 0.10]]), 5, { weight: 0.7, guard: 'always' });
+  assert.deepEqual(keys(b).slice(0, 3), ['w2', 'w1', 'm1']);
+  assert.equal(fuse([{ key: 'w1', score: 1 }, { key: 'w2', score: 0.99 }], new Map([['w1', 0.5], ['w2', 0.5]]), 2).length, 2);
+  assert.deepEqual(keys(fuse([{ key: 'w1', score: 1 }, { key: 'w2', score: 0.99 }], new Map([['w1', 0.5], ['w2', 0.5]]), 2)), ['w1', 'w2'], 'two word hits at 1.00 and 0.99 and the same cosine keep their order');
+  // C: words 1 / 0.5 / 0.4, cosines .40/.41/.60; meaning-only .62/.61: the words' #1 stays above both
+  const c = fuse([{ key: 'w1', score: 1 }, { key: 'w2', score: 0.5 }, { key: 'w3', score: 0.4 }], new Map([['w1', 0.40], ['w2', 0.41], ['w3', 0.60], ['m1', 0.62], ['m2', 0.61], ['floor', 0.20]]), 3, { weight: 0.7, guard: 'always' });
+  assert.deepEqual(keys(c), ['w3', 'w1', 'm1']);
+  assert.ok(keys(fuse([{ key: 'w1', score: 1 }], new Map([['w1', 0.1], ['m1', 0.9]]), 2, { guard: 'always' })).indexOf('w1') === 0, 'a lone word hit stays first even against a perfect cosine');
+});
+
+test('fuse, guard none: a paraphrase may take the first place; guard strong: only when the words\' first hit is not clearly the answer', () => {
+  const words = [{ key: 'weak', score: 1 }];
+  const meaning = new Map([['weak', 0.2], ['ship', 0.8], ['z', 0.1]]);
+  const none = fuse(words, meaning, 3, { guard: 'none' });
+  assert.deepEqual(keys(none), ['ship', 'weak', 'z']);
+  assert.equal(none[0].byMeaning, true);
+  assert.equal(none[0].score, 1);
+  assert.deepEqual(keys(fuse(words, meaning, 3, { guard: 'always' })), ['weak', 'ship', 'z']);
+  // strong: a first hit that holds every query word, or leads the second by 1.5×, is guarded; a first hit among near equals is not
+  assert.deepEqual(keys(fuse([{ key: 'weak', score: 1, full: true }], meaning, 3, { guard: 'strong' })), ['weak', 'ship', 'z'], 'the first hit holds every query word');
+  assert.deepEqual(keys(fuse([{ key: 'weak', score: 1 }, { key: 'b', score: 0.6 }], meaning, 3, { guard: 'strong' }))[0], 'weak', 'a lead of 1 / 0.6 ≥ 1.5');
+  assert.equal(keys(fuse([{ key: 'weak', score: 1 }, { key: 'b', score: 0.9 }], meaning, 3, { guard: 'strong' }))[0], 'ship', 'a lead of 1 / 0.9 is no lead: meaning may pass it');
+  assert.deepEqual(keys(fuse(words, meaning, 3, { guard: 'strong' }))[0], 'weak', 'one word hit alone leads');
+});
+
+test('fuse: the word guard of this version is always and each model brings its own weight', () => {
+  assert.equal(WORD_GUARD, 'always');
+  assert.equal(MEANING_WEIGHT, 0.7);
 });
 
 test('what stands for a note or an entry: a short text whole, a big one by its title and description', () => {
@@ -128,6 +175,62 @@ test('a changed text gets its meaning anew; another model\'s vectors do not coun
   assert.equal(next.documents.length, 3, 'every text gets the chosen model\'s vector');
   const after = await w.system.rank({ query: 'server', words: [], docs: changed, limit: 1 });
   assert.equal(after.hits[0].key, 'memory/c.md', 'by its new text and the new model');
+});
+
+test('turns waiting for memory hold the background queue (queries still run); it goes on when memory is free', async (t) => {
+  const w = setup(t, { holdMs: 10 });
+  let short = true;
+  const held = setup(t, { holdMs: 10, paused: () => short });
+  assert.equal(held.system.index(docs()), 3);
+  await held.system.settled();
+  assert.equal(held.embedder.documents.length, 0, 'nothing starts while turns wait for memory');
+  const ranked = await held.system.rank({ query: 'invoice', words: [{ key: 'memory/a.md', score: 1 }], docs: docs(), limit: 5 });
+  assert.equal(ranked.hits[0].key, 'memory/a.md');
+  assert.equal(ranked.note, undefined, 'a query is answered at once');
+  assert.equal(held.embedder.queries.length, 1);
+  assert.equal(held.embedder.documents.length, 0);
+  short = false;
+  await new Promise((resolve) => setTimeout(resolve, 60)); // the held queue asks again by itself
+  await held.system.settled();
+  assert.equal(held.embedder.documents.length, 3, 'the queue went on');
+  assert.equal(w.embedder.documents.length, 0);
+});
+
+test('the queue rests as long as its last text took (pace 1); without a pace it does not rest; a stop ends a held queue', async (t) => {
+  const rests: number[] = [];
+  const w = setup(t, { pace: 1, sleep: async (ms) => { rests.push(ms); } });
+  w.embedder.batch = 1;
+  w.embedder.tick = () => w.advance(40);
+  assert.equal(w.system.index(docs()), 3);
+  await w.system.settled();
+  assert.deepEqual(rests, [40, 40, 40], 'one rest per text, as long as the text took');
+  const half = setup(t, { pace: 0.5, sleep: async (ms) => { rests.push(ms); } });
+  half.embedder.batch = 1;
+  half.embedder.tick = () => half.advance(100);
+  half.system.index(docs().slice(0, 1));
+  await half.system.settled();
+  assert.equal(rests.at(-1), 50);
+  const none: number[] = [];
+  const fast = setup(t, { sleep: async (ms) => { none.push(ms); } });
+  fast.embedder.tick = () => fast.advance(40);
+  fast.system.index(docs());
+  await fast.system.settled();
+  assert.deepEqual(none, [], 'no pace: no rest');
+  const stopped = setup(t, { holdMs: 5, paused: () => true });
+  stopped.system.index(docs());
+  await stopped.system.settled();
+  stopped.system.stop?.();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(stopped.embedder.documents.length, 0);
+});
+
+test('relieve ends the local model\'s worker (what the memory relief calls) and says how many ended', async (t) => {
+  let ended = 0;
+  const w = setup(t, { relieve: () => ++ended });
+  assert.equal(w.system.relieve?.(), 1);
+  assert.equal(ended, 1);
+  const none = setup(t);
+  assert.equal(none.system.relieve?.(), 0, 'no local model: nothing to end');
 });
 
 test('a failing model pauses the queue: the words stand, and it is not asked again before the pause ends', async (t) => {

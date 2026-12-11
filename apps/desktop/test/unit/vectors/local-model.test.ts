@@ -35,16 +35,15 @@ test('the WordPiece tokenizer lowercases, strips accents, splits at punctuation 
   assert.throws(() => new WordPieceTokenizer({ model: { type: 'BPE', vocab: {} } } as never));
 });
 
-test('auto takes Standard from about 8 GB of RAM, else Small; only those two are offered, the older MiniLM is kept by name', () => {
+test('auto takes Standard from about 8 GB of RAM, else Small; only those two are offered', () => {
   assert.equal(autoEmbedding(STANDARD_MIN_RAM_MB).key, 'standard');
   assert.equal(autoEmbedding(STANDARD_MIN_RAM_MB - 1).key, 'small');
   assert.equal(autoEmbedding(32_000).key, 'standard');
   assert.equal(autoEmbedding(2_000).key, 'small');
   assert.ok(STANDARD_MIN_RAM_MB <= 7_500, 'an 8 GB PC reports a little under 8 GB');
   assert.deepEqual(OFFERED_EMBEDDINGS.map((spec) => spec.key), ['standard', 'small']);
-  assert.equal(LOCAL_EMBEDDINGS.minilm.offered, false);
   assert.ok(Object.values(LOCAL_EMBEDDINGS).every((spec) => spec.weight > 0 && spec.weight < 1));
-  assert.equal(new Set(Object.values(LOCAL_EMBEDDINGS).map((spec) => spec.id)).size, 3, 'each model has its own id: a model change re-embeds');
+  assert.equal(new Set(Object.values(LOCAL_EMBEDDINGS).map((spec) => spec.id)).size, 2, 'each model has its own id: a model change re-embeds');
 });
 
 test('a model that is not downloaded yet is not ready: finding goes by words alone', () => {
@@ -54,5 +53,17 @@ test('a model that is not downloaded yet is not ready: finding goes by words alo
       assert.equal(embeddingReady(dir, spec), false, spec.key);
       assert.equal(new LocalEmbedder({ dataDir: dir, spec }).ready(), false, spec.key);
     }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stop() says whether a worker was running; install() with a signal that is set rejects "cancelled" and counts no failure', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'autark-embed-'));
+  try {
+    const own = new LocalEmbedder({ dataDir: dir, spec: LOCAL_EMBEDDINGS.small, enabled: true, fetch: async () => { throw new Error('no request after a stop'); } });
+    assert.equal(own.stop(), false, 'no worker: nothing ended');
+    const stop = new AbortController();
+    stop.abort();
+    for (let tries = 0; tries < 5; tries++) await assert.rejects(own.install(stop.signal), (error: unknown) => error instanceof Error && (error as { code?: string }).code === 'cancelled');
+    assert.equal(own.possible(), true, 'a stopped download is no failure of the model');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

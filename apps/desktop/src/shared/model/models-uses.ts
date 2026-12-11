@@ -119,7 +119,7 @@ export const USE_ABOUT: Readonly<Record<ModelUse, string>> = {
   video: 'Makes videos',
   music: 'Makes music and songs',
   sound: 'Makes sound effects',
-  embeddings: 'Finds files and memory by meaning as well as by words – on by default, with a model this PC downloads itself',
+  embeddings: 'Finds files and memory by words and meaning',
 };
 
 /** The settings change one value of a use makes (routing.<use>, for speech and voice also the voice keys; a local model not on this PC yet: its download). */
