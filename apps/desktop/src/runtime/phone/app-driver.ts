@@ -306,7 +306,7 @@ export class AppPhones implements PhoneDriver {
 
   /** One step on the phone: the request on the bus, its answer (or the timeout – `limitMs`, else the step limit – / the run's cancel). */
   private ask(deviceId: string, op: PhoneUseOp, args: Record<string, unknown>, step?: PhoneStepOptions, limitMs?: number): Promise<unknown> {
-    const by = step?.by?.replace(/\s+/g, ' ').trim().slice(0, 60);
+    const by = step?.by; // bubbleName (step.ts) is the one rule for it; the phone cuts it again for an older PC
     const deadline = limitMs ?? this.deps.timeoutMs ?? APP_PHONE_TIMEOUT_MS;
     return this.steps.call((id) => {
       if (step?.job) { this.used(step.job, deviceId); if (takesBubble(op, args.passive)) this.inputs.hold(step.job, deviceId, { agent: step.agent, by }); this.unidle(step.job); }

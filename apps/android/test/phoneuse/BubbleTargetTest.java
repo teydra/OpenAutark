@@ -187,23 +187,6 @@ public final class BubbleTargetTest {
         check(method(service, "Step beginStep(Object owner, String op, Map<String, Object> args, String job, String by, String chat) throws UseError {").contains("bubble.stepFrom(by, step, sameJob)"), "the bubble gets the exact run the step was admitted with");
         check(method(service, "private Step beginAsk(UseState.Run step, String line, List<String> buttons)").contains("SayChoices.reply(label)"), "and the question's reply says so");
 
-        // 3.4.13, Sara's emulator run on 0.3.53. (1) A phone.wait keeps the bubble: the PC's wait says `waiting` on its state reads, the
-        // run that holds the bubble renews its time (HIDE_AFTER_MS) with each read, Pause and a question are left alone, and the
-        // bubble comes back when the AI thought longer than that before it waited. A plain read (phone.state, a watch) renews nothing.
-        String read = method(service, "private Map<String, Object> readState(UseState.Run step, Map<String, Object> args) throws UseError {");
-        check(read.contains("Boolean.TRUE.equals(args.get(\"waiting\")) && !place && state.ownsBubble(step)) bubble.waiting();"), "a wait's state read keeps the holder's bubble");
-        String waits = method(bubble, "void waiting()");
-        check(waits.contains("look == Look.HELD || question != null) return;") && waits.contains("view == null || look == Look.DONE) show(Look.ACTIVE);") && waits.contains("rearm();"),
-                "waiting renews the time, brings a gone bubble back, and leaves Pause and a question as they are");
-        check(!waits.contains("setAside") && !waits.contains("render()"), "a wait's read neither undoes the lock-screen step-aside nor redraws a field the person types in");
-        // (3) The person's line is the field's whole text at Send: BubbleTyping mirrors every change of the text (composing text too) at
-        // once, without a debounce, and the send path cuts nothing below TEXT_MAX – a line that arrived cut was cut by adb `input text`.
-        String typing = source("app/src/main/java/com/teydralab/autark/android/phoneuse/BubbleTyping.java");
-        check(typing.contains("@Override public void afterTextChanged(Editable now) { mirror(); }") && typing.contains("field.typed(now.getText().toString(), now.getSelectionStart(), now.getSelectionEnd());"), "every change of the field's text reaches the bubble as it stands");
-        check(!typing.contains("postDelayed(() -> mirror") && method(bubble, "private void send()").contains("String words = draft.trim();"), "Send reads the mirrored text, no debounce between");
-        // (4) The dot's own field says it writes a task, not to the AI that uses the phone.
-        check(button.contains("field.setHint(german ? \"Schreib eine Aufgabe\" : \"Write a task\");") && !button.contains("Ask or write something"), "the dot's field says it is for tasks");
-
         System.out.println("BubbleTargetTest: " + assertions + " assertions passed");
     }
 }

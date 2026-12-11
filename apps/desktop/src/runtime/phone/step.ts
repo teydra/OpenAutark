@@ -7,6 +7,7 @@ import type { ToolContext } from '../tools/types.ts';
 import type { PhoneStepOptions } from './driver.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
 
 /** The bubble cuts the name at this many characters (UseBubble.stepFrom). */
 export const BUBBLE_NAME_MAX = 40;
@@ -14,12 +15,10 @@ export const BUBBLE_NAME_MAX = 40;
 /** The name the bubble shows: a split part adds its title – "Manager · Fix the cache" – so the person sees which part of the run
  *  holds the phone and gets their line (3.4.13); the title is cut first, the agent's name stays whole. */
 export function bubbleName(name: string | undefined, title: string | undefined): string | undefined {
-  const who = name?.replace(/\s+/g, ' ').trim();
-  const part = title?.replace(/\s+/g, ' ').trim();
-  if (!who || !part) return who || undefined;
+  const who = name?.trim() ? excerpt(name, BUBBLE_NAME_MAX) : undefined;
+  if (!who || !title?.trim()) return who;
   const room = BUBBLE_NAME_MAX - who.length - 3;
-  if (room < 4) return who;
-  return `${who} · ${part.length > room ? `${part.slice(0, room - 1).trimEnd()}…` : part}`;
+  return room < 4 ? who : `${who} · ${excerpt(title, room)}`;
 }
 
 /** An agent unknown here (a linked PC's): no chat, and the bubble takes no line. */

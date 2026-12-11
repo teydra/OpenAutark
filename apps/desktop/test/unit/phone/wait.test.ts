@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WorkforceError } from '../../../src/shared/errors.ts';
-import { waitForPhone } from '../../../src/runtime/phone/wait.ts';
+import { phoneProbe, waitForPhone } from '../../../src/runtime/phone/wait.ts';
 import { phoneTools } from '../../../src/runtime/phone/tools.ts';
-import type { PhoneState, PhoneTree } from '../../../src/runtime/phone/driver.ts';
+import type { PhoneState, PhoneStepOptions, PhoneTree } from '../../../src/runtime/phone/driver.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 
 const ready: PhoneState = { serial: 'one', locked: false, interactive: true, biometric: false, front: { pkg: 'org.example.notes', title: 'Notes' } };
@@ -95,4 +95,23 @@ test('the authenticator handoff waits past a locked phone and the wrong app with
   }, 'one', { for: 'app', value: 'org.example.authenticator' }, {}, fakeClock());
   assert.equal(result.met, true);
   assert.equal(result.afterMs, 2100);
+});
+
+// 3.4.13: a phone.wait keeps the phone's bubble – the phone only learns of the wait from its state reads, so they say so; a watch (phoneProbe alone) does not.
+test('phone.wait reads the phone with waiting set, so the bubble stays while the AI waits for the person', async () => {
+  const seen: Array<PhoneStepOptions | undefined> = [];
+  const result = await waitForPhone({
+    async state(_serial, step) { seen.push(step); return ready; },
+    async uiTree() { assert.fail('unlocked wait must not read the tree'); },
+  }, undefined, { for: 'unlocked' }, { job: 'run' }, fakeClock());
+  assert.equal(result.met, true);
+  assert.ok(seen.length > 0 && seen.every((step) => step?.waiting === true && step.job === 'run'));
+});
+
+test('a watch that polls the phone is no wait: it does not keep the bubble, and the person\'s line does not end it', async () => {
+  const seen: Array<PhoneStepOptions | undefined> = [];
+  const probe = phoneProbe({ async state(_s, step) { seen.push(step); return { ...ready, wrote: true }; }, async uiTree() { assert.fail('no tree'); } }, undefined, { for: 'app', value: 'nothing' }, { job: 'run' });
+  assert.ok('check' in probe);
+  assert.equal(await probe.check(new AbortController().signal), undefined);
+  assert.equal(seen[0]?.waiting, undefined);
 });
