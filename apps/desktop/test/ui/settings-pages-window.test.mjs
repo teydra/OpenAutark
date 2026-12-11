@@ -282,15 +282,15 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
   await open('apps');
   await row('#apps-add', 'Add by address').getByRole('button', { name: 'Add', exact: true }).click();
   // 3.1.215: a public http:// address is stopped in the dialog (the runtime would only add a failed row); home and this PC are not
-  const connect = dialog.locator('button.button').filter({ hasText: /^Connect$/ });
+  const connectButton = dialog.locator('button.button').filter({ hasText: /^Connect$/ });
   await dialog.locator('#apps-address').fill('http://example.com:8123/mcp');
   await dialog.getByText('This address needs https://. Plain http:// works only in your home network.').waitFor({ timeout: 5_000 });
-  assert.equal(await connect.isDisabled(), true, 'Connect is off for a public http:// address');
+  assert.equal(await connectButton.isDisabled(), true, 'Connect is off for a public http:// address');
   await dialog.locator('#apps-address').fill('http://192.168.1.5:8123/mcp');
   await dialog.getByText('Not encrypted: for your home network only').waitFor({ timeout: 5_000 });
-  assert.equal(await connect.isDisabled(), false, 'a home address connects');
+  assert.equal(await connectButton.isDisabled(), false, 'a home address connects');
   await dialog.locator('#apps-address').fill('http://127.0.0.1:9/mcp');
-  assert.equal(await connect.isDisabled(), false, 'this PC connects');
+  assert.equal(await connectButton.isDisabled(), false, 'this PC connects');
   await dialog.locator('#apps-name').fill('Local test');
   await dialog.locator('#apps-server-token').fill('token-never-in-a-file');
   await shot('settings-apps-address');
