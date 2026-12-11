@@ -62,6 +62,13 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
   return !accounts.some((account) => account.enabled && SERVING.has(account.state));
 }
 
+/** 3.1.223 (Sara's first setup, 0.3.52: Your Manager answers with gemma3:1b): the line under the About card when the model the Manager would answer with cannot call tools. */
+export const noToolsLine = (model: string): string => `${model} cannot use tools, so your Manager cannot work with it. Choose another model.`;
+/** True when the catalog's model modelId says it cannot call tools (caps.tools false, the server's own word – runtime engines/http/ollama-context.ts); unknown is able. */
+export function cannotUseTools(models: readonly ModelInfo[], modelId: string | undefined): boolean {
+  return Boolean(modelId) && models.find((model) => model.id === modelId)?.caps.tools === false;
+}
+
 /** 09.12.2026 (Sara's student run): the button's words while a plan sign-in is open and nothing else can answer. */
 export const CONTINUE_WITHOUT_AI = 'Continue without AI';
 /** Ollama's cloud models need an ollama.com sign-in of their own: the server is "Connected", the model cannot answer.
