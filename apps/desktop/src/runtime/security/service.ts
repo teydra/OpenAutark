@@ -31,9 +31,9 @@
 import { statSync } from 'node:fs';
 import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
-import type { Allow, ApprovalAnswer, ApprovalPlace, JobKind, JobScope, SecurityMode, SecuritySettings, SecuritySwitch, WebScope } from '../../shared/model/security-settings.ts';
+import type { Allow, ApprovalAnswer, ApprovalPlace, JobScope, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { effective, SECURITY_LABELS, webDomainsOf } from '../../shared/model/security-settings.ts';
-import { answerWords, askEndedWords, askStep, blockedWhy, blockedWords, detailOf, permissionLang, plainSentence, type AskAbout, type PermissionLang } from '../../shared/text/permission-words.ts';
+import { answerWords, askEndedWords, askStep, blockedWhy, blockedWords, detailOf, permissionLang, plainSentence, type PermissionLang } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import { securityOf } from '../../shared/model/system.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -43,80 +43,14 @@ import { currentCaller } from '../rpc/caller.ts';
 import { Approvals, WAIT_MS, type StoredRequest } from './approvals.ts';
 import { closedText, decide, opened, ownFolders, placeOf, realPath, securityFolder, tempFolders, appName, type Places } from './policy.ts';
 import { heldEarlierText, waitedText } from './wait-notes.ts';
+import type { FileScope, GateRequest, GateResult, SecurityService } from './gate-types.ts';
+import { BLOCKED, declinedText, neverReportDone, secureReasonText, waitingText } from './gate-words.ts';
 import { closeApprovalTodo, openApprovalTodo } from '../tasks/approval-todo.ts';
 import { actingAs } from '../settings/security-log.ts';
 
 export { WAIT_MS } from './approvals.ts';
-
-export interface GateRequest {
-  agentId: string;
-  capability: SecuritySwitch;
-  /** One line, what the agent would do ("Read C:\…\a.pdf", "Run: npm install", "Edit C:\…\x.ts"). */
-  summary: string;
-  /** The words of the plain sentence the person reads, and the exact step behind "Details" (default: summary). */
-  ask?: AskAbout;
-  /** A file path (read/write) or an app (computer) the request is about; the service derives the offered place. */
-  path?: string;
-  app?: string;
-  /** web: the site the step reaches, or what it is when it reaches none (policy.ts CheckInput). */
-  site?: string;
-  web?: 'search' | 'tab';
-  /** A step of a kind the person allows once for the whole run (needs.ts job); its fingerprint names the kind, not the step. */
-  job?: JobKind;
-  /** With job 'use': the app the yes is for (JobScope). */
-  scope?: JobScope;
-  /** Same tool + same arguments → same fingerprint ("once" lets one later identical call through). */
-  fingerprint: string;
-  noLateGrant?: boolean;
-  chatId?: string;
-  /** The agent's task, when the call belongs to one (the wake after a late answer goes there). */
-  taskId?: string;
-  /** The turn's run: where chatId/taskId are not given, the service takes them from the run (engines pass only this). */
-  runId?: string;
-  /** The agent's name where it is not in this company's org (a call from a linked PC or another company). */
-  agentName?: string;
-  /** The turn ends or is cancelled → stop waiting (the request stays while its run does). */
-  signal?: AbortSignal;
-}
-/** `note` (ok): a step that was held for the person's permission and let through says so – first person, for the agent (tools/registry.ts puts it first in the step's result). `held`: the call waited for the person's answer. */
-export type GateResult = { ok: true; note?: string; held?: true } | { ok: false; text: string }; // text: first person, for the agent
-export interface FileScope {
-  mode: SecurityMode;
-  /** 'all' or the absolute folders that are open (the company's own folders first, then the listed ones). */
-  read: 'all' | string[];
-  write: 'all' | string[];
-  commands: Allow;
-  web: WebScope;
-  /** The sites open when web is 'chosen' (siteOf form; their subdomains count with them; absent: none). */
-  sites?: string[];
-  /** Folders no agent may change except through the app: <data>/security in Secure mode (empty in Trust AI mode). */
-  closed: string[];
-  /**
-   * Folders whose writes still ask (the gate decides) although they lie inside an open write folder: Autark's setup –
-   * <workspace>/skills, and with write 'all' the data folder (the agent's own home there is open at the gate). Empty
-   * while `setup` is 'yes'.
-   */
-  guarded?: string[];
-}
-export interface SecurityService {
-  /** effective(securityOf(settings)) */
-  current(): SecuritySettings;
-  /** Synchronous: 'open' (go), 'ask' (gate would ask), 'closed' (hard no). */
-  check(req: Pick<GateRequest, 'agentId' | 'capability' | 'path' | 'app' | 'site' | 'web' | 'fingerprint'>): 'open' | 'ask' | 'closed';
-  /** open → { ok: true } at once; closed → refusal; ask → request + wait ≤ WAIT_MS. */
-  gate(req: GateRequest): Promise<GateResult>;
-  fileScope(agentId: string): FileScope;
-  requests(): ApprovalRequest[];
-  answer(id: string, answer: ApprovalAnswer): void;
-  /** Looks at the held steps after every settings change and ends a run's requests with the run (compose/services.ts); returns the function that stops it. */
-  follow?(): () => void;
-  /** After a start: no call waits for a request kept from before, so each ends with its to-do (runtime/main.ts); how many ended. */
-  reconcile?(): number;
-  /** Apps a "once" opened for the computer helper's guard a moment (computer/service.ts). */
-  openApps?(): string[];
-  /** `text` as a model may see it: every value the vault knows as its handle (engines/redacted.ts, before each model call). */
-  redact?(text: string): string;
-}
+export { BLOCKED, declinedText, neverReportDone, secureReasonText } from './gate-words.ts';
+export type { FileScope, GateRequest, GateResult, SecurityService } from './gate-types.ts';
 
 /** An app answered "once" stays open to the helper's guard this long (the step it was for runs at once). */
 export const ONCE_APP_MS = 2 * 60_000;
@@ -440,56 +374,15 @@ export class Security implements SecurityService {
 }
 
 
-/**
- * The first words of every refusal the model reads (Andrea Griffiths' test 25.11.2026: after a declined command the agent
- * still reported "done"): nothing of the step ran, whatever the engine's own wording around it says.
- */
-export const BLOCKED = 'BLOCKED – not executed.';
-
 /** A run in one of these states has ended: no call of it waits for an answer any more. */
 const RUN_ENDED: ReadonlySet<string> = new Set(['done', 'failed', 'interrupted', 'unknown']);
 
 /** How strict a verdict is, to compare Secure mode with Trust AI (bySecure). */
 const STRICT: Readonly<Record<'open' | 'ask' | 'closed', number>> = { open: 0, ask: 1, closed: 2 };
 
-/**
- * A step Secure mode holds: the reason, and – unless the chat already says so – that the person hears it once (the chat is
- * the memory). 09.12.2026 (a tester's real Codex run: 0 of 4 held answers named Secure mode, and one translated the path
- * into an invented "Einstellungen › Sicherheit"): the answer says "Secure mode" in those words and the labels stay the app's
- * English ones, whatever language the answer is in. A refused step (`asked` false: nothing waits) comes with where to
- * switch; one whose request waits does not: the request card itself carries the reason and the way (tasks/approval-todo.ts
- * approvalNotes), and the answer tells the person to open that request (waitingText; 09.12.2026 a first-day user was sent to
- * Settings while the ask stood open).
- */
-export function secureReasonText(capability: SecuritySwitch, name: string, asked = false): string {
-  const trust = asked ? 'in Trust AI mode the team does this kind of step alone' : 'Trust AI mode does not close it';
-  const rest = asked
-    ? 'that Secure mode is why (the words "Secure mode", also when I write in another language)'
-    : 'that Secure mode is why (the words "Secure mode"), with where to change it: Settings › Security (Trust AI, or this one switch). Those names stay in English, exactly as the app shows them, also when I write in another language';
-  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; ${trust}. Unless this chat already says so, my answer tells ${name} once, in plain words, ${rest}.`;
-}
-
 /** What `decide` needs of a gate request besides the switch (the request's own capability), kept with the held request. */
 function stepOf(req: GateRequest): NonNullable<StoredRequest['step']> {
   return { ...(req.path ? { path: req.path } : {}), ...(req.app ? { app: req.app } : {}), ...(req.site ? { site: req.site } : {}), ...(req.web ? { web: req.web } : {}) };
-}
-
-/** What every refusal ends with: a step that did not run is never reported as done. */
-export function neverReportDone(name: string): string {
-  return `Nothing of this step happened. I must not report it, or the work that needed it, as done: my answer tells ${name} plainly that it was blocked and what is still missing because of it.`;
-}
-
-/** The person declined the step (at once or after the call gave up waiting). */
-export function declinedText(summary: string, name: string): string {
-  return `${BLOCKED} ${name} declined "${summary}". ${neverReportDone(name)} Then I go on with what is still open, without working around it.`;
-}
-
-/**
- * The call gave up waiting. The request stays only while this turn runs (an answer meanwhile wakes me and the step goes
- * through); when my turn ends it ends too (10.12.2026: old asks no longer wait under "Needs you" for a job that is over).
- */
-function waitingText(request: StoredRequest, name: string, pc: string, lang: PermissionLang, secureReason?: string): string {
-  return `${BLOCKED} ${secureReason ? `${secureReason} ` : ''}${SECURITY_LABELS[request.capability]} is closed on ${pc}, so the app asked ${name} for "${request.summary}". ${name} has not answered yet. The request stays in ${name}'s to-dos while I keep working in this turn – if they tap "${answerWords(request, 'once', lang)}" meanwhile, I'm woken and the same step goes through – and it ends with my turn. This step did not run and I never report it as done. I work on what is open; if my answer still needs this step, it says in one plain line what I could not do and that I do it when ${name} says yes (the app then asks once more).`;
 }
 
 function folderExists(target: string): boolean {
