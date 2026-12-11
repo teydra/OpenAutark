@@ -44,10 +44,10 @@ export function refusedBy(s: Pick<RuntimeServices, 'db' | 'numbers'>, kind: stri
   for (const row of kv.list<{ v: string }>(REFUSED_NS)) {
     const [n, k, ...rest] = row.key.split('/');
     const id = rest.join('/');
-    if (k !== kind) continue;
     const now = units.get(k, id);
     const name = names.get(Number(n));
-    if (!now || now.gone || now.v !== row.value.v || !name) { kv.delete(REFUSED_NS, row.key); continue; }
+    if (!now || now.gone || now.v !== row.value.v || !name) { kv.delete(REFUSED_NS, row.key); continue; } // clean up first: rows of every kind
+    if (k !== kind) continue;
     found.set(id, [...(found.get(id) ?? []), name]);
   }
   return [...found].map(([id, devices]) => ({ id, devices }));

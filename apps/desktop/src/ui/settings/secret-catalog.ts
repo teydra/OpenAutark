@@ -108,15 +108,21 @@ export const MAX_REFUSED_LINES = 5;
  * login or card without fields, else "could not be stored there"; never the PC's own error text) and the way out. The
  * entry syncs again by itself once it changes. Pure; an entry that is not here (deleted since) has no line.
  */
-export function refusedLines(refused: readonly SecretRefused[], entries: readonly CatalogEntry[], secrets: readonly SecretInfo[]): string[] {
-  const lines: string[] = [];
+/** The notes a linked PC's refusals show, each with a key that is its entry's id and the device (two entries of one name stay two rows). */
+export function refusedNotes(refused: readonly SecretRefused[], entries: readonly CatalogEntry[], secrets: readonly SecretInfo[]): Array<{ key: string; text: string }> {
+  const notes: Array<{ key: string; text: string }> = [];
   for (const { id, devices } of refused) {
     const entry = entries.find((one) => one.id === id && one.type !== 'missing');
     if (!entry) continue;
     const empty = entry.type === 'group' && fieldsOf(entry.group, secrets).length === 0;
     for (const device of devices) {
-      lines.push(empty ? `1 secret was not copied to ${device}: ${entry.name} has no fields – fill it in or delete it.` : `1 secret was not copied to ${device}: ${entry.name} could not be stored there – change it or delete it.`);
+      notes.push({ key: `${id}/${device}`, text: empty ? `1 secret was not copied to ${device}: ${entry.name} has no fields – fill it in or delete it.` : `1 secret was not copied to ${device}: ${entry.name} could not be stored there – change it or delete it.` });
     }
   }
-  return lines.length > MAX_REFUSED_LINES ? [...lines.slice(0, MAX_REFUSED_LINES), `${lines.length - MAX_REFUSED_LINES} more secrets were not copied to another PC.`] : lines;
+  return notes.length > MAX_REFUSED_LINES ? [...notes.slice(0, MAX_REFUSED_LINES), { key: 'more', text: `${notes.length - MAX_REFUSED_LINES} more secrets were not copied to another PC.` }] : notes;
+}
+
+/** The same notes as text lines (the catalog's words, for tests and plain readers). */
+export function refusedLines(refused: readonly SecretRefused[], entries: readonly CatalogEntry[], secrets: readonly SecretInfo[]): string[] {
+  return refusedNotes(refused, entries, secrets).map((note) => note.text);
 }

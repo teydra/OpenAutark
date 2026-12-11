@@ -20,7 +20,7 @@ import { act, Group, Row, useAsync, useLive } from './controls.tsx';
 import { secretGroupList, secretList } from './settings-lists.ts';
 import type { SecretTarget } from './SecretForm.tsx';
 import {
-  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, isSelected, noneSelected, refusedLines, routeLabel, selectedEntries, shownHint, toggled,
+  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, isSelected, noneSelected, refusedNotes, routeLabel, selectedEntries, shownHint, toggled,
   usedByApp, type CatalogEntry,
 } from './secret-catalog.ts';
 import { deleteGroupText, fieldsOf } from './secret-groups.ts';
@@ -86,10 +86,10 @@ export function SecretsPage() {
       {canDelete && <Button variant="ghost" class="small danger" busy={busy === 'delete'} disabled={!selected.length || busy !== ''} onClick={() => void removeSelected()}>Delete</Button>}
     </>
   );
-  const refusedNotes = refusedLines(folder.data?.refused ?? [], entries, secrets); // a linked PC refuses these for good (23.1.77): where to look and what to do
+  const refused = refusedNotes(folder.data?.refused ?? [], entries, secrets); // a linked PC refuses these for good (23.1.77): where to look and what to do
   const catalog = (
     <>
-      {refusedNotes.map((line) => <div key={line} class="secret-refused" role="note">{line}</div>)}
+      {refused.map((note) => <div key={note.key} class="secret-refused" role="note">{note.text}</div>)}
       {list.error && <Row label="Unavailable" hint={list.error} />}
       {!ready && <Row class="secret-entry" label="" reserve />}
       {ready && !entries.length && !list.error && <Row label="No secrets stored" reserve />}
