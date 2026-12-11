@@ -7,7 +7,7 @@
 //   state, LIVE_TTL_MS after its last message, or when its link goes).
 // Nothing about running work is stored, so no lost write can leave an agent "working". To each running run this adds:
 // - `step`: what it does now – its current step from the run journal (run.item: itemStep, thoughtStep; a thought's headline
-//   also sets `thinking`, so the person's language can replace it, shared/text/live-words.ts), or the agent's
+//   also sets `thinking`, so the person's language can replace it, ui/chat/live-text.ts THINKING_TEXT), or the agent's
 //   own sentence (the first sentence of its newest working note 'Update' outside its <chat> blocks), which stays the step
 //   against its tool steps for SAID_HOLD_MS (its next sentence replaces it at once);
 // - `chats`, by one rule: its own chat (the chat whose line woke it; a split part's: the chat its group came from), a

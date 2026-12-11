@@ -8,29 +8,30 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AgentActivity, RunItem } from '../../../src/shared/model/runs.ts';
 import type { Settings } from '../../../src/shared/model/system.ts';
-import { readsEnglish, thinkingWords } from '../../../src/shared/text/live-words.ts';
 import { settings } from '../../../src/ui/lib/store.ts';
-import { doingText, liveStatus } from '../../../src/ui/chat/live-text.ts';
+import { THINKING_TEXT, doingOf, doingText, liveStatus, readsEnglish } from '../../../src/ui/chat/live-text.ts';
 import { chatLiveOf } from '../../../src/runtime/chat/live.ts';
 import { agent, harness } from '../chat/harness.ts';
 
 const HEADLINE = "I'm planning to make a Rechnungen subfolder";
 const inLanguage = (language: string | undefined) => { settings.value = { profile: { name: 'Gabi', ...(language ? { language } : {}) } } as unknown as Settings; };
 
-test('who reads English: no language, "en", "en-US"; the neutral line follows the language, English where there are no words', () => {
+test('who reads English: no language, "en", "en-US"; doingOf stays pure – the language comes in', () => {
   assert.deepEqual([undefined, '', 'en', 'en-US', 'EN_gb'].map(readsEnglish), [true, true, true, true, true]);
   assert.deepEqual(['de', 'de-AT', 'fr', 'it'].map(readsEnglish), [false, false, false, false]);
-  assert.equal(thinkingWords('de-AT'), 'Denkt nach');
-  assert.equal(thinkingWords('fr'), 'Réfléchit');
-  assert.equal(thinkingWords('it'), 'Thinking');
+  const thought = { step: HEADLINE, thinking: true as const };
+  assert.equal(doingOf(thought, 'de-AT'), THINKING_TEXT);
+  assert.equal(doingOf(thought, 'fr'), 'Thinking');
+  assert.equal(doingOf(thought, 'en'), HEADLINE);
+  assert.equal(doingOf(thought), HEADLINE);
 });
 
-test('a thought reads "Denkt nach" to a German profile and as written to an English one; other steps stay', () => {
+test('a thought reads "Thinking" to a German profile and as written to an English one; other steps stay', () => {
   const thought = { step: HEADLINE, thinking: true as const };
   inLanguage('de-AT');
-  assert.equal(doingText(thought), 'Denkt nach');
-  assert.equal(liveStatus('ag_a', [{ agentId: 'ag_a', ...thought }], () => 'Tom'), 'Denkt nach');
-  assert.equal(liveStatus(undefined, [{ agentId: 'ag_a', ...thought }], () => 'Tom'), 'Tom: denkt nach');
+  assert.equal(doingText(thought), 'Thinking');
+  assert.equal(liveStatus('ag_a', [{ agentId: 'ag_a', ...thought }], () => 'Tom'), 'Thinking');
+  assert.equal(liveStatus(undefined, [{ agentId: 'ag_a', ...thought }], () => 'Tom'), 'Tom: thinking');
   assert.equal(doingText({ step: 'Reading rechnung.pdf' }), 'Reading rechnung.pdf', 'a tool step is not a thought');
   assert.equal(doingText({ step: 'Ich lege den Ordner Rechnungen an' }), 'Ich lege den Ordner Rechnungen an', 'the agent\'s own sentence stays');
   inLanguage('en');
