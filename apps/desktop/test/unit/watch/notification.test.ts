@@ -125,7 +125,36 @@ test('no firing on a failed read, with phone use off, for a named other phone, o
 
   const other = setup(t);
   other.receive('n1', 1);
-  await other.call({ text: 'x', when: { notification: { phone: 'dev_other', from: 'anna' } } });
+  const phones = (other.f.services as unknown as { phones: { here: () => { app: string[]; adb: string[] } } }).phones;
+  phones.here = () => ({ app: ['dev_other'], adb: [] }); // the named phone is attached when the watch is made ...
+  assert.ok(!(await other.call({ text: 'x', when: { notification: { phone: 'dev_other', from: 'anna' } } })).isError);
+  phones.here = () => ({ app: [S9], adb: [] }); // ... and has gone by the time the pull runs
   await other.reader().check();
   assert.equal(other.phone.asked.length, 0, 'a watch that names another phone does not ask this one');
+});
+
+test('a notification watch no phone here could read is refused with the phones that are attached, and the one it could is made', async (t) => {
+  const { f, call } = setup(t);
+  const phones = (f.services as unknown as { phones: { here: () => { app: string[]; adb: string[] } } }).phones;
+  const words = { from: 'anna' };
+  // no app phone attached to this PC (an ADB phone does not count: only an app phone has the notification buffer)
+  phones.here = () => ({ app: [], adb: ['R58M123'] });
+  const none = await call({ text: 'x', when: { notification: words } });
+  assert.equal(none.isError, true);
+  assert.match(textOf(none), /^No phone with the Autark app is attached to this PC, and a notification watch reads only phones attached to the PC it is made on, so it would never fire\./);
+  assert.match(textOf(none), /No phone is linked to any PC right now/);
+  assert.equal((await call({ text: 'x', when: { notification: { ...words, phone: S9 } } })).isError, true, 'a named phone with none attached is refused too');
+  // the pull and the refusal read the same list: with the services' phones missing nothing is attached either
+  delete (f.services as unknown as { phones?: unknown }).phones;
+  assert.match(textOf(await call({ text: 'x', when: { notification: words } })), /^No phone with the Autark app is attached to this PC/);
+  (f.services as unknown as { phones: unknown }).phones = { useOf: () => 'on', here: () => ({ app: [S9, 'dev_tab0000001'], adb: [] }) };
+  // a phone is attached, but not the one named: the refusal names the attached ones so the agent can choose
+  const wrong = await call({ text: 'x', when: { notification: { ...words, phone: 'dev_s23000000001' } } });
+  assert.equal(wrong.isError, true);
+  assert.match(textOf(wrong), /^Phone "dev_s23000000001" is not attached to this PC, and a notification watch reads only phones attached to the PC it is made on, so it would never fire\. Attached here: dev_s9000000001, dev_tab0000001\./);
+  // accepted: any attached phone (no name), and a named one that is attached
+  assert.ok(!(await call({ text: 'x', when: { notification: words } })).isError);
+  const named = await call({ text: 'x', when: { notification: { ...words, phone: 'dev_tab0000001' } } });
+  assert.ok(!named.isError, textOf(named));
+  assert.deepEqual(f.scheduler.get(out(named).noteId)!.spec.watch, { notification: { phone: 'dev_tab0000001', from: 'anna' } });
 });

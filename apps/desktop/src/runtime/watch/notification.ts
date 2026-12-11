@@ -10,6 +10,9 @@
 // Owns: the poll, the match and the note's "what came". Never: reads a phone outside a watch's reach, acts on a notification,
 // or fires on a failed read.
 
+import type { RuntimeServices } from '../contracts.ts';
+import '../contracts/phones.ts'; // RuntimeServices.phones
+import { linkedPhones } from '../phone/linked.ts';
 import type { SecurityService } from '../security/service.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { PhoneNotice } from '../phone/notifications.ts';
@@ -21,6 +24,30 @@ import { WATCH_NS } from './page.ts';
 export function phoneVerdict(security: SecurityService | undefined, agentId: string): 'open' | 'ask' | 'closed' {
   if (!security) return 'open';
   try { return security.check({ agentId, capability: 'phone', fingerprint: '' }); } catch { return 'closed'; }
+}
+
+/** The app phones attached to this PC now – the one list the pull asks and a new watch is checked against. */
+export function phonesHere(phones: Pick<NonNullable<RuntimeServices['phones']>, 'here'> | undefined): string[] { return phones?.here?.().app ?? []; }
+
+/**
+ * Why a notification watch made on this PC could never fire – no app phone attached here, or `named` is not one of them – with
+ * the phones attached here and those held by another PC, so the agent can choose; undefined when the watch can fire.
+ */
+export function noPhoneHere(named: string | undefined, services: Pick<RuntimeServices, 'db' | 'devices' | 'phones'>): string | undefined {
+  const here = phonesHere(services.phones);
+  if (named ? here.includes(named) : here.length) return undefined;
+  const known = linkedPhones(services).filter((phone) => phone.via === 'app');
+  const label = (id: string, name?: string) => (name && name !== id ? `${name} (${id})` : id);
+  const attached = here.map((id) => label(id, known.find((phone) => phone.id === id)?.name));
+  const away = known.filter((phone) => phone.pc);
+  const held = named ? away.filter((phone) => phone.id === named || phone.name.toLowerCase() === named.toLowerCase()) : away;
+  const rename = named ? known.find((phone) => phone.id !== named && phone.name.toLowerCase() === named.toLowerCase() && !phone.pc) : undefined;
+  const lead = named
+    ? `Phone "${named}" is not attached to this PC, and a notification watch reads only phones attached to the PC it is made on, so it would never fire.`
+    : 'No phone with the Autark app is attached to this PC, and a notification watch reads only phones attached to the PC it is made on, so it would never fire.';
+  const where = held.length ? ` ${held.map((phone) => `${label(phone.id, phone.name)} is attached to ${phone.pc}`).join('; ')}: make the watch from that PC.` : '';
+  const ids = rename ? ` "phone" takes the phone's id: ${rename.id}.` : '';
+  return `${lead}${attached.length ? ` Attached here: ${attached.join(', ')}.` : ''}${where}${ids}${!attached.length && !held.length ? ' No phone is linked to any PC right now; the person links one with the Autark app (skill phone-access).' : ''}`;
 }
 
 /** Whether a notification matches a watch's words (all that are given). */
@@ -61,7 +88,7 @@ export class NoticeReader {
     if (!watches.length) return;
     this.busy = true; // one pull at a time: a slow phone is not asked again while it answers
     try {
-      const here = phones.here?.().app ?? [];
+      const here = phonesHere(phones);
       const byPhone = new Map<string, Array<WatchOf<'notification'>>>();
       for (const watch of watches) {
         if (phoneVerdict(this.s.security, watch.ownerId) !== 'open') continue;

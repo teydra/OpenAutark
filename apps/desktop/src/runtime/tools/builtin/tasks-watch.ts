@@ -16,7 +16,7 @@ import { hookUrl, newHookToken } from '../../watch/hook.ts';
 import { folderVerdict } from '../../watch/folder.ts';
 import { webSiteOpen } from './web.ts';
 import { PAGE_EVERY_MS } from '../../watch/page.ts';
-import { phoneVerdict } from '../../watch/notification.ts';
+import { noPhoneHere, phoneVerdict } from '../../watch/notification.ts';
 
 export interface WhenWatch { page?: string; part?: string; folder?: string; mail?: { from?: string; subject?: string }; notification?: { phone?: string; app?: string; from?: string; text?: string }; hook?: boolean }
 
@@ -64,6 +64,8 @@ function source(when: WhenWatch, ctx: ToolContext): WatchSource | string {
     const { phone, app, from, text } = Object.fromEntries(Object.entries(when.notification).map(([key, value]) => [key, value?.trim() || undefined])) as NonNullable<WhenWatch['notification']>;
     if (!app && !from && !text) return 'A notification watch names words of the app (app), of the title – the sender – (from), of the text, or several.';
     if (phoneVerdict(ctx.services.security, ctx.agent.id) !== 'open') return 'Reading the phone is not open for me yet (Secure mode asks per job, and a watch is no job): the person can open Phone for me in Settings › Security, then I set the watch.';
+    const refused = noPhoneHere(phone, ctx.services); // the pull asks only phones attached to this PC: a watch it could never read is refused now
+    if (refused) return refused;
     return { notification: { ...(phone ? { phone } : {}), ...(app ? { app } : {}), ...(from ? { from } : {}), ...(text ? { text } : {}) } };
   }
   return { hook: newHookToken() };
