@@ -1,6 +1,5 @@
 // The person's "Import from browsers" (owner 09.12.2026): lists the browsers on this PC by folder name with the number of logins
-// each holds (browser-count.ts, 11.12.2026: a row count in a private copy, no password read; only the person's own click asks for
-// the list – the 09.12.2026 security review had it name-only), and reads the sources the person ticked into ParsedExports – one per source,
+// each holds (browser-count.ts; the rule for the copies it makes: runtime/rpc/handlers/browser-import.ts), and reads the sources the person ticked into ParsedExports – one per source,
 // each with its own format ("Chrome", "Chrome (Work)"), for the one import path (import.ts importParsed, once per source;
 // the handler stores them and starts the review). A Login Data that cannot be unlocked is not skipped silently: its rows count
 // as skipped and one entry names the source and says why. Only a call from the person's click gets here (the RPCs are no agent

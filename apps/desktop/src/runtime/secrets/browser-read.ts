@@ -3,8 +3,8 @@
 // key (browser-keys.ts). A browser source is just another producer of the existing ImportedLogin (import-parse.ts): the caller
 // builds a ParsedExport from it and the one import path (import.ts importParsed) stores it. Skipped: a row with an empty
 // password (a "never save" mark, a passkey-only row). A row that cannot be unlocked is counted – never dropped without a word.
-// 09.12.2026 (security review): a password is read only after the person ticked a profile and clicked. 11.12.2026: the list may
-// count rows (browser-count.ts) because the person asked for numbers; only their own click asks for it, never an agent.
+// A password is read only after the person ticked a profile and clicked (security review 09.12.2026); the list counts rows without
+// decrypting (browser-count.ts). The rule for the copies: runtime/rpc/handlers/browser-import.ts.
 // Owns: the SQL and the mapping of a row. Never: logs, returns or keeps a value beyond the ImportedLogin list it hands back;
 // writes anything but its temp copy (deleted at once).
 

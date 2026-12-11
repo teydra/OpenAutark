@@ -10,8 +10,11 @@
 // Declared 'person' (the person's own step in EVERY mode, also Trust AI – security review 09.12.2026: "read all my browser
 // passwords" is the one call an agent's `wf` must never make) and secure: only the person's click starts a read; these are no
 // agent tools either (tools/builtin/secrets.ts has none of them; test/unit/secrets/browser-import.test.ts keeps it so).
-// Nothing is copied before the click (the list is folder names), the copies live in <data>/tmp/browser-import, the sign-in
-// check of the review task runs only when the person ticked it (`check`).
+// The one rule for copies (11.12.2026; replaces the 09.12.2026 "name-only list"): nothing is copied before the person's own click.
+// On it – opening the panel, or a tick – a copy of a Chromium Login Data is made in the one folder <data>/tmp/browser-import:
+// the list counts its rows by SQL with nothing decrypted (secrets/browser-count.ts), the import decrypts the ticked ones; each copy
+// is deleted at once, and the folder is emptied at app start and on quit, so a crash leaves nothing. The sign-in check of the
+// review task runs only when the person ticked it (`check`).
 // Owns: param checks and the call order. Never: returns or logs a value (counts and names only).
 
 import { existsSync } from 'node:fs';

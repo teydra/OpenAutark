@@ -1,4 +1,5 @@
-// The one first step of every direct browser read (owner 09.12.2026, "Find browser passwords"): a running browser keeps its
+// The one first step of every direct browser read and of the login count (owner 09.12.2026, "Find browser passwords"; the rule:
+// runtime/rpc/handlers/browser-import.ts): a running browser keeps its
 // Login Data open, so the file is copied to a private folder inside the app's own temp folder (<data>/tmp/browser-import,
 // mode 0700), read there, and the copy goes in a `finally` – also when the read throws. A quit or crash between copy and
 // delete cannot leave one behind for long: the app empties that folder at start and on quit (clearBrowserTmp, runtime/main.ts).

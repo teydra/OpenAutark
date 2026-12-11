@@ -294,12 +294,19 @@ test('no sign-in check unless the person opts in: the review task only names and
   }
 });
 
-test('the copies live in the app\'s own tmp folder, and what a crash left there is emptied at start and on quit', async () => {
+test('the copies – the count\'s and the import\'s – live in the one tmp folder of the app, and what a crash left there is emptied at start and on quit', async () => {
   const t = chromeHome();
   try {
     const temp = path.join(t.home, '..', 'data-tmp');
     const dir = browserTmpDir(temp);
     const rig = rpcRig({ home: t.home }, temp);
+    assert.equal(existsSync(dir), false, 'nothing is copied before the person\'s click');
+    assert.ok((await rig.call('secrets.browserSources', undefined) as Array<{ logins?: number }>).some((one) => one.logins), 'the list counts');
+    assert.deepEqual(readdirSync(dir), [], 'the count copied the Login Data here (the folder exists) and deleted the copy again');
+    mkdirSync(path.join(dir, 'copy-count'), { recursive: true }); // a crash between the count's copy and its delete
+    writeFileSync(path.join(dir, 'copy-count', 'copy.sqlite'), 'left by a crash');
+    clearBrowserTmp(temp); // what the start does (runtime/main.ts)
+    assert.equal(existsSync(dir), false, 'a copy a crash left from a count is gone after the start');
     await rig.call('secrets.browserImport', { ids: ['chrome:Default'] });
     assert.deepEqual(readdirSync(dir), [], 'copied there and deleted again');
     mkdirSync(path.join(dir, 'copy-left'), { recursive: true });
