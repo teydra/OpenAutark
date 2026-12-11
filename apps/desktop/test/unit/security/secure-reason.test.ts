@@ -63,6 +63,23 @@ test('the second held step in the same chat gets a short reference, not the sent
   assert.ok(refused.includes(secureAgainText('money')), 'a refused step in the same chat is short too');
 });
 
+// 11.12.2026 (review of the "once" rule): the short reference points at a text the agent itself got in this turn – kept per
+// turn, not per chat, so a second agent in a group, or the next turn, never gets "same as above" for a sentence it never saw.
+test('"once" is per turn: a second agent in the same chat and the next turn get the reason in full; the end of the turn clears it', async () => {
+  const h = setup('secure', { commands: 'ask' });
+  h.org.add(agent('ag_ana', 'Ana'));
+  const stop = h.sec.follow();
+  const group = h.chats.create({ agentIds: ['ag_tom', 'ag_ana'], createdBy: 'human' });
+  const full = secureReasonText('commands', 'Mia');
+  assert.ok((await textOf(h.sec, step({ chatId: group.id, runId: 'run_tom' }))).includes(full), 'Tom, first held step: in full');
+  assert.ok((await textOf(h.sec, step({ chatId: group.id, runId: 'run_tom', summary: 'Run: npm test' }))).includes(secureAgainText('commands')), 'Tom again in the same turn: short');
+  assert.ok((await textOf(h.sec, step({ agentId: 'ag_ana', chatId: group.id, runId: 'run_ana' }))).includes(full), 'Ana never saw Tom\'s text: in full');
+  assert.ok((await textOf(h.sec, step({ chatId: group.id, runId: 'run_tom2' }))).includes(full), 'Tom\'s next turn: in full (the chat itself says whether it was told)');
+  h.bus.emit('run.upserted', { id: 'run_tom', status: 'done' } as never);
+  assert.ok((await textOf(h.sec, step({ chatId: group.id, runId: 'run_tom' }))).includes(full), 'the ended turn kept nothing');
+  stop();
+});
+
 test('after the person clicks No the answer carries the same Secure reason line (full first, short after)', async () => {
   const h = setup('secure', { commands: 'ask' });
   h.sec = new Security({ services: () => h.services as RuntimeServices, waitMs: 2000 });

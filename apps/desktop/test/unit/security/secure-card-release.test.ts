@@ -112,7 +112,7 @@ test('the answer the model reads while the ask waits names Secure mode first and
 test('a step Secure mode closes with no ask names Secure mode and the English labels', async () => {
   const h = setup('secure');
   const text = await textOf(h.sec, step({ capability: 'money', summary: 'Pay 20 € at shop.example' }));
-  assert.match(text, /that Secure mode is why \(the words "Secure mode"\), with where to change it for good: Settings › Security \(Trust AI, or this one switch\) – a request that stands open is still answered on its own card, not there\. Those names stay in English, exactly as the app shows them, also when I write in another language/);
+  assert.match(text, /that Secure mode is why \(the words "Secure mode"\), with where to change it for good: Settings › Security \(Trust AI, or this one switch\)\. Those names stay in English, exactly as the app shows them, also when I write in another language/);
   assert.match(text, /Trust AI mode does not close it/);
 });
 

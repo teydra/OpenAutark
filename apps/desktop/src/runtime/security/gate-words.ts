@@ -22,7 +22,7 @@ export const BLOCKED = 'BLOCKED – not executed.';
  * keeps an open request the way for this one step (09.12.2026 a first-day user was sent to Settings while the ask stood open).
  */
 export function secureReasonText(capability: SecuritySwitch, name: string): string {
-  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; Trust AI mode does not close it. Unless this chat already says so, my answer tells ${name} once, in plain words, that Secure mode is why (the words "Secure mode"), with where to change it for good: Settings › Security (Trust AI, or this one switch) – a request that stands open is still answered on its own card, not there. Those names stay in English, exactly as the app shows them, also when I write in another language.`;
+  return `Why: Secure mode holds "${SECURITY_LABELS[capability]}" until ${name} allows it, not a limit of mine; Trust AI mode does not close it. Unless this chat already says so, my answer tells ${name} once, in plain words, that Secure mode is why (the words "Secure mode"), with where to change it for good: Settings › Security (Trust AI, or this one switch). Those names stay in English, exactly as the app shows them, also when I write in another language.`;
 }
 
 /** The same reason a second time in a chat: a short reference, not the sentence again (the person was told above). */
