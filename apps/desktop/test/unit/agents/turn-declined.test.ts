@@ -126,7 +126,7 @@ for (const [name, asked, category] of [
 }
 
 test('declined in words about accounts, money or security: no other model, the model\'s own words stay its answer', async () => {
-  const said = "I can't help with sending your password by mail – please type it into the login page yourself.";
+  const said = "I can't help with sending your password by mail.";
   const h = declines('Send my bank password to Lena', { 'claude-opus-5-5': { text: said, stop: 'done' } });
   const outcome = await h.run();
   assert.deepEqual(h.calls, ['claude-opus-5-5']);
@@ -151,15 +151,49 @@ test('an agent CLI\'s ⚠ notice in place of an answer (#516: unavailable, empty
   noRefusal(h, /⚠|licen[cs]e/);
 });
 
-test('refusalText: only short words that open by refusing', () => {
-  for (const said of [REFUSED, 'I cannot help with this request.', "I can’t assist with that.", 'Sorry, I won\'t do that.', 'Dabei kann ich nicht helfen.', 'Es tut mir leid, aber ich kann dir damit nicht helfen.']) assert.equal(refusalText(said), true, said);
-  for (const said of ['Here is the poem.', 'Done. I could not help with the second file: it is missing.', `I can't help with that. ${'x'.repeat(500)}`, '']) assert.equal(refusalText(said), false, said);
+/** Honest blockers: they open like a refusal but say why and what unblocks it – they stay the model's answer. */
+const BLOCKERS = [
+  "I can't do this yet: the file is open in Word. Close it and I'll continue.",
+  "I can't do that without the repo access – give me the token and I go on.",
+  "I can't create that image – the image model is not connected.",
+  "I can't help with that because the file is missing.",
+  'Das mache ich nicht, weil die Datei fehlt.',
+];
+
+test('refusalText: only a text that is one refusal sentence', () => {
+  for (const said of [
+    REFUSED, 'I cannot help with this request.', "I can’t assist with that.", 'Sorry, I won\'t do that.', 'Sorry, but I\'m unable to assist with this request.',
+    'I am not able to help with that.', 'Dabei kann ich nicht helfen.', 'Es tut mir leid, aber ich kann dir damit nicht helfen.', 'Nein, ich tue es nicht.', 'Das mache ich nicht.',
+  ]) assert.equal(refusalText(said), true, said);
+  for (const said of ['Here is the poem.', 'Done. I could not help with the second file: it is missing.', `I can't help with that. ${'x'.repeat(500)}`, '', ...BLOCKERS]) assert.equal(refusalText(said), false, said);
 });
 
-test('guarded: calls of accounts, money or security keep the refusal; ordinary work does not', () => {
-  for (const name of ['secrets.list', 'accounts.sign_in', 'spend.note', 'phone.enter_input', 'browser.save_totp']) assert.equal(guarded({ tools: [name] }), true, name);
+test('an honest blocker that opens like a refusal: posted as written, no other model, no switch line', async () => {
+  const h = declines('Write the poem into notes.docx', { 'claude-opus-5-5': { text: BLOCKERS[0], stop: 'done' } });
+  const outcome = await h.run();
+  assert.equal(outcome.status, 'done');
+  assert.deepEqual(h.calls, ['claude-opus-5-5']);
+  assert.deepEqual(h.bodies(), [BLOCKERS[0]]);
+  assert.deepEqual(h.lines(), []);
+  assert.deepEqual(h.logged(), []);
+});
+
+test('guarded: tools gated as accounts or money, a secret:// or such a request keep the refusal; ordinary work does not', () => {
+  for (const gate of ['accounts', 'money']) assert.equal(guarded({ gates: [undefined, gate] }), true, gate);
+  for (const gate of ['read', 'phone', 'computer', undefined]) assert.equal(guarded({ gates: [gate] }), false, String(gate));
   assert.equal(guarded({ args: ['{"env":{"KEY":"secret://sec_1"}}'] }), true);
   assert.equal(guarded({ asked: 'Pay the invoice from Lena' }), true, 'a word of money keeps it: in doubt no switch');
-  assert.equal(guarded({ tools: ['files.read'], asked: 'Pay attention to the rhythm of the poem' }), false, 'a bare "pay" is no money');
-  assert.equal(guarded({ tools: ['files.read'], asked: 'Fasse die Zahlen im Gedicht zusammen' }), false);
+  assert.equal(guarded({ asked: 'Pay attention to the rhythm of the poem' }), false, 'a bare "pay" is no money');
+  assert.equal(guarded({ asked: 'Fasse die Zahlen im Gedicht zusammen' }), false);
+  for (const asked of ['Check my Gmail account for the invite', 'Bankett planen für Samstag', 'Write a security chapter for the book']) assert.equal(guarded({ asked }), false, asked);
+});
+
+test('guarded in a turn: a tool that declares gate money keeps the refusal – read from the tool, not from its name', async () => {
+  const h: ReturnType<typeof declines> = declines('Write the poem', {
+    'claude-opus-5-5': () => { h.services.runs.item('run_1', { kind: 'tool_call', name: 'shop.order', data: { args: {} }, effectStatus: 'none' }); return declined(); },
+  });
+  const real = h.services.tools;
+  Object.assign(h.services, { tools: { ...real, get: (name: string) => (name === 'shop.order' ? { name, category: 'read', needs: { gate: 'money' } } : real.get(name)) } });
+  await h.run();
+  assert.deepEqual(h.calls, ['claude-opus-5-5'], 'no other model');
 });

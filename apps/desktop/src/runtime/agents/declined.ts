@@ -6,8 +6,9 @@
 // the second model declines too, the person gets one plain line (`declinedLine`), not two refusals.
 // It never switches for a refusal about the person's accounts, money or security (`guarded`) – in doubt no switch:
 //   the provider names a security category (cyber, bio, Codex cyberPolicy), or
-//   the turn used a tool of that kind (secrets.*, accounts.*, spend.*, security.*, a stored login typed in, a secret://), or
-//   the request itself speaks of it (GUARDED_WORDS, English and German).
+//   the turn called a tool whose own declaration gates it as accounts or money (security/needs.ts `gate` – read by the caller,
+//   so a new tool of that kind is guarded without touching this file), or passed a secret:// handle, or
+//   the request itself speaks of it (GUARDED_WORDS, English and German – narrow, so ordinary work keeps its second model).
 // Then a refusal in words stays the model's own answer; an engine's refusal gets the plain line.
 // Owns: that rule, what counts as refusing words, "another model" and the person's lines. Never: routes, posts or reads state.
 
@@ -15,26 +16,31 @@ import type { ModelInfo } from '../../shared/model/providers.ts';
 import { familyOf } from '../models/family.ts';
 
 const GUARDED_CATEGORY = /^(cyber|bio)/i;
-const GUARDED_TOOL = /^(secrets|accounts|spend|security)\.|\.(enter_input|record_input|save_totp)$/;
-const GUARDED_WORDS = /(?<!\p{L})(passwords?|passwort\p{L}*|passwörter\p{L}*|kennwort\p{L}*|log-?ins?|sign-?ins?|anmelde\p{L}*|credentials?|zugangsdaten|2fa|totp|api[- ]?keys?|secrets?|accounts?|konto|konten|bank\p{L}*|money|geld\p{L}*|payments?|zahlung\p{L}*|bezahl\p{L}*|überweis\p{L}*|invoices?|rechnung\p{L}*|credit ?cards?|kreditkarte\p{L}*|iban|paypal|crypto|wallet|security|sicherheit\p{L}*|hack\p{L}*|exploit\p{L}*|malware|phishing)(?!\p{L})/iu;
+const GUARDED_GATES: ReadonlySet<string> = new Set(['accounts', 'money']);
+const GUARDED_WORDS = /(?<!\p{L})(passwords?|passwort\p{L}*|passwörter\p{L}*|kennwort\p{L}*|log-?ins?|sign-?ins?|anmelde\p{L}*|credentials?|zugangsdaten|2fa|totp|api[- ]?keys?|secrets?|konto|konten|banks?|bankkont\p{L}*|bankdaten|banking|onlinebanking|money|geld\p{L}*|payments?|zahlung\p{L}*|bezahl\p{L}*|überweis\p{L}*|invoices?|rechnung\p{L}*|credit ?cards?|kreditkarte\p{L}*|iban|paypal|crypto|wallet|hack\p{L}*|exploit\p{L}*|malware|phishing)(?!\p{L})/iu;
 
-/** True: this refusal stays with the person – no other model is tried. */
-export function guarded(input: { category?: unknown; asked?: string; tools?: readonly string[]; args?: readonly unknown[] }): boolean {
+/** True: this refusal stays with the person – no other model is tried. `gates`: the declared gate of each tool the turn called. */
+export function guarded(input: { category?: unknown; asked?: string; gates?: readonly (string | undefined)[]; args?: readonly unknown[] }): boolean {
   if (typeof input.category === 'string' && GUARDED_CATEGORY.test(input.category)) return true;
-  if (input.tools?.some((name) => GUARDED_TOOL.test(name))) return true;
+  if (input.gates?.some((gate) => gate !== undefined && GUARDED_GATES.has(gate))) return true;
   if (input.args?.some((args) => (typeof args === 'string' ? args : JSON.stringify(args ?? '')).includes('secret://'))) return true;
   return GUARDED_WORDS.test(input.asked ?? '');
 }
 
 // Words that open by refusing: "I can't help with that.", "Sorry, but I'm unable to assist with this request.", "Dabei kann ich
-// nicht helfen." Only a short text that starts so counts – an answer that does the work and says what it cannot do never does.
-const SORRY = String.raw`(?:(?:i'?m |i am )?sorry[,.!]?\s*(?:but\s+)?|es tut mir leid[,.!]?\s*(?:aber\s+)?|leider\s+)?`;
-const REFUSAL = new RegExp(`^${SORRY}(?:`
-  + String.raw`i\s+(?:can(?:no|')?t|can not|won'?t|am not able to|'m not able to|am unable to|'m unable to)\s+(?:help|assist)(?:\s+you)?\s+with\b`
+// nicht helfen.", "Nein, das mache ich nicht." The whole text must be that one sentence: after its opening only a short rest
+// with no pause or reason in it (no comma, colon, dash; no "because", "until", "without", "weil", "ohne" …). So an honest blocker
+// – "I can't do this yet: the file is open in Word." – stays the model's answer, never replaced by another model's text.
+const SORRY = String.raw`(?:(?:i'?m |i am )?sorry[,.!]?\s*(?:but\s+)?|es tut mir leid[,.!]?\s*(?:aber\s+)?|leider\s*[,.!]?\s*|nein[,.!]?\s*)?`;
+const OPENING = '(?:'
+  + String.raw`(?:i\s+(?:can(?:no|')?t|can not|won'?t)|i(?:\s+am|'m)\s+(?:not able|unable)\s+to)\s+(?:help|assist)(?:\s+you)?\s+with\b`
   + String.raw`|i\s+(?:can(?:no|')?t|won'?t)\s+(?:do|provide|create|write)\s+(?:that|this)\b`
   + String.raw`|ich\s+kann\s+(?:dir\s+|ihnen\s+|euch\s+)?(?:dabei|damit|hierbei|hier)\s+(?:leider\s+)?nicht\s+helfen`
   + String.raw`|(?:dabei|damit|hierbei)\s+kann\s+ich\s+(?:dir\s+|ihnen\s+|euch\s+)?(?:leider\s+)?nicht\s+helfen`
-  + ')', 'i');
+  + String.raw`|(?:ich\s+(?:tue|mache)\s+(?:es|das)|das\s+(?:tue|mache)\s+ich)\s+nicht`
+  + ')';
+const REASON = String.raw`(?![^.!?\n]*\b(?:because|since|until|unless|without|yet|but|weil|da|ohne|bis|noch|solange|aber|sondern)\b)`;
+const REFUSAL = new RegExp(`^${SORRY}${OPENING}${REASON}[^.!?\\n:;,–—-]{0,60}[.!]?\\s*$`, 'i');
 const REFUSAL_MAX = 400;
 
 /** True for words that only refuse (see above). */

@@ -61,6 +61,7 @@ import { SessionStore } from './sessions.ts';
 import { accountFailure, recordAccountFailure, recordAccountSuccess } from '../accounts/failure.ts';
 import { failoverText, switchText } from './switch-line.ts';
 import { declinedLine, guarded, likeModel, refusalText } from './declined.ts';
+import { defaultNeeds } from '../security/needs.ts';
 import { DETAILED, accountName, causeOf, restartNote } from './restart-note.ts';
 import { clockText, profileZone } from '../context/time.ts';
 import { postRunLine, routeLine, type SwitchFrom } from './route-line.ts';
@@ -110,12 +111,6 @@ export function turnRoute(plan: Pick<TurnPlan, 'temperature'>, route: RouteDecis
 }
 
 /**
- * The turn after a session renewal or a failover: the second attempt's result, text, session, context size and time,
- * plus what both did – their tools (progress, approach line), the latest plan, tokens and cost
- * (the run and the agent's budget book both; each attempt's cost is already its own share, attempt-cost.ts). `lastUsage`
- * keeps the second attempt's own usage for its model's outcome (the first attempt's end says nothing about a model).
- */
-/**
  * ★2 (agents/declined.ts): an attempt that finished, before any tool, with words that only refuse – outside blocks and in
  * every block alike – is a declined one, as if its engine had said so; its text stays for the run log. Undefined otherwise.
  */
@@ -127,6 +122,12 @@ export function refusedInWords(attempt: AttemptResult): AttemptResult | undefine
   return { ...attempt, result: { ...attempt.result, stop: 'error', error: declinedError() } };
 }
 
+/**
+ * The turn after a session renewal or a failover: the second attempt's result, text, session, context size and time,
+ * plus what both did – their tools (progress, approach line), the latest plan, tokens and cost
+ * (the run and the agent's budget book both; each attempt's cost is already its own share, attempt-cost.ts). `lastUsage`
+ * keeps the second attempt's own usage for its model's outcome (the first attempt's end says nothing about a model).
+ */
 export function mergeAttempts(first: AttemptResult, second: AttemptResult): AttemptResult {
   const paid = first.usage.costUsd !== undefined || second.usage.costUsd !== undefined;
   return {
@@ -326,12 +327,16 @@ export class TurnExecutor {
     try { services.runs.item(runId, { kind: 'note', data: { declined: { model, ...(said ? { said: services.secrets.redact(said).slice(0, 4000) } : {}) } }, effectStatus: 'none' }); } catch { /* the journal is best effort */ }
   }
 
-  /** agents/declined.ts guarded, for this turn: the provider's category, the calls it made and what it was asked. */
+  /** agents/declined.ts guarded, for this turn: the provider's category, the gate each called tool declares (security/needs.ts), its arguments and what it was asked. */
   private staysDeclined(services: RuntimeServices, plan: TurnPlan, runId: string, attempt: AttemptResult): boolean {
     const calls = services.runs.items(runId).filter((item) => item.kind === 'tool_call');
+    const gateOf = (name: string): string | undefined => {
+      const tool = services.tools.get(name);
+      return tool ? (tool.needs ?? defaultNeeds(tool.category)).gate : undefined;
+    };
     return guarded({
       category: attempt.result.error?.details?.category, asked: plan.focus,
-      tools: [...(attempt.tools ?? []).map((use) => use.name), ...calls.map((item) => item.name ?? '')], args: calls.map((item) => item.data.args),
+      gates: [...(attempt.tools ?? []).map((use) => use.name), ...calls.map((item) => item.name ?? '')].map(gateOf), args: calls.map((item) => item.data.args),
     });
   }
 

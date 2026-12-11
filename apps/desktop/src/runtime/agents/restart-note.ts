@@ -11,6 +11,7 @@
 // no token, no link, and no device ("the PC"): a device is named only where a caller passes its name.
 // Owns: the wording and the cause of an error. Never: reads state, posts anything or decides whether to restart.
 
+import { isDeclined } from '../engines/shared.ts';
 import { PROVIDER_NAMES, type Account } from '../../shared/model/providers.ts';
 import { isDefaultLabel } from '../../shared/model/plan-names.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -65,7 +66,7 @@ export function causeOf(error: ErrorLike | string | undefined): RestartCause {
   if (e.details?.stalled === true || message === STALL_MESSAGE) return 'stall';
   if (e.details?.switchedOff === true || message === SWITCHED_OFF_MESSAGE) return 'switched_off';
   if (e.details?.rebase === true) return 'session';
-  if (e.details?.declined === true) return 'declined';
+  if (isDeclined(e)) return 'declined';
   if (message === CRASH_ERROR || message === CLOSED_ERROR) return 'restart';
   if (e.code === 'rate_limited' || /usage limit|rate limit|limit reached|quota/i.test(message)) return 'limit';
   if (e.code === 'timeout') return 'timeout';
