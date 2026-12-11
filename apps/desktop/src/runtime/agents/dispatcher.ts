@@ -89,6 +89,7 @@ export class DispatcherImpl implements Dispatcher {
   private readonly urgentPick = new Map<string, UrgentPick[]>(); // agent → chats (or tasks) that run next, in order
   private readonly stopped = new Set<string>(); // agents whose running turn the person stopped: no quiet pickup after it
   private readonly awaiting = new Map<string, Set<string>>(); // B-050: colleague → agents whose wakes wait for its running turn to end
+  private readonly capped = new Map<string, unknown>(); // 22.1.66: agent → its one timer that pumps it when a waiting line reaches WAIT_CAP_MS
   private readonly folds = new FoldRetries(); // B-080: refused folds, tried again while their turn runs
   private told = 0; // B-083: each note its own fold (a retry re-sends that note only)
   private readonly restarts: RestartGuard; // AF-001: automatic restarts per agent and window
@@ -154,6 +155,8 @@ export class DispatcherImpl implements Dispatcher {
     for (const off of this.unsubscribe.splice(0)) off();
     this.held.clear();
     this.awaiting.clear(); // their wakes stay queued: start() pumps every agent with due wakes
+    for (const handle of this.capped.values()) (this.deps.timers ?? realTimers).clear(handle);
+    this.capped.clear();
     const entries = this.runs.entries();
     if (entries.length) this.shutdownRuns(this.deps.services(), entries.map((entry) => entry.runId));
     for (const entry of entries) abortTurn(entry, 'The runtime is shutting down.', 'shutdown', 'release');
@@ -393,7 +396,12 @@ export class DispatcherImpl implements Dispatcher {
   /** B-050 group cost: true when the group only answers colleagues' running turns – the agent then waits for their hand-over (never an urgent pick). */
   private waitsForColleagues(services: RuntimeServices, agentId: string, group: WakeGroup, picks: UrgentPick[] | undefined): boolean {
     if (picks?.some((pick) => isUrgent(group, pick))) return false;
-    const colleagues = waitsFor(services.chats, agentId, group, this.runs.entries());
+    const now = services.clock.now();
+    const colleagues = waitsFor(services.chats, agentId, group, this.runs.entries(), now, (at) => { // 22.1.66: a sender's long turn holds a line at most WAIT_CAP_MS
+      const timers = this.deps.timers ?? realTimers;
+      timers.clear(this.capped.get(agentId));
+      this.capped.set(agentId, timers.set(() => { this.capped.delete(agentId); if (this.started) this.pump(agentId); }, Math.max(0, at - now) + 50));
+    });
     for (const id of colleagues) this.awaiting.set(id, (this.awaiting.get(id) ?? new Set<string>()).add(agentId));
     return colleagues.length > 0;
   }
