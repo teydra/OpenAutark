@@ -21,7 +21,7 @@ import * as path from 'node:path';
 import type { FileScope, SecurityService } from '../../security/service.ts';
 import { siteOfUrl, type SecuritySwitch } from '../../../shared/model/security-settings.ts';
 import type { AskAbout } from '../../../shared/text/permission-words.ts';
-import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, type NativeTurn } from '../codex/native-gate.ts';
+import { effectOf, GATE_FAILED, gateNative, nativeFingerprint, WaitedSteps, type NativeTurn } from '../codex/native-gate.ts';
 import { isRecord, str } from '../shared.ts';
 import { HUB_SERVER } from './stream.ts';
 import { nativeNeed } from '../../security/native-needs.ts';
@@ -31,6 +31,8 @@ export interface ClaudeSecure {
   args: string[];
   settings: string;
   answer(request: Record<string, unknown>, signal: AbortSignal): Promise<Record<string, unknown>>;
+  /** 11.12.2026 (task 24.4.44): the steps this turn's person held up – the turn's events put the wait first in their results (turns.ts). */
+  waited?: WaitedSteps;
 }
 
 /** A folder as a Claude Code rule path (`//` + POSIX form); undefined when it cannot be one safely. */
@@ -102,14 +104,16 @@ export function nativeStep(tool: string, input: Record<string, unknown>, blocked
   return { capability: need.capability, paths, summary: clip(need.files ? `Use ${tool}` : `Run: ${str(input.command) ?? tool}`), ...(command || why ? { ask } : {}) };
 }
 
-/** Secure mode's part of an agent turn (its agent and run), from the service's current scope. */
-export function secureTurn(security: SecurityService, turn: NativeTurn, platform: NodeJS.Platform = process.platform): ClaudeSecure {
+/** Secure mode's part of an agent turn (its agent and run), from the service's current scope. `onWaited`: told the note of a step the person held up. */
+export function secureTurn(security: SecurityService, turn: NativeTurn, platform: NodeJS.Platform = process.platform, onWaited?: (note: string) => void): ClaudeSecure {
   let scope: FileScope;
   try { scope = security.fileScope(turn.agentId); }
   catch { scope = { mode: 'secure', read: [], write: [], commands: 'ask', web: 'ask', sites: [], closed: [] }; } // no scope: every step goes to the gate
+  const waited = new WaitedSteps();
   return {
     args: secureArgs(scope),
     settings: secureSettings(scope, platform),
+    waited,
     async answer(request, signal) {
       const tool = str(request.tool_name) ?? '';
       const input = isRecord(request.input) ? request.input : {};
@@ -117,6 +121,8 @@ export function secureTurn(security: SecurityService, turn: NativeTurn, platform
       if (tool.startsWith(`mcp__${HUB_SERVER}__`)) return allow; // our tools: the registry gates each call
       const step = nativeStep(tool, input, str(request.blocked_path));
       const result = await gateNative(security, { ...turn, ...step, fingerprint: nativeFingerprint('claude', tool, effectOf(input)), signal });
+      waited.note(str(request.tool_use_id), result);
+      if (result.ok && result.note) onWaited?.(result.note); // the model reads it on its next request, right after the tool's result
       return result.ok ? allow : { behavior: 'deny', message: result.text };
     },
   };
