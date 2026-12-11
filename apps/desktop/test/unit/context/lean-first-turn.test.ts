@@ -23,6 +23,8 @@ import { agent } from '../chat/harness.ts';
 import { fixture, route, VIDEO_MODE } from './fixture.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolSpec } from '../../../src/runtime/tools/types.ts';
+import type { SplitView } from '../../../src/shared/model/splits.ts';
+import { splitSection } from '../../../src/runtime/context/split-section.ts';
 
 const HTTP = { ownTools: false, via: 'native' as const };
 const chars = (specs: ToolSpec[]) => specs.reduce((sum, spec) => sum + JSON.stringify(spec).length, 0);
@@ -50,6 +52,8 @@ test('a local route reads the standard without its {{^lean}} parts; a cloud rout
   }
   for (const part of ['## Getting it done', '## Writing', '## Where things are', '`<idle/>`', '<chat to="ch_…">']) assert.ok(local.includes(part), `local keeps ${part}`);
   assert.ok(local.includes('tools.call runs one by its name') && !cloud.includes('tools.call runs one by its name'), 'the lean line says where the deferred tools are');
+  const unsure = "- Where I don't know, I say so and look it up, instead of guessing.";
+  assert.ok(local.includes(unsure) && !cloud.includes(unsure), 'of How my mind works one line stays for a local model (Konrad 11.12.2026: a small model invents more)');
   assert.doesNotMatch(local, /\{\{|\n\n\n/, 'no placeholder or empty line is left by a hidden part');
   assert.ok(local.length < cloud.length * 0.7, `the local standing text is far shorter (${local.length} vs ${cloud.length})`);
 });
@@ -81,4 +85,19 @@ test('a local model holds a third of the tool schemas; every deferred tool stays
   const full = moreToolsSection(usable, new Set(names(local)), 'compatible');
   for (const name of Object.keys(LEAN_DEFERRED)) if (names(usable).includes(name)) assert.ok(more.includes(name), `"More tools" names ${name}`);
   assert.ok(more.length < full.length / 2, 'names only, no purpose line each – tools.find tells the rest');
+});
+
+test('a part on a local model still learns how it comes back: its own "## My part" section does not depend on the model', () => {
+  // Konrad 11.12.2026: a part may run on a model on this PC (agents.split model "same" takes its origin's, or a local model by
+  // name); hiding Doing my part must not cost it its way back. The return line lives in the part's section (context/split-section.ts).
+  const view: SplitView = { id: 'spl_1', groupId: 'sgr_1', agentId: 'ag_1', idx: 1, of: 2, title: 'Alpha', brief: 'b', context: 'brief', after: [], worktree: false, status: 'running', attempts: 1, createdAt: 1, runs: 1 };
+  assert.match(splitSection({ name: 'Mia' }, { split: view }), /When I end, my last words and what I did on the way go back to my origin on their own/);
+  const f = fixture();
+  const section = (modelId?: string) => {
+    const text = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route(modelId), thread: 'split:spl_lean' }).volatile;
+    const at = text.indexOf('## My part');
+    return at < 0 ? '' : text.slice(at, (text.indexOf('\n\n## ', at) + 1 || text.length + 1) - 1);
+  };
+  assert.ok(section('ollama:gemma').startsWith('## My part'), 'a local part gets its section');
+  assert.equal(section('ollama:gemma'), section(), 'the same section on a local and a cloud model');
 });
