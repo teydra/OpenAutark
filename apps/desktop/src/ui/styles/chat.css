@@ -280,7 +280,7 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
   color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.5; text-align: left;
 }
 .status-line > span:not(.status-count) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-line.waiting > span:not(.status-count) { overflow: visible; text-overflow: clip; white-space: normal; } /* the wait line (3.1.185): all its words, also on a phone */
+.status-line.waiting > span:not(.status-count), .status-line.whole > span:not(.status-count) { overflow: visible; text-overflow: clip; white-space: normal; } /* the wait line (3.1.185): all its words, also on a phone */
 .status-line time { flex: none; opacity: .8; font-size: calc(11px * var(--ui-text, 1)); }
 .status-line.toggle { width: fit-content; padding: 0 6px 0 2px; margin-left: -2px; border-radius: 6px; }
 .status-line.toggle:hover { background: var(--hover); color: var(--secondary); }
