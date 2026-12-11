@@ -15,6 +15,7 @@ import type { EngineFile } from '../engines/types.ts';
 import { maskAppLinksInText, maskLinksInText } from '../../shared/secrets/secret-names.ts';
 import { publish, type ChatCore } from './lifecycle.ts';
 import { isPersonMention } from './mentions.ts';
+import { completeWrittenPaths } from './written-paths.ts';
 
 /** What a run's answer carries (ChatService.postAgentMessage). */
 export interface AnswerFinal { body: string; meta?: MessageMeta; files?: EngineFile[]; silent?: boolean; priority?: Message['priority']; state?: 'final' | 'failed' | 'stopped' }
@@ -80,7 +81,7 @@ export function postAgentMessage(core: ChatCore, conversationId: string, agentId
   const now = core.s.clock.now();
   const state = final.state ?? 'final';
   const message: Message = {
-    id: newId('msg', now), conversationId, seq: 0, authorId: agentId, authorKind: 'agent', kind: 'text', body: agentBody(final.body),
+    id: newId('msg', now), conversationId, seq: 0, authorId: agentId, authorKind: 'agent', kind: 'text', body: agentBody(completeWrittenPaths(core.s.db, runId, final.body)), // 11.12.2026 (task 23.1.106): a file the run wrote is a chip
     attachments: [], mentions, priority: final.priority ?? 'normal', runId, state, silent: quietUnlessPerson(final.silent, mentions), meta: final.meta ?? {}, createdAt: now,
   };
   core.s.db.tx(() => {
