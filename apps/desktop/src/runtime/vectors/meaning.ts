@@ -1,12 +1,16 @@
 // Meaning as a ranking inside the one word search (Quests 20.11.2026; owner 01.11.: vectors are the search, 20.11.: "intelligente
-// Wortsuche … so einfach wie möglich"). A search finds by its words (knowledge/words.ts); when a person chose an embedding model
-// (models/embeddings.ts), rank() embeds only the query and adds each text's cosine to its word score, so words and meaning count in
-// equal parts and a text the words missed comes by its meaning alone. Measured with MiniLM on the 95 catalog turns of the 13.11.
-// bench (.local/unterbewusstsein-20261113/bench/b13-rerank.ts): first in 27, top 5 in 50 – words alone 26 and 39, vectors alone 7 and 34.
+// Wortsuche … so einfach wie möglich"; 11.12.2026: "standardmäßig ist immer eine intelligente Wortsuche drin … keine einfache
+// Wortabgleichung"). A search finds by its words (knowledge/words.ts); while an embedding model is on (models/embeddings.ts – by
+// default this PC's own, vectors/local-catalog.ts), rank() embeds only the query and fuses each text's word score and cosine
+// (fuse): both sides scaled 0..1 over their best FUSE_TOP texts, meaning weighted MEANING_WEIGHT, words the rest – so a text the
+// words missed comes by its meaning, and a text the words rank first keeps its lead unless meaning clearly disagrees.
+// Measured 11.12.2026 (126 questions over 1,178 real memory notes, right note first / in the top 5): words alone 41/54, the old raw
+// sum of word score and cosine with MiniLM 46/64, this fusion with bekko-embedding-v1-a8m 62-66/87-91 (the raw sum and rank fusion
+// throw most of that gain away). Without a model nothing here runs and the words stand alone.
 // A text gets its vector when a search could return it and has none of the chosen model (need): one queue, one batch at a time,
 // in the background – a ranking never waits for a document, a word hit not embedded yet counts the average meaning. A failing
-// model pauses the queue for RETRY_MS. Without a model nothing here runs and the words stand alone.
-// Owns: the blend, the query's embedding and the one queue. Never: searches by words, reads files or decides what is searchable.
+// model pauses the queue for RETRY_MS; a model change finds every text without a vector of the new one and queues it again.
+// Owns: the fusion, the query's embedding and the one queue. Never: searches by words, reads files or decides what is searchable.
 
 import { createHash } from 'node:crypto';
 import type { MeaningDoc, RankedHit, RankInput, RankResult, StoredText } from '../contracts/vectors.ts';
@@ -14,13 +18,17 @@ import { CHUNK_CHARS } from './chunk.ts';
 import type { Embedder } from './embedders.ts';
 import { cosine, toInt8, type VectorStore } from './store.ts';
 
-export const NO_MODEL = 'No embedding model is chosen (Settings › Models › Embeddings), so these hits are ranked by their words alone.';
+export const NO_MODEL = 'Search by meaning is off or its model is not on this PC yet (Settings › Models › Embeddings), so these hits are ranked by their words alone.';
 const LOADING = 'The embedding model is still loading or downloading, so these hits are ranked by their words alone this time.';
 /** How long a ranking waits for its query's vector (the first use may load the model). */
 const QUERY_WAIT_MS = 5_000;
 /** After a query that waited in vain: no second wait for this long. */
 const QUERY_PAUSE_MS = 60_000;
 const BATCH_WAIT_MS = 60_000;
+/** The share of meaning in the fused score; the words keep the rest. Bench (126 queries, 1,178 notes) for Standard: 0.7 = 62/89 with 3 first places lost to the words, 0.85 = 64/91 with 4; a model can name its own (Small: 0.5). */
+export const MEANING_WEIGHT = 0.7;
+/** Each side counts its best texts only, scaled from its worst of them (0) to its best (1). */
+export const FUSE_TOP = 50;
 const RETRY_MS = 5 * 60_000;
 
 /** A 48-bit number from a text's sha256: the version of a text that has no file time. */
@@ -41,16 +49,27 @@ export function meaningDoc(key: string, path: string, text: string): MeaningDoc 
   return { key, version, stored: () => ({ key, path, version, text }) };
 }
 
+/** The best FUSE_TOP of `list` (best first) scaled from the worst of them (0) to the best (1); all equal: all 1. */
+function scaled(list: ReadonlyArray<readonly [string, number]>): Map<string, number> {
+  const top = list.slice(0, FUSE_TOP);
+  const high = top[0]?.[1] ?? 0;
+  const low = top[top.length - 1]?.[1] ?? 0;
+  return new Map(top.map(([key, value]) => [key, high > low ? (value - low) / (high - low) : 1]));
+}
+
 /**
- * Words and meaning in equal parts: a word hit's score (0..1, relative to the best) plus its cosine; a text the words missed comes
- * by its cosine alone; a word hit without a vector yet counts the average cosine of the others. Scores relative to the best.
+ * Words and meaning fused: a text's score is (1 - weight) × its word score + weight × its cosine, each scaled over its side's best
+ * FUSE_TOP texts (0 where a text is not among them); a text the words missed comes by its cosine alone; a word hit without a vector
+ * yet counts the average meaning of the word hits that have one (0 while none has). Scores relative to the best.
  */
-export function blend(words: RankInput['words'], meaning: ReadonlyMap<string, number>, limit: number): RankedHit[] {
-  const known = words.flatMap((hit) => (meaning.has(hit.key) ? [meaning.get(hit.key) as number] : []));
+export function fuse(words: RankInput['words'], meaning: ReadonlyMap<string, number>, limit: number, weight = MEANING_WEIGHT): RankedHit[] {
+  const byWords = scaled([...words].sort((a, b) => b.score - a.score).map((hit) => [hit.key, hit.score] as const));
+  const byMeaning = scaled([...meaning].sort((a, b) => b[1] - a[1]));
+  const known = [...byWords.keys()].flatMap((key) => (meaning.has(key) ? [byMeaning.get(key) ?? 0] : []));
   const neutral = known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : 0;
   const scores = new Map<string, { score: number; byMeaning?: true }>();
-  for (const hit of words) if (!scores.has(hit.key)) scores.set(hit.key, { score: hit.score + (meaning.get(hit.key) ?? neutral) });
-  for (const [key, value] of meaning) if (!scores.has(key)) scores.set(key, { score: value, byMeaning: true });
+  for (const [key, value] of byWords) scores.set(key, { score: (1 - weight) * value + weight * (meaning.has(key) ? byMeaning.get(key) ?? 0 : neutral) });
+  for (const [key, value] of byMeaning) if (!scores.has(key)) scores.set(key, { score: weight * value, byMeaning: true });
   const ranked = [...scores].sort((a, b) => b[1].score - a[1].score || (a[0] < b[0] ? -1 : 1)).slice(0, Math.max(1, limit));
   const best = ranked[0]?.[1].score ?? 0;
   return ranked.map(([key, value]) => ({ key, score: best > 0 ? Number(Math.max(0, value.score / best).toFixed(3)) : 0, ...(value.byMeaning ? { byMeaning: true as const } : {}) }));
@@ -67,6 +86,8 @@ export interface MeaningDeps {
   /** Ends what the embedder holds (the local model's worker) at the stop. */
   release?: () => void;
   queryWaitMs?: number;
+  /** A rest after each batch of the background queue, so the embedding works beside the person's own work (default none). */
+  paceMs?: number;
 }
 
 export class Meaning {
@@ -100,7 +121,7 @@ export class Meaning {
       const held = this.deps.store.get(doc.key);
       if (held?.vector && held.model === embedder.id && held.version === doc.version) meaning.set(doc.key, cosine(query, held.vector));
     }
-    return { hits: blend(input.words, meaning, input.limit) };
+    return { hits: fuse(input.words, meaning, input.limit, embedder.weight) };
   }
 
   /** Texts without a vector of the chosen model get one in the background (the one queue). Returns how many wait. */
@@ -184,6 +205,7 @@ export class Meaning {
           if (vectors[index]) this.deps.store.setVector(text.key, text.version, embedder.id, toInt8(vectors[index]));
           this.pending.delete(text.key);
         });
+        if (this.deps.paceMs) await new Promise((resolve) => setTimeout(resolve, this.deps.paceMs).unref?.());
       }
     })().catch((error: unknown) => {
       this.deps.log?.warn('the embedding queue stopped', { error: String(error) });

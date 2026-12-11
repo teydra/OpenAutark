@@ -7,7 +7,8 @@ import type { KnowledgeHit, KnowledgeItem, KnowledgeQuery } from '../../shared/m
 import { inFolders, passes } from './acl.ts';
 import { MemoryTree, itemOfEntry, memoryId } from './memory-tree.ts';
 import { SCAN_MAX } from './memory-scan.ts';
-import { noteHits, type MemoryVectors } from './search.ts';
+import { meaningDoc, meaningText } from '../vectors/meaning.ts';
+import { noteHits, noteKey, type MemoryVectors } from './search.ts';
 import { WordIndex } from './words.ts';
 
 export class TreeWords {
@@ -27,6 +28,14 @@ export class TreeWords {
     const corpus = await this.read();
     const items = corpus.filter((item) => inFolders(item.id, folders) && passes(item, query, now));
     return noteHits(this.vectors(), this.index, corpus, items, text, limit, now, zone);
+  }
+
+  /** Queues the meaning of every note of the tree, whose own model has no vector yet (the background queue embeds them); returns how many wait. */
+  async queueMeaning(): Promise<number> {
+    const vectors = this.vectors();
+    if (!vectors?.available()) return 0;
+    const docs = (await this.read()).map((item) => meaningDoc(noteKey(item), noteKey(item), meaningText(item)));
+    return vectors.index?.(docs) ?? 0;
   }
 
   /** A file the store just wrote: read it again next time (a rewrite within the file time's resolution keeps its time). */

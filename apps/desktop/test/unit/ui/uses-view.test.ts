@@ -108,7 +108,9 @@ test('a pick writes the keys that make it real', () => {
   assert.deepEqual(writeModel('voice', 'acc_or', 'openrouter:gpt-realtime', [model('openrouter:gpt-realtime', 'Realtime', ['acc_or'])], []), { routing: { voice: 'acc_or:gpt-realtime' }, voice: { realtime: 'auto' } });
   assert.deepEqual(writeModel('stt', THIS_PC, 'canary', MODELS, OFFERS), { routing: { stt: 'local' }, voice: { localStt: 'canary' } }, 'this PC first, before the plan');
   assert.deepEqual(writeModel('stt', THIS_PC, 'fastconformer', MODELS, OFFERS), { routing: { stt: 'local' }, download: 'fastconformer' }, 'it has to come first');
-  assert.deepEqual(writeModel('embeddings', THIS_PC, 'local', MODELS, []), { routing: { embeddings: 'local' } });
+  assert.deepEqual(writeModel('embeddings', THIS_PC, 'local', MODELS, []), { routing: { embeddings: 'auto' } }, 'an older file\'s "local" is auto');
+  assert.deepEqual(writeModel('embeddings', THIS_PC, 'small', MODELS, []), { routing: { embeddings: 'small' } });
+  assert.deepEqual(writeModel('embeddings', THIS_PC, 'standard', MODELS, []), { routing: { embeddings: 'standard' } });
   assert.deepEqual(writeModel('voice', THIS_PC, '', MODELS, []), { routing: { voice: 'local' }, voice: { realtime: 'off' } });
 });
 
@@ -178,6 +180,7 @@ test('21.11.2026: Speech to text offers the ChatGPT plan’s dictation; Voice on
   assert.deepEqual(writeProvider('voice', THIS_PC, MODELS, ACCOUNTS, OFFERS, undefined), { routing: { voice: 'local' }, voice: { realtime: 'off' } }, 'This PC alone leaves Speech to text as it is');
   const fits = [offer('canary', 'stt', { installed: true, fit: 'good' }), offer('parakeet', 'stt', { fit: 'too-big', downloadMb: 487 })];
   assert.deepEqual(modelOptions('stt', THIS_PC, undefined, MODELS, ACCOUNTS, fits).map((option) => option.hint), ['On this PC · fits well', '487 MB download · too big for this PC']);
-  const local = now('embeddings', { kind: 'this-pc', modelId: 'local', name: 'MiniLM', thisPc: true, choices: [{ value: 'local', label: 'MiniLM', fit: 'tight' }] });
-  assert.equal(modelOptions('embeddings', THIS_PC, local, MODELS, ACCOUNTS, []).at(0)?.hint, 'tight on this PC');
+  const local = now('embeddings', { kind: 'this-pc', modelId: 'auto', name: 'Auto: Standard', thisPc: true, choices: [{ value: 'auto', label: 'Auto: Standard for this PC' }, { value: 'off', label: 'Off' }, { value: 'small', label: 'Small', fit: 'good', note: 'Light · fits this PC' }, { value: 'standard', label: 'Standard', fit: 'tight', note: 'Better · tight on this PC' }] });
+  const picks = modelOptions('embeddings', THIS_PC, local, MODELS, ACCOUNTS, []);
+  assert.deepEqual(picks.map((option) => [option.value, option.hint]), [['auto', undefined], ['small', 'Light · fits this PC'], ['standard', 'Better · tight on this PC']], 'Auto, Small, Standard – Off is the provider');
 });

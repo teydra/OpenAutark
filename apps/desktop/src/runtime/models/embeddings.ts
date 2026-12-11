@@ -1,24 +1,29 @@
-// Which embedding model serves the use "embeddings" (settings.json routing.embeddings): only one a person chose – "local" (this
-// PC's small model) or a model id "<account or provider>:<model>", listed or not: that model, and only that (vectors of two
-// models do not compare, so a choice that is unreachable says so instead of falling to another). "auto" (nothing chosen) and
-// "off": none – finding goes by words (knowledge/words.ts; lane find 14.11.2026, bench: words put the right catalog entry first
-// in 26 of 95 turns, MiniLM in 7, while MiniLM takes +370–530 MB of RAM).
+// Which embedding model serves the use "embeddings" (settings.json routing.embeddings). Default "auto": this PC's own model that
+// fits its RAM (vectors/local-catalog.ts: Standard from 7 GB, else Small) – words and meaning together, no setup. "standard",
+// "small" and the legacy "minilm" name one of this PC's models; "local" of older settings files reads as "auto"; "off": none –
+// finding goes by words alone (knowledge/words.ts); a model id "<account or provider>:<model>", listed or not: that model, and only
+// that (vectors of two models do not compare, so a choice that is unreachable says so instead of falling to another). Where this PC
+// cannot run a model (no runtime, an isolated test profile) "auto" is none. Whether the model's files are already here is not this
+// file's business: until they are, vectors/create.ts hands out no embedder and the words stand alone.
 // 30.11.2026 (feedback 3EF84743): a chosen model on an account that costs money serves only while paid use is allowed
 // (accounts/paid-lock.ts) – the choice is no consent to pay; finding goes by words then, and embeddingLocked says why.
 // Owns: that rule. Never: embeds, stores or reads keys.
 
+import os from 'node:os';
 import type { RuntimeServices } from '../contracts.ts';
-import { servesUse, useValue, USE_AUTO, USE_OFF } from '../../shared/model/models-uses.ts';
+import { servesUse, useValue, USE_AUTO, USE_LOCAL, USE_OFF } from '../../shared/model/models-uses.ts';
+import { autoEmbedding, LOCAL_EMBEDDINGS, LOCAL_EMBEDDING_KEYS, type LocalEmbeddingKey } from '../vectors/local-catalog.ts';
 import { DECISION_PROVIDER, type Account } from '../../shared/model/providers.ts';
 import { endpointFor, LOCAL_PROVIDERS } from '../engines/http/common.ts';
 import { PAID_SETTING, paidAllowed, withinPlan } from '../accounts/paid-lock.ts';
 
+/** The name of a local choice's model. */
+export const localName = (choice: { model: LocalEmbeddingKey }): string => LOCAL_EMBEDDINGS[choice.model].name;
+
 export type EmbeddingChoice =
-  | { kind: 'local' }
+  | { kind: 'local'; model: LocalEmbeddingKey }
   | { kind: 'http'; accountId: string; provider: string; baseUrl: string; model: string; local: boolean };
 
-/** The name settings.json takes for this PC's own model. */
-export const LOCAL_CHOICE = 'local';
 
 type Services = Pick<RuntimeServices, 'catalog' | 'accounts' | 'settings'> & Partial<Pick<RuntimeServices, 'clock'>>;
 
@@ -46,22 +51,23 @@ function listed(s: Services, accounts: Account[]): Array<{ account: Account; mod
 
 /** What serves embeddings now: the model a person chose; undefined = nothing chosen, off, or the choice unreachable (also
  *  because it costs money and paid use is off). `localPossible`: this PC can run its own model. */
-export function embeddingChoice(s: Services, localPossible: boolean): EmbeddingChoice | undefined {
-  return resolve(s, localPossible, (all) => withinPlan(s.settings, all, s.clock?.now() ?? Date.now()));
+export function embeddingChoice(s: Services, localPossible: boolean, totalMb: number = Math.round(os.totalmem() / 1_048_576)): EmbeddingChoice | undefined {
+  return resolve(s, localPossible, totalMb, (all) => withinPlan(s.settings, all, s.clock?.now() ?? Date.now()));
 }
 
 /** The words when the chosen model could serve only on an account that costs money while paid use is off; else undefined. */
-export function embeddingLockNote(s: Services, localPossible: boolean): string | undefined {
-  if (paidAllowed(s.settings) || embeddingChoice(s, localPossible) || !resolve(s, localPossible, (all) => all)) return undefined;
+export function embeddingLockNote(s: Services, localPossible: boolean, totalMb: number = Math.round(os.totalmem() / 1_048_576)): string | undefined {
+  if (paidAllowed(s.settings) || embeddingChoice(s, localPossible, totalMb) || !resolve(s, localPossible, totalMb, (all) => all)) return undefined;
   return `The chosen embedding model costs money and paid use is off (${PAID_SETTING}), so these hits are ranked by their words alone.`;
 }
 
 /** The choice among the usable accounts that `allowed` keeps. */
-function resolve(s: Services, localPossible: boolean, allowed: (accounts: Account[]) => Account[]): EmbeddingChoice | undefined {
+function resolve(s: Services, localPossible: boolean, totalMb: number, allowed: (accounts: Account[]) => Account[]): EmbeddingChoice | undefined {
   let value: string;
   try { value = useValue(s.settings.get().routing, 'embeddings'); } catch { return undefined; }
-  if (value === USE_OFF || value === USE_AUTO) return undefined;
-  if (value === LOCAL_CHOICE) return localPossible ? { kind: 'local' } : undefined;
+  if (value === USE_OFF) return undefined;
+  if (value === USE_AUTO || value === USE_LOCAL) return localPossible ? { kind: 'local', model: autoEmbedding(totalMb).key } : undefined;
+  if ((LOCAL_EMBEDDING_KEYS as readonly string[]).includes(value)) return localPossible ? { kind: 'local', model: value as LocalEmbeddingKey } : undefined;
   const at = value.indexOf(':');
   const owner = at > 0 ? value.slice(0, at) : undefined; // an account the file names, or a provider
   const model = at > 0 ? value.slice(at + 1) : value;

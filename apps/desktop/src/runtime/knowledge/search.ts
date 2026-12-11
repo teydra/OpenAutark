@@ -1,6 +1,6 @@
 // The search of memory (Quests 20.11.2026: one search): the word index (words.ts) over the tree's texts ranks, a file holding an exact
-// ID the query names comes first; where a person chose an embedding model, the word hits are re-ranked by meaning and a note the
-// words missed may come by its meaning (services.vectors.rank, vectors/meaning.ts – words and meaning in equal parts). Also the short
+// ID the query names comes first; where an embedding model is on (by default), the word hits are re-ranked by meaning and a note the
+// words missed may come by its meaning (services.vectors.rank, vectors/meaning.ts – words and meaning fused, vectors/meaning.ts fuse). Also the short
 // `why` of every hit – it ends with the day the note was saved and its age ("saved 2026-10-04, 3 weeks ago", age.ts; the day in
 // the person's `zone`).
 // Owns: the mapping of the index's hits to notes, a note's meaning text and the `why` text. Never: decides which files a turn reads
@@ -17,10 +17,10 @@ import { meaningDoc, meaningText } from '../vectors/meaning.ts';
 import type { WordDoc, WordIndex } from './words.ts';
 
 /** What memory needs of services.vectors. */
-export type MemoryVectors = Pick<VectorService, 'available' | 'rank' | 'forget'>;
+export type MemoryVectors = Pick<VectorService, 'available' | 'rank' | 'forget'> & Partial<Pick<VectorService, 'index'>>;
 
-/** Word hits a ranking by meaning looks at (meaning may lift one from below the first `limit`). */
-const WORD_HITS = 30;
+/** Word hits a ranking by meaning looks at (meaning may lift one from below the first `limit`; the fusion's FUSE_TOP, vectors/meaning.ts). */
+const WORD_HITS = 50;
 
 /** A note's key in the vector store: "memory/<its path>". */
 export const noteKey = (item: Pick<KnowledgeItem, 'id'>): string => `${MEMORY_ENTRY}/${item.id.replace(/:/g, '/')}`;
@@ -48,7 +48,7 @@ export function wordHits(index: WordIndex, corpus: readonly KnowledgeItem[], ite
   return [...exact.map((item) => ({ item, score: 1 })), ...ranked].slice(0, limit).map(({ item, score }) => ({ item, score, why: wordWhy(item, tokens, now, zone) }));
 }
 
-/** The word hits re-ranked by meaning where a person chose an embedding model (exact IDs stay first); else the word hits. */
+/** The word hits re-ranked by meaning while an embedding model is on (exact IDs stay first); else the word hits. */
 export async function noteHits(vectors: MemoryVectors | undefined, index: WordIndex, corpus: readonly KnowledgeItem[], items: readonly KnowledgeItem[], text: string, limit: number, now: number, zone: string | undefined): Promise<KnowledgeHit[]> {
   if (!vectors?.available()) return wordHits(index, corpus, items, text, limit, now, zone);
   const { exact, ranked, tokens } = byWords(index, corpus, items, text, Math.max(limit, WORD_HITS));

@@ -1,4 +1,4 @@
-// Meaning inside the one word search (vectors/meaning.ts, store.ts): words and meaning count in equal parts, a text the words missed
+// Meaning inside the one word search (vectors/meaning.ts, store.ts): words and meaning fused (min-max scaled, meaning weighted MEANING_WEIGHT), a text the words missed
 // comes by its meaning, a word hit without a vector yet counts the average; without a model the words stand alone with one line;
 // the one queue embeds what a search could return and pauses after a failing model; another model's vectors do not count; a
 // note deleted while the app was closed loses its stored text at the first ranking.
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { unit, type Embedder } from '../../../src/runtime/vectors/embedders.ts';
-import { blend, meaningDoc, meaningText, NO_MODEL } from '../../../src/runtime/vectors/meaning.ts';
+import { fuse, meaningDoc, meaningText, NO_MODEL } from '../../../src/runtime/vectors/meaning.ts';
 import { vectorSystem } from '../../../src/runtime/vectors/create.ts';
 import { CHUNK_CHARS } from '../../../src/runtime/vectors/chunk.ts';
 import { VectorStore } from '../../../src/runtime/vectors/store.ts';
@@ -53,14 +53,24 @@ const NOTES = {
 };
 const docs = () => Object.entries(NOTES).map(([key, text]) => meaningDoc(key, key, text));
 
-test('blend: words and meaning in equal parts, a near miss by meaning alone, the average for a hit without a vector, relative to the best', () => {
-  const words = [{ key: 'a', score: 1 }, { key: 'b', score: 0.9 }, { key: 'c', score: 0.5 }];
-  const hits = blend(words, new Map([['a', 0.1], ['b', 0.5], ['d', 0.7]]), 10); // a 1.1 · b 1.4 · c 0.5 + 0.3 · d 0.7
+test('fuse: a paraphrase gains, an exact word hit keeps its lead, a hit without a vector counts the average, relative to the best', () => {
+  // the words find x by chance and the paraphrase p barely; the meaning puts p first
+  const paraphrase = fuse([{ key: 'x', score: 1 }, { key: 'p', score: 0.2 }], new Map([['x', 0.2], ['p', 0.9], ['o', 0.3]]), 10);
+  assert.deepEqual(paraphrase.map((hit) => hit.key), ['p', 'x', 'o']);
+  assert.deepEqual(paraphrase.map((hit) => hit.byMeaning === true), [false, false, true]);
+  // an exact name: n is the word hit; the vectors put m first and n second – n stays first, and m still comes second
+  const exact = fuse([{ key: 'n', score: 1 }, { key: 'm', score: 0.3 }], new Map([['m', 0.8], ['n', 0.7], ['o', 0.2]]), 10);
+  assert.deepEqual(exact.map((hit) => hit.key), ['n', 'm', 'o']);
+  assert.equal(exact[0].score, 1);
+  // c has no vector yet: it counts the average meaning of a and b, so it is not pushed below a text that has one
+  const words = [{ key: 'a', score: 1 }, { key: 'b', score: 0.8 }, { key: 'c', score: 0.6 }];
+  const hits = fuse(words, new Map([['a', 0.4], ['b', 0.9], ['d', 0.2]]), 10);
   assert.deepEqual(hits.map((hit) => hit.key), ['b', 'a', 'c', 'd']);
   assert.equal(hits[0].score, 1);
-  assert.equal(hits[2].score, Number((0.8 / 1.4).toFixed(3)));
-  assert.deepEqual(hits.map((hit) => hit.byMeaning === true), [false, false, false, true]);
-  assert.deepEqual(blend(words, new Map(), 2).map((hit) => hit.key), ['a', 'b'], 'no vectors: the words as they are');
+  assert.equal(hits[2].score, Number((0.45 / 0.85).toFixed(3)));
+  assert.deepEqual(fuse(words, new Map(), 2).map((hit) => hit.key), ['a', 'b'], 'no vectors: the words as they are');
+  assert.deepEqual(fuse(words, new Map([['c', 1], ['a', 0.5]]), 3, 0).map((hit) => hit.key), ['a', 'b', 'c'], 'weight 0: the words alone');
+  assert.deepEqual(fuse(words, new Map([['c', 1], ['a', 0.5]]), 3, 1).map((hit) => hit.key), ['c', 'b', 'a'], 'weight 1: the meaning alone; b has no vector and counts the average of the others');
 });
 
 test('what stands for a note or an entry: a short text whole, a big one by its title and description', () => {
@@ -176,4 +186,21 @@ test('a note deleted while the app was closed: its stored text goes at the first
   const before = asked.length;
   await w.system.rank({ query: 'soup', words: [], docs: docs(), limit: 5 });
   assert.equal(asked.length, before, 'asked once');
+});
+
+test('index queues the meaning of texts without a ranking; a model change queues every text again; no embedder queues nothing', async (t) => {
+  const w = setup(t);
+  assert.equal(w.system.index(docs()), 3);
+  await w.system.settled();
+  assert.equal(w.embedder.documents.length, 3);
+  assert.equal(w.system.index(docs()), 0, 'nothing waits twice');
+  const next = new FakeEmbedder();
+  next.id = 'fake:2';
+  w.use(next);
+  assert.equal(w.system.index(docs()), 3, 'the new model has no vector of any text');
+  await w.system.settled();
+  assert.equal(next.documents.length, 3);
+  w.use(undefined);
+  assert.equal(w.system.index([meaningDoc('memory/z.md', 'memory/z.md', 'Another note')]), 0, 'its files are not here yet: the words stand alone, nothing is stored');
+  assert.equal(w.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM vector_files WHERE key = 'memory/z.md'")?.n, 0);
 });

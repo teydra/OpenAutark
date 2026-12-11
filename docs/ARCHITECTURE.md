@@ -1249,7 +1249,8 @@ re-embed queue (`runtime/vectors/*`, contract `contracts/vectors.ts`, shapes `sh
   bytes with the local model). An in-memory mirror of keys, versions and vectors means a ranking reads no SQL. Old file
   rows from before keep answering with their 320-character snippet until `vector.embed` reads the file again.
 * **The model** (`models/embeddings.ts`, the use `embeddings` in `settings.json` › `routing`): only a model a person chose embeds.
-  - `local` is this PC's paraphrase-multilingual-MiniLM-L12-v2: int8 ONNX, 118 MB plus a 17 MB tokenizer, fetched on first need, run in a worker thread that ends after 2 minutes idle, about 0.4–0.5 GB while it runs.
+  - Search by meaning is on by default (`vectors/local-catalog.ts` is the one catalog): `auto` is this PC's own model, chosen by total RAM – `standard` (bekko-embedding-v1-a8m, fp32 ONNX 130 MB + Gemma BPE tokenizer 34 MB, 384 d, about 1 GB while it runs) from `STANDARD_MIN_RAM_MB` (7000, an 8 GB PC reports about 7.4 GB), else `small` (bekko-static-embedding-v1 int8 256 d, 52 MB, WordPiece). `vectors/auto.ts` (`SearchModelAuto`) downloads it by itself 30 s after the start (checked, resumable, same rail as the speech models) and then queues every note's meaning (`indexMeaning`; a changed note is queued by `memory-follow.ts`); until the files are here `embedder()` is undefined and finding goes by words alone. `minilm` stays as a named legacy choice. A worker thread (2 threads, 25 ms rest after each batch) ends after 2 minutes idle.
+  - Fusion (`meaning.ts` `fuse`): each side's best 50 are min-max scaled per query, score = (1 − w)·words + w·cosine with `MEANING_WEIGHT` w, a word hit without a vector yet counts the average vector score. Each model names its own weight (Standard 0.7, Small 0.5; the bench lost 3 first places to the words with Standard at 0.7, 3 with Small at 0.5). Bench: 126 queries over 1,178 notes, first/top 5: words 41/54, MiniLM raw sum 46/64, bekko-a8m fused 62–66/87–91, bekko-static-256 fused 46/68.
   - `<connection>:<model>` is a local server's or an API key's embedding model.
   - `auto` (nothing chosen) and `off` embed nothing: finding goes by words alone (§5.2); the tools stay offered and say so (above).
   - After 3 failures of the local model, this runtime stops offering it until the next start.
@@ -1715,7 +1716,7 @@ the gate (`acp/permissions.ts`). Flags apply from the next turn.
   flag any more since 08.12.2026). Not covered: billing behind a proxy or by a provider that Autark cannot see. True lets paid accounts
   compete with plans on every turn. **A stored `auto`
   is never shown as "auto"**: `runtime/models/uses.ts` (`models.uses`) names what runs per use – Work on a plan
-  "<model> · each turn", search by meaning "off" while nothing is chosen, with `local` "MiniLM-L12 multilingual" on this PC (`vectors/local-model.ts`), Voice on
+  "<model> · each turn", search by meaning "Auto: Standard (bekko-embedding-v1-a8m)" or "Auto: Small …" while nothing is chosen (this PC's own model, `vectors/local-catalog.ts`), Voice on
   this PC its hearing + speaking models, the ChatGPT plan's images "GPT Image"; `routing/helper-default.ts` `helperModel`
   names the model decisions would really run on (the plan's helper default, else the smallest and cheapest chat model an
   account can run now). Agents read the same as one line (`context/setup-facts.ts` `usesLine`: "- Decisions: <model> on

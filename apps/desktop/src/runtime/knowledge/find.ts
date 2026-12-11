@@ -15,7 +15,7 @@ import { WordIndex, type WordDoc } from './words.ts';
 
 const DESCRIPTION_CHARS = 240;
 /** Word hits a ranking by meaning looks at (meaning may lift one from below the first `limit`). */
-const WORD_HITS = 30;
+const WORD_HITS = 50;
 
 export interface CatalogHit {
   entry: CatalogEntry;

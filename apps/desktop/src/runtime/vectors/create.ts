@@ -13,7 +13,9 @@ import { embeddingChoice } from '../models/embeddings.ts';
 import { assertChargeAllowed } from '../accounts/paid-lock.ts';
 import { HttpEmbedder, type Embedder } from './embedders.ts';
 import { FileTexts, type ReadFile } from './files.ts';
-import { LocalEmbedder } from './local-model.ts';
+import { SearchModelAuto } from './auto.ts';
+import { LOCAL_EMBEDDINGS, type LocalEmbeddingKey } from './local-catalog.ts';
+import { LocalEmbedder, localPossible } from './local-model.ts';
 import { Meaning } from './meaning.ts';
 import { Places } from './places.ts';
 import { EmbedSpend } from './spend.ts';
@@ -32,6 +34,8 @@ export interface VectorDeps {
   readFile?: ReadFile;
   platform?: NodeJS.Platform;
   queryWaitMs?: number;
+  /** A rest after each text of the background queue (default none). */
+  paceMs?: number;
   /** A stored text whose source is gone; asked once, at the first ranking. */
   gone?: (key: string) => boolean;
 }
@@ -40,7 +44,7 @@ export interface VectorDeps {
 export function vectorSystem(deps: VectorDeps): VectorService & { settled(ms?: number): Promise<void> } {
   const now = deps.now ?? Date.now;
   const store = new VectorStore(deps.db, now);
-  const meaning = new Meaning({ store, embedder: deps.embedder, now, redact: deps.redact, log: deps.log, release: deps.release, queryWaitMs: deps.queryWaitMs });
+  const meaning = new Meaning({ store, embedder: deps.embedder, now, redact: deps.redact, log: deps.log, release: deps.release, queryWaitMs: deps.queryWaitMs, paceMs: deps.paceMs });
   const files = new FileTexts({ store, meaning, places: new Places(deps.platform), now, redact: deps.redact, readFile: deps.readFile });
   let swept = !deps.gone;
   const sweep = () => {
@@ -51,6 +55,7 @@ export function vectorSystem(deps: VectorDeps): VectorService & { settled(ms?: n
   return {
     available: () => meaning.available(),
     rank: (input) => { sweep(); return meaning.rank(input); },
+    index: (docs) => meaning.need(docs),
     embed: (paths, opts) => files.add(paths, opts),
     search: (input) => files.search(input),
     forget: (key) => store.removeUnder(key),
@@ -62,14 +67,22 @@ export function vectorSystem(deps: VectorDeps): VectorService & { settled(ms?: n
 /** A memory note's file (knowledge/search.ts noteKey of a file item); a stored row of the knowledge table has no .md. */
 const NOTE_FILE = /^memory\/.+\.md$/i;
 
+/** A rest after each text of the background queue: the embedding works beside the person's own work. */
+const BACKGROUND_PACE_MS = 25;
+
 export function createVectors(s: RuntimeServices): VectorService {
-  const local = new LocalEmbedder({ dataDir: s.paths.data });
+  const locals = new Map<LocalEmbeddingKey, LocalEmbedder>();
+  const local = (key: LocalEmbeddingKey): LocalEmbedder => {
+    let found = locals.get(key);
+    if (!found) { found = new LocalEmbedder({ dataDir: s.paths.data, spec: LOCAL_EMBEDDINGS[key] }); locals.set(key, found); }
+    return found;
+  };
   const spend = new EmbedSpend(() => s);
   let client: { key: string; embedder: Embedder } | undefined;
   const embedder = (): Embedder | undefined => {
-    const choice = embeddingChoice(s, local.possible());
+    const choice = embeddingChoice(s, localPossible());
     if (!choice) return undefined;
-    if (choice.kind === 'local') return local;
+    if (choice.kind === 'local') { const own = local(choice.model); return own.ready() && own.possible() ? own : undefined; } // its files are not here yet: the words stand alone
     const key = `${choice.accountId}|${choice.baseUrl}|${choice.model}`;
     if (client?.key !== key) {
       client = {
@@ -84,9 +97,11 @@ export function createVectors(s: RuntimeServices): VectorService {
     }
     return client.embedder;
   };
+  const auto = new SearchModelAuto({ services: () => s, local });
+  auto.start(); // fetches the model of this PC by itself and queues the notes (vectors/auto.ts)
   return vectorSystem({
-    db: s.db, embedder, log: s.log, redact: (text) => s.secrets.redact(text), now: () => s.clock.now(),
+    db: s.db, embedder, log: s.log, redact: (text) => s.secrets.redact(text), now: () => s.clock.now(), paceMs: BACKGROUND_PACE_MS,
     gone: (key) => NOTE_FILE.test(key) && !existsSync(path.join(s.paths.data, key)), // a note's key is its path under <data> (memory/…)
-    release: () => { local.stop(); spend.flush(); },
+    release: () => { auto.stop(); for (const own of locals.values()) own.stop(); spend.flush(); },
   });
 }

@@ -50,6 +50,8 @@ export interface VectorService {
   available(): boolean;
   /** The word hits re-ranked by meaning; without a model the words as they are, with a note. */
   rank(input: RankInput): Promise<RankResult>;
+  /** Queues the meaning of texts a search could return (no wait; the background queue embeds them). Returns how many wait. */
+  index(docs: readonly MeaningDoc[]): number;
   /** Adds files or folders (absolute paths) to the search: their words now, their meaning once a model embedded them. */
   embed(paths: string[], opts?: { budgetMs?: number }): Promise<VectorEmbedResult>;
   /** The added files under the places in `in`, by their words and meaning. */
