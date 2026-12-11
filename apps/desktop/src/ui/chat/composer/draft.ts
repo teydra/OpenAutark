@@ -44,6 +44,8 @@ export interface Draft {
   replyTo?: string;
   /** B-082: unsure places and dictated parts of `text` as spans – in memory only, never saved. */
   marks?: TextMarks;
+  /** 3.1.185: why the last Send was refused, in plain words – shown above the field until the next Send or a dismiss; in memory only, like `replyTo`. */
+  notSent?: string;
 }
 
 const map = new Map<string, Signal<Draft>>();
