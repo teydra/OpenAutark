@@ -14,7 +14,7 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
-import { NO_LANE_LINE, sayNoLane } from '../../../src/runtime/calls/no-lane.ts';
+import { LATE_LINE, NO_LANE_LINE, sayNoLane } from '../../../src/runtime/calls/no-lane.ts';
 import { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice, type FakeSaid } from './voice-fake.ts';
@@ -88,7 +88,7 @@ test('no model can run: the call hears the program\'s line at once, and the line
   const failed = setup(() => new Error('one answer went wrong'));
   failed.say('Hallo?');
   await settled();
-  assert.equal(failed.rows().filter((m) => m.authorKind === 'system' && m.kind === 'text').length, 0, 'one failed answer is no missing lane');
+  assert.deepEqual(failed.rows().filter((m) => m.authorKind === 'system' && m.kind === 'text').map((m) => m.body), [LATE_LINE.de], 'one failed answer is no missing lane: the call hears where the answer comes (#624)');
   assert.equal(failed.wakeRows().length, 1);
 });
 
