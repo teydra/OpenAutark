@@ -227,6 +227,9 @@ export class SubconsciousImpl implements Subconscious {
       // 3 of 9 minutes and were cut at CALL_MS with nothing kept): a local model is this PC's own processor, which the turn needs.
       // Its line never runs beside a turn – none starts, and one whose wait ran out is stopped and counts as slow.
       // 23.1.107: also on the first turn, where no lane is measured yet (pace 'wait'): the lane is known from helperModel (laneNow).
+      // So on a PC whose helper model is local, the line NEVER runs beside a turn – every turn logs 'none: local model', and the lane
+      // is never measured (took() runs only after a line), so even a fast local helper (a GPU) is not tried. Measuring it once while the
+      // agent is idle would be a second path; left out on purpose (Felix's review of #626) until a real PC shows it is missed.
       if (this.onThisPc(services)) { this.logRoute(input.agent.id, wake.from, 'none: local model', 0, {}, {}); return []; }
       const stop = new AbortController();
       const signal = input.signal ? AbortSignal.any([input.signal, stop.signal]) : stop.signal;

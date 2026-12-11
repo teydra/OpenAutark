@@ -183,6 +183,11 @@ test('23.1.107: a written call in any quoting is a call (Python dict, double quo
     `{"name": "chat.read", "parameters": {"seq": null}}`,
     `[{'name': 'shell.exec', 'input': {'command': 'ls'}}]`,
     "```python\n{'name': 'shell.exec', 'parameters': {'command': 'ls'}}\n```",
+    // valid JSON in any key order is read as on main (Felix's review of #626)
+    `{"arguments": {"command": "ls"}, "name": "shell.exec"}`,
+    `<tool_call>{"arguments": {"command": "ls"}, "name": "shell.exec"}</tool_call>`,
+    `{"type": "function", "name": "chat.read", "parameters": {"limit": 5}}`,
+    `{"id": "call_1", "name": "chat.read", "arguments": {}}`,
   ];
   for (const call of calls) assert.ok(writtenCall(call, isTool), call);
   assert.equal(writtenCall(calls[0]!, isTool), 'chat.read');
@@ -191,6 +196,11 @@ test('23.1.107: a written call in any quoting is a call (Python dict, double quo
     `{'name': 'made.up', 'parameters': {}}`,
     `{'name': 'chat.read'}`,
     `{"name": "Anna", "arguments": "none"} ist ein Beispiel für eine Antwort.`,
+    // an answer that shows the call format and goes on is an answer, not a call (Felix's false positives)
+    '```json\n{"name": "chat.read", "arguments": {"limit": 5}}\n```\nThat is how a call looks. The answer it gives:\n```json\n{"messages": []}\n```',
+    `{"name": "web.fetch", "arguments": {"url": "x"}}\nI did not run this; it needs the token {secret}`,
+    '```\n[{"name": "chat.read", "input": {}}, ...]\n```\nMore examples follow in the docs at {link}',
+    `{'name': 'chat.read', 'parameters': {}} is the format. Use it like {'name': 'chat.read', 'parameters': {'seq': 1}} here.`,
   ];
   for (const answer of answers) assert.equal(writtenCall(answer, isTool), undefined, answer);
 });
