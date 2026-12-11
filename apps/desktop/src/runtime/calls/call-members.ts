@@ -7,9 +7,38 @@
 import { WorkforceError } from '../../shared/errors.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { CallDevice } from '../../shared/model/call.ts';
+import type { Timers } from '../../shared/flow/timers.ts';
 
-/** A device of this PC in a call; its connection closing makes it leave (`off` stops that). */
-export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind }
+/**
+ * 3.1.237: how long a device's closed connection may stay closed before the device leaves its call. A phone's direct link
+ * is closed and dialed again within a second whenever its app probes it (a PC busy for two seconds, a network change);
+ * the call waits for that, and the device's next request into the call (calls.start, a spoken line) takes it up again.
+ */
+export const DROP_GRACE_MS = 30_000;
+
+/** A device of this PC in a call; its connection closing makes it leave (`off` stops that; `back` is its new connection). */
+export interface Member { device: CallDevice; off: () => void; shows?: CallShareKind; back?: (signal?: AbortSignal) => void }
+
+/** A leg of `device` whose connection (`signal`) closing makes it `leave` – a person's device after DROP_GRACE_MS, unless `back` comes with its new connection first; a leg that is no person (the Audio Port: its socket is the leg) at once. */
+export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave: () => void, timers: Timers): Member {
+  let bound = signal;
+  let timer: unknown;
+  const stop = () => { if (timer !== undefined) { timers.clear(timer); timer = undefined; } };
+  const drop = () => { stop(); if (device.personId === undefined) leave(); else timer = timers.set(() => { timer = undefined; leave(); }, DROP_GRACE_MS); };
+  bound?.addEventListener('abort', drop, { once: true });
+  return {
+    device,
+    off: () => { bound?.removeEventListener('abort', drop); stop(); },
+    back: (next) => {
+      stop();
+      if (next === bound) return;
+      bound?.removeEventListener('abort', drop);
+      bound = next;
+      bound?.addEventListener('abort', drop, { once: true });
+      if (bound?.aborted) drop();
+    },
+  };
+}
 /** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it. */
 export interface OpenCall { id: string; rowId: string; conversationId: string; seq: number; holder: Member; joined: Member[] }
 /** Owner 19.11.2026: a call another PC holds that devices of this PC joined. */

@@ -22,7 +22,8 @@ import { CALL_LINES, callHolder, callMember, callRecord, callState, type CallDev
 import { askedKind, attachOrRefuse, heldBy, quietHolder, quietLegs, type AttachKind } from './call-attach.ts';
 import { admit, isRunning, runningCall, type ListedCall } from './call-door.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { liveLeg, release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
+import { legOf, liveLeg, release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
+import { realTimers, type Timers } from '../flow/timers.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
 import type { Message } from '../../shared/model/chat.ts';
@@ -47,7 +48,7 @@ export class CallLog {
   private readonly calls = new Map<string, OpenCall>();
   /** Owner 19.11.2026: calls another PC holds that devices of this PC joined. */
   private readonly guests = new Map<string, Guest>();
-  private readonly listening: Array<() => void>;
+  private readonly listening: Array<() => void>; private readonly timers: Timers;
   /** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
   private gone: string[] = [];
   /** Who is told that a call of this PC ended (the call voice's hand-over; `handOver` false: it left this PC another way). */
@@ -57,8 +58,8 @@ export class CallLog {
   /** The rings' list (wiring.ts sets it): the call running in a chat, also one another reachable PC holds. */
   listed?: ListedCall;
 
-  constructor(services: () => RuntimeServices) {
-    this.services = services;
+  constructor(services: () => RuntimeServices, timers: Timers = realTimers) {
+    this.services = services; this.timers = timers;
     const bus = this.s.bus;
     this.listening = [
       bus.on('message.created', (message) => { this.noted(message); this.heard(message); }),
@@ -284,11 +285,9 @@ export class CallLog {
     return { row, record, state: callState(record, s.clock.now()) };
   }
 
-  /** A device of this PC in a call: its connection closing makes it leave. */
+  /** A device of this PC in a call: its connection closing makes it leave – after the grace of call-members.ts. */
   private member(callId: string, device: CallDevice, signal?: AbortSignal): Member {
-    const leave = () => { try { this.end(callId, device.key, true); } catch { /* it is out already */ } };
-    signal?.addEventListener('abort', leave, { once: true });
-    return { device, off: () => signal?.removeEventListener('abort', leave) };
+    return legOf(device, signal, () => { try { this.end(callId, device.key, true); } catch { /* it is out already */ } }, this.timers);
   }
 
   /** 3.1.182: the device with the person's sound hung up – their quiet legs leave with it (a drop hands on instead). */
@@ -359,6 +358,7 @@ export class CallLog {
   /** Team-Call: the holder's device is back in a call it left while other people stayed (holderOut): its connection counts again. */
   private again(callId: string, device: CallDevice, signal?: AbortSignal): void {
     const call = this.calls.get(callId);
+    for (const member of [...(call ? [call.holder, ...call.joined] : []), ...(this.guests.get(callId)?.members ?? [])]) if (member.device.key === device.key) member.back?.(signal); // 3.1.237: its new connection takes the call up
     if (!call || call.holder.device.key !== device.key || !this.record(call.conversationId, callId)?.holderOut) return;
     call.holder.off();
     call.holder = this.member(callId, device, signal);
