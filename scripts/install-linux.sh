@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Owns: the one-line Linux install of Autark:
 #   wget -qO- https://raw.githubusercontent.com/teydra/OpenAutark/main/scripts/install-linux.sh | bash
-# It fetches the release AppImage (the same file as the download button), checks its SHA-256, puts it at
+# On Ubuntu, Debian, Mint and their relatives (apt and dpkg, /etc/os-release names debian or ubuntu) it fetches the release
+# .deb, checks its SHA-256 and installs it with apt (sudo once); no AppImage, no AppArmor profile: the package has its own
+# sandbox helper and polkit update policy. AUTARK_FORMAT=appimage asks for the AppImage there too. Everywhere else:
+# it fetches the release AppImage (the same file as the download button), checks its SHA-256, puts it at
 # ~/Applications/Autark.AppImage, adds the app menu entry with the icon and starts it. Running it again installs the
 # newest version over the old one. The in-app updater replaces whatever file Autark was started from ($APPIMAGE), so it
 # keeps this one current; the name carries no version number so that it never moves.
@@ -25,7 +28,7 @@ fetch() { # fetch <url> <file>
   if command -v curl >/dev/null 2>&1; then
     curl -fL --retry 3 --progress-bar -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
-    wget -q --show-progress --tries=3 -O "$2" "$1"
+    wget -q --show-progress --progress=bar:force:noscroll --tries=3 -O "$2" "$1"
   else
     die 'curl or wget is needed.'
   fi
@@ -127,20 +130,58 @@ setup_sandbox() { # setup_sandbox <installed file>; never fails the install
   say 'Run this install line again to set it up.'
 }
 
-main() {
+# Ubuntu, Debian, Mint and their relatives get the .deb (apt installs it with its libraries and the in-app updater can
+# replace it); everything else gets the AppImage. AUTARK_FORMAT=appimage asks for the AppImage on a Debian-like system.
+use_deb() {
+  [ "${AUTARK_FORMAT:-}" != appimage ] || return 1
+  has_command apt-get && has_command dpkg || return 1
+  local ids
+  ids=$(. "${AUTARK_OS_RELEASE:-/etc/os-release}" 2>/dev/null && printf '%s %s' "${ID:-}" "${ID_LIKE:-}") || return 1
+  case " $ids " in *" debian "* | *" ubuntu "*) return 0 ;; esac
+  return 1
+}
+
+install_deb() {
+  local base=https://github.com/teydra/OpenAutark/releases/latest/download
+  local asset=autark-linux-x64.deb
+  has_command sudo || die "sudo is needed to install the package. Download $base/$asset and install it as root: apt-get install ./$asset"
+
+  # Not in the home folder: apt reads the file as its own user and must be able to open it.
+  work=$(mktemp -d)
+  chmod 755 "$work"
+  trap 'rm -rf "$work"' EXIT
+
+  say 'Downloading Autark (about 130 MB) …'
+  fetch "$base/$asset" "$work/$asset" || die 'download failed. Check the connection and run the line again.'
+  fetch "$base/SHA256SUMS.txt" "$work/SHA256SUMS.txt" || die 'could not download the checksums.'
+  local want got
+  want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$work/SHA256SUMS.txt")
+  [ -n "$want" ] || die "SHA256SUMS.txt has no line for $asset."
+  got=$(sha256sum "$work/$asset" | awk '{print $1}')
+  [ "$got" = "$want" ] || die 'the download does not match its published checksum. Nothing was installed; run the line again.'
+  echo 'Checksum OK (SHA-256 matches the published value).'
+  chmod 644 "$work/$asset"
+
+  say 'Installing Autark. Linux asks for your password once.'
+  # </dev/null: apt must not read the rest of this script from the pipe. sudo asks on the terminal itself.
+  sudo apt-get update </dev/null || say 'Could not refresh the package lists, trying anyway.'
+  sudo apt-get install -y "$work/$asset" </dev/null \
+    || die 'could not install the package. Fix what apt reports above, then run this line again.'
+
+  say ''
+  say 'Autark is installed. Open it from your app menu. It updates itself from inside the app.'
+  if [ -e "$HOME/Applications/Autark.AppImage" ]; then
+    say 'The older AppImage copy in ~/Applications stays where it is; the app menu now starts the installed package.'
+  fi
+  if [ -z "${AUTARK_NO_START:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -x /opt/Autark/autark ]; then
+    say 'Starting Autark now …'
+    setsid -f /opt/Autark/autark >/dev/null 2>&1 </dev/null || say 'Could not start it from here; open it from the app menu.'
+  fi
+}
+
+install_appimage() {
   local base=https://github.com/teydra/OpenAutark/releases/latest/download
   local asset=autark-linux-x64.AppImage
-
-  [ "$(uname -s)" = Linux ] || die 'this is the Linux installer. Other systems: https://openautark.com'
-  [ "$(uname -m)" = x86_64 ] || die "Autark for Linux is built for x64 only; this PC is $(uname -m)."
-  [ "$(id -u)" -ne 0 ] || die 'run it as your normal user, without sudo. It asks for the password itself if needed.'
-  [ -n "${HOME:-}" ] || die 'HOME is not set.'
-  local glibc
-  glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}') || true
-  if [ -n "$glibc" ] && [ "$(printf '2.32\n%s\n' "$glibc" | sort -V | head -n1)" != 2.32 ]; then
-    die "Autark needs glibc 2.32 or newer (for example Ubuntu 22.04); this system has $glibc."
-  fi
-
   local data=${XDG_DATA_HOME:-$HOME/.local/share}
   local dir=$HOME/Applications
   local app=$dir/Autark.AppImage
@@ -195,6 +236,19 @@ EOF
     say 'Starting Autark now …'
     setsid -f "$app" >/dev/null 2>&1 </dev/null || say 'Could not start it from here; open it from the app menu.'
   fi
+}
+
+main() {
+  [ "$(uname -s)" = Linux ] || die 'this is the Linux installer. Other systems: https://openautark.com'
+  [ "$(uname -m)" = x86_64 ] || die "Autark for Linux is built for x64 only; this PC is $(uname -m)."
+  [ "$(id -u)" -ne 0 ] || die 'run it as your normal user, without sudo. It asks for the password itself if needed.'
+  [ -n "${HOME:-}" ] || die 'HOME is not set.'
+  local glibc
+  glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | awk '{print $2}') || true
+  if [ -n "$glibc" ] && [ "$(printf '2.32\n%s\n' "$glibc" | sort -V | head -n1)" != 2.32 ]; then
+    die "Autark needs glibc 2.32 or newer (for example Ubuntu 22.04); this system has $glibc."
+  fi
+  if use_deb; then install_deb; else install_appimage; fi
 }
 
 main "$@"
