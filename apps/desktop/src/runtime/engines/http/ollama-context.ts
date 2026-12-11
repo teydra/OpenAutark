@@ -42,7 +42,8 @@ export function contextModelName(model: string, size: number): string {
   return `${CONTEXT_MODELS}${bare}:${size % 1024 === 0 ? `${size / 1024}k` : size}`;
 }
 
-interface Shown { max?: number; remote: boolean }
+/** 	ools: the server's own word (capabilities) – absent when it does not say. */
+interface Shown { max?: number; remote: boolean; tools?: boolean }
 
 export class OllamaContext {
   private readonly shown = new Map<string, Promise<Shown>>();
@@ -80,6 +81,11 @@ export class OllamaContext {
     return name;
   }
 
+  /** Whether the model can call tools, by the server's own capabilities (3.1.223: gemma3 lists none); undefined = the server does not say. */
+  async tools(base: string, headers: Record<string, string>, model: string, signal: AbortSignal): Promise<boolean | undefined> {
+    return (await this.show(base.replace(/\/v1\/?$/, ''), headers, model, signal)).tools;
+  }
+
   /** Forgets a made model (Ollama refused it – removed by hand: /v1 says 404, which reads as bad_request), so the next request makes it again. */
   forget(base: string, name: string): void {
     this.made.delete(`${base.replace(/\/v1\/?$/, '')}\n${name}`);
@@ -95,7 +101,8 @@ export class OllamaContext {
         const info = isRecord(body) && isRecord(body.model_info) ? body.model_info : {};
         const entry = Object.entries(info).find(([name]) => name.endsWith('.context_length'));
         const remote = isRecord(body) && (typeof body.remote_host === 'string' || typeof body.remote_model === 'string');
-        return { max: entry ? num(entry[1]) : undefined, remote };
+        const capabilities = isRecord(body) && Array.isArray(body.capabilities) ? body.capabilities : undefined;
+        return { max: entry ? num(entry[1]) : undefined, remote, ...(capabilities ? { tools: capabilities.includes('tools') } : {}) };
       }, () => ({ remote: false }));
       this.shown.set(key, shown);
       // an Ollama that could not tell is asked again after a while (it may have been starting), not before every step

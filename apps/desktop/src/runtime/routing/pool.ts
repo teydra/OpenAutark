@@ -157,7 +157,7 @@ export function buildPool(input: PoolInput): Pool {
   // Stage-wise filtering keeps the reason when nothing is left.
   const stages = (connected: ModelInfo[]) => {
     const capable = connected.filter((model) => !unmetNeed(model, needs, structured(model)));
-    const tiered = preferTier(capable, minTier);
+    const tiered = preferTier(preferTools(capable), minTier);
     const suitable = tiered.filter((model) => strengthOf(model, category) > NEVER);
     return { connected, capable, tiered, suitable, bounded: suitable.filter(inBand) };
   };
@@ -192,6 +192,15 @@ export function buildPool(input: PoolInput): Pool {
 export function preferTier<T extends Pick<ModelInfo, 'tier' | 'available'>>(models: readonly T[], minTier: Tier | 'any' | undefined): T[] {
   const atTier = models.filter((model) => !minTier || tierRank(model.tier) >= tierRank(minTier));
   return atTier.some((model) => model.available) ? atTier : [...models];
+}
+
+/**
+ * 3.1.223 (Sara's first setup: a Manager on gemma3:1b): a model its server says cannot call tools (caps.tools false) is picked only when no connected
+ * model can – a preference like the tier, never a refusal. A server that does not say (caps.tools absent) counts as able.
+ */
+export function preferTools<T extends Pick<ModelInfo, 'caps' | 'available'>>(models: readonly T[]): T[] {
+  const able = models.filter((model) => model.caps.tools !== false);
+  return able.some((model) => model.available) ? able : [...models];
 }
 
 /** The entries without a model whose family has a newer version among them (models/family.ts reads both from the id). */
