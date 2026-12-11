@@ -35,6 +35,8 @@ export interface AskStep extends AskAbout {
   job?: JobKind;
   /** The file or folder the step reaches, by its last name. */
   name?: string;
+  /** A shell step: the programs it runs, when the runtime could read them for sure (else the sentence stays generic). */
+  programs?: readonly string[];
   folder?: boolean;
   app?: string;
   /** A 'use' job: the agent's name – the ask says who taps in which app. */
@@ -63,37 +65,8 @@ const short = (text: string | undefined): string => {
   return line.length > 60 ? `${line.slice(0, 59)}…` : line;
 };
 
-/** Shell words that only set a command up or build a loop – the program is the word after them. */
-const SETUP_WORDS = new Set(['sudo', 'env', 'time', 'nohup', 'exec', 'command', 'nice', 'do', 'then', 'else', 'elif', '!', '{', '(']);
-/** Shell syntax and moves that name no program of their own: a segment starting with one says nothing (`cd /tmp && uname`). */
-const SYNTAX_WORDS = new Set(['cd', 'pushd', 'popd', 'export', 'unset', 'set', 'for', 'while', 'until', 'if', 'case', 'select', 'function', 'done', 'fi', 'esac', 'in', '}', ')']);
-
-/** The program a command segment runs, by its bare name ("/usr/bin/uname -a" → "uname"); undefined when it names none. */
-function programOf(segment: string): string | undefined {
-  const words = segment.trim().split(/\s+/);
-  for (let i = 0; i < words.length; i += 1) {
-    const word = words[i].replace(/^[({]+/, '');
-    if (!word || /^[A-Za-z_][A-Za-z0-9_]*=/.test(word) || SETUP_WORDS.has(word)) continue;
-    if (word.startsWith('-') && i > 0 && SETUP_WORDS.has(words[i - 1])) continue; // sudo -n, env -i
-    if (SYNTAX_WORDS.has(word)) return undefined;
-    if (/[$`~]/.test(word)) return undefined; // a variable or a home path is no program name we can read
-    const name = (word.split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|bat|ps1)$/i, '');
-    return /^[A-Za-z0-9][A-Za-z0-9_.+-]{0,39}$/.test(name) ? name : undefined;
-  }
-  return undefined;
-}
-
-/** "uname", "uname and grep": the first two programs a shell command runs, in the person's language; undefined when none can be read (then the sentence stays generic). */
-export function namedPrograms(command: string | undefined, lang: PermissionLang): string | undefined {
-  const bare = (command ?? '').replace(/"[^"]*"|'[^']*'/g, '""').replace(/\$\([^)]*\)|`[^`]*`/g, '');
-  const names: string[] = [];
-  for (const segment of bare.split(/&&|\|\||[;|&\n]/)) {
-    const name = programOf(segment);
-    if (name && !names.includes(name)) names.push(name);
-    if (names.length === 2) break;
-  }
-  return names.join(lang === 'de' ? ' und ' : ' and ') || undefined;
-}
+/** "uname", "uname and grep": the programs a command runs (runtime/security/command-programs.ts reads them), in the person's language. */
+const programWords = (programs: readonly string[] | undefined, lang: PermissionLang): string => (programs ?? []).join(lang === 'de' ? ' und ' : ' and ');
 
 type Say = (step: AskStep, name: string, text: string) => string;
 
@@ -104,7 +77,7 @@ const SAY: Readonly<Record<PermissionLang, Record<SecuritySwitch, Say>>> = {
       : !name ? 'I want to read files on this PC.' : s.folder ? `I want to look into the folder “${name}”.` : `I want to read the file “${name}”.`,
     write: (s, name) => s.verb === 'delete' ? (!name ? 'I want to delete files.' : s.more ? `I want to delete “${name}” and ${s.more} more.` : `I want to delete “${name}”.`)
       : !name ? 'I want to change files on this PC.' : s.folder ? `I want to change files in the folder “${name}”.` : `I want to change the file “${name}”.`,
-    commands: (s) => { const named = namedPrograms(s.detail, 'en'); return named ? `I want to run ${named} on this PC.` : 'I want to run a command on this PC.'; },
+    commands: (s) => { const named = programWords(s.programs, 'en'); return named ? `I want to run ${named} on this PC.` : 'I want to run a command on this PC.'; },
     web: (s, name, text) => s.web === 'search' ? (text ? `I want to search the web for “${text}”.` : 'I want to search the web.')
       : name ? `I want to open the website ${name}${s.newSite ? ' for the first time' : ''}.` : 'I want to use a website.',
     computer: (_s, name) => name ? `I want to use the app ${name} on this PC.` : 'I want to use an app on this PC.',
@@ -124,7 +97,7 @@ const SAY: Readonly<Record<PermissionLang, Record<SecuritySwitch, Say>>> = {
       : !name ? 'Ich möchte Dateien auf diesem PC lesen.' : s.folder ? `Ich möchte in den Ordner „${name}“ schauen.` : `Ich möchte die Datei „${name}“ lesen.`,
     write: (s, name) => s.verb === 'delete' ? (!name ? 'Ich möchte Dateien löschen.' : s.more ? `Ich möchte „${name}“ und ${s.more} weitere löschen.` : `Ich möchte „${name}“ löschen.`)
       : !name ? 'Ich möchte Dateien auf diesem PC ändern.' : s.folder ? `Ich möchte Dateien im Ordner „${name}“ ändern.` : `Ich möchte die Datei „${name}“ ändern.`,
-    commands: (s) => { const named = namedPrograms(s.detail, 'de'); return named ? `Ich möchte ${named} auf diesem PC ausführen.` : 'Ich möchte einen Befehl auf diesem PC ausführen.'; },
+    commands: (s) => { const named = programWords(s.programs, 'de'); return named ? `Ich möchte ${named} auf diesem PC ausführen.` : 'Ich möchte einen Befehl auf diesem PC ausführen.'; },
     web: (s, name, text) => s.web === 'search' ? (text ? `Ich möchte im Internet nach „${text}“ suchen.` : 'Ich möchte im Internet suchen.')
       : name ? `Ich möchte die Website ${name}${s.newSite ? ' zum ersten Mal' : ''} öffnen.` : 'Ich möchte eine Website benutzen.',
     computer: (_s, name) => name ? `Ich möchte die App ${name} auf diesem PC benutzen.` : 'Ich möchte eine App auf diesem PC benutzen.',
