@@ -131,6 +131,7 @@ function wants(engine: SyncEngine, kind: string, offered: unknown[], self: Self,
     if (typeof key !== 'string' || !key || key.length > 300) continue;
     if (typeof h !== 'string' || !isStamp(v) || typeof at !== 'number' || !Number.isFinite(at)) { out.push(key); continue; }
     try { if (!taken(engine.s, { k: kind, id: key, v, at, s: null }, self, peer)) continue; } catch { out.push(key); continue; } // not this device's to take from there (apply.ts skips it too)
+    if (engine.refused.get(`${kind}/${key}`) === v) continue; // refused here at this version (apply.ts): not asked for again
     const local = engine.units.get(kind, key);
     if (!local || (arrivingOrder(engine, { at, v }, local) > 0 && local.h !== h)) { out.push(key); continue; }
     if (arrivingOrder(engine, { at, v }, local) > 0) engine.units.put(kind, key, { ...local, v, at }); // the same state under the version that wins: only the version moves

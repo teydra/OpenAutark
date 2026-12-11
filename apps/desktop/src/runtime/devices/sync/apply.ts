@@ -25,7 +25,7 @@ import type { SyncEngine } from './engine.ts';
 import { wakeOnLines } from './line-wake.ts';
 import { hashOf } from './units.ts';
 import { only, vectorOf } from './vector.ts';
-import type { Ctx, Peer, State, Wire, Written } from './kinds/kind.ts';
+import { Refused, type Ctx, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
 
 /** Units of one call at most (the sender's calls stay under ~1 MB). */
 const MAX_UNITS = 20_000;
@@ -33,6 +33,14 @@ const MAX_UNITS = 20_000;
 const MAX_KEY = 1100;
 
 const errorText = (error: unknown) => String((error as Error)?.message ?? error);
+
+/** A unit this device refused for good: logged once (its kind, key and name – never a value), kept out at this version, and no hole holds the claim below it, so the sender stops sending it until it changes. */
+function refuse(engine: SyncEngine, wire: Wire, why: string, peer: string): void {
+  const key = `${wire.k}/${wire.id}`;
+  engine.holes.delete(key);
+  engine.refused.set(key, wire.v);
+  engine.s.log.warn('synced unit refused here – kept out until it is changed', { kind: wire.k, key: wire.id, ...(typeof wire.s?.label === 'string' ? { name: wire.s.label } : {}), peer, error: why });
+}
 
 function valid(engine: SyncEngine, raw: unknown): raw is Wire {
   const wire = raw as Wire;
@@ -103,8 +111,10 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
     const ctx: Ctx = { s, first: took.wire.f === 1 && !took.person, from: peer, at: wire.at, ...(local ? { local: { v: local.v, at: local.at } } : {}) };
     const existed = engine.kinds.get(wire.k)!.has(wire.id);
     const outcome = await applyOne(engine, took.wire, ctx, existed);
+    if (typeof outcome === 'object' && 'refused' in outcome) { refuse(engine, wire, outcome.refused, id); continue; }
     if (typeof outcome === 'object') { fail(wire, outcome.failed); continue; }
     engine.holes.delete(`${wire.k}/${wire.id}`); // here now, or a version at least as new is
+    if (outcome !== 'skipped') engine.refused.delete(`${wire.k}/${wire.id}`);
     if (outcome === 'skipped') continue;
     applied.push({ took, existed, ctx });
     if (outcome === 'partial') partial.push({ took, ctx });
@@ -149,13 +159,14 @@ export function arrivingOrder(engine: Pick<SyncEngine, 'numbers'>, incoming: { a
 }
 
 /** Writes one unit when it is newer than the version here; its index row in the same transaction (after the write for a kind read through the keychain). */
-async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boolean): Promise<Outcome | { failed: string }> {
+async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boolean): Promise<Outcome | { failed: string } | { refused: string }> {
   const local = engine.units.get(wire.k, wire.id);
   const kind = engine.kinds.get(wire.k)!;
   const hash = (state: State) => hashOf(kind.compared ? kind.compared(state) : state);
   const isGone = (state: State | null) => state === null || Boolean(kind.removal?.(state)); // a removal, plain or with its state (Kind.removal)
   if (local && arrivingOrder(engine, wire, local) <= 0) return 'skipped'; // here already, or older than the one here
   const key = `${wire.k}/${wire.id}`;
+  if (engine.refused.get(key) === wire.v) return 'skipped'; // refused at this very version before (Refused)
   if (local && (isGone(wire.s) ? local.gone : !local.gone && local.h === hash(wire.s!))) { // the same state under another version (both held it before the sync): only the version moves
     engine.units.put(wire.k, wire.id, { v: wire.v, at: wire.at, gone: local.gone, h: local.h });
     return 'skipped';
@@ -184,7 +195,7 @@ async function applyOne(engine: SyncEngine, wire: Wire, ctx: Ctx, existed: boole
       return outcomeOf(written);
     });
   } catch (error) {
-    return { failed: errorText(error) };
+    return error instanceof Refused ? { refused: errorText(error) } : { failed: errorText(error) };
   } finally {
     engine.quiet.delete(key);
   }
