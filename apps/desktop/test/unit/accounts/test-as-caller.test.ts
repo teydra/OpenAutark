@@ -37,7 +37,7 @@ async function vaultSetup(mode: 'secure' | 'trust' = 'secure') {
   const secrets = {
     save: async () => ({ id: 'unused' }),
     remove: () => undefined,
-    read: vaultReader((id, agentId) => vault.use(id, agentId), SYSTEM_ID), // the same wiring as compose/services.ts
+    read: vaultReader((id, agentId) => vault.use(id, agentId), SYSTEM_ID, () => false), // the same wiring as compose/services.ts
   };
   const requests: Array<{ host: string; key: string | undefined }> = [];
   const keys = new Map<string, string>();
