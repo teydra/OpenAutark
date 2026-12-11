@@ -23,13 +23,14 @@ export function playbackId(info: Pick<MediaInfo, 'fileId' | 'previewFileId'>): s
 }
 
 /**
- * 11.12.2026: the one quiet line under a player that plays a light copy off the desktop (a phone could not play the original whole):
- * why it is a light version, and how to get the full file - the Save button beside it, or the PC when this page cannot save a file
- * that big (media-save.ts cantSave; the limit's number stays in lib/files.ts, not here). `saveLabel`: the button's own words.
+ * 11.12.2026: the one quiet line under a player that plays a light copy off the desktop: that it is a light version (every
+ * video of some size gets one, also one that would play whole – so it never says "too big"), and how to get the full file:
+ * the Save button by its own words (`saveLabel`), or, when this page cannot save a file that big, media-save.ts cantSave's own
+ * sentence with its way out (`cantSaveText`, '' when it can) – one home for the limit and its words.
  */
-export function lightCopyLine(size: number, canSave: boolean, saveLabel: string): string {
-  const why = `This video is ${fileSize(size)} – too big to play whole here, so this is a light version.`;
-  return canSave ? `${why} For the full file, tap ${saveLabel}.` : `${why} For the full file, open it on your PC.`;
+export function lightCopyLine(size: number, cantSaveText: string, saveLabel: string): string {
+  const why = `This is a light version of the ${fileSize(size)} video, so it plays smoothly here.`;
+  return cantSaveText ? `${why} ${cantSaveText}` : `${why} For the full file, tap ${saveLabel}.`;
 }
 
 /** The versions of one render share this key: the file name without its folder, extension and version marks. */

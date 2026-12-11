@@ -12,24 +12,34 @@ const MB = 1024 * 1024;
 /** A phone app on the link, with no native port (the S9 test): its limit is PHONE_FILE_MAX. */
 const phone = { link: () => true, port: () => false, appMax: () => PHONE_FILE_MAX };
 
-test('a video too big for the phone link (123.1 MB, Sara 0.3.53) says why it is a light version and sends the person to the PC, with no Save button promised', () => {
+test('a video too big for the phone link (123.1 MB, a tester on 0.3.53) says it is a light version and gives cantSave\'s own way out, with no Save button promised', () => {
   const size = 123.1 * MB;
-  const canSave = cantSave(size, phone, true) === '';
-  assert.equal(canSave, false, 'the same check that hides the Save button');
-  const line = lightCopyLine(size, canSave, 'Save to phone');
-  assert.equal(line, 'This video is 123.1 MB – too big to play whole here, so this is a light version. For the full file, open it on your PC.');
+  const no = cantSave(size, phone, true);
+  assert.notEqual(no, '', 'the same check that hides the Save button');
+  const line = lightCopyLine(size, no, 'Save to phone');
+  assert.equal(line, `This is a light version of the 123.1 MB video, so it plays smoothly here. ${no}`);
+  assert.match(line, /Open it on your PC/, 'the way out comes whole from media-save.ts');
   assert.ok(!line.includes('Save to phone'), 'no button that would fail');
 });
 
 test('a light copy of a video the phone can save points to the Save button by its own words', () => {
   const size = 60 * MB;
-  const canSave = cantSave(size, phone, true) === '';
-  assert.equal(canSave, true);
-  assert.equal(lightCopyLine(size, canSave, 'Save to phone'), 'This video is 60.0 MB – too big to play whole here, so this is a light version. For the full file, tap Save to phone.');
-  assert.match(lightCopyLine(size, canSave, 'Download'), /tap Download\.$/, 'a browser says Download');
+  assert.equal(cantSave(size, phone, true), '');
+  assert.equal(lightCopyLine(size, '', 'Save to phone'), 'This is a light version of the 60.0 MB video, so it plays smoothly here. For the full file, tap Save to phone.');
+  assert.match(lightCopyLine(size, '', 'Download'), /tap Download\.$/, 'a browser says Download');
 });
 
-test('the line holds no second copy of the limit', () => {
+test('a normal clip that gets a light copy is never called too big (Vera #642: every video of 6 MB+ over 4 Mbit/s gets one, and they all play)', () => {
+  for (const size of [10 * MB, 60 * MB, 123.1 * MB]) {
+    const line = lightCopyLine(size, cantSave(size, phone, true), 'Save to phone');
+    assert.doesNotMatch(line, /too big to play/);
+    assert.match(line, /^This is a light version of the [\d.]+ MB video, so it plays smoothly here\./);
+  }
+});
+
+test('the line keeps no second copy of the limit: its only number past the size is the one cantSave writes', () => {
   const limit = String(Math.round(PHONE_FILE_MAX / MB));
-  for (const canSave of [true, false]) assert.ok(!lightCopyLine(123.1 * MB, canSave, 'Save to phone').includes(`${limit} MB`));
+  assert.ok(!lightCopyLine(123.1 * MB, '', 'Save to phone').includes(`${limit} MB`));
+  const no = cantSave(123.1 * MB, phone, true);
+  assert.equal(lightCopyLine(123.1 * MB, no, 'Save to phone').replace(no, '').includes(`${limit} MB`), false);
 });

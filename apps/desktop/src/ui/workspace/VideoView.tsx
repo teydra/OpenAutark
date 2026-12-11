@@ -111,7 +111,7 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
   return (
     <div class="pane-view pane-video" {...menu}>
       <div class="pane-stage">{stage}</div>
-      {clip?.size !== undefined && playId !== clip.fileId && platform !== 'desktop' && <p class="pane-light-note">{lightCopyLine(clip.size, !cantSave(clip.size), saveLabel())}</p>}
+      {clip?.size !== undefined && playId !== clip.fileId && platform !== 'desktop' && <p class="pane-light-note">{lightCopyLine(clip.size, cantSave(clip.size), saveLabel())}</p>}
       <div class="pane-foot">
         {versions.length > 1 && (
           <div class="pane-video-versions" role="group" aria-label="Versions">
