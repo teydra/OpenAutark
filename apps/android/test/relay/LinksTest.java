@@ -1,7 +1,8 @@
 // Owns: the phone's links to all PCs of its company on a host JVM (B-084 M1) with fake channels – every online PC gets
 // one (at most PcLinks.CAP), the page uses the first channel up and stays on it while it is open (owner 27.11.2026: no
 // PC picker, no PC outranks another), moves at once when its PC drops, a PC that refused the page is passed
-// over while another has not (each refuses once, the page never circles), a failed PC waits its backoff (short while
+// over while another has not (each refuses once, the page never circles), a PC whose link protocol is below another
+// linked PC's is behind and passed over the same way – also when the page sits on it (11.12.2026), a failed PC waits its backoff (short while
 // the app is in front), and the pin comparison behind updatePcs.
 // Never: a real tunnel or handshake (ReconnectTest and a phone do that).
 package com.teydralab.autark.android.relay;
@@ -27,6 +28,7 @@ public final class LinksTest {
         firstStays();
         failover();
         refusals();
+        behind();
         cap();
         retry();
         flapping();
@@ -115,6 +117,68 @@ public final class LinksTest {
         links.refuse("office");
         check(links.pick(order) == office, "each PC refuses at most once: no circling, the page stays");
         check(!links.refuse(null), "no page PC: nothing to refuse");
+    }
+
+    /**
+     * 11.12.2026 (S9 on 0.3.54, its page on a laptop at 0.3.51 – link protocol 3 against the other PCs' 4): a linked PC whose
+     * welcome names a lower link protocol than another linked PC's is behind and counts like a refused one – passed over while
+     * a PC that is not behind is linked, also when the page already sits on it; every PC behind alike: nothing moves.
+     */
+    private static void behind() {
+        List<String> order = Arrays.asList("old", "new", "newer");
+        PcLinks<Fake> links = links();
+        Fake old = new Fake("old"), current = new Fake("new");
+        links.put("old", old, 0, 3);
+        check(links.pick(order) == old, "only a PC that is behind is linked: the page uses it");
+        links.put("new", current, 0, 4);
+        check(links.pick(order) == current && "new".equals(links.usedPc()), "the page sits on the PC that is behind: it moves to the current one");
+        check(links.pick(order) == current && links.pick(order) == current, "and stays there: no circling");
+        Fake newer = new Fake("newer");
+        links.put("newer", newer, 0, 4);
+        check(links.pick(order) == current, "a second current PC does not take the page off the first");
+        current.closed = true;
+        check(links.pick(order) == newer && "newer".equals(links.usedPc()),"the current PC drops: the page goes to the other current one, not back to the old one");
+        PcLinks<Fake> lone = links();
+        Fake current2 = new Fake("new2"), old2 = new Fake("old2");
+        lone.put("old", old2, 0, 3);
+        lone.put("new", current2, 0, 4);
+        lone.pick(Arrays.asList("old", "new"));
+        current2.closed = true;
+        check(lone.pick(Arrays.asList("old", "new")) == old2, "the current PC is gone: the old one is not behind anything, the page uses it");
+        PcLinks<Fake> same = links();
+        Fake a = new Fake("a"), b = new Fake("b");
+        same.put("a", a, 0, 3);
+        same.put("b", b, 0, 3);
+        check(same.pick(Arrays.asList("b", "a")) == b && same.pick(Arrays.asList("a", "b")) == b, "every PC at the same protocol: nothing is behind, the page stays");
+        PcLinks<Fake> all = links();
+        Fake x = new Fake("x"), y = new Fake("y");
+        all.put("x", x, 0, 4);
+        all.put("y", y, 0, 3);
+        check(all.pick(Arrays.asList("y", "x")) == x, "the first pick already passes over a PC that is behind (it is first in the order)");
+        // refused and behind together: a refusal outweighs being behind, and nothing circles
+        PcLinks<Fake> both = links();
+        Fake behindPc = new Fake("behind"), newPc = new Fake("new3");
+        both.put("behind", behindPc, 0, 3);
+        both.put("new3", newPc, 0, 4);
+        List<String> two = Arrays.asList("behind", "new3");
+        check(both.pick(two) == newPc, "behind loses to current");
+        both.refuse("new3");
+        check(both.pick(two) == behindPc, "the current PC refused the page: the one that is behind but accepts it takes the page");
+        both.refuse("behind");
+        check(both.pick(two) == behindPc, "both refused: the page stays where it is");
+        both.pick(two);
+        check(both.pick(two) == behindPc && "behind".equals(both.usedPc()), "still no circling");
+        PcLinks<Fake> refusedOld = links();
+        Fake o = new Fake("o"), n = new Fake("n");
+        refusedOld.put("o", o, 0, 3);
+        refusedOld.put("n", n, 0, 4);
+        refusedOld.refuse("o");
+        check(refusedOld.pick(Arrays.asList("o", "n")) == n, "refused and behind: passed over for the current PC");
+        PcLinks<Fake> unknown = links();
+        Fake u = new Fake("u"), k = new Fake("k");
+        unknown.put("u", u, 0); // a PC whose protocol is not known (0)
+        unknown.put("k", k, 0, 4);
+        check(unknown.pick(Arrays.asList("u", "k")) == k, "a PC that named no protocol is behind one that named one");
     }
 
     private static void cap() {
