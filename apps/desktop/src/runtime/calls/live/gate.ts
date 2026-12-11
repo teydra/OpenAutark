@@ -32,6 +32,7 @@ import { FLOOR_ABOUT_CHARS, LISTENER_MAX_BIDS, type ListenerAnswer } from '../..
 import type { Clock } from '../../contracts.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
+import { PAID_FALLBACK_OFF } from '../../accounts/paid-lock.ts';
 import type { GateInput } from './gate-prompt.ts';
 import { addressesEveryone, namedAgents } from './names.ts';
 import { personSource } from './stop-detector.ts';
@@ -309,10 +310,11 @@ export class Gate {
    * An ask that failed because no model can answer it ('unavailable': no usable account, or paid use off – Sara's F3 run,
    * 11.12.2026: every ask failed in 25 ms and the call card said nothing). The first time in a call: one log line and the
    * call's floor is let go – today's floor-off call, where the lead keeps speaking and a name said still brings its agent in.
-   * True for that failure, so the caller does not log it again.
+   * True for that failure, so the caller does not log it again. A plain 'unavailable' (a provider blip) is not it: the floor
+   * stays and the next ask tries again (Vera on #680).
    */
   private modelGone(callId: string, error: unknown): boolean {
-    if (!(error instanceof WorkforceError) || error.code !== 'unavailable') return false;
+    if (!noModel(error)) return false;
     if (this.noModel.has(callId)) return true;
     this.noModel.add(callId);
     this.deps.log.info('gate: no model for the gate – this call goes on without the floor', { callId, error: String(error) });
@@ -348,4 +350,10 @@ export class Gate {
     if (!last || now - last.at > MISS_WINDOW_MS || named.every((agentId) => last.pick.includes(agentId))) return;
     this.deps.log.info('gate miss', { callId, picked: last.pick, named, afterMs: now - last.at });
   }
+}
+
+/** No model can answer the gate until the setup changes: paid use is off (the cost lock) or no model fits (details.setup). */
+function noModel(error: unknown): boolean {
+  if (!(error instanceof WorkforceError) || error.code !== 'unavailable') return false;
+  return error.details?.reason === PAID_FALLBACK_OFF || error.details?.setup === true;
 }

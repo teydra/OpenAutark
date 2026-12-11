@@ -81,7 +81,7 @@ test('one agent: with the default on there is no floor, no floor input and no Lu
 });
 
 test('the gate has no model (unavailable, paid use off): the call lets its floor go, says so once, asks no more, keeps the voice and still brings in a named agent', async (t) => {
-  const c = groupCall(undefined, async () => { throw new WorkforceError('unavailable', 'Paid use is off (paid_fallback_off)'); });
+  const c = groupCall(undefined, async () => { throw new WorkforceError('unavailable', 'Paid use is off.', { details: { reason: 'paid_fallback_off' } }); });
   t.after(() => stopGate(c.s.services));
   assert.ok(c.entry.state.floor);
   const seq = c.entry.state.seq;
@@ -111,4 +111,26 @@ test('a failed ask that is not "no model" keeps the floor and is logged as befor
   await c.s.flush();
   assert.ok(c.entry.state.floor);
   assert.equal(c.lines.filter((line) => line.message === 'gate: luna failed').length, 1);
+});
+
+test('no model fits the gate (unavailable, setup): the call lets its floor go once', async (t) => {
+  const c = groupCall(undefined, async () => { throw new WorkforceError('unavailable', 'No connected model is suitable.', { details: { setup: true } }); });
+  t.after(() => stopGate(c.s.services));
+  c.sink.heard('Wann liefern wir?', 'person-mic');
+  await c.s.flush();
+  assert.equal(c.entry.state.floor, undefined);
+  assert.equal(c.lines.filter((line) => line.message.startsWith('gate: no model')).length, 1);
+});
+
+test('a plain "unavailable" (a provider blip) keeps the floor, logs the failed ask and asks again next time', async (t) => {
+  const c = groupCall(undefined, async () => { throw new WorkforceError('unavailable', 'Claude Code stopped unexpectedly.'); });
+  t.after(() => stopGate(c.s.services));
+  c.sink.heard('Wann liefern wir?', 'person-mic');
+  await c.s.flush();
+  assert.ok(c.entry.state.floor, 'the floor stays');
+  assert.equal(c.lines.filter((line) => line.message.startsWith('gate: no model')).length, 0);
+  assert.equal(c.lines.filter((line) => line.message === 'gate: luna failed').length, 1);
+  c.sink.heard('Und der Server?', 'person-mic');
+  await c.s.flush();
+  assert.equal(c.asks(), 2, 'the next moment asks again');
 });
