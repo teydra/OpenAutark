@@ -67,7 +67,7 @@ import { CLAUDE_EXIT_GRACE_MS, runCli } from '../../accounts/cli.ts';
 import { ClaudeStatus, USER_SETTINGS_ONLY } from './status.ts';
 import { HUB_SERVER } from './stream.ts';
 import { claudeModels, cliModel, rememberWindows } from './models.ts';
-import { ERR, contextText, sameFolder } from '../shared.ts';
+import { ERR, contextText, sameFolder, declinedError } from '../shared.ts';
 import { purgeHistories } from './purge.ts';
 import { claudeDown, providerDownMessage } from '../provider-outage.ts'; // B-059 #184
 import { billingError } from '../billing.ts'; // 06.12.2026
@@ -263,7 +263,7 @@ export class ClaudeEngine implements Engine {
       }
       // 19.11.2026 (Vera, company-2: Sonnet declined her history six turns in a row, each renewal on the same model): the model's
       // safeguards declined – a model outage, never the account's (details.local: no cooling); turn.ts leaves this model out of the turn.
-      if (parser.declined()) return { ...result, session: undefined, stop: 'error', error: { ...ERR.unavailable('This model declined the conversation (its safeguards); another model takes it.'), details: { local: true, declined: true } } };
+      if (parser.declined()) return { ...result, session: undefined, stop: 'error', error: declinedError(parser.declinedCategory()) };
       // B-059 #184: the API overloaded or unreachable is an outage of the account (provider-outage.ts).
       if (claudeDown(s.assistantError, s.errorText)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('Anthropic')) };
       const failed: EngineTurnResult = { ...result, stop: 'error', error: ERR.failed() };

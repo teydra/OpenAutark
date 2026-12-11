@@ -235,7 +235,7 @@ function ranText(split: Split, found: PartRun | undefined): string {
   const [first] = found.switches;
   if (!first) return ` · ${run.model}${at(run.effort)}`;
   const lastSet = found.switches.findLastIndex((step) => step.reason === IN_TURN);
-  const why = (step: Switch) => (step.reason === IN_TURN ? 'switched inside its turn' : step.reason === 'limit' ? 'usage limit'
+  const why = (step: Switch) => (step.reason === IN_TURN ? 'switched inside its turn' : step.reason === 'limit' ? 'usage limit' : step.reason === 'declined' ? 'declined'
     : step.stalled ? 'the engine stopped responding' : 'the engine was unavailable');
   const legs = found.switches.map((step, n) => {
     const to = step.reason !== IN_TURN && step.from === step.to ? 'on another account' : `${step.to}${at(step.effort ?? (n > lastSet ? run.effort : undefined))}`;
