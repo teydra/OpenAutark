@@ -23,6 +23,7 @@ import { claimable, taken, type Taken } from './access.ts';
 import { moveStatus, takeSetup } from './employee.ts';
 import type { SyncEngine } from './engine.ts';
 import { wakeOnLines } from './line-wake.ts';
+import type { RefusedUnit } from './refusals.ts';
 import { hashOf } from './units.ts';
 import { only, vectorOf } from './vector.ts';
 import { Refused, type Ctx, type Peer, type State, type Wire, type Written } from './kinds/kind.ts';
@@ -81,7 +82,7 @@ type Outcome = 'applied' | 'partial' | 'kept' | 'skipped';
 const outcomeOf = (written: Written): Outcome => (written === 'kept' ? 'kept' : written ? 'partial' : 'applied');
 
 /** 'sync.units': units (applied when they win, then passed on) and, with a complete batch, the sender's claim. */
-export async function receiveUnits(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; failed?: Array<{ k: string; id: string; why: string }> }> {
+export async function receiveUnits(engine: SyncEngine, params: unknown, id: string): Promise<{ seen: Record<string, number>; failed?: Array<{ k: string; id: string; why: string }>; refused?: RefusedUnit[] }> {
   const peer = from(engine, id);
   await engine.stamped;
   const self = engine.self();
@@ -100,6 +101,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
     engine.holes.set(`${wire.k}/${wire.id}`, wire.v); // no claim passes it until it is here (or a newer version is)
     s.log.warn('synced unit not applied', { kind: wire.k, key: wire.id, peer: id, error: why });
   };
+  const refusedNow: RefusedUnit[] = []; // the sender is told (refusals.ts): its person sees which entry was not copied
   const applied: Array<{ took: Taken; existed: boolean; ctx: Ctx }> = [];
   const partial: Array<{ took: Taken; ctx: Ctx }> = [];
   const kept: Wire[] = [];
@@ -111,7 +113,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
     const ctx: Ctx = { s, first: took.wire.f === 1 && !took.person, from: peer, at: wire.at, ...(local ? { local: { v: local.v, at: local.at } } : {}) };
     const existed = engine.kinds.get(wire.k)!.has(wire.id);
     const outcome = await applyOne(engine, took.wire, ctx, existed);
-    if (typeof outcome === 'object' && 'refused' in outcome) { refuse(engine, wire, outcome.refused, id); continue; }
+    if (typeof outcome === 'object' && 'refused' in outcome) { refuse(engine, wire, outcome.refused, id); refusedNow.push({ k: wire.k, id: wire.id, v: wire.v }); continue; }
     if (typeof outcome === 'object') { fail(wire, outcome.failed); continue; }
     engine.holes.delete(`${wire.k}/${wire.id}`); // here now, or a version at least as new is
     if (outcome !== 'skipped') engine.refused.delete(`${wire.k}/${wire.id}`);
@@ -141,7 +143,7 @@ export async function receiveUnits(engine: SyncEngine, params: unknown, id: stri
     if (engine.vectors.raise(self.device.n, claim)) engine.gossip.grew();
     for (const listener of engine.claims) { try { listener(id); } catch (error) { s.log.warn('claim listener failed', { peer: id, error: errorText(error) }); } }
   }
-  return { seen: engine.own(self), ...(failed.length ? { failed } : {}) };
+  return { seen: engine.own(self), ...(failed.length ? { failed } : {}), ...(refusedNow.length ? { refused: refusedNow } : {}) };
 }
 
 /**

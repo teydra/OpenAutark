@@ -125,7 +125,10 @@ export interface SecretFileNotice { id: string; problem: SecretFileProblem; text
 /** A metadata file without a stored value ("value missing"): what the file says. */
 export interface SecretFileEntry { id: string; name: string; purpose?: string; kind: SecretInfo['kind'] | SecretGroupKind; route: string; tags?: string[] }
 
-export interface SecretFolder { missing: SecretFileEntry[]; notices: SecretFileNotice[] }
+/** An entry a linked PC refuses for good (devices/sync/refusals.ts): its id and the names of the PCs it was not copied to. */
+export interface SecretRefused { id: string; devices: string[] }
+
+export interface SecretFolder { missing: SecretFileEntry[]; notices: SecretFileNotice[]; refused: SecretRefused[] }
 
 /** owner 06.12.2026: an input recording's status and its record/replay log for Settings › Secrets – never a point, a label or a count. */
 export interface SecretInputLog { status: 'ready' | 'check'; device: string; app: string; entries: Array<{ at: number; agent: string; device: string; action: 'record' | 'replay' | 'refused' | 'approved'; result: string }> }
