@@ -98,8 +98,10 @@
 /* ---------------------------------------------------------------- the use rows: [label + hint] [provider] [model] [action], one width each */
 .use-row .set-row-text { flex-basis: 170px; }
 .use-row > .set-row-control { flex: none; flex-wrap: nowrap; }
-.use-row .set-row-control > .set-select { flex: none; width: 150px; }
-.use-row .set-row-control > .set-select + .set-select, .use-row .set-row-control > .set-select + .use-name { flex: none; width: 170px; }
+/* the two selects + the 112px slot leave the text column ≥ 250px in the 680px group: a hint of up to ~75 characters fits its 2 reserved
+   lines whole (at 150 + 170 the column was ~212px and five hints needed 3 lines: clipped, 3.1.234) */
+.use-row .set-row-control > .set-select { flex: none; width: 130px; }
+.use-row .set-row-control > .set-select + .set-select, .use-row .set-row-control > .set-select + .use-name { flex: none; width: 150px; }
 @container (max-width: 620px) {
   .use-row > .set-row-control { flex: 1 1 100%; flex-wrap: wrap; justify-content: flex-start; margin-left: 0; }
   .use-row .set-row-control > .set-select, .use-row .set-row-control > .set-select + .set-select, .use-row .set-row-control > .set-select + .use-name { flex: 1 1 140px; width: auto; }
