@@ -747,7 +747,9 @@ public final class UseService extends AccessibilityService {
             UseState.Refusal refused = state.read(step);
             if (refused != null) throw new UseError(refused.code, refused.message);
             if (aside && state.ownsBubble(step)) bubble.stepAside(on && (keyguard || auth));
-            wrote = !place && state.takeWrote(step);
+            // A phone.wait is reading (3.4.13): the AI waits for the person, so the bubble they write in stays – each read renews its time.
+            if (Boolean.TRUE.equals(args.get("waiting")) && !place && state.ownsBubble(step)) bubble.waiting();
+            wrote =!place && state.takeWrote(step);
         }
         Map<String, Object> seen = Json.map("interactive", on, "locked", keyguard, "biometric", auth, "pkg", pkg, "title", label);
         if (wrote) seen.put("wrote", true);

@@ -49,7 +49,7 @@ export function phoneProbe(driver: Reader, serial: string | undefined, wait: Pho
 export async function waitForPhone(driver: Reader, serial: string | undefined, wait: PhoneWait, step: PhoneStepOptions = {}, clock?: WaitClock): Promise<WaitResult> {
   validatePhoneWait(wait);
   let last: PhoneState | undefined;
-  const probe = phoneProbe(driver, serial, wait, step, (state) => { last = state; }, true);
+  const probe = phoneProbe(driver, serial, wait, { ...step, waiting: true }, (state) => { last = state; }, true);
   const { met, afterMs } = await waitUntil(probe, { timeoutMs: 1000 * (wait.timeoutS ?? 60), signal: step.signal, clock });
   if (met && last?.wrote) return { met: false, afterMs, state: last, wrote: true };
   return { met, afterMs, state: last };

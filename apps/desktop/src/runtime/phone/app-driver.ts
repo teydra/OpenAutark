@@ -157,7 +157,7 @@ export class AppPhones implements PhoneDriver {
 
   async state(serial?: string, step?: PhoneStepOptions, aside = false): Promise<PhoneState> {
     const device = this.pick(serial);
-    const sample = await this.ask(device, 'state', { aside }, step, 6_000).catch((error: unknown) => {
+    const sample = await this.ask(device, 'state', { aside, ...(step?.waiting ? { waiting: true } : {}) }, step, 6_000).catch((error: unknown) => {
       if (error instanceof WorkforceError && /^Unknown step state\b/i.test(error.message)) {
         throw new WorkforceError('unavailable', 'Waiting needs a newer Autark website build on this phone.');
       }
