@@ -56,17 +56,16 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
-import { excerpt } from '../../shared/text/chat-names.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { lineTarget, postLine, type ChatLevel } from './chat-line.ts';
 import { quotedTags, type InlineSeen } from './chat-quoted.ts';
 import { idleMarks, markedAt, stripIdle, tidy } from './idle-mark.ts';
-
-import { lineList, linesSince, type NewLine } from './pre-send.ts';
+import { heldNote, heldWakeNote, linesSince, type NewLine } from './pre-send.ts';
+import { refusalText } from './declined.ts';
 
 export { asks, todos, type ChatLevel } from './chat-line.ts';
-export type { NewLine } from './pre-send.ts';
+export { heldNote, heldWakeNote, type NewLine } from './pre-send.ts';
 export { stripIdle };
 
 /** One addressed block: its chats, level, files (workspace paths, file ids or stored-at paths) and text. */
@@ -162,14 +161,6 @@ export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only 
 /** One block as the outbox knows it: posted once per run into each of its chats. */
 const blockKey = (block: ChatBlock) => `${block.level}|${block.to.join(',')}|${block.body}`;
 
-/** 06.12.2026: the line the running turn reads when its block to `to` is held (its own voice). */
-export const heldNote = (to: string, lines: readonly NewLine[]) =>
-  `My <chat to="${to}"> block is held: since my turn began, others wrote there – ${lineList(lines)}. If mine still adds something, I write it anew (or the same words again) and it goes out; if not, I let it go.`;
-
-/** 06.12.2026: the wake note when the turn could no longer be told – the lines stand in that chat above it. */
-export const heldWakeNote = (to: string, body: string) =>
-  `My <chat to="${to}"> block from the end of my last turn was held: others wrote there meanwhile, after what I had seen. It said: "${excerpt(body, 1500)}". If it still adds something to what is there now, I write it anew; if not, I end with only <idle/>.`;
-
 /** The outbox of one run: posts each block once, as soon as it is complete. */
 export class ChatOutbox {
   /** Chats this run posted into, in order (the run's visibility reads it). */
@@ -180,6 +171,7 @@ export class ChatOutbox {
   readonly untold: string[] = [];
   /** The blocks to the call's chat (`skip`) it left out, in order – also those of a mid-turn text; the turn's end joins them to its call line. */
   readonly held: ChatBlock[] = [];
+  private readonly refusing: Array<{ block: ChatBlock; live: boolean; key: string; source: 'stream' | number }> = [];
   private readonly seen = new Set<string>();
   /** Explicit rejections, not failed attempts or delivered messages. */
   private readonly refused = new Set<string>();
@@ -304,6 +296,16 @@ export class ChatOutbox {
     }).catch(later);
   }
 
+  /** ★2: the blocks that only refused, held till the turn's end – posted as written (`post`), else dropped; their words for the run log. */
+  refusals(post: boolean): string[] {
+    const taken = this.refusing.splice(0);
+    for (const { block, live, key, source } of post ? taken : []) {
+      if (this.skip && block.to.includes(this.skip)) this.held.push(block);
+      this.queue = this.queue.then(() => this.post(block, live, key, source));
+    }
+    return taken.map(({ block }) => block.body);
+  }
+
   /** Waits for every post started so far. */
   async done(): Promise<void> {
     await this.queue;
@@ -324,6 +326,8 @@ export class ChatOutbox {
         this.heldKeys.delete(key);
       }
       this.seen.add(key);
+      // 10.12.2026 (★2, agents/declined.ts): a block that only refuses waits for the turn's end – another model's answer may take its place.
+      if (refusalText(block.body)) { this.refusing.push({ block, live, key, source }); continue; }
       // 30.11.2026 (feedback CC08DBC5): an address that cannot be read is told, never dropped in silence.
       if (!block.to.length) { this.note(UNREADABLE_NOTE, live); continue; }
       // 20.11.2026 (feedback 33b2e3af): a block that only imitates a call ("[ran …]") never reaches a chat, like a final text.

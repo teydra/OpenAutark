@@ -28,7 +28,7 @@ import { RpcError } from './rpc.ts';
 import type { CodexServer } from './server.ts';
 import { APPROVAL_METHODS, approvalResponse, declineUserInput, refusalSteer, type CodexSecure } from './approvals.ts';
 import { turnPermissions, type TurnAccess } from './isolation.ts';
-import { ERR, ToolNames, contextText, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson } from '../shared.ts';
+import { ERR, ToolNames, contextText, isRecord, nearestEffort, num, outputImages, outputText, safeCall, str, tryJson, declinedError } from '../shared.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { normalizeCodexLimits } from '../../accounts/limits.ts';
 import { boundOutput } from '../output.ts';
@@ -419,6 +419,7 @@ export async function runCodexTurn(args: {
     if (info === 'usageLimitExceeded' || info === 'rateLimitExceeded') return { ...result, stop: 'limit', error: ERR.limit(undefined, { reason: info }) };
     if (info === 'unauthorized') return { ...result, stop: 'error', error: ERR.unavailable('Codex is not signed in for this account.') };
     const said = isRecord(error) ? String(error.message ?? '') : lastError?.message;
+    if (info === 'cyberPolicy' || /flagged (for|as) (potential|possible)|violat\w+ (our |the )?usage polic/i.test(said ?? '')) return { ...result, stop: 'error', error: declinedError(info === 'cyberPolicy' ? 'cyber' : undefined) };
     if (billingText(said) || (typeof info === 'string' && /payment|billing/i.test(info))) return { ...result, stop: 'error', error: billingError('OpenAI', said) }; // 06.12.2026: a payment problem of the plan
     if (info === 'contextWindowExceeded') return { ...result, stop: 'error', error: { code: 'conflict', message: 'The conversation is too long for this session.', details: { rebase: true } } };
     if (codexDown(info)) return { ...result, stop: 'error', error: ERR.unavailable(providerDownMessage('OpenAI')) }; // B-059 #184: an outage, not a model failure

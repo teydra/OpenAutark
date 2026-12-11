@@ -27,7 +27,7 @@ import { watchPages } from '../root/pages.ts';
 import { fixedKeyCipher, SecretVault } from '../secrets/service.ts';
 import { createSecurity } from '../security/service.ts';
 import { securityTopics } from '../security/topics.ts';
-import { vaultRefusal } from '../security/policy.ts';
+import { isPayment, vaultRefusal } from '../security/policy.ts';
 import { Blobs } from '../files/store.ts';
 import { needBlob, onArrival } from '../devices/sync/blobs.ts';
 import { relayNotification } from '../devices/sync/notify.ts';
@@ -300,7 +300,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
     chatModel: (account, listed) => chatModelFor(services(), account, listedModels(priors, account, engineFor(account.provider)!, listed)),
     secrets: {
       save: async (input) => ({ id: (await secrets.save(input)).id }),
-      read: vaultReader((id, agentId) => secrets.use(id, agentId), SYSTEM_ID), // for an agent (`as`) the vault judges it like any tool's handle
+      read: vaultReader((id, agentId) => secrets.use(id, agentId), SYSTEM_ID, (id) => { const entry = secrets.entry(id); return entry !== undefined && isPayment(entry); }), // for an agent (`as`) the vault judges it like any tool's handle; card data is never a model key
       remove: (id) => secrets.remove(id),
       has: (id) => db.get('SELECT 1 AS present FROM secrets WHERE id = ?', [id]) !== undefined, // Konrad #1453: a key account whose entry is gone
     },

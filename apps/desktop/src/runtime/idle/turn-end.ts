@@ -43,7 +43,7 @@ export interface EndedTurn {
 }
 
 /** What the table reads of a turn's outcome; a crash is { status: 'failed', error }, a turn released or never started 'interrupted'. */
-export type IdleOutcome = Pick<TurnOutcome, 'status' | 'idle' | 'worked' | 'unanswered' | 'call' | 'error'>;
+export type IdleOutcome = Pick<TurnOutcome, 'status' | 'idle' | 'worked' | 'unanswered' | 'call' | 'error' | 'declined'>;
 
 /** The decision table of the header for a turn that ended. Never throws: a turn's bookkeeping goes on. */
 export function turnEnded(services: RuntimeServices, turn: EndedTurn, outcome: IdleOutcome): void {
