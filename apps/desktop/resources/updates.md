@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.55
+Calls: in a call with several AIs, they now take turns by default – one speaks at a time. A profile that set calls.floor.mode itself keeps its choice. If the small model that decides the turns cannot run (no usable model, or paid use is off), the call goes on as before for the rest of that call: the first AI keeps speaking, and an AI you name by name still comes in; the log says so once. Nothing from an older version has to be repaired.
+
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
 Secure mode: when it holds a step, the AI now also learns where to change it (Settings › Security), hears the full reason once in a chat per turn – later held steps in that turn get a short "same as above", and another AI in the same group still hears it in full – and still gets the reason after you click No. A chat id written with a leading "ch_" now finds the chat. Nothing from an older version has to be repaired.

@@ -95,4 +95,5 @@ export interface FloorSettings {
   /** off: calls behave as before the floor (the pass still picks who comes in). */
   mode: 'on' | 'off';
 }
-export const FLOOR_SETTINGS_DEFAULT: FloorSettings = { mode: 'off' };
+/** On since 0.3.55 (F3, 0.3.53: 0 of 119 cut voices were another agent's); a profile that set it keeps its choice. Read only through this one. */
+export const FLOOR_SETTINGS_DEFAULT: FloorSettings = { mode: 'on' };
