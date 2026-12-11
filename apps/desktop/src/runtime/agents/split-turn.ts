@@ -30,6 +30,7 @@
 // Owns: those split rules of the pipeline. Never: runs or stops a turn, touches the parent's session, ledger or chat
 // cursor (F26: only the part's own copy of that ledger is condensed), or decides a split's lifecycle (runtime/splits/service.ts does).
 
+import { isDeclined } from '../engines/shared.ts';
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
 import type { SplitRunEnd } from '../contracts/splits.ts';
 import type { Engine } from '../engines/types.ts';
@@ -241,7 +242,7 @@ function splitEnd(services: RuntimeServices, request: TurnRequest, attempt: Atte
   const error = status === 'interrupted'
     ? (kind ? 'The split was cut off.' : 'The engine interrupted the split.')
     : result.error?.message ?? (result.stop === 'limit' ? 'A usage limit was reached.' : 'The turn failed.');
-  const retryable = known && result.error?.details?.setup !== true;
+  const retryable = known && result.error?.details?.setup !== true && !isDeclined(result.error);
   // A usage limit (or the provider refusing for one): it waits for an account instead of using its retry at once (splits/holds.ts).
   // 30.11.2026: so does a turn the cost lock cut or refused (accounts/paid-lock.ts).
   const wait = status !== 'interrupted' && retryable && (result.stop === 'limit' || result.error?.code === 'rate_limited' || isPaidLock(result.error));
