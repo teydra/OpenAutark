@@ -119,8 +119,8 @@ routing.work  routing.decision  routing.voice  routing.stt  routing.tts  routing
 routing.image  routing.video  routing.music  routing.sound  routing.embeddings
 ```
 
-- `routing.tts` is the voice that reads replies aloud and speaks in calls on this PC; `routing.speech` is the voice media.speak
-  makes audio with (voiceovers, narration). While `routing.speech` is `"auto"` it speaks with `routing.tts`'s choice, so a
+- `routing.tts` (Settings: Text to speech) is the voice that reads replies aloud and speaks in calls on this PC; `routing.speech`
+  (Settings: Voiceovers) is the voice media.speak makes audio with (voiceovers, narration). While `routing.speech` is `"auto"` it speaks with `routing.tts`'s choice, so a
   good voice for content without it on calls is `routing.speech` `"google:gemini-3.8-flash-tts"` and `routing.tts` `"local"`.
 
 - The value is `<connection>:<model>`: `"deepinfra:Qwen/Qwen3-Embedding-8B"`. The model need not be on the server's list; a new

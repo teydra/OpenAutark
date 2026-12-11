@@ -57,3 +57,17 @@ test('reopening a finished task clears completedAt (it leaves the recently-done 
   h.tasks.finish(cancelled.id, { status: 'dropped' as const, summary: 'Dropped' }, 'human');
   assert.equal(h.tasks.get(cancelled.id)!.completedAt, h.clock.now(), 'cancelling again stamps the new time');
 });
+
+test('clientIdPrefix: only tasks whose dedupe key starts with it, in SQL, not after a capped page', () => {
+  const h = setup();
+  const keyed = (title: string, clientId: string) => h.tasks.create({ conversationId: h.chat.id, title, assigneeId: 'ag_ava', createdBy: 'human' }, { clientId });
+  for (let i = 0; i < 3; i += 1) h.make(`Other ${i}`);
+  const ask = keyed('Ask', 'old-data:ask:1');
+  keyed('Recover', 'old-data:recover:1');
+  const restore = keyed('Restore', 'old-data:restore:1:1');
+  h.tasks.finish(restore.id, { status: 'dropped' as const, summary: 'Dropped' }, 'human');
+  assert.deepEqual(h.tasks.list({ clientIdPrefix: 'old-data:ask:', limit: 1 }).map((task) => task.id), [ask.id], 'the limit counts only keyed tasks');
+  assert.deepEqual(h.tasks.list({ clientIdPrefix: 'old-data:', status: ['open', 'waiting'] }).map((task) => task.title).sort(), ['Ask', 'Recover']);
+  assert.equal(h.tasks.list({ clientIdPrefix: 'old-data:restore:', status: ['open'] }).length, 0);
+  assert.equal(h.tasks.list({ clientIdPrefix: 'old-data:ask:' }).length, 1, 'a task without a key never matches');
+});

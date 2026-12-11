@@ -1315,7 +1315,7 @@ final class TodoButton {
         field = new EditText(service);
         field.setTextColor(Color.WHITE);
         field.setHintTextColor(Color.argb(150, 255, 255, 255));
-        field.setHint(german ? "Frag oder schreib etwas" : "Ask or write something");
+        field.setHint(german ? "Schreib eine Aufgabe" : "Write a task");
         field.setTextSize(14);
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         field.setMinLines(1);

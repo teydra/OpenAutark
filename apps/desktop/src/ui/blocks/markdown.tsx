@@ -23,6 +23,7 @@ import { pathStart } from '../workspace/path-text.ts';
 import { openLink } from './host.ts';
 import { taskRefExtension, taskRefRenderer } from '../tasks/task-refs.ts';
 import { useTaskChips } from '../tasks/TaskChip.tsx';
+import { wrapsFence } from '../../shared/blocks/wrap.ts';
 
 const marked = new Marked({ gfm: true, breaks: false, async: false });
 
@@ -30,6 +31,8 @@ const marked = new Marked({ gfm: true, breaks: false, async: false });
 marked.use({
   renderer: {
     html(token) { return escapeHtml(token.text); },
+    // A prose fence is marked to wrap (the sanitizer drops its language class); code keeps marked's own markup.
+    code({ text, lang }) { return wrapsFence(lang) ? `<pre data-wrap><code>${escapeHtml(text.replace(/\n$/, ''))}\n</code></pre>\n` : false; },
   },
 });
 // Links, code spans and bare text that hold an absolute path become a file chip with data-path instead of an href.
@@ -84,7 +87,7 @@ const CONFIG = {
   FORBID_TAGS: ['style', 'form', 'button', 'textarea', 'select', 'iframe', 'object', 'embed', 'svg', 'math', 'video', 'audio', 'source', 'link', 'meta', 'base'],
   FORBID_ATTR: ['style', 'class', 'id', 'srcset', 'action', 'formaction'],
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|#|data:image\/)/i,
-  ADD_ATTR: ['data-remote-src', 'data-path', 'data-folder', 'data-dir', 'data-task'],
+  ADD_ATTR: ['data-remote-src', 'data-path', 'data-folder', 'data-dir', 'data-task', 'data-wrap'],
 };
 
 const cache = new Map<string, string>();

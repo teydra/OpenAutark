@@ -130,7 +130,10 @@ test('offline start with a feed cache from 0.3.29/0.3.30: the bundled texts stan
   assert.deepEqual(c.snapshot(), before, 'the cache and its state stay byte for byte: nothing deleted, nothing rewritten');
   const status = texts.status();
   assert.deepEqual([status.texts, status.tasks], [[], []], 'Settings › AI names no feed text or task in use');
-  assert.match(status.error ?? '', /sign/i, 'and says why the feed is off');
+  assert.match(status.off ?? '', /sign/i, 'and says why the feed is off');
+  // 3.1.234 (Sara): being off is a state, not a failed look – Settings › AI showed "The last check did not work" with no way out
+  assert.equal(status.error, undefined, 'no error: nothing failed');
+  assert.match(status.off ?? '', /app update/, 'and says what turns it on');
 });
 
 test('a forged manifest is never fetched or written, by a look or by pullFeed itself', async (t) => {

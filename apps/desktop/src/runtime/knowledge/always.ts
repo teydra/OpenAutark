@@ -15,7 +15,7 @@ import { excerpt } from '../../shared/text/chat-names.ts';
 import { dayName } from '../context/time.ts';
 
 /** The one cap of the whole and described lines that always stand in the prompt; past it each stands by its pointer. */
-export const ALWAYS_CHARS = 3600;
+export const ALWAYS_CHARS = 4000;
 /** A text up to this size stands whole; a longer one by its description. */
 export const WHOLE_CHARS = 1200;
 const DESCRIPTION_CHARS = 300;

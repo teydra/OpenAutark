@@ -229,6 +229,8 @@ export interface EngineModel {
   defaultEffort?: Effort;
   vision?: boolean;
   contextTokens?: number;
+  /** The server's own word that the model can call tools (Ollama /api/show capabilities); absent = it does not say (treated as able). */
+  tools?: boolean;
   hidden?: boolean;
 }
 

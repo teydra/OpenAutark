@@ -17,6 +17,8 @@
 .code-head .icon-button:hover .icon, .code-head .icon-button:focus-visible .icon { opacity: 1; }
 .code-block pre { margin: 0; padding: 0 14px 14px; overflow-x: auto; color: var(--text); font: calc(12px * var(--ui-text, 1))/1.6 var(--mono); white-space: pre; tab-size: 2; }
 .code-block pre code { font: inherit; }
+/* prose in a fence (shared/blocks/wrap.ts) wraps, in a message and in Markdown alike; code keeps its lines and scrolls */
+.code-block pre[data-wrap], .md pre[data-wrap] { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* without a language the copy button floats in the corner instead of taking a row */
 .code-block:has(.code-lang:empty) .code-head { position: absolute; top: 4px; right: 0; height: auto; padding: 0 4px 0 0; }
 .code-block:has(.code-lang:empty) pre { padding: 14px 44px 14px 14px; }

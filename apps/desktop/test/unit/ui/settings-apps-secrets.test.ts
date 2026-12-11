@@ -214,7 +214,7 @@ test('the band\'s right-click menu shows every export path whole and copies the 
   assert.deepEqual(section.items.map((item) => [item.label, item.description]), EXPORT_SOURCES.map(([from, where]) => [from, where]), 'text only, the whole path under each name');
   assert.ok(section.items.every((item) => !item.icon));
   for (const item of section.items) item.onSelect();
-  assert.deepEqual(copied, ['chrome://password-manager/settings', 'edge://wallet/passwords', 'about:logins'], 'Safari and the managers have no address to copy');
+  assert.deepEqual(copied, ['chrome://password-manager/settings', 'edge://settings/autofill/passwords', 'about:logins'], 'Safari and the managers have no address to copy');
   assert.deepEqual(section.items.map((item) => item.hint ?? ''), ['Copy', 'Copy', 'Copy', '', '']);
   assert.ok(EXPORT_SOURCES.some(([, where]) => where.includes('Bitwarden, 1Password, KeePass, LastPass, Dashlane, Proton Pass, NordPass')));
 });

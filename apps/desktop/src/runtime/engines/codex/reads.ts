@@ -78,7 +78,7 @@ export async function checkCodexAccount(server: Pick<CodexServer, 'running' | 'r
   return (await tryWays<AccountCheck>([
     { name: 'running server', skip: () => (server.running ? undefined : 'none runs'), run: () => server.reading(read) },
     { name: 'own process', run: () => server.reading(read) },
-  ])).value;
+  ], { movesOn: (error) => !(error as { missing?: boolean } | undefined)?.missing })).value; // the program is gone (server.ts launch): no other way starts it, the check says so (engine.ts)
 }
 
 /**

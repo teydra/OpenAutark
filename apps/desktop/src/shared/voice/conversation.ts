@@ -299,7 +299,9 @@ export class VoiceSessions {
     if (older) { const tail = unread(chat, message, message.state === 'final' ? speakable(message.body) : ''); if (tail) this.read(chat, message, tail); return; }
     chat.awaiting = false;
     this.clearTimer(chat);
-    if (message.state === 'failed') { this.end(chat, message.meta.error ?? 'The voice reply failed.'); return; }
+    // 3.4.68: a failed answer (the model's HTTP 500 …) is a line of the chat with its Retry, not the call's end: nothing is
+    // awaited any more, the person speaks again in the same call.
+    if (message.state === 'failed') { this.publish(); return; }
     if (chat.pending && !begun) { chat.said = undefined; void this.drain(chat); return; } // the person already spoke again
     const whole = message.state === 'final' ? speakable(message.body) : '';
     const text = unread(chat, message, whole); // KI-Runde 17.11.: what of this answer was not already read while it was written

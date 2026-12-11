@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { SecretFileEntry, SecretGroup, SecretInfo } from '../../../src/shared/model/security.ts';
 import {
-  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, noneSelected, selectedEntries, shownHint, toggled,
+  catalogEntries, deleteEntries, deleteQuestion, entryLine, exportIds, exportNote, noneSelected, refusedLines, selectedEntries, shownHint, toggled,
 } from '../../../src/ui/settings/secret-catalog.ts';
 
 const group = (id: string, label: string, kind: SecretGroup['kind'], route: string): SecretGroup => ({ id, label, kind, route, createdAt: 1 });
@@ -74,4 +74,17 @@ test('Delete asks once, then removes each selected entry with its method and goe
   }, (error) => (error as Error).message);
   assert.deepEqual(calls, ['secrets.deleteGroup g_login', 'secrets.deleteGroup g_card', 'secrets.delete sec_key', 'secrets.delete sec_file']);
   assert.deepEqual(result, { deleted: 3, failure: 'gone already' });
+});
+
+test('an entry a linked PC refuses is named once per PC with the way out: a login without fields says so, another says it could not be stored; a gone entry has no line (23.1.77)', () => {
+  const empty = group('g_empty', 'Example login', 'login', 'logins');
+  const all = catalogEntries([...secrets, field('f_x', empty, 'username', 'text')].filter((info) => info.id !== 'f_x'), [login, card, empty], []);
+  assert.deepEqual(refusedLines([{ id: 'g_empty', devices: ['Example PC'] }], all, secrets), ['1 secret was not copied to Example PC: Example login has no fields – fill it in or delete it.']);
+  assert.deepEqual(refusedLines([{ id: 'sec_key', devices: ['Example PC', 'Other PC'] }], all, secrets), [
+    '1 secret was not copied to Example PC: Deploy key could not be stored there – change it or delete it.',
+    '1 secret was not copied to Other PC: Deploy key could not be stored there – change it or delete it.',
+  ]);
+  assert.deepEqual(refusedLines([{ id: 'sec_gone', devices: ['Example PC'] }], all, secrets), [], 'deleted since: nothing to show');
+  const many = Array.from({ length: 8 }, (_, i) => ({ id: 'sec_key', devices: [`PC ${i}`] }));
+  assert.equal(refusedLines(many, all, secrets).length, 6, 'five lines and one for the rest');
 });

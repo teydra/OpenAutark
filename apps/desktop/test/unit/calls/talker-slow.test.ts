@@ -19,7 +19,7 @@ import { fakeVoice, type FakeSaid } from './voice-fake.ts';
 const SLOW = 30;
 const LIMIT = 120;
 
-function setup(answer: (input: string, index: number) => FakeSaid) {
+function setup(answer: (input: string, index: number) => FakeSaid, route?: { model: string; local: boolean }) {
   const h = harness();
   h.org.add(agent('ag_ben', 'Ben'));
   const chat = h.chats.create({ agentIds: ['ag_ben'], createdBy: HUMAN_ID });
@@ -28,6 +28,7 @@ function setup(answer: (input: string, index: number) => FakeSaid) {
   const log = new CallLog(() => services);
   const callId = log.start(chat.id, { key: 'pc', name: 'Office PC' });
   const fake = fakeVoice(answer);
+  if (route) { const open = fake.opener; fake.opener = (o) => ({ ...open(o), route: () => route }); }
   const talker = new CallTalker({ services: () => services, voice: fake.opener, calls: log, slowMs: SLOW, timeoutMs: LIMIT });
   const say = (body: string): Message => {
     const message = h.chats.send({ conversationId: chat.id, body, authorId: HUMAN_ID, authorKind: 'human', silent: true, speech: { source: 'endpoint', live: true }, meta: { call: { id: callId, participant: 'device:pc', name: 'Office PC' } } });
@@ -36,9 +37,9 @@ function setup(answer: (input: string, index: number) => FakeSaid) {
   };
   const rows = () => h.chats.messages(chat.id, { limit: 50 });
   const program = () => rows().filter((m) => m.authorKind === 'system' && m.kind === 'text').map((m) => [m.authorId, m.body, m.meta.call?.id]);
-  const card = () => rows().filter((m) => m.kind === 'status' && m.meta.status?.type === 'note' && /^Free voice:/.test(m.meta.status.text)).map((m) => [m.authorId, m.meta.status?.text, m.meta.status?.details?.callId]);
+  const card = () => rows().filter((m) => m.kind === 'status' && m.meta.status?.type === 'note' && /^Free voice: its /.test(m.meta.status.text)).map((m) => [m.authorId, m.meta.status?.text, m.meta.status?.details?.callId]);
   const voice = () => rows().filter((m) => m.meta.call?.voice === 'talker').map((m) => m.body);
-  return { ...h, chat, callId, talker, fake, say, program, card, voice };
+  return { ...h, chat, callId, talker, fake, say, program, card, voice, rows };
 }
 
 const after = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -98,4 +99,19 @@ test('a model that fails with an error (a local model out of memory): the call h
   await after(40);
   assert.deepEqual([h.program().map((row) => row[1]), h.card().map((row) => row[1])], [[LATE_LINE.de], [lateNote()]]);
   assert.deepEqual(h.wakeRows().map((wake) => wake.agent_id), ['ag_ben'], 'the agent answers in the chat');
+});
+
+test('a local model slow to its first word: the card names it in the one slow note', async () => {
+  const h = setup(() => ({ stream: 'Ja, gern.', then: 'late', ms: SLOW + 40 }), { model: 'llama3.2:3b', local: true });
+  h.say('Hörst du mich?');
+  await after(SLOW + 100);
+  assert.deepEqual(h.card(), [['ag_ben', slowNote(SLOW, 'llama3.2:3b'), h.callId]]);
+  assert.match(slowNote(SLOW, 'llama3.2:3b'), /^Free voice: its local model \(llama3\.2:3b\) has said nothing for \d+ s – still waiting\.$/);
+});
+
+test('a plan or key model slow to its first word: the card does not name a local model', async () => {
+  const h = setup(() => ({ stream: 'Ja, gern.', then: 'late', ms: SLOW + 40 }), { model: 'big', local: false });
+  h.say('Hörst du mich?');
+  await after(SLOW + 100);
+  assert.equal(h.rows().filter((m) => /local model/.test(m.meta.status?.text ?? '')).length, 0);
 });

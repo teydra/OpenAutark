@@ -9,7 +9,7 @@ import path from 'node:path';
 import { signal } from '@preact/signals';
 import { signInStopped, type Account, type DetectionReport } from '../../../src/shared/model/providers.ts';
 import { accounts } from '../../../src/ui/lib/store.ts';
-import { clearPlanSignInError, planFlow } from '../../../src/ui/onboarding/plan-status.ts';
+import { clearPlanSignInError, planFlow, rowRefusal } from '../../../src/ui/onboarding/plan-status.ts';
 import {
   GOOGLE_ALREADY, INSTALL_WAIT_MS, PLAN_LABELS, SIGN_IN_TEXT, START_WAIT_MS, cliMissing, installTooLong, startPlanSetup, startTooLong,
   type PlanEnv, type PlanProvider, type PlanRpc, type PlanView,
@@ -155,7 +155,7 @@ test('the runtime\'s stop ends the wait with its reason and "Start again"; the c
   const h = harness();
   const flow = startPlanSetup('codex', h.env);
   await until(() => h.focus.size === 1, 'waiting');
-  const text = 'Sign-in stopped after waiting 5 minutes.';
+  const text = 'Sign-in stopped after waiting 5 minutes. Press Start again and use the new link – an older link no longer works.';
   assert.equal(signInStopped(5 * 60_000), text);
   h.failures.value = { acc_new: { message: text, at: 1 } }; // account.sign_in_failed from the runtime's clock
   assert.deepEqual(await flow.done, { ok: false, reason: 'sign-in', message: text });
@@ -344,4 +344,23 @@ test('another provider or a running flow does not clear the stopped line', () =>
   assert.equal(planFlow.value.view, view);
   planFlow.value = { running: null };
   accounts.value = [];
+});
+
+test('the stopped line shows once: the card says it, the account row stays silent for the same line (a tester, 0.3.52)', () => {
+  const stopped = signInStopped(5 * 60_000);
+  const failures = { acc_new: { message: stopped } };
+  const row = { id: 'acc_new', state: 'needs_login' };
+  const card = { provider: 'claude', step: 'sign-in', text: stopped, tone: 'error', accountId: 'acc_new', retry: true } as const;
+  assert.equal(rowRefusal(row, failures, card), undefined, 'the card holds this line: one line, not two');
+  assert.equal(rowRefusal(row, failures, undefined), stopped, 'no card line (a remount, another flow): the row still says why');
+  assert.equal(rowRefusal(row, failures, { ...card, accountId: 'acc_other' }), stopped, 'the card speaks for another account');
+  assert.equal(rowRefusal(row, failures, { ...card, text: 'Reworded later.' }), undefined, 'the card speaks for this account, whatever its words');
+  assert.equal(rowRefusal(row, failures, { ...card, tone: 'ok' }), stopped, 'a card without an error line: the row says why');
+  assert.equal(rowRefusal({ ...row, state: 'ok' }, failures, undefined), undefined, 'a signed-in account shows no old refusal');
+});
+
+test('the stopped line tells the person to press Start again and use the new link (a mail link opened after the stop is dead)', () => {
+  for (const minutes of [5, 15]) {
+    assert.equal(signInStopped(minutes * 60_000), `Sign-in stopped after waiting ${minutes} minutes. Press Start again and use the new link – an older link no longer works.`);
+  }
 });
