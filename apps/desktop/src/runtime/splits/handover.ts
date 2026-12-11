@@ -9,6 +9,7 @@
 //   and the texts of their answers – the one canonical copy of a result (results.ts) – within BYTES.
 // - takeSplits (agents/move.ts arriveHere): writes them here – a group this PC already holds stays unless the incoming one ended
 //   later – and tells the app. 23.1.75: a group the move stopped goes on here: its parts the move cut or kept waiting are put back
+//   while their runs (they travel with them) are within reconcile.ts withinPutBacks – a part that flaps between PCs stays stopped with MOVED_TEXT
 //   (reconcile.ts MOVED_AGAIN, the same put-back as after a restart – no attempt used, the part reads MOVED_NOTE and runs from its
 //   brief again; what it already did before the cut is done twice if it is not repeatable, which its note says) and the group runs
 //   again, so its results wake the agent here as any group's. A part still open in a snapshot of an older release comes in stopped.
@@ -20,7 +21,7 @@ import { SYSTEM_ID } from '../../shared/ids.ts';
 import { ANSWER_ITEM } from '../agents/publishing.ts';
 import { upsert } from '../devices/sync/tables.ts';
 import type { Db } from '../db/database.ts';
-import { MOVED_AGAIN } from './reconcile.ts';
+import { MOVED_AGAIN, withinPutBacks } from './reconcile.ts';
 
 /** Why a part that had not ended stopped when its agent moved (Split.error). */
 export const MOVED_TEXT = 'Stopped: the agent moved to another PC before this part ended.';
@@ -101,18 +102,23 @@ export function takeSplits(s: RuntimeServices, agentId: string, from: string, wi
         const cut = (split: Row) => split.status === 'stopped' && split.error === MOVED_TEXT;
         const resume = group.status === 'stopped' && own.some(cut); // the move stopped it: it goes on here
         upsert(s.db, 'split_groups', resume ? { ...group, status: 'running', ended_at: null } : isOpenGroup(group.status) ? { ...group, status: 'stopped', ended_at: group.ended_at ?? now } : group);
-        for (const split of own) {
-          const unended = OPEN.includes(split.status as typeof OPEN[number]);
-          // Put back like a restart: a part that had started does not count that attempt; one that never started just waits.
-          const again = cut(split) ? { ...split, status: 'pending', ended_at: null, error: Number(split.attempts) > 0 ? MOVED_AGAIN : null, attempts: Math.max(0, Number(split.attempts) - 1) } : undefined;
-          upsert(s.db, 'splits', resume && again ? again : unended ? { ...split, status: 'stopped', ended_at: split.ended_at ?? now, error: MOVED_TEXT } : split);
-        }
-        if (resume) back++;
         const ids = new Set(own.map((split) => split.id));
         for (const run of runs.filter((row) => isRow(row) && row.agent_id === agentId && ids.has(row.split_id) && text(row, 'id') && !held(s.db, 'runs', row.id))) {
           upsert(s.db, 'runs', { ...run, status: FINAL.has(String(run.status)) ? run.status : 'unknown', device_id: from });
           for (const item of items.filter((row) => isRow(row) && row.run_id === run.id && text(row, 'id') && !held(s.db, 'run_items', row.id))) upsert(s.db, 'run_items', item);
         }
+        let resumed = false;
+        for (const split of own) {
+          const unended = OPEN.includes(split.status as typeof OPEN[number]);
+          // Put back like a restart, but only while the part's runs (they travel with it) are within the put-back bound: a part that
+          // flaps between PCs stays stopped with MOVED_TEXT. A part that had started does not count that attempt; one that never started just waits.
+          const runCount = s.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM runs WHERE split_id = ?', [split.id as string])?.n ?? 0;
+          const again = cut(split) && withinPutBacks(runCount) ? { ...split, status: 'pending', ended_at: null, error: Number(split.attempts) > 0 ? MOVED_AGAIN : null, attempts: Math.max(0, Number(split.attempts) - 1) } : undefined;
+          if (again) resumed = true;
+          upsert(s.db, 'splits', resume && again ? again : unended ? { ...split, status: 'stopped', ended_at: split.ended_at ?? now, error: MOVED_TEXT } : split);
+        }
+        if (resume && resumed) back++;
+        else if (resume) upsert(s.db, 'split_groups', group); // every cut part is over its put-back bound: the group stays stopped
         took.add(group.id as string);
       }
     });

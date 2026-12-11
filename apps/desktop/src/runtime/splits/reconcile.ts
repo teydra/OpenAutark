@@ -71,7 +71,12 @@ export function putBack(core: SplitCore, end: SplitRunEnd): boolean {
 
 /** May this part be put back once more without counting an attempt? (PUT_BACKS, counted by its runs). */
 export function mayPutBack(core: SplitCore, split: Pick<Split, 'id'>): boolean {
-  return runsOf(core, split.id).length <= SPLIT_LIMITS.attempts + PUT_BACKS;
+  return withinPutBacks(runsOf(core, split.id).length);
+}
+
+/** The bound itself, for a caller that counts runs another way (handover.ts: the runs that came with a moved part). */
+export function withinPutBacks(runs: number): boolean {
+  return runs <= SPLIT_LIMITS.attempts + PUT_BACKS;
 }
 
 function runsOf(core: SplitCore, splitId: string): Run[] {

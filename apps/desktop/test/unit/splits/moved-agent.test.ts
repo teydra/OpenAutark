@@ -4,8 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MOVED_NOTE } from '../../../src/runtime/splits/reconcile.ts';
+import { MOVED_NOTE, PUT_BACKS } from '../../../src/runtime/splits/reconcile.ts';
 import { MOVED_TEXT, splitsOf, stopForMove, takeSplits } from '../../../src/runtime/splits/handover.ts';
+import { SPLIT_LIMITS } from '../../../src/shared/model/splits.ts';
 import { part, splitAndEnd, world } from './fixture.ts';
 
 const told = (notes: Array<{ text: string }>) => notes.some((note) => note.text === MOVED_NOTE);
@@ -93,4 +94,18 @@ test('only the moved agent\'s own groups are taken', () => {
   assert.equal(takeSplits(next.services, 'ag_ben', 'dev_old', wire), 0);
   assert.deepEqual(next.splits.list({}), []);
   assert.equal(takeSplits(next.services, 'ag_ava', 'dev_old', { groups: 'x' }), 0, 'a malformed answer is ignored');
+});
+
+test('a part that moved more often than the put-back bound stays stopped with MOVED_TEXT', () => {
+  const { old, groupId, second } = movingAva();
+  stopForMove(old.services, 'ag_ava');
+  const wire = JSON.parse(JSON.stringify(splitsOf(old.services, 'ag_ava')));
+  const [run] = wire.runs.filter((row: { split_id: string }) => row.split_id === second);
+  for (let n = 0; n < SPLIT_LIMITS.attempts + PUT_BACKS; n++) wire.runs.push({ ...run, id: `${run.id}_flap${n}` }); // one run per earlier move
+  const next = world({ partsAtOnce: 1 });
+  assert.equal(takeSplits(next.services, 'ag_ava', 'dev_old', wire), 1);
+  const group = next.splits.list({ groupId })[0];
+  assert.deepEqual([group.splits[1].status, group.splits[1].error], ['stopped', MOVED_TEXT], 'the flapping part is not put back');
+  assert.equal(next.lanes.started.includes(second), false, 'and does not start here');
+  assert.deepEqual(next.lanes.started, [group.splits[2].id], 'the part that never ran still goes on');
 });
