@@ -23,10 +23,21 @@ test('the switch says what it is, what it uses and that it is unofficial; each l
   assert.equal(planVoiceSwitchName({ label: 'Codex 2' }), 'Live voice with my ChatGPT plan: Codex 2');
 });
 
-test('the voice offer without a switched-on plan points to the switch by its label', () => {
-  const offers = engineCandidates({ accounts: [], realtime: 'off', mayBill: () => false, liveOn: () => 0 });
-  const plan = offers.find((entry) => entry.offer.id === 'codex-live');
-  assert.ok(plan, 'ChatGPT Live is offered (not available)');
-  assert.equal(plan.offer.available, false);
-  assert.equal(plan.offer.why, `turn on "${PLAN_VOICE_LABEL}" on your ChatGPT account`);
+test('the voice offer without a usable plan says what is really missing, and where (0.3.51 check)', () => {
+  const whyWith = (accounts: unknown[]) => {
+    const offers = engineCandidates({ accounts: accounts as never, realtime: 'off', mayBill: () => false, liveOn: () => 0 });
+    const plan = offers.find((entry) => entry.offer.id === 'codex-live');
+    assert.ok(plan, 'ChatGPT Live is offered (not available)');
+    assert.equal(plan.offer.available, false);
+    return plan.offer.why;
+  };
+  const login = { id: 'acc_codex', provider: 'codex', auth: 'cli', enabled: true, state: 'ok', priority: 1, home: true };
+  assert.equal(whyWith([]), 'needs a ChatGPT plan login in Settings › Models');
+  assert.equal(whyWith([{ ...login, planVoice: false }]), `turn on "${PLAN_VOICE_LABEL}" at your ChatGPT plan in Settings › Models`);
+  // the switch is on but the login itself is off: never "turn on" a switch that is already on
+  assert.equal(whyWith([{ ...login, planVoice: true, enabled: false }]), 'your ChatGPT plan login is off or signed out on this PC – Settings › Models');
+  assert.equal(whyWith([{ ...login, planVoice: true, state: 'needs_login' }]), 'your ChatGPT plan login is off or signed out on this PC – Settings › Models');
+  // the paid voices point to where they go on – Settings › Voice does not exist
+  const paid = engineCandidates({ accounts: [], realtime: 'off', mayBill: () => false, liveOn: () => 0 }).find((entry) => entry.offer.id === 'gpt-live');
+  assert.equal(paid?.offer.why, 'paid voices are off – pick one at Voice in Settings › Models');
 });

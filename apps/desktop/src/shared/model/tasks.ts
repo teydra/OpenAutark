@@ -84,6 +84,7 @@ export interface TaskLedger {
   facts?: string[]; // lines learned or decided, kept for whoever works on it next
   movedAt?: number; // its last real move: a status change, a new plan or fact, a give, a finished to-do
   doneCount?: number; // how often the person ticked off a repeating to-do (its author hears only the first)
+  askDetail?: string; // a permission ask: the exact step behind "Details" – its title is the plain sentence (shared/text/permission-words.ts)
   askedIn?: string; // a permission ask: the chat or task room it was asked from – the answer arrives there, so answering opens it (ui/tasks/jump.ts)
   askedFor?: string; // a permission ask: the agent's work task that waits for the answer – while this to-do is open, that task says "Waits for you: allow a step" (ui/tasks/asks.ts)
   ringedAt?: number; // rung up to this moment – the one record of the person's ring, synced with the row (tasks/watch.ts): a ring is due when its time is reached and lies after it
@@ -107,6 +108,7 @@ export interface TaskWait {
   until?: number; // local follow-up instant, independent of the calendar's at
   followedUp?: boolean; // delivery recorded for this deadline
   later?: true; // the person said "Later" on its card: the card rests until `until`, then its owner follows up (P7)
+  opens?: true; // a delayed start, not a follow-up: at `until` the task opens by itself and its owner is woken to do it (org/own-face.ts)
 }
 
 export interface Task {
@@ -203,6 +205,11 @@ export function giverOf(task: Pick<Task, 'createdBy' | 'assignedBy'>): string {
   return task.assignedBy ?? task.createdBy;
 }
 
+/** Whether `who` asked for this task: made it or gave it. An agent passing it on changes its giver, not its asker. */
+export function askedBy(task: Pick<Task, 'createdBy' | 'assignedBy'>, who: string): boolean {
+  return task.createdBy === who || giverOf(task) === who;
+}
+
 /**
  * The words that make a person's to-do repeat (Repeat › Daily · Weekdays · Weekly, a timer block's `repeat`): presets – each
  * writes one ScheduleSpec at the to-do's time (runtime/schedules/when.ts presetSpec, the translator of tasks.remind's words),
@@ -261,7 +268,15 @@ export interface ScheduleSpec {
   days?: number[]; // only fire on these local weekdays (0 Sunday … 6 Saturday, in `tz`)
   window?: { from: string; to: string }; // only fire between HH:MM and HH:MM
   catchUp?: 'once' | 'all' | 'skip'; // what to do with fires missed while the PC was off
+  watch?: WatchSource; // 3.4.53: fires when this changes instead of at a time (runtime/watch); until/maxRuns still end it
 }
+
+/** 3.4.53: what a watch (a reminder that fires on a change) looks at – exactly one source. */
+export type WatchSource =
+  | { page: string; part?: string } // a web page; part: words just before the value (e.g. "Preis"), else the whole text
+  | { folder: string } // a folder on this PC: a file added or changed (top level)
+  | { mail: { from?: string; subject?: string } } // new mail in any connected mailbox, automatic mail included
+  | { hook: string }; // a URL other programs call: the secret token in its path
 
 export interface ScheduleRun {
   plannedAt: number;

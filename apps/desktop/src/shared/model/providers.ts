@@ -54,7 +54,17 @@ export type Effort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max';
 export type AccountAuth = 'cli' | 'api_key' | 'env' | 'local' | 'none';
 
 /** 'unreachable' (09.12.2026): a server on this PC (Ollama …) that does not answer at all – not running; no routing, no models, until a check finds it again. */
-export type AccountState = 'ok' | 'needs_login' | 'cooling' | 'error' | 'disabled' | 'unknown' | 'unreachable';
+export type AccountState = 'ok' | 'needs_login' | 'cooling' | 'error' | 'disabled' | 'unknown' | 'unreachable' | 'key_refused';
+
+/** 10.12.2026 (task 24.4.82): `Account.checkMessage` of a key that is not there any more (catalog entry or variable gone) – then 'needs_login' means missing, not refused. */
+export const KEY_GONE = 'The saved key is gone.';
+/** The same for a connection whose check found no key at all (engines/http/base.ts). */
+export const KEY_MISSING = 'Add an API key for this connection.';
+
+/** The provider refused this connection's key: nothing helps but a new one (routing, the waiting banner and Settings say it). */
+export function keyRefused(account: { auth: string; state: string; checkMessage?: string }): boolean {
+  return account.state === 'key_refused' && (account.auth === 'api_key' || account.auth === 'env');
+}
 
 /**
  * 08.12.2026 (Sara's student test; Vera: the runtime is the only clock): what account.sign_in_failed says when the
@@ -135,8 +145,8 @@ export interface Account {
    *  runtime/devices/sync/tables.ts). What "Use" on a found login starts with ("Only on this PC"); the person's switch in the account row
    *  changes it either way. Absent: shared with the company's PCs, as every account was before. */
   thisPcOnly?: boolean;
-  /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan for a payment problem.
-   *  Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
+  /** 06.12.2026: why the account switched itself off (enabled false) – a provider refused the plan (a payment problem, no
+   *  valid licence). Shown with the switch in Settings › Models and app.status; the next turn that succeeds on it clears it. */
   hold?: AccountHold;
   /** 07.12.2026: while state is 'error', why the last check on this PC failed ("Claude Code is not installed.") – one
    *  short line without addresses or user names (runtime/accounts/failure.ts checkReason). Per PC: it is not synced. */
@@ -148,8 +158,27 @@ export interface Account {
   checkedAt?: number;
 }
 
-/** 06.12.2026: a hold the app set by itself – reason, since when, and the provider's own words (one line, no address). */
-export interface AccountHold { reason: 'billing'; since: number; message?: string }
+/**
+ * 10.12.2026: why a provider refused a plan – the words of every place that names it (engines/billing.ts, the to-do,
+ * app.status, Settings). `name` heads the to-do, `chip` is Settings' short word, `state` the status line, `reason` completes
+ * "refused … for", `fix` is the whole sentence that says what the person does.
+ */
+export const PLAN_REFUSALS = {
+  payment: { name: 'Payment problem', chip: 'payment problem', state: 'payment problem (billing)', reason: 'a payment problem', fix: 'Fix the payment with the provider, then switch it on again in Settings › Models.' },
+  licence: { name: 'No valid licence', chip: 'no licence', state: 'no valid licence for this account', reason: 'lack of a valid licence for this account', fix: 'Sign in with an account that has a licence, or ask whoever manages it, then switch it on again in Settings › Models.' },
+} as const;
+export type PlanRefusal = keyof typeof PLAN_REFUSALS;
+
+/**
+ * 06.12.2026: a hold the app set by itself – since when and the provider's own words (one line, no address). `reason`
+ * 'billing' is the one hold for a plan the provider refused; `why` says what for (absent: a payment problem).
+ */
+export interface AccountHold { reason: 'billing'; why?: Exclude<PlanRefusal, 'payment'>; since: number; message?: string }
+
+/** The words for `hold`; a `why` this version does not know (a newer PC's, synced) reads as a payment problem. */
+export function holdRefusal(hold: AccountHold): (typeof PLAN_REFUSALS)[PlanRefusal] {
+  return PLAN_REFUSALS[hold.why ?? 'payment'] ?? PLAN_REFUSALS.payment;
+}
 
 export interface ModelCaps {
   vision?: boolean;

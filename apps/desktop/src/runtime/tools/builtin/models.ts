@@ -44,6 +44,7 @@
 // a temperature its running turn does not take, never a new turn).
 // B-080 review: a colleague's task other than this turn's is answered as that fact with nothing stored (my request
 // reaches my own turns; theirs read their own).
+// 3.4.63: models.ask (models-ask.ts) asks another AI a question; it is registered here beside models.list.
 // Owns: the models.list and model.set definitions. Never: changes routing state beyond the agent's own
 // request, lists or picks chat models outside the calling agent's model policy band, cuts a turn without now, or moves my
 // running turn onto a model I did not name (D1).
@@ -57,7 +58,7 @@ import { CATEGORIES } from '../../models/priors.ts';
 import { categoryLabel } from '../../routing/categories.ts';
 import { modelList } from '../../routing/model-list.ts';
 import { effectivePolicy, newestLineChoice } from '../../routing/policies.ts';
-import { routeOrder } from '../../routing/pins.ts';
+import { asListed, resolvePin, routeOrder } from '../../routing/pins.ts';
 import { withinTiers } from '../../routing/score.ts';
 import { MODEL_NEEDS, NO_FIT_TEXT, needMet, type ModelNeed } from '../../routing/need.ts';
 import { catalogModel, clearNextModel, modelWord, returnChoice, setNextRoute, setTaskRoute, type NextRoute } from '../../agents/next-route.ts';
@@ -66,6 +67,7 @@ import { TEMPERATURE_FACT, takesTemperature } from '../../engines/http/temperatu
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { clip, defineTool, internal } from './util.ts';
 import { roomOf } from '../../tasks/thread.ts';
+import { ask } from './models-ask.ts'; // 3.4.63: asking another AI, beside the list it names models from
 
 const listModels = defineTool<{ category?: string; includeUnavailable?: boolean }>({
   name: 'models.list',
@@ -309,10 +311,13 @@ const setModel = defineTool<SetArgs>({
 function leftTip(ctx: ToolContext, place: Place, taken: { modelId?: string; effort?: Effort; temperature?: number }, taskId: string | undefined): string | undefined {
   let tip: ReturnType<typeof newestLineChoice>;
   try { tip = newestLineChoice(ctx.services, place.conversationId, ctx.agent.id); } catch { return undefined; }
-  const named = (id: string) => ctx.services.catalog.get(id)?.name ?? id;
+  // a pick names the model (23.1.47: "claude-opus-5-5"), a request its catalog copy: compared and named by the model
+  const found = (id: string) => resolvePin(ctx.services.catalog.list(), id, asListed);
+  const named = (id: string) => found(id)?.name ?? id;
+  const same = (a: string, b: string) => a === b || (found(a)?.model ?? a) === (found(b)?.model ?? b);
   const left: string[] = [];
   const took: string[] = [];
-  if (tip.pin && taken.modelId && taken.modelId !== tip.pin) { left.push(named(tip.pin)); took.push(named(taken.modelId)); }
+  if (tip.pin && taken.modelId && !same(taken.modelId, tip.pin)) { left.push(named(tip.pin)); took.push(named(taken.modelId)); }
   if (tip.effort && taken.effort && taken.effort !== tip.effort) { left.push(`effort ${tip.effort}`); took.push(`effort ${taken.effort}`); }
   if (tip.temperature !== undefined && taken.temperature !== undefined && taken.temperature !== tip.temperature) { left.push(`temperature ${tip.temperature}`); took.push(`temperature ${taken.temperature}`); }
   if (!left.length) return undefined;
@@ -361,4 +366,4 @@ function switchNow(ctx: ToolContext, label: string, target: { modelId: string; e
   }
 }
 
-export const modelTools: ToolDef[] = [listModels, setModel];
+export const modelTools: ToolDef[] = [listModels, setModel, ask];

@@ -1,0 +1,151 @@
+// Four fixed transceivers: microphone, agent voice, camera and screen.
+// Owns: the four send/receive slots of a peer connection and their track swaps. Never: negotiates (people-audio.ts) or decides what goes on a slot (people-call.ts).
+import type { CallShareKind } from '../../../shared/model/call-share.ts';
+
+export interface SenderParameters { encodings?: Array<Record<string, unknown>>; degradationPreference?: string }
+export interface SenderLike {
+  replaceTrack?(track: MediaStreamTrack | null): Promise<void>;
+  getParameters?(): SenderParameters;
+  setParameters?(parameters: SenderParameters): Promise<void>;
+}
+export interface SlotLike {
+  readonly mid: string | null;
+  direction: string;
+  readonly sender: SenderLike;
+  setCodecPreferences?(codecs: unknown[]): void;
+}
+/** The part of RTCPeerConnection the slots use. */
+export interface SlotPeer {
+  addTransceiver(kind: 'audio' | 'video', init: { direction: 'recvonly' | 'sendrecv' }): unknown;
+  getTransceivers(): readonly SlotLike[];
+}
+
+/** What this window sends beside its microphone, the same to every peer. */
+export interface Outgoing {
+  voice: MediaStreamTrack | null;
+  video: { kind: CallShareKind; track: MediaStreamTrack } | null;
+}
+
+/** What one peer sends beside its microphone. `voiced`: it carries the agents' live voice now. */
+export interface PeerMedia {
+  voice?: MediaStream;
+  voiced: boolean;
+  video?: { kind: CallShareKind; stream: MediaStream };
+}
+
+/** The most each person is sent: the picture's size (it is scaled down to fit), its rate and bits per second. */
+export const VIDEO_CAPS: Record<CallShareKind, { width: number; height: number; fps: number; bitrate: number }> = {
+  camera: { width: 640, height: 360, fps: 15, bitrate: 600_000 },
+  screen: { width: 1280, height: Infinity, fps: 8, bitrate: 1_500_000 },
+};
+
+/** How far a `kind` picture of this size is scaled down before it is sent (1: as it is). */
+export function scaleDown(kind: CallShareKind, size: { width?: number; height?: number }): number {
+  const cap = VIDEO_CAPS[kind];
+  return Math.max(1, (size.width ?? 0) / cap.width, (size.height ?? 0) / cap.height);
+}
+
+export class PeerSlots {
+  private readonly pc: SlotPeer;
+  private readonly codecs: () => unknown[];
+  private voice?: SlotLike;
+  private camera?: SlotLike;
+  private screen?: SlotLike;
+  private sent: { voice: MediaStreamTrack | null; camera: MediaStreamTrack | null; screen: MediaStreamTrack | null } = { voice: null, camera: null, screen: null };
+  private out: Outgoing = { voice: null, video: null };
+  private queue: Promise<void> = Promise.resolve();
+  private voiceOn = false;
+  private selected: 'camera' | 'screen' | 'off' = 'off';
+  private heard: { voice?: MediaStream; camera?: MediaStream; screen?: MediaStream } = {};
+
+  constructor(pc: SlotPeer, codecs: () => unknown[] = () => []) {
+    this.pc = pc;
+    this.codecs = codecs;
+  }
+
+  /** The offerer's side: makes the three slots, after the microphone's, before the offer. */
+  make(): void {
+    this.pc.addTransceiver('audio', { direction: 'sendrecv' });
+    this.pc.addTransceiver('video', { direction: 'sendrecv' });
+    this.pc.addTransceiver('video', { direction: 'sendrecv' });
+    this.take();
+  }
+
+  /** Finds the three slots (the answerer: once the offer is set) and says they send too; an older app's offer has none. */
+  take(): void {
+    const all = this.pc.getTransceivers();
+    // before the first description the offerer's slots have no mid yet: they are the last three made
+    const negotiated = all.filter((slot) => slot.mid !== null);
+    [this.voice, this.camera, this.screen] = negotiated.length ? [negotiated[1], negotiated[2], negotiated[3]] : [all.at(-3), all.at(-2), all.at(-1)];
+    for (const slot of [this.voice, this.camera, this.screen]) if (slot) slot.direction = 'sendrecv';
+    const codecs = this.codecs();
+    if (codecs.length) for (const slot of [this.camera, this.screen]) try { slot?.setCodecPreferences?.(codecs); } catch { /* use browser defaults */ }
+  }
+
+  /** Which of the connection's tracks this is (a `kind` track of that slot); null: a fifth m-line or a kind that does not fit the slot. */
+  role(slot: SlotLike | undefined, kind: string | undefined): 'mic' | 'voice' | 'camera' | 'screen' | null {
+    if (!slot) return 'mic';
+    const at = this.pc.getTransceivers().filter((other) => other.mid !== null).indexOf(slot);
+    if (at === 0) return 'mic';
+    const role = at === 1 ? 'voice' : at === 2 ? 'camera' : at === 3 ? 'screen' : null;
+    return role && (kind === 'audio') === (role === 'voice') && (kind === 'audio' || kind === 'video') ? role : null;
+  }
+
+  /** Puts `out` on the slots (null: that slot sends nothing); resolves once it is there. */
+  send(out: Outgoing): Promise<void> {
+    this.out = out;
+    this.queue = this.queue.then(async () => {
+      const voice = this.out.voice;
+      const camera = this.out.video?.kind === 'camera' ? this.out.video.track : null;
+      const screen = this.out.video?.kind === 'screen' ? this.out.video.track : null;
+      if (this.sent.voice !== voice && this.voice) { await this.voice.sender.replaceTrack?.(voice); this.sent.voice = voice; }
+      for (const kind of ['camera', 'screen'] as const) {
+        const track = kind === 'camera' ? camera : screen;
+        const slot = this[kind];
+        if (this.sent[kind] !== track && slot) { await slot.sender.replaceTrack?.(track); this.sent[kind] = track; }
+      }
+      await this.cap();
+    }).catch(() => undefined); // a connection closed meanwhile
+    return this.queue;
+  }
+
+  /** The video's caps; again once the descriptions are set (a sender takes them only then). */
+  tune(): Promise<void> {
+    this.queue = this.queue.then(() => this.cap()).catch(() => undefined);
+    return this.queue;
+  }
+
+  private async cap(): Promise<void> {
+    const video = this.out.video;
+    const sender = video ? this[video.kind]?.sender : undefined;
+    const parameters = video ? sender?.getParameters?.() : undefined;
+    if (!video || !parameters?.encodings?.length || !sender?.setParameters) return;
+    const cap = VIDEO_CAPS[video.kind];
+    const scaleResolutionDownBy = scaleDown(video.kind, video.track.getSettings?.() ?? {});
+    await sender.setParameters({
+      ...parameters,
+      degradationPreference: video.kind === 'screen' ? 'maintain-resolution' : 'balanced',
+      encodings: parameters.encodings.map((encoding) => ({ ...encoding, maxBitrate: cap.bitrate, maxFramerate: cap.fps, scaleResolutionDownBy })),
+    });
+  }
+
+  /** The stream of a remote slot; what shows is what the peer's media-state message says (select), nothing else. */
+  got(role: 'voice' | 'camera' | 'screen', stream: MediaStream): void { this.heard[role] = stream; }
+
+  select(value: 'camera' | 'screen' | 'off', voiceOn: boolean): void {
+    this.selected = value;
+    this.voiceOn = voiceOn;
+  }
+
+  media(): PeerMedia {
+    const { camera, screen } = this.heard;
+    const voice = this.voiceOn ? this.heard.voice : undefined;
+    const kind = this.selected === 'off' ? null : this.selected;
+    const video = kind === 'screen' ? screen : camera;
+    return {
+      ...(voice ? { voice } : {}),
+      voiced: !!voice,
+      ...(video && kind ? { video: { kind, stream: video } } : {}),
+    };
+  }
+}

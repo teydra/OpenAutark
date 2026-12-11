@@ -64,7 +64,7 @@ export function createLive(services: RuntimeServices, log: CallSource, timers: T
     delegated: (entry, agentId, text, mode) => { void bridge.voiceRead(entry.state.callId, agentId, text, mode).catch(warn('hand-over')); },
     stop: (entry, by) => { void stops.stop(entry, by).catch(warn('stop')); },
     resume: (entry, how, note) => { stops.resume(entry, how, note); },
-    brief: (entry, key) => voiceBrief(hub, entry, key, digest),
+    brief: (entry, key, as) => voiceBrief(hub, entry, key, digest, as),
     roles: (entry) => {
       const callId = entry.state.callId;
       for (const [key, session] of entry.voices) { // every voice of the call: its whole text again, built as at its start

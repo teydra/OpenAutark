@@ -17,7 +17,7 @@
 // first-person note. Konrad 27.11.2026: the PC's notice and the phones' push say "AI voice (machine-generated)" above why
 // (shared/model/call.ts ringBody); the Android app's notice says it in its header (CallVoiceNote).
 // An employee's seat PC ('employer' link) does not ring for the owner's agents; Team-Call 21.11.2026: it lists the running
-// calls of the chats it shares, and a call another person's PC holds is listed with `others` (Join, never Take over).
+// calls of the chats it shares, and a call another person's PC holds is listed with `others` (Join, as every call).
 // Calls rebuilt (DESIGN 07.12.2026 §5.7, RingPolicy in live/ring-policy.ts decides): a ring carries the devices it rings
 // (ring.devices, device ids – absent: every device as before) and how loud (ring.alert; urgent). This PC's window rings
 // only when it is one of them, silent when its own loudness is 'display' (its setting, the night – deviceAlert, the same
@@ -37,7 +37,6 @@ import type { RingAlert, RingDevice } from '../../shared/model/call-live.ts';
 import { SELF_PC } from './live/presence.ts';
 import { callHub } from './live/hub-of.ts';
 import { callRoster } from './live/call-people.ts';
-import { attachKind } from './call-attach.ts';
 import { keepOpenRow } from './open-rows.ts';
 import { deviceAlert, isNight } from './live/ring-policy.ts';
 import type { RuntimeServices } from '../contracts.ts';
@@ -49,7 +48,7 @@ import { pushTarget } from '../pwa/push.ts';
 import { clearNotice } from '../pwa/read-clear.ts';
 import type { CallLog } from './call-log.ts';
 import { otherPerson } from './call-peer.ts';
-import { ownerPersonId, thisPc, writeCallRow } from './call-row.ts';
+import { thisPc, writeCallRow } from './call-row.ts';
 import type { Timers } from '../../shared/flow/timers.ts';
 
 export { RING_MS };
@@ -233,10 +232,10 @@ export class Rings {
 
   /**
    * The ringing and running calls (an employee's seat PC: the running ones only). A running call carries its roster
-   * (members: one entry per leg, also a call another PC holds – read from its synced row) and, for `personId` (the viewing
-   * connection's person; every client of this PC is its owner), whether it may move the call (call-attach.ts attachKind).
+   * (members: one entry per leg, also a call another PC holds – read from its synced row; display only – Join is the one
+   * way in, call-attach.ts).
    */
-  live(personId?: string): LiveCall[] {
+  live(): LiveCall[] {
     const s = this.s;
     const seat = this.seat();
     const now = s.clock.now();
@@ -247,14 +246,12 @@ export class Rings {
       if (!this.goesOn(record, state, pc) || (seat && state !== 'running')) continue;
       const last = record.lines.at(-1);
       const running = state === 'running';
-      const move = running && personId !== undefined && attachKind(record, state, { personId }, true) === 'move'; // the rule attach() acts on
       out.push({
         callId, rowId, conversationId, state,
         ...(running ? { members: callRoster(record, callHub(s)?.state(record.id)?.agents, (id) => this.nameOf(id), quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'You') } : {}),
-        ...(move ? { move: true as const } : {}),
         ...(record.ring ? { agentName: this.nameOf(record.ring.by), why: record.ring.why, until: record.ring.until } : {}),
         ...(record.ring && state === 'ringing' ? this.ringExtras(record.ring, pc) : {}),
-        ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record) } : {}), // owner 19.11.2026: with the devices joined beside it
+        ...(state === 'running' ? { device: callDeviceNames(record), holder: callHolder(record), ...(record.holderOut ? {} : { soundOn: record.name }) } : {}), // owner 19.11.2026: with the devices joined beside it
         ...(last ? { last: { name: last.name, text: flat(last.text, LAST_TEXT) } } : {}),
         ...(state === 'running' && record.pc && record.pc !== pc && otherPerson(s, record.pc) ? { others: true as const } : {}),
       });
@@ -388,7 +385,7 @@ export class Rings {
   }
 
   private emit(): void {
-    const calls = this.live(ownerPersonId(this.s)); // every call client of this PC is its owner (rpc/handlers/calls.ts callDevice)
+    const calls = this.live();
     const text = JSON.stringify(calls);
     if (text === this.shown) return;
     this.shown = text;

@@ -10,7 +10,8 @@
 // F3 mouths: 'autark.mouth' opens or closes an agent's own voice beside this one (mouth-leg.ts); a stop never mutes a mouth,
 // the runtime closes it. This connection stays the call's one ear.
 // Mute (mute.ts) disables the microphone track; the call card's meters (levels.ts) read the microphone and the voice
-// through analysers on the output made in the tap; realtimePhase follows the voice's level.
+// through analysers on the output made in the tap; realtimePhase turns 'listening' once the connection is up (an answer set
+// is not yet a connection) and then follows the voice's level.
 // The leg ends when its connection fails, when the call is gone from calls.live (ended elsewhere), or when another device
 // holds it (TAKEN_OVER, no fallback).
 // Decision: no trickle – the offer goes out once gathering is complete or after GATHER_MS with the candidates it has
@@ -30,6 +31,7 @@ import { audioChoice, devices, inputConstraints, rememberAudio } from './audio-d
 import { micMeter, playMeter, SPEAKER_FLOOR } from './levels.ts';
 import { Mouths } from './mouth-leg.ts';
 import { callMuted } from './mute.ts';
+import type { VoiceTap } from './voice-out.ts';
 
 export { devices };
 
@@ -76,6 +78,8 @@ export interface MediaLegDeps {
   audio(): LegAudio;
   /** A level reader on a stream (null: no meters here). */
   meter(stream: MediaStream): LevelReader | null;
+  /** Sends a voice that plays here on to the people in the call (voice-out.ts); absent: nobody is there to hear it. */
+  relay?(stream: MediaStream): VoiceTap | null;
   /** The running and ringing calls (call-notices.ts liveCalls). */
   calls(): readonly LiveCall[];
   watchCalls(fn: () => void): () => void;
@@ -112,6 +116,8 @@ export class MediaLeg {
   private renewing = false;
   private micLevel: LevelReader | null = null;
   private voiceLevel: LevelReader | null = null;
+  /** The shared voice on its way to the other people in the call. */
+  private tap: VoiceTap | null = null;
   private readonly off: Array<() => void> = [];
   /** The agents' own voices beside the shared one (F3). */
   private readonly mouths: Mouths;
@@ -157,7 +163,6 @@ export class MediaLeg {
       d.every(METER_MS, () => this.measure()),
       d.watchCalls(() => this.watch()),
     );
-    this.events.phase('listening');
   }
 
   /** Another microphone during the call (remembered for the next one too). */
@@ -192,6 +197,7 @@ export class MediaLeg {
     this.closed = true;
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } }
     this.mouths.closeAll();
+    this.tap?.off();
     try { this.channel?.close(); } catch { /* closed */ }
     try { this.pc?.close(); } catch { /* closed */ }
     this.release();
@@ -208,6 +214,9 @@ export class MediaLeg {
     audio.muted = this.cut;
     void audio.play().catch(() => undefined);
     this.voiceLevel = this.deps.meter(remote);
+    this.tap?.off();
+    this.tap = this.deps.relay?.(remote) ?? null;
+    this.tap?.mute(this.cut);
   }
 
   /**
@@ -254,6 +263,7 @@ export class MediaLeg {
     for (const track of this.stream?.getAudioTracks() ?? []) track.enabled = false;
     this.cut = true;
     if (this.audio) this.audio.muted = true;
+    this.tap?.mute(true);
     for (const off of this.off.splice(0)) { try { off(); } catch { /* gone */ } } // the mute effect would enable the track again
     this.mouths.closeAll(); // they heard nothing: no last words to wait for
     micMeter.clear();
@@ -297,6 +307,7 @@ export class MediaLeg {
     if (one.type === OUTPUT_CUT) {
       this.cut = one.on === true;
       if (this.audio) this.audio.muted = this.cut;
+      this.tap?.mute(this.cut);
       if (this.cut) { playMeter.clear(); this.speak(false); }
       return;
     }
@@ -309,7 +320,8 @@ export class MediaLeg {
 
   private state(state: string): void {
     if (this.closed) return;
-    if (state === 'connected') { this.connected = true; return; }
+    // nobody hears the person before this: only now is the call "listening" (until then the screens say "Connecting…")
+    if (state === 'connected') { if (!this.connected && !this.speaking) this.events.phase('listening'); this.connected = true; return; }
     if (state === 'failed' || (state === 'closed' && this.connected)) this.end(fallbackLine('ended', 'talker'));
   }
 
@@ -337,8 +349,8 @@ export class MediaLeg {
     micMeter.push(mic, now);
     // the loudest voice playing: the shared one or a mouth
     const voice = Math.max(this.cut ? 0 : (this.voiceLevel?.() ?? 0), this.mouths.level());
-    playMeter.queue(voice, now, METER_MS);
     if (voice >= SPEAKER_FLOOR) { this.loudAt = now; this.speak(true); } else if (this.speaking && now - this.loudAt >= QUIET_MS) this.speak(false);
+    if (this.speaking) playMeter.queue(voice, now, METER_MS); // queued audio reads as "Speaking" (playMeter.playing): silence queues nothing
   }
 
   private speak(on: boolean): void {

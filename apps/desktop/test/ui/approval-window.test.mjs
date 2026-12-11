@@ -73,7 +73,8 @@ test('a security approval: the notice opens the to-do with its choice, "Allow on
   await until(async () => (await rpc.call('security.requests')).length === 1, 'the closed switch asks');
 
   // The notice, while the person is in the chat: Open leads to the to-do.
-  const line = page.locator('.status-note', { hasText: 'echo moved' }).first();
+  // The notice says the plain sentence (3.4.26), not the raw command.
+  const line = page.locator('.status-note', { hasText: /run a command/i }).first();
   await line.waitFor({ timeout: 20_000 });
   await shot('approval-01-notice');
   await line.getByRole('button', { name: 'Open', exact: true }).click();

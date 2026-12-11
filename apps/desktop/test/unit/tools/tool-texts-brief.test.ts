@@ -35,7 +35,7 @@ test('splits: a note from a part wakes the origin for a whole turn; the brief na
   assert.match(String(part.brief.description), /for whom and why, what good looks like, what is known and decided, how it checks its result itself/);
   // Halb 21.11.2026: the piece's hardest step is its needs; a model by name instead
   assert.match(String(part.needs.description), /^What the piece's hardest step asks of whoever does it\. check: .+ chain: .+ judgment: .+$/);
-  assert.equal(part.model.description, 'A model by name instead; unset, needs decides.');
+  assert.equal(part.model.description, 'A model by name or family (grok, gemini) instead; unset, needs decides.');
   assert.match(def('agents.split').description, /A fresh part runs on the model its needs asks for, not on mine\./);
   assert.equal(SPLIT_LIMITS.briefChars, 12_000);
   assert.equal(part.brief.maxLength, 12_000);

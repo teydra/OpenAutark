@@ -15,7 +15,7 @@
 // phone-use build instead (PhoneUseUpgrade).
 // The device's 'notify' live frames on the 'system' topic become the app's own notifications (AppNotices, B-084).
 // It also carries the to-do button's own calls (TodoButton and its Outbox: files.uploadChunk, tasks.addLine, ui.state,
-// chats.get, messages.send) – call() sends one request and hands its result or error {message, code} to the caller's
+// chats.get, phoneUse.line) – call() sends one request and hands its result or error {message, code} to the caller's
 // Answer; a link that ends fails every call still waiting on it; request() is the same, waited for on the caller's thread.
 // The link that runs is linked() (one per paired company; the to-do button shows while one does); an attach answer tells
 // the same listener, so the bubble's outbox goes out once the link stands again. The bubble's call (BubbleCall) listens to

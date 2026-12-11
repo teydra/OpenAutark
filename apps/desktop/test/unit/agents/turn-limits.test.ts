@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnExecutor } from '../../../src/runtime/agents/turn.ts';
 import { accountFailure } from '../../../src/runtime/accounts/failure.ts';
+import { statusError } from '../../../src/runtime/engines/http/common.ts';
 import { AccountServiceImpl, type AccountServiceDeps } from '../../../src/runtime/accounts/service.ts';
 import { AccountRepo } from '../../../src/runtime/accounts/repo.ts';
 import type { RouteRequest } from '../../../src/runtime/contracts.ts';
@@ -211,8 +212,24 @@ test('a Codex plan that could not start (slow or crashed app-server) only cools 
   assert.deepEqual(h.calls, ['acc_1'], 'tried first again after the short cooling');
 });
 
-test('a rejected or missing API key only cools briefly: no needs_login and no sign-in notification without a sign-in flow', async () => {
-  for (const message of ['The provider did not accept this API key. Add a working key in Settings › AI.', 'Add an API key for this connection.']) {
+test('a refused key (401) waits for a new one: the turn goes on another account, it is not tried again by time (24.4.82)', async () => {
+  const h = limitSetup({ provider: 'anthropic' });
+  h.state.model = 'claude-sonnet-5';
+  h.scripts.acc_1 = async () => ({ text: '', stop: 'error', error: statusError(401) });
+  const outcome = await h.run();
+  assert.equal(outcome.status, 'done');
+  assert.deepEqual(h.calls, ['acc_1', 'acc_2']);
+  assert.equal(h.service.get('acc_1')!.state, 'key_refused', 'the typed refusal (statusError 401) is key_refused, not needs_login');
+  assert.equal(h.service.get('acc_1')!.coolingUntil, undefined);
+  assert.equal(h.todos().length, 0, 'no sign-in to-do: the banner and Settings › Models say it');
+  h.clock.advance(60 * MINUTE);
+  h.calls.length = 0;
+  await h.run();
+  assert.deepEqual(h.calls, ['acc_2']);
+});
+
+test('a missing API key or a 403 only cools briefly: no needs_login and no sign-in notification without a sign-in flow', async () => {
+  for (const message of ['The provider denied access to this model or request (HTTP 403).', 'Add an API key for this connection.']) {
     const h = limitSetup({ provider: 'anthropic' });
     h.state.model = 'claude-sonnet-5';
     h.scripts.acc_1 = async () => unavailable(message);
@@ -239,7 +256,7 @@ test('accountFailure classifies the engines’ own messages', () => {
     [{ text: '', stop: 'error', error: { code: 'rate_limited', message: 'Too many requests.' } }, 'limit'],
     [unavailable('Claude Code is not signed in for this account.'), 'signed_out'],
     [unavailable('Codex is not signed in for this account.'), 'signed_out'],
-    [unavailable('The provider did not accept this API key. Add a working key in Settings › AI.'), 'signed_out'],
+    [unavailable('The provider did not accept this API key. Add a working key in Settings › Models.'), 'signed_out'],
     [unavailable('Add an API key for this connection.'), 'signed_out'],
     [unavailable('Claude Code is not installed.'), 'missing'],
     [unavailable('Codex is not installed or could not start.'), 'overload'],

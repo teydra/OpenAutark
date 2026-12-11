@@ -279,6 +279,7 @@ export class DesktopUpdates {
 
   state(): UpdateState { return this.service.state; }
   apply(): Promise<UpdateState> { return this.service.apply(); }
+  check(): Promise<UpdateState> { return this.service.check(); }
   /**
    * 19.11.2026 (host op app.update): the Update button pressed from another own PC. Answers with the first state after a fresh
    * check that says what happens (at most ANSWER_WAIT_MS); after the check, and ANSWER_FIRST_MS later, it downloads and

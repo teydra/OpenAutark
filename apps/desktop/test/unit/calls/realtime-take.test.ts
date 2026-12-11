@@ -66,21 +66,20 @@ test('open with a ring in a 1:1: it answers as the caller and opens with its lin
   assert.deepEqual([h.record().participant, h.record().ring?.answeredAt], ['device:pc', h.clock.now()]);
 });
 
-test('a second device of the person joins by default: the running voice stays, nobody is evicted', async () => {
+test('another person\'s device joins beside: the running voice stays, nobody is evicted', async () => {
   const h = setup();
   const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
-  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, 'call_ring'), /you are in the call/);
-  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_other', name: 'Other', personId: 'user:2' }, undefined, 'call_ring', { move: true }), /you are in the call/, 'another person cannot move it');
+  await assert.rejects(h.realtime.open(h.chat.id, { key: 'dev_other', name: 'Other', personId: 'user:2' }, undefined, 'call_ring'), /you are in the call/, 'another person cannot take it');
   assert.equal((await h.realtime.pull(first.sessionId, 'pc', 0, AbortSignal.abort())).closed, undefined, 'the first session runs on');
   assert.equal(h.opened[0].closed, false);
   assert.equal(h.record().participant, 'device:pc', 'the holder stays');
-  assert.deepEqual(h.record().joined?.map((leg) => leg.participant), ['device:dev_phone', 'device:dev_other'], 'both are in the call, without its voice');
+  assert.deepEqual(h.record().joined?.map((leg) => leg.participant), ['device:dev_other'], 'in the call, without its voice');
 });
 
-test('the same person moves the call: the first session ends TAKEN_OVER, here or when the synced row shows another holder', async () => {
+test('3.1.182: the same person joins on another device and the voice comes along – the first session ends TAKEN_OVER, here or when the synced row shows another holder', async () => {
   const h = setup();
   const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
-  const second = await h.realtime.open(h.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, 'call_ring', { move: true });
+  const second = await h.realtime.open(h.chat.id, { key: 'dev_phone', name: 'Pixel', personId: 'user:1' }, undefined, 'call_ring');
   assert.deepEqual(await h.realtime.pull(first.sessionId, 'pc', 0), { events: [], next: 0, closed: TAKEN_OVER });
   assert.equal(h.opened[0].closed, true);
   assert.equal(h.opened[1].texts.length, 0, 'a takeover opens with no line');
@@ -92,15 +91,15 @@ test('the same person moves the call: the first session ends TAKEN_OVER, here or
   assert.equal(h.record().endedAt, undefined, 'the call goes on there');
 });
 
-test('a move by calls.start first, then the voice: the new holder opens it without asking again, and a later move ends it', async () => {
+test('a take by calls.start first, then the voice: the new holder opens it, and the next join of the person ends it', async () => {
   const h = setup();
   const phone = { key: 'dev_phone', name: 'Pixel', personId: 'user:1' };
   const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');
-  h.log.attach(h.chat.id, 'call_ring', phone, { move: true });
+  h.log.attach(h.chat.id, 'call_ring', phone, { handoff: true }); // the call button's Join
   assert.equal((await h.realtime.pull(first.sessionId, 'pc', 0)).closed, TAKEN_OVER);
   const second = await h.realtime.open(h.chat.id, phone, undefined, 'call_ring');
   assert.equal(h.opened[1].closed, false);
-  h.log.attach(h.chat.id, 'call_ring', PC, { move: true });
+  h.log.attach(h.chat.id, 'call_ring', PC, { handoff: true });
   assert.equal((await h.realtime.pull(second.sessionId, 'dev_phone', 0)).closed, TAKEN_OVER, 'it does not run on beside the new holder');
 });
 

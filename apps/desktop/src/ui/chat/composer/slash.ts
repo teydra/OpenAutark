@@ -9,7 +9,7 @@
 // Einfach-Runde 29.11.2026) – with one status-line toast (its report number, or that it waits and goes by itself).
 // Quests 20.11.2026: "/todo text" is the Tasks page's input line – rebuild tasks P7: through the one task door itself
 // (tasks.addLine, from this chat: the task's origin), so it stands where the door's own default sends a line; one toast names
-// the task and who got it (message-task.ts receiverName), Open shows it.
+// the task and who got it (receiver-name.ts), Open shows it.
 // 04.12.2026 (A2): "+ › Task" and "/task text" go through the same one door (tasks.addLine, this chat the origin – one
 // task per line, as the Tasks page's line), no tasks.create of their own; in a task's room each line becomes a part of
 // that task (`quest`: the room's id is its task's).
@@ -28,7 +28,7 @@ import { submitEntry, textEntry } from '../../feedback/report.ts';
 import { errorText } from '../../lib/rpc.ts';
 import { pushToast, toastError } from '../../lib/toasts.ts';
 import type { MenuItem } from '../../lib/ui.tsx';
-import { receiverName } from '../message-task.ts';
+import { receiverName } from '../receiver-name.ts';
 import { isTaskRoom } from '../threads.ts';
 
 /** What the Send entries do (the Plus menu and the Send button's right-click menu share them). */

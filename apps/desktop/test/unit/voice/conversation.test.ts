@@ -79,7 +79,9 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
     language: () => 'de',
     nameOf: (agentId) => ({ ag_ava: 'Ava', ag_ben: 'Ben' } as Record<string, string>)[agentId],
     ...(options.shown ? { shown: options.shown } : {}),
+    voicedElsewhere: () => elsewhere.on,
   });
+  const elsewhere = { on: false };
   const emit = (event: 'message.created' | 'message.updated', message: Message) => { for (const listener of listeners.get(event) ?? []) listener(message); };
   const reply = (conversationId: string, body: string, state: Message['state'] = 'final', authorId?: string) => {
     emit('message.created', { id: `m${++seq}`, conversationId, seq, authorKind: 'agent', authorId, kind: 'text', state, body, meta: {} } as unknown as Message);
@@ -89,7 +91,7 @@ function setup(heard: string[] = [], options: { noCalls?: boolean; joined?: bool
     emit('message.created', { id: `m${++seq}`, conversationId, seq, authorKind: 'human', authorId, kind: 'text', state: 'final', body, meta: { call: { id: callId, participant: 'device:dev_other', name: 'Other' } } } as unknown as Message);
   };
   return {
-    voice, sent, spoken, ahead, states, reply, emit, said, ended, starts, working, transcribed,
+    voice, sent, spoken, ahead, states, reply, emit, said, ended, starts, working, transcribed, elsewhere,
     /** The reply timers run out now. */
     elapse: async () => { for (const fn of timers.splice(0)) fn(); await tick(); },
     mic: () => voice.view(),
@@ -646,4 +648,23 @@ test('a follow-up while an answer is heard leaves its rest: queued sentences and
   gap.t.emit('message.updated', row('Du brauchst Mehl und Äpfel. Dazu kommt Zimt. Und etwas Butter.', 'final'));
   gap.t.voice.spokenDone(gap.view.id);
   assert.deepEqual(gap.t.spoken, ['Du brauchst Mehl und Äpfel.', 'Dazu kommt Zimt.', 'Und etwas Butter.']);
+});
+
+test('Meetings v2: while the call\'s live voice is heard from another person\'s PC, agent lines are not read here and a take that repeats them goes nowhere', async () => {
+  const t = setup(['Hallo?', 'Der Termin ist am Freitag um drei']);
+  const view = await t.voice.start('ch_a');
+  t.elsewhere.on = true;
+  await t.voice.utterance(view.id, 'file_1');
+  await tick();
+  t.emit('message.created', { id: 'live_1', conversationId: 'ch_a', seq: 90, authorKind: 'agent', authorId: 'ag_ava', kind: 'text', state: 'final', silent: true, body: 'Der Termin ist am Freitag um drei.', meta: { call: { id: 'call_a', participant: 'agent:ag_ava', name: 'Ava', spoken: true, voice: 'realtime' } } } as unknown as Message);
+  t.reply('ch_a', 'Ich habe es notiert.');
+  await tick();
+  assert.deepEqual(t.spoken, [], 'heard over the call already');
+  const before = t.sent.length;
+  await t.voice.utterance(view.id, 'file_2');
+  await tick();
+  assert.equal(t.sent.length, before, 'the voice from the other PC is not taken for the person');
+  t.elsewhere.on = false;
+  t.reply('ch_a', 'Jetzt lese ich wieder.');
+  assert.deepEqual(t.spoken, ['Jetzt lese ich wieder.']);
 });

@@ -1,13 +1,15 @@
-// Calls v3 (08.12.2026): a second device comes into a call whose voice runs over WebRTC, through the real RPC table. The
-// join leaves the first device's voice running – by calls.start, by calls.realtimeOpen with and without the callId, and by
-// the voice engine's own socket path, which refuses a device that does not hold the call. The joining device stays in the
-// call without a voice. Only a move by the holder's own person replaces it.
+// Calls v3 (08.12.2026) / 3.1.182: a second device comes into a call whose voice runs over WebRTC, through the real RPC
+// table. Another person's join leaves the first device's voice running – by calls.start, by calls.realtimeOpen with and
+// without the callId, and by the voice engine's own socket path, which refuses a device that does not hold the call; it
+// stays in the call without that voice. The holder's own person joining on another device takes the voice there (no flag),
+// and the earlier device stays in as their quiet leg.
 // Owns: these assertions only. Never: a provider.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord } from '../../../src/shared/model/call.ts';
+import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import type { LiveVoiceEngine, LiveVoiceSession } from '../../../src/shared/model/call-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
@@ -57,12 +59,18 @@ function setup(t: { after: (fn: () => void) => void }) {
     await owner.call('calls.voiceOffer', { callId, sdp: OFFER });
     return callId;
   };
-  return { f, owner, phone, chat, rows, sessions, voices, start };
+  /** The call's holder is another person (as a synced row of a colleague's PC would show it): the phone joins beside them. */
+  const someoneElse = (callId: string) => {
+    const row = f.chats.messages(chat.id, { limit: 50 }).find((m) => callRecord(m)?.id === callId)!;
+    writeCallRow(f.services as RuntimeServices, row.id, (record) => ({ ...record, personId: 'user:9', person: 'Sam' }));
+  };
+  return { f, owner, phone, chat, rows, sessions, voices, start, someoneElse };
 }
 
-test('a join while a WebRTC voice runs: the first voice keeps running, the joining device is in the call without one', async (t) => {
-  const { phone, chat, rows, sessions, voices, start } = setup(t);
+test('another person\'s join while a WebRTC voice runs: the first voice keeps running, the joining device is in the call without one', async (t) => {
+  const { phone, chat, rows, sessions, voices, start, someoneElse } = setup(t);
   const callId = await start();
+  someoneElse(callId);
   assert.equal(sessions.length, 1);
 
   await phone.call('calls.start', { conversationId: chat.id });
@@ -78,22 +86,24 @@ test('a join while a WebRTC voice runs: the first voice keeps running, the joini
   assert.deepEqual(rows()[0].joined?.map((leg) => leg.participant), ['device:dev_phone']);
 });
 
-test('realtime voice with the callId alone brings the device into the call and leaves the running voice', async (t) => {
-  const { phone, chat, rows, sessions, start } = setup(t);
+test('another person\'s realtime voice with the callId alone brings the device into the call and leaves the running voice', async (t) => {
+  const { phone, chat, rows, sessions, start, someoneElse } = setup(t);
   const callId = await start();
+  someoneElse(callId);
   await assert.rejects(phone.call('calls.realtimeOpen', { conversationId: chat.id, callId }), /you are in the call/);
   assert.equal(sessions[0].closed, false);
   assert.deepEqual(rows()[0].joined?.map((leg) => leg.participant), ['device:dev_phone']);
 });
 
-test('a move by the same person replaces the voice', async (t) => {
+test('3.1.182: the same person\'s join replaces the voice – the earlier device stays in, quiet', async (t) => {
   const { phone, chat, rows, sessions, start } = setup(t);
   const callId = await start();
-  await phone.call('calls.start', { conversationId: chat.id, callId, takeover: true });
+  await phone.call('calls.start', { conversationId: chat.id, callId });
   await phone.call('calls.voiceOffer', { callId, sdp: OFFER });
   assert.equal(sessions[0].closed, true, 'the window\'s voice ended');
   assert.equal(sessions[1].closed, false, 'the phone\'s runs');
   assert.equal(rows().length, 1);
   assert.equal(rows()[0].participant, 'device:dev_phone');
+  assert.deepEqual(rows()[0].joined?.map((leg) => leg.participant), ['device:pc'], 'the window is in as the quiet leg');
   assert.equal(rows()[0].endedAt, undefined);
 });

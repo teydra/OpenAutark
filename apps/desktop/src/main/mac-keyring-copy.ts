@@ -66,6 +66,19 @@ export async function awaitMacKeyringCopy(start: PendingCopy): Promise<'migrated
   return quit ? 'quit' : migrated ? 'migrated' : result === 'copied' ? 'failed' : result;
 }
 
+interface Area { x: number; y: number; width: number; height: number }
+
+/**
+ * Where the waiting guide goes on the main screen's work area: centred across, its top at 55 % down. macOS puts its
+ * password window centred in the upper part (real Mac, 10.12.2026: top ~20 %, bottom ~41 % of the screen), and a guide
+ * centred on the screen sat right under it, unreadable. Below it, the person reads the guide next to the prompt.
+ */
+export function guideOrigin(area: Area, width: number, height: number): { x: number; y: number } {
+  const x = area.x + Math.round((area.width - width) / 2);
+  const y = area.y + Math.min(Math.round(area.height * 0.55), Math.max(0, area.height - height));
+  return { x, y };
+}
+
 /** After macOS has finished unsuccessfully; button 0 is the default, Escape is Quit. */
 export const DENIED_BOX = {
   title: 'Autark needs Keychain access',

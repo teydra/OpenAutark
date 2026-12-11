@@ -81,7 +81,7 @@ export class MailWaker {
   notice(appId: string, info: NewMailInfo): void {
     if (this.closed) return;
     const connector = this.d.connected(appId);
-    if (connector?.transport !== 'mail') return;
+    if (connector?.transport !== 'mail' || info.count === 0) return; // count 0 (3.4.53): only automatic mail – for watches alone
     if (info.generation !== undefined && info.generation !== connector.mailGeneration) return;
     const log = this.d.services.log;
     let agentId: string | undefined;

@@ -64,7 +64,7 @@ export function mouthVoice(own: string | undefined, agentId: string, shared: str
 export function standingConfig(s: RuntimeServices, hub: CallLiveHub | undefined, held: Held, candidate: EngineCandidate, config: LiveVoiceConfig): LiveVoiceConfig {
   if (candidate.offer.id === 'talker' || !personSource(held.source)) return config;
   try {
-    const sections = hub?.brief(held.callId, held.mouth?.agentId);
+    const sections = hub?.brief(held.callId, held.mouth?.agentId, voiceState(held, candidate).agentId); // the agent the hub gets for this session: one rule
     if (sections) {
       held.sections = sectionSizes(sections);
       // a socket engine's word list also hints its transcription; a Live session would only read it twice
@@ -101,7 +101,8 @@ export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conv
 
 export function voiceState(held: Held, candidate: EngineCandidate): CallVoiceState {
   return { engine: held.engine, model: held.model, transport: TRANSPORT[held.engine], ...(candidate.account ? { account: candidate.account.label } : {}), paid: candidate.offer.paid,
-    ...(candidate.offer.unofficial ? { unofficial: true as const } : {}), mode: 'live', wordsSpoken: 0 };
+    ...(candidate.offer.unofficial ? { unofficial: true as const } : {}), mode: 'live', wordsSpoken: 0,
+    ...(held.own && held.engine !== 'talker' ? { agentId: held.agentId } : {}) }; // a device's realtime session; the talker names each line's agent itself
 }
 
 /** Without a hub: a written line of the call's chat goes to its voice (until P2's Bridge does it). */

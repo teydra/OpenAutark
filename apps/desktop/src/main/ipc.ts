@@ -34,6 +34,7 @@ export interface IpcDeps {
   updates: {
     state(): UpdateState;
     apply(): Promise<UpdateState>;
+    check(): Promise<UpdateState>;
     defer(): UpdateState;
     setRendererReady(ready: boolean): void;
   };
@@ -155,6 +156,7 @@ export function registerIpc(ipc: IpcMainLike, deps: IpcDeps): void {
   // updates
   handle(IPC.updateGet, () => deps.updates.state());
   handle(IPC.updateApply, () => deps.updates.apply());
+  handle(IPC.updateCheck, () => deps.updates.check());
   handle(IPC.updateDefer, () => deps.updates.defer());
   on(IPC.updateReady, (_event, ready) => deps.updates.setRendererReady(ready === true));
   on(IPC.prepareRestartAck, (_event, id, ok) => deps.restartAck(args.requestId(id), ok === true));

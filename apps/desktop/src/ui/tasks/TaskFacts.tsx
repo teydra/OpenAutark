@@ -135,7 +135,7 @@ function PartRow(props: { task: Task; roomId: string; open: boolean; onToggle: (
   const ownLine = Boolean(task.messageId) && lineRoomOf(task) === props.roomId; // its ask's line in the room draws its block
   return (
     <li class={props.open ? 'facts-part open' : 'facts-part'}>
-      <button type="button" class={`quest-row${finished ? ' done' : ''}${isMine(task) ? ' you' : ''}`} aria-expanded={props.open} onClick={props.onToggle}>
+      <button type="button" class={`quest-row${finished ? ' done' : ''}${task.status === 'dropped' ? ' dropped' : ''}${isMine(task) ? ' you' : ''}`} aria-expanded={props.open} onClick={props.onToggle}>
         <span class="quest-ck" aria-hidden="true" />
         <span class="quest-who">{doerName(doerOf(task))}</span>
         <span class="quest-what"><span class="quest-title">{task.title}</span>{sub && <span class="quest-sub">{sub}</span>}<PlanSummary task={task} /></span>

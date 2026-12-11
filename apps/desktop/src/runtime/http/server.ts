@@ -2,7 +2,7 @@
 // unauthenticated pairing exchange (`POST /rpc`), B-050 K8 (d) for other programs `POST /rpc` with a bearer token
 // (http/rpc.ts) and `GET /events` as Server-Sent Events (http/sse.ts) – the /ws Hello's tokens, scopes and transport
 // rules (bearerScope) –, the MCP hub (`/mcp`, loopback only), blobs
-// (`/files/<sha256>`), linked-PC connect requests and peer sockets. Other PCs normally reach the dedicated
+// (`/files/<sha256>`), a watch's URL (`/watch/<id>/<token>`, 3.4.53), linked-PC connect requests and peer sockets. Other PCs normally reach the dedicated
 // peer listener (peer-server.ts); this server keeps the peer routes for same-host use and while
 // it already listens on the LAN or tailnet.
 // Owns: listening (port fallback, rebind when settings.pwa.bind changes), the per-request
@@ -37,6 +37,7 @@ import { StaticFiles } from './static.ts';
 import type { HttpServerDeps, RequestInfo } from './types.ts';
 import { Keepalive, KEEPALIVE_MS } from './keepalive.ts';
 import { CLIENT_MAX_PAYLOAD, CLOSE, ClientSockets, type ExternalSocketAuth } from './ws.ts';
+import { HOOK_PATH, serveHook } from '../watch/hook.ts';
 
 const MCP_PATH = /^\/mcp(?:\/([A-Za-z0-9_-]{16,256}))?\/?$/;
 const FILE_PATH = /^\/files\/([0-9a-fA-F]{64})$/;
@@ -293,6 +294,8 @@ export class HttpServer {
       const authenticate = (token: string | undefined, loopback: boolean) => this.authenticate(token, loopback, isSecureTransport(info.remote, info.local));
       return serveFile(req, res, info, { services: this.deps.services, authenticate }, file[1].toLowerCase());
     }
+    const hook = HOOK_PATH.exec(path); // 3.4.53: a watch's URL (watch/hook.ts) – its token is the key
+    if (hook) return serveHook(req, res, this.deps.services(), hook[1], hook[2]);
     if (path === '/.well-known/workforce') return serveWellKnown(req, res, this.deps.pairing);
     if (path === '/peer/pair') return servePair(req, res, info, { pairing: this.deps.pairing, limiter: this.pairLimiter, log });
     if (path === '/sandbox/app') {

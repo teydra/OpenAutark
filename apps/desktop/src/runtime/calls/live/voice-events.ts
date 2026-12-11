@@ -104,7 +104,9 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
       if (refused) return;
       const agentId = (startedAs = speaker());
       hub.setSpeaking(entry, agentId, true);
-      answer(agentId, 'start');
+      // floor on: the shared voice answers for the one the floor brought in, so its answer uses up that `next`, as on main
+      const next = entry.state.floor?.next?.agentId;
+      answer(key === SHARED_VOICE && next && !entry.voices.has(next) ? next : agentId, 'start');
     },
     // audio chunks come many times a second: the floor needs one sign of life per half second (its guard waits 2.5 s)
     answerDelta: () => {

@@ -56,7 +56,7 @@ function harness(overrides: Partial<HostServicesDeps> = {}) {
   const host = new HostServices(deps);
   const call = <O extends HostOp>(op: O, args: unknown) => host.handle({ id: 1, type: 'host', op, args } as HostRequest);
   return {
-    host, call, calls, notifications,
+    host, call, calls, notifications, deps,
     setFocused: (value: boolean) => { focused = value; },
     setBackend: (value: string) => { backend = value; },
     setAvailable: (value: boolean) => { available = value; },
@@ -168,6 +168,18 @@ test('openPath opens or reveals absolute paths only', async () => {
   await rejectsWith(h.call('openPath', { path: 'relative/file.txt' }), 'bad_request');
   await rejectsWith(h.call('openPath', { path: '/tmp/missing' }), 'unavailable');
   assert.deepEqual(h.calls.revealed, ['/home/me/Workforce/a.png']);
+});
+
+test('trash: an absolute path goes to the shell’s Recycle Bin; its refusal comes back in its own words', async () => {
+  const binned: string[] = [];
+  const base = harness();
+  const h = harness({ shell: { ...base.deps.shell, trashItem: async target => { if (target.endsWith('on-a-share')) throw new Error('Operation was aborted'); binned.push(target); } } });
+  assert.deepEqual(await h.call('trash', { path: '/home/me/old build' }), { ok: true });
+  assert.deepEqual(binned, ['/home/me/old build']);
+  await rejectsWith(h.call('trash', { path: 'relative' }), 'bad_request');
+  await assert.rejects(h.call('trash', { path: '/mnt/on-a-share' }), (error: unknown) => error instanceof WorkforceError && error.code === 'unavailable' && error.message === 'Operation was aborted');
+  await rejectsWith(base.call('trash', { path: '/home/me/x' }), 'unavailable'); // a shell without the call deletes nothing
+  assert.deepEqual(binned, ['/home/me/old build']);
 });
 
 test('keepAwake blockers are tracked and released with the runtime', async () => {

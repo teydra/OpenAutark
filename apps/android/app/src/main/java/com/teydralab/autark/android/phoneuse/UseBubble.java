@@ -10,7 +10,7 @@
 // frame (hideForShot), and while the AI's own gesture runs touches pass through it (passThrough: FLAG_NOT_TOUCHABLE),
 // so the AI neither sees nor presses it. The person writes to the agent here too (owner 08.12.2026): a tap on a bubble
 // makes the line's place the text field (under the AI's line when it wrote one), the words come through BubbleTyping,
-// Enter or the arrow sends them into the person's 1:1 with that agent (the step's `chat`; none: no field), and the bubbles
+// Enter or the arrow sends them to the exact run that holds the phone (the step's job, UseState.Run; none: no field), and the bubbles
 // stack downward like a tiny chat (UseStack). While they type the bubble stays; a done meanwhile waits.
 // When the PC says the AI's run is over (finished),
 // Pause and ✕ go at once and the line says for EndSignal.SHOW_MS that the AI is done (EndSignal.line,
@@ -49,8 +49,8 @@ final class UseBubble {
         void end();
         /** Whether a line may be written now (the bubble's lock-screen rule). */
         boolean mayWrite();
-        /** The person's line for `chat`. */
-        void wrote(String chat, String words);
+        /** The person's line for the run `holder` the bubble showed when they opened the field. */
+        void wrote(UseState.Run holder, String words);
         /** The bubble came, grew, shrank or went (main thread): the resting dot steps out of its way (TodoPlace.clearOf). */
         void moved();
     }
@@ -108,13 +108,13 @@ final class UseBubble {
     private String by;
     private String said;
     private ImageView mark;
-    /** The person's 1:1 with the agent in the bubble (the step's `chat`). */
-    private String chat;
+    /** The run that holds the phone, as the bubble shows it (the admitted step: link and job); null without a job. */
+    private UseState.Run holder;
     private final UseStack stack = new UseStack();
     /** The typing that runs (BubbleTyping), the view its words show in, where they go and whom the empty field names. */
     private BubbleTyping.Field typing;
     private TextView typed;
-    private String to;
+    private UseState.Run to;
     private String toName;
     private String draft = "";
     private int caret;
@@ -135,14 +135,14 @@ final class UseBubble {
         this.german = UiLang.german(service);
     }
 
-    /** A real step establishes the owner; identity and loss travel together on the main queue. `chatId`: where the
-     *  person's line to this agent goes, null from a PC that names none. */
-    void stepFrom(String agent, String chatId, boolean sameJob) {
+    /** A real step establishes the owner; identity and loss travel together on the main queue. `run`: the holder the step was
+     *  admitted with – the person's line goes to exactly it; one without a job gets no field. */
+    void stepFrom(String agent, UseState.Run run, boolean sameJob) {
         String name = agent == null ? null : agent.replaceAll("\\s+", " ").trim();
         main.post(() -> {
             endSignal.stepStarted();
             by = name == null || name.isEmpty() ? null : name.length() > 40 ? name.substring(0, 40) : name;
-            chat = chatId == null || chatId.isEmpty() ? null : chatId;
+            holder = run != null && run.job != null ? run : null;
             if (!sameJob) {
                 said = null;
                 if (!stack.typing()) stack.clear();
@@ -438,8 +438,8 @@ final class UseBubble {
 
     /** The person tapped a bubble: the field comes, and the keyboard with it. */
     private void startTyping() {
-        if (view == null || look == Look.DONE || chat == null || stack.typing() || BubbleTyping.aiTouch() || !person.mayWrite()) return;
-        to = chat;
+        if (view == null || look == Look.DONE || holder == null || stack.typing() || BubbleTyping.aiTouch() || !person.mayWrite()) return;
+        to = holder;
         toName = by;
         caret = draft.length();
         setAside(false);

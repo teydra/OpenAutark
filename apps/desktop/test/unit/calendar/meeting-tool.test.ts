@@ -28,7 +28,7 @@ function copy(id: string, startAt: number, endAt: number, meeting?: MeetingInfo,
   return { id, ownerId: HUMAN_ID, kind: 'event', title: 'Planning', startAt, endAt, sourceId: 'cal_ms', externalId: `x_${id}`, setBy: 'sync', state: 'planned', createdBy: HUMAN_ID, rev: 1, createdAt: 1, updatedAt: 1, ...(meeting ? { meeting } : {}), ...extra };
 }
 
-interface Options { rows?: CalendarEvent[]; writer?: { reason: string }; calendars?: CalendarSource[]; freeBusy?: (addresses: readonly string[]) => FreeBusy[]; put?: Partial<CalendarEvent>; reply?: 'gone' }
+interface Options { rows?: CalendarEvent[]; writer?: { reason: string }; calendars?: CalendarSource[]; freeBusy?: (addresses: readonly string[]) => FreeBusy[]; put?: Partial<CalendarEvent>; reply?: 'gone'; refreshForWrite?: (sourceId: string) => boolean }
 
 function setup(options: Options = {}) {
   const w = world({ now: '08:00' });
@@ -38,6 +38,8 @@ function setup(options: Options = {}) {
   const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], reasons: [] as Array<string | undefined>, replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
   const sources = {
     list: () => calendars,
+    freshen: async () => undefined,
+    refreshForWrite: async (sourceId: string) => options.refreshForWrite?.(sourceId) ?? true,
     google: () => ({ configured: false, connected: false }),
     microsoft: () => ({ configured: true, connected: true, sourceId: 'cal_ms' }),
     connectMicrosoft: async () => { log.signIns++; return { authUrl: 'https://login.microsoftonline.com/x' }; },
@@ -132,6 +134,29 @@ test('calendar.meeting change: merges what is not given; only start moves it wit
   const none = await w.call('calendar.meeting', { action: 'change', id: 'cev_1' });
   assert.equal(none.error, false);
   assert.deepEqual([w.log.put[3].input.startAt, w.log.put[3].input.endAt], [at('10:00'), at('11:30')], 'nothing given changes nothing');
+});
+
+test('calendar.meeting change: a failed or timed-out event-source refresh does not write stale data', async () => {
+  const row = copy('cev_1', at('10:00'), at('11:30'));
+  const checked: string[] = [];
+  const w = setup({ rows: [row], calendars: [MS, LINK], refreshForWrite: id => { checked.push(id); return false; } });
+  const result = await w.call('calendar.meeting', { action: 'change', id: row.id, title: 'Review' });
+  assert.equal(result.error, true);
+  assert.match(result.text, /Nothing was changed/);
+  assert.deepEqual(checked, [MS.id], 'only the target source is refreshed');
+  assert.deepEqual(w.log.put, []);
+});
+
+test('calendar.meeting change: merges the freshly read fields, not the pre-refresh copy', async () => {
+  const rows = [copy('cev_1', at('10:00'), at('11:30'), { attendees: ['old@example.com'], response: 'organizer' })];
+  const w = setup({ rows, calendars: [MS, LINK], refreshForWrite: id => {
+    assert.equal(id, MS.id);
+    rows[0] = { ...rows[0], meeting: { ...rows[0].meeting, attendees: ['new@example.com'] } };
+    return true;
+  } });
+  const result = await w.call('calendar.meeting', { action: 'change', id: rows[0].id, title: 'Review' });
+  assert.equal(result.error, false, result.text);
+  assert.deepEqual(w.log.put[0].input.attendees, ['new@example.com']);
 });
 
 const DAV: CalendarSource = { id: 'cal_dav', ownerId: HUMAN_ID, kind: 'caldav', label: 'iCloud', visible: true, writable: true, status: 'ok' };

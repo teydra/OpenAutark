@@ -8,31 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CallSignal } from '../../../src/shared/model/call.ts';
 import { peopleCalls } from '../../../src/ui/chat/call/people-call.ts';
-import { AUDIO_MAX_BPS, PeopleAudio, RETRIES, tunedOpus, type PeerLike } from '../../../src/ui/chat/call/people-audio.ts';
-
-const SDP = ['v=0', 'm=audio 9 UDP/TLS/RTP/SAVPF 111', 'a=rtpmap:111 opus/48000/2', 'a=fmtp:111 minptime=10;useinbandfec=1', 'a=candidate:1 1 udp 1 192.168.1.2 50000 typ host'].join('\r\n');
-
-class FakePeer implements PeerLike {
-  localDescription: { sdp: string } | null = null;
-  iceGatheringState = 'complete';
-  connectionState = 'new';
-  signalingState = 'stable';
-  remote: Array<{ type: string; sdp: string }> = [];
-  tracks = 0;
-  recvOnly = 0;
-  closed = false;
-  bitrate?: unknown;
-  onicegatheringstatechange: (() => void) | null = null;
-  onconnectionstatechange: (() => void) | null = null;
-  ontrack: ((event: { streams: readonly MediaStream[] }) => void) | null = null;
-  addTrack() { this.tracks++; return { getParameters: () => ({ encodings: [{}] }), setParameters: async (parameters: unknown) => { this.bitrate = parameters; } }; }
-  addTransceiver() { this.recvOnly++; return {}; }
-  async createOffer() { return { type: 'offer', sdp: SDP }; }
-  async createAnswer() { return { type: 'answer', sdp: SDP }; }
-  async setLocalDescription(description: { type: string; sdp?: string }) { this.localDescription = { sdp: description.sdp ?? '' }; this.signalingState = description.type === 'offer' ? 'have-local-offer' : 'stable'; }
-  async setRemoteDescription(description: { type: 'offer' | 'answer'; sdp: string }) { this.remote.push(description); this.signalingState = description.type === 'offer' ? 'have-remote-offer' : 'stable'; }
-  close() { this.closed = true; }
-}
+import { AUDIO_MAX_BPS, PeopleAudio, RETRIES, tunedOpus } from '../../../src/ui/chat/call/people-audio.ts';
+import { FakePeer, SDP } from '../../helpers/fake-rtc.ts';
 
 function rig(options: { mic?: boolean } = {}) {
   const peers: FakePeer[] = [];
@@ -56,6 +33,8 @@ test('tunedOpus: the Opus line asks for mono, FEC, DTX and the cap; other params
   assert.equal(line, `a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1;stereo=0;sprop-stereo=0;maxaveragebitrate=${AUDIO_MAX_BPS}`);
   const bare = tunedOpus(SDP.replace('\r\na=fmtp:111 minptime=10;useinbandfec=1', '')).split('\r\n');
   assert.equal(bare[bare.indexOf('a=rtpmap:111 opus/48000/2') + 1].startsWith('a=fmtp:111 '), true, 'a line is added after the codec');
+  const two = tunedOpus(`${SDP}\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=rtpmap:111 opus/48000/2`).split('\r\n').filter((entry) => entry.startsWith('a=fmtp:111') && entry.includes('usedtx=1'));
+  assert.equal(two.length, 2, 'the voice\'s audio section is tuned like the microphone\'s');
   assert.equal(tunedOpus('v=0\r\nm=audio 9 RTP 0'), 'v=0\r\nm=audio 9 RTP 0');
 });
 

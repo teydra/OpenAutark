@@ -158,3 +158,21 @@ test('paid lock at HTTP dispatch: a late refusal sends no inference request', as
   assert.equal(result.error?.details?.reason, 'paid_fallback_off');
   assert.equal(server.hits('/v1/responses').length, 0);
 });
+
+test('account check identifies only HTTP 401 as a refused stored or environment key', async (t) => {
+  let status = 401;
+  const server = await serve((_req, res) => sendJson(res, status, {}));
+  t.after(() => server.close());
+  let key: string | undefined = 'synthetic-key-123456';
+  const engine = new OpenAiEngine({ apiKey: async () => key, readFile: async () => new Uint8Array() });
+  for (const auth of ['api_key', 'env'] as const) {
+    const acc = account({ provider: 'openai', auth, baseUrl: `${server.url}/v1` });
+    status = 401;
+    assert.equal((await engine.checkAccount(acc)).state, 'key_refused');
+    status = 403;
+    assert.equal((await engine.checkAccount(acc)).state, 'error');
+    key = undefined;
+    assert.equal((await engine.checkAccount(acc)).state, 'needs_login');
+    key = 'synthetic-key-123456';
+  }
+});

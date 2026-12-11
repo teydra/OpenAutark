@@ -16,6 +16,7 @@
 // task_ss5jx8n6: Behavior says in one line when no bash runs on the Windows PC (bash-view.ts).
 // 08.12.2026: Behavior says when a Linux PC runs Autark without Chromium's sandbox, with the command (SandboxRow.tsx).
 // 08.12.2026: on a Wayland PC, Behavior says in one line that there is no floating bubble (main/bubble-owner.ts).
+// 10.12.2026: Behavior has "Count my use anonymously" – settings.usage.count, one value for every device (usage-count.ts).
 // Owns: these rows and their mapping onto Settings fields. Never: invents options without effect.
 
 import type { NotificationSettings, Preferences, Profile } from '../../shared/model/system.ts';
@@ -35,6 +36,7 @@ import { CompaniesGroup } from './CompaniesGroup.tsx';
 import { LABELS, labelPx, setSize, TEXT, textPx } from '../lib/text-size.ts';
 import { act, CLEAR, Group, PxField, Row, Segmented, TextField, Toggle } from './controls.tsx';
 import { paceChoices } from './pace-options.ts';
+import { COUNT_HINT, COUNT_LABEL } from './usage-count.ts';
 
 const START_HINT = 'Opens the app when the PC starts and keeps agents working in the background';
 const THEMES = [{ value: 'system', label: 'System' }, { value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }] as const;
@@ -117,12 +119,15 @@ export function GeneralPage() {
           </Row>
         )}
         {(bridge || remote) && (
-          <Row label="Wait when memory is low" hint={onPc('Wait before starting more agent turns when memory is low. Running turns are not stopped.')}>
+          <Row label="Wait when memory is low" hint={onPc('Wait before starting more agent turns when memory is low or Autark is falling behind. Running turns are not stopped.')}>
             <Toggle label="Wait when memory is low" checked={prefs.memoryAwareTurns !== false} onChange={(memoryAwareTurns) => void setPrefs({ memoryAwareTurns })} />
           </Row>
         )}
         <Row label="Pointer speed" hint={locked ? lockNote : onPc('How fast the agents move the mouse in your style: Like you = the speed of your recorded hand; Default: 1 in the browsers, 0.5 for this PC')}>
           <Segmented label="Pointer speed" {...paceChoices(value.pointer?.pace)} onChange={(next) => { if (!locked) void act(() => updateSettings({ pointer: { pace: next === 'default' ? CLEAR : Number(next) } }), 'Could not save'); }} />
+        </Row>
+        <Row label={COUNT_LABEL} hint={locked ? lockNote : onPc(COUNT_HINT)}>
+          <Toggle label={COUNT_LABEL} checked={value.usage?.count !== false} disabled={locked} onChange={(count) => { if (!locked) void act(() => updateSettings({ usage: { count } }), 'Could not save'); }} />
         </Row>
         {phoneAudio && ( // 28.11.2026 (task_ce8270pp): this phone's own switch, kept by the Android app (lib/phone-audio.ts)
           <Row label={phoneAudio.title} hint={phoneAudio.text} disabled={!phoneAudio.available}>

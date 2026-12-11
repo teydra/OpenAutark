@@ -5,7 +5,7 @@
 // Owns: which key accounts it marked signed out. Never: reads a key's value, deletes an account.
 
 import type { Logger } from '../contracts.ts';
-import type { Account } from '../../shared/model/providers.ts';
+import { KEY_GONE, type Account } from '../../shared/model/providers.ts';
 import { vaultId, type SecretPort } from './connect.ts';
 
 export interface KeyPresenceDeps {
@@ -38,7 +38,7 @@ export class KeyPresence {
         if (account.auth !== 'api_key' || !account.secretId) continue;
         const present = secrets.has(vaultId(account.secretId));
         if (!present && account.enabled && account.state !== 'needs_login') {
-          this.deps.save({ ...account, state: 'needs_login', checkedAt: this.deps.now() });
+          this.deps.save({ ...account, state: 'needs_login', checkMessage: KEY_GONE, checkedAt: this.deps.now() });
           this.gone.add(account.id);
           changed = true;
         } else if (present && this.gone.delete(account.id)) this.deps.check(account.id);

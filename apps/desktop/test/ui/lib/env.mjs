@@ -1,0 +1,15 @@
+// Loaded before every window test (`node --test --import ./test/ui/lib/env.mjs`, package.json test:ui and CI).
+// Each test hands `...process.env` to its Electron, so what is set here reaches every test window:
+// - AUTARK_NO_COUNT: a test window never counts as a new user (#539, 10.12.2026).
+// - XDG_RUNTIME_DIR (Linux): a fresh private one, so a test's Electron never joins the desktop's own
+//   accessibility bus and cannot break it for the person's apps (Ben, 08.12.2026).
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+process.env.AUTARK_NO_COUNT = '1';
+if (process.platform === 'linux') {
+  const dir = mkdtempSync(join(tmpdir(), 'autark-ui-xdg-'));
+  process.env.XDG_RUNTIME_DIR = dir;
+  process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+}

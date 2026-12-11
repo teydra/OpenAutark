@@ -65,10 +65,10 @@ type Stated = Waiting & Pick<TaskView, 'assigneeKind' | 'assigneeId' | 'running'
  * with `waitsForAi` (08.12.2026: no account can run the owner's work now) "Waiting for an AI model"; with `asking`
  * (09.12.2026: its agent's step waits for the person's click on a permission card, asks.ts) "Waits for you: allow a step".
  */
-export function stateLine(task: Stated, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false, asking = false): string {
+export function stateLine(task: Stated, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false, asking: boolean | string = false): string {
   if (task.status === 'done') return `Done ${at(task.completedAt ?? task.updatedAt, now)}`;
   if (task.status === 'dropped') return 'Dropped';
-  if (asking) return WAITS_FOR_YOU;
+  if (asking) return asking === true ? WAITS_FOR_YOU : asking; // its words in the person's language (asks.ts waitsForYou)
   const waiting = waitingLine(task, nameOf, now, zone);
   if (waiting) return waiting;
   if (task.assigneeKind === 'team') return 'Autark picks its owner';
@@ -85,7 +85,7 @@ type Roomed = Stated & Pick<TaskView, 'kind' | 'createdBy'>;
  * A task room's resting line under the chat header's title (04.12.2026): the person's own open to-do is "Yours" ("Yours ·
  * from Mara" when someone else made it), every other task its stateLine.
  */
-export function roomLine(task: Roomed, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false, asking = false): string {
+export function roomLine(task: Roomed, nameOf: (id: string) => string, now = Date.now(), zone?: string, waitsForAi = false, asking: boolean | string = false): string {
   const own = task.assigneeKind === 'human' && (!task.assigneeId || task.assigneeId === 'human') && task.kind !== 'quest';
   if (!own || task.status === 'done' || task.status === 'dropped') return stateLine(task, nameOf, now, zone, waitsForAi, asking);
   return task.createdBy === 'human' ? 'Yours' : `Yours · from ${nameOf(task.createdBy)}`;

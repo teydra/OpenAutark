@@ -1,8 +1,7 @@
 // RPC handler: the person's line – tasks.addLine, the one task door (runtime/tasks/line.ts) for the Tasks page's line, the
-// floating to-do button, the Android bubble, "/todo" in a chat and "New task from this message": each line a task now through
+// floating to-do button, the Android bubble and "/todo" in a chat: each line a task now through
 // runtime/tasks/quick.ts quickCreate (the function) – the router's to place by default, or their own at a time they
-// confirmed, in a quest; `from` names the door (phone · float · a chat · a message –
-// the task's origin, rebuild tasks P7). Files are checked like a chat message's (messages.ts attachmentsOf: stored files only).
+// confirmed, in a quest; `from` names the door (phone · float · a chat – the task's origin, rebuild tasks P7). Files are checked like a chat message's (messages.ts attachmentsOf: stored files only).
 // The line names no owner (08.12.2026); "Give to…" on the task hands it on. Einfach-Runde 2 (30.11.2026): the old second door tasks.quickCreate is gone.
 // Owns: param checks and scope rules. Never: business logic.
 
@@ -27,7 +26,7 @@ export function register(table: HandlerTable): void {
       slotAt: { type: ['number', 'null'] },
       picked: { type: ['string', 'null'] },
       dropped: { type: ['array', 'null'], maxItems: 20 },
-      from: { type: ['string', 'object', 'null'], description: 'the door: phone, float, { chat } or { message } (its origin)' },
+      from: { type: ['string', 'object', 'null'], description: 'the door: phone, float or { chat } (its origin)' },
     },
     required: ['clientId'],
     additionalProperties: false,
@@ -46,10 +45,9 @@ function fromOf(o: Obj): LineFrom | undefined {
   if (o.from === undefined || o.from === null) return undefined;
   if (typeof o.from === 'string') return oneOf(o, 'from', LINE_DEVICES);
   const from = optObj(o, 'from')!;
-  onlyKeys(from, ['chat', 'message'], 'from');
-  if (typeof from.chat === 'string' && from.message === undefined) return { chat: id(from, 'chat') };
-  if (from.chat === undefined) return { message: id(from, 'message') };
-  return bad('from', 'one of phone, float, { chat } or { message }');
+  onlyKeys(from, ['chat'], 'from');
+  if (typeof from.chat === 'string') return { chat: id(from, 'chat') };
+  return bad('from', 'one of phone, float or { chat }');
 }
 
 /** The checked text, idempotency key, slot time, phrase choice and source of a tasks.addLine call (shared by the person's variant). */

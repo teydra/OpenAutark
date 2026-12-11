@@ -5,7 +5,9 @@
 // Never: knows sessions or turns (process.ts / turn.ts do), logs message bodies, or offers the
 // agent file or terminal access through us (it uses its own tools; we only approve them).
 
+import type { PlanRefusal } from '../../../shared/model/providers.ts';
 import type { ChildLike } from '../../system/supervisor.ts';
+import { billingText } from '../billing.ts';
 import { LineRpc } from '../line-rpc.ts';
 import { isRecord, str } from '../shared.ts';
 
@@ -56,12 +58,15 @@ export function isAuthError(error: unknown): boolean {
  * mentions a quota.
  */
 const NOTICE_LINE = /^\u26A0\uFE0F?\s/;
-const LICENSE_TEXT = /valid licen[cs]e|not entitled|subscription (?:has )?expired/i;
-export function noticeKind(text: string): 'limit' | 'auth' | undefined {
+const LICENCE_TEXT = /valid licen[cs]e|not entitled/i;
+/** A refused plan ('payment', 'licence': engines/billing.ts) is the person's to fix, so it holds the account. */
+export function noticeKind(text: string): 'limit' | 'auth' | PlanRefusal | undefined {
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean);
   if (!lines.length || text.length > 1500 || !lines.every((line) => NOTICE_LINE.test(line))) return undefined;
   if (lines.some((line) => LIMIT_TEXT.test(line))) return 'limit';
-  if (lines.some((line) => AUTH_TEXT.test(line) || LICENSE_TEXT.test(line))) return 'auth';
+  if (lines.some((line) => billingText(line))) return 'payment';
+  if (lines.some((line) => LICENCE_TEXT.test(line))) return 'licence';
+  if (lines.some((line) => AUTH_TEXT.test(line))) return 'auth';
   return undefined;
 }
 

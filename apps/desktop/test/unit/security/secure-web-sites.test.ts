@@ -10,6 +10,7 @@ import { securityDefaults, siteListed, siteOf, siteOfUrl, type SecuritySettings 
 import { asPerson, guardPage, guardRoute, heldSite, installGuard, takeHeld, withPass, type GuardState, type NavGuard, type RequestLike, type RouteLike } from '../../../src/runtime/browser/nav-guard.ts';
 import { webTools, type FetchFn } from '../../../src/runtime/tools/builtin/web.ts';
 import { questionOf } from '../../../src/runtime/tasks/approval-todo.ts';
+import { plainSentence } from '../../../src/shared/text/permission-words.ts';
 import { validateSecurity } from '../../../src/runtime/settings/security-keys.ts';
 import { ownTempEnv, secureShellEnv, withOwnTemp } from '../../../src/runtime/engines/temp-env.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
@@ -29,9 +30,11 @@ test('a site is its host in one form; a listed site covers its subdomains, never
 });
 
 test('the person\'s question for a new site is short and names the agent and the site', () => {
-  assert.equal(questionOf({ agentName: 'Tom', summary: 'Open https://example.com/x', capability: 'web', place: { kind: 'site', value: 'example.com' } }),
-    'Tom wants to open example.com for the first time. Allow this site?');
-  assert.equal(questionOf({ agentName: 'Tom', summary: 'Run: npm test', capability: 'commands' }), 'Tom: Run: npm test', 'every other request as before');
+  // 3.4.26: the question is the agent's name and the plain sentence; a new site says so, the raw step stays behind Details
+  assert.equal(questionOf({ agentName: 'Tom', sentence: plainSentence({ capability: 'web', site: 'example.com', newSite: true }, 'en') }),
+    'Tom: I want to open the website example.com for the first time.');
+  assert.equal(plainSentence({ capability: 'web', site: 'example.com', newSite: true }, 'de'), 'Ich möchte die Website example.com zum ersten Mal öffnen.');
+  assert.equal(questionOf({ agentName: 'Tom', sentence: plainSentence({ capability: 'commands' }, 'en') }), 'Tom: I want to run a command on this PC.', 'never the raw command');
 });
 
 test('settings.json: webDomains absent or null = none; entries kept as sites, each once; anything else refused', () => {

@@ -165,3 +165,17 @@ test('calendar.person: the company sees a person\'s entries from their PC; unrea
   assert.equal(none.reachable, false);
   assert.match(none.note ?? '', /No calendar of Ben is reachable/);
 });
+
+test('linked calendar: stale reads are reported as unavailable; a fresh read returns busy times', async () => {
+  const { a, b } = linked();
+  const call = tools(a);
+  b.row({ title: 'Meeting', startAt: at('10:00'), endAt: at('11:00') });
+  b.s.calendarSources = { freshen: async () => ({ since: at('08:00') }) } as unknown as RuntimeServices['calendarSources'];
+  const stale = await call('calendar.list', { from: DAY, to: DAY, who: ANNA, minutes: 30 });
+  assert.match(stale.text, /could not be refreshed/);
+  assert.match(stale.text, /Last successful sync/);
+  b.s.calendarSources = { freshen: async () => undefined } as unknown as RuntimeServices['calendarSources'];
+  const fresh = await call('calendar.list', { from: DAY, to: DAY, who: ANNA, minutes: 30 });
+  assert.doesNotMatch(fresh.text, /could not be refreshed/);
+  assert.match(fresh.text, /10:00/);
+});

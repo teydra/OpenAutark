@@ -174,8 +174,8 @@ test('a ChatGPT account turned off or signed out is still the voice the call sho
     const expected = expectedLive(candidates, 'auto');
     return expected && candidates.find((candidate) => candidate.offer.id === expected)!.offer.why;
   };
-  assert.equal(choose([plan({ enabled: false })]), 'your ChatGPT account is turned off');
-  assert.equal(choose([plan({ state: 'needs_login' })]), 'your ChatGPT account needs a look in Settings › Accounts');
+  assert.equal(choose([plan({ enabled: false })]), 'your ChatGPT plan login is off or signed out on this PC – Settings › Models');
+  assert.equal(choose([plan({ state: 'needs_login' })]), 'your ChatGPT plan login is off or signed out on this PC – Settings › Models');
   assert.equal(choose([plan({ planVoice: undefined })]), undefined);
   assert.equal(choose([]), undefined);
 });

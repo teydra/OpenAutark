@@ -12,6 +12,7 @@
 import type { CalendarEvent, FreeBusy, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
 import type { Timers } from '../../../shared/flow/timers.ts';
 import type { LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
+import type { CalendarWriter } from '../writer.ts';
 import type { SourceOccurrence, SourceRows } from './apply.ts';
 import type { FetchFn } from './http.ts';
 import type { SourcesDeps } from './index.ts';
@@ -71,8 +72,8 @@ export interface ProviderDeps {
   env: Readonly<Record<string, string | undefined>>;
   timers?: Timers;
   loopback?: LoopbackServerFactory;
-  /** This PC's id (the one PC that writes). */
-  selfPc(): string;
+  /** The one rule for who may change a Google account (calendar/writer.ts): every Google change asks it. */
+  writer: CalendarWriter;
   /** The profile zone all day math uses. */
   zone(): string;
   /** A source changed (status, rows, a new one): tell the owner's views. */

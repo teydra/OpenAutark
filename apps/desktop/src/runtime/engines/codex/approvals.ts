@@ -14,6 +14,7 @@
 
 import type { Allow, WebScope } from '../../../shared/model/security-settings.ts';
 import type { SecurityService } from '../../security/service.ts';
+import type { AskAbout } from '../../../shared/text/permission-words.ts';
 import { isRecord, str } from '../shared.ts';
 import type { TurnAccess } from './isolation.ts';
 import { gateNative, nativeFingerprint, secureService, type NativeStep, type NativeTurn, type SecurityLookup } from './native-gate.ts';
@@ -74,6 +75,13 @@ function writePaths(profile: unknown): string[] {
 
 const clip = (text: string) => (text.length > 200 ? `${text.slice(0, 199)}…` : text);
 
+/** The ask's words (3.4.26): Codex's own `reason` for the request as the agent's purpose line, the whole command behind "Details". */
+function askOf(params: Record<string, unknown>, command?: string): { ask?: AskAbout } {
+  const why = str(params.reason) ?? str(params.justification);
+  const ask: AskAbout = { ...(command ? { detail: command } : {}), ...(why ? { why } : {}) };
+  return ask.detail || ask.why ? { ask } : {};
+}
+
 /** A request this mapping does not know is declined; the model reads why. */
 const UNKNOWN_STEP = 'BLOCKED – not executed. The app does not know this kind of approval request, so it declined it; this step did not run, and I never report it as done.';
 
@@ -128,20 +136,21 @@ export class CodexGate {
       const command = Array.isArray(params.command) ? list(params.command).join(' ') : str(params.command) ?? '';
       const network = isRecord(params.networkApprovalContext) ? str(params.networkApprovalContext.host) : undefined;
       const fingerprint = nativeFingerprint('codex', 'command', { command, cwd: params.cwd, kind: params.kind, more: params.additionalPermissions ?? null, network: network ?? null });
-      if (network) return as('network', { site: network, summary: clip(`Reach ${network}${command ? ` for: ${command}` : ''}`), fingerprint }); // per site
-      if (this.commands === 'ask' || params.kind === 'humanCommand' || params.kind === 'writeStdin') return as('command', { summary: clip(`Run: ${command || 'a command'}`), fingerprint });
-      return as('outside', { paths: writePaths(params.additionalPermissions), summary: clip(`Run outside the sandbox: ${command || 'a command'}`), fingerprint });
+      const ask = askOf(params, command);
+      if (network) return as('network', { site: network, summary: clip(`Reach ${network}${command ? ` for: ${command}` : ''}`), fingerprint, ...ask }); // per site
+      if (this.commands === 'ask' || params.kind === 'humanCommand' || params.kind === 'writeStdin') return as('command', { summary: clip(`Run: ${command || 'a command'}`), fingerprint, ...ask });
+      return as('outside', { paths: writePaths(params.additionalPermissions), summary: clip(`Run outside the sandbox: ${command || 'a command'}`), fingerprint, ...ask });
     }
     if (method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval') {
       const known = method === 'applyPatchApproval' && isRecord(params.fileChanges) ? Object.keys(params.fileChanges) : this.files.get(str(params.itemId) ?? '') ?? [];
       const paths = known.length ? known : list([params.grantRoot]);
-      return as('fileChange', { paths, summary: clip(`Edit ${paths.join(', ') || 'files'}`), fingerprint: nativeFingerprint('codex', 'fileChange', { paths, grantRoot: params.grantRoot ?? null }) });
+      return as('fileChange', { paths, summary: clip(`Edit ${paths.join(', ') || 'files'}`), fingerprint: nativeFingerprint('codex', 'fileChange', { paths, grantRoot: params.grantRoot ?? null }), ...askOf(params) });
     }
     if (method === 'item/permissions/requestApproval') {
       const paths = writePaths(params.permissions);
       const fingerprint = nativeFingerprint('codex', 'permissions', params.permissions ?? null);
-      if (!paths.length && isRecord(params.permissions) && isRecord(params.permissions.network)) return as('permissionsNetwork', { summary: 'Reach the network', fingerprint });
-      return as('permissions', { paths, summary: clip(`Write in ${paths.join(', ') || 'more folders'}`), fingerprint });
+      if (!paths.length && isRecord(params.permissions) && isRecord(params.permissions.network)) return as('permissionsNetwork', { summary: 'Reach the network', fingerprint, ...askOf(params) });
+      return as('permissions', { paths, summary: clip(`Write in ${paths.join(', ') || 'more folders'}`), fingerprint, ...askOf(params) });
     }
     return undefined;
   }

@@ -22,6 +22,7 @@ import { RealtimeCalls } from './realtime/session.ts';
 import { Rings } from './ring.ts';
 import { CallTalker } from './talker.ts';
 import { stopAudioPort, wireAudioPort } from './audio-port/wiring.ts';
+import { stopPhone, wirePhone } from './phone-wiring.ts';
 import { stopGate, wireGate } from './live/gate-wiring.ts';
 import { stopLive, wireLive } from './live/live-wiring.ts';
 import { stopVoice, voiceCallsOf, wireVoice } from './voice/wiring.ts';
@@ -44,7 +45,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   // the voice's session opens with the call (decision 7.1) only when the talker is its voice – VoiceCalls decides that on the call's start.
   const talker = new CallTalker({ services: () => services, voice: options.voice ?? createChatOpener(services), calls: log, opened: (conversationId, callId) => voiceCallsOf(services)?.holdTalker(conversationId, callId) });
   log.onEnd((conversationId, callId, handOver) => talker.ended(conversationId, callId, handOver)); // the voice's last act (decision 8.4)
-  registerCallPeer(services); // Team-Call: join notes and WebRTC signals between people's PCs
+  registerCallPeer(services, log); // Team-Call: join notes and WebRTC signals between people's PCs
   const ring = new Rings({ services: () => services, log, timers: options.timers ?? realTimers, fetch: options.fetch });
   log.listed = (conversationId) => ring.current(conversationId); // call-door.ts: one running call per chat
   logs.set(services, log);
@@ -57,6 +58,7 @@ export function createCalls(services: RuntimeServices, options: { connect?: Sock
   wireGate(services, parts);
   wireVoice(services, parts);
   wireAudioPort(services, parts);
+  wirePhone(services, options.connect ?? wsConnect); // 3.1.161: the AI answers the person's phone calls (phone-wiring.ts)
   return parts;
 }
 
@@ -88,6 +90,7 @@ export function realtimeOf(services: object): RealtimeCalls {
 
 /** Shutdown: realtime sessions close, the talker's unanswered lines go to the agent, open calls end at the next start. */
 export function stopCalls(services: object): void {
+  stopPhone(services);
   stopAudioPort(services);
   stopVoice(services);
   stopGate(services);

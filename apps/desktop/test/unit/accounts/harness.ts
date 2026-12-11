@@ -34,6 +34,8 @@ export interface HarnessOptions {
   db?: Db;
   /** B-044: what an engine lists, with the key the service hands it in-process (accounts.test). */
   listModels?: (account: Account, key: string | undefined) => Promise<Array<{ model: string }>>;
+  /** B-044: the model whose test message is answered (accounts.test); default: no turn runs. */
+  answers?: string;
   /** B-044: the fake Codex engine's reset redemption (accounts.useReset). */
   consumeReset?: (account: Account, key: string, creditId?: string) => Promise<unknown>;
   /** B-051: another finder than the `clis` map (e.g. one that sees a CLI only on forced lookups). */
@@ -98,7 +100,7 @@ export function harness(options: HarnessOptions = {}) {
       const key = await service!.apiKey(account.id); // like engines/http/base.ts: the key is read in-process
       return key ? { state: 'ok', plan: 'api' } : { state: 'needs_login', message: 'Add an API key for this connection.' };
     },
-    run: async () => { throw new Error('not used in these tests'); },
+    run: async () => { if (options.answers === undefined) throw new Error('not used in these tests'); return { text: options.answers, stop: 'done' as const }; },
     dispose: async () => {},
   });
   const made: string[] = [];

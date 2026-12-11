@@ -31,7 +31,8 @@ answers so a “yes” to other setup questions is not taken as consent.
 star on GitHub – id "autark-star", "todo": true and the option values "yes" / "no" are read by code (runtime/github/star.ts);
 keep them exactly (minApp below: older apps have no reader).
 09.12.2026 (Sara's student and older-person runs): the two blocks (passwords, star) are the {{#cards}} part – the greeting renders
-without them, and the app posts them once as the Manager's own line after an agent's first finished reply (runtime/onboarding/first-answer.ts). Companies set up earlier get the same block once from resources/tasks/2026-12-09-github-star.md.
+without them.
+3.1.176 (10.12.2026): no card stands under an answer any more – the app offers the two blocks one at a time, each as its own Manager line, at most one a day, when the person opens the app or a new chat and nothing is going on (runtime/offers/offers.ts; it splits the {{#cards}} part at its ```ui blocks, the star one by its id).
 minApp: 0.3.42
 -->
 {{#lang_de}}

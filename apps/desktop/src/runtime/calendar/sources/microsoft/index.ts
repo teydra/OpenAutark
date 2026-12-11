@@ -54,7 +54,7 @@ export class MicrosoftCalendar implements SignInProvider {
       fetch: d.fetch, clock: d.s.clock, secrets: d.s.secrets, preset: MICROSOFT_PRESET,
       client: async (sourceId) => this.client(d.repo.state(sourceId).clientId),
     });
-    this.consent = new AccountConsent({ d, preset: MICROSOFT_PRESET, tokens: this.tokens, client: async (clientId) => ({ clientId }), builtIn: (clientId) => clientId === builtInClients(d.env).microsoftClientId, describe: (token) => this.describe(token) });
+    this.consent = new AccountConsent({ d, preset: MICROSOFT_PRESET, tokens: this.tokens, client: async (clientId) => ({ clientId }), builtIn: (clientId) => clientId === builtInClients(d.env).microsoftClientId, describe: (grant) => this.describe(grant.accessToken) });
   }
 
   /** The configured client id (the person's own app: settings, then the environment; else Autark's built-in one). */

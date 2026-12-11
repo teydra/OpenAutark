@@ -16,6 +16,7 @@ concurrency:
   group: desktop-release-${{ github.ref }}
   cancel-in-progress: false
 env:
+  AUTARK_NO_COUNT: '1' # tests must not be counted as users
   RELEASE_TAG: ${{ github.ref_name }}
 jobs:
   snapshot:

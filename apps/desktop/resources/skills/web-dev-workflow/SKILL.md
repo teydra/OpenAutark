@@ -63,6 +63,8 @@ For every changed page:
 - I build for production (`npm run build`) and preview the built output once.
 
 ## 7. Deploy
+A site or page that has no host yet goes up as skill publish says.
+
 Checklist:
 - [ ] build and tests pass on the exact commit
 - [ ] env vars / secrets set on the host (kept out of the repo)

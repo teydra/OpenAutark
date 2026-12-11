@@ -172,9 +172,8 @@ export class PhoneBridge {
       this.changed();
     };
     this.channels.add(channel);
-    channel.onClose(end);
-    if (channel.closed) end(); // it ended before it was here: its close listeners never run
-    else {
+    channel.onClose(end); // one that ended before it was here hears it a microtask later (shared/link/channel.ts)
+    if (!channel.closed) {
       this.enrolOn(channel);
       this.deps.links.add(channel, channel.peerId, path);
     }

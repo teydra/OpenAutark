@@ -161,7 +161,7 @@ export function AboutPage() {
     <Group title="About" id="settings-about">
       <Row label={`Version ${systemInfo.value?.version ?? update?.version ?? '–'}`} hint={hint} reserve={updates ? true : 2}>{/* the phone: two lines, the PC's update line fits */}
         {updates && action && (
-          <Button variant={action.primary ? 'primary' : 'secondary'} class="small" onClick={() => void act(async () => updates.apply(), 'Update failed')}>{action.label}</Button>
+          <Button variant={action.primary ? 'primary' : 'secondary'} class="small" busy={update?.status === 'checking'} onClick={() => void act(async () => (action.check ? updates.check() : updates.apply()), 'Update failed')}>{action.label}</Button>
         )}
       </Row>
       {(updates ? autoDownloadApplies(update) : canEditOwnerSettings()) && (
