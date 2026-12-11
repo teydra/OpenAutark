@@ -4,7 +4,8 @@
 // render shows at once unless the person picked a version. "Comment at 0:12.4" puts a pointer to that
 // moment into the chat's message field and the person sends it (video-pointer.ts). A right click offers
 // Open, Show in folder and the chat's other renders. Off the desktop the line has "Save to phone" / "Download" of the
-// shown version itself (SaveButton.tsx); a phone app loads the light copy over its link (blocks/ui/media-link.tsx).
+// shown version itself (SaveButton.tsx); a phone app loads the light copy over its link (blocks/ui/media-link.tsx), and a line
+// under the player says why and how to get the full file (video-versions.ts lightCopyLine).
 // Owns: that view and the picked version. Never: timelines, keyframes, plans or segment marks, or sends a message.
 
 import { signal, type Signal } from '@preact/signals';
@@ -24,11 +25,12 @@ import { shownConversationId } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner, type MenuSection } from '../lib/ui.tsx';
 import { mediaFacts } from './media-facts.ts';
-import { SaveButton } from './SaveButton.tsx';
+import { cantSave } from './media-save.ts';
+import { SaveButton, saveLabel } from './SaveButton.tsx';
 import { focusComposer } from './send-page.ts';
 import { joinPointer, pointerText, type PointerClip } from './video-pointer.ts';
 import { timecode } from '../../shared/text/media-ref.ts';
-import { pickAfter, playbackId, shownVideo, videoRenders } from './video-versions.ts';
+import { lightCopyLine, pickAfter, playbackId, shownVideo, videoRenders } from './video-versions.ts';
 
 /** Adds "[name @ 0:12.4] " to the chat's draft and brings the keyboard there. Never sends. */
 function commentAt(chatId: string, clip: PointerClip, ms: number, all: readonly PointerClip[]): void {
@@ -109,6 +111,7 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
   return (
     <div class="pane-view pane-video" {...menu}>
       <div class="pane-stage">{stage}</div>
+      {clip?.size !== undefined && playId !== clip.fileId && platform !== 'desktop' && <p class="pane-light-note">{lightCopyLine(clip.size, !cantSave(clip.size), saveLabel())}</p>}
       <div class="pane-foot">
         {versions.length > 1 && (
           <div class="pane-video-versions" role="group" aria-label="Versions">

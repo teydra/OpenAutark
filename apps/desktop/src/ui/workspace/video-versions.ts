@@ -5,6 +5,7 @@
 // Owns: these rules. Never: the DOM or RPC (tested in test/unit/ui/workspace-tabs.test.ts).
 
 import type { MediaInfo } from '../../shared/model/media.ts';
+import { fileSize } from '../lib/format.ts';
 
 export interface VideoRender { key: string; title: string; versions: MediaInfo[] }
 
@@ -19,6 +20,16 @@ const VERSION_MARKS = [
 /** 17.11.2026: what a player streams for a video – its light preview copy when it has one (a heavy export would stall on a phone or the relay), else the file; Open and Download stay the original. */
 export function playbackId(info: Pick<MediaInfo, 'fileId' | 'previewFileId'>): string {
   return info.previewFileId ?? info.fileId;
+}
+
+/**
+ * 11.12.2026: the one quiet line under a player that plays a light copy off the desktop (a phone could not play the original whole):
+ * why it is a light version, and how to get the full file - the Save button beside it, or the PC when this page cannot save a file
+ * that big (media-save.ts cantSave; the limit's number stays in lib/files.ts, not here). `saveLabel`: the button's own words.
+ */
+export function lightCopyLine(size: number, canSave: boolean, saveLabel: string): string {
+  const why = `This video is ${fileSize(size)} – too big to play whole here, so this is a light version.`;
+  return canSave ? `${why} For the full file, tap ${saveLabel}.` : `${why} For the full file, open it on your PC.`;
 }
 
 /** The versions of one render share this key: the file name without its folder, extension and version marks. */
