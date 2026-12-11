@@ -5,7 +5,7 @@
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { signal } from '@preact/signals';
-import { appAccepted, mayAnswer, stillRinging, type RingFacts } from '../../../src/ui/calls/accepted-call.ts';
+import { answerTaken, appAccepted, mayAnswer, stillRinging, type RingFacts } from '../../../src/ui/calls/accepted-call.ts';
 import type { LiveCall } from '../../../src/shared/model/call.ts';
 import { ringingHere } from '../../../src/ui/chat/call/call-notices.ts';
 import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
@@ -71,4 +71,15 @@ test('an accepted ring has no card, line or tone here while the row still says r
   app('c2'); // another phone accepted, or a bare address: no answer, the ring shows as before
   assert.equal(await mayAnswer('c3', signal([ring({ callId: 'c3' })]), waits), false);
   assert.equal(shown('c3'), 1, 'given back');
+});
+
+test('an answer that did not get into the call gives the ring back; one that did keeps it taken (review of #598)', async () => {
+  const liveRing: LiveCall = { callId: 'c4', rowId: 'm4', conversationId: 'ch4', state: 'ringing', until: Date.now() + 30_000 };
+  const shown = () => ringingHere([liveRing], { now: Date.now(), talking: () => false }).length;
+  app('c4');
+  assert.equal(await mayAnswer('c4', signal([ring({ callId: 'c4' })]), waits), true);
+  await answerTaken('c4', async () => undefined, () => true);
+  assert.equal(shown(), 0, 'in the call: the row may still say ringing, no second ring screen');
+  await answerTaken('c4', async () => { throw new Error('microphone refused'); }, () => false);
+  assert.equal(shown(), 1, 'not in the call: its card shows again for another tap');
 });

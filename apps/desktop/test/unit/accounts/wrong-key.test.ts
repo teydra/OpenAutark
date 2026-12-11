@@ -10,7 +10,7 @@ import { CompatibleEngine } from '../../../src/runtime/engines/http/compatible.t
 import type { Account, ProviderId } from '../../../src/shared/model/providers.ts';
 
 const KEY = 'made-up-key-0123456789';
-const REJECTED = 'The provider did not accept this API key. Add a working key in Settings › AI.';
+const REJECTED = 'The provider did not accept this API key. Add a working key in Settings › Models.';
 const NOT_THE_REQUEST = 'The model did not accept this request. Check the selected model.';
 const GOOGLE = { error: { code: 400, message: 'Please pass a valid API key', status: 'INVALID_ARGUMENT' } };
 const GOOGLE_AQ = { error: { code: 400, message: 'Invalid Auth key.', status: 'INVALID_ARGUMENT' } };

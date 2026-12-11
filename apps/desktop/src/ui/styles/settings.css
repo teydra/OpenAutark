@@ -183,7 +183,11 @@ select.set-input:focus { outline: none; border-color: var(--focus); }
   /* a field with its button (Connect a PC, Restore): one line over the column's width, the field filling it */
   .set-row:not(.stack) > .set-row-control > .set-inline:has(> .set-input:first-child) { flex: 1 1 100%; flex-wrap: nowrap; }
   .set-row:not(.stack) > .set-row-control > .set-inline > .set-input:first-child { flex: 1 1 auto; width: auto; }
+  /* 11.12.2026 (0.3.51 check: Working hours showed "08:" under its clock): a from–to pair of times shares the line evenly */
+  .set-row:not(.stack) > .set-row-control > .set-inline > .set-input[type="time"] { flex: 1 1 0; width: auto; }
 }
+/* a time field never narrower than its "08:00" and the clock beside it */
+.set-input[type="time"] { min-width: 112px; }
 /* ---------------------------------------------------------------- the quota badges in the phone profile menu */
 .profile-quota:empty { display: none; }
 .profile-quota { margin: 0 0 4px; padding: 0 6px 6px; border-bottom: 1px solid var(--line); }
