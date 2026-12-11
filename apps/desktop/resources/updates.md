@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.54
+Windows: a new Autark with no second device no longer makes Windows ask "allow access on public and private networks?" at the first start. This PC opens its door for other devices only once a device is linked, while it joins another device, or for 15 minutes after you open Settings › Devices (where its codes are). A device in another network still reaches it through the meeting server. Nothing from an older version has to be repaired; someone who pressed Cancel in that Windows question before may need to allow Autark in the Windows Firewall to link a PC on the same network.
+
 ## 0.3.53
 Chat header: while an AI thinks, a person whose language is not English now reads a plain "Thinking" instead of the model's own long English thought; an English profile sees it as before.
 Calls: after a call, the item in the chat now says what came out of it – the answer, the list, the numbers themselves, up to six lines – not only that there was a call. Nothing from an older version has to be repaired.
@@ -21,7 +24,6 @@ Calls with the free voice: when its model is slow (for example a local model on 
 Agents: "show my browser" (browser.show without an address) no longer says the browser is in your pane when it is not open – it says so and puts nothing there; a browser that still shows a blank page says that too.
 Agents: when another AI refuses a question before answering (wrong key, no credit, too many requests, no connection), the answer now says nothing was billed instead of "unknown"; when the provider did report usage, it counts as billed.
 Settings › Models: "Live voice with my ChatGPT plan" says "Works only while this account is on." while its ChatGPT account is switched off – calls never use it then, though the switch itself may show On.
-Windows: a new Autark with no second device no longer makes Windows ask "allow access on public and private networks?" at the first start. This PC opens its door for other devices only once a device is linked, while it joins another device, or for 15 minutes after you open Settings › Devices (where its codes are). A device in another network still reaches it through the meeting server. Nothing from an older version has to be repaired; someone who pressed Cancel in that Windows question before may need to allow Autark in the Windows Firewall to link a PC on the same network.
 Calls: with the free voice, the AI now speaks aloud from the start of a call you began, also before you said anything – for example when the free voice takes over from ChatGPT Live or an agent tells it what to say. Before, those first lines only showed as text until you spoke.
 Models: an API key whose entry in settings.json says what its models are for ("uses", for example only images) now does only that – on "auto" it no longer answers agents' turns or Autark's own small decisions, as it already did not take calls or other media. A key without "uses" works as before, and a model you choose on purpose (Work set to it in Settings › Models) still runs. Nothing from an older version has to be repaired.
 Linux: Autark no longer crashes (core dump) when it is closed from outside with all its processes at once, for example with `pkill autark` or by stopping its service: the quit now runs to its end.
