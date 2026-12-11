@@ -9,7 +9,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
+import { giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, faceTaskAgainKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
 import { followUpPass } from '../../../src/runtime/tasks/follow-up.ts';
 import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -108,7 +108,7 @@ test('waiting for an image model it does not stand in the person\'s Waiting list
   assert.deepEqual(lists(dev.id).waiting.map((row) => row.task.id), [id]);
 });
 
-test('run twice, one task: the key is stable per agent; a finished task is answered once more only when the agent has lost its face or voice (one a day)', () => {
+test('run twice, one task: the key is stable per agent; a finished task is answered once more only when the agent has lost its face or voice (once)', () => {
   const { h, org, manager, faceTasks } = rig();
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
   const first = faceTasks(dev.id)[0].id;
@@ -126,7 +126,7 @@ test('run twice, one task: the key is stable per agent; a finished task is answe
 /** Every face task of one agent, the first and the ones made after it. */
 const all = (h: ReturnType<typeof rig>['h'], agentId: string) => h.db.all<{ id: string; client_id: string }>("SELECT id, client_id FROM tasks WHERE client_id = ? OR client_id LIKE ?", [faceTaskKey(agentId), `${faceTaskKey(agentId)}:%`]);
 
-test('3.4.24 fix: an agent whose finished task is behind it but who has lost its face and voice gets one new task – one a day, none after a no', () => {
+test('3.4.24 fix: an agent whose finished task is behind it but who has lost its face and voice gets one new task – once, none after a no', () => {
   const { h, org, manager } = rig();
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
   const first = all(h, dev.id)[0].id;
@@ -145,12 +145,12 @@ test('3.4.24 fix: an agent whose finished task is behind it but who has lost its
   assert.deepEqual(h.notified, [], 'the person hears nothing');
   giveTeamFaceTasks(h.services);
   giveTeamFaceTasks(h.services);
-  assert.equal(all(h, dev.id).length, 2, 'the same day: still that one task');
-  // the next day, the new task is done and the face is still missing: one more
+  assert.equal(all(h, dev.id).length, 2, 'still that one task');
+  // the new task ends without a face (no image tool, a refused image): it is not made again, not tomorrow and not ever
   h.tasks.finish(again.id, { status: 'done', summary: 'could not', quiet: true }, dev.id);
-  h.clock.advance(24 * 60 * 60_000);
-  giveTeamFaceTasks(h.services);
-  assert.equal(all(h, dev.id).length, 3, 'a day later one more');
+  for (let day = 0; day < 3; day++) { h.clock.advance(24 * 60 * 60_000); giveTeamFaceTasks(h.services); }
+  assert.equal(all(h, dev.id).length, 2, 'one more task, once: the fixed key is known');
+  assert.equal(all(h, dev.id).find((row) => row.id === again.id)!.client_id, faceTaskAgainKey(dev.id));
 });
 
 test('3.4.24 fix: a task the person dropped stays dropped – no new one for an agent without a face', () => {

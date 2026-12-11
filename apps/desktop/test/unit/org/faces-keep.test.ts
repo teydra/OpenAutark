@@ -1,7 +1,8 @@
-// 3.4.24 fix (10.12.2026: eight agents lost their portraits, five their voices): a PC that hands agents over or takes them back rewrites
-// whole agent rows from its own copy and stamps them new – a copy that had not yet received a portrait wiped it on every other PC.
-// The face (avatar, voice, look) has its own time, agents.faces_at; the sync keeps the newer face of two rows.
-// Owns: these assertions (Org.update's faces_at, the agents table's write in devices/sync/tables.ts, the migration's backfill). Never: a real link.
+// 3.4.24 fix (10.12.2026: agents lost portraits, voices, names and settings): a PC that hands agents over or takes them back wrote its own
+// copy of the whole agent row (a lease-only patch: deviceId / homes) and stamped it new, so a copy that was behind won every column.
+// Now Org.edit keeps updated_at on a lease-only patch (and makes it monotonic), and the sync keeps the newer profile of two rows:
+// only device_id and homes come from the incoming one (devices/sync/tables.ts).
+// Owns: these assertions (Org.update's updated_at, the agents table's write). Never: a real link.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -9,7 +10,6 @@ import path from 'node:path';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
 import { TABLE } from '../../../src/runtime/devices/sync/tables.ts';
-import { sql as facesAt } from '../../../src/runtime/db/migrations/138-agent-faces-at.ts';
 import { RESOURCES } from '../store/helpers.ts';
 
 const PORTRAIT = 'c'.repeat(64);
@@ -23,75 +23,86 @@ function rig() {
   const row = (id: string) => h.db.get<Record<string, unknown>>('SELECT * FROM agents WHERE id = ?', [id])!;
   /** What the sync writes when a row arrives. */
   const arrive = (incoming: Record<string, unknown>) => TABLE.get('agents')!.write!(incoming, { s: h.services, first: false }, true);
-  return { h, org, dev, row, arrive };
+  return { h, org, dev, manager, row, arrive };
 }
 
-test('setting or clearing the face stamps faces_at; any other edit leaves it', () => {
+test('a lease-only patch (takeover, quit, move) keeps updated_at; every profile edit moves it', () => {
   const { h, org, dev, row } = rig();
-  assert.equal(row(dev.id).faces_at, null, 'a new agent has no face time');
   h.clock.advance(1000);
   org.update(dev.id, { role: 'Writer' });
-  assert.equal(row(dev.id).faces_at, null, 'a role change is no face change');
-  h.clock.advance(1000);
-  org.update(dev.id, { avatar: { kind: 'image', value: PORTRAIT }, voice: { name: 'marin' }, look: 'Tall, grey crew cut.' });
-  const stamped = Number(row(dev.id).faces_at);
-  assert.equal(stamped, h.clock.now());
+  const profile = Number(row(dev.id).updated_at);
+  assert.equal(profile, h.clock.now());
+  h.clock.advance(5000);
+  org.update(dev.id, { deviceId: undefined, homes: [] }, { by: 'system', reason: 'takeover' });
+  org.update(dev.id, { homes: [] }, { by: 'system', reason: 'move' });
+  assert.equal(Number(row(dev.id).updated_at), profile, 'a lease write is no profile change');
   h.clock.advance(1000);
   org.update(dev.id, { name: 'Dev Two' });
-  assert.equal(Number(row(dev.id).faces_at), stamped, 'a rename keeps it');
-  assert.equal(org.get(dev.id)!.facesAt, stamped, 'the agent shows it');
-  h.clock.advance(1000);
-  org.update(dev.id, { avatar: { kind: 'initials', value: 'D' } });
-  assert.equal(Number(row(dev.id).faces_at), h.clock.now(), 'clearing it on purpose is a face change too');
+  assert.equal(Number(row(dev.id).updated_at), h.clock.now());
 });
 
-test('a newer row from another PC that lost the face (its copy was behind) keeps the face here and goes back', () => {
+test('updated_at is monotonic per row: a PC whose clock runs behind never stamps an older time', () => {
+  const { h, org, dev, row } = rig();
+  h.clock.advance(1000);
+  org.update(dev.id, { role: 'Writer' });
+  const first = Number(row(dev.id).updated_at);
+  // the clock goes back (skew: an edit made while this PC's clock is five minutes behind another's)
+  h.clock.advance(-300_000);
+  org.update(dev.id, { role: 'Editor' });
+  assert.equal(Number(row(dev.id).updated_at), first + 1, 'one more than the last, not the slow clock');
+  org.update(dev.id, { role: 'Lead' });
+  assert.equal(Number(row(dev.id).updated_at), first + 2);
+});
+
+test('a stale row from a takeover or quit (older updated_at) keeps name, model, avatar and voice here, moves device_id and homes, and goes back', () => {
   const { h, org, dev, row, arrive } = rig();
   h.clock.advance(1000);
-  org.update(dev.id, { avatar: { kind: 'image', value: PORTRAIT }, voice: { name: 'marin' }, look: 'Tall, grey crew cut.' });
+  const stale = { ...row(dev.id) }; // what the other PC had before the edits below
+  h.clock.advance(1000);
+  org.update(dev.id, {
+    name: 'Dev Two', avatar: { kind: 'image', value: PORTRAIT }, voice: { name: 'marin' }, look: 'Tall, grey crew cut.',
+    modelPolicy: { mode: 'fixed', model: 'claude-opus' } as never,
+  });
   const mine = row(dev.id);
-  // the other PC's hand-over wrote its older copy as the newest row: no face, an older face time
-  const stale = { ...mine, avatar: JSON.stringify({ kind: 'initials', value: 'D', color: 2 }), voice: null, look: null, faces_at: 1, updated_at: h.clock.now() + 60_000, role: 'Lead' };
-  assert.equal(arrive(stale), 'kept', 'what stayed here goes back, so the other PC gets the face too');
+  const incoming = { ...stale, device_id: 'pc-b', homes: JSON.stringify(['pc-b']), status: 'idle' }; // takeover on PC B: only the lease is new
+  assert.ok(Number(stale.updated_at) < Number(mine.updated_at));
+  assert.equal(arrive(incoming), 'kept', 'what stayed here goes back to the other PC');
   const after = row(dev.id);
-  assert.equal(after.avatar, mine.avatar);
-  assert.equal(after.voice, mine.voice);
-  assert.equal(after.look, mine.look);
-  assert.equal(after.faces_at, mine.faces_at);
-  assert.equal(after.role, 'Lead', 'the rest of the row is the incoming one');
-  assert.equal(org.get(dev.id)!.avatar.kind, 'image');
+  for (const column of ['name', 'avatar', 'voice', 'look', 'model_policy', 'updated_at']) assert.equal(after[column], mine[column], column);
+  assert.equal(after.device_id, 'pc-b');
+  assert.equal(after.homes, JSON.stringify(['pc-b']));
 });
 
-test('a face change made on purpose elsewhere, later than here, wins – also a cleared one', () => {
+test('a stale takeover row does not bring an archived agent back, and keeps the person\'s pause', () => {
+  const { h, org, dev, row, arrive } = rig();
+  h.clock.advance(1000);
+  const stale = { ...row(dev.id) };
+  h.clock.advance(1000);
+  org.archive(dev.id);
+  const archived = row(dev.id);
+  assert.ok(archived.archived_at !== null);
+  arrive({ ...stale, device_id: 'pc-b' });
+  assert.equal(row(dev.id).archived_at, archived.archived_at);
+});
+
+test('a profile change made elsewhere later than here wins whole, as any newer row does', () => {
   const { h, org, dev, row, arrive } = rig();
   h.clock.advance(1000);
   org.update(dev.id, { avatar: { kind: 'image', value: PORTRAIT }, voice: { name: 'marin' } });
   const later = h.clock.now() + 5000;
-  assert.equal(arrive({ ...row(dev.id), avatar: JSON.stringify({ kind: 'emoji', value: '🦊' }), voice: null, faces_at: later, updated_at: later }), undefined);
+  assert.equal(arrive({ ...row(dev.id), avatar: JSON.stringify({ kind: 'emoji', value: '🦊' }), voice: null, updated_at: later }), undefined);
   assert.equal(org.get(dev.id)!.avatar.kind, 'emoji');
   assert.equal(org.get(dev.id)!.voice, undefined);
-  assert.equal(org.get(dev.id)!.facesAt, later);
+  assert.equal(org.get(dev.id)!.updatedAt, later);
 });
 
-test('a row from a release without faces_at wins whole, as before; a first row for an unknown agent is written as it is', () => {
+test('a row that differs only by time, or a first row for an unknown agent, writes plainly and sends nothing back', () => {
   const { h, org, dev, row, arrive } = rig();
   h.clock.advance(1000);
   org.update(dev.id, { avatar: { kind: 'image', value: PORTRAIT } });
-  const { faces_at: _gone, ...old } = row(dev.id);
-  arrive({ ...old, avatar: JSON.stringify({ kind: 'initials', value: 'D' }), updated_at: h.clock.now() + 1 });
-  assert.equal(org.get(dev.id)!.avatar.kind, 'initials');
-  const fresh = { ...row(dev.id), id: 'new.agent', name: 'Newcomer', faces_at: 7 };
+  const mine = row(dev.id);
+  assert.equal(arrive({ ...mine, updated_at: Number(mine.updated_at) - 10 }), undefined, 'same profile, older time: nothing to send back');
+  const fresh = { ...row(dev.id), id: 'new.agent', name: 'Newcomer' };
   assert.equal(arrive(fresh), undefined);
-  assert.equal(Number(row('new.agent').faces_at), 7);
-});
-
-test('the migration gives an agent that has a face its row time and leaves a bare one without', () => {
-  const { h, org, dev, row } = rig();
-  org.update(dev.id, { avatar: { kind: 'image', value: PORTRAIT } });
-  h.db.run('UPDATE agents SET faces_at = NULL');
-  h.db.run("UPDATE agents SET look = NULL WHERE id <> ?", [dev.id]);
-  for (const statement of facesAt.split(';').map((part) => part.trim()).filter((part) => part && !part.startsWith('ALTER'))) h.db.run(statement);
-  assert.equal(Number(row(dev.id).faces_at), Number(row(dev.id).updated_at));
-  const bare = h.db.all<{ faces_at: number | null }>("SELECT faces_at FROM agents WHERE id <> ?", [dev.id]);
-  assert.ok(bare.length > 0 && bare.every((agent) => agent.faces_at === null));
+  assert.equal(row('new.agent').name, 'Newcomer');
 });

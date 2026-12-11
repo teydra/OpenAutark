@@ -205,18 +205,16 @@ const agents: Table = {
     const space = row.space_id && !exists(s.db, 'spaces', row.space_id);
     // Umzug 21.11.2026: one spelling for "this PC" – a row naming this PC's own id is stored without one (NULL = this PC).
     const here = row.device_id !== null && row.device_id !== undefined && row.device_id === selfId(s.db);
-    // 3.4.24 fix (10.12.2026 faces lost): a PC that hands agents over or takes them back rewrites whole rows from its own copy,
-    // and a copy that had not yet received a portrait, voice or look wiped them here. The face has its own time (faces_at, set
-    // when avatar, voice or look is set or cleared on purpose): the newer face of the two rows stays, the rest of the row is the
-    // incoming one. A row from a PC without faces_at (an older release) wins whole, as before.
-    const local = s.db.get<Row>('SELECT avatar, voice, look, faces_at FROM agents WHERE id = ?', [sqlValue(row.id)]);
-    const keepFaces = Boolean(local) && row.faces_at !== undefined && Number(local!.faces_at ?? 0) > Number(row.faces_at ?? 0);
-    upsert(s.db, 'agents', {
-      ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}),
-      ...(keepFaces ? { avatar: local!.avatar, voice: local!.voice, look: local!.look, faces_at: local!.faces_at } : {}),
-    });
+    // 3.4.24 (10.12.2026: agents lost portraits, voices, names, settings): a lease-only write (takeover, quit, move – Org.edit keeps updated_at)
+    // never wins the profile. When the row here has the newer profile, only device_id and homes come from the incoming row, and the merge goes back ('kept').
+    // Edge: with a missing manager or space in the same row, `true` wins and the kept part does not go back until the agent's next edit (returning 'kept' would send manager_id: null back).
+    const local = s.db.get<Row>('SELECT * FROM agents WHERE id = ?', [sqlValue(row.id)]);
+    const keep = local !== undefined && Number(local.updated_at) > Number(row.updated_at);
+    const incoming: Row = { ...row, status, ...(manager ? { manager_id: null } : {}), ...(space ? { space_id: null } : {}), ...(here ? { device_id: null } : {}) };
+    upsert(s.db, 'agents', keep ? { ...local, device_id: incoming.device_id, homes: incoming.homes } : incoming);
     if (manager || space) return true;
-    return keepFaces ? 'kept' : undefined; // 'kept': what is here differs from the row that came – it goes back as this PC's change, so the other PC gets the face too
+    // 'kept' only when a kept column really differs from the incoming row (a differing time alone needs no round trip)
+    return keep && Object.keys(incoming).some((key) => !['device_id', 'homes', 'updated_at'].includes(key) && local![key] !== incoming[key]) ? 'kept' : undefined;
   },
   drop: () => {}, // agents are archived, never deleted
   emit: (id, { s }) => { const agent = s.org.get(id); if (agent) s.bus.emit('agent.upserted', agent); },

@@ -18,7 +18,7 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { toAgent } from '../../shared/model/from-row.ts'; // the one reading of a row every device uses
 
 const COLUMNS = `id, name, role, avatar, space_id, manager_id, team, mode, skills, model_policy,
-  device_id, status, template, created_by, created_at, updated_at, archived_at, voice, homes, look, faces_at`;
+  device_id, status, template, created_by, created_at, updated_at, archived_at, voice, homes, look`;
 
 export class AgentRepo {
   private readonly db: Db;
@@ -73,19 +73,19 @@ export class AgentRepo {
 
   private saveRow(agent: Agent): void {
     this.db.run(
-      `INSERT INTO agents (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO agents (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = excluded.role, avatar = excluded.avatar,
          space_id = excluded.space_id, manager_id = excluded.manager_id, team = excluded.team,
          mode = excluded.mode, skills = excluded.skills,
          model_policy = excluded.model_policy,
          device_id = excluded.device_id, status = excluded.status,
          template = excluded.template, updated_at = excluded.updated_at, archived_at = excluded.archived_at,
-         voice = excluded.voice, homes = excluded.homes, look = excluded.look, faces_at = excluded.faces_at`,
+         voice = excluded.voice, homes = excluded.homes, look = excluded.look`,
       [
         agent.id, agent.name, agent.role, toJson(agent.avatar), nul(agent.spaceId), nul(agent.managerId), nul(agent.team),
         agent.mode, toJson(agent.skills), toJson(agent.modelPolicy),
         nul(agent.deviceId), agent.status, nul(agent.template),
-        agent.createdBy, agent.createdAt, agent.updatedAt, nul(agent.archivedAt), agent.voice ? toJson(agent.voice) : null, toJson(agent.homes ?? []), nul(agent.look), nul(agent.facesAt),
+        agent.createdBy, agent.createdAt, agent.updatedAt, nul(agent.archivedAt), agent.voice ? toJson(agent.voice) : null, toJson(agent.homes ?? []), nul(agent.look),
       ],
     );
   }
