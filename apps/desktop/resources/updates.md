@@ -6,7 +6,7 @@ since the version its PC ran before, looks through its company and puts right wh
 here before it ships (the release check looks for it).
 
 ## 0.3.55
-Local models: an AI on a model that runs on your own PC (Ollama, LM Studio …) now gets a much shorter first message from Autark – about a third of what it was – so a first answer comes in a few minutes instead of a quarter of an hour on an ordinary PC. Its tools for tasks, notes and the team are still there, one step away. While it reads, its live line says so after 15 seconds ("Reading your request · 2 min – a local model reads all of it before it answers") instead of a bare "Working". Cloud models get the same as before. Nothing to repair from an older version.
+Local models: an AI on a model that runs on your own PC (Ollama, LM Studio …) now gets a first message from Autark less than half as long as before: on our test PC a 12B model read it in 2½ minutes instead of almost 6, so a first answer comes much sooner. Its tools for tasks, notes and the team are still there, one step away. While it reads, its live line says so after 15 seconds ("Reading your request · 2 min – a local model reads all of it before it answers") instead of a bare "Working". Cloud models get the same as before. Nothing to repair from an older version.
 
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
