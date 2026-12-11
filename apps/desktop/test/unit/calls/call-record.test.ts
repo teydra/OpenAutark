@@ -69,5 +69,8 @@ test('the item\'s two lines: the end verdict\'s "Summary:" line, flat and short;
   assert.equal(summaryText('Emil: yes – checks the cover\nSummary: Emil read the cover text. You want a shorter first line.'), 'Emil read the cover text. You want a shorter first line.');
   assert.equal(summaryText('**Summary:** Kurzer Anruf über das Buch.'), 'Kurzer Anruf über das Buch.');
   assert.equal(summaryText('Emil: no'), undefined);
-  assert.ok(summaryText(`Summary: ${'word '.repeat(80)}`)!.length <= 200);
+  assert.ok(summaryText(`Summary: ${'word '.repeat(200)}`)!.length <= 600);
+  const list = 'Einkaufsliste für drei: Milch, Eier, Brot, Butter, Käse, Äpfel, Bananen, Kaffee, Nudeln, Tomaten, Reis, Zucker, Mehl, Joghurt, Salz.';
+  assert.equal(summaryText(`Emil: no
+Summary: ${list}`), list, 'a spoken list stays whole in the call item (S8, 11.12.2026)');
 });

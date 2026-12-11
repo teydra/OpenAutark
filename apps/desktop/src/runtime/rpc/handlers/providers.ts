@@ -45,6 +45,7 @@ import { registerCreditApproval } from './credit-approval.ts';
 import { setupCredits } from '../../accounts/credits-setup.ts';
 import { modelUses } from '../../models/uses.ts';
 import { setUse } from '../../models/set-use.ts';
+import { runnableNow } from '../../routing/pool.ts';
 
 
 const PROVIDERS: readonly ProviderId[] = [
@@ -350,6 +351,8 @@ export function register(table: HandlerTable): void {
     if (mayRefresh(params)) await ctx.extras.catalogRefresh();
     return ctx.services.catalog.list();
   });
+  // 3.4.60: what the router could run now (routing/pool.ts runnableNow) – the "too small" card lists only these
+  table.add('models.runnable', { agent: 'open', params: { type: 'object', properties: {}, additionalProperties: false } }, (_params, ctx) => runnableNow(ctx.services));
   table.add('models.uses', { agent: 'open', secure: true, params: {
     type: 'object',
     description: 'Owner: what each model use resolves to right now (MODEL_USES order); Settings › Models shows it.',

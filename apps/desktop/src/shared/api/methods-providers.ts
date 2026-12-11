@@ -60,6 +60,8 @@ declare module '../api/methods.ts' {
     'accounts.useReset': { params: { id: string; creditId?: string }; result: { outcome: ResetOutcome } };
     'usage.list': { params: { refresh?: boolean } | void; result: UsageSummary[] };
     'models.list': { params: { refresh?: boolean } | void; result: ModelInfo[] };
+    /** 3.4.60: the catalog ids the router could run now, and those only a pay-per-use key could run while paid use is off (runtime routing/pool.ts runnableNow). */
+    'models.runnable': { params: void; result: { runs: string[]; paid: string[] } };
     /** Owner: what each model use resolves to right now (MODEL_USES order); Settings › Models shows it. */
     'models.uses': { params: void; result: UseNow[] };
     /** One use set to one of its choices (or another model id), as Settings' selects set it; answers models.uses again. */

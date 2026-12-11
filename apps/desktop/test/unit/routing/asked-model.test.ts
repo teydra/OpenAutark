@@ -66,7 +66,7 @@ test('D1: Opus asked for while its plan is at its week – my turn stays on Sol,
   h.limitClaude();
   const stays = await h.route({ previous: { ...ASKED_OPUS, from: SOL } });
   assert.deepEqual([stays.modelId, stays.by, stays.effort], [SOL, 'request', 'high'], stays.reason);
-  assert.match(stays.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(limited until .+\) · continues on my model/);
+  assert.match(stays.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(\S+ used up until .+\) · continues on my model/);
 
   // Not on a model yet: the strongest model at least at its tier and at most its price – Sol, never Haiku or Luna.
   const like = await h.route({ previous: ASKED_OPUS });
@@ -85,7 +85,7 @@ test('D1: nothing at its tier – the rules run (my start model first), the reas
   h.limitClaude();
   const started = await h.route({ agent: agent('ag_1', { modelPolicy: { pin: LUNA } }), previous: { ...ASKED_OPUS, from: SOL } });
   assert.equal(started.modelId, LUNA, started.reason);
-  assert.match(started.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(limited until .+\) · my start model/);
+  assert.match(started.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(\S+ used up until .+\) · my start model/);
   const rules = await h.route({ previous: ASKED_OPUS });
   assert.equal(rules.modelId, LUNA);
   assert.match(rules.reason, /^asked for Claude Opus 5\.5 – /);
@@ -134,7 +134,7 @@ test("D1 before D2: on a person's turn my request for a limited Opus stays on So
   h.addChat('ch_2', ['ag_1'], { modelHints: { ag_1: HAIKU } }, PERSON_LINE);
   const mine = await h.route({ conversationId: 'ch_2', previous: { ...ASKED_OPUS, from: SOL } });
   assert.equal(mine.modelId, SOL, mine.reason);
-  assert.match(mine.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(limited until .+\) · continues on my model/);
+  assert.match(mine.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(\S+ used up until .+\) · continues on my model/);
   assert.equal((await h.route({ conversationId: 'ch_2' })).modelId, HAIKU, 'without my request the suggestion starts the answer');
 });
 
@@ -163,7 +163,7 @@ test('backAt: every signed-in plan takes turns, so the plan back first gives the
   h.accounts.updateLimits('acc_claude2', { windows: [{ name: '5h', windowMinutes: 300, usedPercent: 100, resetsAt: T0 + 2 * 60 * MINUTE }], readAt: T0 });
   const route = await h.route({ previous: { ...ASKED_OPUS, from: SOL } });
   // Claude Code is at its week until 20 Oct; Claude Code 2's 5h window frees it at 11:00 – that is when Opus runs again.
-  assert.match(route.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(limited until 11:00\) · /);
+  assert.match(route.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(acc_claude2 used up until 11:00, .+\) · /);
   const list = modelList({ services: h.services, agent: agent('ag_1', { modelPolicy: { pin: OPUS } }), mode: mode('chat'), category: 'chat', includeUnavailable: true });
   assert.match(list, /it cannot run now \(limited until 11:00\)/);
 
@@ -174,20 +174,21 @@ test('backAt: every signed-in plan takes turns, so the plan back first gives the
   cooling.accounts.markLimited('acc_claude', T0 + 5 * MINUTE);
   cooling.accounts.updateLimits('acc_claude2', { windows: [{ name: 'weekly', windowMinutes: 10080, usedPercent: 100, resetsAt: T0 + DAY }], readAt: T0 });
   const paused = await cooling.route({ previous: { ...ASKED_OPUS, from: SOL } });
-  assert.match(paused.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(paused until 09:05\) · /);
+  assert.match(paused.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(acc_claude paused until 09:05, acc_claude2 used up until .+\) · /, 'soonest first (accountsReason)');
 });
 
 test('askedMiss: "paused until" for a short cooling; no time when none is known', async () => {
   const h = await asked();
   h.accounts.markLimited('acc_claude', T0 + 5 * MINUTE);
   const paused = await h.route({ previous: { ...ASKED_OPUS, from: SOL } });
-  assert.match(paused.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(paused until 09:05\) · /);
+  assert.match(paused.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(acc_claude paused until 09:05\) · /);
 
   const login = await asked();
   login.accounts.markUnavailable('acc_claude', 'needs_login'); // the catalog still lists Opus
   assert.equal(login.catalog.get(OPUS)?.available, true);
   const unknown = await login.route({ previous: { ...ASKED_OPUS, from: SOL } });
-  assert.match(unknown.reason, /^asked for Claude Opus 5\.5 – no account of it can run now · continues on my model/);
+  // 3.4.60: accountsReason names what holds it (before: nothing) – a refused key says so the same way (24.4.82)
+  assert.match(unknown.reason, /^asked for Claude Opus 5\.5 – no account of it can run now \(acc_claude signed out\) · continues on my model/);
 });
 
 test('an auto turn on an exhausted plan moves to an already accepted plan with quota without changing either account', async () => {
