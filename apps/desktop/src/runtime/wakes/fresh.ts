@@ -3,8 +3,9 @@
 // to 2 h, a retry after a failure, a PC that was off – so a note that CONTAINS a task's title or wait text is a copy that ages.
 // The one rule: a note names its tasks by reference – `taskRefs` writes `[[tasks <shown> <id>:<status> …]]` – and the text is
 // built from the task rows when the wake is claimed (freshWakes, the dispatcher's pump): the task as it stands now, only while
-// it still has the status the wake was made for and the same owner. A reference with nothing left drops its paragraph; a note
-// with nothing left drops the wake. A reminder whose note was cancelled or paused since is dropped too. The stored row keeps
+// it still has the status the wake was made for (a follow-up: still waiting with its follow-up delivered, so a new time cancels
+// it) and the same owner. A reference with nothing left drops its paragraph (a tail in parentheses goes when nothing else is
+// left); a note with nothing left drops the wake. A reminder whose note was cancelled or paused since is dropped too. The stored row keeps
 // the references – a wake that goes back after a failed turn is rendered again at its next delivery.
 // Owns: the reference format, the render at delivery and the drop. Never: writes a task or a schedule, or queues a wake.
 
@@ -14,8 +15,17 @@ import { ownerOf } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 
 const REF = /\[\[tasks (\d+)((?: \S+:\S+)+)\]\]/g;
+/** A paragraph that is only a parenthesis – "(check-in 2 of 3)" – is the note's tail: it stays while another paragraph does. */
+const TAIL = /^\([^()]*\)$/;
 
-export interface TaskRef { id: string; status: TaskStatus }
+/** The status a reference was made for; `followup` is a waiting task whose follow-up has been delivered (waitingOn.followedUp) – an agent who parks it again with a new time clears that. */
+export type RefStatus = TaskStatus | 'followup';
+export interface TaskRef { id: string; status: RefStatus }
+
+/** Does `task` still stand as the reference's status word says? The one place that decides it. */
+function stands(task: TaskRow, word: string): boolean {
+  return word === 'followup' ? task.status === 'waiting' && task.waitingOn?.followedUp === true : task.status === word;
+}
 
 type Deps = Pick<RuntimeServices, 'tasks' | 'scheduler' | 'wakes'> & Partial<Pick<RuntimeServices, 'log'>>;
 type TaskRow = NonNullable<ReturnType<RuntimeServices['tasks']['get']>>;
@@ -39,7 +49,7 @@ function listWords(deps: Pick<Deps, 'tasks'>, agentId: string, shown: number, pa
     const id = pair.slice(0, cut);
     let task: TaskRow | undefined;
     try { task = deps.tasks.get(id) ?? undefined; } catch { live.push(id); continue; } // unreadable: its id only
-    if (task && task.status === pair.slice(cut + 1) && ownerOf(task) === agentId) live.push(describeTask(task));
+    if (task && stands(task, pair.slice(cut + 1)) && ownerOf(task) === agentId) live.push(describeTask(task));
   }
   const more = live.length - shown;
   return `${live.slice(0, shown).join('; ')}${more > 0 ? ` (+${more} more)` : ''}`;
@@ -59,7 +69,7 @@ export function renderRefs(deps: Pick<Deps, 'tasks'>, agentId: string, note: str
     });
     if (any || !gone) kept.push(text);
   }
-  return kept.join('\n\n');
+  return kept.every((paragraph) => TAIL.test(paragraph)) ? '' : kept.join('\n\n'); // a tail alone is nothing to send
 }
 
 /** A reminder (origin schedule:<id>) whose note was cancelled or paused after it fired no longer wants its turn. */

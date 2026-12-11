@@ -52,7 +52,7 @@ test('a queued check-in, follow-up and reminder read the rows at delivery: new t
   // meanwhile (their owners restored them, a note was cancelled) – before anything is delivered
   h.tasks.update(parked.id, { status: 'waiting', waitingOn: { on: 'outside', why: 'a reply', until: h.clock.now() + 86_400_000 } }, ME);
   h.tasks.update(open.id, { title: 'New title of the open task' }, ME);
-  h.tasks.update(waiting.id, { title: 'New title of the waiting task', waitingOn: { on: 'outside', why: 'new wait text' } }, ME);
+  h.tasks.update(waiting.id, { title: 'New title of the waiting task', waitingOn: { on: 'outside', why: 'new wait text', followedUp: true } }, ME); // the follow-up still stands (a new time would clear followedUp – see the test below)
   h.scheduler.remove(cancelled.id);
 
   const text = await read();
@@ -78,4 +78,28 @@ test('a wake whose every item ended is not sent', async () => {
 
   assert.equal(await read(), '', 'no turn: nothing of the check-in or the note is left');
   assert.equal(h.services.wakes.pending(ME), 0, 'and nothing waits any more');
+});
+
+test('a follow-up the agent parked again with a new time before delivery is not sent (the task still waits, but not for this follow-up)', async () => {
+  const { h, mine, read } = rig();
+  const task = mine('Wait for the invoice reply');
+  h.services.wakes.cancel(ME);
+  h.tasks.update(task.id, { status: 'waiting', waitingOn: { on: 'outside', why: 'a reply', until: h.clock.now() } }, ME);
+  h.clock.advance(1_000);
+  followUpPass(h.tasks as never, () => true, true); // queues "Follow up on …" and marks the wait followedUp
+  h.tasks.update(task.id, { waitingOn: { on: 'outside', why: 'a reply', until: h.clock.now() + 86_400_000 } }, ME); // a new time clears followedUp
+  assert.equal(h.services.wakes.pending(ME), 1, 'the follow-up waits in the queue');
+
+  assert.equal(h.tasks.get(task.id)?.status, 'waiting');
+  assert.equal(await read(), '', 'no turn: the follow-up was for the old time');
+});
+
+test('a check-in whose tasks all ended is not sent for its "(check-in 2 of 3)" tail alone', async () => {
+  const { h, mine, read } = rig();
+  const task = mine('Send the invoices');
+  armCheckIn(h.services.wakes, ME, { dueAt: h.clock.now(), note: checkInNote({ loops: [{ kind: 'task', id: task.id, title: task.title }], asks: 1 }) });
+  h.tasks.update(task.id, { status: 'waiting', waitingOn: { on: 'outside', why: 'a reply', until: h.clock.now() + 86_400_000 } }, ME);
+  h.services.wakes.cancel(ME, { taskId: task.id });
+
+  assert.equal(await read(), '');
 });

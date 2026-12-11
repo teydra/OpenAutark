@@ -68,7 +68,7 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
       const [first] = tasks;
       const single = tasks.length === 1;
       const words = 'Follow up on ' + tasks.map(describeTask).join('; '); // the person's card: its words now
-      const note = `Follow up on ${taskRefs(tasks.map((task) => ({ id: task.id, status: 'waiting' as const })))}`; // an agent's wake: read again at delivery (wakes/fresh.ts)
+      const note = `Follow up on ${taskRefs(tasks.map((task) => ({ id: task.id, status: 'followup' as const })))}`; // an agent's wake: read again at delivery (wakes/fresh.ts)
       // Record the delivery and the durable wake in the same SQLite transaction; a restart cannot enqueue it again.
       const marked = s.db.tx(() => {
         const changes = tasks.map((task) => t.mutate(task.id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, followedUp: true }; }));

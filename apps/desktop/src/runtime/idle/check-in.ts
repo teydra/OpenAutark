@@ -89,7 +89,6 @@ export function endCheckIn(wakes: WakeQueue, agentId: string): void {
   try { wakes.cancelKey?.(agentId, CHECK_IN_KEY); } catch { /* the check-in stays: one extra look is harmless */ }
 }
 
-
 const NO_MARK = 'My last turn ended without <idle/> and nothing has brought me back since. I go on where I stopped; what waits on someone or something I park (tasks.update waiting/until, tasks.remind at); if nothing is left I answer only <idle/>.';
 
 /** A turn that did not end 'done' and that nothing restarted: what failed (its error's first line) and what I do. */
@@ -101,7 +100,7 @@ function failedWords(error: string | undefined): string {
 /**
  * The check-in's note (DESIGN-2 §6): that my last turn failed, a person's unanswered line, then the tasks still open with
  * nothing set to bring me back – "I wrote <idle/>, but …" in front when the mark was there –, else that my turn ended
- * without the mark; from the second check-in in a row on " (check-in n of 3)". `asks`: the fruitless check-ins before this one.
+ * without the mark; from the second check-in in a row on a last paragraph "(check-in n of 3)". `asks`: the fruitless check-ins before this one.
  */
 export function checkInNote(input: { loops: readonly Loop[]; asks: number; idle?: boolean; failed?: boolean; error?: string }): string {
   const line = input.loops.find((loop) => loop.kind === 'line');
@@ -114,5 +113,6 @@ export function checkInNote(input: { loops: readonly Loop[]; asks: number; idle?
   if (!parts.length) parts.push(NO_MARK);
   else if (input.idle && !input.failed) parts[0] = `I wrote <idle/>, but ${parts[0].startsWith('Still') ? `s${parts[0].slice(1)}` : parts[0]}`;
   const nth = input.asks + 1;
-  return `${parts.join('\n\n')}${nth >= 2 ? ` (check-in ${nth} of ${MAX_ASKS})` : ''}`;
+  if (nth >= 2) parts.push(`(check-in ${nth} of ${MAX_ASKS})`); // its own paragraph: a tail that stays only while another paragraph does (wakes/fresh.ts)
+  return parts.join('\n\n');
 }

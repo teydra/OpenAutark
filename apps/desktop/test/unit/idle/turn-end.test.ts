@@ -125,7 +125,7 @@ test('check-ins come 30 minutes, 1 h, 2 h apart while they move nothing; the thi
     assert.equal(turn.request.agentId, 'ag_tom');
     await h.end();
     assert.equal(h.checkIn()?.at, h.clock.now() + wait * MIN, `check-in ${n} comes ${wait} minutes on`);
-    assert.ok(h.checkIn()!.note.endsWith(` (check-in ${n} of 3)`), h.checkIn()!.note);
+    assert.ok(h.checkIn()!.note.endsWith(`\n\n(check-in ${n} of 3)`), h.checkIn()!.note);
     assert.deepEqual(readState(h.services, 'ag_tom'), { asks: n - 1, chain: n - 1 });
   }
   await h.due();
@@ -147,7 +147,7 @@ test('a check-in that worked starts the count over: the next comes in 30 minutes
   await h.end();
   await h.due();
   await h.end();
-  assert.ok(h.checkIn()!.note.endsWith('(check-in 2 of 3)'));
+  assert.ok(h.checkIn()!.note.endsWith('\n\n(check-in 2 of 3)'));
   await h.due();
   await h.end({ worked: true });
   assert.equal(h.checkIn()?.at, h.clock.now() + 30 * MIN);
@@ -180,7 +180,7 @@ test('a failed turn with nothing to restart it gets a check-in in 30 minutes wit
   assert.equal(h.checkIn()?.note, 'My last turn failed (The model refused the request.) and nothing restarted it. I look at what it left and go on; when the same thing fails again I say what blocks me on the task (tasks.update waiting) instead of trying once more.');
   const turn = await h.due();
   await h.end({ status: 'failed', error: 'The model refused the request.' });
-  assert.ok(h.checkIn()!.note.endsWith('(check-in 2 of 3)'), 'a failed check-in adds one');
+  assert.ok(h.checkIn()!.note.endsWith('\n\n(check-in 2 of 3)'), 'a failed check-in adds one');
   assert.equal(h.checkIn()?.at, h.clock.now() + 60 * MIN);
   assert.equal(turn.request.origin?.source, ORIGINS.checkIn.source);
 
