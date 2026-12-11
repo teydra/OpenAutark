@@ -157,7 +157,7 @@ public final class RecordRule {
     /**
      * The service's notificationTimeout while a recording counts the apps' clicks (counting) and after it. Android holds an
      * event type back for notificationTimeout and keeps only the newest one meanwhile ("at most one pending event",
-     * AbstractAccessibilityServiceConnection.notifyAccessibilityEvent); accessibility_service.xml sets 1000 ms, so the clicks
+     * AbstractAccessibilityServiceConnection.notifyAccessibilityEvent); accessibility_service.xml sets 100 ms (1000 ms until Messages, 3.1.216), so the clicks
      * of a quick PIN would arrive as one, a second after the count ended – and a touch that slipped through would never show
      * (re-review 06.12.2026). 0 while counting: every click arrives at once; the configured value again afterwards.
      */

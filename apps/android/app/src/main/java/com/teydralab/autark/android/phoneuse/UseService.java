@@ -27,6 +27,9 @@
 // While the service is on it also carries the person's own to-do button over every app (TodoButton, shown while this
 // phone is paired); both the AI's screenshot (without `bubble`) and the to-do button's take the screen without the bubble
 // and the button (capture, one at a time).
+// Messages (3.1.216): its one background event is a notification (TYPE_NOTIFICATION_STATE_CHANGED): while phone use is on and
+// agreed, Notices keeps the newest 50 in memory (NoticeBuffer; gone when the service goes off) for notifications (read) and
+// notification_action (that action's own PendingIntent, with the reply's text for an action that takes text).
 // Never: acts while paused or ended, or reads a password's text.
 package com.teydralab.autark.android.phoneuse;
 
@@ -89,6 +92,8 @@ public final class UseService extends AccessibilityService {
     private volatile TodoButton todo;
     private final Object shooting = new Object();
     private volatile Awake awake;
+    /** The notifications heard while phone use is on (Messages, 3.1.216); null while the service is off. */
+    private volatile Notices notices;
 
     /** The service while it is on (Accessibility settings), else null. */
     public static UseService current() { return current; }
@@ -185,6 +190,7 @@ public final class UseService extends AccessibilityService {
             @Override public void moved() { TodoButton button = todo; if (button != null) button.dodgeAgent(); }
         });
         current = this;
+        notices = new Notices(this);
         awake = new Awake(this);
         todo = new TodoButton(this);
         todo.start();
@@ -199,6 +205,9 @@ public final class UseService extends AccessibilityService {
 
     @Override public boolean onUnbind(Intent intent) {
         current = null;
+        Notices kept = notices;
+        notices = null; // phone use is off: the notifications and their actions go with it
+        if (kept != null) kept.clear();
         synchronized (state) {
             if (awake != null) { awake.close(); awake = null; }
             if (bubble != null) bubble.close();
@@ -219,6 +228,14 @@ public final class UseService extends AccessibilityService {
     private long timeoutBeforeCount = -1;
 
     @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        // Messages (3.1.216): while phone use is on and agreed, a notification is kept in memory (Notices) – the only event read in
+        // the background; the PC asks for it with phone.notifications and fires its actions with phone.notification_action.
+        if (event != null && event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            Notices heard = notices;
+            if (heard == null || !UseConsent.agreed(this)) return;
+            try { heard.heard(event); } catch (RuntimeException unreadable) { Log.w("autark", "notification not kept: " + unreadable.getClass().getSimpleName()); }
+            return;
+        }
         java.util.concurrent.atomic.AtomicInteger clicks = recordClicks;
         if (clicks != null && event != null && event.getEventType() == AccessibilityEvent.TYPE_VIEW_CLICKED) {
             CharSequence pkg = event.getPackageName();
@@ -273,13 +290,14 @@ public final class UseService extends AccessibilityService {
         UseState.Run step = new UseState.Run(owner, job, chat);
 
         synchronized (state) {
-            if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
+            if ("state".equals(op) || "status".equals(op) || "logcat".equals(op) || "notifications".equals(op) || ("ui_tree".equals(op) && Boolean.TRUE.equals(args.get("passive")))) {
                 UseState.Refusal refused = state.read(step);
                 if (refused != null) throw new UseError(refused.code, refused.message);
                 // No show(), Awake hold, or new typing target on a passive read. status and logcat (10.12.2026) only read: Android's plain
                 // facts and Autark's own log (PhoneReport), nothing on the screen.
                 if ("status".equals(op)) return () -> PhoneReport.status(this);
                 if ("logcat".equals(op)) return () -> PhoneReport.logcat(args);
+                if ("notifications".equals(op)) return () -> noticesNow().list(Json.num(args, "since", 0));
                 return "state".equals(op) ? () -> readState(step, args) : () -> passiveTree();
             }
             UseState.Refusal refused = state.step(step);
@@ -318,11 +336,22 @@ public final class UseService extends AccessibilityService {
                 case "open": return open(Json.str(args, "url"), Json.str(args, "package"), Json.str(args, "app"));
                 case "record": return record(Json.num(args, "seconds", RECORD_SECONDS));
                 case "gesture": replay(args); return Json.map();
+                case "notification_action": {
+                    try { return noticesNow().fire(Json.str(args, "key"), Json.str(args, "action"), Json.str(args, "text")); }
+                    catch (NoticeBuffer.Refused refused) { throw new UseError(refused.code, refused.getMessage()); }
+                }
                 default: throw new UseError("bad_request", "Unknown step " + op + ".");
             }
         } finally {
             synchronized (state) { if (state.presenting(step)) show(); }
         }
+    }
+
+    /** The notifications heard (Messages); a step that arrives as the service goes off finds none. */
+    private Notices noticesNow() throws UseError {
+        Notices now = notices;
+        if (now == null) throw new UseError("off", "Phone use turned off while this step ran, so the phone's notifications are gone.");
+        return now;
     }
 
     /** The bubble shows who has the phone now: active, held by the person's Pause, or gone after ✕. */
