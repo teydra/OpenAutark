@@ -60,7 +60,7 @@ import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './messa
 import { ReceiptMark } from './Receipt.tsx';
 import type { Receipt } from './receipts.ts';
 import { pendingOf, sendingText } from './pending-sends.ts';
-import { modelLimitOf, MODEL_LIMIT_TITLE } from './model-limit.ts';
+import { modelLimitOf, modelLimitTitle, modelMissedOf } from './model-limit.ts';
 import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { can } from '../lib/session.ts';
 
@@ -74,14 +74,19 @@ function Failure(props: { message: Message }) {
   const required = modelLimitOf(message);
   const agent = required ? agentMap.value.get(message.authorId) : undefined;
   const canChoose = agent && can('models.setPolicy');
+  // 3.4.60: why the chosen model did not run, when that is the news; the button names the start model once one is picked
+  const missed = modelMissedOf(message);
+  const pin = agent?.modelPolicy?.pin;
+  const chosen = pin && pin !== 'auto' && pin !== message.meta.modelContextRejected ? modelShortName(pin) : undefined;
   if (required) return (
     <div class="message-failure model-limit state-failed">
       <div role="status">
-        <strong><Icon name="warning-circle" size={14} />{MODEL_LIMIT_TITLE}</strong>
-        <div>{canChoose ? 'Pick a bigger model, then press Retry.' : 'Ask for a bigger model, then press Retry.'}</div>
+        <strong><Icon name="warning-circle" size={14} />{modelLimitTitle(message)}</strong>
+        {missed && <div>{missed}</div>}
+        <div>{canChoose ? `Pick ${missed ? 'another' : 'a bigger'} model – Autark retries with it.` : 'Ask for a bigger model, then press Retry.'}</div>
       </div>
       <div class="model-limit-actions">
-        {canChoose && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label="Choose model" className="button secondary small model-limit-pick" />}
+        {canChoose && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
         <button type="button" class="text-button" disabled={busy} onClick={() => void retry()}>Retry</button>
       </div>
       {message.meta.error && <details><summary>Details</summary>{message.meta.error}</details>}
