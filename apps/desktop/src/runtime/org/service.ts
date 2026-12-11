@@ -316,7 +316,10 @@ export class Org implements OrgService {
         }
       },
     });
-    next.updatedAt = this.deps.clock.now();
+    // 3.4.24: updated_at means "the profile last changed". A lease-only patch (takeover, quit, move, homes) is no profile change and keeps it,
+    // so the sync never lets such a write win a profile (devices/sync/tables.ts). Monotonic per row, like sync/local.ts: a slow clock cannot go back.
+    const leaseOnly = Object.keys(patch).every((key) => key === 'deviceId' || key === 'homes');
+    next.updatedAt = leaseOnly ? agent.updatedAt : Math.max(this.deps.clock.now(), agent.updatedAt + 1);
     const refused = placeRefusal(this.deps.db, agent, next); // identity-sync P9: never onto a communication-only device
     if (refused) throw new WorkforceError('conflict', refused);
     let text: string | undefined; // the new SYSTEM.md, checked before anything is written
