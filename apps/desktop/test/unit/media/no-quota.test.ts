@@ -9,6 +9,8 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import { generateMedia, mediaTarget, NO_QUOTA_MS } from '../../../src/runtime/media/generate.ts';
 import { isHealthy } from '../../../src/shared/model/account-order.ts';
 import { abilityList } from '../../../src/runtime/abilities/status.ts';
+import { abilityFacts } from '../../../src/runtime/abilities/facts.ts';
+import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { AccountLimits } from '../../../src/shared/model/providers.ts';
 import { account, services } from './generate-fixture.ts';
 import { fakeAdapter } from './generate-fixture.ts';
@@ -54,4 +56,17 @@ test('the abilities row says "no quota" instead of "Ready" or "not set up"', () 
   const row = abilityList({ web: { tools: true }, pc: { tools: true }, make: { speech: none, image: none, music: none, sound: none, video: none } } as unknown as Parameters<typeof abilityList>[0]).find((ability) => ability.id === 'make-images')!;
   assert.equal(row.state, 'off');
   assert.match(row.note ?? '', /Nano Banana 2 Lite has no quota right now/);
+});
+
+test('Settings: "Ready" before the 429, the limit state after it – read from the real facts', async () => {
+  const { acc, s } = setup();
+  const live = s as unknown as { accounts: Record<string, unknown> };
+  live.accounts.updateLimits = (_id: string, limits: AccountLimits) => { acc.limits = limits; };
+  live.accounts.list = () => [acc];
+  live.accounts.candidates = (_engine: string, model: string) => (isHealthy(acc, Date.now(), model) ? [acc] : []); // like the account service
+  const row = () => abilityList(abilityFacts(s as unknown as RuntimeServices)).find((ability) => ability.id === 'make-images')!;
+  assert.equal(row().state, 'ready', 'before: the key is set, nothing has failed yet');
+  await assert.rejects(generateMedia(s, mediaTarget(s, 'image'), { prompt: 'a cat' }));
+  assert.equal(row().state, 'off', 'after: no more "Ready"');
+  assert.match(row().note ?? '', /has no quota right now/);
 });
