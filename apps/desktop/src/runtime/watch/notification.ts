@@ -1,0 +1,81 @@
+// 3.1.216 Messages, Watch source {notification: {phone?, app?, from?, text?}}: fires when a new notification on an Autark-app
+// phone matches – words in its app (name or package), in its title (the sender) and in its text, case-insensitive, all of those
+// given. The PC PULLS, no push: on the watch service's minute tick it asks each phone that has such a watch for phone.notifications
+// {since} (one call per phone, however many watches), matches on the PC with the mail watch's own `has`, and wakes the owner with
+// what came. No new phone→PC message and no filter state on the phone. What a watch last saw is the phone's own `at` (its receive
+// time, strictly rising – not the PC's clock) in the kv table ('watch', 'notice:<id>:<phone>'): the first look only keeps the
+// baseline, a later one fires only on `at` above it, so nothing fires twice and a change while the PC was off still fires.
+// Skipped while phone use is off on that phone, or while the gate keeps the phone closed to the owner (Secure mode: a watch is
+// not a job the person said yes to). The text of a message reaches the note quoted as untrusted data.
+// Owns: the poll, the match and the note's "what came". Never: reads a phone outside a watch's reach, acts on a notification,
+// or fires on a failed read.
+
+import type { SecurityService } from '../security/service.ts';
+import { KvRepo } from '../store/kv.ts';
+import type { PhoneNotice } from '../phone/notifications.ts';
+import { UNTRUSTED, fireWatch, quoted, watchesHere, type WatchDeps, type WatchOf } from './fire.ts';
+import { has } from './mail.ts';
+import { WATCH_NS } from './page.ts';
+
+/** Whether the gate lets `agentId` read the phone without asking anyone now (no gate: yes). */
+export function phoneVerdict(security: SecurityService | undefined, agentId: string): 'open' | 'ask' | 'closed' {
+  if (!security) return 'open';
+  try { return security.check({ agentId, capability: 'phone', fingerprint: '' }); } catch { return 'closed'; }
+}
+
+/** Whether a notification matches a watch's words (all that are given). */
+export function noticeMatches(watch: WatchOf<'notification'>, notice: PhoneNotice): boolean {
+  const { app, from, text } = watch.spec.watch.notification;
+  return has(`${notice.label} ${notice.app}`, app) && has(notice.title, from) && has(`${notice.text} ${notice.big ?? ''}`, text);
+}
+
+const actionsOf = (notice: PhoneNotice) => notice.actions.map((action) => `${action.label}${action.takesText ? ' (text)' : ''}`).join(', ') || 'none';
+
+/** One look at `serial`'s buffered notifications for its watches: keeps what each saw, fires those with a new match. */
+export function seeNotices(s: WatchDeps, serial: string, watches: Array<WatchOf<'notification'>>, notices: readonly PhoneNotice[]): void {
+  const kv = new KvRepo(s.db);
+  const newest = notices.reduce((top, notice) => Math.max(top, notice.at), 0);
+  for (const watch of watches) {
+    const key = `notice:${watch.id}:${serial}`;
+    const old = kv.get<{ since: number }>(WATCH_NS, key)?.since;
+    kv.set(WATCH_NS, key, { since: Math.max(old ?? 0, newest) }, s.clock.now());
+    if (old === undefined) continue; // the first look only keeps the baseline
+    const hits = notices.filter((notice) => notice.at > old && noticeMatches(watch, notice));
+    if (!hits.length) continue;
+    const count = hits.length === 1 ? '1 notification' : `${hits.length} notifications`;
+    const shown = hits.slice(-3).map((notice) => `${quoted(notice.label || notice.app, 60)} from ${quoted(notice.title, 120)}: ${quoted(notice.text, 300)} [key ${notice.key}; actions: ${actionsOf(notice)}]`);
+    fireWatch(s, watch.id, `What came: ${count} on phone ${serial}${hits.length > 3 ? ' (newest 3 shown)' : ''}: ${shown.join(' · ')} ${UNTRUSTED}. phone.notification_action fires one of its actions by key and label; phone.notifications {since: ${old}} lists them all.`);
+  }
+}
+
+/** The pull: each minute, every phone that has a notification watch is asked once. */
+export class NoticeReader {
+  private readonly s: WatchDeps;
+  private busy = false;
+  constructor(s: WatchDeps) { this.s = s; }
+
+  async check(): Promise<void> {
+    const phones = this.s.phones;
+    if (!phones?.notices || this.busy) return;
+    const watches = watchesHere(this.s, 'notification');
+    if (!watches.length) return;
+    this.busy = true; // one pull at a time: a slow phone is not asked again while it answers
+    try {
+      const here = phones.here?.().app ?? [];
+      const byPhone = new Map<string, Array<WatchOf<'notification'>>>();
+      for (const watch of watches) {
+        if (phoneVerdict(this.s.security, watch.ownerId) !== 'open') continue;
+        const named = watch.spec.watch.notification.phone;
+        for (const serial of named ? here.filter((id) => id === named) : here) byPhone.set(serial, [...(byPhone.get(serial) ?? []), watch]);
+      }
+      await Promise.all([...byPhone].map(async ([serial, group]) => {
+        if (phones.useOf(serial) !== 'on') return;
+        const kv = new KvRepo(this.s.db);
+        const since = Math.min(...group.map((watch) => kv.get<{ since: number }>(WATCH_NS, `notice:${watch.id}:${serial}`)?.since ?? 0));
+        try { seeNotices(this.s, serial, group, (await phones.notices!(serial, since, AbortSignal.timeout(20_000))).notices); } catch (error) {
+          this.s.log?.info('watch: notifications not read', { error: String(error).slice(0, 200) });
+        }
+      }));
+    } finally { this.busy = false; }
+  }
+}

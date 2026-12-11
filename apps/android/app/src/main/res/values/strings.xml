@@ -3,5 +3,5 @@
 <resources>
     <string name="use_label" translatable="false">Use this phone</string>
     <string name="use_summary" translatable="false">Your Autark AI can operate this phone when you ask it to</string>
-    <string name="use_description" translatable="false">Lets the AI of your Autark company read the screen and tap, swipe and type on this phone – only when it is asked to do something here. While it acts, a bubble shows at the top: tap it to stop and pause for 30 seconds. Each app asks you once before the AI uses it. Nothing is read in the background.</string>
+    <string name="use_description" translatable="false">Lets the AI of your Autark company read the screen and tap, swipe and type on this phone – only when it is asked to do something here. While it acts, a bubble shows at the top: tap it to stop and pause for 30 seconds. Each app asks you once before the AI uses it. Apart from the notifications that arrive, which stay in the phone's memory until you turn it off, nothing is read in the background.</string>
 </resources>

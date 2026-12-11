@@ -11,7 +11,8 @@ import { UNTRUSTED, fireWatch, quoted, watchesHere, type WatchDeps } from './fir
 
 export interface NewMailSeen { from?: string; subject?: string }
 
-const has = (text: string | undefined, words: string | undefined) => !words?.trim() || (text ?? '').toLowerCase().includes(words.trim().toLowerCase());
+/** Whether `text` holds `words` (case-insensitive); no words match everything. Shared with the notification watch (notification.ts). */
+export const has = (text: string | undefined, words: string | undefined) => !words?.trim() || (text ?? '').toLowerCase().includes(words.trim().toLowerCase());
 
 /** New mail in mailbox `appId` (shown as `where`): fires every mail watch it matches. */
 export function noticeMailWatches(s: WatchDeps, appId: string, where: string, mails: readonly NewMailSeen[] | undefined): void {

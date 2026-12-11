@@ -30,7 +30,7 @@ export interface BubbleInputDeps {
 export interface BubbleHolder { agent?: string; by?: string }
 
 /** The steps the phone answers without showing the run's bubble (reads and maintenance); every other step makes its run the bubble's. */
-const NO_BUBBLE: ReadonlySet<string> = new Set(['state', 'status', 'logcat', 'files']);
+const NO_BUBBLE: ReadonlySet<string> = new Set(['state', 'status', 'logcat', 'notifications', 'files']);
 export const takesBubble = (op: string, passive: unknown): boolean => !NO_BUBBLE.has(op) && !passive;
 
 /** The dispatcher and the person's 1:1s of this PC as the bubble's hand-over (devices/connect.ts); both are read when a line comes. */
