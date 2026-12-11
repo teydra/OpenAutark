@@ -1,10 +1,10 @@
 // B-057 S10 – how a split's turn routes (router.ts applies it for RouteRequest.split). The part's own choice
 // (agents/split-turn.ts turns 'cheap' | 'strong' | a needs word | a model id – or none named – into RouteRequest.previous,
-// needs.tier and split.fresh / split.needs) beats the agent's pin, and – when it names an effort – the agent's fixed effort.
+// needs.tier / needs.work and split.fresh) beats the agent's pin, and – when it names an effort – the agent's fixed effort.
 // Halb 21.11.2026 (live 19.–20.11.: 0 of 23 parts with no model named started below the strong tier): a fresh part says what
 // its hardest step asks – check, chain or judgment (SPLIT_NEED) – and that is an effort and the cost mode the router's own
 // kind default picks with inside its pool (routing/kind.ts kindTier for a part: economy = the tier below strong, balanced =
-// strong, best = the top tier): check → the small tier's best value at medium (its floor 'small' keeps local runtimes out),
+// strong, best = the top tier): check → the small tier's best value (a part at medium; its floor 'small' keeps local runtimes out),
 // chain → the strong tier's best value at high, judgment → the top tier's first choice at high. A tier with no model that
 // can run on this PC's accounts is not in the pool, so the kind default lands on the next tier up.
 // 11.12.2026 (task 3.4.69 b): the word lives in RouteRequest.needs.work, so any turn can declare it – a call's agent turn says

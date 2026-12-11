@@ -33,7 +33,7 @@ import { noteByPeer, otherPerson } from './call-peer.ts';
 /** KI-Runde 17.11.2026: a call running on this PC right now – its chat, so the fold and the voice can read the live state. */
 export interface RunningCall { callId: string; conversationId: string }
 
-export { callRowId, callRunning, thisPc, writeCallRow } from './call-row.ts'; // their home; named here as before
+export { callRowId, callRunning, callStartedAt, thisPc, writeCallRow } from './call-row.ts'; // their home; named here as before
 export { attachKind, type AttachKind } from './call-attach.ts';
 
 /** What a take gave: the call, its holder now, whether it answered a ring, and the row as it reads now. */

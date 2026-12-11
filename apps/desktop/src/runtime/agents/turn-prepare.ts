@@ -75,7 +75,7 @@ import { chooseSession, type SeedContext } from './session-choice.ts';
 import { foldPending } from './rebuild.ts';
 import { markStaleFileReads, pendingStaleNotice } from '../context/ledger/stale-files.ts';
 import '../contracts/texts.ts'; // RuntimeServices.texts
-import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
+import { callStartedAt } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a call turn only while that call runs
 import { carriedCalls, marksCall, marksOf } from '../context/ledger/marks.ts';
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 import { planSplit, splitResults, splitRoute } from './split-turn.ts'; // B-057
@@ -154,7 +154,8 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   // FIXES-3 D2 (review R2): a line of a running call does not wait for the subconscious, also when it resumes my task
   // (onCall); its answer is spoken only from a turn without a task (callId).
   const lineCall = request.reason === 'message' ? lastInput?.meta.call?.id : undefined;
-  const onCall = lineCall && conversationId && callRunning(services, conversationId, lineCall) ? lineCall : undefined;
+  const callStarted = lineCall && conversationId ? callStartedAt(services, conversationId, lineCall) : undefined;
+  const onCall = callStarted !== undefined ? lineCall : undefined;
   const callId = task ? undefined : onCall;
   // Routing reads what I am asked now: the person's newest line, else my task. Colleagues' reports, paths and
   // addresses in this chat name the topics of the work, not its kind (routing/categories.ts). The card of my task
@@ -188,7 +189,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   let previous: ReturnType<typeof returnChoice>;
   let boundary: ReturnType<typeof boundaryOf>;
   try {
-    boundary = boundaryOf(services, agent.id, thread);
+    boundary = boundaryOf(services, agent.id, thread, callId ? callStarted : undefined); // a call's first turn is a boundary too (3.4.69 b)
     requested = pendingRoute(services.db, agent.id, task?.id, (taskId) => finished(services, taskId));
     previous = returnChoice(services.runs.list(agent.id, RETURN_WINDOW), requested, { on: boundary.on?.modelId });
   } catch (error) {

@@ -1,6 +1,6 @@
 // 11.12.2026 (task 3.4.69 b) – a call's agent turn declares needs.work 'check' (routing/split-route.ts callRoute, set in
-// routeRequest of agents/turn-prepare.ts): Auto then runs it on the small tier's best value at medium, not on the leading
-// agent's top tier – the same word and the same router rule a fresh part's 'check' uses (split-needs.test.ts). What came
+// routeRequest of agents/turn-prepare.ts): Auto then runs it on the small tier's best value, not on the leading
+// agent's top tier – the same word and the same router rule a fresh part's 'check' uses (split-needs.test.ts). A call's first turn is a boundary (agents/boundary.ts), so a warm chat on a big model moves to it once. What came
 // before Auto's step 5 still wins: the agent's own model, the person's Work model – and the person's 'Best' choice.
 // Owns: these assertions only. Never: real engines, accounts or network.
 
@@ -43,7 +43,7 @@ async function world(models = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-h
   return { ...h, lead, turn };
 }
 
-test("a call's turn on Auto: the small tier's best value at medium; outside a call the lead keeps the top tier", async () => {
+test("a call's turn on Auto: the small tier's best value (at the start effort – medium unweighed); outside a call the lead keeps the top tier", async () => {
   const w = await world();
   const call = await w.turn(w.lead(), 'call_1');
   assert.deepEqual([call.modelId, call.effort], [HAIKU, 'medium'], call.reason);
@@ -68,4 +68,14 @@ test("a call's turn never lands on a local runtime: the small floor keeps it on 
   const w = await world(['claude-opus-5-5'], true);
   const call = await w.turn(w.lead(), 'call_1');
   assert.equal(call.modelId, OPUS, call.reason);
+});
+
+test("a warm chat on a big model: a call's first turn is a boundary and routes small; the next call turns stay small", async () => {
+  const w = await world();
+  const first = await w.router.route({ ...routeRequest({ agent: w.lead(), mode: mode('chat'), boundary: true, callId: 'call_1' } as never) });
+  assert.equal(first.modelId, HAIKU, first.reason);
+  const next = await w.router.route({ ...routeRequest({ agent: w.lead(), mode: mode('chat'), boundary: false, callId: 'call_1', previous: { modelId: HAIKU, effort: 'medium' } } as never) });
+  assert.equal(next.modelId, HAIKU, next.reason);
+  const warm = await w.router.route({ ...routeRequest({ agent: w.lead(), mode: mode('chat'), boundary: false, callId: 'call_1', previous: { modelId: OPUS, effort: 'medium' } } as never) });
+  assert.equal(warm.modelId, OPUS, 'off a boundary the session keeps its model – why the first call turn has to be one');
 });
