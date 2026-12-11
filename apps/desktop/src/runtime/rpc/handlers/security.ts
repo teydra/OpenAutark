@@ -25,6 +25,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import type { LoginChoice, LoginFill } from '../../../shared/model/login-fill.ts';
 import type { ClientScope } from '../../../shared/api/protocol.ts';
 import { registrableDomain } from '../../secrets/service.ts';
+import { refusedBy } from '../../devices/sync/refusals.ts';
 // The one kind list (groups.ts): secrets.save takes every kind – an input recording's only to rename or describe one that
 // exists (its value is recorded on a device) –, a login's or card's field every kind but an input recording.
 import { FIELD_KINDS, SECRET_KINDS } from '../../secrets/groups.ts';
@@ -162,8 +163,8 @@ export function register(table: HandlerTable): void {
     }
     return startReview(ctx.services, result);
   });
-  // B-044: the metadata files without a value ("value missing") and the files' quiet notices.
-  table.add('secrets.folder', { agent: 'open', secure: true, params: { type: 'object', description: 'the metadata files without a stored value ("value missing") and the files\' quiet notices.', properties: {} } }, (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [] }));
+  // B-044: the metadata files without a value ("value missing") and the files' quiet notices; 23.1.77: the entries a linked PC refuses for good, with that PC's name.
+  table.add('secrets.folder', { agent: 'open', secure: true, params: { type: 'object', description: 'the metadata files without a stored value ("value missing") and the files\' quiet notices.', properties: {} } }, (_params, ctx) => ({ missing: ctx.services.secretFiles?.missing() ?? [], notices: ctx.services.secretFiles?.notices() ?? [], refused: refusedBy(ctx.services, 'secrets') }));
   // owner 06.12.2026: who recorded or replayed an input recording, when, where and with what result (Settings › Secrets).
   table.add('secrets.inputLog', { agent: 'open', secure: true, params: { type: 'object', description: 'an input recording\'s status and record/replay log – never its points or labels.', properties: { id: { type: 'string', maxLength: 128 } }, required: ['id'], additionalProperties: false } }, async (params, ctx) => {
     const vault = ctx.services.secrets;

@@ -1,12 +1,8 @@
 ---
 name: writing-style
-description: I read this before I draft posts, scripts, emails, letters, forms, articles or any text published, printed or sent in someone's name. Writing in the person's or brand's voice - a style profile from real examples that learns from the person's edits, drafting and editing with a checklist, natural German and English.
+description: I read this before I write letters, forms, emails, posts or scripts sent, printed or published in someone's name, in their voice. A finished letter comes as its PDF in that same answer, asked or not, and holds only what they told me - no legal claim or file search they did not ask for.
 metadata:
-  modes:
-    - writing
-    - social
-    - research
-    - secretary
+  always: true
 ---
 
 # Writing style

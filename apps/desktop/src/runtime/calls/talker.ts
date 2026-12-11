@@ -241,8 +241,9 @@ export class CallTalker {
     let failed: unknown;
     const before = !lines.length ? [] : entry.again ? [voiceAskAgain(entry.team !== undefined)] : entry.cutOff ? [VOICE_CUT_OFF] : [];
     const input = [...aloud, ...notes, ...before, ...(lines.length ? [voiceLine(this.s, lines)] : [])].join('\n\n');
-    const limitMs = this.deps.timeoutMs ?? TALKER_TIMEOUT_MS, slowMs = this.deps.slowMs ?? TALKER_SLOW_MS, begun = Date.now(); // chat.say's deadline is the ask's one limit
+    const limitMs = this.deps.timeoutMs ?? TALKER_TIMEOUT_MS, slowMs = this.deps.slowMs ?? TALKER_SLOW_MS; // chat.say's deadline is the ask's one limit
     const slow = setTimeout(() => { if (lines.length && !raw && !this.stopped && entry.seq === run && this.calls.get(entry.conversationId) === entry) { const route = quiet(() => entry.chat.route?.(), undefined); tellCall(this.s, entry, SLOW_LINE, slowNote(slowMs, route?.local ? route.model : undefined)); } }, slowMs);
+    const cut = AbortSignal.timeout(limitMs); // only a mark, set before chat.say's own deadline timer: it has fired when that one cuts – Date.now() after a busy loop turn can say otherwise
     const said = await entry.chat.say({ input, signal: controller.signal, deadlineMs: limitMs, onText, onRestart })
       .catch((error: unknown) => { failed = error; return undefined; }).finally(() => clearTimeout(slow));
     if (this.stopped || entry.seq !== run) { this.keep(row, spoken, true); return; } // a newer line asked again: that run answers these too
@@ -275,7 +276,7 @@ export class CallTalker {
     }
     if (!said) {
       if (noLane(failed)) sayNoLane(this.s, entry.conversationId, entry.callId || undefined); // no model can run: the call hears it at once
-      else if (last) tellCall(this.s, entry, LATE_LINE, lateNote(Date.now() - begun >= limitMs ? limitMs : undefined)); // cut at the limit, mid-sentence too, or failed: never silent
+      else if (last) tellCall(this.s, entry, LATE_LINE, lateNote(cut.aborted ? limitMs : undefined)); // cut at the limit, mid-sentence too, or failed: never silent
       this.keep(row, spoken, true);
       if (last) this.deliver(last, entry.team ? entry.agentId : undefined);
       return;

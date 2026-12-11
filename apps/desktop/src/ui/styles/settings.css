@@ -226,6 +226,7 @@ dialog.dialog.voice-words-dialog { height: min(560px, calc(100vh - 2 * var(--dia
 /* ---------------------------------------------------------------- the secrets catalog (SecretsPage.tsx): a quiet heading above each route */
 .secret-route { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 16px 0 6px; border-bottom: 1px solid var(--line); color: var(--secondary); font-size: calc(12px * var(--ui-text, 1)); font-weight: 600; }
 .secret-route-notice { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; color: var(--warn); }
+.secret-refused { padding: 8px 0 0; color: var(--warn); font-size: calc(12px * var(--ui-text, 1)); }
 .secret-entry .set-row-control { flex: 0 0 auto; }
 .secret-entry .set-inline { flex-wrap: nowrap; }
 /* owner 04.11.2026: a box in front of each name selects it (inside the label: the row keeps its width); the head's count

@@ -55,7 +55,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
     if (!required && model.id === pin) return true;
     const limit = model.caps.contextTokens;
     const runs = !can || can.runs.includes(model.id) || can.paid.includes(model.id);
-    return model.available && isChatModel(model) && (!required || (runs && model.id !== rejected && (limit === undefined || limit >= required)));
+    return model.available && isChatModel(model) && (!required || (runs && model.id !== rejected && model.caps.tools !== false && (limit === undefined || limit >= required)));
   });
   if (required) chat.sort((a, b) => Number(a.caps.contextTokens === undefined) - Number(b.caps.contextTokens === undefined));
   const name = (id: string) => models.value.find((model) => model.id === id)?.name ?? id;

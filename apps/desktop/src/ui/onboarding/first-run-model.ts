@@ -6,14 +6,17 @@
 // whether the AI card asks for paid use (a key billed per use),
 // the About card's profile write (name, company; its security mode is settings/security-model.ts firstRunSecurity) and
 // what the About card preselects (aboutDefaults) and
-// that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does).
+// that the Connect card (ConnectCard.tsx, "Enter a code") ends the layer once joining sets the step 'done' (the runtime does) and
+// which open old-data questions the Welcome card shows (oldDataChoices).
 // Owns: these pure checks. Never: reads signals, calls the runtime or renders.
 
 import { welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { MEDIA_ONLY_PROVIDERS, type Account, type AccountState, type ModelInfo } from '../../shared/model/providers.ts';
 import type { SecurityMode } from '../../shared/model/security-settings.ts';
+import { OLD_DATA_ORIGIN } from '../../shared/model/old-profile.ts';
 import { securityOf, type OnboardingStep, type Settings } from '../../shared/model/system.ts';
+import type { Task } from '../../shared/model/tasks.ts';
 import { isChatModel } from '../lib/model-fit.ts';
 
 /** The cards in order ('done' ends the layer; the choice before them is no numbered card). */
@@ -22,6 +25,8 @@ export const CARDS = ['ai', 'about'] as const satisfies readonly OnboardingStep[
 export const TOUR_STEP: OnboardingStep = 'tour';
 /** The layer's title: the computer's header row and the phone's top row. */
 export const FIRST_RUN_TITLE = 'Set up';
+/** The heading over the old-data questions on the Welcome card (OldDataChoices.tsx). */
+export const OLD_DATA_TITLE = 'Your old Autark data';
 
 
 /** The layer shows on this window: settings loaded, step not 'done', the owner's window, not a preview page. */
@@ -60,6 +65,13 @@ const SERVING: ReadonlySet<AccountState> = new Set(['ok', 'cooling', 'unknown'])
 export function noUsableModel(models: readonly ModelInfo[], accounts: readonly Account[]): boolean {
   if (models.length) return !models.some((model) => model.available && isChatModel(model));
   return !accounts.some((account) => account.enabled && SERVING.has(account.state));
+}
+
+/** 3.1.223 (Sara's first setup, 0.3.52: Your Manager answers with gemma3:1b): the line under the About card when the model the Manager would answer with cannot call tools. */
+export const noToolsLine = (model: string): string => `${model} cannot use tools, so your Manager cannot work with it. Choose another model.`;
+/** True when the catalog's model modelId says it cannot call tools (caps.tools false, the server's own word – runtime engines/http/ollama-context.ts); unknown is able. */
+export function cannotUseTools(models: readonly ModelInfo[], modelId: string | undefined): boolean {
+  return Boolean(modelId) && models.find((model) => model.id === modelId)?.caps.tools === false;
 }
 
 /** 09.12.2026 (Sara's student run): the button's words while a plan sign-in is open and nothing else can answer. */
@@ -137,4 +149,15 @@ export function untouchedSecure(input: { firstRun: boolean; chosen: SecurityMode
  */
 export function libraryPatch(current: Settings['library'] | undefined, share: boolean): { publish: boolean } | undefined {
   return share === (current?.publish !== false) ? undefined : { publish: share };
+}
+
+/**
+ * 11.12.2026 (Sara's 0.3.52 Windows test): the app's open old-data questions ("bring back the rest?", "bring all of it
+ * back?") are the person's own choice cards (runtime/old-data/consent.ts). The Tasks page that lists them is not drawn
+ * while the first run is open, so the Welcome card shows them: the same to-dos, answered the same way. Open, the person's
+ * own, a choice – nothing else of the app's.
+ */
+export function oldDataChoices<T extends Pick<Task, 'status' | 'assigneeKind' | 'origin' | 'widget'>>(tasks: Iterable<T>): T[] {
+  return [...tasks].filter((task) => (task.status === 'open' || task.status === 'waiting') && task.assigneeKind === 'human'
+    && task.origin?.source === OLD_DATA_ORIGIN.source && task.origin.label === OLD_DATA_ORIGIN.label && task.widget?.type === 'choice');
 }
