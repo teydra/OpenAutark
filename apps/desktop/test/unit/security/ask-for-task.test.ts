@@ -47,6 +47,16 @@ test('the to-do of an ask made inside a work task names that task; an ask outsid
   await Promise.all([inTask, noTask]);
 });
 
+test('11.12.2026 (task 24.4.44): an engine\'s own step names only its run (Claude Code, Codex, ACP) – the ask still names the run\'s task', async () => {
+  const h = setup();
+  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' }).id;
+  h.services.runs = { get: (id: string) => (id === 'run_7' ? { id, agentId: 'ag_tom', conversationId: chat, taskId: 'task_work000001', trigger: 'message', status: 'running' } : undefined) } as unknown as RuntimeServices['runs'];
+  const pending = h.sec.gate(req({ runId: 'run_7', summary: 'Run: npm install', fingerprint: 'claude:Bash:1' }));
+  assert.deepEqual(h.tasks.todos(50).map((todo) => [todo.ledger.askDetail, todo.ledger.askedFor]), [['Run: npm install', 'task_work000001']]);
+  for (const request of h.sec.requests()) h.sec.answer(request.id, 'decline');
+  await pending;
+});
+
 test('the answer ends the to-do, so nothing points at the work task any more', async () => {
   const h = setup();
   const pending = h.sec.gate(req({ taskId: 'task_work000001' }));
