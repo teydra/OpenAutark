@@ -7,14 +7,14 @@
 
 import { taskViews } from '../lib/task-map.ts';
 import { TodoWidget } from '../tasks/TodoWidget.tsx';
-import { oldDataChoices } from './first-run-model.ts';
+import { OLD_DATA_TITLE, oldDataChoices } from './first-run-model.ts';
 
 export function OldDataChoices() {
   const asks = oldDataChoices(taskViews.value.values());
   if (!asks.length) return null;
   return (
-    <section class="first-run-old" aria-label="Your old Autark data">
-      <h3 class="first-run-old-title">Your old Autark data</h3>
+    <section class="first-run-old" aria-label={OLD_DATA_TITLE}>
+      <h3 class="first-run-old-title">{OLD_DATA_TITLE}</h3>
       {asks.map((task) => <TodoWidget key={task.id} task={task} now={Date.now()} />)}
     </section>
   );

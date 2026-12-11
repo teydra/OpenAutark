@@ -25,6 +25,8 @@ export const CARDS = ['ai', 'about'] as const satisfies readonly OnboardingStep[
 export const TOUR_STEP: OnboardingStep = 'tour';
 /** The layer's title: the computer's header row and the phone's top row. */
 export const FIRST_RUN_TITLE = 'Set up';
+/** The heading over the old-data questions on the Welcome card (OldDataChoices.tsx). */
+export const OLD_DATA_TITLE = 'Your old Autark data';
 
 
 /** The layer shows on this window: settings loaded, step not 'done', the owner's window, not a preview page. */
