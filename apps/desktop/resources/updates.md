@@ -7,7 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.55
 
-- AIs: the examples in Autark's own instructions now show chat ids as they are (like 24.4.5), so AIs stop writing a "ch_" in front.
+- AIs: the examples in Autark's own instructions show a chat id as ID and say where to read it, so AIs stop writing a "ch_" in front or copying an example id.
 
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.

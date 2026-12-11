@@ -153,7 +153,7 @@ export function chatBlocks(text: string, options: { final?: boolean; from?: numb
 export const notMemberNote = (id: string) => `My <chat to="${id}"> block was not posted: I am no member of a chat ${id} (chat.list shows mine).`;
 
 /** The repair note of a block whose to= holds no chat id the outbox can read. */
-const UNREADABLE_NOTE = 'My <chat> block was not posted: its to= names no chat id in straight quotes (to="24.4.5").';
+const UNREADABLE_NOTE = 'My <chat> block was not posted: its to= names no chat id in straight quotes (to="ID", the id exactly as My chats shows it).';
 
 /** The line about mid-turn words that arrived only as a summary (the running turn, else the next one, reads it). */
 export const UNSEEN_NOTE = 'Text I wrote before a tool call reached Autark only as the model API\'s summary: nobody saw it, and no <chat> block in it was posted. If someone waits for what it said, or it held a block that is not in its chat, I write that again in my closing text, after my last tool call.';
