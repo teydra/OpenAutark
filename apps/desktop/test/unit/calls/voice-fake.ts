@@ -20,9 +20,10 @@ export interface FakeVoice {
   writing: Array<() => void>;
 }
 
-/** What one input is answered with: streamed text, a thrown error, or text that is written and then never ends (`restart`:
- *  a first try's text written before it, then the line runs once more – ChatLine.onRestart). */
-export type FakeSaid = string | Error | { stream: string; then: 'hang'; restart?: string };
+/** What one input is answered with: streamed text, a thrown error, text that is written and then never ends (`restart`:
+ *  a first try's text written before it, then the line runs once more – ChatLine.onRestart), or text whose first word
+ *  comes only after `ms` (a slow model; its line's signal still cuts it). */
+export type FakeSaid = string | Error | { stream: string; then: 'hang'; restart?: string } | { stream: string; then: 'late'; ms: number };
 
 /** `script` answers each input by its text and number. */
 export function fakeVoice(script: (input: string, index: number) => FakeSaid): FakeVoice {
@@ -38,7 +39,13 @@ export function fakeVoice(script: (input: string, index: number) => FakeSaid): F
         const answer = script(line.input, index);
         if (answer instanceof Error) throw answer;
         const text = typeof answer === 'string' ? answer : answer.stream;
-        if (typeof answer !== 'string' && answer.restart !== undefined) {
+        if (typeof answer !== 'string' && answer.then === 'late') {
+          await new Promise<void>((resolve) => {
+            const first = setTimeout(resolve, answer.ms);
+            line.signal?.addEventListener('abort', () => { clearTimeout(first); resolve(); }, { once: true });
+          });
+        }
+        if (typeof answer !== 'string' && answer.then === 'hang' && answer.restart !== undefined) {
           for (const piece of answer.restart.match(/[\s\S]{1,12}/g) ?? []) { line.onText?.(piece); await Promise.resolve(); }
           line.onRestart?.();
         }
@@ -47,7 +54,7 @@ export function fakeVoice(script: (input: string, index: number) => FakeSaid): F
           line.onText?.(piece);
           await Promise.resolve();
         }
-        if (typeof answer !== 'string') { // it writes on and on: only the call's end or a newer line stops it
+        if (typeof answer !== 'string' && answer.then === 'hang') { // it writes on and on: only the call's end or a newer line stops it
           await new Promise<void>((resolve) => {
             fake.writing.push(resolve);
             line.signal?.addEventListener('abort', () => resolve(), { once: true });

@@ -33,7 +33,8 @@
 //   its session. No per-agent subconscious run.
 // A failed or empty answer, or a line that cannot be stored, goes through the normal delivery: the agent answers as it does
 // without the voice (with a team: the one who speaks); when no model can run at all, the call also hears that at once
-// (no-lane.ts). voice.talker false turns the voice off.
+// (no-lane.ts); a line whose model has written nothing by TALKER_SLOW_MS has the call hear that it takes longer, and one
+// still without a word at TALKER_TIMEOUT_MS that its answer comes in the chat (slow-voice.ts). voice.talker false turns the voice off.
 // Owns: when the voice answers, who speaks, its session's life, what it says and what it passes on. Never: tools, a second
 // answer to the same lines, a wake for an answer that passes nothing on, or chat text taken as instructions
 // (talker-prompt.ts owns the texts).
@@ -48,6 +49,7 @@ import { CALL_WAKE, handOver } from './call-hand-over.ts';
 import { CALL_END_MS, endVerdict } from './call-end.ts';
 import { liveOf } from './live/live-wiring.ts';
 import { noLane, sayNoLane } from './no-lane.ts';
+import { watchSlow } from './slow-voice.ts';
 import { VOICE_CUT_OFF, voiceAskAgain, voiceAloudNote, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
 import { readVoice, sayableSoFar, sentencesDone, type VoiceAnswer } from './voice-text.ts';
 import { VoiceRow } from './voice-row.ts';
@@ -57,8 +59,10 @@ export { voiceSystem, type TalkTeam } from './talker-prompt.ts';
 export { actsOn } from './call-verdict.ts'; // its home; the voice's verdict is read there
 export { CALL_WAKE, callWake, handOver } from './call-hand-over.ts'; // their home since 07.12.2026 (file size)
 
+/** A line whose model has written nothing by then: the call hears so, and the ask waits on (slow-voice.ts, 11.12.2026). */
+export const TALKER_SLOW_MS = 12_000;
 /** One spoken line's answer must be there by then; afterwards the agent's own turn answers. */
-export const TALKER_TIMEOUT_MS = 12_000;
+export const TALKER_TIMEOUT_MS = 45_000;
 /** The voice's last act after the call – the per-agent verdict – has its own budget; nobody waits for it. */
 export { CALL_END_MS };
 const BLOCK_LINES = 120;
@@ -72,7 +76,7 @@ export interface CallTalkerDeps {
   services: () => RuntimeServices;
   /** Opens one call's kept conversation (decision/engine-runner.ts createChatOpener). */
   voice: ChatOpener;
-  timeoutMs?: number;
+  timeoutMs?: number; slowMs?: number; // TALKER_TIMEOUT_MS, TALKER_SLOW_MS
   /** B-081: the call rows (call-log.ts): who rang a call, its lines, an agent joining it; owner 19.11.2026: whether this PC holds it (holder). */
   calls?: { record(conversationId: string, callId: string): CallRecord | undefined; join(conversationId: string, callId: string, agentId: string): void; holder?(callId: string): string | undefined };
   /** Calls rebuilt: the voice's session opened for this call – it joins the call's voice seam (voice/voice-calls.ts holdTalker). */
@@ -239,8 +243,10 @@ export class CallTalker {
     let failed: unknown;
     const before = !lines.length ? [] : entry.again ? [voiceAskAgain(entry.team !== undefined)] : entry.cutOff ? [VOICE_CUT_OFF] : [];
     const input = [...aloud, ...notes, ...before, ...(lines.length ? [voiceLine(this.s, lines)] : [])].join('\n\n');
-    const said = await entry.chat.say({ input, signal: controller.signal, deadlineMs: this.deps.timeoutMs ?? TALKER_TIMEOUT_MS, onText, onRestart })
-      .catch((error: unknown) => { failed = error; return undefined; });
+    const limitMs = this.deps.timeoutMs ?? TALKER_TIMEOUT_MS; // no word by the slow mark: the call hears so and the ask waits on
+    const unwatch = watchSlow(this.s, entry, { slowMs: this.deps.slowMs ?? TALKER_SLOW_MS, limitMs }, () => !raw && !this.stopped && entry.seq === run && this.calls.get(entry.conversationId) === entry, () => controller.abort());
+    const said = await entry.chat.say({ input, signal: controller.signal, deadlineMs: limitMs + 1_000, onText, onRestart })
+      .catch((error: unknown) => { failed = error; return undefined; }).finally(unwatch);
     if (this.stopped || entry.seq !== run) { this.keep(row, spoken, true); return; } // a newer line asked again: that run answers these too
     // The call ended while the voice wrote: what it said stands, and the end's hand-over carries the call's lines.
     if (this.calls.get(entry.conversationId) !== entry) { this.keep(row, spoken, true); return; }
