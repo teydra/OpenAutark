@@ -38,6 +38,6 @@ test('a line older than the cap no longer waits for its sender\'s long turn (Ver
   assert.deepEqual(ids, [], 'the first line is 13 min old: Mia runs now and reads all three');
 });
 
-test('without a clock the old rule holds (no cap)', () => {
-  assert.deepEqual(waitsFor(chats([line(1, T0)]), 'ag_mia', group, running), ['ag_vera']);
+test('a fresh line beside one past the cap: the old line decides, Mia runs now', () => {
+  assert.deepEqual(waitsFor(chats([line(1, T0), line(2, T0 + 70_000)]), 'ag_mia', group, running, T0 + 75_000), []);
 });
