@@ -10,7 +10,13 @@ export function isPlanProvider(provider: ProviderId): boolean {
   return provider === 'codex' || provider === 'claude';
 }
 
-/** Switched on and signed in (or not checked yet). Limits and cooling are the candidates' part. */
+/** THE usable rule: switched on and signed in (or not checked yet). Limits and cooling are the candidates' part.
+ *  The voice offers (runtime/calls/voice/engine-choice.ts, realtime/setup.ts), the Live switch row (plan-voice.ts) and the turns all read it. */
+export function accountUsable(account: Pick<Account, 'enabled' | 'state'>): boolean {
+  return account.enabled && (account.state === 'ok' || account.state === 'unknown' || account.state === 'cooling');
+}
+
+/** accountUsable, and its prepaid credit is not held back for another owner. */
 export function isUsableState(account: Account): boolean {
-  return account.enabled && !account.prepaidCreditHeld && (account.state === 'ok' || account.state === 'unknown' || account.state === 'cooling');
+  return accountUsable(account) && !account.prepaidCreditHeld;
 }

@@ -30,7 +30,7 @@ import { PROVIDER_NAMES, type Account, type ModelInfo } from '../../shared/model
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
 import { isPlanProvider, isUsableState } from '../../shared/model/plan-roles.ts';
 import { creditsPossible } from '../../shared/model/charge.ts';
-import { canPlanVoice, PLAN_VOICE_LABEL, planVoiceHint, planVoiceOffLine, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
+import { canPlanVoice, PLAN_VOICE_HINT, PLAN_VOICE_LABEL, planVoiceOffLine, planVoiceSwitchName } from '../../shared/model/plan-voice.ts';
 import { isDashScopeBaseUrl } from '../../shared/model/dashscope-host.ts';
 import { askText, confirm } from '../lib/dialog.tsx';
 import { dailyLines, limitSlots, nextCredit, otherWindows, resetButtonLabel, resetClock, resetConfirmText, resetCount, resetExpiryText, resetOutcomeText } from '../lib/limits.ts';
@@ -187,6 +187,7 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
   const plan = cli && isPlanProvider(account.provider);
   // 3.1.96 (Sara): Sign out stands in view beside Remove – Remove never signs out, and a menu-only Sign out was not found
   const canSignOut = cli && SIGN_OUT.has(account.provider) && account.state !== 'needs_login';
+  const voiceOff = planVoiceOffLine(account);
   const newKey = keyHint(account); // 24.4.82: its own line and button
   const repair = (account.state === 'needs_login' || account.state === 'key_refused') && !signIn && !newKey ? repairText(account) : undefined;
   const title = props.planNames && account.auth === 'cli' ? planTitle(account.provider, account.label) ?? account.label : account.label;
@@ -280,8 +281,8 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
               <Toggle label={planVoiceSwitchName(account)} checked={account.planVoice === true} disabled={busy} onChange={(planVoice) => update({ planVoice })} />
               <span>{PLAN_VOICE_LABEL}</span>
             </label>
-            {planVoiceOffLine(account) && <div class="account-voice-off" role="note">{planVoiceOffLine(account)}</div>}
-            <div class="account-share-hint">{planVoiceHint(account)}</div>
+            {voiceOff && <div class="account-share-hint account-voice-off" role="note">{voiceOff}</div>}
+            <div class="account-share-hint">{PLAN_VOICE_HINT}</div>
           </div>
         )}
         <div class="account-foot">

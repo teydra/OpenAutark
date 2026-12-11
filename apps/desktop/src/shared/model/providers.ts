@@ -61,9 +61,6 @@ export const KEY_GONE = 'The saved key is gone.';
 /** The same for a connection whose check found no key at all (engines/http/base.ts). */
 export const KEY_MISSING = 'Add an API key for this connection.';
 
-/** 11.12.2026 (task 21.1.104): a connection that can carry a call or a turn now – the one rule the voice offer (engine-choice) and the Live switch row both read. */
-export const accountUsable = (account: Pick<Account, 'enabled' | 'state'>): boolean => account.enabled && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'unreachable' && account.state !== 'disabled';
-
 /** The provider refused this connection's key: nothing helps but a new one (routing, the waiting banner and Settings say it). */
 export function keyRefused(account: { auth: string; state: string; checkMessage?: string }): boolean {
   return account.state === 'key_refused' && (account.auth === 'api_key' || account.auth === 'env');
