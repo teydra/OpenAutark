@@ -114,8 +114,7 @@ export function sendsTemperature(turn: Pick<RoutedTurn, 'engine' | 'model' | 'ro
 export function liveRoute(turn: RoutedTurn, temperature: number | undefined): LiveRoute {
   return {
     model: turn.route.modelId, modelName: turn.modelName, effort: turn.route.effort, engine: turn.engine.id, accountId: turn.account.id,
-    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}),
-    ...(localRuntime(turn.account) ? { local: true as const } : {}), // 23.1.108 D: the live line counts a local model's long wait
+    ...(temperature !== undefined ? { temperature, temperatureSent: sendsTemperature(turn) } : {}), ...(localRuntime(turn.account) ? { local: true as const } : {}), // 23.1.108 D: local wait line
   };
 }
 
