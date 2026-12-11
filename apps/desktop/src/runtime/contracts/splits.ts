@@ -57,8 +57,9 @@ export interface SplitService {
   /**
    * Stops splits (running: aborted; waiting: stopped); returns how many. `by`: who stopped them. `taskId`: exactly the
    * groups split by a turn on that task (the person ended it or took it back – tasks/owners.ts, tasks/capture.ts).
+   * `reason`: what the stopped parts say (Split.error); by default it follows who stopped them.
    */
-  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string): number;
+  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string): number;
   list(q: { agentId?: string; parentRunId?: string; groupId?: string; conversationId?: string; active?: boolean; limit?: number }): SplitGroupView[];
   get(splitId: string): { split: SplitView; group: SplitGroupView } | undefined;
   /** Starts ready splits up to the agent's parts at once (settings ai.partsAtOnce) (event-driven: after create / afterParentTurn / a lane's end, onLaneFree). */

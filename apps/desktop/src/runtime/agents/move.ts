@@ -5,6 +5,8 @@
 //   cut (review M5), except the agent's own agents.update device call, whose turn ends right after it returns – with a
 //   continue-wake, and its parts stop (dispatcher.leave); then its record goes to my other PCs (devices/sync/ledger.ts
 //   flushLedger), and only then its wakes go to its new PC – sync/wakes.ts handOver holds them while the agent is `leaving`.
+//   Its parts that had not ended stop with their reason first, and the hand-over answer carries its split groups, parts and
+//   result texts (splits/handover.ts; 11.12.2026), which the new PC writes when it arrives – a group id still works there.
 //   Part 2: an agent whose row names its homes keeps this PC as one of them (stayHome), and its
 //   browser sign-ins and home-project changes still waiting here go to its other homes (devices/sync/kinds/homes.ts homesNow).
 // - It came here: its native sessions here are stale (the next turn rebuilds them from the record), and it reads one line – the move line, or, when the PC it came from
@@ -39,6 +41,7 @@ import { dropSessions } from './sessions.ts';
 import { homesNow } from '../devices/sync/kinds/homes.ts';
 import { announceWakes, goneLine, Takeover, type TakeoverDeps } from '../devices/sync/takeover.ts';
 import { saveRepairNotes, takeRepairNotes } from './turn-finish.ts';
+import { splitsOf, stopForMove, takeSplits, type SplitsWire } from '../splits/handover.ts';
 
 declare module '../contracts.ts' {
   interface Dispatcher {
@@ -157,6 +160,7 @@ export function leaveHere(s: RuntimeServices, agentId: string, to: string): Prom
   const ownRun = own.get(agentId);
   const done = (async () => {
     try {
+      stopForMove(s, agentId); // its parts that have not ended stop with their reason; the ones that did keep their results for the hand-over
       const stopped = s.dispatcher.leave ? await within(s.dispatcher.leave(agentId, CUT_NOTE, ownRun), LEAVE_WAIT_MS, true) : false;
       stayHome(s, agentId);
       await flushLedger(s, agentId);
@@ -225,6 +229,7 @@ export async function arriveHere(s: RuntimeServices, agentId: string, from: stri
       if (!ceo) noteMove(s, agentId, line((answer as { ok?: unknown } | undefined)?.ok === true), 'arrival');
       const notes = notesIn(answer);
       if (notes.length) saveRepairNotes(s, agentId, MAIN_THREAD, notes);
+      takeSplits(s, agentId, from, (answer as { splits?: unknown } | undefined)?.splits); // its split groups, parts and results
     }
   } catch (error) {
     s.log.warn('move here incomplete', { agentId, from, error: String(error) });
@@ -249,7 +254,7 @@ function rowLeft(s: RuntimeServices, agentId: string, ms: number): Promise<void>
  * agents.handover from the PC the agent went to: answered when this PC's leave of it is done (its row may still be on its
  * way), with the notes that still waited for the agent here – they leave this PC with the answer (review L4).
  */
-export async function serveHandover(s: RuntimeServices, params: unknown, from?: string): Promise<{ ok: boolean; notes?: string[] }> {
+export async function serveHandover(s: RuntimeServices, params: unknown, from?: string): Promise<{ ok: boolean; notes?: string[]; splits?: SplitsWire }> {
   const agentId = (params as { agentId?: unknown } | undefined)?.agentId;
   if (typeof agentId !== 'string' || !s.org.get(agentId)) return { ok: false };
   // Konrad 26.11.2026: an employee's PC asks only for an agent this company moved there
@@ -261,7 +266,8 @@ export async function serveHandover(s: RuntimeServices, params: unknown, from?: 
   const lines = new Set(Object.values(linesOf(kv, agentId))); // this PC's own move lines are about this PC: they stay out
   kv.delete(NOTE_NS, agentId);
   const notes = takeRepairNotes(s, agentId, MAIN_THREAD).filter((note) => !lines.has(note)).slice(-NOTES);
-  return { ok: true, ...(notes.length ? { notes } : {}) };
+  const splits = splitsOf(s, agentId);
+  return { ok: true, ...(notes.length ? { notes } : {}), ...(splits ? { splits } : {}) };
 }
 
 /**

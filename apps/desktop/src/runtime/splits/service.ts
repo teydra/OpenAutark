@@ -257,8 +257,8 @@ export class SplitServiceImpl implements SplitService {
     return text;
   }
 
-  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string): number {
-    return this.runner.stop(q, by);
+  stop(q: { splitId?: string; groupId?: string; agentId?: string; conversationId?: string; taskId?: string }, by: string, reason?: string): number {
+    return this.runner.stop(q, by, reason);
   }
 
   list(q: ListQuery): SplitGroupView[] {

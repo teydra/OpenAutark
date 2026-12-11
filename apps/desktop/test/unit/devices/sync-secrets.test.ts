@@ -7,6 +7,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { WorkforceError } from '../../../src/shared/errors.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { fakeHost } from './fakes.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
@@ -79,6 +80,66 @@ test('both devices held an id before they ever synced: the older device\'s value
     assert.equal(await pc.vault.use('sec_shared-key', 'ag_test'), 'value-of-b', `${pc.id}: B's own value stays and travels`);
   }
   for (const pc of [a, b]) assert.ok(!JSON.stringify(pc.logs).includes('value-of-b'), `${pc.id}: no value in the logs`);
+});
+
+/** B's vault refuses (or fails on) the entry named `label` as long as `mode` is set; `tries` counts how often it was asked to store it. */
+function refusing(b: ReturnType<typeof withVault>, label: string) {
+  const state = { mode: 'refuse' as 'refuse' | 'fail' | 'off', tries: 0 };
+  const save = b.vault.save.bind(b.vault);
+  b.vault.save = async (input) => {
+    if (input.label === label && state.mode !== 'off') {
+      state.tries++;
+      throw state.mode === 'refuse' ? new WorkforceError('bad_request', `a value ${KEY} that must not reach a log`) : new Error(`keychain busy ${KEY}`);
+    }
+    return save(input);
+  };
+  return state;
+}
+
+test('an entry the other device refuses for good is not sent again and again – the others keep syncing, a corrected entry arrives', async () => {
+  const net = new Net();
+  const a = withVault(net, 'dev_a');
+  const b = withVault(net, 'dev_b');
+  for (const pc of [a, b]) pc.restart();
+  link(a, b);
+  await settle();
+  const refused = refusing(b, 'Odd key');
+  const odd = await a.vault.save({ label: 'Odd key', kind: 'api_key', value: KEY });
+  const fine = await a.vault.save({ label: 'Fine key', kind: 'api_key', value: 'fine-value' });
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(await b.vault.use(fine.id, 'ag_test'), 'fine-value', 'the other entry synced');
+  assert.equal(b.vault.list().some((info) => info.id === odd.id), false);
+  const first = refused.tries;
+  for (let round = 0; round < 3; round++) { assert.ok(await a.sync.catchUp('dev_b')); for (let i = 0; i < 6; i++) await settle(); } // three more link-ups, with their retries
+  assert.equal(refused.tries, first, 'the refused version is not tried again');
+  assert.equal(first, 1, 'it was tried once');
+  const notices = b.logs.filter((line) => JSON.stringify(line).includes('refused here'));
+  assert.equal(notices.length, 1, 'one notice');
+  assert.ok(JSON.stringify(notices).includes('Odd key') && JSON.stringify(notices).includes(odd.id), 'it names the entry');
+  assert.ok(!all(b, net).includes(KEY) && !all(a, net).includes(KEY), 'and no value');
+
+  refused.mode = 'off'; // the entry was corrected on A: a new version
+  await a.vault.save({ id: odd.id, label: 'Odd key', kind: 'api_key', value: 'corrected-value' });
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(await b.vault.use(odd.id, 'ag_test'), 'corrected-value', 'the changed entry is tried again and arrives');
+});
+
+test('a fault that may pass (the keychain failed) keeps its retries', async () => {
+  const net = new Net();
+  const a = withVault(net, 'dev_a');
+  const b = withVault(net, 'dev_b');
+  for (const pc of [a, b]) pc.restart();
+  link(a, b);
+  await settle();
+  const failing = refusing(b, 'Busy key');
+  failing.mode = 'fail';
+  const busy = await a.vault.save({ label: 'Busy key', kind: 'api_key', value: 'busy-value' });
+  for (let i = 0; i < 8; i++) await settle();
+  assert.ok(failing.tries > 1, `tried again (${failing.tries})`);
+  failing.mode = 'off';
+  assert.ok(await a.sync.catchUp('dev_b'));
+  for (let i = 0; i < 6; i++) await settle();
+  assert.equal(await b.vault.use(busy.id, 'ag_test'), 'busy-value', 'it arrives once the fault is gone');
 });
 
 test('a link-up cut after its first page of secrets sends no further page; the next one resends from the vector', async () => {
