@@ -531,6 +531,20 @@ test('rpc: a phone\'s new connection takes its silent call up – no spoken line
   assert.ok(s.record(callId).endedAt !== undefined, 'the last connection of the device closing still ends the call after the grace');
 });
 
+test('rpc: on a network change the phone\'s new connection comes up before its old one is found dead – the call goes on with the new one', async (t) => {
+  const s = silentPhoneCall(t);
+  const { callId } = await s.link.call<{ callId: string }>('calls.start', { conversationId: s.chat.id });
+  const again = new TestClient(s.f.server, PHONE); // the new link is up first ...
+  assert.equal(s.timers.pending(), 0, 'nothing waits yet');
+  s.link.detach(); // ... then the PC notices the old socket is dead
+  assert.equal(s.timers.pending(), 0, 'the leg went on with the new connection at once');
+  s.timers.run();
+  assert.equal(s.record(callId).endedAt, undefined, 'the call outlives the grace');
+  again.detach(); // the phone leaves for good
+  s.timers.run();
+  assert.ok(s.record(callId).endedAt !== undefined, 'its last connection closing still ends the call after the grace');
+});
+
 test('rpc: a phone that never comes back leaves its call after the grace; another device\'s new connection does not keep it', async (t) => {
   const s = silentPhoneCall(t);
   const { callId } = await s.link.call<{ callId: string }>('calls.start', { conversationId: s.chat.id });

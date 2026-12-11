@@ -24,11 +24,19 @@ export interface Member { device: CallDevice; off: () => void; shows?: CallShare
 export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave: () => void, timers: Timers): Member {
   let bound = signal;
   let timer: unknown;
+  let spare: AbortSignal | undefined; // the device's newest other connection: on a network change it comes up before the old one is found dead
   const stop = () => { if (timer !== undefined) { timers.clear(timer); timer = undefined; } };
-  const drop = () => { stop(); if (device.personId === undefined) leave(); else timer = timers.set(() => { timer = undefined; leave(); }, DROP_GRACE_MS); };
+  const drop = () => {
+    stop();
+    if (device.personId === undefined) return leave();
+    const next = spare; spare = undefined;
+    if (next !== undefined && !next.aborted) return back(next);
+    timer = timers.set(() => { timer = undefined; leave(); }, DROP_GRACE_MS);
+  };
   bound?.addEventListener('abort', drop, { once: true });
   const back = (next?: AbortSignal) => {
     stop();
+    if (next === spare) spare = undefined;
     if (next === bound) return;
     bound?.removeEventListener('abort', drop);
     bound = next;
@@ -37,10 +45,10 @@ export function legOf(device: CallDevice, signal: AbortSignal | undefined, leave
   };
   return {
     device,
-    off: () => { bound?.removeEventListener('abort', drop); stop(); },
+    off: () => { bound?.removeEventListener('abort', drop); stop(); spare = undefined; },
     back,
-    /** A new connection of the device comes up: a leg that waits out its grace goes on with it; a leg whose connection is alive stays with that. */
-    relink: (next) => { if (timer !== undefined && !next.aborted) back(next); },
+    /** A new connection of the device comes up: a leg that waits out its grace goes on with it; a leg whose connection is alive keeps it as its spare. */
+    relink: (next) => { if (next.aborted || next === bound) return; if (timer !== undefined) back(next); else spare = next; },
   };
 }
 /** A call this PC writes: its holder (a device of this PC) and the devices of this PC joined beside it. */
