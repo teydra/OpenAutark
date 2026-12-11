@@ -56,19 +56,20 @@ test('Secure mode: an agent with no access to a card secret is refused, and noth
   assert.equal(h.deps.keys.size, 0);
 });
 
+// Only the models are compared: a key billed per use now also answers untried: paid while paid use is off (endpoint-test.ts), which is not what these tests are about.
 test('an agent that may use the secret tests as before; a typed key needs no handle check', async () => {
   const h = await vaultSetup('secure');
-  assert.deepEqual(await testEndpoint({ provider: 'compatible', baseUrl: 'https://api.example.com/v1', apiKey: h.keyHandle }, h.deps, 'ag_tom'), { models: ['m1'] });
+  assert.deepEqual((await testEndpoint({ provider: 'compatible', baseUrl: 'https://api.example.com/v1', apiKey: h.keyHandle }, h.deps, 'ag_tom')).models, ['m1']);
   assert.deepEqual(h.requests, [{ host: 'https://api.example.com/v1', key: KEY }]);
-  assert.deepEqual(await testEndpoint({ provider: 'compatible', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-typed' }, h.deps, 'ag_tom'), { models: ['m1'] });
+  assert.deepEqual((await testEndpoint({ provider: 'compatible', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-typed' }, h.deps, 'ag_tom')).models, ['m1']);
   assert.equal(h.requests[1].key, 'sk-typed');
   const trust = await vaultSetup('trust'); // Trust AI mode: card data is not closed to an agent
-  assert.deepEqual(await testEndpoint({ provider: 'compatible', baseUrl: EVIL, apiKey: trust.cardHandle }, trust.deps, 'ag_tom'), { models: ['m1'] });
+  assert.deepEqual((await testEndpoint({ provider: 'compatible', baseUrl: EVIL, apiKey: trust.cardHandle }, trust.deps, 'ag_tom')).models, ['m1']);
 });
 
 test("the person's own Test is unchanged: no caller, the app's own read", async () => {
   const h = await vaultSetup('secure');
-  assert.deepEqual(await testEndpoint({ provider: 'compatible', baseUrl: 'https://api.example.com/v1', apiKey: h.cardHandle }, h.deps), { models: ['m1'] });
+  assert.deepEqual((await testEndpoint({ provider: 'compatible', baseUrl: 'https://api.example.com/v1', apiKey: h.cardHandle }, h.deps)).models, ['m1']);
   assert.equal(h.requests[0].key, CARD);
   // a handle without a stored value is still the plain "no stored value" line, for the person and for an agent
   await assert.rejects(testEndpoint({ provider: 'openai', apiKey: 'secret://nothing-here' }, h.deps), (error: unknown) => error instanceof WorkforceError && error.code === 'bad_request');
