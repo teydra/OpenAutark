@@ -1,4 +1,5 @@
-// Model chip in the composer: the picked model's short name ("Opus 5.5") + the picked effort; with nothing picked just
+// Model chip in the composer: the picked model's short name ("Opus 5.5") + the picked effort; with nothing picked the agent's
+// start model (11.12.2026: the one the "too small" card's pick sets), else just
 // "Auto" (owner F26, 16.11.2026: Auto is the visible default; 26.11.2026: never "Auto · <model>" – a group chat's agents
 // do not all run on one). 26.11.2026 (owner): a pick applies to the NEXT message only – the runtime stamps it on that line
 // and takes it off the chat when the line is sent (chat/service.ts, sticky-model.ts withoutChoice), so the chip is
@@ -20,7 +21,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSettings, ConversationSummary } from '../../../shared/model/chat.ts';
 import type { Effort } from '../../../shared/model/providers.ts';
 import { Icon, Popover } from '../../lib/ui.tsx';
-import { accounts, models, settings as appSettings } from '../../lib/store.ts';
+import { accounts, agentMap, models, settings as appSettings } from '../../lib/store.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
 import { toastError } from '../../lib/toasts.ts';
@@ -120,7 +121,10 @@ export function ModelChip(props: { chat: ConversationSummary; agentId: string | 
   if (!agentId) return <span class="chip model-chip placeholder" aria-hidden="true" />;
 
   const { settings } = chat;
-  const chosen = chosenModel(settings, agentId);
+  // 11.12.2026 (#620 leftover): with nothing suggested for this line the chip names the agent's start model – what the router starts it on,
+  // and what the "too small" card's pick writes (ModelPolicy.pin) – instead of "Auto" beside a card that says "Haiku 5.5"
+  const start = agentMap.value.get(agentId)?.modelPolicy?.pin;
+  const chosen = chosenModel(settings, agentId) ?? (start && start !== 'auto' ? start : undefined);
   const picked = chosen ? pickedModel(chosen) : undefined; // an older chat's full catalog id reads as its model
   const effort = settings.efforts?.[agentId] as Effort | undefined;
   const stored = settings.temperatures?.[agentId];

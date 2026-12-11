@@ -1,7 +1,7 @@
-// A disabled account is excluded even while the model catalog is stale. A pin may use a stand-in, but the reason must be visible.
+// A disabled account is excluded even while the model catalog is stale. A start model whose plan is switched off is no start model (normal routing, 11.12.2026); one that only waits keeps saying why it cannot run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { routeLine } from '../../../src/runtime/agents/route-line.ts';
+import { missedChoice } from '../../../src/runtime/agents/route-line.ts';
 import { account, agent, mode, setup } from '../models/harness.ts';
 import { Priors } from '../../../src/runtime/models/priors.ts';
 import type { Effort } from '../../../src/shared/model/providers.ts';
@@ -35,7 +35,7 @@ test('a disabled Codex plan cannot start a turn, even if the catalog still lists
   assert.equal(route.accountId, 'acc_claude');
 });
 
-test('a disabled start model gets a visible stand-in, also on the first turn', async () => {
+test('a start model whose plan is switched off is no start model: normal routing, nothing for a card to say it "did not run"; switched on again it runs', async () => {
   const h = await world();
   const modelId = 'codex:gpt-6.1-sol';
   const pinned = agent('ag_1', { modelPolicy: { pin: modelId } });
@@ -43,13 +43,21 @@ test('a disabled start model gets a visible stand-in, also on the first turn', a
   for (const previous of [undefined, { modelId, effort: 'high' as const }]) {
     const decision = await h.router.route({ agent: pinned, mode: mode('chat'), ...(previous ? { previous, boundary: false } : {}) });
     assert.equal(decision.accountId, 'acc_claude');
-    assert.equal(decision.by, 'fallback');
-    assert.match(decision.reason, /pinned model unavailable/);
-    const line = routeLine(decision, 'Claude Opus 5.5', previous, { agent: 'Sam' });
-    assert.match(line?.text ?? '', /Claude Opus 5.5.*(?:pinned model unavailable|cannot run now)/);
+    assert.notEqual(decision.by, 'fallback');
+    assert.doesNotMatch(decision.reason, /pinned model unavailable/);
+    assert.equal(missedChoice(decision), undefined);
   }
-  assert.equal(pinned.modelPolicy?.pin, modelId);
+  assert.equal(pinned.modelPolicy?.pin, modelId, 'the choice itself stays');
   h.accounts.upsert(account('acc_codex', 'codex'), false);
   const recovered = await h.router.route({ agent: pinned, mode: mode('chat') });
   assert.equal(recovered.accountId, 'acc_codex');
+});
+
+test('a start model whose plan only waits (paused, signed out) still says it cannot run', async () => {
+  const h = await world();
+  const modelId = 'codex:gpt-6.1-sol';
+  h.accounts.upsert(account('acc_codex', 'codex', { state: 'needs_login' }), false);
+  const decision = await h.router.route({ agent: agent('ag_1', { modelPolicy: { pin: modelId } }), mode: mode('chat') });
+  assert.equal(decision.accountId, 'acc_claude');
+  assert.match(decision.reason, /pinned model unavailable/);
 });

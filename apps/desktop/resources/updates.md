@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.55
+Models: the "too small" card is clearer. It says its numbers in its first line (for example "gemma3:1b has 32,768 tokens, this task needs about 50,880"); when no connected model is big enough its button is "Add a bigger model" and opens Settings; an older card whose Retry a newer card has replaced is greyed out until a bigger model exists. The chat's model button shows the model the card's pick set (it said "Auto" beside "Haiku 5.5"); a model whose plan you switched off is no longer a start model that "did not run" in every new chat, the chat just uses the next model; the card and the account test say what the provider answered when it refused a request or a limit, not only a fixed line; and a local server typed as its plain address (http://127.0.0.1:11434, without /v1) now works, saved as its /v1 address. A saved /v1 address is not touched. Nothing to repair from an older version.
+
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
 Secure mode: when it holds a step, the AI now also learns where to change it (Settings › Security), hears the full reason once in a chat per turn – later held steps in that turn get a short "same as above", and another AI in the same group still hears it in full – and still gets the reason after you click No. A chat id written with a leading "ch_" now finds the chat. Nothing from an older version has to be repaired.
