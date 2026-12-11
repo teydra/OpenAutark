@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.54
+Models: with only a Google Gemini key, the Manager now answers. Gemini 3 models need a short "thought signature" sent back with every tool call, and Autark dropped it, so the second step of every turn failed. When a provider says a model is not available for your account (Google: "no longer available to new users"), Autark skips that model for a day and uses your next model in the same turn; before, it asked the same model again. The log now holds the provider's own words of a refused request (never your key or your text). Settings no longer says "Ready" for an image model that answers "no quota": the row says so, and another image model or your plan makes the image.
+
 ## 0.3.53
 Chat header: while an AI thinks, a person whose language is not English now reads a plain "Thinking" instead of the model's own long English thought; an English profile sees it as before.
 Calls: after a call, the item in the chat now says what came out of it – the answer, the list, the numbers themselves, up to six lines – not only that there was a call. Nothing from an older version has to be repaired.

@@ -6,7 +6,9 @@
 // calls the key wrong (Google, xAI) reads like a 401. #388: a local server's refused 400/413/422/500 body is read the same
 // way for a context that is too small (context-error.ts: its numbers only).
 // A connection test asks for the provider's own words of a refusal (`quote`): only the body's error message, redacted and cut.
-// Never: puts provider response bodies or keys into errors, logs or events (but for that test's one message line).
+// 11.12.2026 (3.4.24): a refused 400/403/404/422 carries the same one message line (and its status) in `details` for the run log
+// (agents/turn.ts), never in a chat. A 404/400 that says the model is not there for this account is `details.modelGone`.
+// Never: puts provider response bodies or keys into errors, logs or events (but for those message lines: redacted, 200 characters).
 
 import { WorkforceError, type WorkforceErrorData } from '../../../shared/errors.ts';
 import { redactText } from '../../../shared/secrets/redact-text.ts';
@@ -67,8 +69,21 @@ const CREDIT_USED_UP = /"code"\s*:\s*"(?:insufficient_quota|credit_balance_exhau
  *  with reason API_KEY_INVALID), xAI `"error": "Incorrect API key provided. …"`. Fields, as above: every other 400 stays
  *  a problem of the request. */
 const KEY_WRONG = /"reason"\s*:\s*"API_KEY_INVALID"|"message"\s*:\s*"(?:Please pass a valid API key|Invalid Auth key|API key (?:not valid|expired))|"error"\s*:\s*"Incorrect API key provided/;
+/** 11.12.2026 (3.4.24 proof on 0.3.52: a Gemini key-only first run, Auto chose "gemini-4-argon" and Google answered 404 "no longer
+ *  available to new users"): the provider's words for a model that does not exist for this account. OpenAI/Mistral/xAI
+ *  `"code": "model_not_found"`, Anthropic's 404 message `"model: <id>"`, Google's message ("… is not found for API version …",
+ *  "… is no longer available to new users"), Ollama `model "x" not found`. The message field and a model word – never a bare 404
+ *  or "not found" (a wrong address or path stays the request's problem). */
+const MODEL_GONE = /"code"\s*:\s*"model_not_found"|"message"\s*:\s*"model: |"message"\s*:\s*"(?:[^"\\]|\\.)*?\bmodels?\b(?:[^"\\]|\\.)*?\b(?:no longer available|not available (?:to|for)|does not exist|not found|is not supported)/i;
+/** The refusals whose body is read for those words (a 404 is the model's or a path's, never the key's). */
+const GONE_STATUS = new Set([400, 403, 404, 422]);
 /** How much of a refused request's body is read to recognise them. */
 const ERROR_PEEK = 16 * 1024;
+
+/** The model of this request is gone for this account: routing marks it (accounts/failure.ts 'gone') and takes another one. */
+export function goneError(): WorkforceErrorData {
+  return { code: 'unavailable', message: 'This model is not available for this account. Another model takes over.', details: { modelGone: true } };
+}
 
 /** The Anthropic response field (not arbitrary body text); never emit its original message. */
 export function anthropicCreditError(payload: unknown): boolean {
@@ -156,9 +171,10 @@ export async function postJson(fetchFn: FetchFn, url: string, headers: Record<st
     throw noAnswer('Could not reach the model. Check the connection before retrying.', error);
   }
   if (response.ok) return response;
-  if (!quote) throw new HttpEngineError(notSent(response.status, await refusal(response, local)));
+  const key = quote?.key ?? /^Bearer\s+(.+)$/.exec(headers.Authorization ?? '')?.[1] ?? headers['x-api-key'] ?? headers['x-goog-api-key'];
+  if (!quote) throw new HttpEngineError(notSent(response.status, await refusal(response, local, key)));
   const text = await peek(response);
-  const data = notSent(response.status, await refusal(new Response(text, { status: response.status, headers: response.headers }), local));
+  const data = notSent(response.status, await refusal(new Response(text, { status: response.status, headers: response.headers }), local, key));
   const said = providerSaid(text, quote.key);
   throw new HttpEngineError(said ? { ...data, details: { ...data.details, providerSaid: said } } : data);
 }
@@ -174,9 +190,9 @@ function providerSaid(body: string, key: string | undefined): string | undefined
 }
 
 /** The safe error of a refused request: by its status, or what its body names – a used-up credit (B-083), a wrong key, or a local server's too small context (#388). */
-export async function refusal(response: Response, local?: LocalServer): Promise<WorkforceErrorData> {
+export async function refusal(response: Response, local?: LocalServer, key?: string): Promise<WorkforceErrorData> {
   const overflowing = local !== undefined && OVERFLOW_STATUS.has(response.status);
-  const peekable = response.status === 400 || response.status === 429 || overflowing;
+  const peekable = GONE_STATUS.has(response.status) || response.status === 429 || overflowing;
   const text = peekable ? await peek(response) : '';
   if (!peekable) await response.body?.cancel().catch(() => {});
   if (CREDIT_USED_UP.test(text)) {
@@ -186,7 +202,10 @@ export async function refusal(response: Response, local?: LocalServer): Promise<
   if (response.status === 400 && KEY_WRONG.test(text)) return statusError(401);
   const overflow = overflowing ? contextError(tryJson(text), local) : undefined;
   if (overflow) return overflow;
+  if (GONE_STATUS.has(response.status) && MODEL_GONE.test(text)) return withSaid(goneError(), response.status, text, key);
   const data = statusError(response.status);
+  // 11.12.2026: the provider's own message of a refused request – the next failure says why (the user-facing line stays fixed)
+  if (GONE_STATUS.has(response.status)) return withSaid(data, response.status, text, key);
   if (response.status === 429) {
     // AF-024 (Autark-Plus): the wait and a daily quota the body names (Gemini's API) – only these numbers leave it
     const hinted = limitFromText(text);
@@ -194,6 +213,12 @@ export async function refusal(response: Response, local?: LocalServer): Promise<
     if (hinted.details) data.details = hinted.details;
   }
   return data;
+}
+
+/** `details.refused` = the HTTP status and `details.providerSaid` = the provider's error message (redacted, cut) – read by turn.ts's log line, never shown in a chat. */
+function withSaid(data: WorkforceErrorData, status: number, body: string, key: string | undefined): WorkforceErrorData {
+  const said = providerSaid(body, key);
+  return { ...data, details: { ...data.details, refused: status, ...(said ? { providerSaid: said } : {}) } };
 }
 
 /** The statuses a local server refuses a too long request with: llama.cpp 400 (or 500 when its cache fills), vLLM 400, others 413/422. */

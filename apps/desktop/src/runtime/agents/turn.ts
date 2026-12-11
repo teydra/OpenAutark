@@ -263,6 +263,8 @@ export class TurnExecutor {
         this.logDeclined(services, request.runId, failed.modelName, attempt, out);
         if (kept || declinedBy.length > 1) break;
         failedAccounts.push(failed.route.modelId); // the model stays out, on every account; the account is fine
+      } else if (accountFailure(attempt.result) === 'gone') { // 11.12.2026: the provider has no such model for this account – that model stays out, the account (and its other models) is fine
+        failedAccounts.push(failed.route.modelId);
       } else failedAccounts.push(failed.account.id);
       const limited = accountFailure(attempt.result) === 'limit';
       const switchedOff = attempt.result.error?.details?.switchedOff === true; // 25.11.2026: the person switched the plan off while the turn ran on it
@@ -362,7 +364,9 @@ export class TurnExecutor {
       else {
         const failure = recordAccountFailure(services, turn.account, turn.model, attempt.result);
         // 3.4.60: what paused an account stands in the log with the provider's own words (it was nowhere)
-        if (failure) services.log.info('a turn failed on this account', { accountId: turn.account.id, model: turn.model, failure, error: services.secrets.redact(attempt.result.error?.message ?? '') });
+        // 11.12.2026 (3.4.24): the same one line carries `said`, the provider's own message of a refused request (engines/http/common.ts: redacted, 200 characters) – also for a refusal that is no account failure (a 400), so no second line
+        const said = attempt.result.error?.details?.providerSaid;
+        if (failure || typeof said === 'string') services.log.info('a turn failed on this account', { accountId: turn.account.id, model: turn.model, failure, ...(typeof said === 'string' ? { said } : {}), error: services.secrets.redact(attempt.result.error?.message ?? '') });
       }
     } catch (error) {
       services.log.warn('recording the account failure failed', { accountId: turn.account.id, failure: accountFailure(attempt.result), error: String(error) });
