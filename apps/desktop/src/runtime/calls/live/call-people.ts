@@ -6,14 +6,11 @@
 // Owns: those readings of a row and its `present`. Never: the rest of the row, the hub's state or a call's transport.
 
 import { HUMAN_ID } from '../../../shared/ids.ts';
-import { callDevices, type CallJoin, type CallMember, type CallRecord } from '../../../shared/model/call.ts';
+import { callDevices, LEG_PERSON, type CallJoin, type CallMember, type CallRecord } from '../../../shared/model/call.ts';
 import type { CallAgentState, CallPersonState } from '../../../shared/model/call-live.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { callRowId, writeCallRow } from '../call-row.ts';
 import { isRoomChat } from './calls-chat.ts';
-
-/** CallPersonState.id prefix of another person's legs in a call (their PC's profile name; display only). */
-export const LEG_PERSON = 'leg:';
 
 /**
  * The people on a call row's legs: this PC owner's legs (their proven person, else – an older row – their profile name or

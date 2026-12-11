@@ -12,11 +12,15 @@
 // buffering of our own: the remote track plays as it comes (Chromium's jitter buffer only). A failed connection is offered
 // again by the offerer, up to RETRIES times on the one waiting rule (shared/flow/again.ts). Mute (mute.ts) disables the microphone track; leaving closes every
 // connection and the microphone.
-// Owns: the peer connections of this window's call and their negotiation. Never: who is in the call (the runtime) or the
-// agent's voice (the voice conversation reads it on this device).
+// Meetings v2 (10.12.2026): audio and video. The same connection also carries the agents' live voice this window plays and
+// its camera or screen (people-media.ts: three slots made with the first offer, swapped without negotiating again;
+// camera and screen each have their own slot). Mute stays the microphone's alone.
+// Owns: the peer connections of this window's call and their negotiation. Never: who is in the call (the runtime), what
+// goes on the slots (people-call.ts hands it in) or the voice a live engine hears (media-leg.ts: its own microphone only).
 
 import { PACE, againIn } from '../../../shared/flow/again.ts';
 import type { CallPeer, CallSignal } from '../../../shared/model/call.ts';
+import { PeerSlots, type Outgoing, type PeerMedia, type SlotLike, type SlotPeer } from './people-media.ts';
 
 /** The most the far side should send us (bits per second of Opus mono). */
 export const AUDIO_MAX_BPS = 40_000;
@@ -25,17 +29,23 @@ export const GATHER_MS = 1_500;
 /** A failed connection is offered again this many times, on the one waiting rule (againIn(try, PACE.link): 1, 2, 4 s). */
 export const RETRIES = 3;
 
+interface MediaChannel { readonly label: string; readonly readyState: string; onopen: (() => void) | null; onclose: (() => void) | null; onmessage: ((event: { data: unknown }) => void) | null; send(data: string): void; close(): void }
+const MEDIA_CHANNEL = 'autark-media-state-v1';
+type VideoState = NonNullable<Outgoing['video']>['kind'] | 'off';
+type MediaState = `${'0' | '1'}:${VideoState}`;
+
 /** The part of RTCPeerConnection this file uses (the browser's, or a test's fake). */
-export interface PeerLike {
+export interface PeerLike extends SlotPeer {
   readonly localDescription: { sdp: string } | null;
   readonly iceGatheringState: string;
   readonly connectionState: string;
   readonly signalingState: string;
   onicegatheringstatechange: (() => void) | null;
   onconnectionstatechange: (() => void) | null;
-  ontrack: ((event: { streams: readonly MediaStream[] }) => void) | null;
+  createDataChannel?(label: string, init?: { ordered: boolean }): MediaChannel;
+  ondatachannel?: ((event: { channel: MediaChannel }) => void) | null;
+  ontrack: ((event: { streams: readonly MediaStream[]; track?: MediaStreamTrack; transceiver?: SlotLike }) => void) | null;
   addTrack(track: MediaStreamTrack, stream: MediaStream): { setParameters?(parameters: unknown): Promise<void>; getParameters?(): { encodings?: Array<Record<string, unknown>> } };
-  addTransceiver(kind: 'audio', init: { direction: 'recvonly' }): unknown;
   createOffer(): Promise<{ type: string; sdp?: string }>;
   createAnswer(): Promise<{ type: string; sdp?: string }>;
   setLocalDescription(description: { type: string; sdp?: string }): Promise<void>;
@@ -49,14 +59,24 @@ export interface PeopleAudioDeps {
   mic(): Promise<MediaStream>;
   /** Plays a peer's audio (null: stops it). */
   play(peerId: string, stream: MediaStream | null): void;
+  /** What a peer sends beside its microphone, on every change (null: its connection is gone). */
+  media?(peerId: string, media: PeerMedia | null): void;
+  /** A stream of one track (the browser's MediaStream, or a test's). */
+  stream?(track: MediaStreamTrack): MediaStream;
+  /** The video codecs offered (none given: the browser's own list). */
+  videoCodecs?(): unknown[];
   send(to: string, data: CallSignal): Promise<boolean>;
   wait?(ms: number): Promise<void>;
 }
 
-interface Link { pc: PeerLike; offerer: boolean; tries: number }
+interface Link { pc: PeerLike; offerer: boolean; tries: number; slots: PeerSlots; channel?: MediaChannel; published?: MediaState }
 
 /** The SDP as it goes out: its Opus line asks the far side for mono, FEC, DTX and at most AUDIO_MAX_BPS. */
 export function tunedOpus(sdp: string): string {
+  return sdp.split('\r\nm=').map(tunedSection).join('\r\nm=');
+}
+
+function tunedSection(sdp: string): string {
   const pt = /a=rtpmap:(\d+) opus\/48000/i.exec(sdp)?.[1];
   if (!pt) return sdp;
   const want: Record<string, string> = { minptime: '10', useinbandfec: '1', usedtx: '1', stereo: '0', 'sprop-stereo': '0', maxaveragebitrate: String(AUDIO_MAX_BPS) };
@@ -77,6 +97,7 @@ export class PeopleAudio {
   private readonly links = new Map<string, Link>();
   private stream?: Promise<MediaStream | undefined>;
   private muted = false;
+  private sending: Outgoing = { voice: null, video: null };
   private closed = false;
 
   constructor(deps: PeopleAudioDeps) { this.deps = deps; }
@@ -98,12 +119,22 @@ export class PeopleAudio {
     if (data.op === 'hello') { if (this.offers(from)) void this.offer(from).catch(() => undefined); }
     else if (data.op === 'offer') void this.answer(from, data.sdp).catch(() => undefined);
     else if (data.op === 'answer') void this.answered(from, data.sdp);
-    else this.drop(from);
+    else if (data.op === 'bye') this.drop(from);
   }
 
   setMuted(on: boolean): void {
     this.muted = on;
     void this.stream?.then((stream) => { for (const track of stream?.getAudioTracks() ?? []) track.enabled = !on; });
+  }
+
+  /** The agents' voice this window plays, for every peer (null: none). The track stays its maker's. */
+  setVoice(track: MediaStreamTrack | null): void {
+    if (this.sending.voice !== track) this.change({ ...this.sending, voice: track });
+  }
+
+  /** This window's camera or screen, for every peer (null: none). The track stays its maker's. */
+  setVideo(video: Outgoing['video']): void {
+    if (this.sending.video?.track !== video?.track || this.sending.video?.kind !== video?.kind) this.change({ ...this.sending, video });
   }
 
   /** This window leaves the call: every connection and the microphone close. */
@@ -119,6 +150,14 @@ export class PeopleAudio {
 
   private offers(id: string): boolean { return this.me < id; }
 
+  private change(next: Outgoing): void {
+    this.sending = next;
+    if (this.closed) return;
+    for (const link of this.links.values()) {
+      void link.slots.send(next).then(() => { if (this.sending === next) this.publish(link); });
+    }
+  }
+
   private greet(id: string): void {
     if (this.offers(id)) void this.offer(id).catch(() => undefined);
     else void this.deps.send(id, { op: 'hello' }).catch(() => false);
@@ -132,22 +171,64 @@ export class PeopleAudio {
   /** A fresh connection to `id` (the old one closes) with this window's microphone on it. */
   private async open(id: string, offerer: boolean, tries = 0): Promise<Link | undefined> {
     this.drop(id);
-    const link: Link = { pc: this.deps.peer(), offerer, tries };
+    const pc = this.deps.peer();
+    const link: Link = { pc, offerer, tries, slots: new PeerSlots(pc, () => this.deps.videoCodecs?.() ?? []) };
     this.links.set(id, link);
-    const { pc } = link;
-    pc.ontrack = (event) => { if (this.links.get(id) === link && event.streams[0]) this.deps.play(id, event.streams[0]); };
-    pc.onconnectionstatechange = () => { if (pc.connectionState === 'failed' && this.links.get(id) === link) void this.again(id, link).catch(() => undefined); };
+    const bind = (channel: MediaChannel) => {
+      if (this.links.get(id) !== link || channel.label !== MEDIA_CHANNEL || link.channel) { channel.close(); return; }
+      link.channel = channel;
+      channel.onopen = () => { if (this.links.get(id) === link) this.publish(link); };
+      channel.onmessage = (event) => {
+        if (this.links.get(id) !== link || link.channel !== channel) return;
+        const state = typeof event.data === 'string' ? /^([01]):(off|camera|screen)$/.exec(event.data) : null;
+        if (!state) return;
+        link.slots.select(state[2] as VideoState, state[1] === '1');
+        this.deps.media?.(id, link.slots.media());
+      };
+      channel.onclose = () => {
+        if (this.links.get(id) !== link || link.channel !== channel) return;
+        link.slots.select('off', false);
+        this.deps.media?.(id, link.slots.media());
+      };
+      // The receiver may see an already-open channel in datachannel. Keep the initial state even in that order.
+      this.publish(link);
+    };
+    if (offerer && pc.createDataChannel) bind(pc.createDataChannel(MEDIA_CHANNEL, { ordered: true }));
+    if (!offerer) pc.ondatachannel = (event) => bind(event.channel);
+    pc.ontrack = (event) => {
+      if (this.links.get(id) !== link) return;
+      const role = link.slots.role(event.transceiver, event.track?.kind);
+      if (!role) return;
+      if (role === 'mic') { if (event.streams[0]) this.deps.play(id, event.streams[0]); return; }
+      if (!event.track) return;
+      link.slots.got(role, this.deps.stream?.(event.track) ?? new MediaStream([event.track]));
+      this.deps.media?.(id, link.slots.media());
+    };
+    pc.onconnectionstatechange = () => {
+      if (this.links.get(id) !== link) return;
+      if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        link.slots.select('off', false);
+        this.deps.media?.(id, link.slots.media());
+      }
+      if (pc.connectionState === 'failed') void this.again(id, link).catch(() => undefined);
+    };
     const stream = await this.microphone();
     if (this.links.get(id) !== link) return undefined;
     const track = stream?.getAudioTracks()[0];
-    if (!track || !stream) { pc.addTransceiver('audio', { direction: 'recvonly' }); return link; }
-    const sender = pc.addTrack(track, stream);
-    const parameters = sender.getParameters?.();
-    if (parameters && sender.setParameters) {
-      const encodings = parameters.encodings?.length ? parameters.encodings : [{}];
-      void sender.setParameters({ ...parameters, encodings: encodings.map((encoding) => ({ ...encoding, maxBitrate: AUDIO_MAX_BPS, priority: 'high', networkPriority: 'high' })) }).catch(() => undefined);
+    if (!track || !stream) {
+      // The incoming offer already creates the answerer's receive-only mic slot. Adding another leaves an unnegotiated one.
+      if (offerer) pc.addTransceiver('audio', { direction: 'recvonly' });
+    } else {
+      const sender = pc.addTrack(track, stream);
+      const parameters = sender.getParameters?.();
+      if (parameters && sender.setParameters) {
+        const encodings = parameters.encodings?.length ? parameters.encodings : [{}];
+        void sender.setParameters({ ...parameters, encodings: encodings.map((encoding) => ({ ...encoding, maxBitrate: AUDIO_MAX_BPS, priority: 'high', networkPriority: 'high' })) }).catch(() => undefined);
+      }
     }
-    return link;
+    // the answerer takes the three slots from the offer once it is set (answer())
+    if (offerer) { link.slots.make(); await link.slots.send(this.sending); }
+    return this.links.get(id) === link ? link : undefined;
   }
 
   private async offer(id: string, tries = 0): Promise<void> {
@@ -161,13 +242,18 @@ export class PeopleAudio {
     const link = await this.open(id, false);
     if (!link) return;
     await link.pc.setRemoteDescription({ type: 'offer', sdp });
+    link.slots.take();
+    await link.slots.send(this.sending);
     await link.pc.setLocalDescription(await link.pc.createAnswer());
     await this.out(id, link, 'answer');
+    await link.slots.tune();
   }
 
   private async answered(id: string, sdp: string): Promise<void> {
     const link = this.links.get(id);
-    if (link?.offerer && link.pc.signalingState === 'have-local-offer') await link.pc.setRemoteDescription({ type: 'answer', sdp }).catch(() => undefined);
+    if (!link?.offerer || link.pc.signalingState !== 'have-local-offer') return;
+    await link.pc.setRemoteDescription({ type: 'answer', sdp }).catch(() => undefined);
+    await link.slots.tune();
   }
 
   /** The description goes out once its candidates are there (or GATHER_MS passed). */
@@ -180,7 +266,8 @@ export class PeopleAudio {
       ]);
     }
     const sdp = pc.localDescription?.sdp;
-    if (sdp && this.links.get(id) === link) await this.deps.send(id, { op, sdp: tunedOpus(sdp) }).catch(() => false);
+    if (!sdp || this.links.get(id) !== link) return;
+    await this.deps.send(id, { op, sdp: tunedOpus(sdp) }).catch(() => false);
   }
 
   private async again(id: string, link: Link): Promise<void> {
@@ -189,12 +276,23 @@ export class PeopleAudio {
     if (this.links.get(id) === link && !this.closed) await this.offer(id, link.tries + 1);
   }
 
+  private publish(link: Link): void {
+    const state: MediaState = `${this.sending.voice ? '1' : '0'}:${this.sending.video?.kind ?? 'off'}`;
+    if (state === link.published || link.channel?.readyState !== 'open') return;
+    try {
+      link.channel.send(state);
+      link.published = state;
+    } catch { /* closing */ }
+  }
+
   private drop(id: string): void {
     const link = this.links.get(id);
     if (!link) return;
     this.links.delete(id);
+    link.channel?.close();
     try { link.pc.close(); } catch { /* closed already */ }
     this.deps.play(id, null);
+    this.deps.media?.(id, null);
   }
 
   private wait(ms: number): Promise<void> {

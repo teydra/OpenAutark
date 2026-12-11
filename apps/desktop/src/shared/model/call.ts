@@ -242,6 +242,8 @@ export interface LiveCall {
 export type CallSignal = { op: 'hello' } | { op: 'bye' } | { op: 'offer' | 'answer'; sdp: string };
 /** Team-Call: a PC window this window hears and is heard by in a call (callHolder form) and its person's name. */
 export interface CallPeer { id: string; name: string }
+/** CallPersonState.id prefix of another person's legs in a call (their PC's profile name; display only). */
+export const LEG_PERSON = 'leg:';
 /** The longest SDP a signal carries. */
 export const MAX_CALL_SDP = 12 * 1024;
 

@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.50
 Secure mode: an AI can no longer use a stored card or payment secret by handing its handle to "test connection" (accounts.test) or to a new model account: the handle is now checked for the AI that asks, like in web.fetch or shell.exec, and nothing is sent. Your own Test and Add buttons work as before. Nothing from an older version has to be repaired.
+Meetings: when people on different PCs are in the same room or group call, each PC now also sends the live AI voice of its agents to the others, so everyone hears it, not only the person whose PC runs it, and it passes on whether a camera or a shared screen is on. The meeting screen that shows those pictures comes with a later version. Both PCs need this version; phones hear as before. The voice that reads a chat line aloud is unchanged.
 
 ## 0.3.49
 Updates on Linux (.deb): Settings › About has a "Check for updates" button. It asks for a new version right away instead of waiting for the next automatic check.
