@@ -218,6 +218,7 @@ test('before-quit attests precisely a confirmed update drain, before native tear
         destroyTray: () => undefined,
       }),
       armDueStart: async () => undefined,
+      appendSwitch: name => order.push(`switch ${name}`),
       quit: () => { order.push('quit'); finish(); },
       exit: () => { throw new Error('normal test quit did not end'); },
       setTimer: () => ({ unref() {} }),
@@ -228,9 +229,9 @@ test('before-quit attests precisely a confirmed update drain, before native tear
     return { order, ready };
   };
   const update = await run(true);
-  assert.deepEqual(update.order, ['defer', 'begin', 'quitting', update.ready, 'power', 'quit']);
+  assert.deepEqual(update.order, ['defer', 'switch disable-gpu-process-crash-limit', 'begin', 'quitting', update.ready, 'power', 'quit']);
   const undrained = await run(false);
-  assert.deepEqual(undrained.order, ['defer', 'begin', 'quitting', 'stop', 'power', 'quit']);
+  assert.deepEqual(undrained.order, ['defer', 'switch disable-gpu-process-crash-limit', 'begin', 'quitting', 'stop', 'power', 'quit']);
   const cancelled = await run(true, true);
   assert.deepEqual(cancelled.order, ['defer', 'update quit cancelled: installer did not start']);
 });
