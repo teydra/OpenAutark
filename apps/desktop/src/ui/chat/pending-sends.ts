@@ -12,7 +12,7 @@
 //   (re)connect and, while connected, after a short wait (PACE.send, 5 s doubling to 60 s – the outbox's one loop); nothing warns;
 // - a refusal (the PC answered with any other error: wrong, not allowed, chat gone, the id taken) is final: the entry
 //   leaves, the line leaves the list, and its text, files, secrets and reply go back into the field (beside what is there
-//   now) with the reason;
+//   now) with the reason as one plain line above the field (Draft.notSent – it stays until the next Send or a dismiss);
 // - a held dictation piece (lib/take-store.ts) moves into the entry on Send and is uploaded before each try (a try may
 //   reach another PC); a file uploaded before stays its file id (a PC that lacks it refuses the line, which comes back).
 // The entry IS the draft that was sent (Einfach-Runde 29.11.2026): the composer's Draft object with the id, the time and
@@ -30,7 +30,6 @@ import { Outbox, type Delivered } from '../lib/outbox.ts';
 import { RpcError, rpc } from '../lib/rpc.ts';
 import { dropMessage, isSending, messages, putMessage } from '../lib/store.ts';
 import { heldAttachment, heldKey, takeStore } from '../lib/take-store.ts';
-import { toastError } from '../lib/toasts.ts';
 import { draftFor, startDraftSaves, updateDraft, type Draft } from './composer/draft.ts';
 import { markDictated } from './composer/draft-speech.ts';
 import { noteSavedKeys } from './message-keys.ts';
@@ -181,8 +180,11 @@ function settle(line: OutboxLine, message: Message): void {
   if (first) noteSavedKeys(line.body, message.body);
 }
 
-/** The PC answered: it will not take this line, however often (a lost link or a page that could not reach one is no answer). */
-const refusal = (error: unknown): boolean => (error instanceof RpcError ? error.code !== 'unavailable' : rpc.status.peek() === 'open');
+/** The PC answered: it will not take this line, however often (a lost link, a page that could not reach one or an unexpected failure is no answer: it keeps waiting). */
+const refusal = (error: unknown): boolean => error instanceof RpcError && error.code !== 'unavailable';
+
+/** The reason in plain words for the line above the field (the PC's own sentence when it gave one). */
+const notSentText = (error: unknown): string => `Not sent: ${error instanceof Error && error.message ? error.message.replace(/[.\s]+$/, '') : 'the PC did not take it'}. Your message is back in the field.`;
 
 /** What goes to the PC: the sent draft's `body` and the fields it was sent with. */
 export function paramsOf(line: OutboxLine, attachments: readonly Attachment[] = line.attachments): ParamsOf<'messages.send'> {
@@ -220,13 +222,13 @@ async function giveBack(line: OutboxLine, error: unknown): Promise<void> {
   }
   const now = draftFor(line.conversationId).peek();
   const empty = !now.text.trim() && !now.attachments.length && !now.secrets?.length;
-  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level: line.level, replyTo: line.replyTo, marks: line.marks, attachments: files });
-  else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])] });
+  const notSent = notSentText(error); // stays above the field until the next Send or a dismiss (composer/draft.ts Draft.notSent)
+  if (empty) updateDraft(line.conversationId, { text: line.text, secrets: line.secrets, level: line.level, replyTo: line.replyTo, marks: line.marks, attachments: files, notSent });
+  else updateDraft(line.conversationId, { text: [now.text, line.text].filter(Boolean).join('\n\n'), attachments: [...now.attachments, ...files], secrets: [...(now.secrets ?? []), ...(line.secrets ?? [])], notSent });
   if (empty && line.speech) markDictated(line.conversationId);
   waiting.delete(line.id);
   leave(line.conversationId, line.id);
   await box.remove(line.id); // last: a page that ends before here still holds the line
-  toastError(error, 'Message not sent');
 }
 
 /** What became of the lines a queueLine call still waits to hear about. */

@@ -30,13 +30,14 @@ export function lineReceipts(s: Pick<RuntimeServices, 'db' | 'org' | 'numbers'>,
   const out: Record<string, LineReceipt> = {};
   for (const id of ids.slice(0, MAX_LINES)) {
     const version = units.get('messages', id);
-    if (!version || version.gone) continue;
+    if (!version || version.gone || !s.db.get('SELECT 1 FROM messages WHERE id = ? AND conversation_id = ?', [id, conversationId])) continue; // only this chat's own lines
     const holds = new Set(devices.filter((device) => vectors.holds(device.n, version.v)).map((device) => device.n));
     const reached = members.filter((member) => {
       if (member.kind === 'agent') {
         let home: string | undefined;
         try { home = s.org.get(member.member_id)?.deviceId; } catch { return false; }
-        if (!home) return true; // it runs on this device, which holds the line
+        // No deviceId = it runs on the PC whose store this is (sync keeps an agent's own PC as no id: tables.ts; all 25 agents of teydra-server have none), and this PC holds the line it answers for.
+        if (!home) return true;
         const n = numberOf(home);
         return n === me.device || (n !== undefined && holds.has(n));
       }

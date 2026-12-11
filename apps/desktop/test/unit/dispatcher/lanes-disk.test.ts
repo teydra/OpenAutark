@@ -46,7 +46,7 @@ for (const freeMb of [0, 200, 272, 512, 700]) {
   });
 }
 
-test('B-079: a line for an agent whose home PC this PC cannot reach gets one status line per chat and offline phase; none while it is online', async () => {
+test('B-079 / 3.1.185: a line for an agent whose home PC is out of reach gets one status line per chat that stays until the PC is back – and names no "this PC"', async () => {
   const h = setup();
   const repo = new DevicesRepo(h.db);
   // B-080: the live link decides – the stored row stays 'online' after a crash or a kill
@@ -63,17 +63,43 @@ test('B-079: a line for an agent whose home PC this PC cannot reach gets one sta
   h.chats.send({ conversationId: chat.id, body: '?', authorId: 'human' });
   await flush();
   assert.equal(h.executor.calls.length, 0, 'her home PC runs her turns');
-  assert.deepEqual(lines(), ['Lena works on office-pc, which this PC cannot reach right now – the message goes over as soon as it is back.'], 'once per offline phase, although the stored row says online');
+  assert.deepEqual(lines(), ['Lena works on office-pc, which is offline right now – your message goes over as soon as it is back.'], 'one line, although the stored row says online');
+  assert.doesNotMatch(lines()[0], /this PC/, 'a phone reads this line too');
+  h.chats.send({ conversationId: chat.id, body: 'noch eine', authorId: 'human' });
+  await flush();
+  assert.equal(lines().length, 1, 'it stays – one line per chat, however many lines wait');
   live.add('dev_server');
   repo.patch('dev_server', { status: 'online', lastSeenAt: 2000 });
-  h.chats.send({ conversationId: chat.id, body: 'und jetzt?', authorId: 'human' });
-  await flush();
-  assert.equal(lines().length, 1, 'online: nothing to say');
+  h.bus.emit('device.upserted', repo.get('dev_server') as never);
+  assert.deepEqual(lines(), [], 'the PC is back: the line goes');
   live.delete('dev_server');
   repo.patch('dev_server', { status: 'offline', lastSeenAt: 3000 });
   h.chats.send({ conversationId: chat.id, body: 'hallo?', authorId: 'human' });
   await flush();
-  assert.equal(lines().length, 2, 'a new offline phase says it again');
+  assert.equal(lines().length, 1, 'a new offline phase says it again');
+  live.add('dev_server');
+  h.chats.send({ conversationId: chat.id, body: 'und jetzt?', authorId: 'human' });
+  await flush();
+  assert.deepEqual(lines(), [], 'the next pump of an agent whose PC is online takes it away too');
   await h.dispatcher.stop();
 });
 
+test('3.1.185: a waiting line the person already deleted is not written again while the PC stays out of reach', async () => {
+  const h = setup();
+  const repo = new DevicesRepo(h.db);
+  Object.assign(h.services, { devices: { online: () => false } });
+  repo.upsert(record('dev_here', { self: true, name: 'notebook' }));
+  repo.upsert(record('dev_server', { name: 'office-pc', status: 'offline', lastSeenAt: 1000 }));
+  h.org.add(agent('ag_lena', 'Lena', { deviceId: 'dev_server' }));
+  const chat = h.chats.create({ agentIds: ['ag_lena'], createdBy: 'human' });
+  h.dispatcher.start();
+  h.chats.send({ conversationId: chat.id, body: 'one', authorId: 'human' });
+  await flush();
+  const status = () => h.chats.messages(chat.id, { limit: 50 }).filter((message) => message.kind === 'status');
+  assert.equal(status().length, 1);
+  h.chats.removeMessage(status()[0].id, 'human');
+  h.chats.send({ conversationId: chat.id, body: 'two', authorId: 'human' });
+  await flush();
+  assert.equal(status().length, 0, 'the person\'s delete holds');
+  await h.dispatcher.stop();
+});
