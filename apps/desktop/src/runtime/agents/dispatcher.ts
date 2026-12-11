@@ -72,7 +72,7 @@ import { recordShutdownRuns } from '../runs/journal.ts';
 import { pickUpQuiet, QUIET_DELAY_MS } from '../chat/quiet-pickup.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { fromEmployer } from '../devices/sync/employee.ts';
-import { noteAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits, in its chat
+import { noteAway, settleAway } from './dispatch-wait-lines.ts'; // B-079: why a line waits, in its chat – until it is over (3.1.185)
 import { isArriving } from './move.ts'; // Umzug 21.11.2026
 import { commOnlyHere } from '../devices/comm-only.ts'; // identity-sync P9
 import { realTimers } from '../flow/timers.ts';
@@ -90,8 +90,6 @@ export class DispatcherImpl implements Dispatcher {
   private readonly urgentPick = new Map<string, UrgentPick[]>(); // agent → chats (or tasks) that run next, in order
   private readonly stopped = new Set<string>(); // agents whose running turn the person stopped: no quiet pickup after it
   private readonly awaiting = new Map<string, Set<string>>(); // B-050: colleague → agents whose wakes wait for its running turn to end
-  /** B-079: chats told that the agent's home PC is out of reach, per offline phase (noteAway). */
-  private readonly awayTold = new Set<string>();
   private readonly folds = new FoldRetries(); // B-080: refused folds, tried again while their turn runs
   private told = 0; // B-083: each note its own fold (a retry re-sends that note only)
   private readonly restarts: RestartGuard; // AF-001: automatic restarts per agent and window
@@ -133,6 +131,9 @@ export class DispatcherImpl implements Dispatcher {
     // wakes.onChange subscription in a microtask batch; future ones through its single timer.
     this.unsubscribe.push(services.scheduler.onDueWakes((agentIds) => { for (const id of agentIds) this.pump(id); }));
     this.unsubscribe.push(services.bus.on('agent.upserted', (agent) => this.onAgentChanged(agent)));
+    const settle = () => settleAway(services); // a PC or an agent changed: every waiting line is checked against what is true now
+    this.unsubscribe.push(services.bus.on('device.upserted', settle), services.bus.on('agent.upserted', settle));
+    settle(); // and once now: a link that came up before this start missed both events
     let commOnly = commOnlyHere(services.db); // identity-sync P9: once this device takes tools and agents again, what waited runs
     this.unsubscribe.push(services.bus.on('numbers.changed', (change) => {
       if (change?.list !== 'devices') return;
@@ -336,7 +337,7 @@ export class DispatcherImpl implements Dispatcher {
     try {
       const home = homeElsewhere(services, agentId);
       if (home && fromEmployer(services.db, agentId)) { services.wakes.done(services.wakes.claim(agentId).map((wake) => wake.id)); return false; } // 21.11.2026: my employer's agent – the company delivers the line itself
-      if (home) { noteAway(services, agentId, home, this.awayTold); return false; } // its home PC runs it: the wakes stay unclaimed for the hand-over
+      if (home) { noteAway(services, agentId, home); return false; } // its home PC runs it: the wakes stay unclaimed for the hand-over
       if (isArriving(services, agentId)) return false; // Umzug 21.11.2026: it just came here – its first turn waits for the PC it came from (agents/move.ts)
       if (commOnlyHere(services.db)) return false; // identity-sync P9: no agent turn on a communication-only device – its wakes wait (STATUS.md names it)
       return this.pumpNow(services, agentId);

@@ -52,3 +52,15 @@ test('bold ticks in a group: every named agent, or one pick for an open line', (
   assert.equal(receiptFor(message, group, here, here), 'seen', 'an open line is answered by one pick – its call is enough');
   assert.equal(receiptFor(message, [member('ag_here', { readSeq: 1 }), member('ag_here2', { readSeq: 2 })], here, here), 'delivered');
 });
+
+test('3.1.185: an agent that runs on this device is not "reached" without a receipt – one tick; the receipt makes two', () => {
+  assert.equal(receiptFor(message, [member('ag_here')], () => false, here), 'sent', 'no receipt (the runtime\'s lineReceipts) yet');
+  assert.equal(receiptFor(message, [member('ag_here')], () => true, here), 'delivered');
+});
+
+test('3.1.185: MessageList takes "reached" from the runtime\'s receipts only – no agentHere shortcut', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../../../src/ui/chat/MessageList.tsx', import.meta.url), 'utf8');
+  assert.match(source, /\(memberId\) => Boolean\(held\?\.members\.includes\(memberId\)\)/);
+  assert.doesNotMatch(source, /agentHere\(memberId\) \|\|/);
+});

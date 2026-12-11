@@ -1,21 +1,22 @@
 // 3.4.53 Watch (Vera: one "wake me when X changes" inside tasks.remind, no second trigger system): a watch is a reminder
 // whose spec names a source (ScheduleSpec.watch) instead of a time. Its sources – a page (page.ts), a folder (folder.ts),
-// mail (mail.ts) and a URL (hook.ts) – only notice a change; this is the one way a watch then fires: the reminder's own
+// mail (mail.ts), a phone's notifications (notification.ts) and a URL (hook.ts) – only notice a change; this is the one way a watch then fires: the reminder's own
 // fire path (schedules/fire.ts fireSchedule – same note, same task, origin schedule:<id> labelled "Watch", coalesced per
 // watch), counted once with a conditional UPDATE, its history row written, ended at repeat.count or past repeat.until.
 // A watch runs on the PC its owner works on (devices/sync/home.ts firesHere), like a reminder's time.
 // Owns: the fire of a watch and which watches run here. Never: looks at a source, or fires one another PC holds.
 
 import type { RuntimeServices } from '../contracts.ts';
+import '../contracts/phones.ts'; // RuntimeServices.phones
 import type { Schedule, WatchSource } from '../../shared/model/tasks.ts';
 import { firesHere } from '../devices/sync/home.ts';
 import { fireSchedule } from '../schedules/fire.ts';
 import { ScheduleRepo } from '../schedules/repo.ts';
 
 export type WatchDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'org' | 'chats' | 'tasks' | 'wakes' | 'scheduler'>
-  & Partial<Pick<RuntimeServices, 'devices' | 'log' | 'security'>>;
+  & Partial<Pick<RuntimeServices, 'devices' | 'log' | 'security' | 'phones'>>;
 
-type Kind = 'page' | 'folder' | 'mail' | 'hook';
+type Kind = 'page' | 'folder' | 'mail' | 'notification' | 'hook';
 export type WatchOf<K extends Kind> = Schedule & { spec: { watch: Extract<WatchSource, Record<K, unknown>> } };
 
 /** The watches that run on this PC and are past their `until` – no change came in time (Watches.sync ends them). */

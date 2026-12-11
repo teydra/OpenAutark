@@ -26,13 +26,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { AI_VOICE_NOTICE, callDeviceNames, callDevices } from '../../../shared/model/call.ts';
 import type { ConversationSummary } from '../../../shared/model/chat.ts';
 import { ChatFace, chatTitle } from '../../lib/chat-face.tsx';
-import { voicePhase, voiceSessions } from '../../lib/shell-state.ts';
+import { voiceSessions } from '../../lib/shell-state.ts';
 import { knownAgentMap, messagesFor } from '../../lib/store.ts';
 import { AgentAvatar, Icon } from '../../lib/ui.tsx';
-import { callSince, captionOf, phaseOf, runningCall, statusLine } from './call-card-model.ts';
+import { callSince, captionOf, runningCall, statusLine } from './call-card-model.ts';
+import { callPhaseOf } from './call-phase.ts';
 import { micMeter, playMeter, ringScale, speakerOf } from './levels.ts';
 import { callMuted, setCallMuted } from './mute.ts';
-import { realtimeChat, realtimePhase } from './realtime-call.ts';
+import { realtimeChat } from './realtime-call.ts';
 import { callLinkLost } from './call-link.ts';
 import { liveInChat } from '../../calls/call-live-store.ts';
 import { CANNOT_SPEAK, cannotSpeak } from '../composer/device-speech.ts';
@@ -85,9 +86,8 @@ export function CallCard(props: { chat: ConversationSummary; anchor: RefObject<E
   }, []);
   const lost = callLinkLost.value; // the link is down: the PC's state of this call is unknown – no phase, no clock, no moving ring
   useLevels(card, realtime && !lost, setPlaying);
-  const sessions = voiceSessions.value;
-  const voice = sessions.find((session) => session.conversationId === chat.id);
-  const phase = lost ? 'lost' : phaseOf(realtime ? realtimePhase.value : undefined, voice && voicePhase(voice, sessions.length > 1), playing);
+  const voice = voiceSessions.value.find((session) => session.conversationId === chat.id);
+  const phase = lost ? 'lost' : callPhaseOf(chat.id, playing);
   // the voice conversation has no levels here: its phase colours the ring (realtime: useLevels writes it; its cleanup runs first)
   const agentSpeaks = !realtime && phase === 'speaking';
   useEffect(() => {
