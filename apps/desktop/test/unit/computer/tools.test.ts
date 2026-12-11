@@ -225,6 +225,13 @@ test('computer.screenshot: a window picture that is a screen copy (the window di
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
+test('computer.screenshot: a covered window whose picture is a screen copy says only the screen-copy line (the two would contradict)', async () => {
+  const rig = computerRig({ screenshot: () => ({ data: Buffer.from('x').toString('base64'), mime: 'image/png', width: 6, height: 3, x: 0, y: 0, srcWidth: 6, covered: true, fromScreen: true }) });
+  const text = await rig.run('computer.screenshot', { window: 7 });
+  assert.match(text, /did not draw itself/);
+  assert.doesNotMatch(text, /the picture is the window itself/);
+});
+
 test('computer.screenshot saveTo: its path is a write file of the gate (the verdicts match files.write in test/unit/security/tool-needs.test.ts), and the schema names the limits', () => {
   const shot = byName.get('computer.screenshot')!;
   assert.deepEqual([shot.needs?.files, shot.needs?.access, shot.needs?.gate], [['saveTo'], 'write', 'computer']);
