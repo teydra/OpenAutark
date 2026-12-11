@@ -39,6 +39,8 @@ export interface AdoptionDeps {
   /** One check in the account monitor's serial queue. */
   checkOnce(id: string): void;
   scan(): Promise<DetectionReport>;
+  /** Has an installed CLI of this report left or moved since its scan (detect.ts programsChanged – the periodic check's own lookup, no login round trip). */
+  programsChanged(report: DetectionReport): Promise<boolean>;
   env(): NodeJS.ProcessEnv;
   now(): number;
   /** Demo/test mode: an empty report – real logins are never detected. */
@@ -60,10 +62,11 @@ export class Adoption {
 
   /**
    * The cached report (a new scan when forced, none yet, or the last one could not tell an installed
-   * CLI's login – detect.ts loginUnknown, e.g. a status command that timed out), dismissed logins and servers marked.
+   * CLI's login – detect.ts loginUnknown, e.g. a status command that timed out – or an installed CLI is gone or moved –
+   * programsChanged), dismissed logins and servers marked.
    */
   async detect(force: boolean): Promise<DetectionReport> {
-    if (this.report && !force && !loginUnknown(this.report)) return this.view(this.report);
+    if (this.report && !force && !loginUnknown(this.report) && !(await this.deps.programsChanged(this.report))) return this.view(this.report); // 11.12.2026: a program removed meanwhile is not shown installed
     if (this.deps.demo) return (this.report = { clis: [], localServers: [], envKeys: [], found: [], checkedAt: this.deps.now() });
     if (!this.detecting) {
       this.detecting = this.deps.scan()
