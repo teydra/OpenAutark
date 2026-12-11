@@ -55,16 +55,16 @@ const CLIS: ReadonlyArray<{ provider: Cli['provider']; exe: CliId }> = [
   ...Object.values(ACP_PROVIDERS).map((spec) => ({ provider: spec.provider, exe: spec.cli })),
 ];
 /**
- * 11.12.2026: has a CLI of the cached report left or moved since that scan? Asks the finder – the same lookup the periodic account
+ * 11.12.2026: has a CLI of the cached report left, moved or appeared since that scan? Asks the finder – the same lookup the periodic account
  * check makes, which looks at the program's files at every find (executables.ts) – so a read of the cache never shows a removed
- * program as installed. No login round trip: only the CLIs the report holds a path for.
+ * program as installed, and a newly installed one is found. No login round trip: only the finder is asked.
  */
 export async function programsChanged(finder: Pick<ExecutableFinder, 'find'>, report: Pick<DetectionReport, 'clis'>): Promise<boolean> {
   for (const cli of report.clis) {
     const id = CLIS.find((entry) => entry.provider === cli.provider)?.exe;
-    if (!cli.path || !id) continue;
-    const now = await finder.find(id).catch(() => null);
-    if (now?.path !== cli.path) return true;
+    if (!id) continue;
+    const now = await finder.find(id).then((exe) => exe?.path, () => cli.path); // a finder that throws keeps the cache: no news is not "gone"
+    if (now !== cli.path) return true; // removed, moved or newly installed
   }
   return false;
 }
