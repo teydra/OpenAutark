@@ -141,8 +141,8 @@ const RECENT_MODEL_RUNS = 512;
  */
 export function modelsFactsLine(services: RuntimeServices): string {
   return quiet(() => {
-    const { accountsFor } = modelAccess(services);
-    const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model)), accountsFor);
+    const { autoFor } = modelAccess(services); // what Auto may pick: a key kept to images is no work model here (pool.ts)
+    const entries = availableEntries(services.catalog.list().filter((model) => !specialistKinds(model)), autoFor);
     const recent = quiet(() => new RunRepo(services.db).recentModelCounts(RECENT_MODEL_RUNS), []);
     return factsLine(entries, recent);
   }, '');

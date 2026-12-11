@@ -265,7 +265,7 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
         ...(files.length ? { files } : {}),
         body: partial, state: stop === 'interrupted' ? 'stopped' : 'failed',
         meta: { ...meta, error: stop === 'interrupted' ? undefined : failure,
-          ...(stop === 'error' && required !== undefined ? { modelContextRequired: required, modelContextRejected: turn.route.modelId } : {}) },
+          ...(stop === 'error' && required !== undefined ? { modelContextRequired: required, modelContextRejected: turn.route.modelId, ...(typeof error?.details?.modelMissed === 'string' ? { modelMissed: error.details.modelMissed } : {}) } : {}) },
       });
     }
     // A call turn that did not end done: the finished blocks it addressed to the call's chat (its outbox left those out) are a normal line there.
