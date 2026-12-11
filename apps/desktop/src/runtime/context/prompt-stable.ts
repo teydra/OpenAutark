@@ -88,14 +88,14 @@ export function identityValues(services: RuntimeServices, agent: Agent): Record<
 }
 
 /**
- * Block-prompt options: 'lite' only for a local model, 'full' (mini-apps included) for every other, and the ui.help tool
+ * Block-prompt options: 'lite' only when the turn's account runs its model on this PC (runsHere, the same decision as the lean
+ * standing text – never the catalog tier, which says what kind of model it is, not where it runs), 'full' (mini-apps included) for every other, and the ui.help tool
  * under the name engines see – only when this agent's mode really offers it (the same rule as the turn's tool offer), so
  * the prompt never names a missing tool.
  */
 export function blockOptions(services: RuntimeServices, input: { agent: Agent; mode: ModeInfo; route: RouteDecision }): PromptOptions {
-  const tier = safe(() => services.catalog.get(input.route.modelId)?.tier, undefined);
   const offered = safe(() => services.tools.specsFor(input.agent, input.mode).some((spec) => spec.name === UI_HELP_TOOL), false);
-  return { tier: tier === 'local' ? 'lite' : 'full', ...(offered ? { helpTool: toWireName(UI_HELP_TOOL) } : {}) };
+  return { tier: runsHere(services.accounts, input.route.accountId) ? 'lite' : 'full', ...(offered ? { helpTool: toWireName(UI_HELP_TOOL) } : {}) };
 }
 
 /** Mode instructions without a leading "# <Mode> mode" heading (the section has its own). */

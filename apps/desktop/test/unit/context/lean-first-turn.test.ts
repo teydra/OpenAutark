@@ -24,7 +24,8 @@ import { moreToolsSection } from '../../../src/runtime/tools/builtin/tools-meta.
 import { ModeLibrary } from '../../../src/runtime/modes/service.ts';
 import { ManualClock } from '../fakes.ts';
 import { agent } from '../chat/harness.ts';
-import { fixture, route, VIDEO_MODE } from './fixture.ts';
+import { fixture, model, route, VIDEO_MODE } from './fixture.ts';
+import { blockOptions } from '../../../src/runtime/context/prompt-stable.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import type { ToolSpec } from '../../../src/runtime/tools/types.ts';
 import type { SplitView } from '../../../src/shared/model/splits.ts';
@@ -62,6 +63,13 @@ test('lean is the account running on this PC – a local provider or a loopback 
 
 test('a cloud model the catalog tiers "local" (gpt-oss-120b on openrouter) gets the full prompt; LM Studio on localhost the lean one', () => {
   const f = withAccounts();
+  // the catalog's word: gpt-oss is tiered "local" (it runs on openrouter), qwen on LM Studio is "strong" (it runs here) – block options follow the account
+  const models = new Map([model('openrouter:openai/gpt-oss-120b', 'local'), model('compatible:qwen', 'strong')].map((one) => [one.id, one]));
+  (f.services as unknown as { catalog: unknown }).catalog = { get: (id: string) => models.get(id), list: () => [...models.values()] };
+  const blocks = (r: ReturnType<typeof route>) => blockOptions(f.services, { agent: f.manager, mode: VIDEO_MODE, route: r }).tier;
+  assert.equal(blocks(on('acc_openrouter', 'openrouter:openai/gpt-oss-120b')), 'full', 'a cloud model tiered local gets the full blocks');
+  assert.equal(blocks(on('acc_lmstudio', 'compatible:qwen')), 'lite', 'a model on this PC gets the lite blocks, whatever its tier');
+  assert.equal(blocks(route()), 'full');
   const cloud = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: route() }).stable;
   const gptOss = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: on('acc_openrouter', 'openrouter:openai/gpt-oss-120b') }).stable;
   const local = f.context.prompt({ agent: f.manager, mode: VIDEO_MODE, route: on('acc_lmstudio', 'compatible:qwen') }).stable;

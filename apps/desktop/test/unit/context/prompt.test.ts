@@ -115,10 +115,12 @@ test('stable prompt is deterministic; the live part carries the per-turn state',
   assert.match(second.volatile, /## Pinned\n- Brand color: Use #ff5500 \(saved Sat 17 Oct\)/, 'a pinned note says the day it was saved, no age');
 });
 
-test('rich-answer fragment: lite only for a local model, the full line with mini-apps for every other tier', () => {
+test('rich-answer fragment: lite only for a model that runs on this PC (its account), the full line with mini-apps for every other', () => {
   const f = setup();
+  const accounts = { acc_ollama: { provider: 'ollama' } } as Record<string, { provider: string }>;
+  (f.services as unknown as { accounts: unknown }).accounts = { get: (id: string) => accounts[id] };
   const base = { agent: f.vid, mode: VIDEO_MODE };
-  const lite = f.context.prompt({ ...base, route: route('ollama:gemma') }).stable;
+  const lite = f.context.prompt({ ...base, route: { ...route('ollama:gemma'), accountId: 'acc_ollama' } }).stable;
   const frontier = f.context.prompt({ ...base, route: route('codex:gpt-6.1-sol') }).stable;
   const strong = f.context.prompt({ ...base, route: route('codex:luna') }).stable;
   const unknown = f.context.prompt({ ...base, route: route('compatible:mystery') }).stable;

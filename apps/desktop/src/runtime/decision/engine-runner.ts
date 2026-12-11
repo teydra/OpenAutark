@@ -50,6 +50,7 @@ import type { EngineEvent, EngineTurnResult, TurnInputItem } from '../engines/ty
 import { accountFailure, recordAccountFailure } from '../accounts/failure.ts';
 import { accountPaidError, assertChargeAllowed, paidAllowed, paidCause, paidSince } from '../accounts/paid-lock.ts';
 import { cachedInput } from '../engines/shared.ts';
+import { localRuntime } from '../engines/provider-outage.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
 import { SYSTEM_ID, newId } from '../../shared/ids.ts';
 import { WorkforceError } from '../../shared/errors.ts';
@@ -408,7 +409,7 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       },
       route(): { model: string; local: boolean } | undefined {
         const info = held ? deps.catalog.get(held.route.modelId) : undefined;
-        return held ? { model: info?.model ?? held.model, local: info?.tier === 'local' } : undefined;
+        return held ? { model: info?.model ?? held.model, local: localRuntime(held.account) } : undefined;
       },
       close(): void {
         closed = true;
