@@ -109,7 +109,7 @@ function tool(id: AbilityId, fact: { tools: boolean }, source: string): Ability 
 
 /** The key that turns a kind on (the free or cheapest one) and the line that says so. */
 const KEY_FOR: Record<GenerationKind, { provider: string; note: string }> = {
-  image: { provider: 'fal', note: 'Sign in to Codex with a ChatGPT plan, or add a key – fal.ai is the cheapest' },
+  image: { provider: 'fal', note: 'Sign in to Codex with a ChatGPT plan or to Google Antigravity, or add a key – fal.ai is the cheapest' },
   speech: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },
   music: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },
   sound: { provider: 'elevenlabs', note: 'Needs a key – ElevenLabs has a free plan' },

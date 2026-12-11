@@ -40,7 +40,7 @@ export interface UseLogin { value: 'codex' | 'antigravity'; label: string; hint:
 export const LOGIN_CHOICES: Readonly<Partial<Record<ModelUse, readonly UseLogin[]>>> = {
   image: [
     { value: 'codex', label: 'GPT Image', hint: 'On the ChatGPT plan', source: 'the ChatGPT plan' },
-    // Temporarily unavailable: the image tool cannot yet be safely confined in installed builds.
+    { value: 'antigravity', label: 'Gemini image', hint: 'On the Google Antigravity login', source: 'Google Antigravity' },
   ],
   stt: [{ value: 'antigravity', label: 'Gemini transcription', hint: 'On the Google Antigravity login', source: 'Google Antigravity' }],
 };

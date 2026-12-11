@@ -13,8 +13,8 @@
 //     handed whatever the read rules say, without naming them in its event stream.
 // A hook that did not run (a CLI that stopped running them) makes the run fail. On top, a step the caller does not allow
 // stops the process and fails the run. The run's folder and the CLI's record of the conversation are removed.
-// Pictures stay off: the hook alone would guard ImagePaths, and a single canary run on agy 1.5.26 is not proof of
-// confinement. Turn them back on only after that is verified on a pinned agy version.
+// A picture proves the hook in its own run: agy-image.ts sets a fresh name through the guard, and the file the tool made
+// must carry it (the CLI updates itself, so no version is trusted for that).
 // Owns: the run and its limits, the watch over its steps, the user-safe errors and the clean-up. Never: reads the CLI's
 // token or settings, passes an API key (childEnv strips them), or returns the CLI's raw error text.
 
@@ -89,6 +89,7 @@ const TEXT_STEPS: ReadonlySet<string> = new Set(['user_input', 'agent_response',
 const MAX_OUTPUT = 4 * 1024 * 1024;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const NAME = 'Google Antigravity';
+export { NAME as AGY_NAME };
 
 /** The signed-in Antigravity account that may serve now ("Connected" in Settings, and the CLI is on this PC). */
 export function agyAccount(s: Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock' | 'agy'>>): Account | undefined {

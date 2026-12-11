@@ -25,6 +25,7 @@ import { withinPlan } from '../accounts/paid-lock.ts';
 import { codexImage, codexImageAccount, type CodexImageServices } from '../media/codex-image.ts';
 import type { Generated, GenerationRequest } from '../media/providers/types.ts';
 import { agyAccount } from './agy/cli.ts';
+import { agyImage } from './agy/agy-image.ts';
 import { AGY_AUDIO_BYTES, agyTranscribe, type AgyTake } from './agy/agy-stt.ts';
 
 type ReadyServices = Pick<RuntimeServices, 'accounts'> & Partial<Pick<RuntimeServices, 'settings' | 'clock' | 'agy'>>;
@@ -52,6 +53,7 @@ const withRuns = <L extends Login>(use: ModelUse, runs: Partial<Record<UseLogin[
 
 export const IMAGE_LOGINS = withRuns<ImageLogin>('image', {
   codex: { ready: codexImageAccount, run: codexImage },
+  antigravity: { ready: agyAccount, run: agyImage },
 });
 
 /** (The ChatGPT plan's dictation is its own way, voice/plan-transcribe.ts, and comes first.) */
