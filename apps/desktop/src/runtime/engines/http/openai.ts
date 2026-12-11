@@ -11,7 +11,7 @@ import type { EngineId, Effort } from '../../../shared/model/providers.ts';
 import type { EngineEvent, EngineTurnInput } from '../types.ts';
 import type { ToolOutput } from '../../tools/types.ts';
 import { traceCallId, type TraceCall } from '../../../shared/model/subconscious.ts';
-import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson } from '../shared.ts';
+import { ToolNames, contextText, isRecord, num, outputImages, outputText, str, tryJson, declinedError } from '../shared.ts';
 import { HttpEngine, splitInput, type LoopStep } from './base.ts';
 import { HttpEngineError, postJson, readSse } from './common.ts';
 
@@ -103,7 +103,9 @@ export class OpenAiEngine extends HttpEngine {
           const code = String(err.code ?? '');
           if (LIMIT_CODES.test(code)) throw new HttpEngineError({ code: 'rate_limited', message: 'The usage limit of this account was reached.' });
           const u = isRecord(data.response) && isRecord(data.response.usage) ? data.response.usage : undefined;
-          throw new HttpEngineError({ code: 'internal', message: type === 'response.incomplete' ? 'The model response was cut off.' : 'The model could not complete this turn.' },
+          const cut = isRecord(data.response) && isRecord(data.response.incomplete_details) ? str(data.response.incomplete_details.reason) : undefined;
+          const refused = code === 'cyber_policy' || code === 'content_filter' || cut === 'content_filter' || (code === 'invalid_prompt' && /flagged|usage polic/i.test(String(err.message ?? '')));
+          throw new HttpEngineError(refused ? declinedError(code === 'cyber_policy' ? 'cyber' : undefined) : { code: 'internal', message: type === 'response.incomplete' ? 'The model response was cut off.' : 'The model could not complete this turn.' },
             u ? { inputTokens: num(u.input_tokens) ?? 0, outputTokens: num(u.output_tokens) ?? 0 } : undefined);
         }
       }
@@ -119,6 +121,10 @@ export class OpenAiEngine extends HttpEngine {
       // Preserve invalid/missing arguments so the shared loop returns an error rather than executing {}.
       const calls = output.filter((item) => item.type === 'function_call').map((item) => ({ id: str(item.call_id) ?? '', name: str(item.name) ?? '', args: tryJson(str(item.arguments) ?? '') }));
       const u = isRecord(final.usage) ? final.usage : {};
+      // A refusal arrives as its own content part, which is no answer text.
+      if (!text && !calls.length && output.some((item) => Array.isArray(item.content) && item.content.some((part) => isRecord(part) && part.type === 'refusal'))) {
+        throw new HttpEngineError(declinedError(), { inputTokens: num(u.input_tokens) ?? 0, outputTokens: num(u.output_tokens) ?? 0 });
+      }
       return { text, calls, done: calls.length === 0, usage: { inputTokens: num(u.input_tokens) ?? 0, outputTokens: num(u.output_tokens) ?? 0 }, structured: input.outputSchema ? tryJson(text.trim()) : undefined };
     };
 

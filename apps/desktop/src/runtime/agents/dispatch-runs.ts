@@ -331,7 +331,7 @@ export class RunningTurns {
    * are the only record of its event). A stop, a shutdown or a split decides itself (the split service holds a part).
    */
   private markRetry(services: RuntimeServices, entry: RunEntry, restart?: string): void {
-    if (entry.split || entry.settle === 'release' || entry.control.stopKind) return;
+    if (entry.split || entry.settle === 'release' || entry.control.stopKind || entry.outcome?.declined) return;
     const chatFree = mailMarker(entry.origin) || (!entry.conversationId && !entry.taskId);
     if (restart === undefined && !chatFree) return;
     // While no account can run the agent its wake is due at once – the gate holds it and hands it back the moment one can
