@@ -5,11 +5,13 @@
 // Review of #570 (owner's guards): only one neutral system line and the question leave the PC – `files` is refused before
 // anything is routed, so no file, image, recording or video goes to another provider. Exactly the named model answers or
 // none: a route to another model or provider is refused with the router's reason (routing/unfit.ts askedMiss, as
-// model.set's `instead`), the turn runs `exact` (ACP confirms the model and sends nothing otherwise, acp/turn.ts; Claude Code,
-// Codex and the HTTP engines send the exact id to their CLI or API) and runOn has no failover; with paid use off the router never routes a pay-per-use key and runOn refuses one before
-// dispatch. A paid turn – answered, blank or failed after the provider billed it – is priced and booked like an agent
-// turn (agents/turn-cost.ts priceTurn, bookTurnCost); one the provider reported no usage for (run-on.ts reportedUsage: a 0-token
-// record counts as none) or whose usage cannot be priced is flagged unknown in the output and the log, never booked as 0.
+// model.set's `instead`), the turn runs `exact` (ACP confirms the model and sends nothing otherwise, acp/turn.ts; Claude
+// Code, Codex and the HTTP engines send the exact id to their CLI or API) and runOn has no failover; with paid use off the
+// router never routes a pay-per-use key and runOn refuses one before dispatch. A paid turn – answered, blank or failed after
+// the provider billed it – is priced and booked like an agent turn (agents/turn-cost.ts priceTurn, bookTurnCost); one the
+// provider reported no usage for (run-on.ts reportedUsage: a 0-token record counts as none) or whose usage cannot be priced
+// is flagged unknown in the output and the log, never booked as 0; a refusal before any generation (wrong key, no credit,
+// a limit, no connection: details.sent: false) is not billed.
 // Owns: the tool's arguments, what goes out and its output. Never: files, tools or our context for the other AI, a model
 // the router would not run.
 

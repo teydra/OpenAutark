@@ -25,6 +25,16 @@ export const SWITCH_NOW_CONFIRM = {
   confirmLabel: 'Switch now',
 } as const;
 
+/** 3.4.60: a model on the "too small" card that only a pay-per-use key runs (paid use is off) – its row's note and the one question. */
+export const PAID_DETAIL = 'Billed per use';
+export function paidPickConfirm(name: string) {
+  return {
+    title: 'Billed per use – allow?',
+    body: `${name} runs only on a key that is billed per use. Allow paid use? Then every agent may use keys billed per use.`,
+    confirmLabel: 'Allow',
+  } as const;
+}
+
 /** The request a pick sends: `model` '' is Auto (the start model goes); "Now" only means something with a model. */
 export function switchRequest(agentId: string, current: ModelPolicy | undefined, model: string, when: SwitchWhen): ParamsOf<'models.setPolicy'> {
   const { pin: _old, pinBy: _by, ...rest } = current ?? {}; // who set it (pinBy) is the runtime's to write
