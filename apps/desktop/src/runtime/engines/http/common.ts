@@ -128,7 +128,17 @@ async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promi
  */
 export function noAnswer(message: string, cause: unknown): HttpEngineError {
   const slow = cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
-  return new HttpEngineError({ code: 'unavailable', message, ...(slow ? {} : { details: { unreachable: true, sent: false } }) });
+  return new HttpEngineError({ code: 'unavailable', message, ...(slow ? {} : { details: { unreachable: true, ...(neverConnected(cause) ? { sent: false } : {}) } }) });
+}
+
+/** Felix on #612: "not billed" only where no connection was ever made – no name, refused, no route, a failed TLS handshake.
+ *  A reset after the body went out (ECONNRESET, UND_ERR_SOCKET) may already be generating, so it stays 'unknown'.
+ *  The code sits on the error itself (streamFetch: Node's request error) or on its cause (fetch: TypeError 'fetch failed'). */
+const NO_CONNECTION = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH']);
+function neverConnected(cause: unknown): boolean {
+  const codeOf = (value: unknown) => (value && typeof value === 'object' && typeof (value as { code?: unknown }).code === 'string' ? (value as { code: string }).code : undefined);
+  const code = codeOf(cause) ?? codeOf((cause as { cause?: unknown } | undefined)?.cause);
+  return code !== undefined && (NO_CONNECTION.has(code) || /CERT|^ERR_TLS_|^ERR_SSL_/.test(code));
 }
 
 /** The statuses a provider answers before it generates anything (wrong key, no credit, a limit, a refused request): nothing was billed. A 5xx or a stream that broke later may have been. */
