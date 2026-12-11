@@ -298,7 +298,7 @@ public final class UseService extends AccessibilityService {
                 if ("status".equals(op)) return () -> PhoneReport.status(this);
                 if ("logcat".equals(op)) return () -> PhoneReport.logcat(args);
                 if ("notifications".equals(op)) return () -> noticesNow().list(Json.num(args, "since", 0));
-                return "state".equals(op) ? () -> readState(step, args) : () -> passiveTree();
+                return "state".equals(op) ? () -> readState(step, args, by) : () -> passiveTree();
             }
             UseState.Refusal refused = state.step(step);
             if (refused != null && !question && !(say && "paused".equals(refused.code))) {
@@ -734,7 +734,7 @@ public final class UseService extends AccessibilityService {
 
     /** `place` (the PC's permission ask): also whether the front is the home screen and, with `app` or `package`, which
      *  app an open would start; the person's bubble line stays for the next wait. */
-    private Map<String, Object> readState(UseState.Run step, Map<String, Object> args) throws UseError {
+    private Map<String, Object> readState(UseState.Run step, Map<String, Object> args, String by) throws UseError {
         boolean aside = Boolean.TRUE.equals(args.get("aside")), place = Boolean.TRUE.equals(args.get("place"));
         boolean on = interactive(), keyguard = locked();
         boolean auth = on && !keyguard && authenticationPrompt();
@@ -747,6 +747,9 @@ public final class UseService extends AccessibilityService {
             UseState.Refusal refused = state.read(step);
             if (refused != null) throw new UseError(refused.code, refused.message);
             if (aside && state.ownsBubble(step)) bubble.stepAside(on && (keyguard || auth));
+            // A phone.wait is reading (3.4.13): the AI waits for the person, so the bubble they write in stays – each read renews its time,
+            // and takes the bubble again when no run holds it (the PC's idle "done" came first).
+            if (Boolean.TRUE.equals(args.get("waiting")) && !place && state.holdForWait(step, same -> bubble.stepFrom(by, step, same))) bubble.waiting();
             wrote = !place && state.takeWrote(step);
         }
         Map<String, Object> seen = Json.map("interactive", on, "locked", keyguard, "biometric", auth, "pkg", pkg, "title", label);

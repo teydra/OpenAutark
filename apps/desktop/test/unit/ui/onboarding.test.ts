@@ -113,9 +113,19 @@ test('About you asks for name, company and language, but not permissions', () =>
   assert.doesNotMatch(card, /<textarea|firstTask/, 'no first-request field');
   assert.match(card, /useState\(draft\.name \?\? profile\?\.name \?\? ''\)/, 'a remount (desktop ↔ phone shell) starts from the draft');
   assert.match(card, /draft\.company = next/, 'every change is kept in the draft');
-  assert.match(card, /await finishFirstRun\(\)/, 'Start ends the first run');
+  assert.match(card, /await goStep\('browsers'\)/, 'Start goes on to the saved-passwords card (BrowsersCard.tsx), which ends the first run');
+  assert.doesNotMatch(card, /finishFirstRun/, 'About you no longer ends the first run itself');
   assert.match(card, /delete draft\.name; delete draft\.company;/, 'gone once the first run started');
   assert.doesNotMatch(card, /permissions|PC_USE|Who uses this PC/, 'no permission question on the card: the Manager asks in the chat');
+});
+
+test('the saved-passwords card is skippable at any time and ends the first run', () => {
+  const card = readFileSync(path.join(root, 'src/ui/onboarding/BrowsersCard.tsx'), 'utf8');
+  assert.match(card, /Bring in your saved passwords\?/);
+  assert.match(card, /Your agents can then sign in to sites for you without asking each time\./);
+  assert.match(card, /'Skip for now'/);
+  assert.doesNotMatch(card, /disabled=/, 'Skip for now is never disabled');
+  assert.match(card, /await finishFirstRun\(\)/, 'it opens the Manager chat the way About you did');
 });
 
 test('the AI card has no Skip: Continue waits until a model can answer', () => {

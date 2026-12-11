@@ -7,6 +7,19 @@ import type { ToolContext } from '../tools/types.ts';
 import type { PhoneStepOptions } from './driver.ts';
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
+import { excerpt } from '../../shared/text/chat-names.ts';
+
+/** The bubble cuts the name at this many characters (UseBubble.stepFrom). */
+export const BUBBLE_NAME_MAX = 40;
+
+/** The name the bubble shows: a split part adds its title – "Manager · Fix the cache" – so the person sees which part of the run
+ *  holds the phone and gets their line (3.4.13); the title is cut first, the agent's name stays whole. */
+export function bubbleName(name: string | undefined, title: string | undefined): string | undefined {
+  const who = name?.trim() ? excerpt(name, BUBBLE_NAME_MAX) : undefined;
+  if (!who || !title?.trim()) return who;
+  const room = BUBBLE_NAME_MAX - who.length - 3;
+  return room < 4 ? who : `${who} · ${excerpt(title, room)}`;
+}
 
 /** An agent unknown here (a linked PC's): no chat, and the bubble takes no line. */
 export function phoneStep(ctx: ToolContext): PhoneStepOptions {
@@ -14,5 +27,5 @@ export function phoneStep(ctx: ToolContext): PhoneStepOptions {
   // findOrCreateDirect makes the person's 1:1 with this agent when it does not exist yet.
   try { chat = findOrCreateDirect(ctx.services, HUMAN_ID, ctx.agent.id); } catch { /* no 1:1 here */ }
   // goes with the first phone-use minApp ≥ 0.3.49: the chat (an older app sends the line there) and findOrCreateDirect above
-  return { signal: ctx.signal, job: ctx.runId, agent: ctx.agent?.id, by: ctx.agent?.name, ...(chat ? { chat } : {}) };
+  return { signal: ctx.signal, job: ctx.runId, agent: ctx.agent?.id, by: bubbleName(ctx.agent?.name, ctx.split?.title), ...(chat ? { chat } : {}) };
 }

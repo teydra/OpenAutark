@@ -251,6 +251,8 @@ export interface KeptChat {
   open(): void;
   /** One line; lines run one after the other, so a stopped line has ended before the next one runs on its session. */
   say(line: ChatLine): Promise<ChatSaid>;
+  /** The model the conversation is routed to now, and whether it runs on this PC (catalog tier 'local'); none before it is routed. */
+  route?(): { model: string; local: boolean } | undefined;
   /** The call ended: the session is let go (a shared process frees it where it can), also one a line still opens. */
   close(): void;
 }
@@ -403,6 +405,10 @@ export function createChatOpener(deps: EngineRunnerDeps): ChatOpener {
       say(line: ChatLine): Promise<ChatSaid> {
         if (closed) return Promise.reject(new WorkforceError('unavailable', 'This call voice is closed.'));
         return after(() => speak(line));
+      },
+      route(): { model: string; local: boolean } | undefined {
+        const info = held ? deps.catalog.get(held.route.modelId) : undefined;
+        return held ? { model: info?.model ?? held.model, local: info?.tier === 'local' } : undefined;
       },
       close(): void {
         closed = true;

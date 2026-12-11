@@ -27,7 +27,7 @@ export interface SecretService {
    * the catalog area (absent: kept, or chosen automatically – autoSecretRoute), `tags` usage tags (information only).
    * There is no site restriction of any kind: nobody – neither the app nor the person – ties a secret to sites.
    */
-  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[] }): Promise<SecretInfo>;
+  save(input: { id?: string; label: string; kind: SecretInfo['kind']; value?: string; hint?: string; groupId?: string; field?: string; description?: string; conversationId?: string; createdBy?: string; source?: string; route?: string; tags?: string[]; createOnly?: boolean }): Promise<SecretInfo>;
   remove(id: string): void;
   /**
    * Decrypts for in-process use by a tool at the last moment; never logged. Owner 29.10.2026: a secret works everywhere – any site, command, header or app; `domain` (where it
@@ -46,8 +46,8 @@ export interface SecretService {
   redact(text: string): string;
   // --- X05: grouped secrets (logins, cards) – metadata only; each field keeps its own handle
   groups(): SecretGroup[];
-  /** Checks every field (names, kinds, 2FA key) before anything is written; an empty value keeps the stored one. `createdBy`: the agent creating a new group (never from an RPC). */
-  saveGroup(input: SecretGroupInput, options?: { createdBy?: string }): Promise<SecretGroupSaved>;
+  /** Checks every field (names, kinds, 2FA key) before anything is written; an empty value keeps the stored one. `createdBy`: the agent creating a new group (never from an RPC). `createOnly`: fails with 'conflict' when `input.id` is already taken (the import's new entries – two imports at once must not write one id). */
+  saveGroup(input: SecretGroupInput, options?: { createdBy?: string; createOnly?: boolean }): Promise<SecretGroupSaved>;
   removeGroup(id: string): void;
   /**
    * 29.10.2026: the ids of stored secrets `agentId` may use whose value is exactly `value` (not a 2FA key; any

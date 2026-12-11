@@ -28,12 +28,12 @@ test('the layer shows on the owner\'s window until its step is done, never in a 
   assert.equal(firstRunShown(null, true, false), false, 'settings not loaded yet');
 });
 
-test('B-085: the choice, then two cards in order – AI, About you; AI goes back to the choice, the last leads to done', () => {
-  assert.deepEqual(CARDS, ['ai', 'about']);
+test('B-085 / 09.12.2026: the choice, then three cards in order – AI, About you, the saved passwords; AI goes back to the choice, the last leads to done', () => {
+  assert.deepEqual(CARDS, ['ai', 'about', 'browsers']);
   assert.equal(TOUR_STEP, 'tour', 'the choice card keeps the stored step id: no migration');
-  assert.deepEqual([nextStep(TOUR_STEP), nextStep('ai'), nextStep('about'), nextStep('done')], ['ai', 'about', 'done', 'done']);
-  assert.deepEqual([previousStep('about'), previousStep('ai'), previousStep(TOUR_STEP)], ['ai', TOUR_STEP, TOUR_STEP]);
-  assert.deepEqual([stepText(TOUR_STEP), stepText('ai'), stepText('about')], ['', 'Step 1 of 2', 'Step 2 of 2'], 'no step text on the choice card');
+  assert.deepEqual([nextStep(TOUR_STEP), nextStep('ai'), nextStep('about'), nextStep('browsers'), nextStep('done')], ['ai', 'about', 'browsers', 'done', 'done']);
+  assert.deepEqual([previousStep('browsers'), previousStep('about'), previousStep('ai'), previousStep(TOUR_STEP)], ['about', 'ai', TOUR_STEP, TOUR_STEP]);
+  assert.deepEqual([stepText(TOUR_STEP), stepText('ai'), stepText('about'), stepText('browsers')], ['', 'Step 1 of 3', 'Step 2 of 3', 'Step 3 of 3'], 'no step text on the choice card');
 });
 
 const aboutCard = () => readFileSync(path.resolve(import.meta.dirname, '..', '..', '..', 'src', 'ui', 'onboarding', 'AboutCard.tsx'), 'utf8');

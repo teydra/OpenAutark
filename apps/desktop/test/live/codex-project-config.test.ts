@@ -72,7 +72,7 @@ async function openThread(c: Case, serverCwd: string, settings: Record<string, u
   const executable = await new ExecutableFinder().find('codex');
   assert.ok(executable, 'Codex is installed');
   const supervisor = new Supervisor({});
-  const server = new CodexServer({ key: 'live_probe', home: c.home, executable, supervisor, cwd: serverCwd, version: '0.0.0-probe' });
+  const server = new CodexServer({ key: 'live_probe', home: c.home, finder: { find: async () => executable }, supervisor, cwd: serverCwd, version: '0.0.0-probe' });
   try {
     const rpc = await server.rpc();
     const started = await rpc.request<{ thread?: { id?: string } }>('thread/start', { cwd: c.workspace, approvalPolicy: 'on-request', ...settings }, 60_000);

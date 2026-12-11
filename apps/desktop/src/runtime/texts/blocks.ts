@@ -257,6 +257,7 @@ export function feedView(s: RuntimeServices): FeedView {
     ...(status.checkedAt !== undefined ? { checkedAt: status.checkedAt } : {}),
     ...(status.okAt !== undefined ? { okAt: status.okAt } : {}),
     ...(status.error ? { error: status.error } : {}),
+    ...(status.off ? { off: status.off } : {}),
     texts: status.texts,
     tasks: status.tasks.map((task) => ({ ...task, title: titleOf(task.rel), ...(given[task.rel] !== undefined ? { given: given[task.rel] } : {}) })),
   };

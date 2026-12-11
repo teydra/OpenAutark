@@ -16,6 +16,11 @@
 // description, tags, route and a single secret's kind – is kept, so a re-import into another company needs no renaming;
 // the review task covers only the entries that came without a description (an earlier import's "not described yet"
 // counts as none), and its brief names several logins of one service by their account ("OpenAI - max@firma.de").
+// 09.12.2026 (security review of the browser import): a login that came from a browser (`fromBrowser`) is stored under its
+// site's host only – no page title, no URL path, query or fragment (they can hold a reset or session token, and secrets.list
+// shows an entry's name and description to every agent), no tags, folder or route of the file. A new entry is written
+// create-only (a second import at the same moment that picked the same id gets a new one); the review task asks for the
+// sign-in check only when the person opted in (`check`).
 // Owns: turning parsed items into catalog entries, the summary and the review task. Never: logs, returns or keeps a
 // value; writes a value anywhere but the vault; ties an entry to a site (the site is only its source).
 
@@ -25,9 +30,10 @@ import { MAX_SECRET_TAG, MAX_SECRET_TAGS } from '../../shared/model/security.ts'
 import { kindForName } from '../../shared/model/key-values.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
+import { WorkforceError } from '../../shared/errors.ts';
 import { newEntryId } from './entry-id.ts';
 import { MAX_FIELD_VALUE } from './groups.ts';
-import { MAX_SKIP_REPORT, parseExport, type ImportedCard, type ImportedLogin, type ImportedMeta } from './import-parse.ts';
+import { MAX_SKIP_REPORT, parseExport, type ImportedCard, type ImportedLogin, type ImportedMeta, type ParsedExport } from './import-parse.ts';
 import { hostOf, registrableDomain } from './service.ts';
 
 /** What one import did (shared/model/security.ts SecretImportSummary): counts and names only – never a value. */
@@ -102,9 +108,28 @@ function entryOf(item: ImportedLogin | ImportedCard, format: string, date: strin
   };
 }
 
+/** What an import takes besides the items: `fromBrowser` – a browser's own logins or its export (host only, see the header). */
+export interface ImportOptions { fileName?: string; now: number; createdBy?: string; fromBrowser?: boolean }
+
+/** A browser's login reduced to what the catalog may show: the host as name and url, never a title, path, query or tag. */
+function hostOnly(item: ImportedLogin): ImportedLogin {
+  const host = item.url?.startsWith('android app ') ? item.url : (() => { try { return item.url ? new URL(item.url).host : ''; } catch { return ''; } })();
+  return {
+    type: 'login', password: item.password, ...(item.username ? { username: item.username } : {}), ...(item.totp ? { totp: item.totp } : {}), ...(item.notes ? { notes: item.notes } : {}),
+    ...(host ? { name: host, url: item.url!.startsWith('android app ') ? host : `https://${host}` } : {}),
+  };
+}
+
 /** Stores the items of an export (see the header); `createdBy`: the agent importing (absent: the person). */
-export async function importSecrets(vault: Vault, text: string, options: { fileName?: string; now: number; createdBy?: string }): Promise<SecretImportResult> {
-  const parsed = parseExport(text, options.fileName);
+export async function importSecrets(vault: Vault, text: string, options: ImportOptions): Promise<SecretImportResult> {
+  return importParsed(vault, parseExport(text, options.fileName), options);
+}
+
+/**
+ * Stores already parsed items – the one write path: a file's text comes here through importSecrets, a browser's own logins
+ * (secrets/browser-read.ts, 09.12.2026) without being turned into CSV text first. `parsed.format` names the source.
+ */
+export async function importParsed(vault: Vault, parsed: ParsedExport, options: ImportOptions): Promise<SecretImportResult> {
   const date = new Date(options.now).toISOString().slice(0, 10);
   const result: SecretImportResult = { format: parsed.format, added: 0, cards: 0, keys: 0, unchanged: 0, differing: 0, skipped: parsed.skipped, failed: 0, tag: `imported from ${parsed.format} ${date}` };
   const notImported: NonNullable<SecretImportResult['notImported']> = parsed.skippedEntries.map((entry) => ({ ...entry, outcome: 'skipped' as const }));
@@ -114,19 +139,19 @@ export async function importSecrets(vault: Vault, text: string, options: { fileN
   const known = prints.logins.map((login) => ({ ...login, site: siteOf(login.source ? (login.source.includes('://') ? login.source : `https://${login.source}`) : undefined) || (login.source ?? '') }));
   const seen = new Set<string>();
   const taken: Array<{ id: string }> = [...vault.list(), ...vault.groups()]; // the ids in use, kept here (no list per entry)
-  for (const item of parsed.items) {
+  for (const given of parsed.items) {
+    if (options.fromBrowser && given.type !== 'login') { result.skipped++; continue; } // a browser holds logins only
+    const item = options.fromBrowser && given.type === 'login' ? hostOnly(given) : given;
     if (item.type === 'value') {
       const print = prints.print(item.value);
       if (values.has(print)) { result.unchanged++; continue; }
-      const id = newEntryId(taken, [], item.name);
-      taken.push({ id });
       const source = hostOf(item.url);
       try {
-        await vault.save({
-          id, label: item.name, kind: item.kind ?? kindForName(item.name), value: item.value, tags: tagsOf(item, result.tag),
+        await withFreshId(vault, taken, item.name, (id) => vault.save({
+          id, createOnly: true, label: item.name, kind: item.kind ?? kindForName(item.name), value: item.value, tags: tagsOf(item, result.tag),
           description: clip(givenDescription(item) ?? `Imported from ${options.fileName ?? parsed.format} on ${date}; not described yet.`, DESCRIPTION_CHARS),
           ...(item.route ? { route: item.route } : {}), ...(source ? { source } : {}), ...(options.createdBy ? { createdBy: options.createdBy } : {}),
-        });
+        }));
         values.add(print);
         result.keys++;
         if (givenDescription(item)) result.described = (result.described ?? 0) + 1;
@@ -146,10 +171,8 @@ export async function importSecrets(vault: Vault, text: string, options: { fileN
       twin = same[0]?.id;
     }
     const entry = entryOf(item, parsed.format, date, twin);
-    const id = newEntryId(taken, [], entry.label ?? 'imported');
-    taken.push({ id });
     try {
-      if (await saveEntry(vault, { ...entry, id }, item, options.createdBy)) fail(entry.label ?? 'login', 'stored without its 2FA key – the vault could not read it'); // stored without its 2FA key
+      if (await withFreshId(vault, taken, entry.label ?? 'imported', (id) => saveEntry(vault, { ...entry, id }, item, options.createdBy))) fail(entry.label ?? 'login', 'stored without its 2FA key – the vault could not read it'); // stored without its 2FA key
     } catch {
       fail(entry.label ?? 'entry', 'the vault could not store it');
       continue;
@@ -162,14 +185,32 @@ export async function importSecrets(vault: Vault, text: string, options: { fileN
   return result;
 }
 
+/** How often a new entry looks for another id when one import took its id first. */
+const ID_TRIES = 5;
+
+/**
+ * Runs `write` (a create-only write) with a free id; when another import at the same moment took that id first (a 'conflict'),
+ * the ids in use are read again and a new one is tried. `taken` is the ids in use, kept by the caller (no list per entry).
+ */
+async function withFreshId<T>(vault: Vault, taken: Array<{ id: string }>, name: string, write: (id: string) => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const id = newEntryId(taken, [], name);
+    taken.push({ id });
+    try { return await write(id); } catch (error) {
+      if (!(error instanceof WorkforceError && error.code === 'conflict') || attempt >= ID_TRIES) throw error;
+      taken.push(...vault.list(), ...vault.groups());
+    }
+  }
+}
+
 /** Saves one entry; a login whose 2FA key the vault cannot read is saved without it – then true (not stored completely). */
 async function saveEntry(vault: Vault, input: SecretGroupInput, item: ImportedLogin | ImportedCard, createdBy?: string): Promise<boolean> {
-  const options = createdBy ? { createdBy } : {};
+  const options = { createOnly: true, ...(createdBy ? { createdBy } : {}) };
   try {
     await vault.saveGroup(input, options);
     return false;
   } catch (error) {
-    if (item.type !== 'login' || !item.totp) throw error;
+    if ((error instanceof WorkforceError && error.code === 'conflict') || item.type !== 'login' || !item.totp) throw error;
     await vault.saveGroup({ ...input, fields: loginFields(item, false) }, options);
     return true;
   }
@@ -181,16 +222,18 @@ export const storedCount = (result: SecretImportResult): number => result.added 
 /** How many of them came without a description – what the review names and describes. */
 export const reviewCount = (result: SecretImportResult): number => storedCount(result) - (result.described ?? 0);
 
-/** What the reviewer is asked to do (also the agent tool's follow-up). */
-export function reviewBrief(result: SecretImportResult): string {
+/** What the reviewer is asked to do (also the agent tool's follow-up). `check: false`: no sign-in check – the person did not ask for one. */
+export function reviewBrief(result: SecretImportResult, check = true): string {
   const total = storedCount(result);
   const described = result.described ?? 0;
   return [
     `The person imported ${total} ${total === 1 ? 'entry' : 'entries'} from ${result.format} into the secrets catalog. secrets.list with text "${result.tag}" lists them (I work in batches). I never see a value; I use each field by its handle.`,
     ...(described ? [`${described} came with their own name and description and stay as they are; the ${total - described} others say "not described" in their description.`] : []),
     `1. I give every ${described ? 'entry without a description' : 'entry'} a clear name (the service, e.g. "GitHub" instead of "github.com"), a description – what the account or key is, what it is for, when to use it, the sign-in page – and tags for the kind of service (e.g. "email", "shopping", "development"): each entry is a section of its route file <route>.md in the folder secrets.list names (the ## heading is its name), so I edit it there. Several logins of one service are told apart by their account – "OpenAI - max@firma.de"; the username field's hint in secrets.list shows it. I look up a site I do not know. Good names and descriptions are how every agent finds the right entry later.`,
-    result.differing ? `2. ${result.differing} ${result.differing === 1 ? 'login is' : 'logins are'} tagged "${DIFFERS_TAG}": the same site and username are stored with another password. I find out which one works, describe both and say which one is current.` : '2. No duplicates with a differing password.',
-    result.added
+    result.differing ? `2. ${result.differing} ${result.differing === 1 ? 'login is' : 'logins are'} tagged "${DIFFERS_TAG}": the same site and username are stored with another password. ${check ? 'I find out which one works, describe both and say which one is current.' : 'I describe both and say that they differ, without trying either.'}` : '2. No duplicates with a differing password.',
+    !check
+      ? '3. I do not sign in anywhere with these logins: the person did not ask for a check. I only name and describe them.'
+      : result.added
       ? '3. I check which logins work: one sign-in per site in my browser with the handles tells me (one site after the other), then I sign out. A second try after a failure can lock an account, and a password reset or an action inside the account is no part of this check. A site that asks for a code sent to the person counts as "works, needs 2FA" – the code itself is not needed for that. I add the tag "checked <date>: works", "checked <date>: works, needs 2FA" or "checked <date>: sign-in failed".'
       : '3. No logins to check.',
     '4. I finish with a short report: how many I described, which logins failed or are outdated.',
@@ -198,15 +241,15 @@ export function reviewBrief(result: SecretImportResult): string {
 }
 
 /** The review task for the top Manager, woken at once (none when every new entry came described, or there is no Manager). */
-export function startReview(services: RuntimeServices, result: SecretImportResult): SecretImportResult {
+export function startReview(services: RuntimeServices, result: SecretImportResult, check = true): SecretImportResult {
   const total = reviewCount(result);
   if (!total) return result;
   const manager = managerAgent(services.org.list());
   if (!manager) return result;
   const origin = { source: 'secrets-import', label: `Import from ${result.format}` };
   const task = services.tasks.create({
-    title: `Sort the ${total} imported ${total === 1 ? 'entry' : 'entries'}`, notes: reviewBrief(result), origin,
-    plan: ['Name and describe every imported entry', 'Sort out differing duplicates', 'Check the logins the team will use', 'Report the result'],
+    title: `Sort the ${total} imported ${total === 1 ? 'entry' : 'entries'}`, notes: reviewBrief(result, check), origin,
+    plan: ['Name and describe every imported entry', 'Sort out differing duplicates', ...(check ? ['Check the logins the team will use'] : []), 'Report the result'],
     assigneeKind: 'agent', assigneeId: manager.id, createdBy: SYSTEM_ID,
   });
   services.wakes.wake({ agentId: manager.id, reason: 'task', taskId: task.id, coalesceKey: `task:${task.id}`, origin });
