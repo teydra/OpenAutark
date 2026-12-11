@@ -104,3 +104,6 @@ export type Changed = (kind: string, key: string, gone?: boolean) => void;
 
 /** What a write says (Kind.write). */
 export type Written = boolean | void | 'kept';
+
+/** A kind's write throws this when the unit as it is can never be applied here (a refusal that retrying will not change); the message names no value (apply.ts keeps that version out until a newer one comes). */
+export class Refused extends Error {}
