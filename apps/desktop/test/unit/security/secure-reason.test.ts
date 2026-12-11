@@ -40,7 +40,7 @@ test('a request that waits: the same text as a refused step – reason and where
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   const text = await textOf(h.sec, step({ chatId: chat.id }));
   assert.ok(text.includes(secureReasonText('commands', 'Mia')), text);
-  assert.match(text, /with where to change it: Settings › Security/, 'the answer the agent reads names the place, not only the card');
+  assert.match(text, /with where to change it for good: Settings › Security/, 'the answer the agent reads names the place, not only the card');
   assert.ok(text.indexOf('Secure mode') < text.indexOf('to-dos'), 'the reason comes before the sentence about the to-dos');
   assert.match(text, /if they tap "Allow once" meanwhile/);
   assert.match(text, /that I do it when Mia says yes \(the app then asks once more\)/);
@@ -96,7 +96,7 @@ test('a step Secure mode refuses outright names Secure mode in the "Blocked" lin
   const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
   const text = await textOf(h.sec, step({ chatId: chat.id, capability: 'money', summary: 'Pay 20 € at shop.example' }));
   assert.ok(text.includes(secureReasonText('money', 'Mia')), text);
-  assert.match(text, /with where to change it: Settings › Security/, 'a refused step has no request: Settings is the way');
+  assert.match(text, /with where to change it for good: Settings › Security/, 'a refused step has no request: Settings is the way');
   assert.deepEqual(blockedLines(h, chat.id), ['Blocked: Tom – “I want to pay for something.” This did not run (Spending money is closed on this PC in Secure mode).']);
 });
 
