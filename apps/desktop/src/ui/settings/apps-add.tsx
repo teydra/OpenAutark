@@ -6,7 +6,7 @@
 // then sent through apps.add as handles; the mailbox form writes mail.json itself. The runtime connects, and
 // a server that signs in opens the PC browser. The
 // Connected row shows how it went. 3.1.138: a plain http:// home-network address says before Connect that it is not
-// encrypted (addLine). 16.11.2026: what runs on the PC – a local command server, a pasted one, the mailbox –
+// encrypted (addLine); 3.1.215: any other http:// address is stopped there (addressBlock) – Connect off – instead of adding a failed row. 16.11.2026: what runs on the PC – a local command server, a pasted one, the mailbox –
 // is offered wherever this session manages the PC's files (files.writePath: the owner and the owner's own phone; the runtime
 // checks the same, connected-apps.ts onPc); a device without that adds web servers only.
 // Owns: these rows and dialogs. Never: keeps a typed token or password after saving, writes one into a file, or logs it.
@@ -30,7 +30,7 @@ import { ActionButton, Group, Row, Segmented, useBusy } from './controls.tsx';
 import { APP_CATALOG, searchCatalog, type CatalogEntry } from '../../shared/model/apps-catalog.ts';
 import { catalogConnected } from './apps-catalog.ts';
 import {
-  addLine, addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
+  addLine, addressBlock, addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
   type MailFields,
 } from './apps-files.ts';
 import type { KvRow } from './secret-groups.ts';
@@ -130,7 +130,7 @@ function ServerForm(props: { onClose: () => void }) {
   const needsSecret = Boolean(token.trim()) || rows.some((row) => holdsSecret(row.name, row.value, kind === 'url') || hasSecretReference(row.value));
   const blocked = !onPc() && kind === 'command' ? 'Local command servers can only be added on the PC; they execute host processes.'
     : !target ? (kind === 'url' ? 'Enter the MCP address the server names for AI tools' : 'Enter the command that starts the server')
-    : kind === 'url' && !/^https?:\/\/\S+$/i.test(target) ? 'Enter an address that starts with https:// (or http:// on your network)' : rowsBlocked || (needsSecret && !can('secrets.save') ? 'Saving secret values requires Settings › Secrets access' : '');
+    : kind === 'url' && !/^https?:\/\/\S+$/i.test(target) ? 'Enter an address that starts with https:// (or http:// on your network)' : (kind === 'url' && addressBlock(target)) || rowsBlocked || (needsSecret && !can('secrets.save') ? 'Saving secret values requires Settings › Secrets access' : '');
   const save = () => void run(async () => {
     if (blocked) return;
     setError('');

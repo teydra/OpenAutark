@@ -9,7 +9,7 @@
 // Owns: that surface and OAuthHttpError. Never: logs a request or a response, or keeps a token.
 
 import { WorkforceError } from '../../../shared/errors.ts';
-import { homeOrigin } from '../../../shared/home-address.ts';
+import { homeOrigin, isLoopbackHost } from '../../../shared/home-address.ts';
 
 export type FetchLike = typeof fetch;
 
@@ -21,7 +21,6 @@ export const HTTP_TIMEOUT_MS = 20_000;
 /** Metadata, registration and token answers are small; anything larger is refused. */
 const MAX_BYTES = 512 * 1024;
 const CODE = /^[A-Za-z0-9_.:-]{1,40}$/;
-const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 const MAX_HOPS = 3;
 /** Loopback, private (RFC 1918, fc00::/7) and link-local (169.254/16, fe80::/10) hosts written as addresses. */
@@ -51,7 +50,7 @@ function errorCode(text: string): string | undefined {
 
 /** The address names this PC (127.0.0.1, localhost, [::1]). */
 export function isLocalUrl(url: URL): boolean {
-  return LOCAL_HOSTS.has(url.hostname);
+  return isLoopbackHost(url.hostname);
 }
 
 /**
@@ -67,7 +66,7 @@ export function endpointUrl(value: unknown, local: Reach = true): URL | undefine
   if (typeof local === 'string') return homeOrigin(url.href) === local ? url : undefined;
   if (!local && PRIVATE_HOST.test(url.hostname)) return undefined;
   if (url.protocol === 'https:') return url;
-  return url.protocol === 'http:' && LOCAL_HOSTS.has(url.hostname) ? url : undefined;
+  return url.protocol === 'http:' && isLoopbackHost(url.hostname) ? url : undefined;
 }
 
 /** An answer that is no JSON at all (a catch-all page): discovery tries the next address. */

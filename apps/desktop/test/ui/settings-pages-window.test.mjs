@@ -281,7 +281,16 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
   const mcp = async () => JSON.parse(await readFile(mcpFile, 'utf8')).mcpServers;
   await open('apps');
   await row('#apps-add', 'Add by address').getByRole('button', { name: 'Add', exact: true }).click();
+  // 3.1.215: a public http:// address is stopped in the dialog (the runtime would only add a failed row); home and this PC are not
+  const connect = dialog.locator('button.button').filter({ hasText: /^Connect$/ });
+  await dialog.locator('#apps-address').fill('http://example.com:8123/mcp');
+  await dialog.getByText('This address needs https://. Plain http:// works only in your home network.').waitFor({ timeout: 5_000 });
+  assert.equal(await connect.isDisabled(), true, 'Connect is off for a public http:// address');
+  await dialog.locator('#apps-address').fill('http://192.168.1.5:8123/mcp');
+  await dialog.getByText('Not encrypted: for your home network only').waitFor({ timeout: 5_000 });
+  assert.equal(await connect.isDisabled(), false, 'a home address connects');
   await dialog.locator('#apps-address').fill('http://127.0.0.1:9/mcp');
+  assert.equal(await connect.isDisabled(), false, 'this PC connects');
   await dialog.locator('#apps-name').fill('Local test');
   await dialog.locator('#apps-server-token').fill('token-never-in-a-file');
   await shot('settings-apps-address');
@@ -313,7 +322,9 @@ test('settings: the pages, their nav and the use rows', { timeout: 300_000 }, as
   await shot('settings-apps');
   await appRow.click({ button: 'right' });
   assert.ok(await page.getByRole('menuitem', { name: 'Show tools' }).isVisible());
-  await page.getByRole('menuitem', { name: 'Remove' }).click();
+  assert.ok(await page.getByRole('menuitem', { name: 'Remove' }).isVisible(), 'the menu keeps Remove');
+  await page.keyboard.press('Escape');
+  await appRow.getByRole('button', { name: 'Remove Local test', exact: true }).click(); // 3.1.215: a visible Remove on the row
   await answer('Remove');
   await until(async () => !('Local test' in (await mcp())), 'out of the file');
   await appRow.waitFor({ state: 'detached', timeout: 20_000 });
