@@ -111,6 +111,9 @@ export interface AgentActivity {
   fold?: true;
   /** 11.12.2026: its `step` is the model's own reasoning headline (in whatever language it thought in) – a person who does not read English sees "Thinking" instead (ui/chat/live-text.ts THINKING_TEXT). */
   thinking?: true;
+  /** 11.12.2026 (23.1.108 D): the turn's model runs on a local runtime (Ollama, LM Studio … – engines/provider-outage.ts localRuntime),
+   *  whose first answer can take many minutes on a weak PC: its live line counts them (ui/chat/live-text.ts localWaitText). */
+  local?: true;
 }
 
 /** The running runs that work for `chatId` (their `chats`), in start order – the one rule for "working in this chat". */
