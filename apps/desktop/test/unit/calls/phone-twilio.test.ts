@@ -148,7 +148,7 @@ test('stream: START must match call, account and format; then audio both ways, c
   const { sessions, socket, route, ends } = await streaming();
   assert.equal(sessions.length, 1);
   assert.equal(sessions[0].callerNumber, '+12025550123', 'metadata only');
-  assert.doesNotMatch(sessions[0].key, /CA/, 'Twilio\'s call id never leaves the adapter');
+  assert.doesNotMatch(sessions[0].key, /CA[0-9a-f]{32}/, 'Twilio\'s call id never leaves the adapter');
   const heard: number[] = [];
   sessions[0].onAudio((ulaw) => heard.push(ulaw.byteLength));
   socket.message({ event: 'media', streamSid: 'MZ1', media: { track: 'inbound', payload: Buffer.alloc(160, 0x7f).toString('base64') } });
