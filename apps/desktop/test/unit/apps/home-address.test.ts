@@ -9,7 +9,7 @@ import { checkHttpUrl } from '../../../src/runtime/apps/client/http.ts';
 import { createAppOAuth } from '../../../src/runtime/apps/oauth/index.ts';
 import { endpointUrl, type FetchLike } from '../../../src/runtime/apps/oauth/http.ts';
 import { McpTransportError, type HttpTarget } from '../../../src/runtime/apps/types.ts';
-import { homeOrigin } from '../../../src/shared/home-address.ts';
+import { addressKind, homeOrigin } from '../../../src/shared/home-address.ts';
 import { world } from './oauth-fixture.ts';
 import { appsFixture } from './service-fakes.ts';
 
@@ -27,6 +27,28 @@ test('home network: *.local, 10/8, 172.16/12, 192.168/16 and fd00::/8 over plain
     'http://homeassistant:8123/', 'http://169.254.169.254/', 'http://[fe80::1]/', 'http://127.0.0.1:8123/', 'https://192.168.1.5:8123/', 'http://who@192.168.1.5/', 'not a url']) {
     assert.equal(homeOrigin(url), undefined, url);
   }
+});
+
+test('home network from 3.4.72: *.lan, *.home.arpa and Tailscale 100.64/10 (and its fd7a:115c:a1e0::/48) count as home', () => {
+  for (const url of ['http://homeassistant.lan:8123/api/mcp', 'http://nas.home.arpa/mcp', 'http://100.64.0.1/mcp', 'http://100.101.102.103:8123/mcp', 'http://100.127.255.254/mcp',
+    'http://[fd7a:115c:a1e0::1234]:8123/mcp', 'http://HomeAssistant.LAN/mcp']) {
+    assert.equal(homeOrigin(url), new URL(url).origin, url);
+    assert.equal(addressKind(url), 'home', url);
+  }
+  for (const url of ['http://100.63.255.255/mcp', 'http://100.128.0.1/mcp', 'http://100.0.0.1/mcp', 'http://example.lan.evil.com/mcp', 'http://x.home.arpa.evil.com/',
+    'http://lan/', 'http://example.com/mcp', 'http://169.254.1.1/', 'http://[fe80::1]/']) {
+    assert.equal(addressKind(url), 'needsHttps', url);
+    assert.equal(homeOrigin(url), undefined, url);
+  }
+  assert.equal(addressKind('https://homeassistant.lan/mcp'), 'ok');
+});
+
+test('a public app never reaches a private address through discovery or a redirect: Tailscale 100.64/10 and home names are refused too', () => {
+  for (const url of ['https://100.64.0.1/token', 'https://100.100.100.100/x', 'https://100.127.0.1/x', 'https://nas.lan/token', 'https://ha.home.arpa/x', 'https://ha.local/x',
+    'https://192.168.1.5/x', 'https://169.254.169.254/x', 'https://[fd7a:115c:a1e0::1]/x']) {
+    assert.equal(endpointUrl(url, false), undefined, url);
+  }
+  for (const url of ['https://100.63.0.1/x', 'https://100.128.0.1/x', 'https://auth.example.com/token', 'https://lan.example.com/x']) assert.ok(endpointUrl(url, false), url);
 });
 
 test('endpointUrl for a home app: its own origin only; MCP client: a private http address only with that origin', () => {

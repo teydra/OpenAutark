@@ -14,7 +14,8 @@ import { WorkforceError } from '../../../src/shared/errors.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
-import { LATE_LINE, NO_LANE_LINE, sayNoLane } from '../../../src/runtime/calls/no-lane.ts';
+import { paidOffError } from '../../../src/runtime/accounts/paid-lock.ts';
+import { LATE_LINE, NO_LANE_LINE, PAID_LINE, sayNoLane } from '../../../src/runtime/calls/no-lane.ts';
 import { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice, type FakeSaid } from './voice-fake.ts';
@@ -85,6 +86,11 @@ test('no model can run: the call hears the program\'s line at once, and the line
   await settled();
   assert.equal(english.rows().find((m) => m.authorKind === 'system' && m.kind === 'text')?.body, NO_LANE_LINE.en);
 
+  const paid = setup(() => paidOff()); // 3.4.69: through the talker, the reason reaches the line
+  paid.say('Hallo?');
+  await settled();
+  assert.deepEqual(programRows(paid).map((m) => m.body), [PAID_LINE.de]);
+
   const failed = setup(() => new Error('one answer went wrong'));
   failed.say('Hallo?');
   await settled();
@@ -93,9 +99,9 @@ test('no model can run: the call hears the program\'s line at once, and the line
 });
 
 // Fixes after the review: the program's line wakes an agent of its own, and it was read aloud again for every line.
-test('the program\'s line wakes nobody by itself and is said once per call', async () => {
+test('the program\'s line wakes nobody by itself and is said once since the person\'s latest line', async () => {
   const alone = setup(() => '');
-  sayNoLane(alone.services as RuntimeServices, alone.chat.id, alone.callId);
+  sayNoLane(alone.services as RuntimeServices, alone.chat.id, alone.callId, new WorkforceError('unavailable', 'No model can run now.'));
   assert.equal(alone.rows().filter((m) => m.authorKind === 'system' && m.kind === 'text').length, 1, 'the line is there');
   assert.equal(alone.wakeRows().length, 0, 'the program wakes nobody');
 
@@ -104,8 +110,36 @@ test('the program\'s line wakes nobody by itself and is said once per call', asy
   await settled();
   h.say('Hörst du mich?');
   await settled();
-  assert.equal(h.rows().filter((m) => m.authorKind === 'system' && m.kind === 'text').length, 1, 'once per call, not once per line that finds no lane');
+  assert.equal(h.rows().filter((m) => m.authorKind === 'system' && m.kind === 'text').length, 2, 'said again after the next line of the person (3.4.69)');
   assert.deepEqual(h.wakeRows().map((wake) => wake.agent_id), ['ag_ben'], 'both lines still reach the lead');
+});
+
+// 3.4.69 (a): Sara's key-only call (paid use off) stayed silent – the line was cut by the next speech and the old once-per-call rule never said it again.
+const paidOff = () => paidOffError('no plan or local model can run this now', { purpose: 'call voice' });
+const programRows = (h: ReturnType<typeof setup>) => h.rows().filter((m) => m.authorKind === 'system' && m.kind === 'text');
+
+test('paid use off says so and how to allow it; a plain "unavailable" keeps the old line (3.4.69)', () => {
+  for (const [language, paid, plain] of [['de', PAID_LINE.de, NO_LANE_LINE.de], ['en-US', PAID_LINE.en, NO_LANE_LINE.en]] as const) {
+    const h = setup(() => '', language);
+    sayNoLane(h.services as RuntimeServices, h.chat.id, h.callId, paidOff());
+    assert.deepEqual(programRows(h).map((m) => m.body), [paid]);
+    const other = setup(() => '', language);
+    sayNoLane(other.services as RuntimeServices, other.chat.id, other.callId, new WorkforceError('unavailable', 'No model can run now.'));
+    assert.deepEqual(programRows(other).map((m) => m.body), [plain]);
+  }
+});
+
+test('the line is said again after the person\'s next line, and only once while nothing new was said (3.4.69)', () => {
+  const h = setup(() => '');
+  const services = h.services as RuntimeServices;
+  sayNoLane(services, h.chat.id, h.callId, paidOff());
+  sayNoLane(services, h.chat.id, h.callId, paidOff());
+  assert.equal(programRows(h).length, 1, 'no line of the person between: once');
+  h.say('Hallo, hörst du mich?');
+  sayNoLane(services, h.chat.id, h.callId, paidOff());
+  assert.equal(programRows(h).length, 2, 'the person spoke again: heard again');
+  sayNoLane(services, h.chat.id, h.callId, paidOff());
+  assert.equal(programRows(h).length, 2, 'and once more not');
 });
 
 // Fix after the review: the voice spoke as a paused lead, whose wakes the dispatcher holds, while the active agents listened.

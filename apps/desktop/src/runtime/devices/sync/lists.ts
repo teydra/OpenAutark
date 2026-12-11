@@ -122,13 +122,13 @@ export function renumber(engine: SyncEngine, moved: Renumbered): void {
   const source = (src: string) => { const [u, d] = src.split('.').map(Number); return `${users.get(u) ?? u}.${devices.get(d) ?? d}`; };
   db.tx(() => {
     for (const [from, to] of moved.ids) db.run('UPDATE OR IGNORE sync_units SET key = ? WHERE key = ? AND kind NOT IN (\'users\', \'devices\')', [to, from]);
-    const units = db.all<{ kind: string; key: string; v: string; src: string; c: number; at: number; gone: number; h: string }>('SELECT * FROM sync_units');
+    const units = db.all<{ kind: string; key: string; v: string; src: string; c: number; at: number; l: number | null; gone: number; h: string }>('SELECT * FROM sync_units');
     const touched = units.filter((unit) => source(unit.src) !== unit.src || (unit.kind === 'users' && users.has(Number(unit.key))) || (unit.kind === 'devices' && devices.has(Number(unit.key))));
     for (const unit of touched) db.run('DELETE FROM sync_units WHERE kind = ? AND key = ?', [unit.kind, unit.key]);
     for (const unit of touched) {
       const key = unit.kind === 'users' ? String(users.get(Number(unit.key)) ?? unit.key) : unit.kind === 'devices' ? String(devices.get(Number(unit.key)) ?? unit.key) : unit.key;
       const src = source(unit.src);
-      db.run('INSERT OR REPLACE INTO sync_units (kind, key, v, src, c, at, gone, h) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [unit.kind, key, `${src}.${unit.c}`, src, unit.c, unit.at, unit.gone, unit.h]);
+      db.run('INSERT OR REPLACE INTO sync_units (kind, key, v, src, c, at, l, gone, h) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [unit.kind, key, `${src}.${unit.c}`, src, unit.c, unit.at, unit.l ?? null, unit.gone, unit.h]);
     }
     const seen = db.all<{ device: number; src: string; c: number }>('SELECT device, src, c FROM sync_seen');
     const moving = seen.filter((row) => devices.has(Number(row.device)) || source(row.src) !== row.src);

@@ -57,7 +57,7 @@ import { ToolBoundary } from './dispatch-boundary.ts';
 import type { LiveStatus } from './dispatch-live.ts';
 import { turnEndedEarly } from './split-turn.ts'; // B-057
 import { abandonRun, armRelease, CRASH_NOTE, RELEASE_MS, settleCrash } from './dispatch-settle.ts'; // B-059 #17/#18
-import { longWaitLine, type TurnMemoryGate } from './dispatch-memory.ts';
+import { QUEUE_WORDS, longWaitLine, type TurnMemoryGate } from './dispatch-memory.ts';
 import { turnEnded, type IdleOutcome } from '../idle/turn-end.ts';
 import { isCheckInWake } from '../idle/check-in.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
@@ -114,6 +114,8 @@ export interface RunEntry {
   controller: AbortController;
   control: TurnControl;
   note: string;
+  /** 11.12.2026: waits at the memory gate, not started (AgentActivity.queued). */
+  queued?: AgentActivity['queued'];
   boundary: ToolBoundary; // calls in flight; an urgent interrupt waits for the next boundary
   startedAt: number;
   /** What happens to the claimed wakes afterwards: done, or back to the queue (shutdown/urgent). */
@@ -179,6 +181,7 @@ export class RunningTurns {
         if (entry.origin) item.origin = entry.origin;
         if (entry.route) Object.assign(item, { model: entry.route.model, modelName: entry.route.modelName, effort: entry.route.effort, engine: entry.route.engine }); // never the account
         if (entry.route?.temperature !== undefined) Object.assign(item, { temperature: entry.route.temperature, temperatureSent: entry.route.temperatureSent === true }); // B-083
+        if (entry.queued) item.queued = entry.queued;
         if (entry.boundary.inFlight) item.toolCalls = entry.boundary.inFlight;
         const split = entry.split; // B-057: a split's lane – its row reports its parent's chat (the chat's live block, F-52 views)
         if (split) item.split = { id: split.splitId, groupId: split.groupId, idx: split.idx, of: split.of, parentRunId: split.parentRunId, title: split.title };
@@ -246,12 +249,14 @@ export class RunningTurns {
       if (!request.signal.aborted && this.deps.memoryGate) {
         let queued = false;
         entry.releaseMemory = await this.deps.memoryGate.acquire({ runId: entry.runId, split: entry.split, person: entry.person, signal: request.signal }, (note) => {
+          const hold: 'memory' | 'busy' = note.short === 'busy' ? 'busy' : 'memory';
+          entry.queued = hold;
           if (note.waitedMs !== undefined) { this.onStatus(entry, longWaitLine(note)); return; } // a long wait, in plain words
           queued = true;
-          const busy = note.short === 'busy';
-          services.log.info(busy ? 'turn waiting – autark is busy' : 'turn waiting for memory headroom', { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
-          this.onStatus(entry, busy ? 'Waiting – Autark is busy' : 'Waiting for available memory');
+          services.log.info(hold === 'busy' ? 'turn waiting – autark is busy' : 'turn waiting for memory headroom', { agentId: entry.agentId, runId: entry.runId, splitId: entry.split?.splitId, ...note });
+          this.onStatus(entry, QUEUE_WORDS[hold].line);
         });
+        entry.queued = undefined;
         if (queued && !request.signal.aborted) this.onStatus(entry, 'Starting turn');
       }
       if (request.signal.aborted) { // interrupted before it started

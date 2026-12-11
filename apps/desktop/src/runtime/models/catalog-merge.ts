@@ -226,6 +226,7 @@ export function buildModel(input: BuildInput): ModelInfo {
   const caps: ModelCaps = { ...(prior?.caps ?? {}) };
   if (typeof listed.vision === 'boolean') caps.vision = listed.vision;
   if (typeof listed.audioIn === 'boolean') caps.audioIn = listed.audioIn;
+  if (typeof listed.tools === 'boolean') caps.tools = listed.tools; // a server that says so (ollama-context.ts): the router prefers models that can call tools
   if (typeof listed.contextTokens === 'number' && listed.contextTokens > 0) caps.contextTokens = listed.contextTokens;
   if (listed.uses?.length) caps.uses = listed.uses;
   const tier: Tier = prior?.tier ?? (local ? 'local' : SMALL_NAME.test(bare(listed.model)) ? 'small' : 'strong');
@@ -290,7 +291,7 @@ export function listingsFromRows(rows: readonly ModelInfo[], at: number): Map<st
     for (const accountId of info.accounts) {
       let listing = out.get(accountId);
       if (!listing) out.set(accountId, (listing = { models: [], at }));
-      listing.models.push({ model: info.model, name: info.name, efforts: info.efforts, defaultEffort: info.defaultEffort, vision: info.caps.vision, audioIn: info.caps.audioIn, contextTokens: info.caps.contextTokens });
+      listing.models.push({ model: info.model, name: info.name, efforts: info.efforts, defaultEffort: info.defaultEffort, vision: info.caps.vision, audioIn: info.caps.audioIn, contextTokens: info.caps.contextTokens, tools: info.caps.tools });
     }
   }
   return out;
@@ -310,6 +311,7 @@ export function sanitizeListing(models: readonly EngineModel[], max: number): En
       defaultEffort: normalizeEffort(model.defaultEffort),
       vision: typeof model.vision === 'boolean' ? model.vision : undefined,
       audioIn: typeof model.audioIn === 'boolean' ? model.audioIn : undefined,
+      tools: typeof model.tools === 'boolean' ? model.tools : undefined,
       contextTokens: typeof model.contextTokens === 'number' && Number.isFinite(model.contextTokens) ? model.contextTokens : undefined,
     });
     if (out.length >= max) break;

@@ -49,6 +49,8 @@ export interface FeedView {
   okAt?: number;
   /** Why the last look failed (what is here stays in use). */
   error?: string;
+  /** The feed is off in this version, and why (no look happens; only an app update turns it on). */
+  off?: string;
   /** Texts from the feed in use now (newer than the app's own). */
   texts: Array<{ rel: string; v: number }>;
   /** Tasks from Autark: given to the Manager (when), or waiting. */

@@ -35,6 +35,9 @@ export interface OldProfileNote {
   restoreProblem?: string;
 }
 
+/** The origin of the app's own old-data to-dos (runtime/old-data/consent.ts writes it; the first run finds them by it). */
+export const OLD_DATA_ORIGIN = { source: 'autark', label: 'Old Autark data' } as const;
+
 /** The first run's one line about it (English, as the first-run cards). */
 export function oldProfileLine(note: Pick<OldProfileNote, 'path' | 'reason'>): string {
   return `Your old Autark data is kept in ${note.path}. Nothing was deleted.`;

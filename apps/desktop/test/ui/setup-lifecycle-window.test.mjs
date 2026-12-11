@@ -62,12 +62,12 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   const ai = page.locator('.first-run-card[data-card="first-run-ai"]');
   const about = page.locator('.first-run-card[data-card="first-run-about"]');
   await ai.waitFor({ timeout: 30_000 });
-  assert.equal(await step(), 'Step 1 of 2');
+  assert.equal(await step(), 'Step 1 of 3');
   await ai.getByRole('button', { name: 'Continue' }).waitFor({ timeout: 60_000 }); // the demo model answers
   await ai.getByRole('button', { name: 'Continue' }).click();
   await about.waitFor({ timeout: 15_000 });
   assert.equal((await onboarding()).step, 'about');
-  assert.equal(await step(), 'Step 2 of 2');
+  assert.equal(await step(), 'Step 2 of 3');
   await shot('lifecycle-01-about-light');
 
   // Back to the AI card; another window moving on is followed; Back and Continue again.
@@ -92,6 +92,11 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await about.getByRole('checkbox', { name: /^Public library/ }).check();
   const before = (await rpc.call('agents.list')).length;
   await startButton.click();
+  const browsers = page.locator('.first-run-card[data-card="first-run-browsers"]');
+  await browsers.waitFor({ timeout: 15_000 }); // the passwords card: skippable, the onboarding is not complete before it
+  assert.equal((await onboarding()).step, 'browsers');
+  assert.equal((await rpc.call('agents.list')).length, before, 'nobody created yet');
+  await browsers.getByRole('button', { name: 'Skip for now' }).click();
   await page.waitForFunction(() => location.hash.startsWith('#/chat/'), undefined, { timeout: 20_000 });
   const chatId = await page.evaluate(() => decodeURIComponent(location.hash.slice('#/chat/'.length)));
   assert.equal((await rpc.call('agents.list')).length, before, 'nobody created');
@@ -140,7 +145,7 @@ test('first-run cards and Back; Start → the Manager\'s chat, no setup line; "S
   await ask.getByRole('button', { name: 'Start setup', exact: true }).click();
   await page.locator('.first-run-view').waitFor({ timeout: 20_000 });
   assert.match(await page.evaluate(() => location.hash), /^#\/(tasks)?$/, 'on the Tasks page');
-  assert.equal(await step(), 'Step 1 of 2');
+  assert.equal(await step(), 'Step 1 of 3');
   assert.deepEqual(await onboarding(), { completed: false, step: 'ai' });
   await shot('lifecycle-04-again-light');
 

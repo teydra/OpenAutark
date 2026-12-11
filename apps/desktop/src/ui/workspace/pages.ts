@@ -364,9 +364,14 @@ export function acceptLayout(layout: SideSpaces): void {
     if (tabs.length) next[key] = { tabs, shown: restoredTabId(tabs, asked ?? layout[key]?.shown ?? before[key]?.shown ?? '') };
   }
   early.clear();
+  const ready = layoutReady; // the first layout is the baseline, never a show
   layoutReady = true;
   sentLayout = JSON.stringify(layoutOf(next));
   spaces.value = next;
+  // 3.1.234: browser.show of an agent's own browser arrives as a layout, not a page – it opens its surface too (a closed pane, Settings in front)
+  for (const [key, space] of ready ? Object.entries(layout) : []) {
+    if (space.shown && space.shown !== before[key]?.shown && space.tabs.some((tab) => tab.id === space.shown && tab.panel === 'agent')) opener(key);
+  }
 }
 
 /** This device's spaces as side-tabs.json would hold them (a person's device keeps its own, phone-tabs.ts withShared). */

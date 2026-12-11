@@ -103,6 +103,8 @@ export interface AgentActivity {
   origin?: Origin; // B-054: what started the run (the agent page shows its label when there is no task)
   /** B-057: set when the run is a split's (its lane `<agentId>#<splitId>`); the agent's main turn has none. */
   split?: { id: string; groupId: string; idx: number; of: number; parentRunId: string; title: string };
+  /** 11.12.2026: the turn is claimed but waits at the memory gate and has not started – 'memory': this PC is short of free memory; 'busy': Autark runs many turns. Absent: it runs. The one reading of the gate's state (dispatch-runs.ts); the call card and the call voice (calls/live/digest.ts) read it here. */
+  queued?: 'memory' | 'busy';
   /** Tool calls waiting for their output right now (absent: none) – the subconscious never wakes then (subconscious/wake.ts). */
   toolCalls?: number;
   /** F10 (16.11.2026): the run is on another of the person's PCs (devices/sync/live.ts) – only in what windows and phones hear; absent: on this PC. */

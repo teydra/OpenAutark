@@ -10,7 +10,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { withinPlan } from '../../accounts/paid-lock.ts';
 import { holdOf } from '../../accounts/plan-hold.ts';
 import { profileZone, stampText } from '../../context/time.ts';
-import { agentNote, colleagueName, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, voiceAgent } from '../realtime/setup.ts';
+import { agentNote, colleagueName, joinVoiceAgent, realtimeAgent, realtimeChoice, realtimeHistory, realtimeInstructions, realtimeRefusal, realtimeVocabulary, voiceAgent } from '../realtime/setup.ts';
 import { personSource } from '../live/stop-detector.ts';
 import { briefText, sectionSizes } from '../live/voice-context.ts';
 import { TRANSPORT, engineCandidates, type EngineCandidate } from './engine-choice.ts';
@@ -93,6 +93,7 @@ export function voiceConfig(s: RuntimeServices, candidate: EngineCandidate, conv
   const base = { engine: candidate.offer.id, model: candidate.model, voice, speed: own?.speed, context: '', tools: false };
   // someone else is on the line: nothing of the person's – no SYSTEM.md, history or word list
   if (!personSource(source)) return { ...base, instructions: outsideInstructions(s, agentId), history: [] };
+  joinVoiceAgent(s, conversationId, agentId); // before the voice reads the room's lines (realtime/setup.ts)
   return {
     ...base, instructions: realtimeInstructions(s, agentId, conversationId),
     history: realtimeHistory(s, conversationId, agentId), vocabulary: realtimeVocabulary(s),

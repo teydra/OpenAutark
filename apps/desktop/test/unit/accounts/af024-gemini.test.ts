@@ -229,5 +229,5 @@ test('antigravity: a Google sign-in nobody finished says how long it waited, lik
     const { done } = await startAuthentication(port, { id: 'acc_g', provider: 'antigravity' } as never, ACP_PROVIDERS.antigravity);
     assert.deepEqual(await done, end, String(answer));
   }
-  assert.equal(signInStopped(ACP_SIGN_IN_MS), 'Sign-in stopped after waiting 5 minutes.');
+  assert.equal(signInStopped(ACP_SIGN_IN_MS), 'Sign-in stopped after waiting 5 minutes. Press Start again and use the new link – an older link no longer works.');
 });

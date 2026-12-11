@@ -21,6 +21,8 @@
   display: flex; flex: none; align-items: center; gap: 8px; height: 36px; margin: 0; padding: 0 8px 0 14px;
   border-top: 1px solid var(--line); color: var(--muted); font-size: calc(12px * var(--ui-text, 1));
 }
+/* a player showing a light copy (phone): one quiet line why, above the foot's rule like its size line */
+.pane-light-note { flex: none; margin: 0; padding: 0 14px 8px; color: var(--muted); font-size: calc(12px * var(--ui-text, 1)); line-height: 1.45; }
 .pane-foot.is-error { color: var(--danger); }
 .pane-foot-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pane-foot-action { display: flex; flex: none; justify-content: flex-end; min-width: 84px; }

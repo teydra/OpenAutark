@@ -108,6 +108,7 @@ export class TaskRepo {
     if (filter.status?.length) { where.push(`t.status IN (${filter.status.map(() => '?').join(',')})`); params.push(...filter.status); }
     if (filter.assigneeKind) { where.push('t.assignee_kind = ?'); params.push(filter.assigneeKind); }
     if (filter.assigneeId) { where.push('t.assignee_id = ?'); params.push(filter.assigneeId); }
+    if (filter.clientIdPrefix) { where.push('substr(t.client_id, 1, ?) = ?'); params.push(filter.clientIdPrefix.length, filter.clientIdPrefix); }
     if (filter.givenBy) {
       where.push(`t.${UNFINISHED_SQL} AND COALESCE(t.assigned_by, t.created_by) = ? AND COALESCE(t.assignee_id, 'human') <> ?`);
       params.push(filter.givenBy, filter.givenBy);

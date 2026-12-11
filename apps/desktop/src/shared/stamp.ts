@@ -41,11 +41,23 @@ export function sourceOf(stamp: Stamp): string | undefined {
   return parts ? `${parts.user}.${parts.device}` : undefined;
 }
 
+/** A change's version: its stamp, its time and its logical time (`l`; none – from before 23.1.110 –: its `at`). */
+export interface Versioned { at: number; v: Stamp; l?: number }
+
+/** A version's logical time: `l`, or for a version from before 23.1.110 its `at`. */
+export const logicalOf = (version: Versioned): number => (typeof version.l === 'number' ? version.l : version.at);
+
 /**
- * The version order of two changes of one unit (§3.5 "Conflict"): the newer `at` wins; equal times go to the larger stamp
- * (user, then device, then counter, as numbers). Negative: `a` is older; 0: the same change.
+ * The version order of two changes of one unit (§3.5 "Conflict"; 23.1.110, 11.12.2026): the larger logical time wins,
+ * then the newer `at`, then the larger stamp (user, then device, then counter, as numbers). A local change takes one more
+ * than the largest logical time its device holds (units.ts nextLogical) – so a successor always wins, and of two changes
+ * made apart the one made knowing more of the company's changes does: a PC that comes back and writes its old copy
+ * never rolls back what the others changed meanwhile, however late its clock says it wrote. One total order, so every
+ * device agrees. Negative: `a` is older; 0: the same change.
  */
-export function compareVersions(a: { at: number; v: Stamp }, b: { at: number; v: Stamp }): number {
+export function compareVersions(a: Versioned, b: Versioned): number {
+  const logical = logicalOf(a) - logicalOf(b);
+  if (logical !== 0) return logical < 0 ? -1 : 1;
   if (a.at !== b.at) return a.at < b.at ? -1 : 1;
   const x = parseStamp(a.v);
   const y = parseStamp(b.v);

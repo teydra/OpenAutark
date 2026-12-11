@@ -158,6 +158,18 @@ final class UseBubble {
     /** Active, visible; it goes HIDE_AFTER_MS after the last call. */
     void active() { main.post(() -> { setAside(false); show(Look.ACTIVE); main.removeCallbacks(hide); main.postDelayed(hide, HIDE_AFTER_MS); }); }
 
+    /** A phone.wait of the run that holds the phone reads (every second or so; main thread via post): the AI waits for the person,
+     *  and the bubble is their only way to write to it, so it stays – each read renews HIDE_AFTER_MS – and comes back when the AI
+     *  thought longer than that before it waited (UseState.holdForWait gave the run the bubble again after the PC's idle "done").
+     *  An open question and the lock-screen step-aside are left as they are; Pause never gets here (UseState.read refuses it). */
+    void waiting() {
+        main.post(() -> {
+            if (question != null) return;
+            if (view == null || look == Look.DONE) show(Look.ACTIVE);
+            rearm();
+        });
+    }
+
     /** Paused by the person's Pause: stays until Continue, ✓ or ✕. */
     void held() { main.post(() -> { setAside(false); show(Look.HELD); main.removeCallbacks(hide); }); }
 

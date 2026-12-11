@@ -3,9 +3,12 @@
 // `POST /peer/pair`, the `/peer` WebSocket upgrade and (F29) the phone app's `/peer/phone` (peer.ts); every other path
 // answers 404.
 // It is open while something needs it – this PC's own connect request in flight (`hold`), at
-// least one linked PC or (F29, 16.11.2026) phone app – its direct socket `/peer/phone` –, or this PC accepting connection
-// requests (`wanted`, settings.devices.findable) – and closed otherwise. Triggers: holds, device and settings events, host resume (`refresh`);
-// never a timer. 'lan' binds 0.0.0.0 (and '::' IPv6-only while this PC has a global IPv6 address –
+// least one linked PC or (F29, 16.11.2026) phone app – its direct socket `/peer/phone` –, or a short linking window
+// (`holdFor`: the person looks at this PC's codes) – and closed otherwise. 11.12.2026: accepting requests alone
+// (settings.devices.findable) no longer opens it – a PC with nothing linked opens no socket other devices could
+// reach, so a fresh install meets no Windows Firewall question; a request from another network comes through the
+// meeting server. Triggers: holds, device and settings events, host resume (`refresh`); the linking window's end is
+// the one timer. 'lan' binds 0.0.0.0 (and '::' IPv6-only while this PC has a global IPv6 address –
 // B-078: such an address is reachable from outside without the router), 'tailscale' only this PC's
 // tailnet addresses (re-read on every trigger), 'off' never opens. A PC behind a router is reached
 // from outside when this port is forwarded: B-078 maps it itself while open in 'lan' mode (NAT-PMP or
@@ -32,6 +35,9 @@ export type PeerMode = PeerListenerState['mode'];
 /** Default port of the peer listener (the runtime HTTP server uses 47811). */
 export const DEFAULT_PEER_PORT = 47812;
 
+/** How long the listener stays open after the person last looked at this PC's codes: time to walk to the other device and type one. */
+export const LINKING_WINDOW_MS = 15 * 60_000;
+
 export interface PeerServerDeps {
   pairing: PairingHttp;
   mesh: MeshAccept;
@@ -42,8 +48,6 @@ export interface PeerServerDeps {
   config: () => { mode: PeerMode; port: number };
   /** True while at least one PC or phone app is linked (see hasLinkedPc, rendezvous/phone.ts hasRelayPhone). */
   linked: () => boolean;
-  /** True while this PC accepts connection requests (other PCs must reach it). */
-  wanted?: () => boolean;
   /** device.upserted / settings.updated re-check whether the listener is needed. */
   bus?: Pick<Bus, 'on'>;
   /** The port chosen when `configured` was taken (other PCs and phones stored it); it comes first from then on. */
@@ -77,7 +81,7 @@ function listenV6Only(server: Server, port: number): Promise<void> {
   });
 }
 
-const linkedNow = (deps: PeerServerDeps): boolean => { try { return deps.linked() || (deps.wanted?.() ?? false); } catch { return false; } };
+const linkedNow = (deps: PeerServerDeps): boolean => { try { return deps.linked(); } catch { return false; } };
 
 /** A PC this one is linked with (revoked ones not). */
 export function hasLinkedPc(devices: readonly Device[]): boolean {
@@ -120,6 +124,8 @@ export class PeerServer {
   private failedKey?: string;
   private lastPort = 0;
   private holds = 0;
+  /** The linking window's end (holdFor): it holds one of `holds` until then. */
+  private window?: ReturnType<typeof setTimeout>;
   private queue: Promise<void> = Promise.resolve();
   private subscriptions: Array<() => void> = [];
   private closed = false;
@@ -162,6 +168,24 @@ export class PeerServer {
     };
   }
 
+  /**
+   * The linking window: keeps the listener open for `ms` from now – a later call starts the time again. The person looks
+   * at this PC's codes, so a PC on this network may soon ask here (remote/service.ts codesShown).
+   */
+  holdFor(ms: number): void {
+    if (this.closed) return;
+    if (this.window) clearTimeout(this.window);
+    else { this.holds++; void this.refresh(); }
+    const window = setTimeout(() => {
+      if (this.window !== window) return;
+      this.window = undefined;
+      this.holds--;
+      void this.update();
+    }, ms);
+    window.unref?.();
+    this.window = window;
+  }
+
   /** The port this listener accepts on (undefined while closed). */
   port(): number | undefined { return this.open?.port; }
 
@@ -193,6 +217,8 @@ export class PeerServer {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    if (this.window) clearTimeout(this.window);
+    this.window = undefined;
     for (const off of this.subscriptions.splice(0)) off();
     await this.queue;
     this.stopListening();

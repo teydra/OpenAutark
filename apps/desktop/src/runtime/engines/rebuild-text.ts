@@ -86,21 +86,44 @@ export function writtenCall(text: string, isTool: (name: string) => boolean): st
     const inner = /^<[^>]*>\s*([\s\S]*?)\s*(?:<\/[a-z_]+>)?\s*$/.exec(head)?.[1];
     return inner ? jsonCall(inner, isTool) : undefined;
   }
-  const json = /^(?:```(?:json)?\s*)?([{[][\s\S]*[}\]])\s*(?:```)?\s*$/.exec(head)?.[1];
+  const json = /^(?:```[a-z]*\s*)?([{[][\s\S]*[}\]])\s*(?:```)?\s*$/.exec(head)?.[1];
   return json ? jsonCall(json, isTool) : undefined;
 }
 
 /** Tags that wrap a call rather than name one; the tool's name is inside. */
 const CALL_WRAPPERS = new Set(['tool_call', 'function_call', 'tool_use']);
 
-/** `{"name": "<tool>", "arguments"|"parameters"|"input": …}`, or Llama 3.x's array of them (its first). */
+/**
+ * `{"name": "<tool>", "arguments"|"parameters"|"input": …}`, or Llama 3.x's array of them (its first). JSON first, in any key order
+ * (arguments before name, a leading "type" or "id"). 11.12.2026 (task 23.1.107, Sara on 0.3.52): when it is not JSON, the shape is read
+ * in either quote style – a Python dict `{'name': 'chat.read', 'parameters': {'x': None}}` was posted as the answer because JSON.parse
+ * threw – but only when the dict is the whole text (oneValue): an answer that shows the call format and goes on is an answer.
+ */
+const CALL_SHAPE = /^\[?\s*\{\s*(["'])name\1\s*:\s*(["'])([^"']+)\2\s*,\s*(["'])(?:arguments|parameters|input)\4\s*:/;
 function jsonCall(json: string, isTool: (name: string) => boolean): string | undefined {
   try {
     const parsed = JSON.parse(json) as unknown;
     const call = (Array.isArray(parsed) ? parsed[0] : parsed) as { name?: unknown } | null | undefined;
     if (!call || typeof call !== 'object' || typeof call.name !== 'string') return undefined;
     return ('arguments' in call || 'parameters' in call || 'input' in call) && isTool(call.name) ? call.name : undefined;
-  } catch { return undefined; }
+  } catch { /* not JSON – a Python dict is read below */ }
+  if (!oneValue(json)) return undefined;
+  const name = CALL_SHAPE.exec(json)?.[3];
+  return name && isTool(name) ? name : undefined;
+}
+
+/** The text is one value: nothing follows where its first object/array closes (a cut-off one counts – Sara's lacked its last brace). */
+function oneValue(text: string): boolean {
+  let depth = 0;
+  let quote = '';
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) { if (c === '\\') i++; else if (c === quote) quote = ''; continue; }
+    if (c === '"' || c === "'") quote = c;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && --depth === 0) return !text.slice(i + 1).trim();
+  }
+  return true;
 }
 
 // Historical engine-owned shell rows were not protected at the model boundary. Never replay their
