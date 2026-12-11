@@ -252,6 +252,26 @@ test('a move by the tool: the turn ends, the record goes first, then the wakes w
   for (const off of offs) off();
 });
 
+test('a move by the tool: the split groups and their finished results come with the agent (feedback 0DEC6EB3)', async () => {
+  const { a, b } = pair();
+  const offs = [startMoves(a.h.services, { mesh: meshOf(a) }), startMoves(b.h.services, { mesh: meshOf(b) })];
+  for (const pc of [a, b]) pc.h.db.run(`INSERT OR IGNORE INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES (?, 'Mara', '{}', 'human', 0, 0)`, [MARA]);
+  a.h.db.run(`INSERT INTO split_groups (id, agent_id, parent_run_id, thread, goal, status, created_at, ended_at) VALUES ('sg_1', ?, 'run_p', 'main', 'Review', 'settled', 10, 20)`, [MARA]);
+  a.h.db.run(`INSERT INTO splits (id, group_id, agent_id, idx, title, brief, status, created_at, ended_at) VALUES ('sp_1', 'sg_1', ?, 1, 'Read', 'Read the logs.', 'done', 10, 20)`, [MARA]);
+  a.h.db.run(`INSERT INTO runs (id, agent_id, trigger, status, split_id, started_at, ended_at) VALUES ('run_sp1', ?, 'split', 'done', 'sp_1', 10, 20)`, [MARA]);
+  a.h.db.run(`INSERT INTO run_items (id, run_id, seq, kind, name, data, created_at) VALUES ('it_1', 'run_sp1', 1, 'note', 'Answer', ?, 20)`, [JSON.stringify({ answer: true, text: 'One retry loop.' })]);
+  const update = agentTools.find((tool) => tool.name === 'agents.update')!;
+  await update.run({ device: 2 }, toolCtx(a));
+  homeOf(b, 'dev_b');
+  b.h.bus.emit('agent.upserted', b.h.org.require(MARA));
+  await settle();
+  await settle();
+  assert.deepEqual(b.h.db.all<{ id: string; status: string }>('SELECT id, status FROM splits').map((split) => ({ ...split })), [{ id: 'sp_1', status: 'done' }], 'the group and its part are on B under their ids');
+  assert.equal(b.h.db.get<{ id: string }>('SELECT id FROM split_groups WHERE agent_id = ?', [MARA])?.id, 'sg_1');
+  assert.match(String(b.h.db.get<{ data: string }>('SELECT data FROM run_items WHERE id = ?', ['it_1'])?.data), /One retry loop\./, 'the result text is on B');
+  for (const off of offs) off();
+});
+
 test('agents.update device from a part of my own work is refused – the part goes on', async () => {
   const { a } = pair();
   const update = agentTools.find((tool) => tool.name === 'agents.update')!;
