@@ -245,3 +245,20 @@ test('models.ask: a refusal the engine marks not sent (ACP did not confirm the m
   assert.equal(textOf(out), 'Grok 4.2: Gemini CLI did not confirm the model x-ai/grok-4.2. Nothing was sent.');
   assert.deepEqual([spent, warned], [[], []]);
 });
+
+test('models.ask: billed – an HTTP refusal before generation is false, reported usage wins over sent:false, a broken stream stays unknown', async () => {
+  const refused = await harness();
+  refused.answers({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The provider did not accept this API key.', details: { keyRefused: true, sent: false } } as never });
+  assert.equal(textOf(await refused.run({ model: 'grok', question: 'Hello?' })), 'Grok 4.2: The provider did not accept this API key.');
+  assert.deepEqual([refused.spent, refused.warned], [[], []], 'nothing billed, nothing unknown');
+
+  const billed = await harness(); // the provider reported usage: it was billed, whatever else the engine marked
+  billed.answers({ text: '', stop: 'error', error: { code: 'internal', message: 'The answer was cut off.', details: { sent: false } } as never, usage: { inputTokens: 1000, outputTokens: 200, costUsd: 0.006 } });
+  assert.match(textOf(await billed.run({ model: 'grok', question: 'Hello?' })), /The provider charged about \$0\.0060\.$/);
+  assert.deepEqual(billed.spent.map((entry) => entry.amount), [0.006]);
+
+  const broken = await harness(); // a stream that started and broke: no marker, no usage – maybe billed
+  broken.answers({ text: '', stop: 'error', error: { code: 'unavailable', message: 'The connection to the model was lost. Retry later.' } as never });
+  assert.match(textOf(await broken.run({ model: 'grok', question: 'Hello?' })), /charged is unknown \(not booked\)\.$/);
+  assert.deepEqual([broken.spent, broken.warned], [[], ['models.ask usage unknown']]);
+});
