@@ -16,7 +16,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { LEG_PERSON, type CallMember, type LiveCall } from '../../../shared/model/call.ts';
 import type { CallShareKind } from '../../../shared/model/call-share.ts';
 import { DEFAULT_STUN } from '../../../shared/model/relay.ts';
-import { hasRoom } from '../../calls/calls-list-model.ts';
+import { joinsDirectly } from '../../calls/calls-list-model.ts';
 import { openMicrophone, type Microphone } from '../../lib/microphone.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { can } from '../../lib/session.ts';
@@ -113,7 +113,7 @@ const videoCodecs = (): unknown[] => RTCRtpReceiver.getCapabilities?.('video')?.
 export function videoFor(conversationId: string): Outgoing['video'] {
   const share = callShare.value;
   const chat = conversationMap.value.get(conversationId);
-  if (share?.conversationId !== conversationId || !chat || !hasRoom(chat)) return null;
+  if (share?.conversationId !== conversationId || !chat || !joinsDirectly(chat)) return null;
   const track = share.stream.getVideoTracks()[0];
   return track ? { kind: share.kind, track } : null;
 }
