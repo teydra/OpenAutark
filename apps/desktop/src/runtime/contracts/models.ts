@@ -120,12 +120,14 @@ export interface RouteRequest {
    *  preview, a helper call), so the model is free to change (routing/router.ts). */
   boundary?: boolean;
   exclude?: string[]; // models/accounts that just failed
-  needs?: { vision?: boolean; computerUse?: boolean; structured?: boolean; tier?: ModelInfo['tier'] };
+  /** `work` (11.12.2026, task 3.4.69): what the turn's hardest step asks – check, chain or judgment (routing/split-route.ts SPLIT_NEED).
+   *  A part names it (agents/split-turn.ts), a call's agent turn declares 'check' (callRoute); Auto picks the kind default in the
+   *  cost mode it asks for. The agent's pin, the Work model and a request of the agent's own come first. */
+  needs?: { vision?: boolean; computerUse?: boolean; structured?: boolean; tier?: ModelInfo['tier']; work?: SplitNeeds };
   /** B-057 S10: a split's turn (routing/split-route.ts) – its own model/effort beats the agent's pin and fixed effort; plan pacing.
    *  17.11.2026: `fresh` – the first turn of a part that starts from its brief and names no model: `previous.modelId` is its
-   *  origin's model, where it runs unless that is above what executing needs (routing/kind.ts). Halb 21.11.2026: `needs` –
-   *  what a fresh part's hardest step asks; the cost mode the router picks its kind default with (routing/split-route.ts). */
-  split?: { splitId: string; fresh?: true; needs?: SplitNeeds };
+   *  origin's model, where it runs unless that is above what executing needs (routing/kind.ts). */
+  split?: { splitId: string; fresh?: true };
 }
 
 export interface Router {

@@ -79,6 +79,7 @@ import { callRunning } from '../calls/call-log.ts'; // KI-Runde 17.11.2026: a ca
 import { carriedCalls, marksCall, marksOf } from '../context/ledger/marks.ts';
 import type { RoutedTurn, TurnPlan, TurnRequest } from './turn-types.ts';
 import { planSplit, splitResults, splitRoute } from './split-turn.ts'; // B-057
+import { callRoute } from '../routing/split-route.ts';
 import { visionInputs } from '../media/vision-image.ts'; // B-058 G10 (T4): image inputs normalized for every engine
 import { interruptionNote } from './interruption-context.ts';
 import { reminderSnapshot } from '../context/quest-text.ts'; // FIXREAL 5: a reminder's note carries its quest as it stands
@@ -251,10 +252,11 @@ export function withoutImages(plan: TurnPlan): TurnPlan {
 export const IMAGES_HIDDEN_NOTE = 'I cannot see the images in this chat right now: no connected model can read images. They are listed by name and stored path. I use a saved description (media.search) when there is one, and say so when I would need to see an image.';
 
 export function routeRequest(plan: TurnPlan, exclude?: string[]): RouteRequest {
+  const route = { ...splitRoute(plan), ...callRoute(plan) }; // B-057 S10: a split's own model choice; 3.4.69: a call's turn asks for 'check' (routing/split-route.ts)
   return {
     agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, mode: plan.mode, text: plan.focus,
-    previous: plan.previous, ...(plan.boundary !== undefined ? { boundary: plan.boundary } : {}), exclude, needs: plan.needsVision ? { vision: true } : undefined,
-    ...splitRoute(plan), // B-057 S10: a split's own model choice (routing/split-route.ts)
+    previous: plan.previous, ...(plan.boundary !== undefined ? { boundary: plan.boundary } : {}), exclude,
+    ...route, needs: plan.needsVision || route.needs ? { ...route.needs, ...(plan.needsVision ? { vision: true } : {}) } : undefined,
   };
 }
 
