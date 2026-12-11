@@ -37,7 +37,7 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 /** The keys the Autark app presses (UseService.key); ADB presses more (delete, tab, arrows …). */
 const APP_KEYS: ReadonlySet<string> = new Set(['wakeup', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
-export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'fileStep' | 'record' | 'gesture' | 'hardwareModel' | 'maintainStep'>>): Adb & PhonesHere & MaintenancePhone & { fileStep?: PhoneFileStep } {
+export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep'>>): Adb & PhonesHere & MaintenancePhone & { fileStep?: PhoneFileStep } {
   /**
    * The app phone that is the same phone as this ADB serial, when its phone use is on – and only then (06.12.2026, S23: no
    * bubble, flicker). Only the app has a bubble, and it carries the person's Pause and ✕. Worse, `uiautomator dump` (every
@@ -97,6 +97,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
     },
     screenshot: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneShot> => { const to = await route(serial); return to.driver.screenshot(to.serial, step); },
     state: async (serial, step, aside) => { const to = await route(serial); return to.driver.state(to.serial, step, aside); },
+    appFor: async (serial, open, step) => { const to = await route(serial); return to.driver.appFor?.(to.serial, open, step); },
     uiTree: async (serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> => { const to = await route(serial); return to.driver.uiTree(to.serial, step); },
     tap: async (serial, x, y, step) => { const to = await route(serial); return to.driver.tap(to.serial, x, y, step); },
     swipe: async (serial, from, to, durationMs, step, via) => { const at = await route(serial); return at.driver.swipe(at.serial, from, to, durationMs, step, via); },

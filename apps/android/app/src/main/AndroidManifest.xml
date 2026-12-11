@@ -46,6 +46,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- The default home screen (phone use: a step there presses nothing in an app, UseService.homePackage). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
         <!-- Android 11+ shows TextToSpeech only the engines named here (PhoneSpeech, the call's phone voice). -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

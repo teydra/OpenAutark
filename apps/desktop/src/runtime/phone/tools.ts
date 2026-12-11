@@ -18,11 +18,12 @@ import { failure, json, text } from '../tools/types.ts';
 import { defineTool } from '../tools/builtin/util.ts';
 import { imageOutput } from '../computer/tools.ts';
 import { notConnected, pairThenConnect } from './connect.ts';
-import { movingKey } from './adb-args.ts';
+import { leavingKey, movingKey } from './adb-args.ts';
+import type { JobScope } from '../../shared/model/security-settings.ts';
 import { typedText } from '../secrets/handles.ts';
 import { PHONE_BUTTON_MAX, PHONE_SAY_BUTTONS_MAX, PHONE_SAY_MAX } from '../../shared/api/methods-phone.ts';
 import { FIELD_MAX } from './app-driver.ts';
-import type { PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneStepOptions, PhoneWireless } from './driver.ts';
 import { phoneFileCopy, type PhoneFileArgs, type PhoneFileStep } from './files.ts';
 import { realInside } from '../tools/builtin/files.ts';
 import { PHONE_LINKED } from './linked.ts';
@@ -48,9 +49,21 @@ const asks = (args: { ask?: boolean; buttons?: unknown }) => args.ask === true |
 const where = (ctx: ToolContext) => ctx.deviceId ?? 'this PC';
 const phone = (summary: string, ctx: ToolContext, reversible: boolean) => ({ summary, resource: where(ctx), reversible, external: false });
 
+/** Autark's own app is no place a yes is kept for: its screen holds the person's asks and settings. */
+const OWN_APP = /^com\.teydralab\.autark\.android(\.preview)?$/;
+
+/** Where a 'use' step acts, for the person's yes (security/needs.ts scope). */
+function scopeOfApp(app: PhoneApp | undefined): JobScope | 'look' | undefined {
+  if (!app || OWN_APP.test(app.pkg)) return undefined;
+  return app.home ? 'look' : { id: app.pkg, name: app.label || app.pkg };
+}
+
 export function phoneTools(adb: Phone): ToolDef[] {
   const step = phoneStep;
   const withBubble = (ctx: ToolContext, bubble?: boolean): PhoneStepOptions => (bubble ? { ...step(ctx), bubble } : step(ctx));
+  const inApp = async (args: Record<string, unknown>, ctx: ToolContext, open?: { app?: string; package?: string }) =>
+    scopeOfApp(await adb.appFor?.(typeof args.serial === 'string' ? args.serial : undefined, open, step(ctx)));
+  const inFront = (args: Record<string, unknown>, ctx: ToolContext) => inApp(args, ctx);
 
   const wait = defineTool<PhoneWait & { serial?: string }>({
     name: 'phone.wait',
@@ -66,7 +79,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       required: ['for'], additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone', job: 'look' },
     describe: (args, ctx) => phone(`Wait on the phone for ${args.for}`, ctx, true),
     async run(args, ctx) {
       ctx.status('waiting for the phone');
@@ -84,7 +97,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     description: "Lists the Android phones I can use from this PC, with their state. The person's phone with the Autark app, phones over ADB, and phones nearby offering pairing.",
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone', job: 'look' },
     describe: (_args, ctx) => phone('List connected phones', ctx, true),
     async run() {
       if (!(await adb.available())) return text("No phone is connected: the Autark app on the person's phone is not connected to this PC right now, and adb is not installed here (skill phone-access for the app; skill phone-adb: winget install Google.PlatformTools).");
@@ -157,7 +170,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     description: 'Takes a screenshot of the phone screen; the text gives the factor to phone pixels. Elements I find with phone.ui_tree.',
     inputSchema: { type: 'object', properties: { serial: SERIAL, bubble: BUBBLE }, additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone', job: 'look' },
     describe: (_args, ctx) => phone('Screenshot of the phone', ctx, true),
     async run(args, ctx) {
       ctx.status('looking at the phone');
@@ -171,7 +184,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     description: 'Reads the phone screen: every element with its text and the point to tap it.',
     inputSchema: { type: 'object', properties: { serial: SERIAL, bubble: BUBBLE }, additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' },
+    needs: { gate: 'phone', job: 'look' },
     describe: (_args, ctx) => phone('Read the phone screen', ctx, true),
     async run(args, ctx) {
       ctx.status('reading the phone screen');
@@ -196,7 +209,8 @@ export function phoneTools(adb: Phone): ToolDef[] {
       required: ['x', 'y'], additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' }, waitsOn: 'phone',
+    // bubble: true taps Autark's own overlay (to-dos, the person's asks): never under a kept yes.
+    needs: { gate: 'phone', job: 'use', scope: async (args, ctx) => (args.bubble ? undefined : inFront(args, ctx)) }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Tap the phone at ${args.x},${args.y}`, ctx, false),
     async run(args, ctx) {
       ctx.status('tapping on the phone');
@@ -215,7 +229,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' }, waitsOn: 'phone',
+    needs: { gate: 'phone', job: 'use', scope: inFront }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Swipe on the phone from ${args.x1},${args.y1} to ${args.x2},${args.y2}`, ctx, false), // swipe-to-delete, swipe-to-confirm
     async run(args, ctx) {
       await adb.swipe(args.serial, { x: args.x1, y: args.y1 }, { x: args.x2, y: args.y2 }, args.durationMs, step(ctx), args.via);
@@ -246,7 +260,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
     description: 'Presses a phone key such as back, home or notifications, which shows what just arrived. On the phone with the Autark app the keys are wakeup (turns a dark screen on, the lock stays; app 0.3.21+), back, home, recents, notifications (the shade with fresh messages and codes, which phone.ui_tree then reads), quick_settings and enter.',
     inputSchema: { type: 'object', properties: { key: { type: 'string', minLength: 1, maxLength: 40, description: 'Autark app: wakeup, back, home, recents, notifications, quick_settings, enter. Over ADB: back, home, recents, enter, delete, tab, escape, arrows, page_up/page_down or wakeup.' }, serial: SERIAL }, required: ['key'], additionalProperties: false },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' }, waitsOn: 'phone',
+    needs: { gate: 'phone', job: (args) => (leavingKey(String(args.key)) ? 'look' : movingKey(String(args.key)) ? 'use' : undefined), scope: inFront }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Press ${short(args.key)} on the phone`, ctx, movingKey(args.key)),
     async run(args, ctx) {
       const code = await adb.key(args.serial, args.key, step(ctx));
@@ -268,7 +282,11 @@ export function phoneTools(adb: Phone): ToolDef[] {
       additionalProperties: false,
     },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone' }, waitsOn: 'phone',
+    // an open is a use in the app it opens
+    needs: { gate: 'phone', job: (args) => (args.url === undefined ? 'use' : undefined), scope: async (args, ctx) => {
+      const named = { ...(typeof args.package === 'string' && args.package ? { package: args.package } : {}), ...(typeof args.app === 'string' && args.app ? { app: args.app } : {}) };
+      return named.package || named.app ? inApp(args, ctx, named) : undefined;
+    } }, waitsOn: 'phone',
     describe: (args, ctx) => phone(`Open ${short(args.url ?? args.package ?? args.app)} on the phone`, ctx, false), // a link can start an action in an app; tel: only fills the dialer
     async run(args, ctx) {
       if (!args.url && !args.package && !args.app) return failure('Give url, app or package.');
@@ -327,7 +345,7 @@ export function phoneTools(adb: Phone): ToolDef[] {
       serial: SERIAL,
     } },
     category: 'device', remote: true, requires: 'device',
-    needs: { gate: 'phone', more: (args) => typeof args.local === 'string' && (args.action === 'push' || args.action === 'pull')
+    needs: { gate: 'phone', job: (args) => (args.action === 'list' ? 'look' : undefined), more: (args) => typeof args.local === 'string' && (args.action === 'push' || args.action === 'pull')
       ? [{ capability: args.action === 'push' ? 'read' : 'write', path: args.local }] : [] },
     describe: (args, ctx) => phone('Phone files: ' + args.action + ' ' + short(args.path), ctx, args.action !== 'push'),
     async run(args, ctx) {

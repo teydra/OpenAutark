@@ -60,11 +60,25 @@ test('a closed switch asks: a request and a to-do with the choice; "once" lets t
   assert.match((declined as { text: string }).text, /Mia declined "Run: npm install"/);
 });
 
+test('identical pending steps in different runs remain separate', async () => {
+  const h = setup();
+  const a = h.sec.gate(req({ runId: 'run_a' }));
+  const b = h.sec.gate(req({ runId: 'run_b' }));
+  const requests = h.sec.requests();
+  assert.equal(requests.length, 2);
+  h.sec.answer(requests[0].id, 'once');
+  assert.equal((await a).ok, true);
+  assert.equal(h.sec.requests().length, 1);
+  assert.equal(h.sec.requests()[0].id, requests[1].id);
+  h.sec.answer(requests[1].id, 'decline');
+  assert.equal((await b).ok, false);
+});
+
 test('no answer in time: the call ends with my text, the request stays; the late "once" wakes me and lets the same step through once', async () => {
   const h = setup({}, 20);
   const result = await h.sec.gate(req({ taskId: undefined }));
   assert.equal(result.ok, false);
-  assert.match((result as { text: string }).text, /request stays in Mia's to-dos; when they answer, I'm woken and the same step goes through/);
+  assert.match((result as { text: string }).text, /request stays in Mia's to-dos while I keep working in this turn – if they tap "Allow once" meanwhile, I'm woken and the same step goes through – and it ends with my turn/);
   const [request] = h.sec.requests();
   assert.ok(request, 'the request stays');
   h.sec.answer(request.id, 'once');
@@ -72,6 +86,7 @@ test('no answer in time: the call ends with my text, the request stays; the late
   assert.equal(wake.agent_id, 'ag_tom');
   assert.equal(wake.reason, 'answer');
   assert.match(wake.note ?? '', /Mia answered my request "Run: npm install": Allow once/);
+  assert.match(wake.note ?? '', /The same step goes through now – once\./);
   assert.equal((await h.sec.gate(req())).ok, true, 'the grant lets the identical call through');
   const other = await h.sec.gate(req({ fingerprint: 'fp_2' }));
   assert.equal(other.ok, false, 'another call still asks');

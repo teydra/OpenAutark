@@ -27,7 +27,7 @@ import { WorkforceError, type ErrorCode } from '../../shared/errors.ts';
 import { pendingCalls, type PendingCalls } from '../../shared/flow/pending.ts'; // Einfach-Runde 2: the one request/answer block
 import { realTimers } from '../flow/timers.ts';
 import { phoneLink } from './link.ts';
-import type { PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
+import type { PhoneApp, PhoneDriver, PhoneExpect, PhoneOpened, PhoneOpenTarget, PhoneState, PhoneSaid, PhoneShot, PhoneStepOptions, PhoneStroke, PhoneTree } from './driver.ts';
 import { MAX_CLICKABLES, MAX_ELEMENTS, MAX_POINTS, MAX_STROKES, RECORD_SECONDS, RECORD_WAIT_MS, REPLAY_MAX_MS, type Box, type RawRecording } from '../secrets/input-sequence.ts';
 import { renderDump, screenOf, type PhoneDevice, type PhoneNode } from './uiautomator.ts';
 import { BubbleInputs, takesBubble, type BubbleInputDeps } from './bubble-input.ts';
@@ -168,6 +168,20 @@ export class AppPhones implements PhoneDriver {
     }
     const pkg = str(sample.pkg, 200);
     return { serial: device, interactive: sample.interactive, locked: sample.locked, biometric: sample.biometric, ...(sample.wrote === true ? { wrote: true as const } : {}), ...(pkg ? { front: { pkg, title: str(sample.title, 200) } } : {}) };
+  }
+
+  /** The same read-only 'state' step with `place`: it also says whether the front is the home screen and which app an
+   *  open would start, and leaves the person's bubble line for my next wait. An app before that ignores the extra words:
+   *  then a package stands for itself and a name only for itself. */
+  async appFor(serial?: string, open?: { app?: string; package?: string }, step?: PhoneStepOptions): Promise<PhoneApp | undefined> {
+    const named = open?.package ? { package: open.package } : open?.app ? { app: open.app } : {};
+    const seen = await this.ask(this.pick(serial), 'state', { aside: false, place: true, ...named }, step, 6_000) as { pkg?: unknown; title?: unknown; home?: unknown; target?: { pkg?: unknown; title?: unknown } } | undefined;
+    const target = str(seen?.target?.pkg, 200);
+    if (target) return { pkg: target, label: str(seen?.target?.title, 200) };
+    if (open?.package) return { pkg: open.package };
+    if (open?.app) return { pkg: `name:${open.app.trim().toLowerCase()}`, label: open.app.trim() };
+    const pkg = str(seen?.pkg, 200);
+    return pkg ? { pkg, label: str(seen?.title, 200), ...(seen?.home === true ? { home: true as const } : {}) } : undefined;
   }
 
   async uiTree(serial?: string, step?: PhoneStepOptions): Promise<PhoneTree> {

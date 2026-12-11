@@ -8,7 +8,7 @@
 // Owns: these words and which language they come in. Never: reads settings, decides a step or asks anything.
 // The rest of the app is English; only what a person must understand to say yes or no follows their language.
 
-import { SECURITY_LABELS, type ApprovalAnswer, type ApprovalPlace, type SecuritySwitch } from '../model/security-settings.ts';
+import { SECURITY_LABELS, type ApprovalAnswer, type ApprovalPlace, type JobKind, type JobScope, type SecuritySwitch } from '../model/security-settings.ts';
 import { welcomeLanguage } from './welcome-languages.ts';
 
 export type PermissionLang = 'de' | 'en';
@@ -31,10 +31,14 @@ export interface AskAbout {
 
 export interface AskStep extends AskAbout {
   capability: SecuritySwitch;
+  /** A step the person allows once for the whole job (shared/model/security-settings.ts JobKind): the sentence names the job's kind, not the step. */
+  job?: JobKind;
   /** The file or folder the step reaches, by its last name. */
   name?: string;
   folder?: boolean;
   app?: string;
+  /** A 'use' job: the agent's name – the ask says who taps in which app. */
+  who?: string;
   site?: string;
   /** web: a search, or a step in a tab that is open. */
   web?: 'search' | 'tab';
@@ -72,7 +76,8 @@ const SAY: Readonly<Record<PermissionLang, Record<SecuritySwitch, Say>>> = {
     web: (s, name, text) => s.web === 'search' ? (text ? `I want to search the web for “${text}”.` : 'I want to search the web.')
       : name ? `I want to open the website ${name}${s.newSite ? ' for the first time' : ''}.` : 'I want to use a website.',
     computer: (_s, name) => name ? `I want to use the app ${name} on this PC.` : 'I want to use an app on this PC.',
-    phone: () => 'I want to use your phone.',
+    phone: (s) => s.job === 'look' ? 'I want to look at your phone for this job – only read, I tap nothing in your apps.'
+      : s.job === 'use' && s.app ? `${s.who ?? 'The agent'} wants to tap and swipe in ${s.app}.` : 'I want to use your phone.',
     message: (_s, name) => name ? `I want to send a message to someone on ${name}.` : 'I want to send a message to someone.',
     publish: (_s, name) => name ? `I want to publish something on ${name}.` : 'I want to publish something.',
     accounts: () => 'I want to use one of your sign-ins or passwords.',
@@ -91,7 +96,8 @@ const SAY: Readonly<Record<PermissionLang, Record<SecuritySwitch, Say>>> = {
     web: (s, name, text) => s.web === 'search' ? (text ? `Ich möchte im Internet nach „${text}“ suchen.` : 'Ich möchte im Internet suchen.')
       : name ? `Ich möchte die Website ${name}${s.newSite ? ' zum ersten Mal' : ''} öffnen.` : 'Ich möchte eine Website benutzen.',
     computer: (_s, name) => name ? `Ich möchte die App ${name} auf diesem PC benutzen.` : 'Ich möchte eine App auf diesem PC benutzen.',
-    phone: () => 'Ich möchte dein Handy benutzen.',
+    phone: (s) => s.job === 'look' ? 'Ich möchte für diese Aufgabe auf dein Handy schauen – nur lesen, in deinen Apps tippe ich nichts an.'
+      : s.job === 'use' && s.app ? `${s.who ?? 'Der Agent'} möchte in ${s.app} tippen und wischen.` : 'Ich möchte dein Handy benutzen.',
     message: (_s, name) => name ? `Ich möchte jemandem auf ${name} eine Nachricht schicken.` : 'Ich möchte jemandem eine Nachricht schicken.',
     publish: (_s, name) => name ? `Ich möchte etwas auf ${name} veröffentlichen.` : 'Ich möchte etwas veröffentlichen.',
     accounts: () => 'Ich möchte eine deiner Anmeldungen oder Passwörter benutzen.',
@@ -104,11 +110,14 @@ const SAY: Readonly<Record<PermissionLang, Record<SecuritySwitch, Say>>> = {
 };
 
 /** What the gate knows of a step, as the sentence reads it: the file or folder by its last name, the app, the site (a new one says so). */
-export function askStep(req: { ask?: AskAbout; path?: string; app?: string; site?: string; web?: 'search' | 'tab' }, capability: SecuritySwitch, folder: boolean, place?: ApprovalPlace): AskStep {
+export function askStep(req: { ask?: AskAbout; path?: string; app?: string; site?: string; web?: 'search' | 'tab'; job?: JobKind; scope?: JobScope; who?: string }, capability: SecuritySwitch, folder: boolean, place?: ApprovalPlace): AskStep {
   const name = req.path ? req.path.split(/[\\/]/).filter(Boolean).pop() : undefined;
   const site = place?.kind === 'site' ? place.value : req.site;
+  // A phone app's label is its maker's text: no markup, no direction marks, kept short.
+  const inApp = req.scope ? short(req.scope.name.replace(/[`*#<>[\]|‎‏‪-‮⁦-⁩]+/g, '')) : '';
   return {
-    ...req.ask, capability, ...(name ? { name, folder } : {}), ...(capability === 'computer' && req.app ? { app: req.app } : {}),
+    ...req.ask, capability, ...(req.job ? { job: req.job } : {}), ...(name ? { name, folder } : {}), ...(capability === 'computer' && req.app ? { app: req.app } : {}),
+    ...(inApp ? { app: inApp, who: req.who } : {}),
     ...(site ? { site } : {}), ...(req.web ? { web: req.web } : {}), ...(place?.kind === 'site' ? { newSite: true } : {}),
   };
 }
@@ -149,11 +158,11 @@ const GERMAN_LABELS: Readonly<Record<SecuritySwitch, string>> = {
 export const switchLabel = (capability: SecuritySwitch, lang: PermissionLang): string => (lang === 'de' ? GERMAN_LABELS[capability] : SECURITY_LABELS[capability]);
 
 /** An answer as its button says it, and as the to-do and the agent's wake quote it. */
-export function answerWords(request: { capability: SecuritySwitch; place?: ApprovalPlace }, answer: ApprovalAnswer, lang: PermissionLang, placeName?: string): string {
+export function answerWords(request: { capability: SecuritySwitch; place?: ApprovalPlace; job?: JobKind }, answer: ApprovalAnswer, lang: PermissionLang, placeName?: string): string {
   const de = lang === 'de';
   const always = de ? 'Immer' : 'Always';
   switch (answer) {
-    case 'once': return de ? 'Einmal erlauben' : 'Allow once';
+    case 'once': return request.job ? (de ? 'Für diese Aufgabe erlauben' : 'Allow for this job') : de ? 'Einmal erlauben' : 'Allow once';
     case 'setting': return `${always}: ${switchLabel(request.capability, lang)}`;
     case 'place': return `${always}: ${placeName ?? request.place?.value ?? switchLabel(request.capability, lang)}`;
     case 'decline': return de ? 'Nein' : 'No';
@@ -195,3 +204,6 @@ export const DETAILS_WORD = 'Details';
 export const secureNoticeWords = (lang: PermissionLang): { text: string; action: string } => (lang === 'de'
   ? { text: 'Secure mode: Die App fragt dich, bevor das Team mehr tut, als du freigegeben hast.', action: 'Sicherheits-Einstellungen' }
   : { text: 'Secure mode: the app asks you before the team goes beyond what you opened.', action: 'Security settings' });
+
+/** How an ask ends whose job ended first (its run is over, or the app restarted): nobody waits for it any more. */
+export const askEndedWords = (lang: PermissionLang): string => (lang === 'de' ? 'Nicht mehr nötig – die Aufgabe ist zu Ende.' : 'No longer needed – the job has ended.');

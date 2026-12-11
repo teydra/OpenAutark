@@ -256,7 +256,7 @@ export class Registry implements ToolRegistry {
     // company's gate there (devices/tools.ts, builtin/companies.ts).
     let waited: string | undefined; // 09.12.2026: the step was held for the person's permission and allowed – its result says so first
     if (!target) {
-      const early = placedIn.target ? undefined : tool.refusedNow?.(ctx); // before the gate: nobody approves what cannot run
+      const early = placedIn.target ? undefined : tool.refusedNow?.(ctx, input); // before the gate: nobody approves what cannot run
       const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
       if (gated.refused) { report(false); return refuse(gated.refused); }
       waited = gated.note;
