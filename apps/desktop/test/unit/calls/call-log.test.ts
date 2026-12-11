@@ -503,3 +503,41 @@ test('a hang-up or a take clears the wait of a closed connection: nothing ends l
   assert.equal(h.timers.pending(), 0);
   assert.ok(h.record(id).endedAt !== undefined);
 });
+
+/** 3.1.237: a call of the person's phone in which nobody speaks – only the phone's link is closed and dialed again. */
+function silentPhoneCall(t: { after(fn: () => void): void }) {
+  const table = s1Table(); calls(table);
+  const f = rpcFixture({ table }); t.after(f.cleanup);
+  f.org.add(agent('ag_jonas', 'Jonas'));
+  const timers = fakeTimers();
+  createCalls(f.services as RuntimeServices, { voice: fakeVoice(() => '').opener, timers });
+  t.after(() => stopCalls(f.services));
+  const chat = f.chats.create({ agentIds: ['ag_jonas'], createdBy: HUMAN_ID });
+  const record = (id: string) => f.chats.messages(chat.id, { limit: 20 }).map((m) => callRecord(m)).find((call) => call?.id === id)!;
+  return { f, timers, chat, record, link: new TestClient(f.server, PHONE) };
+}
+
+test('rpc: a phone\'s new connection takes its silent call up – no spoken line, no calls.start – and the call outlives the grace', async (t) => {
+  const s = silentPhoneCall(t);
+  const { callId } = await s.link.call<{ callId: string }>('calls.start', { conversationId: s.chat.id });
+  s.link.detach(); // the app killed the direct link that did not answer within 2 s ...
+  assert.equal(s.timers.pending(), 1, 'the call waits for the phone');
+  const again = new TestClient(s.f.server, PHONE); // ... and dialed again at once; it sends nothing into the call
+  assert.equal(s.timers.pending(), 0, 'the new connection took the leg up');
+  s.timers.run(); // 30 s and 1 ms of silence later
+  assert.equal(s.record(callId).endedAt, undefined, 'the call is still running');
+  again.detach(); // the phone leaves for good
+  s.timers.run();
+  assert.ok(s.record(callId).endedAt !== undefined, 'the last connection of the device closing still ends the call after the grace');
+});
+
+test('rpc: a phone that never comes back leaves its call after the grace; another device\'s new connection does not keep it', async (t) => {
+  const s = silentPhoneCall(t);
+  const { callId } = await s.link.call<{ callId: string }>('calls.start', { conversationId: s.chat.id });
+  s.link.detach();
+  const other = new TestClient(s.f.server, { kind: 'device', deviceId: 'dev_other' }); // a different device connects: not this leg's link
+  assert.equal(s.timers.pending(), 1, 'still waiting for the phone');
+  s.timers.run();
+  assert.ok(s.record(callId).endedAt !== undefined, 'the grace is over: the call ends');
+  other.detach();
+});

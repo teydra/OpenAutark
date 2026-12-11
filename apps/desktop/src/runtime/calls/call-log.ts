@@ -22,7 +22,7 @@ import { CALL_LINES, callHolder, callMember, callRecord, callState, type CallDev
 import { askedKind, attachOrRefuse, heldBy, quietHolder, quietLegs, type AttachKind } from './call-attach.ts';
 import { admit, isRunning, runningCall, type ListedCall } from './call-door.ts';
 import { holderLeave, leaveChat, leaveEnds, notedLeave } from './leave-rule.ts';
-import { legOf, liveLeg, release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
+import { legOf, legsOfKey, liveLeg, release, setShare, sharesOf, type Guest, type Member, type OpenCall } from './call-members.ts';
 import { realTimers, type Timers } from '../flow/timers.ts';
 import { endLeftOpen, keepOpenRow } from './open-rows.ts';
 import type { CallShare, CallShareKind } from '../../shared/model/call-share.ts';
@@ -44,11 +44,9 @@ export interface Taken { callId: string; holder: string; answered: boolean; reco
 export interface Attached { kind: AttachKind; callId: string; holder: string; taken?: Taken }
 
 export class CallLog {
-  private readonly services: () => RuntimeServices;
-  private readonly calls = new Map<string, OpenCall>();
+  private readonly services: () => RuntimeServices; private readonly calls = new Map<string, OpenCall>();
   /** Owner 19.11.2026: calls another PC holds that devices of this PC joined. */
-  private readonly guests = new Map<string, Guest>();
-  private readonly listening: Array<() => void>; private readonly timers: Timers;
+  private readonly guests = new Map<string, Guest>(); private readonly listening: Array<() => void>; private readonly timers: Timers;
   /** Devices that went out of a call – taken over, or left with calls.end ('<callId> <key>', newest last, bounded): a late line of theirs is a line of it, never the device again. */
   private gone: string[] = [];
   /** Who is told that a call of this PC ended (the call voice's hand-over; `handOver` false: it left this PC another way). */
@@ -286,9 +284,8 @@ export class CallLog {
   }
 
   /** A device of this PC in a call: its connection closing makes it leave – after the grace of call-members.ts. */
-  private member(callId: string, device: CallDevice, signal?: AbortSignal): Member {
-    return legOf(device, signal, () => { try { this.end(callId, device.key, true); } catch { /* it is out already */ } }, this.timers);
-  }
+  private member = (callId: string, device: CallDevice, signal?: AbortSignal): Member =>
+    legOf(device, signal, () => { try { this.end(callId, device.key, true); } catch { /* it is out already */ } }, this.timers);
 
   /** 3.1.182: the device with the person's sound hung up – their quiet legs leave with it (a drop hands on instead). */
   private hushOut(call: OpenCall): void {
@@ -355,10 +352,13 @@ export class CallLog {
     if (now && leaveEnds(notedLeave(now, noted), leaveChat(this.s, call.conversationId))) this.end(call.id);
   }
 
+  /** 3.1.237: `deviceKey` of this PC has a new connection (rpc/server.ts attach): its legs that wait out their grace go on with it, speaking or not. */
+  relinked(deviceKey: string, signal: AbortSignal): void { for (const member of legsOfKey(deviceKey, [...this.calls.values(), ...this.guests.values()])) member.relink?.(signal); }
+
   /** Team-Call: the holder's device is back in a call it left while other people stayed (holderOut): its connection counts again. */
   private again(callId: string, device: CallDevice, signal?: AbortSignal): void {
     const call = this.calls.get(callId);
-    for (const member of [...(call ? [call.holder, ...call.joined] : []), ...(this.guests.get(callId)?.members ?? [])]) if (member.device.key === device.key) member.back?.(signal); // 3.1.237: its new connection takes the call up
+    for (const member of legsOfKey(device.key, [call, this.guests.get(callId)])) member.back?.(signal); // 3.1.237: its new connection takes the call up
     if (!call || call.holder.device.key !== device.key || !this.record(call.conversationId, callId)?.holderOut) return;
     call.holder.off();
     call.holder = this.member(callId, device, signal);
