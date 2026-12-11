@@ -74,7 +74,7 @@ test('a security approval: the notice opens the to-do with its choice, "Allow on
 
   // The notice, while the person is in the chat: Open leads to the to-do.
   // The notice says the plain sentence (3.4.26), not the raw command.
-  const line = page.locator('.status-note', { hasText: /run a command/i }).first();
+  const line = page.locator('.status-note', { hasText: /run echo on this PC/i }).first();
   await line.waitFor({ timeout: 20_000 });
   await shot('approval-01-notice');
   await line.getByRole('button', { name: 'Open', exact: true }).click();
