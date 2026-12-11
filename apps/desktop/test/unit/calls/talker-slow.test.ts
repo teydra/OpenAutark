@@ -11,7 +11,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
-import { LATE_LINE, SLOW_LINE, lateNote, localNote, slowNote } from '../../../src/runtime/calls/no-lane.ts';
+import { LATE_LINE, SLOW_LINE, lateNote, slowNote } from '../../../src/runtime/calls/no-lane.ts';
 import { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice, type FakeSaid } from './voice-fake.ts';
@@ -37,7 +37,7 @@ function setup(answer: (input: string, index: number) => FakeSaid, route?: { mod
   };
   const rows = () => h.chats.messages(chat.id, { limit: 50 });
   const program = () => rows().filter((m) => m.authorKind === 'system' && m.kind === 'text').map((m) => [m.authorId, m.body, m.meta.call?.id]);
-  const card = () => rows().filter((m) => m.kind === 'status' && m.meta.status?.type === 'note' && /^Free voice: its model/.test(m.meta.status.text)).map((m) => [m.authorId, m.meta.status?.text, m.meta.status?.details?.callId]);
+  const card = () => rows().filter((m) => m.kind === 'status' && m.meta.status?.type === 'note' && /^Free voice: its /.test(m.meta.status.text)).map((m) => [m.authorId, m.meta.status?.text, m.meta.status?.details?.callId]);
   const voice = () => rows().filter((m) => m.meta.call?.voice === 'talker').map((m) => m.body);
   return { ...h, chat, callId, talker, fake, say, program, card, voice, rows };
 }
@@ -101,14 +101,12 @@ test('a model that fails with an error (a local model out of memory): the call h
   assert.deepEqual(h.wakeRows().map((wake) => wake.agent_id), ['ag_ben'], 'the agent answers in the chat');
 });
 
-test('a local model slow to its first word: the card says once that it runs on this PC', async () => {
+test('a local model slow to its first word: the card names it in the one slow note', async () => {
   const h = setup(() => ({ stream: 'Ja, gern.', then: 'late', ms: SLOW + 40 }), { model: 'llama3.2:3b', local: true });
-  const note = () => h.rows().filter((m) => m.kind === 'status' && m.meta.status?.text === localNote('llama3.2:3b'));
   h.say('Hörst du mich?');
   await after(SLOW + 100);
-  assert.equal(note().length, 1);
-  assert.equal(note()[0].meta.status?.details?.callId, h.callId);
-  assert.equal(localNote('llama3.2:3b'), 'Free voice: answers with a local model (llama3.2:3b) on this PC – can be slow.');
+  assert.deepEqual(h.card(), [['ag_ben', slowNote(SLOW, 'llama3.2:3b'), h.callId]]);
+  assert.match(slowNote(SLOW, 'llama3.2:3b'), /^Free voice: its local model \(llama3\.2:3b\) has said nothing for \d+ s – still waiting\.$/);
 });
 
 test('a plan or key model slow to its first word: the card does not name a local model', async () => {

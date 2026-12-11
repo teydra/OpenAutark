@@ -48,7 +48,7 @@ import type { ChatOpener, KeptChat } from '../decision/engine-runner.ts';
 import { CALL_WAKE, handOver } from './call-hand-over.ts';
 import { CALL_END_MS, endVerdict } from './call-end.ts';
 import { liveOf } from './live/live-wiring.ts';
-import { LATE_LINE, SLOW_LINE, lateNote, localNote, noLane, noteOnCard, sayNoLane, slowNote, tellCall } from './no-lane.ts';
+import { LATE_LINE, SLOW_LINE, lateNote, noLane, sayNoLane, slowNote, tellCall } from './no-lane.ts';
 import { VOICE_CUT_OFF, voiceAskAgain, voiceAloudNote, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
 import { readVoice, sayableSoFar, sentencesDone, type VoiceAnswer } from './voice-text.ts';
 import { VoiceRow } from './voice-row.ts';
@@ -90,7 +90,7 @@ interface Live {
   chat: KeptChat;
   lines: Message[];
   /** What the voice takes in besides the person's lines – a run of the agent that ended, a quiet line of its work – until it answered them. */
-  notes: string[]; localTold?: boolean; // localTold: the card said the voice's model is local
+  notes: string[];
   /** What the agents' work said aloud in the call's chat: it comes with the voice's next input and starts no answer itself. */
   aloud: string[];
   /** The runs and lines already told (a run is announced more than once as it settles; a run whose answer was read aloud is told). */
@@ -242,7 +242,7 @@ export class CallTalker {
     const before = !lines.length ? [] : entry.again ? [voiceAskAgain(entry.team !== undefined)] : entry.cutOff ? [VOICE_CUT_OFF] : [];
     const input = [...aloud, ...notes, ...before, ...(lines.length ? [voiceLine(this.s, lines)] : [])].join('\n\n');
     const limitMs = this.deps.timeoutMs ?? TALKER_TIMEOUT_MS, slowMs = this.deps.slowMs ?? TALKER_SLOW_MS, begun = Date.now(); // chat.say's deadline is the ask's one limit
-    const slow = setTimeout(() => { if (lines.length && !raw && !this.stopped && entry.seq === run && this.calls.get(entry.conversationId) === entry) { tellCall(this.s, entry, SLOW_LINE, slowNote(slowMs)); this.sayLocal(entry); } }, slowMs);
+    const slow = setTimeout(() => { if (lines.length && !raw && !this.stopped && entry.seq === run && this.calls.get(entry.conversationId) === entry) { const route = quiet(() => entry.chat.route?.(), undefined); tellCall(this.s, entry, SLOW_LINE, slowNote(slowMs, route?.local ? route.model : undefined)); } }, slowMs);
     const said = await entry.chat.say({ input, signal: controller.signal, deadlineMs: limitMs, onText, onRestart })
       .catch((error: unknown) => { failed = error; return undefined; }).finally(() => clearTimeout(slow));
     if (this.stopped || entry.seq !== run) { this.keep(row, spoken, true); return; } // a newer line asked again: that run answers these too
@@ -296,11 +296,6 @@ export class CallTalker {
     await this.passOn(entry, lines, answer, who.id);
   }
 
-  /** The card says once per call that the voice's model is a local one (never throws). */
-  private sayLocal(entry: Live): void {
-    const route = quiet(() => entry.chat.route?.(), undefined);
-    if (route?.local && !entry.localTold) { entry.localTold = true; noteOnCard(this.s, entry, localNote(route.model)); }
-  }
   /** The words into the voice's row – growing while it writes, final when the answer ends; false when the row could not be stored. */
   private keep(row: VoiceRow, text: string, done = false, model?: string): boolean {
     try {
