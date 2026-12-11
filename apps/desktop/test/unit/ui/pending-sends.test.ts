@@ -138,6 +138,7 @@ test('a refusal gives the line back: into an empty field as typed, beside newer 
   assert.equal(await send('ch_no'), false);
   assert.deepEqual(shown('ch_no'), [], 'the line left the outbox');
   assert.deepEqual([draftFor('ch_no').peek().text, draftFor('ch_no').peek().replyTo], ['first note', 'msg_quoted0000001']);
+  assert.equal(draftFor('ch_no').peek().notSent, 'Not sent: refused. Your message is back in the field.', '3.1.185: one plain line stays above the field – no toast that vanishes');
   assert.ok(calls.at(-1)!.speech, 'it went out as dictated');
   assert.equal(dictatedDrafts.value.has('ch_no'), true, 'and is dictated text again in the field: the next Send says so too');
   updateDraft('ch_no', { text: 'second' });
@@ -145,6 +146,51 @@ test('a refusal gives the line back: into an empty field as typed, beside newer 
   updateDraft('ch_no', { text: 'typed meanwhile' });
   await sending;
   assert.equal(draftFor('ch_no').peek().text, 'typed meanwhile\n\nsecond', 'nothing the person typed is written over');
+  assert.ok(draftFor('ch_no').peek().notSent, 'the refused second line says so too');
+  answer = echo('ch_no');
+  assert.equal(await send('ch_no'), true);
+  assert.equal(draftFor('ch_no').peek().notSent, undefined, 'sending again clears the line');
+});
+
+test('3.1.185: an unexpected failure while connected is no refusal – the line waits and nothing is given back', async () => {
+  messagesFor('ch_boom').value = [];
+  answer = async () => { throw new TypeError('boom'); };
+  updateDraft('ch_boom', { text: 'keep waiting' });
+  assert.equal(await send('ch_boom'), false);
+  assert.deepEqual(shown('ch_boom'), ['keep waiting [waiting]']);
+  assert.equal(draftFor('ch_boom').peek().text, '');
+  assert.equal(draftFor('ch_boom').peek().notSent, undefined);
+  answer = echo('ch_boom');
+  await reconnect();
+  assert.deepEqual(shown('ch_boom'), ['keep waiting'], 'and it goes by itself');
+});
+
+test('3.1.185: a held piece over 20 MB is a refusal – the text and the piece come back with the reason, no clock that never ends', async () => {
+  messagesFor('ch_big').value = [];
+  const held = await takeStore.hold(new Blob([new Uint8Array(21 * 1024 * 1024)], { type: 'audio/webm' }), 'Recording.webm', 'ch_big');
+  updateDraft('ch_big', { text: 'long dictation', attachments: [heldAttachment(held)] });
+  const before = calls.length;
+  assert.equal(await send('ch_big'), false);
+  assert.equal(calls.length, before, 'it never reached messages.send');
+  assert.deepEqual(shown('ch_big'), [], 'the line left the outbox');
+  assert.equal(draftFor('ch_big').peek().text, 'long dictation');
+  assert.equal(draftFor('ch_big').peek().attachments.length, 1, 'the piece is a held chip in the field again');
+  assert.equal(draftFor('ch_big').peek().notSent, 'Not sent: Recording.webm is larger than 20 MB. Your message is back in the field.');
+  for (const piece of await takeStore.list()) await takeStore.drop(piece.key); // the person's field holds it now; this test leaves the store as it found it
+});
+
+test('3.1.185: the line above the field is short and plain: a chat that is gone, a chat you cannot write in, a long reason cut', async () => {
+  for (const [chat, error, words] of [
+    ['ch_gone', new RpcError({ code: 'not_found', message: 'Conversation ch_gone not found in table conversations' }), 'this chat is gone'],
+    ['ch_deny', new RpcError({ code: 'forbidden', message: 'permission check failed: role viewer' }), "you can't write in this chat"],
+    ['ch_long', new RpcError({ code: 'bad_request', message: 'x'.repeat(300) }), 'x'.repeat(120)],
+  ] as const) {
+    messagesFor(chat).value = [];
+    answer = async () => { throw error; };
+    updateDraft(chat, { text: 'try' });
+    assert.equal(await send(chat), false);
+    assert.equal(draftFor(chat).peek().notSent, `Not sent: ${words}. Your message is back in the field.`);
+  }
 });
 
 test('a line still being transcribed shows, then goes under the same id', async () => {
