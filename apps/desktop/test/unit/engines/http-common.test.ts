@@ -118,6 +118,20 @@ test('postJson: redirect:error, safe errors for network failure, abort and HTTP 
     (error: unknown) => error instanceof HttpEngineError && error.data.code === 'rate_limited' && error.data.retryAfterMs === 3000 && !JSON.stringify(error.data).includes('sk-secret'));
 });
 
+test('postJson: a refusal before generation or no connection is marked sent:false; a 5xx, a timeout or a broken stream may be billed and is not', async () => {
+  const sentOf = async (fetchFn: () => Promise<Response>) => {
+    try { await postJson(fetchFn, 'http://x', {}, {}, new AbortController().signal); } catch (error) { return (error as HttpEngineError).data.details?.sent; }
+    return 'no error';
+  };
+  for (const status of [400, 401, 402, 403, 429]) assert.equal(await sentOf(async () => new Response('{}', { status })), false, `HTTP ${status}`);
+  for (const status of [500, 503, 529]) assert.equal(await sentOf(async () => new Response('{}', { status })), undefined, `HTTP ${status}`);
+  assert.equal(await sentOf(async () => { throw new TypeError('fetch failed'); }), false, 'nothing reached the provider');
+  assert.equal(await sentOf(async () => { throw new DOMException('timed out', 'TimeoutError'); }), undefined, 'a slow server may have the request');
+  await assert.rejects(collect(streamOf(['data: {"n":1}\n\n', new TypeError('terminated')])), (error: unknown) => error instanceof HttpEngineError && error.data.details?.sent === undefined, 'a stream that broke after it started');
+  const quoted = await postJson(async () => new Response('{"error":{"message":"no"}}', { status: 401 }), 'http://x', {}, {}, new AbortController().signal, undefined, {}).then(() => undefined, (error: HttpEngineError) => error.data.details);
+  assert.deepEqual([quoted?.keyRefused, quoted?.sent], [true, false], 'a connection test too');
+});
+
 test('redact: removes keys of 8+ chars only', () => {
   assert.equal(redact('echo sk-12345678 and sk-12345678', 'sk-12345678'), 'echo [redacted] and [redacted]');
   assert.equal(redact('short key abc', 'abc'), 'short key abc');

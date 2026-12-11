@@ -128,8 +128,13 @@ async function readChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promi
  */
 export function noAnswer(message: string, cause: unknown): HttpEngineError {
   const slow = cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
-  return new HttpEngineError({ code: 'unavailable', message, ...(slow ? {} : { details: { unreachable: true } }) });
+  return new HttpEngineError({ code: 'unavailable', message, ...(slow ? {} : { details: { unreachable: true, sent: false } }) });
 }
+
+/** The statuses a provider answers before it generates anything (wrong key, no credit, a limit, a refused request): nothing was billed. A 5xx or a stream that broke later may have been. */
+const REFUSED_BEFORE_GENERATION = new Set([400, 401, 402, 403, 429]);
+/** 3.4.63 (Felix's SHOULD on #570): `details.sent: false` – the one marker (acp/turn.ts too) that models.ask reads as "not billed". */
+const notSent = (status: number, data: WorkforceErrorData): WorkforceErrorData => (REFUSED_BEFORE_GENERATION.has(status) ? { ...data, details: { ...data.details, sent: false } } : data);
 
 /** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. `local`: the server whose too small context a refusal may name; `quote`: a connection test, which shows the provider's words (`details.providerSaid`). */
 export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer, quote?: { key?: string }): Promise<Response> {
@@ -141,9 +146,9 @@ export async function postJson(fetchFn: FetchFn, url: string, headers: Record<st
     throw noAnswer('Could not reach the model. Check the connection before retrying.', error);
   }
   if (response.ok) return response;
-  if (!quote) throw new HttpEngineError(await refusal(response, local));
+  if (!quote) throw new HttpEngineError(notSent(response.status, await refusal(response, local)));
   const text = await peek(response);
-  const data = await refusal(new Response(text, { status: response.status, headers: response.headers }), local);
+  const data = notSent(response.status, await refusal(new Response(text, { status: response.status, headers: response.headers }), local));
   const said = providerSaid(text, quote.key);
   throw new HttpEngineError(said ? { ...data, details: { ...data.details, providerSaid: said } } : data);
 }

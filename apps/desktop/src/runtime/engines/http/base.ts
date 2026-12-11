@@ -227,10 +227,10 @@ export abstract class HttpEngine implements Engine {
       key = await this.deps.apiKey(input.account);
     } catch (error) {
       // 11.12.2026 (follow-up to #596): a card or payment entry as the key fails like a refused one (accounts/failure.ts → key_refused); nothing was read or sent
-      if (isCardKeyRefusal(error)) return { text: '', stop: 'error', error: { code: 'unavailable', message: error.message, details: { keyRefused: true } } };
-      return { text: '', stop: 'error', error: { code: 'bad_request', message: error instanceof Error ? error.message : 'Invalid connection.' } };
+      if (isCardKeyRefusal(error)) return { text: '', stop: 'error', error: { code: 'unavailable', message: error.message, details: { keyRefused: true, sent: false } } };
+      return { text: '', stop: 'error', error: { code: 'bad_request', message: error instanceof Error ? error.message : 'Invalid connection.', details: { sent: false } } };
     }
-    if (!key && this.keyRequired(input.account)) return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Add an API key for this connection.' } };
+    if (!key && this.keyRequired(input.account)) return { text: '', stop: 'error', error: { code: 'unavailable', message: 'Add an API key for this connection.', details: { sent: false } } };
     const names = new ToolNames(input.tools);
     const usage = new TurnUsage();
     const texts: string[] = [];
