@@ -118,6 +118,24 @@ test('postJson: redirect:error, safe errors for network failure, abort and HTTP 
     (error: unknown) => error instanceof HttpEngineError && error.data.code === 'rate_limited' && error.data.retryAfterMs === 3000 && !JSON.stringify(error.data).includes('sk-secret'));
 });
 
+test('postJson: a refusal before generation or a connection never made (DNS, refused, no route, TLS) is marked sent:false; a reset after the body went out, a 5xx, a timeout or a broken stream may be billed and is not', async () => {
+  const sentOf = async (fetchFn: () => Promise<Response>) => {
+    try { await postJson(fetchFn, 'http://x', {}, {}, new AbortController().signal); } catch (error) { return (error as HttpEngineError).data.details?.sent; }
+    return 'no error';
+  };
+  for (const status of [400, 401, 402, 403, 429]) assert.equal(await sentOf(async () => new Response('{}', { status })), false, `HTTP ${status}`);
+  for (const status of [500, 503, 529]) assert.equal(await sentOf(async () => new Response('{}', { status })), undefined, `HTTP ${status}`);
+  const failed = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error(code), { code }) });
+  for (const code of ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID']) assert.equal(await sentOf(async () => { throw failed(code); }), false, `${code}: no connection was ever made`);
+  assert.equal(await sentOf(async () => { throw Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }); }), false, 'streamFetch: the code on the error itself');
+  for (const code of ['ECONNRESET', 'UND_ERR_SOCKET']) assert.equal(await sentOf(async () => { throw failed(code); }), undefined, `${code}: the body may have gone out – unknown`);
+  assert.equal(await sentOf(async () => { throw new TypeError('fetch failed'); }), undefined, 'no code: we do not know, so unknown');
+  assert.equal(await sentOf(async () => { throw new DOMException('timed out', 'TimeoutError'); }), undefined, 'a slow server may have the request');
+  await assert.rejects(collect(streamOf(['data: {"n":1}\n\n', new TypeError('terminated')])), (error: unknown) => error instanceof HttpEngineError && error.data.details?.sent === undefined, 'a stream that broke after it started');
+  const quoted = await postJson(async () => new Response('{"error":{"message":"no"}}', { status: 401 }), 'http://x', {}, {}, new AbortController().signal, undefined, {}).then(() => undefined, (error: HttpEngineError) => error.data.details);
+  assert.deepEqual([quoted?.keyRefused, quoted?.sent], [true, false], 'a connection test too');
+});
+
 test('redact: removes keys of 8+ chars only', () => {
   assert.equal(redact('echo sk-12345678 and sk-12345678', 'sk-12345678'), 'echo [redacted] and [redacted]');
   assert.equal(redact('short key abc', 'abc'), 'short key abc');
