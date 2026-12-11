@@ -10,6 +10,7 @@ import { recoverDepends } from './depends.ts';
 import { tell } from './give.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { ownerOf } from '../../shared/model/tasks.ts';
+import { describeTask, taskRefs } from '../wakes/fresh.ts';
 
 export function nextFollowUp(now: number, zone: string): number {
   return wallTime(addDays(wallOf(now, zone).date, 1), 9 * 60, zone);
@@ -66,7 +67,8 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
     try {
       const [first] = tasks;
       const single = tasks.length === 1;
-      const note = 'Follow up on ' + tasks.map((task) => `"${excerpt(task.title, 80)}" (${task.id}): ${excerpt(task.waitingOn!.why, 100)}`).join('; ');
+      const words = 'Follow up on ' + tasks.map(describeTask).join('; '); // the person's card: its words now
+      const note = `Follow up on ${taskRefs(tasks.map((task) => ({ id: task.id, status: 'waiting' as const })))}`; // an agent's wake: read again at delivery (wakes/fresh.ts)
       // Record the delivery and the durable wake in the same SQLite transaction; a restart cannot enqueue it again.
       const marked = s.db.tx(() => {
         const changes = tasks.map((task) => t.mutate(task.id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, followedUp: true }; }));
@@ -74,7 +76,7 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
         return changes;
       });
       for (const task of marked) t.emit(task);
-      if (first.assigneeKind === 'human') tell(s, owner, { kind: 'todo', title: 'Task follow-up', body: excerpt(note, 240), ...(single ? { taskId: first.id } : {}) });
+      if (first.assigneeKind === 'human') tell(s, owner, { kind: 'todo', title: 'Task follow-up', body: excerpt(words, 240), ...(single ? { taskId: first.id } : {}) });
     } catch (error) {
       s.log?.warn('could not deliver a task follow-up', { owner, error: String(error) });
       next = Math.min(next ?? now + 60_000, now + 60_000);

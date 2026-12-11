@@ -46,7 +46,7 @@ test('a lead gives and rests; the receiver forgets the mark, is asked after half
   await flush();
   const checkIn = checkInOf(h.services.wakes, 'ag_tom');
   assert.equal(checkIn?.at, h.clock.now() + 30 * MIN, 'asked after half an hour');
-  assert.match(checkIn!.note, new RegExp(`^Still open with nothing set to bring me back: ${task.id} "Write the release notes"`));
+  assert.match(checkIn!.note, new RegExp(`^Still open with nothing set to bring me back: \\[\\[tasks 3 ${task.id}:open\\]\\]`)); // a reference: its title is read at delivery
 
   // The check-in wakes Tom on the task; he finishes it and rests.
   h.clock.advance(checkIn!.at - h.clock.now());

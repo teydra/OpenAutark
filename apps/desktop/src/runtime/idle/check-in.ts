@@ -18,6 +18,7 @@ import type { RuntimeServices, Wake, WakeQueue } from '../contracts.ts';
 import { ORIGINS } from '../../shared/model/origin.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
+import { taskRefs } from '../wakes/fresh.ts';
 import { KvRepo } from '../store/kv.ts';
 import type { Loop } from './loops.ts';
 
@@ -88,16 +89,6 @@ export function endCheckIn(wakes: WakeQueue, agentId: string): void {
   try { wakes.cancelKey?.(agentId, CHECK_IN_KEY); } catch { /* the check-in stays: one extra look is harmless */ }
 }
 
-/** One loop in a few words: a task by id and title, an unanswered line by who and where. */
-export function loopWords(loop: Loop): string {
-  return loop.kind === 'task' ? `${loop.id} "${excerpt(loop.title, 80)}"` : `${loop.who}'s line in ${loop.chatId}, unanswered`;
-}
-
-/** The first SHOWN loops, then "(+n more)". */
-function listed(loops: readonly Loop[]): string {
-  const more = loops.length - SHOWN;
-  return `${loops.slice(0, SHOWN).map(loopWords).join('; ')}${more > 0 ? ` (+${more} more)` : ''}`;
-}
 
 const NO_MARK = 'My last turn ended without <idle/> and nothing has brought me back since. I go on where I stopped; what waits on someone or something I park (tasks.update waiting/until, tasks.remind at); if nothing is left I answer only <idle/>.';
 
@@ -118,9 +109,10 @@ export function checkInNote(input: { loops: readonly Loop[]; asks: number; idle?
   const parts: string[] = [];
   if (input.failed) parts.push(failedWords(input.error));
   if (line?.kind === 'line') parts.push(`${line.who} wrote to me in ${line.chatId} and my last turn sent no answer: I answer now with a <chat to="${line.chatId}"> block.`);
-  if (tasks.length) parts.push(`Still open with nothing set to bring me back: ${listed(tasks)}. Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
+  // 23.1.110: the tasks stand as references – their titles are read when the check-in is delivered (wakes/fresh.ts), not now
+  if (tasks.length) parts.push(`Still open with nothing set to bring me back: ${taskRefs(tasks.map((task) => ({ id: task.id, status: 'open' as const })), SHOWN)}. Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
   if (!parts.length) parts.push(NO_MARK);
   else if (input.idle && !input.failed) parts[0] = `I wrote <idle/>, but ${parts[0].startsWith('Still') ? `s${parts[0].slice(1)}` : parts[0]}`;
   const nth = input.asks + 1;
-  return `${parts.join(' ')}${nth >= 2 ? ` (check-in ${nth} of ${MAX_ASKS})` : ''}`;
+  return `${parts.join('\n\n')}${nth >= 2 ? ` (check-in ${nth} of ${MAX_ASKS})` : ''}`;
 }

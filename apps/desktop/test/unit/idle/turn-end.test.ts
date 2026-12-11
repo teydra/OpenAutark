@@ -89,12 +89,12 @@ test('<idle/> over open work does not end it: the check-in names the task – an
   assert.equal(h.executor.last().request.taskId, task.id, 'giving it woke me on it');
   await h.end({ idle: true });
   assert.equal(h.checkIn()?.at, h.clock.now() + 30 * MIN);
-  assert.equal(h.checkIn()?.note, `I wrote <idle/>, but still open with nothing set to bring me back: ${task.id} "Send the invoices". Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
+  assert.equal(h.checkIn()?.note, `I wrote <idle/>, but still open with nothing set to bring me back: [[tasks 3 ${task.id}:open]]. Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
   assert.equal(h.row()?.taskId, task.id, 'on the task of the turn');
 
   await h.line('Are they out?');
   await h.end({ idle: true, unanswered: h.chat.id });
-  assert.equal(h.checkIn()?.note, `I wrote <idle/>, but Lena wrote to me in ${h.chat.id} and my last turn sent no answer: I answer now with a <chat to="${h.chat.id}"> block. Still open with nothing set to bring me back: ${task.id} "Send the invoices". Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
+  assert.equal(h.checkIn()?.note, `I wrote <idle/>, but Lena wrote to me in ${h.chat.id} and my last turn sent no answer: I answer now with a <chat to="${h.chat.id}"> block.\n\nStill open with nothing set to bring me back: [[tasks 3 ${task.id}:open]]. Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
 
   h.tasks.update(task.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'the bank details' } }, 'ag_tom');
   await h.line('Thanks.');
