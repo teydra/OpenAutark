@@ -17,6 +17,10 @@
 // `whole` is the same pool as if every enabled account were healthy and nothing excluded (a used-up plan included, paying
 // keys still not while paid use is off): what Auto would choose when everything runs, so a choice made only because a model
 // cannot run now is known as a stand-in (router.ts).
+// 11.12.2026 (task 3.1.217: a free Gemini key for images only): what Auto picks from – `entries`, `whole` and the prompt
+// shortlist – leaves out an account whose settings.json entry declares uses for its models unless the model declares this
+// route's use (work for agents, decision for runtime helper calls; provider-entries.ts servesAuto, as for media and
+// realtime voice). A model chosen on purpose – a pin, the Settings use, a model named for a turn – runs it all the same.
 // Owns: these filters, their order and why a single model is unusable (for pins).
 // Never: scores or picks a model, reads the policy itself, or changes state.
 
@@ -26,6 +30,8 @@ import type { EffectivePolicy } from './policies.ts';
 import { NEVER, strengthOf, tierRank, unmetNeed, withinTiers, type Tier } from './score.ts';
 import { compareVersions, familyOf } from '../models/family.ts';
 import { paidAllowed, paidCause, type PaidCause } from '../accounts/paid-lock.ts';
+import { servesAuto, type ProviderEntries } from '../../shared/model/provider-entries.ts';
+import type { ModelUse } from '../../shared/model/models-uses.ts';
 
 export interface PoolInput {
   s: RuntimeServices;
@@ -38,6 +44,8 @@ export interface PoolInput {
   exclude?: ReadonlySet<string>;
   /** Positive proof from the complete, scoped catalog for this route. */
   plansExhausted?: () => boolean;
+  /** The use Auto serves: agents' work (default) or runtime helper calls' decisions (servesAuto). */
+  use?: Extract<ModelUse, 'work' | 'decision'>;
 }
 
 export interface PoolEntry { model: ModelInfo; accounts: Account[] }
@@ -75,7 +83,7 @@ export function runnableAccounts(s: Pick<RuntimeServices, 'accounts'>, model: Mo
 
 /** Read availability and the paid-use lock once per model. The same account rules apply to picking a
  * route (including splits), the prompt shortlist, and the comparison tool's diagnostics. */
-export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = new Set(), plansExhausted?: () => boolean) {
+export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = new Set(), plansExhausted?: () => boolean, use: ModelUse = 'work') {
   const allowPaid = paidAllowed(s.settings);
   const now = s.clock.now();
   let plans: boolean | undefined; // 3.4.47: read once, only when a prepaid-only credits key asks
@@ -93,7 +101,15 @@ export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = n
   };
   const accountsFor = (model: ModelInfo): Account[] => healthy(model).filter((account) => !cost(model, account));
   const lockedFor = (model: ModelInfo) => healthy(model).flatMap((account) => { const cause = cost(model, account); return cause ? [{ account, cause }] : []; });
-  return { healthy, accountsFor, lockedFor, allowPaid, now };
+  const entries = providerEntries(s);
+  const serves = (model: ModelInfo, account: Account) => servesAuto(account, entries, use, model.model);
+  /** What Auto may pick: accountsFor without an account whose entry keeps this model to other uses. */
+  const autoFor = (model: ModelInfo): Account[] => accountsFor(model).filter((account) => serves(model, account));
+  return { healthy, accountsFor, autoFor, serves, lockedFor, allowPaid, now };
+}
+
+function providerEntries(s: Pick<RuntimeServices, 'settings'>): ProviderEntries | undefined {
+  try { return s.settings.get().providers; } catch { return undefined; }
 }
 
 /**
@@ -127,7 +143,7 @@ export function availableEntries(models: readonly ModelInfo[], accountsFor: (mod
 export function buildPool(input: PoolInput): Pool {
   const { s, category, policy, needs, minTier } = input;
   const exclude = input.exclude ?? new Set<string>();
-  const { accountsFor, lockedFor, allowPaid, now } = modelAccess(s, exclude, input.plansExhausted);
+  const { accountsFor, autoFor, serves, lockedFor, allowPaid, now } = modelAccess(s, exclude, input.plansExhausted, input.use);
   const structured = (model: ModelInfo) => { try { return s.engines.get(model.engine).caps.structured; } catch { return false; } };
   const inBand = (model: ModelInfo) => withinTiers(model.tier, policy.floorTier, policy.ceilingTier) && !policy.avoid.includes(model.id);
   const unusable = (model: ModelInfo): string | undefined => {
@@ -146,11 +162,11 @@ export function buildPool(input: PoolInput): Pool {
     return { connected, capable, tiered, suitable, bounded: suitable.filter(inBand) };
   };
   const { connected, capable, tiered, suitable, bounded } = stages(input.models.filter((model) => model.available && !exclude.has(model.id)));
-  const entries = availableEntries(bounded, accountsFor);
+  const entries = availableEntries(bounded, autoFor);
   // a used-up plan counts here (it is healthy "as if"), so its readings do not lock it; a paying or unknown account still does
   const whole = () => availableEntries(stages(input.models.filter((model) => model.available)).bounded, (model) => s.accounts.list()
     .filter((account) => account.provider === model.provider && account.enabled && (!model.accounts.length || model.accounts.includes(account.id))
-      && (allowPaid || (!account.credits && !['pay_per_use', 'unclassified'].includes(paidCause(account, now, model.model) ?? '')))));
+      && serves(model, account) && (allowPaid || (!account.credits && !['pay_per_use', 'unclassified'].includes(paidCause(account, now, model.model) ?? '')))));
   const runs = (model: ModelInfo): PoolEntry | undefined => {
     if (unusable(model) || !inBand(model)) return undefined;
     const accounts = accountsFor(model);

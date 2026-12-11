@@ -114,7 +114,7 @@ export class RouterImpl implements Router {
 
     let exhausted: boolean | undefined;
     const plansExhausted = () => (exhausted ??= prepaidRouteProof(services, request, now, models));
-    const candidates = buildPool({ s, models, category, policy, needs: request.needs, minTier, plansExhausted, exclude: new Set(request.exclude ?? []) });
+    const candidates = buildPool({ s, models, category, policy, needs: request.needs, minTier, plansExhausted, exclude: new Set(request.exclude ?? []), use: runtime ? 'decision' : 'work' });
     const { accountsFor, unusable, inBand } = candidates;
     let pool = candidates.entries;
     const prefer = new Set(policy.prefer);
