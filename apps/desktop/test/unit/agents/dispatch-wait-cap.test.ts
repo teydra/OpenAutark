@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { groupWakes, waitsFor } from '../../../src/runtime/agents/dispatch-groups.ts';
 import type { Wake } from '../../../src/runtime/contracts.ts';
+import { ORIGINS } from '../../../src/shared/model/origin.ts';
 
 const WAIT_CAP_MS = 60_000; // the cap, written out: the test pins its value
 
@@ -40,4 +41,11 @@ test('a line older than the cap no longer waits for its sender\'s long turn (Ver
 
 test('a fresh line beside one past the cap: the old line decides, Mia runs now', () => {
   assert.deepEqual(waitsFor(chats([line(1, T0), line(2, T0 + 70_000)]), 'ag_mia', group, running, T0 + 75_000), []);
+});
+
+test('a pure quiet pickup follows the same cap: a line past it no longer waits, one before it does', () => {
+  const pickup: Wake = { ...wake, id: 'wk_2', reason: 'review', origin: ORIGINS.quiet };
+  const [quiet] = groupWakes([pickup]);
+  assert.deepEqual(waitsFor(chats([line(1, T0)]), 'ag_mia', quiet, running, T0 + 5_000), ['ag_vera'], 'before the cap it waits');
+  assert.deepEqual(waitsFor(chats([line(1, T0)]), 'ag_mia', quiet, running, T0 + WAIT_CAP_MS + 1), [], 'past the cap it runs');
 });
