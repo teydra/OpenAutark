@@ -9,9 +9,17 @@
 // the page stays on it for as long as it is open, and when it drops the page goes to the next open one at once. A PC
 // that refused the page (refuse) is passed over for as long as another linked PC has not refused – each PC
 // refuses at most once per connection, so the page never circles; with every linked PC refused, the page stays where
-// it is (it says 'Not paired'). One exception to staying: a ring is answered on the PC that rang – the page is pinned to it
-// (want) for PIN_MS: it goes there as soon as that PC's channel is open – also one that comes back after a link flap – and
-// stays while the pin holds; a pin never blocks the page (no open channel to that PC: the page rides another).
+// it is (it says 'Not paired'). 11.12.2026: a linked PC that is BEHIND – its welcome names a lower link protocol than
+// another linked PC's, the number the PCs' own version floor (desktop runtime/devices/floor.ts) is measured in – is passed
+// over the same way, also when the page already sits on it (a laptop that updates later than the other PCs must not keep
+// the phone out of the company: it still links and serves the page, with a page that says 'behind'); with every linked
+// PC at the same protocol nothing changes. One rule: each linked PC ranks refused (2), else behind (1), else 0; the page goes to
+// the first PC of the best rank and stays on its PC while that rank is the best. A PC's rank changes only when a channel
+// comes or goes or the PC refuses (once), so the page never circles. One exception to the rank: a ring is answered on the
+// PC that rang – the page is pinned to it (want) for PIN_MS: it goes there as soon as that PC's channel is open – also one
+// that comes back after a link flap, and also when that PC is behind – and stays while the pin holds, unless that PC
+// refused the page while another did not; a pin never blocks the page (no open channel to that PC: the page rides the
+// rank).
 // Never: opens or closes a channel itself (PhoneConnection does), or knows what a channel is beyond "closed".
 package com.teydralab.autark.android.relay;
 
@@ -35,6 +43,8 @@ final class PcLinks<C> {
     private final Map<String, C> channels = new LinkedHashMap<>();
     private final Map<String, Integer> fails = new HashMap<>();
     private final Map<String, Long> retryAt = new HashMap<>();
+    /** The link protocol each PC named in its welcome (0: not known – host tests that name none). */
+    private final Map<String, Integer> protocols = new HashMap<>();
     /** Channels that ended within SHORT_LIVED_MS of opening, in a row, per PC. */
     private final Map<String, Integer> flaps = new HashMap<>();
     /** The channel last opened to each PC and when. */
@@ -59,9 +69,13 @@ final class PcLinks<C> {
     /** A new channel to `fp`. */
     synchronized void put(String fp, C channel) { put(fp, channel, System.currentTimeMillis()); }
 
-    /** A new channel to `fp`, opened at `now`. */
-    synchronized void put(String fp, C channel, long now) {
+    /** A new channel to `fp`, opened at `now`, to a PC whose protocol is not known. */
+    synchronized void put(String fp, C channel, long now) { put(fp, channel, now, 0); }
+
+    /** A new channel to `fp`, opened at `now`, to a PC whose welcome named link protocol `protocol` (PeerChannel.peerProtocol). */
+    synchronized void put(String fp, C channel, long now, int protocol) {
         channels.put(fp, channel);
+        protocols.put(fp, protocol);
         fails.remove(fp);
         retryAt.remove(fp);
         lives.put(fp, new Life(channel, now));
@@ -146,20 +160,25 @@ final class PcLinks<C> {
 
     /** The same at `now` (the clock the pin runs on). */
     synchronized C pick(List<String> order, long now) {
-        boolean willing = false; // a linked PC that has not refused the page
-        for (String fp : order) willing |= live(fp) && !refused.contains(fp);
+        int newest = 0; // the highest link protocol among the linked PCs: a PC below it is behind
+        for (String fp : order) if (live(fp)) newest = Math.max(newest, protocol(fp));
+        int best = Integer.MAX_VALUE;
+        for (String fp : order) if (live(fp)) best = Math.min(best, rank(fp, newest));
         if (wanted != null && now >= wantedUntil) wanted = null;
-        if (wanted != null && usable(wanted, willing)) used = wanted;
-        if (used != null && usable(used, willing)) return channels.get(used); // the page stays on an open channel
+        if (wanted != null && live(wanted) && (!refused.contains(wanted) || best == 2)) { used = wanted; return channels.get(used); }
+        if (used != null && live(used) && rank(used, newest) == best) return channels.get(used); // the page stays on an open channel
         used = null;
-        for (String fp : order) if (usable(fp, willing)) { used = fp; break; }
+        for (String fp : order) if (live(fp) && rank(fp, newest) == best) { used = fp; break; }
         return used == null ? null : channels.get(used);
     }
 
-    /** Linked, and not refused while another linked PC has not refused. */
-    private boolean usable(String fp, boolean willing) {
-        return live(fp) && !(willing && refused.contains(fp));
+    /** 0 is best: refused is 2 (the page cannot work there at all – every refusing PC alike, so a page that says 'Not paired'
+     *  stays put), else behind is 1. */
+    private int rank(String fp, int newest) {
+        return refused.contains(fp) ? 2 : protocol(fp) < newest ? 1 : 0;
     }
+
+    private int protocol(String fp) { return protocols.getOrDefault(fp, 0); }
 
     /** The page's channel now (open), or null. */
     synchronized C used() { return used != null && live(used) ? channels.get(used) : null; }
