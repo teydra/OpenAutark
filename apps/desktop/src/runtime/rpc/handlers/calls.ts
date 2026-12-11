@@ -107,12 +107,13 @@ function rings(ctx: Pick<HandlerContext, 'services'>) {
 export function register(table: HandlerTable): void {
   table.add('calls.start', { agent: 'open', params: {
     type: 'object',
-    description: 'Opens this device\'s call in a chat – its quiet row – or returns the one already open there; it ends with calls.end or the connection. A callId (or the chat\'s running call) is joined: a ring is answered (say: the agent\'s opening line), the person\'s own call on another device comes here with its voice and that device stays in quiet (mic off, no playback, its screen or camera still shown), anyone else joins beside its devices with their own sound. join and takeover are older flags and change nothing.',
+    description: 'Opens this device\'s call in a chat – its quiet row – or returns the one already open there; it ends with calls.end or the connection. A callId (or the chat\'s running call) is joined: a ring is answered (say: the agent\'s opening line), the person\'s own call on another device comes here with its voice and that device stays in quiet (mic off, no playback, its screen or camera still shown), anyone else joins beside its devices with their own sound; their second device brings the person\'s sound over only with this explicit join – handoff false joins it quiet. join and takeover are older flags and change nothing.',
     properties: {
       conversationId: { type: ['string', 'null'], maxLength: 128 },
       callId: { type: ['string', 'null'], maxLength: 64 },
       join: { type: ['boolean', 'null'] },
       takeover: { type: ['boolean', 'null'] },
+      handoff: { type: ['boolean', 'null'] },
       scope: { type: ['object', 'null'] },
       engine: { type: ['string', 'null'], enum: [...VOICE_ENGINES, null] },
     },
@@ -123,6 +124,7 @@ export function register(table: HandlerTable): void {
     const requested = id(o, 'conversationId');
     const take = optText(o, 'callId', { max: 64 });
     optBool(o, 'join'); optBool(o, 'takeover'); // older pages' flags: checked, no meaning (3.1.182)
+    const handoff = optBool(o, 'handoff'); // Meetings 10.12.2026: false joins a person's second device without taking its sound (the one explicit action is Join, absent or true)
 
     const scope = callScope(o);
     const engine = o['engine'] === undefined || o['engine'] === null ? undefined : oneOf(o, 'engine', VOICE_ENGINES);
@@ -143,7 +145,7 @@ export function register(table: HandlerTable): void {
     };
     if (!take) {
       let opened = false;
-      const callId = log.start(conversationId, device, ctx.signal, undefined, { opened: () => { opened = true; } });
+      const callId = log.start(conversationId, device, ctx.signal, undefined, { opened: () => { opened = true; }, handoff: handoff !== false });
       if (!opened) return answer(callId); // the chat's running call: this device is in it, its roles stay
       const live = place.scope === 'chat' ? undefined : configureCall(hub, callId, place, ctx.services.log);
       for (const person of place.people) {
@@ -154,7 +156,7 @@ export function register(table: HandlerTable): void {
     }
     // call-log.ts attachKind decides: answer a ring, take the person's own call (their other device stays in, quiet), or join
     // beside another person's devices.
-    const attached = log.attach(conversationId, take, device, { signal: ctx.signal });
+    const attached = log.attach(conversationId, take, device, { signal: ctx.signal, handoff: handoff !== false });
     if (attached.kind === 'join') return answer(attached.callId);
     const taken = attached.taken!;
     const opening = taken.answered ? ringsOf(ctx.services)?.answered(conversationId, taken.callId) : undefined;

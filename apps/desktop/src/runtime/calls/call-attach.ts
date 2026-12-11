@@ -2,7 +2,7 @@
 // running call. Every way in – calls.start, a realtime session, the Audio Port – goes through CallLog.attach (call-log.ts),
 // which asks attachKind. 3.1.182 (owner 10.12.2026: no "Move call here" box – every device simply joins): Join is the only
 // way in a person sees. All of the person's devices stay in the call (owner 19.11.2026: e.g. the PC shows its screen while
-// the phone talks), but their sound is on one of them: the person's own join takes the call (its voice comes along) and
+// the phone talks), but their sound is on one of them: the person's explicit Join (`handoff: true`, askedKind below) takes the call (its voice comes along) and
 // their earlier device stays in as a quiet leg – mic off, no playback, its screen or camera still shown – so two of their
 // devices in one room never echo. Its call button takes the sound back; a hang-up on the device with the sound ends their
 // quiet legs too (a lost connection hands the call on to the next device, owner 19.11.2026). Anyone else joins beside with their own sound. Answer is for a ringing call. The person is the proven
@@ -26,6 +26,13 @@ export function attachKind(record: Pick<CallRecord, 'personId' | 'holderOut'>, s
   const mine = device.personId !== undefined && device.personId !== '' && !record.holderOut && record.personId === device.personId;
   return mine ? 'take' : 'join';
 }
+
+/**
+ * Meetings 10.12.2026: a take moves the call and the person's sound, so only the explicit Join may ask it (`handoff: true` – the call
+ * button's tap, calls.start). Without it – a speech line, a reconnect, the Audio Port – a device of the holder's person comes in as a
+ * join and the sound stays where it is.
+ */
+export const askedKind = (kind: AttachKind, handoff: boolean | undefined): AttachKind => (kind === 'take' && handoff !== true ? 'join' : kind);
 
 /** What a device of another person hears when it asks for the voice the call already runs: it is in the call beside it. */
 export const VOICE_ELSEWHERE = 'This call\'s voice runs on another device: you are in the call beside it.';

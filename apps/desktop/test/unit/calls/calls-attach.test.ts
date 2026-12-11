@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import { callRecord, type CallMember, type LiveCall } from '../../../src/shared/model/call.ts';
+import { audioLegs } from '../../../src/shared/model/call-audio.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { writeCallRow } from '../../../src/runtime/calls/call-log.ts';
 import { callRoster } from '../../../src/runtime/calls/live/call-people.ts';
@@ -145,8 +146,9 @@ test('one door: a live line and a start of another chat member never make a seco
   const { callId } = await phone.call<{ callId: string }>('calls.start', { conversationId: chat.id });
   await owner.call('messages.send', { conversationId: chat.id, body: 'Hallo', speech: { source: 'endpoint', live: true } });
   assert.equal(rows(chat.id), 1, 'the live line joined the running call');
-  assert.equal(record(chat.id, callId).participant, 'device:pc', 'the person talks on the PC now: the sound is there');
-  assert.deepEqual(record(chat.id, callId).joined?.map((leg) => leg.participant), ['device:dev_phone'], 'the phone stays in, quiet');
+  assert.equal(record(chat.id, callId).participant, 'device:dev_phone', 'a speech line takes nothing: the phone still holds the call and has the sound');
+  assert.deepEqual(record(chat.id, callId).joined?.map((leg) => leg.participant), ['device:pc'], 'the PC joined quietly');
+  assert.deepEqual([...audioLegs(record(chat.id, callId))], ['/device:dev_phone'], 'the sound stays on the phone');
 
   const group = f.chats.create({ agentIds: ['ag_alex', 'ag_sam'], createdBy: HUMAN_ID });
   f.chats.setMembers(group.id, { remove: [HUMAN_ID] }, 'ag_alex', { quiet: true });

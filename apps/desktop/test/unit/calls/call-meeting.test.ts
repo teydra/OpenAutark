@@ -15,6 +15,7 @@ import { callHub } from '../../../src/runtime/calls/live/hub-of.ts';
 import { callLogOf, createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
 import { DevicesRepo, type DeviceRecord } from '../../../src/runtime/devices/repo.ts';
+import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { OWNER, TestClient, rpcFixture, s1Table } from '../rpc/s1-helpers.ts';
 import { fakeVoice } from './voice-fake.ts';
@@ -36,7 +37,10 @@ function setup(others: string[], options: { room?: true; self?: string; linked?:
   const repo = new DevicesRepo(h.db);
   const linked = options.linked ?? [pcRecord('dev_ben', { personId: 'per_ben' })];
   repo.upsert(pcRecord(options.self ?? 'dev_ava', { self: true }));
-  for (const record of linked) repo.upsert(record);
+  for (const record of linked) {
+    if (record.personId) giveUser(h.db, record.personId, 'human', 1); // a linked person's PC carries that person's user number, so two people count as two
+    repo.upsert(record);
+  }
   const sent: Array<Record<string, unknown>> = [];
   Object.assign(h.services, {
     settings: { get: () => ({ profile: { name: 'Ava' } }) },
