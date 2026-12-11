@@ -245,6 +245,12 @@ export const addLine = (address: string, otherwise: string): string => (homeOrig
  *  decides with the client's own rules), else ''. */
 export const addressBlock = (address: string): string => (addressKind(address) === 'needsHttps' ? NEEDS_HTTPS : '');
 
+/** The paste dialog's stop for the same case: a pasted server whose address the runtime would refuse names itself, else ''. */
+export function pasteBlock(servers: readonly PastedServer[]): string {
+  const refused = servers.find((server) => addressBlock(serverAddress(server.entry)));
+  return refused ? `${refused.name}: ${NEEDS_HTTPS}` : '';
+}
+
 /** The paste dialog's check line for servers that parsed: their names, how many keys go into Secrets, a ${…} still to fill
  *  in, the plain-http warning (once). */
 export function pasteLine(servers: readonly PastedServer[]): string {

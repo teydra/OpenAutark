@@ -30,7 +30,7 @@ import { ActionButton, Group, Row, Segmented, useBusy } from './controls.tsx';
 import { APP_CATALOG, searchCatalog, type CatalogEntry } from '../../shared/model/apps-catalog.ts';
 import { catalogConnected } from './apps-catalog.ts';
 import {
-  addLine, addressBlock, addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
+  addLine, addressBlock, addServers, editConnectors, entryUsesSecretReference, hasSecretReference, holdsSecret, mailEntry, namedValues, nameFromAddress, pastedServers, pasteBlock, pasteLine, secretSpots, splitCommand, storeKey, withEntry,
   type MailFields,
 } from './apps-files.ts';
 import type { KvRow } from './secret-groups.ts';
@@ -172,7 +172,7 @@ function PasteForm(props: { onClose: () => void }) {
   const localCommandsBlocked = !onPc() && servers.some((server) => typeof server.entry.command === 'string');
   const needsSecrets = servers.some((server) => secretSpots(server.entry).length > 0 || entryUsesSecretReference(server.entry));
   const blocked = localCommandsBlocked ? 'Pasted local commands can only be added on the PC; they execute host processes.'
-    : needsSecrets && !can('secrets.save') ? 'Saving pasted keys requires Settings › Secrets access' : '';
+    : needsSecrets && !can('secrets.save') ? 'Saving pasted keys requires Settings › Secrets access' : pasteBlock(servers);
   const save = () => void run(async () => {
     setError('');
     try {
