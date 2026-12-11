@@ -9,7 +9,7 @@ import path from 'node:path';
 import { readFileSync } from 'node:fs';
 import { harness } from '../chat/harness.ts';
 import { Org } from '../../../src/runtime/org/service.ts';
-import { giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
+import { giveOwnFaceTask, giveTeamFaceTasks, PORTRAIT_DICE, faceTaskKey, faceTaskAgainKey, newPortraitKey, FACE_TASK_TITLE, FACE_ONLY_TITLE, VOICE_ONLY_TITLE, NEW_PORTRAIT_TITLE, FACE_START_MS, FACE_STAGGER_MS, FACE_WAIT_WHY } from '../../../src/runtime/org/own-face.ts';
 import { followUpPass } from '../../../src/runtime/tasks/follow-up.ts';
 import { startFirstAnswer } from '../../../src/runtime/onboarding/first-answer.ts';
 import { KvRepo } from '../../../src/runtime/store/kv.ts';
@@ -108,7 +108,7 @@ test('waiting for an image model it does not stand in the person\'s Waiting list
   assert.deepEqual(lists(dev.id).waiting.map((row) => row.task.id), [id]);
 });
 
-test('run twice, one task: the key is stable per agent, and a finished task is not made again', () => {
+test('run twice, one task: the key is stable per agent; a finished task is answered once more only when the agent has lost its face or voice (once)', () => {
   const { h, org, manager, faceTasks } = rig();
   const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
   const first = faceTasks(dev.id)[0].id;
@@ -117,8 +117,49 @@ test('run twice, one task: the key is stable per agent, and a finished task is n
   giveTeamFaceTasks(h.services);
   assert.equal(faceTasks(dev.id).length, 1);
   h.tasks.finish(first, { status: 'done', summary: 'done', quiet: true }, dev.id);
+  // it did what the task asked: nothing is missing, so nothing new comes
+  org.update(dev.id, { avatar: { kind: 'image', value: PHOTO }, voice: { name: 'marin' } });
   giveTeamFaceTasks(h.services);
-  assert.equal(faceTasks(dev.id).length, 1, 'a finished task is the answer: no second one');
+  assert.equal(all(h, dev.id).length, 1, 'a finished task with a face and a voice is the answer: no second one');
+});
+
+/** Every face task of one agent, the first and the ones made after it. */
+const all = (h: ReturnType<typeof rig>['h'], agentId: string) => h.db.all<{ id: string; client_id: string }>("SELECT id, client_id FROM tasks WHERE client_id = ? OR client_id LIKE ?", [faceTaskKey(agentId), `${faceTaskKey(agentId)}:%`]);
+
+test('3.4.24 fix: an agent whose finished task is behind it but who has lost its face and voice gets one new task – once, none after a no', () => {
+  const { h, org, manager } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const first = all(h, dev.id)[0].id;
+  org.update(dev.id, { avatar: { kind: 'image', value: PHOTO }, voice: { name: 'marin' }, look: 'Tall, grey crew cut.' });
+  h.tasks.finish(first, { status: 'done', summary: 'Portrait set', quiet: true }, dev.id);
+  giveTeamFaceTasks(h.services);
+  assert.equal(all(h, dev.id).length, 1, 'face and voice are there: no task');
+  // a stale row from another PC wiped them
+  org.update(dev.id, { avatar: { kind: 'initials', value: 'D' }, voice: null as never });
+  giveTeamFaceTasks(h.services);
+  const rows = all(h, dev.id);
+  assert.equal(rows.length, 2, 'one new task');
+  const again = h.tasks.get(rows.find((row) => row.id !== first)!.id)!;
+  assert.equal(again.title, FACE_TASK_TITLE);
+  assert.equal(again.assigneeId, dev.id);
+  assert.deepEqual(h.notified, [], 'the person hears nothing');
+  giveTeamFaceTasks(h.services);
+  giveTeamFaceTasks(h.services);
+  assert.equal(all(h, dev.id).length, 2, 'still that one task');
+  // the new task ends without a face (no image tool, a refused image): it is not made again, not tomorrow and not ever
+  h.tasks.finish(again.id, { status: 'done', summary: 'could not', quiet: true }, dev.id);
+  for (let day = 0; day < 3; day++) { h.clock.advance(24 * 60 * 60_000); giveTeamFaceTasks(h.services); }
+  assert.equal(all(h, dev.id).length, 2, 'one more task, once: the fixed key is known');
+  assert.equal(all(h, dev.id).find((row) => row.id === again.id)!.client_id, faceTaskAgainKey(dev.id));
+});
+
+test('3.4.24 fix: a task the person dropped stays dropped – no new one for an agent without a face', () => {
+  const { h, org, manager } = rig();
+  const dev = org.create({ name: 'Dev', role: 'Developer', managerId: manager.id, createdBy: manager.id });
+  const first = all(h, dev.id)[0].id;
+  h.tasks.finish(first, { status: 'dropped', summary: 'no portraits please', quiet: true }, 'human');
+  giveTeamFaceTasks(h.services);
+  assert.equal(all(h, dev.id).length, 1);
 });
 
 test('the company open gives the task only to agents without a picture or a voice, and not to the person\'s photo with a voice', () => {

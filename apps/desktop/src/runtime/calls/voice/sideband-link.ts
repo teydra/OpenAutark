@@ -2,7 +2,8 @@
 // while it is not open waits here. A drop that is not ours attaches again to the same call (the provider accepts a second
 // attach, also after 20 s without one – real runs 10.12.2026) before the voice is given up. Why it is paced: five tries
 // without a pause are spent inside a short network cut; a call the provider has ended (the device's audio stopped) answers
-// 404 only after about 5 s, so a count inside a time window never filled and dialled for ever.
+// 404 only after about 5 s, so a count inside a time window never filled and dialled for ever. A 404 before the line was ever
+// open is a call the provider never started: given up at once, with that reason.
 // Owns: the socket, its queue, and the redial. Never: what arrives on it
 // (live-webrtc.ts), what a lost line means for the call (voice-calls.ts).
 
@@ -112,6 +113,9 @@ export class SidebandLink {
     if (wasOpen) { gap.since = now; gap.why = why; }
     const last = error ? ` (last: ${error})` : '';
     if (this.attached && gap.tries > 0 && /\b404\b/.test(error)) { this.fail(`${gap.why}, the call is gone after ${gap.tries} tries${last}`); return; }
+    // never attached and "not found": the provider created the call but never started it (11.12.2026: a voice it does not
+    // speak) – no redial finds it, so this is said now, not after the tries
+    if (!this.attached && /\b404\b/.test(error)) { this.fail(`the voice service never started this call (its first attach: ${error})`); return; }
     const wait = REDIAL_WAITS_MS[gap.tries];
     if (wait === undefined || (gap.tries >= 2 && now - gap.since >= REDIAL_BUDGET_MS)) { this.fail(`${gap.why}, ${gap.tries} tries${last}`); return; }
     gap.tries++;
