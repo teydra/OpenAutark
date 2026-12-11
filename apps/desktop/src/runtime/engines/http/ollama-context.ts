@@ -42,7 +42,7 @@ export function contextModelName(model: string, size: number): string {
   return `${CONTEXT_MODELS}${bare}:${size % 1024 === 0 ? `${size / 1024}k` : size}`;
 }
 
-/** 	ools: the server's own word (capabilities) – absent when it does not say. */
+/** tools: the server's own word (capabilities) – absent when it does not say. */
 interface Shown { max?: number; remote: boolean; tools?: boolean }
 
 export class OllamaContext {

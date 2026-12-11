@@ -38,6 +38,19 @@ test('only gemma3:1b: it is still picked (never a refusal), and the card can say
   assert.equal(cannotUseTools(h.catalog.list(), undefined), false);
 });
 
+test('only the tool-capable model is limited: the no-tools gemma3:1b still answers (never a refusal)', async () => {
+  const h = setup();
+  h.accounts.upsert(fakeAccount('acc_ollama', 'ollama', { baseUrl: 'http://127.0.0.1:11434' }), false);
+  h.accounts.upsert(fakeAccount('acc_or', 'openrouter', { baseUrl: 'https://openrouter.ai/api/v1' }), false);
+  h.accounts.candidates = (engine: EngineId, name?: string) => selectCandidates(h.accounts.accounts, engine, h.clock.now(), name);
+  h.engine('compatible').lists.set('ollama', [model('gemma3:1b', false)]);
+  h.engine('compatible').lists.set('openrouter', [model('google/gemini-3.8-flash', true)]);
+  await h.catalog.refresh({ force: true });
+  h.addChat('ch_1', ['ag_1']);
+  h.accounts.markLimited('acc_or', h.clock.now() + 3600_000); // the only tool-capable model has no usable account now
+  assert.equal((await h.router.route({ agent: agent('ag_1'), mode: mode('chat') })).modelId, 'ollama:gemma3:1b');
+});
+
 test('a server that does not say (no capabilities) counts as able', async () => {
   const { h, route } = await manager([model('gemma3:1b', false), model('mystery:7b')]);
   assert.equal((await route()).modelId, 'ollama:mystery:7b');

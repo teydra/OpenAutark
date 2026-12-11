@@ -45,7 +45,7 @@ import { USAGE_LINE } from '../settings/usage-count.ts';
 import { WELCOME_LANGUAGE_NAMES, welcomeLanguage, type WelcomeLanguage } from '../../shared/text/welcome-languages.ts';
 import { managerAgent } from '../../shared/text/manager-chat.ts';
 import { startSpotlight } from '../tour/Spotlight.tsx';
-import { aboutDefaults, cannotUseTools, libraryPatch, NO_TOOLS_LINE, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
+import { aboutDefaults, cannotUseTools, libraryPatch, noToolsLine, untouchedSecure, previousStep, profilePatch, ranBefore } from './first-run-model.ts';
 import { finishFirstRun, goStep } from './first-run.ts';
 import { Card, StatusLine } from './parts.tsx';
 
@@ -96,7 +96,7 @@ export function AboutCard() {
   const [busy, setBusy] = useState<'start' | 'back' | null>(null);
   const [error, setError] = useState<string | undefined>(undefined);
   const manager = managerAgent(agents.value);
-  const route = useRoutePreview(manager?.id, undefined, [models.value, manager?.modelPolicy], false); // asked anew when the catalog or the Manager's model changes
+  const route = useRoutePreview(manager?.id, undefined, [models.value, manager?.modelPolicy, settings.value], false); // asked anew when the catalog or the Manager's model changes
   const model = modelShortName(route?.modelId);
   const noTools = cannotUseTools(models.value, route?.modelId); // 3.1.223: only models that cannot call tools are left – say so, and offer the way out of the 'too small' card
 
@@ -125,7 +125,7 @@ export function AboutCard() {
     } catch (failure) { toastError(failure, 'Could not go back'); } finally { setBusy(null); }
   };
   return (
-    <Card id="first-run-about" title="About you" status={<><StatusLine text={error ?? (noTools ? NO_TOOLS_LINE : model && `Your Manager answers with ${model}.`)} tone={error || noTools ? 'error' : undefined} />{noTools && !error && manager && <AgentModelPicker agent={manager} required={1} label="Choose another model" className="button secondary small model-limit-pick" />}</>} actions={<>
+    <Card id="first-run-about" title="About you" status={<><StatusLine text={error ?? (noTools ? noToolsLine(model ?? '') : model && `Your Manager answers with ${model}.`)} tone={error || noTools ? 'error' : undefined} />{noTools && !error && manager && <AgentModelPicker agent={manager} required={1} label="Choose another model" className="button secondary small model-limit-pick" />}</>} actions={<>
       <Button variant="secondary" busy={busy === 'back'} disabled={busy !== null} onClick={() => void back()}>Back</Button>
       <Button variant="primary" busy={busy === 'start'} disabled={!canStart} onClick={() => void start()}>{secureNote ? SECURE_START : 'Start'}</Button>
     </>}>

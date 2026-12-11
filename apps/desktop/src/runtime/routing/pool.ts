@@ -157,16 +157,16 @@ export function buildPool(input: PoolInput): Pool {
   // Stage-wise filtering keeps the reason when nothing is left.
   const stages = (connected: ModelInfo[]) => {
     const capable = connected.filter((model) => !unmetNeed(model, needs, structured(model)));
-    const tiered = preferTier(preferTools(capable), minTier);
+    const tiered = preferTier(capable, minTier);
     const suitable = tiered.filter((model) => strengthOf(model, category) > NEVER);
     return { connected, capable, tiered, suitable, bounded: suitable.filter(inBand) };
   };
   const { connected, capable, tiered, suitable, bounded } = stages(input.models.filter((model) => model.available && !exclude.has(model.id)));
-  const entries = availableEntries(bounded, autoFor);
+  const entries = preferToolEntries(availableEntries(bounded, autoFor));
   // a used-up plan counts here (it is healthy "as if"), so its readings do not lock it; a paying or unknown account still does
-  const whole = () => availableEntries(stages(input.models.filter((model) => model.available)).bounded, (model) => s.accounts.list()
+  const whole = () => preferToolEntries(availableEntries(stages(input.models.filter((model) => model.available)).bounded, (model) => s.accounts.list()
     .filter((account) => account.provider === model.provider && account.enabled && (!model.accounts.length || model.accounts.includes(account.id))
-      && serves(model, account) && (allowPaid || (!account.credits && !['pay_per_use', 'unclassified'].includes(paidCause(account, now, model.model) ?? '')))));
+      && serves(model, account) && (allowPaid || (!account.credits && !['pay_per_use', 'unclassified'].includes(paidCause(account, now, model.model) ?? ''))))));
   const runs = (model: ModelInfo): PoolEntry | undefined => {
     if (unusable(model) || !inBand(model)) return undefined;
     const accounts = accountsFor(model);
@@ -195,12 +195,13 @@ export function preferTier<T extends Pick<ModelInfo, 'tier' | 'available'>>(mode
 }
 
 /**
- * 3.1.223 (Sara's first setup: a Manager on gemma3:1b): a model its server says cannot call tools (caps.tools false) is picked only when no connected
- * model can – a preference like the tier, never a refusal. A server that does not say (caps.tools absent) counts as able.
+ * 3.1.223 (Sara's first setup: a Manager on gemma3:1b): a model its server says cannot call tools (caps.tools false) is picked only when no runnable
+ * model can – a preference like the tier, never a refusal. Applied to the runnable entries (after the accounts are known), so a tool-capable model
+ * that is limited or cooling does not leave the no-tools model out. A server that does not say (caps.tools absent) counts as able.
  */
-export function preferTools<T extends Pick<ModelInfo, 'caps' | 'available'>>(models: readonly T[]): T[] {
-  const able = models.filter((model) => model.caps.tools !== false);
-  return able.some((model) => model.available) ? able : [...models];
+export function preferToolEntries<T extends { model: Pick<ModelInfo, 'caps'> }>(entries: readonly T[]): T[] {
+  const able = entries.filter((entry) => entry.model.caps.tools !== false);
+  return able.length ? able : [...entries];
 }
 
 /** The entries without a model whose family has a newer version among them (models/family.ts reads both from the id). */

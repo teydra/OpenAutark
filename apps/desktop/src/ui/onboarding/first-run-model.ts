@@ -63,7 +63,7 @@ export function noUsableModel(models: readonly ModelInfo[], accounts: readonly A
 }
 
 /** 3.1.223 (Sara's first setup, 0.3.52: Your Manager answers with gemma3:1b): the line under the About card when the model the Manager would answer with cannot call tools. */
-export const NO_TOOLS_LINE = 'This model is too small for the team\'s work – it cannot use tools.';
+export const noToolsLine = (model: string): string => `${model} cannot use tools, so your Manager cannot work with it. Choose another model.`;
 /** True when the catalog's model modelId says it cannot call tools (caps.tools false, the server's own word – runtime engines/http/ollama-context.ts); unknown is able. */
 export function cannotUseTools(models: readonly ModelInfo[], modelId: string | undefined): boolean {
   return Boolean(modelId) && models.find((model) => model.id === modelId)?.caps.tools === false;
