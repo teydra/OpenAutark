@@ -1,5 +1,6 @@
 // The one list of voices an agent can have (3.4.24 faces & voices, PR B): id, provider, label and a low/high tag. Every voice here
-// speaks on EVERY route of its provider that a company uses – OpenAI: Live (codex-live, gpt-live), the Realtime API socket and the
+// speaks on EVERY route of its provider that a company uses – OpenAI: Live (gpt-live; codex-live speaks ChatGPT's voice of the same
+// tone, live-voices.ts), the Realtime API socket and the
 // speech model of media.speak; Google: Gemini Live and Gemini speech. A voice that only some of these know (OpenAI's "cove" speaks only
 // in Live, "fable", "nova" and "onyx" only in speech) is not offered, so what an agent picks sounds the same in a call and in a speech file.
 // The agent's voice is plain: Agent.voice.name = an id of this list (no provider prefix). When a call runs on the other provider than the
