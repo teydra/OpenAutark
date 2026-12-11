@@ -75,7 +75,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const info = catchUp(list, props.start);
   const self = systemInfo.value?.deviceId;
   const known = agentMap.value;
-  /** The agent runs on the device this window talks to (no deviceId, or that device's): a stored line has reached it. */
+  /** The agent runs on the device this window talks to (no deviceId, or that device's): its cursor counts in this device's seqs ('seen'). Never a delivery proof – the runtime's receipts (lineReceipts) are the one source for that. */
   const agentHere = (agentId: string) => { const agent = known.get(agentId); return !!self && !!agent && !agent.archivedAt && (!agent.deviceId || agent.deviceId === self); };
   /** identity-sync P6: which devices hold the visible own lines (their version vectors – line-receipts.ts). */
   const receipts = useLineReceipts(conversationId, visible.filter((message) => message.authorKind === 'human' && message.state === 'final').slice(-60).map((message) => message.id));
@@ -237,11 +237,11 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   for (const row of rows) {
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
     const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
-    const receipt = row.kind === 'message' ? receiptFor(row.message, members, (memberId) => agentHere(memberId) || Boolean(held?.members.includes(memberId)), agentHere) : undefined;
+    const receipt = row.kind === 'message' ? receiptFor(row.message, members, (memberId) => Boolean(held?.members.includes(memberId)), agentHere) : undefined;
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'
-      ? <MessageItem key={row.message.id} message={row.message} suggested={answers.get(row.message.id)} receipt={receipt} receiptOn={held?.on} />
+      ? <MessageItem key={row.message.id} message={row.message} suggested={answers.get(row.message.id)} receipt={receipt} />
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
 

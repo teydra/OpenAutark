@@ -1,7 +1,7 @@
 // The ticks of an own message (receipts.ts says which): a clock while it is on its way – also while no device answered yet
 // (Einfach-Runde 29.11.2026: it goes by itself, so it is no warning) –, one tick sent, two delivered, two bold ones when the
-// agent had the line in a model call (main 38d4100a), with the devices that hold it in the title. Drawn inline so
-// the theme colors them. The words name no main device: every device of a company is equal (Einfach-Runde 29.11.2026).
+// agent had the line in a model call (main 38d4100a). Drawn inline so the theme colors them. The words name no device:
+// every device of a company is equal (Einfach-Runde 29.11.2026), and one tick / two ticks say what a person needs (3.1.185).
 // Owns: the ticks' markup and words. Never: deciding the receipt (receipts.ts).
 
 import type { Receipt } from './receipts.ts';
@@ -9,15 +9,15 @@ import type { Receipt } from './receipts.ts';
 const WORDS: Record<Receipt | 'sending' | 'transcribing' | 'waiting', string> = {
   transcribing: 'Transcribing…',
   sending: 'Sending…',
-  waiting: 'Sending – goes by itself as soon as a device answers',
-  sent: 'Sent – stored on the connected device',
-  delivered: 'Delivered – it is on the device of everyone it is for',
-  seen: 'Seen – the agent had it in its model call',
+  waiting: 'Sending – it goes by itself',
+  sent: 'Sent',
+  delivered: 'Delivered – it is on the PC where the AI works',
+  seen: 'Seen – the AI had it in its model call',
 };
 
-export function ReceiptMark(props: { state: Receipt | 'sending' | 'transcribing' | 'waiting'; on?: readonly string[] }) {
+export function ReceiptMark(props: { state: Receipt | 'sending' | 'transcribing' | 'waiting' }) {
   const { state } = props;
-  const title = props.on?.length ? `${WORDS[state]} · on ${props.on.join(', ')}` : WORDS[state]; // identity-sync P6: the devices whose vector holds it
+  const title = WORDS[state];
   if (state === 'sending' || state === 'transcribing' || state === 'waiting') {
     return (
       <span class="receipt pending" title={title} role="img" aria-label={title}>

@@ -49,7 +49,7 @@ final class StepDeadline {
     /** What the AI reads when a step ran out of time: what it means and the way out. */
     static String lateMessage(String op, long ms) {
         if ("state".equals(op)) return "Android did not report the phone state in time. Nothing was touched.";
-        if ("status".equals(op) || "logcat".equals(op)) return "Android did not answer the " + op + " read in time. Nothing was changed on the phone.";
+        if ("status".equals(op) || "logcat".equals(op) || "notifications".equals(op)) return "Android did not answer the " + op + " read in time. Nothing was changed on the phone.";
         return "The step " + op + " did not finish on the phone within " + (ms / 1000) + " s: the app in front does not answer Android "
                 + "(it hangs, for example on its start screen). I broke it off there, so it does nothing more, but what it already did may "
                 + "have taken effect; nothing else waits behind it. phone.screenshot shows the screen; phone.key home or back leaves the "
