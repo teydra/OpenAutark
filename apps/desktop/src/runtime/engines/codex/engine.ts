@@ -26,7 +26,7 @@ import { hasTrace, type TraceCall } from '../../../shared/model/subconscious.ts'
 import { forkParams, forkThread } from './fork.ts'; // B-057
 import type { Supervisor } from '../../system/supervisor.ts';
 import type { ExecutableFinder } from '../../accounts/executables.ts';
-import { CodexServer, pickAgain } from './server.ts';
+import { CodexServer, pickAgain, programGone } from './server.ts';
 import { RPC_TIMEOUT, RpcError, threadGone, type RpcClient } from './rpc.ts';
 import { runCodexTurn, retryAfterFrom, setTurnModel, type TurnControl } from './turn.ts';
 import { dropThread } from './terminals.ts'; // L3 / C4: a thread nobody resumes leaves with its background commands
@@ -139,6 +139,7 @@ export class CodexEngine implements Engine {
     try { return await checkCodexAccount(await this.server(account), { details: options.details === true, now: this.now, seen: (raw) => this.lastLimits.set(account.id, raw) }); }
     catch (error) {
       if ((error as { missing?: boolean } | undefined)?.missing) return { state: 'error', message: 'Codex is not installed.', missing: true };
+      if (await programGone(this.deps.finder, this.servers, account.id)) return { state: 'error', message: 'Codex is not installed.', missing: true };
       return { state: 'error', message: 'Codex is not installed or could not start.' };
     }
   }

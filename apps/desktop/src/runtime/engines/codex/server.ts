@@ -93,6 +93,20 @@ export async function pickAgain(finder: Pick<ExecutableFinder, 'find'>, servers:
   if (executable) for (const server of servers) server.useExecutable(executable);
 }
 
+/**
+ * A failed read: a server keeps the program it started from, which may be gone (removed while the app runs; the finder checks
+ * its files at every find). Gone for good → the server is let go and true comes back (the account is "not installed", so the
+ * self-install runs); found elsewhere → the server's next start uses that one.
+ */
+export async function programGone(finder: Pick<ExecutableFinder, 'find'>, servers: Map<string, CodexServer>, account: string): Promise<boolean> {
+  const left = await finder.find('codex').catch(() => null);
+  const server = servers.get(account);
+  if (left) { server?.useExecutable(left); return false; }
+  servers.delete(account);
+  await server?.dispose().catch(() => undefined);
+  return true;
+}
+
 export class CodexServer {
   readonly key: string;
   private options: CodexServerOptions;

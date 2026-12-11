@@ -163,7 +163,11 @@ export class ClaudeEngine implements Engine {
     const exe = await this.deps.finder.find('claude');
     if (!exe) return { state: 'error', message: 'Claude Code is not installed.', missing: true };
     try { return await this.status.check(exe, account, { background: options.background === true }); }
-    catch { return { state: 'error', message: 'Claude Code did not answer the account check.' }; }
+    catch {
+      // The program may have gone since the lookup: the finder checks its files again; none left = missing (the self-install runs).
+      if (!await this.deps.finder.find('claude')) return { state: 'error', message: 'Claude Code is not installed.', missing: true };
+      return { state: 'error', message: 'Claude Code did not answer the account check.' };
+    }
   }
 
   /** A line steered into the running turn (turns.ts). */
