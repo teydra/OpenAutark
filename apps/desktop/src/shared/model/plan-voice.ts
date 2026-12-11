@@ -13,6 +13,13 @@ export const PLAN_VOICE_LABEL = 'Live voice with my ChatGPT plan';
 /** Its one line: what it uses, and that it is not OpenAI's offer. */
 export const PLAN_VOICE_HINT = 'Calls use your ChatGPT plan\'s voice limit. Unofficial – OpenAI does not offer this; it may stop working any day.';
 
+/** Sara's 0.3.52 check: the switch can show On while its account is Off, and calls then never use it
+ *  (runtime/calls/voice/engine-choice.ts `usable` needs account.enabled). So its line says so while the account is off. */
+export const PLAN_VOICE_ACCOUNT_OFF = 'Works only while this account is on.';
+export function planVoiceHint(account: Pick<Account, 'enabled'>): string {
+  return account.enabled ? PLAN_VOICE_HINT : `${PLAN_VOICE_ACCOUNT_OFF} ${PLAN_VOICE_HINT}`;
+}
+
 /** The accounts that can speak in calls: a Codex plan login (ChatGPT sign-in), never an API key. */
 export function canPlanVoice(account: Pick<Account, 'provider' | 'auth'>): boolean {
   return account.provider === 'codex' && account.auth === 'cli';
