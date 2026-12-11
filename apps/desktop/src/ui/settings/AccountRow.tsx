@@ -303,9 +303,9 @@ export function AccountRow(props: { account: Account; siblings: readonly Account
             </label>
           ) : null}
       </span>
-      <label class="account-power" title={account.enabled ? 'Switched on: this company uses this account' : 'Switched off: this company does not use this account until you switch it on'}>
+      <label class="account-power" title={account.enabled ? 'On: this company uses this account. Other companies on this PC have their own switch.' : 'Off: this company does not use this account until you switch it on. Other companies on this PC have their own switch.'}>
         <span>{account.enabled ? 'On' : 'Off'}</span>
-        <Toggle label={`Use ${account.label}`} checked={account.enabled} disabled={busy} onChange={(enabled) => update({ enabled })} />
+        <Toggle label={`Use ${account.label} in this company`} checked={account.enabled} disabled={busy} onChange={(enabled) => update({ enabled })} />
       </label>
     </Row>
   );
