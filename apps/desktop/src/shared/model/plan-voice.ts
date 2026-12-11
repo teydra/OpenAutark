@@ -6,7 +6,7 @@
 // (the person, 09.12.2026: "standardmäßig angeschalten … man kann es ja auch abschalten" – migration 134); an off stays off.
 // Owns: the label, its one line, and canPlanVoice. Never: the switch's state (Account.planVoice, runtime/accounts/switches.ts).
 
-import type { Account } from './providers.ts';
+import { accountUsable, type Account } from './providers.ts';
 
 /** The switch's words, everywhere it shows or is named. */
 export const PLAN_VOICE_LABEL = 'Live voice with my ChatGPT plan';
@@ -18,6 +18,17 @@ export const PLAN_VOICE_HINT = 'Calls use your ChatGPT plan\'s voice limit. Unof
 export const PLAN_VOICE_ACCOUNT_OFF = 'Works only while this account is on.';
 export function planVoiceHint(account: Pick<Account, 'enabled'>): string {
   return account.enabled ? PLAN_VOICE_HINT : `${PLAN_VOICE_ACCOUNT_OFF} ${PLAN_VOICE_HINT}`;
+}
+
+/**
+ * 11.12.2026 (Sara, 0.3.53 check): the Live switch row says in one plain line why it is off while its ChatGPT account is off
+ * or signed out – the same rule the voice offer reads (accountUsable), so the switch and the call never disagree.
+ */
+export function planVoiceOffLine(account: Pick<Account, 'enabled' | 'state' | 'planVoice'>): string | undefined {
+  if (account.planVoice !== true || accountUsable(account)) return undefined;
+  if (!account.enabled) return 'Off because the ChatGPT account is switched off – turn it on in Settings › Models';
+  if (account.state === 'needs_login') return 'Off because the ChatGPT account is signed out – sign in again in Settings › Models';
+  return 'Off because the ChatGPT account is not working on this PC – see Settings › Models';
 }
 
 /** The accounts that can speak in calls: a Codex plan login (ChatGPT sign-in), never an API key. */

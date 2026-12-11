@@ -9,6 +9,7 @@
 
 import type { VoiceEngineId, VoiceEngineOffer, VoiceTransport } from '../../../shared/model/call-live.ts';
 import { MAX_MOUTHS, PLAN_LIVE_PER_LOGIN } from '../../../shared/model/call-live.ts';
+import { accountUsable } from '../../../shared/model/providers.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { PLAN_VOICE_LABEL } from '../../../shared/model/plan-voice.ts';
 import { FREE_VOICE_LABEL } from '../../../shared/model/free-voice.ts';
@@ -43,7 +44,7 @@ export interface ChoiceInput {
   held?(account: Account): string | undefined;
 }
 
-const usable = (account: Account) => account.enabled && account.state !== 'needs_login' && account.state !== 'key_refused' && account.state !== 'error' && account.state !== 'unreachable' && account.state !== 'disabled';
+const usable = accountUsable;
 const keyed = (account: Account) => account.auth === 'api_key' || account.auth === 'env';
 
 /** 11.12.2026 (0.3.51 check): paid voices go on with the Voice row of Settings › Models (models-uses.ts) – there is no Settings › Voice. */
