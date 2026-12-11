@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.55
+Agents: an AI that starts a turn without its session (an API model like Claude Haiku, or a rebuilt session) reads its own record first; the line after that record now says "My record ends here. What is new since then:" instead of a bare "What is new:", which a small model took for the last line of its own last message and then "corrected" in your chat, though you never saw it. `chat.list` now says it lists only the AI's own chats: a colleague's 1:1 with you is a real chat that is not in its list, so a manager no longer tells a colleague that its chat with you does not exist. Nothing from an older version has to be repaired.
+
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
 Models: with only a Google Gemini key, the Manager now answers. Gemini 3 models need a short "thought signature" sent back with every tool call, and Autark dropped it, so the second step of every turn failed. When a provider says a model is not available for your account (Google: "no longer available to new users"), Autark skips that model for a day and uses your next model in the same turn; before, it asked the same model again. The log now holds the provider's own words of a refused request (never your key or your text). Settings no longer says "Ready" for an image model that answers "no quota": the row says so, and another image model or your plan makes the image.
