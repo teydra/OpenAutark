@@ -18,6 +18,7 @@ import type { Db } from '../db/database.ts';
 import type { RunItem } from '../../shared/model/runs.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isFinished } from '../../shared/model/tasks.ts';
+import { linkedPcs } from '../context/setup-facts.ts';
 
 const PREFIX = 'apr:';
 const ANSWERS: readonly ApprovalAnswer[] = ['once', 'setting', 'place', 'decline'];
@@ -37,8 +38,7 @@ function langOf(s: TodoServices): PermissionLang {
 function pcName(s: TodoServices): string | undefined {
   try {
     const name = s.devices?.self().name;
-    const others = (s.devices?.list() ?? []).filter((d) => !d.self && d.kind === 'pc' && d.status !== 'revoked');
-    return name && others.length > 0 ? name : undefined;
+    return name && linkedPcs(s as RuntimeServices).length > 0 ? name : undefined; // the one rule for "other linked PCs" (context/setup-facts.ts)
   } catch { return undefined; }
 }
 

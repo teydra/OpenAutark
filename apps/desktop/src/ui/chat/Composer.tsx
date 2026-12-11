@@ -28,7 +28,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ConversationSummary, MessageLevel } from '../../shared/model/chat.ts';
-import { Icon } from '../lib/ui.tsx';
+import { Icon, IconButton } from '../lib/ui.tsx';
 import { useContextMenu } from '../lib/context-menu.tsx';
 import { composerPlaceholder } from '../lib/chat-naming.ts';
 import { enterSendsHere, isMobile } from '../lib/store.ts';
@@ -88,7 +88,7 @@ function dictationPreview(chatId: string): (() => string) | undefined {
 export function Composer(props: { chat: ConversationSummary }) {
   const { chat } = props;
   const draft = draftFor(chat.id);
-  const { text, attachments, level, replyTo, secrets = [], marks } = draft.value;
+  const { text, attachments, level, replyTo, secrets = [], marks, notSent } = draft.value;
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const [openMark, setOpenMark] = useState<SpanMark | null>(null);
@@ -310,6 +310,7 @@ export function Composer(props: { chat: ConversationSummary }) {
           onAttach={(id) => updateDraft(chat.id, { secrets: [...(draft.peek().secrets ?? []), id] })} />}
         {record.bar}
         {replyTo && <ReplyQuote conversationId={chat.id} messageId={replyTo} onCancel={() => { setReply(chat.id, null); fieldRef.current?.focus(); }} />}
+        {notSent && (text || attachments.length > 0) && <div class="composer-not-sent" role="alert"><span>{notSent}</span><IconButton icon="x" label="Dismiss" size="small" iconSize={14} onClick={() => updateDraft(chat.id, { notSent: undefined })} /></div>}
         <SecretAttachments ids={secrets} onRemove={id => updateDraft(chat.id, { secrets: secrets.filter(entry => entry !== id) })} />
         <ComposerAttachments attachments={attachments} uploading={uploading} conversationId={chat.id}
           onRetry={(attachment) => retryTake(chat.id, attachment, targetOf(fieldRef.current))}

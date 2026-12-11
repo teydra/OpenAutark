@@ -276,6 +276,7 @@ export type WatchSource =
   | { page: string; part?: string } // a web page; part: words just before the value (e.g. "Preis"), else the whole text
   | { folder: string } // a folder on this PC: a file added or changed (top level)
   | { mail: { from?: string; subject?: string } } // new mail in any connected mailbox, automatic mail included
+  | { notification: { phone?: string; app?: string; from?: string; text?: string } } // 3.1.216: a new notification on the person's Autark-app phone (phone: its device id, default every one here); app: words of its app's name or package, from: of its title (the sender), text: of its text
   | { hook: string }; // a URL other programs call: the secret token in its path
 
 export interface ScheduleRun {
