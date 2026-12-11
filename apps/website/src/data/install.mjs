@@ -55,7 +55,7 @@ export const installSteps = {
     <p>Still nothing? <a href="${maker.contactUrl}">Get help with ${app.name} on Linux</a>. Tell us which Linux version you use.</p>
     <details class="more-ways">
       <summary>Other ways to install</summary>
-      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. It downloads the ${app.name} AppImage, checks it, adds it to your app menu and starts it. It may ask for your password: to add a missing system package and, on Ubuntu 24.04 and newer, to set up the browser sandbox.</p>
+      <p><strong>Use a terminal.</strong> Open a terminal, paste this line and press Enter. On Ubuntu, Debian and Mint it downloads the ${app.name} .deb, checks it and installs it; on other Linux it downloads the AppImage, checks it, adds it to your app menu and starts it. It asks for your password once: to install the package, or for the AppImage to add a missing system package and, on Ubuntu 24.04 and newer, to set up the browser sandbox.</p>
       <p><code>${linuxInstallLine}</code></p>
       <p><button class="btn btn--sm btn--ghost" type="button" data-copy="${linuxInstallLine}">Copy</button></p>
     </details>`,
