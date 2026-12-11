@@ -722,3 +722,25 @@ test('23.1.107: only a local model connected – the very first turn starts no l
   assert.equal(calls.length, 0, 'no line went out on turn 1');
   assert.deepEqual(events.map((event) => event.outcome), ['none: local model']);
 });
+
+// Felix's review of #626: a PC with a local model AND a cloud chat model – the guess (helperModel picks the free local one) must not
+// hold back every line: the router can send it to the cloud model, so the line runs and is measured, as on main.
+test('23.1.107: a local model beside a cloud chat model – the first turn still sends its line', async () => {
+  const LOCAL = 'ollama:llama3.2:3b';
+  const CLOUD = 'claude:haiku';
+  const w = world({ models: [
+    { ...model(LOCAL, 'local', 'Llama 3.2 3B'), provider: 'ollama', engine: 'compatible', accounts: ['acc_local'] },
+    { ...model(CLOUD, 'small', 'Claude Haiku'), provider: 'claude', engine: 'claude', accounts: ['acc_claude'] },
+  ] });
+  const events: Array<Record<string, unknown>> = [];
+  Object.assign(w.h.services, {
+    log: { debug() {}, warn() {}, error() {}, info: (message: string, data: Record<string, unknown>) => { if (message === 'subconscious route') events.push(data); } },
+    accounts: { list: () => [account('acc_local', 'ollama'), account('acc_claude', 'claude')], candidates: () => [account('acc_local', 'ollama'), account('acc_claude', 'claude')] },
+  });
+  const calls: Call[] = [];
+  const impl = new SubconsciousImpl({ services: () => w.h.services, runner: async (call) => { calls.push(call); return undefined as never; } });
+  await impl.beforeTurn({ agent: w.ada, thread: 'main', said: SAID });
+  await impl.settle();
+  assert.ok(calls.length >= 1, 'the line went out on turn 1');
+  assert.ok(!events.some((event) => event.outcome === 'none: local model'), JSON.stringify(events));
+});
