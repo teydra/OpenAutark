@@ -85,13 +85,7 @@ function askOf(params: Record<string, unknown>, command?: string): { ask?: AskAb
 /** A request this mapping does not know is declined; the model reads why. */
 const UNKNOWN_STEP = 'BLOCKED – not executed. The app does not know this kind of approval request, so it declined it; this step did not run, and I never report it as done.';
 
-/**
- * The line steered into a Codex turn after a refused approval request: the gate's text, marked as the app's own – a steered
- * line reads like a user message, and this one is not the person's.
- */
-export function refusalSteer(text: string): Array<Record<string, unknown>> {
-  return [{ type: 'text', text: `[Autark app – security gate, not a message from the person] The step you just asked approval for: ${text}`, text_elements: [] }];
-}
+export { gateSteer } from './native-gate.ts'; // the line a refusal or a wait is steered in as (turn.ts)
 
 /** One Secure-mode turn's approval requests through the gate. */
 export class CodexGate {
@@ -122,14 +116,16 @@ export class CodexGate {
   }
 
   /**
-   * The answer and, when the step was refused, the gate's text for the model (25.11.2026): Codex's decline carries no
-   * words of ours – the model only reads Codex's own "rejected" – so the turn steers this text in (turn.ts).
+   * The answer and the gate's text for the model, when there is one (25.11.2026): a refusal – Codex's decline carries no
+   * words of ours, the model only reads Codex's own "rejected" – or, for a step that waited and was let through (11.12.2026),
+   * the wait's note; the turn steers this text in (turn.ts).
    */
-  async decide(method: string, params: Record<string, unknown>): Promise<{ response: Record<string, unknown>; refused?: string }> {
+  async decide(method: string, params: Record<string, unknown>): Promise<{ response: Record<string, unknown>; steer?: string }> {
     const step = this.step(method, params);
     const result = step ? await gateNative(this.security, { ...step, ...this.turn, signal: this.signal }) : { ok: false as const, text: UNKNOWN_STEP };
     this.waited.note(str(params.itemId) ?? str(params.callId), result); // the item's id is the call id its result comes under
-    return { response: approvalResponse(method, params, result.ok, true), ...(result.ok ? {} : { refused: result.text }) };
+    const steer = result.ok ? result.note : result.text;
+    return { response: approvalResponse(method, params, result.ok, true), ...(steer ? { steer } : {}) };
   }
 
   /** The request as a step: which kind of the shared native table it is (security/native-needs.ts), its files, site and line. */

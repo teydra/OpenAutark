@@ -104,8 +104,8 @@ export function nativeStep(tool: string, input: Record<string, unknown>, blocked
   return { capability: need.capability, paths, summary: clip(need.files ? `Use ${tool}` : `Run: ${str(input.command) ?? tool}`), ...(command || why ? { ask } : {}) };
 }
 
-/** Secure mode's part of an agent turn (its agent and run), from the service's current scope. */
-export function secureTurn(security: SecurityService, turn: NativeTurn, platform: NodeJS.Platform = process.platform): ClaudeSecure {
+/** Secure mode's part of an agent turn (its agent and run), from the service's current scope. `onWaited`: told the note of a step the person held up. */
+export function secureTurn(security: SecurityService, turn: NativeTurn, platform: NodeJS.Platform = process.platform, onWaited?: (note: string) => void): ClaudeSecure {
   let scope: FileScope;
   try { scope = security.fileScope(turn.agentId); }
   catch { scope = { mode: 'secure', read: [], write: [], commands: 'ask', web: 'ask', sites: [], closed: [] }; } // no scope: every step goes to the gate
@@ -122,6 +122,7 @@ export function secureTurn(security: SecurityService, turn: NativeTurn, platform
       const step = nativeStep(tool, input, str(request.blocked_path));
       const result = await gateNative(security, { ...turn, ...step, fingerprint: nativeFingerprint('claude', tool, effectOf(input)), signal });
       waited.note(str(request.tool_use_id), result);
+      if (result.ok && result.note) onWaited?.(result.note); // the model reads it on its next request, right after the tool's result
       return result.ok ? allow : { behavior: 'deny', message: result.text };
     },
   };

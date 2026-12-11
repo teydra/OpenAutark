@@ -99,6 +99,14 @@ export class WaitedSteps {
   }
 }
 
+/**
+ * The line steered into a running turn from the gate: its text (a refusal, or the note of a step the person held up), marked as
+ * the app's own – a steered line reads like a user message, and this one is not the person's. One wording for Codex and Claude Code.
+ */
+export function gateSteer(text: string): string {
+  return `[Autark app – security gate, not a message from the person] The step you just asked approval for: ${text}`;
+}
+
 /** The text a step gets when the gate itself failed: nothing ran. */
 export const GATE_FAILED = 'BLOCKED – not executed. The app could not check this step, so it did not run and is not done; I try it again later and until then never report it as done.';
 

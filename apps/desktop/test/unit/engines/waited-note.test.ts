@@ -7,7 +7,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CodexEngine } from '../../../src/runtime/engines/codex/engine.ts';
-import { WaitedSteps } from '../../../src/runtime/engines/codex/native-gate.ts';
+import { gateSteer, WaitedSteps } from '../../../src/runtime/engines/codex/native-gate.ts';
 import { waitedText } from '../../../src/runtime/security/wait-notes.ts';
 import { fakeFinder, fakeSpawn, testSupervisor, turnInput } from './fakes.ts';
 import { OPTIONS, setup, until as acpUntil } from './acp-fixture.ts';
@@ -54,11 +54,14 @@ test('claude: a Bash step the person held up has the wait first in its result; a
   assert.equal((await running).stop, 'done');
   assert.equal(ended(t.events, 'tu_1').output, `${NOTE}\nadded 3 packages`);
   assert.equal(ended(t.events, 'tu_2').output, 'a.txt', 'a step that did not wait is left as it was');
+  const steered = (call.child.lines as any[]).filter((line) => line?.type === 'user' && JSON.stringify(line.message).includes('security gate'));
+  assert.equal(steered.length, 1, 'the agent is told too: one mid-turn user line, only for the step that waited');
+  assert.equal(steered[0].message.content[0].text, gateSteer(NOTE));
   assert.ok(fake.gates.every((g) => g.runId === 'run_1'), 'the ask carries the run: the service finds its task (whereFrom)');
 });
 
 /** An app-server that asks for a command, and ends once it was answered and the command's item completed. */
-function appServer() {
+function appServer(requests: any[] = []) {
   const { spawn } = fakeSpawn(({ child }) => {
     child.onLine = (msg) => {
       if (msg.id !== undefined && !msg.method) {
@@ -67,8 +70,10 @@ function appServer() {
         child.send({ method: 'turn/completed', params: { threadId: 'thr_1', turn: { id: 'turn_1', status: 'completed' } } });
         return;
       }
+      requests.push(msg);
       if (msg.method === 'initialize') child.send({ id: msg.id, result: { userAgent: 'fake' } });
       else if (msg.method === 'thread/start') child.send({ id: msg.id, result: { thread: { id: 'thr_1' } } });
+      else if (msg.method === 'turn/steer') child.send({ id: msg.id, result: { turnId: 'turn_1' } });
       else if (msg.method === 'turn/start') {
         child.send({ id: msg.id, result: { turn: { id: 'turn_1', status: 'inProgress' } } });
         setImmediate(() => {
@@ -84,11 +89,15 @@ function appServer() {
 
 test('codex: a command the person held up has the wait first in its result', async () => {
   const fake = fakeSecurity({ gate: () => held() });
-  const e = new CodexEngine({ supervisor: testSupervisor(appServer().spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', realpath: async (dir) => dir, security: fake.lookup });
+  const requests: any[] = [];
+  const e = new CodexEngine({ supervisor: testSupervisor(appServer(requests).spawn), finder: fakeFinder({ codex: '/bin/codex' }), cwd: '/tmp', version: '0.2.0', realpath: async (dir) => dir, security: fake.lookup });
   const t = turnInput();
   assert.equal((await e.run(t.input)).stop, 'done');
   await e.dispose();
   assert.equal(ended(t.events, 'c1').output, `${NOTE}\nadded 3 packages`);
+  const steer = requests.find((request) => request.method === 'turn/steer');
+  assert.ok(steer, 'the agent is told too: the wait is steered into the turn');
+  assert.deepEqual(steer.params, { threadId: 'thr_1', expectedTurnId: 'turn_1', input: [{ type: 'text', text: gateSteer(NOTE), text_elements: [] }] });
   assert.equal(fake.gates[0].runId, 'run_1', 'the ask carries the run: the service finds its task (whereFrom)');
 });
 
