@@ -77,6 +77,32 @@ test('the sentence never names fewer or other programs than run: anything not re
     'node -e "require(\'fs\').rmSync(\'x\')"',
     'perl -e "unlink q(x)"',
     'pwsh -Command "Remove-Item x"',
+    // an interpreter is named only when its first argument is a script file (Vera's third round: a list of bad flags fails open)
+    'awk \'BEGIN{system("rm -rf x")}\'',
+    'deno eval "Deno.removeSync(\'x\')"',
+    'perl -ne \'unlink\' x',
+    'node -pe "require(\'fs\').rmSync(\'x\')"',
+    'python3.12 -c "import os; os.system(\'rm x\')"',
+    'python3 -m http.server', // a module is code found on the path, not a script file
+    'node --require x.js -e "1"', // an option before the script
+    'python -X utf8 -c "print(1)"',
+    'python -u build.py', // an option first: unreadable, the sentence stays generic
+    'awk -f prog.awk file',
+    'awk \'/x/{system("rm y")}\' file', // a slash in the program is not a path
+    'sed -e \'1e rm x\' f',
+    'npx cowsay',
+    'bash script.sh',
+    'pwsh -File a.ps1',
+    'node22 -e 1',
+    'pwsh7 -c "rm x"',
+    'python "$f.py"',
+    'python $SCRIPT',
+    'python ./tool', // no script extension
+    'python',
+    'FOO=1 python build.py', // a variable in front can change what runs
+    'env NODE_OPTIONS=--require=x.js node app.js',
+    'sudo python3.11 -c 1',
+    'python build.py -c ok && python -c 1',
   ];
   for (const detail of generic) {
     assert.equal(commandPrograms(detail), undefined, detail);
@@ -86,6 +112,8 @@ test('the sentence never names fewer or other programs than run: anything not re
   // a quoted program word is still that program: both are named, so nothing hides
   assert.deepEqual(commandPrograms('"rm" -rf / ; echo ok'), ['rm', 'echo']);
   assert.deepEqual(commandPrograms('python build.py && node scripts/x.mjs'), ['python', 'node']); // a script file is named, inline code is not
+  assert.deepEqual(commandPrograms('python3.12 .\\tools\\build.py --fast'), ['python3.12']); // the name as typed; the rest is the script's own arguments
+  assert.deepEqual(commandPrograms('sudo node22 /srv/app/run.mjs'), ['node22']);
 });
 
 test('the card\'s Trust switch follows the ask\'s language; Details is the same word in both', () => {

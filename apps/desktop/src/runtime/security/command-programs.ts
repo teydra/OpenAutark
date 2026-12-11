@@ -3,9 +3,10 @@
 // splitter of its own – once as sh (Claude Code's Bash, macOS, Linux) and once as PowerShell (shell.exec on Windows):
 // a program is named only where both readings agree. The sentence must never name fewer or other programs than will
 // run (Vera on #654: `"rm" -rf / ; echo ok` must not read as "run echo"), so anything it cannot read for sure – a
-// substitution, a variable or wildcard as the program, eval, a shell or launcher inside the shell (wsl, runas), inline code
-// (python -c, node -e), find -exec, xargs, more than two
-// programs – leaves the generic "run a command".
+// substitution, a variable or wildcard as the program, eval, a shell or launcher inside the shell (wsl, runas), find -exec,
+// xargs, more than two programs, an interpreter that is not given a script file first (python -c, node -pe, awk '…',
+// deno eval, python -m x) – leaves the generic "run a command". An allow-list, not a list of bad flags: a new flag spelling
+// or subcommand can only make a sentence more generic, never name the wrong program.
 // Owns: that reading. Never: decides a step or writes the sentence.
 
 import { commandName, powershellStatements, shStatements, type Statement, type Word } from '../files/shell-words.ts';
@@ -25,9 +26,17 @@ const HIDES = new Set([
   'export', 'set', 'unset', 'alias', 'declare', 'typeset', 'local', 'readonly', 'trap', 'function', 'case', 'builtin', 'set-alias', 'new-alias', 'set-item', 'set-variable',
 ]);
 const EXEC_OPTIONS = new Set(['-exec', '-execdir', '-ok', '-okdir']);
-/** Interpreters: `python build.py` is named, inline code (`python -c "…os.system('rm …')"`) is not readable. */
-const INTERPRETERS = new Set(['python', 'python3', 'python2', 'py', 'node', 'nodejs', 'deno', 'bun', 'perl', 'ruby', 'php', 'lua', 'osascript', 'rscript', 'tclsh', 'awk', 'gawk']);
-const INLINE_CODE = /^(-c|-e|-p|-r|--eval|--print|-command|-encodedcommand|-ec)(=|$)/i;
+/** Interpreters run their first argument: named only when it is a script file (`python build.py`), else the code is hidden. */
+const INTERPRETERS = new Set([
+  'python', 'py', 'pypy', 'pypy3', 'node', 'nodejs', 'deno', 'bun', 'tsx', 'ts-node', 'perl', 'ruby', 'php', 'lua', 'luajit', 'osascript',
+  'rscript', 'tclsh', 'julia', 'groovy', 'expect',
+]);
+/** Their argument IS the program (awk, sed's `e` command, npx's package): never named, a file only through an option (`awk -f x.awk`). */
+const PROGRAM_ARGUMENT = new Set(['awk', 'gawk', 'mawk', 'nawk', 'sed', 'gsed', 'npx', 'bunx', 'pnpx', 'uvx', 'pipx']);
+/** A script file: one plain word (no space, quote, brace or parenthesis) that ends in a script extension. */
+const SCRIPT_FILE = /^[\w.+@~:\\/-]*\w\.(py|pyw|js|mjs|cjs|ts|mts|cts|pl|pm|rb|php|lua|ps1|sh|awk|r|tcl|groovy|jl)$/i;
+/** `python3.12`, `node22`, `pwsh7` → `python`, `node`, `pwsh`: the version never changes what the program is. */
+const baseName = (name: string): string => name.replace(/\d[\d.]*$/, '');
 const NAME = /^[a-z0-9][a-z0-9_.+-]{0,39}$/i;
 /** The name as typed, for the sentence: without its folder and `.exe` (commandName, lower case, is for the lists above). */
 const typed = (text: string): string => (text.replace(/^@/, '').split(/[\\/]/).pop() ?? '').replace(/\.(exe|cmd|bat|com)$/i, '');
@@ -44,15 +53,20 @@ function programOf(statement: Statement): string | null | 'unreadable' {
   const words = statement.words;
   if (words.some((word) => word.opaque || EXEC_OPTIONS.has(word.raw))) return 'unreadable';
   let i = 0;
+  let assigned = false; // `NODE_OPTIONS=… node x.js`: a variable in front can change what an interpreter runs
   for (;;) {
-    while (i < words.length && (BLOCK_WORDS.has(words[i].raw) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].raw))) i++;
+    while (i < words.length && (BLOCK_WORDS.has(words[i].raw) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[i].raw))) assigned ||= !BLOCK_WORDS.has(words[i++].raw);
     if (i >= words.length) return null;
     const text = textOf(words[i]);
     if (text === undefined) return 'unreadable';
     const name = commandName(text);
     if (NO_PROGRAM.has(name)) return null;
-    if (HIDES.has(name) || !NAME.test(name)) return 'unreadable';
-    if (INTERPRETERS.has(name) && words.slice(i + 1).some((word) => INLINE_CODE.test(word.raw))) return 'unreadable';
+    const base = baseName(name);
+    if (HIDES.has(name) || HIDES.has(base) || PROGRAM_ARGUMENT.has(base) || !NAME.test(name)) return 'unreadable';
+    if (INTERPRETERS.has(base)) {
+      const script = words[i + 1] && textOf(words[i + 1]); // the very first argument, no option before it
+      if (assigned || !script || !SCRIPT_FILE.test(script)) return 'unreadable';
+    }
     if (!WRAPPERS.has(name)) return typed(text);
     i++;
     if (words[i]?.raw.startsWith('-')) return 'unreadable'; // `sudo -u x rm`: an option may take the next word
