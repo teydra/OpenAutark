@@ -74,7 +74,7 @@ const KEY_WRONG = /"reason"\s*:\s*"API_KEY_INVALID"|"message"\s*:\s*"(?:Please p
  *  `"code": "model_not_found"`, Anthropic's 404 message `"model: <id>"`, Google's message ("… is not found for API version …",
  *  "… is no longer available to new users"), Ollama `model "x" not found`. The message field and a model word – never a bare 404
  *  or "not found" (a wrong address or path stays the request's problem). */
-const MODEL_GONE = /"code"\s*:\s*"model_not_found"|"message"\s*:\s*"model: |"message"\s*:\s*"[^"]*\bmodels?\b[^"]*\b(?:no longer available|not available (?:to|for)|does not exist|not found|is not supported)/i;
+const MODEL_GONE = /"code"\s*:\s*"model_not_found"|"message"\s*:\s*"model: |"message"\s*:\s*"(?:[^"\\]|\\.)*?\bmodels?\b(?:[^"\\]|\\.)*?\b(?:no longer available|not available (?:to|for)|does not exist|not found|is not supported)/i;
 /** The refusals whose body is read for those words (a 404 is the model's or a path's, never the key's). */
 const GONE_STATUS = new Set([400, 403, 404, 422]);
 /** How much of a refused request's body is read to recognise them. */
