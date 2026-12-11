@@ -26,7 +26,20 @@ test('a person\'s line in a 1:1 woke the turn: the input\'s last line names that
   h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Wie steht es?' });
   const { last } = await input(h);
   assert.match(last, new RegExp(`^→ My closing words go to Alex in ${h.chat.id}[ :"]`));
-  assert.ok(last.endsWith(`: a message to them, as "you" – the result, a question only they can answer or a step only they can take; no team news, no notes on my own work. A line I post to ${h.chat.id} in this turn after theirs, not quiet, replaces them.`), last);
+  assert.ok(last.endsWith(`: my answer to their line, to them as "you" and nothing more – what they already heard from me stays out; no team news, no notes on my own work. A line I post to ${h.chat.id} in this turn after theirs, not quiet, replaces them.`), last);
+});
+
+// 11.12.2026 (3.4.46 proof, turn 9): "the result, a question … or a step …" made a thanks into a status report (Haiku 5.5 replay: old line
+// 0/8 short, this line 8/8). The line answers their line and nothing more, still to them as "you", and is no longer than the old one.
+test('the line asks for the answer to their line and nothing more – no list of what a reply must hold, still as "you", no longer than before', async () => {
+  const h = setup();
+  Object.assign(h.services.settings, { get: () => ({ profile: { name: 'Alex', timezone: 'UTC' }, routing: { allowPaidFallback: true } }) });
+  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Danke, passt.' });
+  const { last } = await input(h);
+  assert.match(last, /: my answer to their line, to them as "you" and nothing more – what they already heard from me stays out;/);
+  assert.doesNotMatch(last, /the result, a question only they can answer/);
+  const old = `→ My closing words go to Alex in ${h.chat.id}: a message to them, as "you" – the result, a question only they can answer or a step only they can take; no team news, no notes on my own work. A line I post to ${h.chat.id} in this turn after theirs, not quiet, replaces them.`;
+  assert.ok(last.replace(/ "[^"]*":/, ':').length <= old.length, `${last.length} > ${old.length}`);
 });
 
 test('only an agent\'s line woke the turn: no such line (the closing words reach nobody)', async () => {
