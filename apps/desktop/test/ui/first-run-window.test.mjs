@@ -443,6 +443,7 @@ test('first run: choice → AI (model setup, plan flow) → About you → the st
   const startRow = page.locator(`.status-line[data-message-id="${startLine.id}"]`);
   assert.equal(await startRow.count(), 1, 'the start line Autark sent shows as a small system line, not as the person\'s bubble');
   assert.ok((await startRow.boundingBox()).y < (await page.locator('article.message.agent').first().boundingBox()).y, 'the start line, then the greeting');
+  assert.equal(await startRow.locator('span').first().evaluate((el) => getComputedStyle(el).whiteSpace), 'normal', 'all its words, also on a phone: the start line wraps, never cut to "…"');
   assert.deepEqual((await rpc.call('agents.activity')).filter((run) => run.chats?.includes(chatId)), [], 'nobody works until the person answers');
   // 09.12.2026 (Sara's student run): the greeting asks nothing yet – the password and star cards come after the first useful answer.
   assert.equal(await page.locator('article.message.agent').first().getByRole('radio').count(), 0, 'no card in the greeting');

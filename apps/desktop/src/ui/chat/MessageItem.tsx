@@ -29,7 +29,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { messageLevel, type Message, type ModelTag as PickTag } from '../../shared/model/chat.ts';
 import { fromBridgeOwner } from '../../shared/model/bridges.ts';
 import { isAutomaticSender, isExternalAgent } from '../../shared/model/external-agents.ts';
-import { isAgentNotice, sentByAutark } from '../../shared/model/message-changes.ts';
+import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { agentMap, agentName } from '../lib/store.ts';
 import { taskTitle } from '../lib/chat-naming.ts';
@@ -187,8 +187,8 @@ function MessageItemInner(props: { message: Message; suggested?: PickTag; receip
     const quote = quoteOf(message); // a person's line kept whole in a task's thread
     return quote ? <KeptLine message={message} quote={quote} /> : <StatusGroup messages={[message]} />;
   }
-  // The Start line Autark wrote in the person's name (meta.sentBy): a small system line in the look of the status lines, never a bubble.
-  if (sentByAutark(message) && message.kind === 'text') return <StatusGroup messages={[message]} />;
+  // The Start line Autark wrote in the person's name (meta.via 'start'): a small system line in the look of the status lines, never a bubble.
+  if (message.meta.via === 'start' && message.kind === 'text') return <StatusGroup messages={[message]} />;
   const side = messageSide(message);
   const human = side === 'own'; // only the caller's own words are the right-hand bubble
   // Rebuild tasks P4: a part's line in its task's room (one log per task) shows the part's title by its author.
@@ -235,7 +235,7 @@ export function statusTaskId(message: Message): string | undefined {
 function StatusLineRow(props: { message: Message; text: string }) {
   const { message } = props;
   const taskId = statusTaskId(message);
-  const kind = `status-line nested${isWaitLine(message) ? ' waiting' : ''}`; // a row of its burst (StatusGroup); the wait line wraps instead of being cut off
+  const kind = `status-line nested${isWaitLine(message) ? ' waiting' : ''}${message.meta.via === 'start' ? ' whole' : ''}`; // a row of its burst (StatusGroup); the wait line and the Start line wrap instead of being cut off
   // In a task's own thread – the line is about the task whose id its chat has – an agent's change line names who made it (the line carries no "(by …)" of its own then).
   const who = message.meta.status?.details?.taskId === message.conversationId && message.authorKind === 'agent' ? agentName(message.authorId) : '';
   const parts = <><span>{who ? `${who} · ${props.text}` : props.text}</span><time class="tabular">{time(message.createdAt)}</time></>;

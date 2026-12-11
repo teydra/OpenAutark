@@ -51,7 +51,7 @@ test('start(): step done and completed, the Manager\'s first chat and its first 
   const opener = h.chats.messages(conversationId).filter((message) => message.authorId === HUMAN_ID);
   assert.equal(opener.length, 1, 'F07: one line in the person\'s name, the start line');
   assert.match(opener[0].body, /^Sent by Autark when I clicked Start: /);
-  assert.equal(opener[0].meta.sentBy, 'autark', 'the mark the chat reads for the small note');
+  assert.equal(opener[0].meta.via, 'start', 'the mark the chat reads for the small note');
   const [line] = managerLines(h, conversationId, manager.id);
   assert.ok(line.seq > opener[0].seq, 'the greeting below it');
   assert.match(line.body, /^Hi Lena Hess, I'm your Manager – your right hand in Autark\./);
