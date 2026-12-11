@@ -110,6 +110,7 @@ test('Settings › Models: rows in the router\'s order, "Running now · 2 turns"
   assert.equal((await off.locator('.state-chip').textContent())?.trim(), 'Switched off');
   assert.equal((await off.locator('.account-switch-on').textContent())?.trim(), 'Switch on', 'one tap brings it back');
   assert.equal((await off.locator('.account-power').textContent())?.trim(), 'Off');
+  assert.equal((await page.locator('#settings-models .set-group-hint').textContent())?.trim(), 'On and Off are for this company only. Every company on this PC has its own switch for each account.', 'visible at every width, not only as a hover title');
   assert.match((await group.locator('.account-row.provider-claude').nth(3).locator('.state-chip').textContent()) ?? '', /^Used up until /);
   assert.deepEqual(await page.evaluate(() => window.__wfView.calls), [], 'looking changes nothing');
   assert.deepEqual(errors, [], 'no renderer errors');

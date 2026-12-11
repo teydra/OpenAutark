@@ -29,7 +29,7 @@ import { localRuntime } from '../provider-outage.ts';
 import { streamFetch } from './stream-fetch.ts';
 import { HttpEngineError, LOCAL_PROVIDERS, MAX_TOOL_ITERATIONS, endpointFor, noAnswer, readJson, redact, refusal, statusError, turnError, type FetchFn } from './common.ts';
 
-/** 11.12.2026 (follow-up to #596): the account service refused the stored key itself (a card or payment entry, accounts/connect.ts refuseCard) – no request was made. */
+/** 11.12.2026 (follow-up to #596): the account service refused the stored key itself (a card or payment entry, accounts/connect.ts vaultReader) – no request was made. */
 const isCardKeyRefusal = (error: unknown): error is WorkforceError => error instanceof WorkforceError && error.details?.keyRefused === true;
 
 /** A call the model chose before a steered message arrived is not started; the model re-checks it with the message. */
