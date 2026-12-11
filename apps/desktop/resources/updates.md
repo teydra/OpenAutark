@@ -7,6 +7,7 @@ here before it ships (the release check looks for it).
 
 ## 0.3.55
 Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package. Nothing from an older version has to be repaired.
+First setup: step 2 now names the model your Manager really answers with. With several local models it could name another one (for example gpt-oss:120b-cloud while gemma4:12b answered), because the line was worked out without a first message. Nothing from an older version has to be repaired.
 
 ## 0.3.54
 Secure mode: the card of a held step now says "Secure mode is on for your computer" (German: "deinem Computer") while that is your only computer, instead of its raw host name – right on the phone too. With another PC linked it still names the PC. Nothing from an older version has to be repaired.
