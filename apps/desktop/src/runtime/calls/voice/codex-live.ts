@@ -14,6 +14,7 @@ import { PERSON_CAN_ACT } from '../../../shared/model/voice-line.ts';
 import type { SocketFactory } from '../realtime/engine.ts';
 import { CODEX_LIVE_MODEL, codexHeaders, createLiveCall, LiveCallError, liveInstructions, liveSession, LiveSideband, type LiveFetch, type LiveRoute } from './live-webrtc.ts';
 import { LOGIN_NEEDS_SIGN_IN, readLoginToken, type LoginToken } from './login-token.ts';
+import type { Redialed } from './sideband-link.ts';
 
 export interface LiveEngineDeps {
   fetch: LiveFetch;
@@ -22,6 +23,8 @@ export interface LiveEngineDeps {
   relay?: (event: Record<string, unknown>) => void;
   /** The leg's playback cut on a stop (live-webrtc.ts SidebandOptions.cut). */
   cut?: (on: boolean) => void;
+  /** The sideband dropped and is attached again (live-webrtc.ts SidebandOptions.back). */
+  back?: (info: Redialed) => void;
 }
 
 /** The sideband session of an opened call, for the device relay (calls.voiceEvents feeds it). */
@@ -39,7 +42,7 @@ export async function openLive(route: LiveRoute, config: LiveVoiceConfig, events
       if (error instanceof LiveCallError) throw onRefused(error.status, error.message);
       throw error;
     });
-    const session = new LiveSideband({ route, callId: created.callId, events, connect: deps.connect, relay: deps.relay, cut: deps.cut, instructions: liveInstructions(config), quiet: config.quiet, hangup: hangup ? () => hangup(created.callId) : undefined });
+    const session = new LiveSideband({ route, callId: created.callId, events, connect: deps.connect, relay: deps.relay, cut: deps.cut, back: deps.back, instructions: liveInstructions(config), quiet: config.quiet, hangup: hangup ? () => hangup(created.callId) : undefined });
     if (signal?.aborted) { session.close(); throw new WorkforceError('conflict', 'The call ended before its voice opened.'); }
     return { session, answer: created.answer };
   } finally { signal?.removeEventListener('abort', stop); }
