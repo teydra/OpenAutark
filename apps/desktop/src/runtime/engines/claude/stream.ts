@@ -307,6 +307,12 @@ export class ClaudeStreamParser {
     return s.isError && /safeguards flagged|can't respond to this message with/i.test(`${s.errorText ?? ''}\n${s.text}`);
   }
 
+  /** The category that refusal names in words (a cyber or biology topic). */
+  declinedCategory(): string | undefined {
+    const said = `${this.state.errorText ?? ''}\n${this.state.text}`;
+    return /cyber/i.test(said) ? 'cyber' : /biolog/i.test(said) ? 'bio' : undefined;
+  }
+
   /** 06.12.2026: did the provider refuse this plan for a payment problem (engines/billing.ts)? */
   billing(): boolean {
     const s = this.state;

@@ -180,7 +180,7 @@ test('acp: a cancel the agent never confirms still ends the turn as interrupted'
 test('acp: stopReason mapping and prompt errors (limit, sign-in, crash)', async () => {
   const cases: Array<[(t: FakeAcpTurn) => void, string, string | undefined, RegExp?]> = [
     [(t) => t.end('max_tokens'), 'error', 'internal', /length limit/],
-    [(t) => t.end('refusal'), 'error', 'internal', /refused/],
+    [(t) => t.end('refusal'), 'error', 'unavailable', /declined/],
     [(t) => t.end('max_turn_requests'), 'error', 'internal', /step limit/],
     [(t) => t.end('cancelled'), 'interrupted', 'cancelled'],
     [(t) => t.fail(-32603, 'Quota exceeded for this plan'), 'limit', 'rate_limited'],
