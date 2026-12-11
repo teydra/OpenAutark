@@ -84,13 +84,20 @@ public final class CallRingPlan {
         public final boolean fullScreenAllowed;
         /** The ringer is on silent (AudioManager.RINGER_MODE_SILENT): nothing to hear, nothing to feel. */
         public final boolean silent;
+        /** The ringer is on vibrate (AudioManager.RINGER_MODE_VIBRATE): Android mutes the tone, so the person asked to feel the call. */
+        public final boolean ringerVibrate;
 
         public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed) {
-            this(sdk, cellular, locked, telecomPermitted, fullScreenAllowed, false);
+            this(sdk, cellular, locked, telecomPermitted, fullScreenAllowed, false, false);
         }
 
         public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed, boolean silent) {
+            this(sdk, cellular, locked, telecomPermitted, fullScreenAllowed, silent, false);
+        }
+
+        public Phone(int sdk, boolean cellular, boolean locked, boolean telecomPermitted, boolean fullScreenAllowed, boolean silent, boolean ringerVibrate) {
             this.silent = silent;
+            this.ringerVibrate = ringerVibrate;
             this.sdk = sdk;
             this.cellular = cellular;
             this.locked = locked;
@@ -113,7 +120,7 @@ public final class CallRingPlan {
         public final boolean fullScreen;
         /** The tone's volume, 0–100 of the phone's ring volume; 0 for a display ring, a ring the agent set to 0 and a phone on silent. */
         public final int volume;
-        /** CallRinger vibrates (a sound ring the agent did not set to no vibration, on a phone not on silent). */
+        /** CallRinger vibrates (a sound ring on a phone not on silent, when the agent asked for it or the phone's ringer is on vibrate). */
         public final boolean vibrate;
 
         Plan(String channel, boolean sound, boolean telecom, boolean callStyle, boolean fullScreen, int volume, boolean vibrate) {
@@ -222,7 +229,8 @@ public final class CallRingPlan {
         boolean fullScreen = sound && phone.fullScreenAllowed;
         // the agent's volume and vibrate only shape a sound ring: a display ring (the person's own "Display only", the night, a cellular call) is silent and still, whatever was asked
         int volume = sound && !phone.silent ? ring.volume : 0;
-        boolean vibrate = sound && ring.vibrate && !phone.silent;
+        // the person's ringer wins over the agent: a phone on vibrate has its tone muted by Android, so the call must still be felt
+        boolean vibrate = sound && !phone.silent && (ring.vibrate || phone.ringerVibrate);
         return new Plan(sound ? CHANNEL_SOUND : CHANNEL_QUIET, sound, telecom, callStyle, fullScreen, volume, vibrate);
     }
 
@@ -230,6 +238,18 @@ public final class CallRingPlan {
     public static String acceptRoute(String conversationId, String callId) {
         if (conversationId == null || !conversationId.matches("[A-Za-z0-9._~-]{1,200}") || callId == null || !callId.matches("[A-Za-z0-9._~-]{1,200}")) return null;
         return "#/chat/" + conversationId + "?answer=" + callId + "&autoAudio=1";
+    }
+
+    /** True when `route` is the Accept route of exactly this call (a chat, answering `callId`): an Accept tap whose ring the app no longer holds (it was killed meanwhile) still opens the call. */
+    public static boolean isAcceptRoute(String route, String callId) {
+        if (route == null || callId == null || !callId.matches("[A-Za-z0-9._~-]{1,200}")) return false;
+        return route.matches("#/chat/[A-Za-z0-9._~-]{1,200}\\?answer=" + java.util.regex.Pattern.quote(callId) + "&autoAudio=1");
+    }
+
+    /** A shown ring that was posted while the app was open (quiet in-app channel) moves to the loud call channel with its full-screen
+     *  intent once the app has left the screen: neither the app nor the call screen is in front any more (a locked phone, the home screen). */
+    public static boolean backgroundNow(boolean posted, boolean postedInApp, boolean appOnScreen, boolean callScreenOnScreen) {
+        return posted && postedInApp && !appOnScreen && !callScreenOnScreen;
     }
 
     /** "With: Avery, Rowan", or null for a ring alone. */

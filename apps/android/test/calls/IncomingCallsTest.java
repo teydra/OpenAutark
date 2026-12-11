@@ -39,7 +39,7 @@ public final class IncomingCallsTest {
         check(!source("AppNotices").contains("CallNotice.clear"), "opening the app clears messages, not the live ring");
         // Reconnect: the ring comes from the PC's active rings (calls.live), the page is told what the app owns
         check(source("phoneuse/UseLink").contains("CallNotice.restore(context, UseLink.this)") && notice.contains("link.call(\"calls.live\"")
-                && notice.contains("for (Map<String, Object> notice : live.notices) receive(app, notice, link)"), "every link to a PC restores the rings it missed");
+                && notice.contains("receive(app, notice, link);"), "every link to a PC restores the rings it missed");
         check(source("NativePort").contains("\"call.native\"") && source("NativePort").contains("CallNotice.owned()")
                 && source("MainActivity").contains("port.calls()"), "the page hears which rings are the app's");
         check(!source("PhoneWeb").contains("AutarkNativeRing"), "no blanket claim in the user agent");
@@ -53,6 +53,11 @@ public final class IncomingCallsTest {
                 "Telecom cannot create an expired ring and a missing UI callback cannot hide it");
         check(!source("AutarkConnection").contains("postDelayed") && notice.contains("CallRinger.stop(callId)"),
                 "the native ring lifetime owns terminal cleanup, including Telecom and sound");
+        String notice2 = notice;
+        check(notice2.contains("declineUnknown(context, callId)") && notice2.contains("LATE_DECLINES") && notice2.contains("IncomingCalls.lateDeclines(LATE_DECLINES, live.ringing)"),
+                "Decline on a notice the app no longer holds is remembered and sent after the reconnect");
+        check(source("MainActivity").contains("CallRingPlan.isAcceptRoute(route, accepted)") && source("MainActivity").contains("CallNotice.appLeft(this)")
+                && source("CallScreen").contains("CallNotice.appLeft(this)"), "Accept for an unknown ring opens the call; leaving the app re-posts a quiet ring");
         System.out.println("IncomingCallsTest — " + passed + " checks");
     }
 
@@ -101,6 +106,9 @@ public final class IncomingCallsTest {
 
         check(IncomingCalls.gone(List.of("a", "b"), List.of("b", "c")).equals(List.of("a")),
                 "after a reconnect only a ring known before the question and no longer rung ends");
+        // A decline tapped while Android had killed the app: sent once the link is up, for the rings the PC still rings; one that ended is dropped
+        check(IncomingCalls.lateDeclines(List.of("a", "b"), List.of("b", "c")).equals(List.of("b")) && IncomingCalls.lateDeclines(List.of(), List.of("c")).isEmpty(),
+                "a decline remembered while the app was away is sent for a ring the PC still rings, and for no other");
     }
 
     private static void check(boolean yes, String message) {

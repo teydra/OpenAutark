@@ -33,6 +33,15 @@ public final class CallScreen extends Activity {
         return PendingIntent.getActivity(app, id.hashCode() + 2, intent(app, id), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
+    private static boolean shown;
+
+    /** The expanded call screen is in front (CallNotice does not move a ring to the background while the person looks at it). */
+    static boolean onScreen() { return shown; }
+
+    @Override protected void onResume() { super.onResume(); shown = true; }
+
+    @Override protected void onPause() { shown = false; CallNotice.appLeft(this); super.onPause(); }
+
     static void changed(String id) {
         if (current != null && id.equals(current.callId)) current.render();
     }

@@ -182,7 +182,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
             intent.removeExtra(CallSession.EXTRA_ACCEPT);
             CallNotice.Incoming ring = CallNotice.active(accepted);
-            if (ring == null || !ring.acceptRoute.equals(route)) return; // expired or not a ring on this phone
+            // a ring the app no longer holds (Android killed it while the notice stayed) is still the person's Accept: the call opens, and CallSession keeps the restored ring from ringing again
+            if (ring != null ? !ring.acceptRoute.equals(route) : !CallRingPlan.isAcceptRoute(route, accepted)) return;
             CallSession.accepted(this, accepted);
             askMicrophone();
         }
@@ -734,7 +735,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());

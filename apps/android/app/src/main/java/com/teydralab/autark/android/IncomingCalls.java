@@ -81,6 +81,14 @@ final class IncomingCalls<T> {
         return true;
     }
 
+    /** Declines tapped while the app did not hold the ring (Android killed it, the notice stayed): of those remembered, the ones the PC still rings.
+     *  They are sent as declines; the restored ring must not ring again. */
+    static List<String> lateDeclines(Collection<String> remembered, Collection<String> ringing) {
+        List<String> still = new ArrayList<>(remembered);
+        still.retainAll(ringing);
+        return still;
+    }
+
     /** Back on the link: of the rings known when the PC was asked, those it no longer rings. */
     static List<String> gone(Collection<String> asked, Collection<String> ringing) {
         List<String> gone = new ArrayList<>(asked);

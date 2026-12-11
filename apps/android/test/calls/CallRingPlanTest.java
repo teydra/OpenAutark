@@ -152,6 +152,22 @@ public final class CallRingPlanTest {
         check(!cell.sound && cell.volume == 0 && !cell.vibrate, "a cellular call running: no ring tone and no buzz");
         CallRingPlan.Plan silent = CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":true"), new CallRingPlan.Phone(34, false, false, true, true, true));
         check(silent.sound && silent.volume == 0 && !silent.vibrate, "the phone's ringer on silent: nothing to hear or feel (the call still shows)");
+        // the person's ringer wins: on vibrate Android mutes the tone, so the phone buzzes even when the agent said vibrate:false
+        CallRingPlan.Phone onVibrate = new CallRingPlan.Phone(34, false, true, true, true, false, true);
+        CallRingPlan.Plan felt = CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":false"), onVibrate);
+        check(felt.sound && felt.vibrate, "ringer on vibrate: the phone buzzes though the agent chose no vibration");
+        check(!CallRingPlan.plan(feelRing("sound", ",\"volume\":80,\"vibrate\":false"), UNLOCKED).vibrate, "ringer normal: the agent's no vibration holds");
+        check(!CallRingPlan.plan(feelRing("display", ",\"vibrate\":true"), onVibrate).vibrate, "Display only still wins over a phone on vibrate");
+        check(!CallRingPlan.plan(feelRing("sound", ",\"vibrate\":true"), new CallRingPlan.Phone(34, true, false, true, true, false, true)).vibrate, "a cellular call running: no buzz even on vibrate");
+        check(!CallRingPlan.plan(feelRing("sound", ",\"vibrate\":true"), new CallRingPlan.Phone(34, false, false, true, true, true, true)).vibrate, "silent wins over everything");
+        // an Accept tap whose ring the killed app no longer holds still opens the call; only its own route is taken
+        String route = CallRingPlan.acceptRoute("ch_1", "call_9");
+        check(CallRingPlan.isAcceptRoute(route, "call_9") && !CallRingPlan.isAcceptRoute(route, "call_8") && !CallRingPlan.isAcceptRoute("#/chat/ch_1", "call_9")
+                && !CallRingPlan.isAcceptRoute(null, "call_9") && !CallRingPlan.isAcceptRoute("#/chat/ch_1?answer=call_9&autoAudio=1&x=1", "call_9"), "the Accept route of exactly that call");
+        // a ring posted while the app was open moves to the loud call channel once the app leaves; not while the call screen is in front, not twice
+        check(CallRingPlan.backgroundNow(true, true, false, false), "app left: the in-app ring goes to the background");
+        check(!CallRingPlan.backgroundNow(true, true, true, false) && !CallRingPlan.backgroundNow(true, true, false, true), "the app or its call screen in front: it stays");
+        check(!CallRingPlan.backgroundNow(true, false, false, false) && !CallRingPlan.backgroundNow(false, true, false, false), "already a background ring, or not shown yet: nothing to move");
         check(CallRingPlan.gain(100) == 1f && CallRingPlan.gain(0) == 0f && CallRingPlan.gain(50) == 0.25f && CallRingPlan.gain(999) == 1f && CallRingPlan.gain(-3) == 0f, "gain: squared, never above 1");
         check(CallRingPlan.VIBRATION.length >= 3 && CallRingPlan.VIBRATION[0] == 0, "the vibration pattern starts at once");
     }
