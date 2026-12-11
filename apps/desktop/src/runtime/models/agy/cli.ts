@@ -13,7 +13,8 @@
 //     handed whatever the read rules say, without naming them in its event stream.
 // A hook that did not run (a CLI that stopped running them) makes the run fail. On top, a step the caller does not allow
 // stops the process and fails the run. The run's folder and the CLI's record of the conversation are removed.
-// Pictures are not made with it: its image tool reads any file it is handed, and no CLI version can be trusted to keep that guard.
+// Pictures are not made with it (3.4.73): its image tool reads any file it is handed, and the hook's guard over that was
+// never proven on a login that may use agy. It can come back once a run on such a login proves the guard.
 // Owns: the run and its limits, the watch over its steps, the user-safe errors and the clean-up. Never: reads the CLI's
 // token or settings, passes an API key (childEnv strips them), or returns the CLI's raw error text.
 
