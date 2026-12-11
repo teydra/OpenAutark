@@ -29,7 +29,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { messageLevel, type Message, type ModelTag as PickTag } from '../../shared/model/chat.ts';
 import { fromBridgeOwner } from '../../shared/model/bridges.ts';
 import { isAutomaticSender, isExternalAgent } from '../../shared/model/external-agents.ts';
-import { isAgentNotice } from '../../shared/model/message-changes.ts';
+import { isAgentNotice, sentByAutark } from '../../shared/model/message-changes.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
 import { agentMap, agentName } from '../lib/store.ts';
 import { taskTitle } from '../lib/chat-naming.ts';
@@ -187,6 +187,8 @@ function MessageItemInner(props: { message: Message; suggested?: PickTag; receip
     const quote = quoteOf(message); // a person's line kept whole in a task's thread
     return quote ? <KeptLine message={message} quote={quote} /> : <StatusGroup messages={[message]} />;
   }
+  // The Start line Autark wrote in the person's name (meta.sentBy): a small system line in the look of the status lines, never a bubble.
+  if (sentByAutark(message) && message.kind === 'text') return <div class="status-group" data-message-id={message.id}><StatusLineRow message={message} text={message.body} /></div>;
   const side = messageSide(message);
   const human = side === 'own'; // only the caller's own words are the right-hand bubble
   // Rebuild tasks P4: a part's line in its task's room (one log per task) shows the part's title by its author.

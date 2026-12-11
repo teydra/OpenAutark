@@ -22,6 +22,7 @@ import { managerAgent, managerFirstChat } from '../../shared/text/manager-chat.t
 import { findOrCreateDirect } from '../chat/direct.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { setupLines } from './brief.ts';
+import { AUTARK_SENT } from '../../shared/model/message-changes.ts'; // the Start line's mark: a note in every view, the agent still reads it as the person's line
 
 export interface OnboardingDeps {
   services: () => RuntimeServices;
@@ -54,7 +55,7 @@ export class Onboarding {
     if (answer && !(last?.authorId === manager.id && last.body === answer)) {
       // one transaction: a crash between the two never leaves the start line as an unanswered request (chat/delivery-recovery.ts)
       s.db.tx(() => {
-        if (start) s.chats.send({ conversationId, body: start, authorId: HUMAN_ID, authorKind: 'human', deliver: false });
+        if (start) s.chats.send({ conversationId, body: start, authorId: HUMAN_ID, authorKind: 'human', deliver: false, meta: { sentBy: AUTARK_SENT } });
         s.chats.send({ conversationId, body: answer, authorId: manager.id, authorKind: 'agent' });
       });
     }

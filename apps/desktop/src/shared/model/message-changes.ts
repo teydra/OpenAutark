@@ -24,6 +24,17 @@ export function isAgentNotice(message: Line): boolean {
   return typeof details?.edited === 'string' || typeof details?.deleted === 'string';
 }
 
+/**
+ * The line Autark writes in the person's name at Start (runtime/onboarding/service.ts): it is stored as the person's own text
+ * line – the agent reads it as before – and marked here, so every view shows it as a small note, not as the person's bubble.
+ */
+export const AUTARK_SENT = 'autark';
+
+/** True for the Start line Autark sent for the person (meta.sentBy 'autark'). Lines written before the mark have none. */
+export function sentByAutark(message: Pick<Message, 'meta'>): boolean {
+  return message.meta.sentBy === AUTARK_SENT;
+}
+
 /** The id of the deleted message a tombstone line stands for. */
 export function tombstoneOf(message: Line): string | undefined {
   const id = message.kind === 'status' ? message.meta.status?.details?.tombstone : undefined;

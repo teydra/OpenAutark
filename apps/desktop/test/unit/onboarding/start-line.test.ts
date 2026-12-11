@@ -68,6 +68,7 @@ test("start(): the start line as the person's, the Manager's greeting right belo
   const [opener, greeting] = lines;
   assert.equal(opener.authorId, HUMAN_ID, "the start line is the person's");
   assert.equal(opener.authorKind, 'human');
+  assert.equal(opener.meta.sentBy, 'autark', 'marked: the chat shows it as a small note, the agent still reads it as the person\'s line');
   assert.match(opener.body, START.de, 'it says the app sent it at Start');
   assert.ok(opener.body.length < 200, 'a short line: the plan is the Manager\'s');
   assert.equal(greeting.seq, opener.seq + 1, 'the greeting directly below it');
