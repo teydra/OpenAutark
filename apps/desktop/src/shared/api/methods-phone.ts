@@ -39,8 +39,16 @@ export const PHONE_PAIR_LINK = 'https://openautark.com/pair/#';
  * 'on'|'off'|'doze', interactive?, locked?, network?: 'wifi'|'mobile'|'ethernet'|'other'|'none', freeStorageMb?}`, a field it cannot read
  * left out; 'logcat' (args `{count?, tag?, priority?, sinceMs?}`) answers `{lines, truncated}` – Autark's own log only (its own pid), at
  * most 500 lines and 64 KB, redacted on the phone. An older app answers "Unknown step status." / "Unknown step logcat.".
+ * Messages (3.1.216, no new Android permission): while phone use is on, the same AccessibilityService also hears the phone's
+ * notifications and keeps the last 50 in memory (never written to disk, gone when phone use goes off; Autark's own left out).
+ * 'notifications' (args `{since?}`, read-only) answers `{notices: [{key, at, app, label, title, text, big?, when?, actions: [{label,
+ * takesText}]}]}`, those with `at` > since, oldest first; `key` is the buffer's own id (the accessibility event carries no
+ * StatusBarNotification key) and `at` the phone's receive time in ms, strictly rising. 'notification_action' (args `{key, action,
+ * text?}`) fires that action's own PendingIntent – `text` only for an action with a text input (RemoteInput) – and answers `{ok: true}`,
+ * or 'not_found' (the key is gone, or the label is unknown: the message lists them) / 'bad_request' (text on an action without input,
+ * or an action that needs text without it). An older app answers "Unknown step notifications." / "Unknown step notification_action.".
  */
-export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture' | 'status' | 'logcat';
+export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_tap' | 'swipe' | 'type' | 'key' | 'open' | 'say' | 'done' | 'files' | 'record' | 'gesture' | 'status' | 'logcat' | 'notifications' | 'notification_action';
 
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;

@@ -13,7 +13,7 @@
 // "sehe ich immer noch, dass sie gerade mein Handy verwendet, obwohl sie schon längst aufgehört hat").
 // The phone's refusals reach the AI in its own words.
 // A type step brings back what the field reads afterwards (`text`, chat sweep 16.11.: extra words in a field show at once).
-// status and logcat (quest 3.1.31 step 2, app-maintenance.ts) ride the same request, read-only: maintainStep.
+// status and logcat (3.1.31, app-maintenance.ts) ride the same request, read-only: maintainStep; notifications and their actions (3.1.216, notifications.ts): notifyStep.
 // useOf tells the rest of the runtime (RuntimeServices.phones) whether an app phone is attached and its phone use on.
 // Owns: the attached phones, the request/answer pairing (its waiting steps: the one request/answer block,
 // shared/flow/pending.ts), the runs that used each phone, and turning answers into PhoneDriver values.
@@ -70,7 +70,7 @@ interface Attached { model?: string; screen?: { width: number; height: number };
 interface Step { deviceId: string; job?: string; drops: number; acts: boolean; files?: boolean }
 
 /** Steps that only read the phone: repeating one changes nothing on it. */
-const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat']);
+const READS: ReadonlySet<PhoneUseOp> = new Set(['ui_tree', 'screenshot', 'state', 'status', 'logcat', 'notifications']);
 
 const NEEDS_BUBBLE_APP = 'Seeing and tapping Autark’s bubble needs a newer Autark app on this phone (it updates itself).';
 
@@ -285,6 +285,10 @@ export class AppPhones implements PhoneDriver {
   /** phone.status / phone.logcat over the link (app-maintenance.ts): read-only, nothing shown on the phone; with a `job` the person's ✕ stops it and 'done' reaches the phone like for every step. */
   maintainStep(serial: string | undefined, op: 'status' | 'logcat', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<unknown> {
     return this.ask(this.pick(serial), op, args, { signal: step?.signal, job: step?.job });
+  }
+
+  async notifyStep(serial: string | undefined, op: 'notifications' | 'notification_action', args: Record<string, unknown>, step?: PhoneStepOptions): Promise<{ serial: string; answer: unknown }> {
+    const device = this.pick(serial); return { serial: device, answer: await this.ask(device, op, args, step) };
   }
 
   // ---------------------------------------------------------------- internals

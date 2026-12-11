@@ -9,8 +9,8 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 
 public final class UseConsent {
-    /** Raise when the disclosure's meaning changes: everyone is asked again. */
-    static final int VERSION = 1;
+    /** The stored agreement's version: raised in ConsentRule when the disclosure's meaning changes, then everyone is asked again. */
+    static final int VERSION = ConsentRule.VERSION;
     private static final String KEY = "disclosureAgreed";
 
     private UseConsent() {}
@@ -29,7 +29,7 @@ public final class UseConsent {
         }
     }
 
-    public static boolean agreed(Context context) { return preferences(context).getInt(KEY, 0) >= VERSION; }
+    public static boolean agreed(Context context) { return ConsentRule.counts(preferences(context).getInt(KEY, 0)); }
 
     static void agree(Context context) { preferences(context).edit().putInt(KEY, VERSION).apply(); }
 
