@@ -90,6 +90,12 @@ test('a step held in a chat turn: its card stands in the chat under the live bar
   assert.equal(await card.getByRole('button', { name: 'Switch to Trust AI' }).count(), 0, 'no Trust switch before More');
   assert.doesNotMatch(await card.textContent(), /Settings › Security/, 'no Settings line on the card');
   assert.match(await card.textContent(), /Secure mode is on/, 'the reason stays, in one line');
+  // One notice, not two: the card is the notice – no toast beside it – and the live line says what the run waits for, not "Running …".
+  const toast = page.locator('[data-notice^="toast-"]');
+  await page.waitForTimeout(800); // a toast, if one were coming, has come by now
+  assert.equal(await toast.count(), 0, 'no toast in the chat that shows the card');
+  assert.equal((await page.locator('.live-bar-text').first().textContent()).trim(), 'Waits for you: allow a step', 'the live bar says it waits for the person');
+  assert.doesNotMatch(await page.locator('.chat-sub').textContent(), /Running/, 'and so does the header');
   await shot('held-01-chat-card');
   const more = card.locator('.w-more');
   await more.click();
@@ -107,6 +113,7 @@ test('a step held in a chat turn: its card stands in the chat under the live bar
   assert.ok(phoneCard.x >= 0 && phoneCard.x + phoneCard.width <= 390, `the card is whole at 390: ${JSON.stringify(phoneCard)}`);
   assert.ok(phoneCard.y + phoneCard.height <= phoneComposer.y + 1, 'above the composer at 390');
   assert.deepEqual(await front(), ['Allow once', 'No', 'More']);
+  assert.equal(await toast.count(), 0, 'no toast at 390 either');
   await shot('held-03-phone-card');
   await card.locator('.w-more').click();
   await card.getByRole('button', { name: 'Switch to Trust AI' }).scrollIntoViewIfNeeded();
@@ -130,9 +137,14 @@ test('a step held in a chat turn: its card stands in the chat under the live bar
 
   // A second held step answered from its row under Tasks: the chat that asked opens.
   await until(async () => (await rpc.call('agents.list')).find((agent) => agent.id === manager.id)?.status !== 'working', 'the first turn ended', 30_000).catch(() => undefined);
+  // While another chat is open the notice still comes: the person is not where the card stands.
+  const other = await rpc.call('chats.create', { title: 'Something else', agentIds: [manager.id] });
+  await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, other.id);
+  await page.locator('.composer').waitFor({ timeout: 15_000 });
   await rpc.call('messages.send', { conversationId: chat.id, body: 'And sort them [[tool:shell.exec {"command":"echo sorted"}]]' });
   await until(async () => (await rpc.call('security.requests')).length === 1, 'the second step asks');
   const [second] = await rpc.call('security.requests');
+  await until(async () => (await toast.count()) === 1, 'the notice shows while another chat is open');
   await page.evaluate(() => { location.hash = '#/tasks'; });
   const row = page.locator(`[data-task-id="${second.todoId}"] .ask-card`);
   await row.waitFor({ timeout: 15_000 });

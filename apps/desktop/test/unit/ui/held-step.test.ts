@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import type { Task } from '../../../src/shared/model/tasks.ts';
 import { dropTask, putTask } from '../../../src/ui/lib/task-map.ts';
+import { atToastTarget } from '../../../src/ui/lib/store-events.ts';
+import { doingText } from '../../../src/ui/chat/live-text.ts';
 import { heldIn } from '../../../src/ui/tasks/asks.ts';
 import { approvalWidget } from '../../../src/runtime/tasks/approval-todo.ts';
 import { secureWords, switchLabel } from '../../../src/shared/text/permission-words.ts';
@@ -83,4 +85,13 @@ test('any choice may put options behind its More: the block keeps the flag', () 
   const [result] = parseUiFence('{"type":"choice","question":"Which one?","options":["A",{"label":"B","more":true}]}');
   const block = (result as unknown as { block: Options }).block;
   assert.deepEqual(block.options.map((o) => [o.label, o.more === true]), [['A', false], ['B', true]]);
+});
+
+test('the notice for a held step stays away from the chat that shows its card, and the live line says it waits', () => {
+  putTask(ask('task_ask00021', 'ch_held0004'));
+  const push = { taskId: 'task_ask00021' }; // the to-do's own push has no conversationId (give.ts)
+  assert.equal(atToastTarget(push, { view: 'chat', id: 'ch_held0004' }), true, 'in the chat that asked: the card is the notice');
+  assert.equal(atToastTarget(push, { view: 'chat', id: 'ch_other004' }), false, 'in another chat the notice still shows');
+  assert.match(doingText({ step: 'Running echo listed', chats: ['ch_held0004'] }), /^Waits for you/, 'a chat turn held in that chat waits');
+  assert.doesNotMatch(doingText({ step: 'Running echo listed', chats: ['ch_other004'] }), /^Waits/, 'in another chat it keeps its step');
 });

@@ -19,11 +19,11 @@ import type { Effort } from '../../shared/model/providers.ts';
 import { STANCE_MARK, shownTemperature } from '../../shared/model/runs.ts';
 import { workNote } from '../lib/format.ts';
 import { partLabel } from '../splits/split-text.ts';
-import { askFor, waitsForYou } from '../tasks/asks.ts';
+import { askFor, heldIn, waitsForYou } from '../tasks/asks.ts';
 import { settings } from '../lib/store.ts';
 
 /** A running run as these texts read it (an AgentActivity): its agent, what it does, its split part (B-057). */
-export type LiveEntry = { agentId: string; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: { groupId: string; of: number } };
+export type LiveEntry = { agentId: string; chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string; split?: { groupId: string; of: number } };
 type NameOf = (id: string) => string | undefined;
 
 /** What a context fold's line says instead of its step (22.11.2026: the fold belongs in the bar, with a status that says so). */
@@ -45,8 +45,8 @@ export function doingOf(run: { step?: string; note?: string; fold?: true; thinki
   return run.thinking && run.step && !readsEnglish(language) ? THINKING_TEXT : run.step ?? run.note;
 }
 
-/** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open waits for the person, tasks/asks.ts). */
-type Doing = { step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
+/** What the texts read of a run: its step, note, fold and task (a task whose permission ask is open, or a chat turn whose held step's card stands in its chat, waits for the person, tasks/asks.ts). */
+type Doing = { chats?: readonly string[]; step?: string; note?: string; fold?: true; thinking?: true; taskId?: string };
 
 /** A sentence's first letter in upper case ("running a command" → "Running a command"). */
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -54,7 +54,7 @@ const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const onward = (text: string) => text.replace(/^[A-Z](?=[a-z])/, (letter) => letter.toLowerCase());
 /** What a run does in words ('' while it says nothing yet). */
 const doingWords = (run: Doing): string => {
-  if (run.taskId && askFor(run.taskId)) return waitsForYou(); // 24.1.16: its step waits for the person's click on a card – not "Running …"
+  if (run.taskId ? askFor(run.taskId) : run.chats?.some((room) => heldIn(room))) return waitsForYou(); // 24.1.16: its step waits for the person's click on a card – not "Running …"
   const doing = doingOf(run, settings.value?.profile?.language);
   return doing?.trim() ? workNote(doing) : '';
 };

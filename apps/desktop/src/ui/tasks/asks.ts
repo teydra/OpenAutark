@@ -58,8 +58,10 @@ export function askFor(taskId: string): string | undefined {
   return asks.value.get(taskId);
 }
 
-/** One tap on the line: the ask's own view with its choice (Allow once · Always · Decline). */
+/** One tap on the line: the ask's own view with its choice (Allow once · Always · Decline); in a room that shows the card itself, the card. */
 export function openAsk(taskId: string): void {
+  const card = heldIn(taskId) && document.querySelector('.held-step'); // the card already stands in this room (chat/HeldStep.tsx): bring it into view, do not leave the room
+  if (card) { card.scrollIntoView({ block: 'center' }); return; }
   const todo = asks.peek().get(taskId);
   if (todo) openTask(todo);
 }
