@@ -18,6 +18,7 @@ import type { Db } from '../db/database.ts';
 import type { RunItem } from '../../shared/model/runs.ts';
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { isFinished } from '../../shared/model/tasks.ts';
+import { linkedPcs } from '../context/setup-facts.ts';
 
 const PREFIX = 'apr:';
 const ANSWERS: readonly ApprovalAnswer[] = ['once', 'setting', 'place', 'decline'];
@@ -28,9 +29,17 @@ function langOf(s: TodoServices): PermissionLang {
   try { return permissionLang(s.settings?.get().profile.language); } catch { return 'en'; }
 }
 
-/** The PC whose rules closed it (Umzug 21.11.2026: each PC keeps its own mode; the to-do reaches every PC). */
-function pcName(s: TodoServices): string {
-  try { return s.devices?.self().name || 'this PC'; } catch { return 'this PC'; }
+/**
+ * The PC whose rules closed it (Umzug 21.11.2026: each PC keeps its own mode; the to-do reaches every PC). The to-do's text
+ * is one stored line that every device shows, so it cannot say "this" for one viewer only: while this is the person's only
+ * computer the line says "your computer" (3.1.230: a tester's Linux PC showed its raw host name); with another PC linked it
+ * keeps the name, which is what tells them apart. Undefined = "your computer" (permission-words.ts pcWords).
+ */
+function pcName(s: TodoServices): string | undefined {
+  try {
+    const name = s.devices?.self().name;
+    return name && linkedPcs(s as RuntimeServices).length > 0 ? name : undefined; // the one rule for "other linked PCs" (context/setup-facts.ts)
+  } catch { return undefined; }
 }
 
 /** The choice the person answers. */
@@ -50,7 +59,7 @@ export function questionOf(request: Pick<ApprovalRequest, 'agentName' | 'sentenc
  * Settings › Security (the app's own `#` link; Markdown links in notes stay plain text in a push, tasks/give.ts).
  * Settings › Security asks "Change the mode?" before anything switches. Else the switch that is closed.
  */
-export function approvalNotes(request: Pick<ApprovalRequest, 'capability'>, pc: string, bySecure: boolean, lang: PermissionLang): string {
+export function approvalNotes(request: Pick<ApprovalRequest, 'capability'>, pc: string | undefined, bySecure: boolean, lang: PermissionLang): string {
   return bySecure ? secureWords(pc, lang) : closedWords(request.capability, pc, lang);
 }
 

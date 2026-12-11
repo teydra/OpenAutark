@@ -150,6 +150,8 @@ export interface RpcExtras {
 /** Pairing devices to the company (Settings › Devices): runtime/remote/service.ts and runtime/company (P5). */
 export interface RemoteApi {
   state(): import('../../shared/model/remote.ts').RemoteState;
+  /** Settings › Devices shows this device's codes (remote.state): the peer listener opens for a while (the linking window). */
+  codesShown?(): void;
   /** The Company ID and My ID, once here. */
   ids(): { companyId?: string; myId?: string };
   /** Loads a stored company key again when the keychain was slow (5.1.7); true once this device holds it. */

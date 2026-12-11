@@ -12,6 +12,7 @@ import type { CallLiveState } from '../../../src/shared/model/call-live.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { LOOK_WAIT_MS } from '../../../src/runtime/calls/call-look.ts';
 import { createLive, setLive } from '../../../src/runtime/calls/live/live-wiring.ts';
+import { ManualTimers } from '../apps/service-fakes.ts';
 import { createCalls, stopCalls } from '../../../src/runtime/calls/wiring.ts';
 import { CLIENT_MAX_PAYLOAD } from '../../../src/runtime/http/ws.ts';
 import { register as calls } from '../../../src/runtime/rpc/handlers/calls.ts';
@@ -39,7 +40,8 @@ async function setup(t: { after(fn: () => void): void }) {
   for (const name of ['Ava', 'Ben', 'Theo']) f.org.add(agent(`ag_${name.toLowerCase()}`, name));
   const services = f.services as RuntimeServices;
   Object.assign(services, { catalog: { get: (id: string) => ({ id, name: id === 'x:text' ? 'Text Only' : 'Eyes', caps: { vision: id !== 'x:text' } }) } });
-  const parts = createCalls(services, { voice: fakeVoice(() => '').opener });
+  const timers = new ManualTimers();
+  const parts = createCalls(services, { voice: fakeVoice(() => '').opener, timers });
   const live = createLive(services, parts.log);
   setLive(services, live);
   t.after(() => { live.stop(); setLive(services, undefined); stopCalls(services); });
@@ -60,7 +62,7 @@ async function setup(t: { after(fn: () => void): void }) {
   };
   /** Waits for the look's event. */
   const next = async (count = 1) => { while (asked.length < count) await settle(); return asked[count - 1]; };
-  return { ...f, services, parts, live, chat, owner, callId, asked, run, share, answer, joinPhone, next };
+  return { ...f, services, parts, timers, live, chat, owner, callId, asked, run, share, answer, joinPhone, next };
 }
 
 const textOf = (out: ToolOutput) => out.content.map((part) => part.type === 'text' ? part.text : '').join('\n');
@@ -80,6 +82,7 @@ test('what a device shows lives on its leg: calls.share sets and clears it; leav
   assert.deepEqual(f.parts.log.shares(f.callId).map((one) => one.kind), ['camera'], 'the same device coming in again still shows');
   phone.detach();
   await settle();
+  f.timers.fireAll(); // a closed connection waits for its device first (3.1.237)
   assert.deepEqual(f.parts.log.shares(f.callId), [], 'its connection closed: nothing of it is shown');
   await f.share(f.owner, 'screen');
   await f.owner.call('calls.end', { callId: f.callId });

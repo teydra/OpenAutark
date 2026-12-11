@@ -66,7 +66,7 @@ public final class FrameVectorsTest {
             @Override public void message(Map<String, Object> message) { holder[0].fromPc(channel[0], message); }
             @Override public void closed() {}
         }, new byte[][] { ephPrivate, x25519Public(ephPrivate) }, hex(Json.str(h, "nonce")));
-        check(channel[0].peerProtocol() == PeerChannel.PROTOCOL, "the PC names protocol 3 in its welcome");
+        check(channel[0].peerProtocol() >= PeerChannel.PROTOCOL, "the PC speaks frames (3 or newer)");
         // the phone's frames: exactly the desktop's bytes (Json.write writes them as JSON.stringify does)
         List<Object> fromPhone = list(v.get("fromPhone"));
         for (Object item : fromPhone) channel[0].send(Json.object(Json.str(cast(item), "plain")));

@@ -73,6 +73,9 @@ export function personCaller(scope: ClientScope): boolean {
   return scope.kind === 'device' || (scope.kind === 'owner' && scope.person === true && scope.agentId === undefined);
 }
 
+/** The key of the call leg a connection is: its paired device's id, 'pc' for this PC's own window, nothing for anyone else. */
+export const callLegKey = (scope: ClientScope): string | undefined => !personCaller(scope) ? undefined : scope.kind === 'device' ? scope.deviceId : 'pc';
+
 /**
  * The calling device: this PC ('pc') or the paired phone/browser, with the person the connection proves (the PC's owner –
  * its paired devices are theirs). An agent's own `wf` and the launch token of runtime.json name nobody: no call leg.

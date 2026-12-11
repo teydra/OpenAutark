@@ -7,6 +7,7 @@
 // Owns: hearing answers, merging what others know, telling the steady links. Never: claims or stamps.
 
 import type { Link, SyncEngine } from './engine.ts';
+import { keepRefused, refusedOf } from './refusals.ts';
 import { vectorOf } from './vector.ts';
 import type { Self } from './access.ts';
 import '../../../shared/api/methods-receipts.ts'; // the 'sync.seen' event (module augmentation)
@@ -26,7 +27,7 @@ export class Gossip {
   }
 
   /** An answer of `link`'s device: its vector (the receipt) and what it could not apply. */
-  heard(link: Link, answer: { seen?: unknown; failed?: unknown } | undefined): void {
+  heard(link: Link, answer: { seen?: unknown; failed?: unknown; refused?: unknown } | undefined): void {
     const seen = vectorOf(answer?.seen);
     for (const [source, counter] of Object.entries(seen)) if ((link.theirs[source] ?? 0) < counter) link.theirs[source] = counter;
     this.mine(seen);
@@ -35,6 +36,7 @@ export class Gossip {
       this.engine.s.log.warn('sync units not applied there', { peer: link.peer.id, failed: answer.failed.slice(0, 5) });
       this.engine.retry(link, answer.failed); // they go again after a pause
     }
+    if (keepRefused(this.engine.s, link.peer.device.n, refusedOf(answer))) this.engine.s.bus.emit('secrets.changed', {}); // refused for good there: kept for Settings › Secrets, which reads again (refusals.ts)
   }
 
   /** My own stamps seen in another device's vector: this device's counters never fall below them (numbers.atLeast – a reinstalled or restored device must not hand out a used counter). */

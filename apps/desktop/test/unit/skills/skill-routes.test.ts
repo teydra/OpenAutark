@@ -127,10 +127,16 @@ test('knowledge.open loads a skill by its bare name on my route, with its folder
   assert.match(home.content[0].text, /Home projects are not available/);
 });
 
-test('the shipped chats, money and writing-skills skills are always visible and say when to read them', () => {
+test('the shipped chats, money, writing-skills and writing-style skills are always visible and say when to read them', () => {
   const skills = new SkillLibrary({ paths: { workspace: path.join(os.tmpdir(), 'wf-no-workspace'), resources: RESOURCES }, clock: new ManualClock(), home: '' });
   const always = skills.alwaysFor(agent('any'), GENERAL_MODE);
-  assert.deepEqual(always.map((info) => info.name), ['chats', 'money', 'writing-skills']);
+  assert.deepEqual(always.map((info) => info.name), ['chats', 'money', 'writing-skills', 'writing-style']);
+  // 11.12.2026 (task 23.1.106): a Manager on Haiku that never opened writing-style sent a letter as chat text with an unasked
+  // legal claim – its description stands in every prompt and carries both rules, whole (always.ts cuts at 300 characters)
+  assert.match(always[3].description, /^I read this before I write letters, forms/);
+  assert.match(always[3].description, /PDF in that same answer, asked or not/);
+  assert.match(always[3].description, /no legal claim or file search they did not ask for\.$/);
+  assert.ok(always[3].description.length <= 300, `${always[3].description.length} characters`);
   // B-075 (owner 04.11.2026): skill descriptions speak in the reader's own voice.
   assert.match(always[1].description, /^I read this before I spend or commit money/);
   assert.match(always[2].description, /^I read this before I write or change a skill, a memory or a brief/);

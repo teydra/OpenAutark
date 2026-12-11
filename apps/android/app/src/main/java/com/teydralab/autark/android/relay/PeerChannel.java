@@ -23,7 +23,7 @@ public final class PeerChannel implements Pipe.Listener {
     }
 
     private static final int MAX_FRAME = 8 * 1024 * 1024;
-    /** The link protocol this phone names in its hello (shared/api/protocol.ts LINK_PROTOCOL); from 3 the link carries frames only. */
+    /** The link protocol this phone names in its hello: shared/link/frames.ts FRAMES_PROTOCOL (3, the link carries frames only) – not LINK_PROTOCOL, the PCs' own (4 since 23.1.110); phones are not held to the PC floor. */
     public static final int PROTOCOL = 3;
 
     private final Pipe tunnel;
@@ -62,7 +62,7 @@ public final class PeerChannel implements Pipe.Listener {
         tunnel.listen(channel);
         if (tunnel.isClosed()) throw new IOException("The tunnel closed.");
         byte[] pub = Crypto.ed25519Public(seed);
-        // "p": the link protocol (shared/api/protocol.ts LINK_PROTOCOL; identity-sync P2, 30.11.2026) – 3 since P8: this phone
+        // "p": the link protocol (shared/link/frames.ts FRAMES_PROTOCOL; identity-sync P2, 30.11.2026) – 3 since P8: this phone
         // speaks the one frame set (PageLink) – a PC from before ignores it
         Map<String, Object> hello = Json.map("t", "hello", "v", 1, "p", PROTOCOL, "id", deviceId, "pub", Crypto.b64url(pub), "eph", Crypto.b64url(eph[1]), "n", Crypto.b64url(nonce));
         if (row != null) hello.put("rows", Collections.singletonList(row));
