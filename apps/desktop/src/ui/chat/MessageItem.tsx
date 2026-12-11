@@ -188,7 +188,7 @@ function MessageItemInner(props: { message: Message; suggested?: PickTag; receip
     return quote ? <KeptLine message={message} quote={quote} /> : <StatusGroup messages={[message]} />;
   }
   // The Start line Autark wrote in the person's name (meta.sentBy): a small system line in the look of the status lines, never a bubble.
-  if (sentByAutark(message) && message.kind === 'text') return <div class="status-group" data-message-id={message.id}><StatusLineRow message={message} text={message.body} /></div>;
+  if (sentByAutark(message) && message.kind === 'text') return <StatusGroup messages={[message]} />;
   const side = messageSide(message);
   const human = side === 'own'; // only the caller's own words are the right-hand bubble
   // Rebuild tasks P4: a part's line in its task's room (one log per task) shows the part's title by its author.
