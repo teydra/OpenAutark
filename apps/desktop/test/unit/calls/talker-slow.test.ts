@@ -1,7 +1,7 @@
 // 23.1.105 (0.3.52 on a local model under load, 11.12.2026): every line of the free voice was cut at 12 s before its first
 // word, and the call stayed silent – no word, no note on the card. A model slow to its first word now has the call hear one
 // calm line of the program and the card say why, while the ask waits on; a model with nothing by the limit has the call
-// hear that the answer comes in the chat, and the line goes to the agent. A line replaced by a newer one says nothing of
+// hear that the answer comes in the chat, and the line goes to the agent – as does one cut mid-sentence or failed (Vera, #624). A line replaced by a newer one says nothing of
 // it, and the newer ask carries both lines (21.4.25 point 3).
 // Owns: these assertions only. Never: a real model.
 
@@ -11,7 +11,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../../src/shared/ids.ts';
 import type { Message } from '../../../src/shared/model/chat.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
 import { CallLog } from '../../../src/runtime/calls/call-log.ts';
-import { LATE_LINE, SLOW_LINE, lateNote, slowNote } from '../../../src/runtime/calls/slow-voice.ts';
+import { LATE_LINE, SLOW_LINE, lateNote, slowNote } from '../../../src/runtime/calls/no-lane.ts';
 import { CallTalker } from '../../../src/runtime/calls/talker.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { fakeVoice, type FakeSaid } from './voice-fake.ts';
@@ -81,4 +81,21 @@ test('a line replaced by a newer one before any word says nothing of it, and the
   assert.deepEqual(h.program().map((row) => row[1]), [SLOW_LINE.de], 'one calm line – the replaced ask says nothing');
   assert.deepEqual(h.voice(), ['Kurz: Äpfel, Teig, Zimt.']);
   assert.equal(h.wakeRows().length, 0);
+});
+
+test('a model cut at the limit in the middle of its answer: what it said stands, and the call hears where the rest comes', async () => {
+  const h = setup(() => ({ stream: 'Das Buch hat jetzt zwölf Kapitel. Das letzte', then: 'hang' }));
+  h.say('Wie lang ist das Buch jetzt?');
+  await after(LIMIT + 80);
+  assert.deepEqual(h.voice(), ['Das Buch hat jetzt zwölf Kapitel.']);
+  assert.deepEqual([h.program().map((row) => row[1]), h.card().map((row) => row[1])], [[LATE_LINE.de], [lateNote(LIMIT)]], 'it wrote: no calm line, but never silent at the cut');
+  assert.deepEqual(h.wakeRows().map((wake) => wake.agent_id), ['ag_ben']);
+});
+
+test('a model that fails with an error (a local model out of memory): the call hears where the answer comes, the card says why', async () => {
+  const h = setup(() => new Error('the local model ran out of memory'));
+  h.say('Wie lang ist das Buch jetzt?');
+  await after(40);
+  assert.deepEqual([h.program().map((row) => row[1]), h.card().map((row) => row[1])], [[LATE_LINE.de], [lateNote()]]);
+  assert.deepEqual(h.wakeRows().map((wake) => wake.agent_id), ['ag_ben'], 'the agent answers in the chat');
 });

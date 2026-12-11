@@ -22,7 +22,7 @@ export interface FakeVoice {
 
 /** What one input is answered with: streamed text, a thrown error, text that is written and then never ends (`restart`:
  *  a first try's text written before it, then the line runs once more – ChatLine.onRestart), or text whose first word
- *  comes only after `ms` (a slow model; its line's signal still cuts it). */
+ *  comes only after `ms` (a slow model). The line's signal or its deadline (as engine-runner's callSignal) cuts every one. */
 export type FakeSaid = string | Error | { stream: string; then: 'hang'; restart?: string } | { stream: string; then: 'late'; ms: number };
 
 /** `script` answers each input by its text and number. */
@@ -36,13 +36,14 @@ export function fakeVoice(script: (input: string, index: number) => FakeSaid): F
       async say(line: ChatLine): Promise<ChatSaid> {
         const index = fake.inputs.length;
         fake.inputs.push(line.input);
+        const signal = line.deadlineMs ? AbortSignal.any([...(line.signal ? [line.signal] : []), AbortSignal.timeout(line.deadlineMs)]) : line.signal;
         const answer = script(line.input, index);
         if (answer instanceof Error) throw answer;
         const text = typeof answer === 'string' ? answer : answer.stream;
         if (typeof answer !== 'string' && answer.then === 'late') {
           await new Promise<void>((resolve) => {
             const first = setTimeout(resolve, answer.ms);
-            line.signal?.addEventListener('abort', () => { clearTimeout(first); resolve(); }, { once: true });
+            signal?.addEventListener('abort', () => { clearTimeout(first); resolve(); }, { once: true });
           });
         }
         if (typeof answer !== 'string' && answer.then === 'hang' && answer.restart !== undefined) {
@@ -50,14 +51,14 @@ export function fakeVoice(script: (input: string, index: number) => FakeSaid): F
           line.onRestart?.();
         }
         for (const piece of text.match(/[\s\S]{1,12}/g) ?? []) {
-          if (line.signal?.aborted) throw new Error('the voice was cut off');
+          if (signal?.aborted) throw new Error('the voice was cut off');
           line.onText?.(piece);
           await Promise.resolve();
         }
         if (typeof answer !== 'string' && answer.then === 'hang') { // it writes on and on: only the call's end or a newer line stops it
           await new Promise<void>((resolve) => {
             fake.writing.push(resolve);
-            line.signal?.addEventListener('abort', () => resolve(), { once: true });
+            signal?.addEventListener('abort', () => resolve(), { once: true });
           });
           throw new Error('the voice was cut off');
         }
