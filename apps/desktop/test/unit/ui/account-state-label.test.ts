@@ -23,7 +23,7 @@ test('state chip: a used-up window shows its reset time, an overload pause says 
   assert.equal(stateLabel(cooling([{ ...used, resetsAt: NOW - 1 }]), NOW), SHORT_PAUSE_LABEL, 'a passed reset no longer limits');
   assert.equal(stateLabel(cooling([], { limits: undefined }), NOW), SHORT_PAUSE_LABEL);
   assert.equal(stateLabel(cooling([used], { state: 'ok' }), NOW), label, 'a full account cannot read Connected while still signed in');
-  assert.equal(stateLabel(cooling([used], { state: 'error' }), NOW), 'Error');
+  assert.equal(stateLabel(cooling([used], { state: 'error' }), NOW), 'Connection error');
   assert.equal(stateLabel(cooling([used], { state: 'disabled', enabled: false }), NOW), 'Switched off'); // 06.12.2026: plain words, never a quota
   assert.equal(stateLabel(cooling([used], { state: 'ok', extraUsage: true }), NOW), 'Included quota used up until ' + resetClock(used.resetsAt!, NOW));
   const later = NOW + 7200_000;
@@ -38,8 +38,8 @@ test('B-051 L5: a Claude Free login says it needs Pro or Max – on its chip and
   const row = cliRowView({ provider: 'claude', path: '/home/p/.local/bin/claude', loggedIn: true, method: 'claude.ai', version: '2.1.0' }, [free]);
   assert.equal(row.hint, `${FREE_PLAN_ROW} · 2.1.0`);
   assert.equal(row.action, undefined);
-  assert.equal(stateLabel({ ...free, plan: 'pro' }, NOW), 'Error', 'another error keeps its label');
-  assert.equal(stateLabel({ ...free, provider: 'codex', plan: 'free' }, NOW), 'Error', 'Codex is not blocked by plan');
+  assert.equal(stateLabel({ ...free, plan: 'pro' }, NOW), 'Connection error', 'another error keeps its label');
+  assert.equal(stateLabel({ ...free, provider: 'codex', plan: 'free' }, NOW), 'Connection error', 'Codex is not blocked by plan');
   assert.match(cliRowView({ provider: 'claude', path: '/bin/claude', loggedIn: true, method: 'claude.ai' }, [{ ...free, state: 'ok', plan: 'max' }]).hint, /^Signed in · claude\.ai$/);
 });
 

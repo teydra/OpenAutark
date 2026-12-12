@@ -23,7 +23,7 @@ export function providerGroup(provider: ProviderId): ProviderGroup {
 
 /** 'unknown': not checked yet – the runtime checks a new or switched-on account at once (accounts/service.ts), so it reads as under way. */
 export const STATE_LABELS: Record<Account['state'], string> = {
-  ok: 'Connected', key_refused: 'Key refused', needs_login: 'Sign-in needed', cooling: 'Limit reached', error: 'Error', disabled: 'Switched off', unknown: 'Checking…', unreachable: 'Not running',
+  ok: 'Connected', key_refused: 'Key refused', needs_login: 'Sign-in needed', cooling: 'Limit reached', error: 'Connection error', disabled: 'Switched off', unknown: 'Checking…', unreachable: 'Not running',
 };
 
 /**
@@ -79,6 +79,11 @@ export function stateLabel(account: Account, now = Date.now()): string {
   if (account.state !== 'cooling') return STATE_LABELS[account.state];
   const usedUp = account.limits?.windows.some((window) => window.usedPercent >= 100 && (window.resetsAt === undefined || window.resetsAt > now));
   return usedUp ? STATE_LABELS.cooling : SHORT_PAUSE_LABEL;
+}
+
+/** The chip of an account, the one home of its words: the Settings row and a waiting row of the model picker both show it. */
+export function accountChip(account: Account, now = Date.now()): string {
+  return account.prepaidCreditHeld ? 'Credits paused' : stateLabel(account, now);
 }
 
 /** The row's marker while an account carries turns (accounts-running.ts): "Running now · 1 turn"; undefined while it runs nothing. */

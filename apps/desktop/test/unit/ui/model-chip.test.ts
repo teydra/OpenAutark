@@ -111,7 +111,7 @@ test('23.1.47: a model no account can run now stays, greyed with why – the ear
   const used = account('g1', { limits: { windows: [{ name: '5h', usedPercent: 100, resetsAt }] } as Account['limits'] });
   const [row] = pickerRows([gemini], [used], now);
   assert.match(row.wait ?? '', /^Used up until \S/, 'used up: greyed with its reset');
-  assert.equal(pickerRows([gemini], [account('g1', { state: 'needs_login' })], now)[0].wait, 'Not signed in');
+  assert.equal(pickerRows([gemini], [account('g1', { state: 'needs_login' })], now)[0].wait, 'Sign-in needed');
   assert.equal(pickerRows([gemini], [account('g1', { state: 'error' })], now)[0].wait, 'Connection error');
   const key = account('g1', { auth: 'api_key' });
   assert.equal(pickerRows([gemini], [key], now, false)[0].wait, 'Paid use is off', 'a key billed per use runs nothing while paid use is off');
@@ -123,7 +123,7 @@ test('23.1.47: a model no account can run now stays, greyed with why – the ear
   assert.equal(pickerRows([gemini], [account('g1')], now)[0].wait, undefined, 'an account with quota left runs it');
   assert.equal(pickerRows([{ ...gemini, available: false }], [], now)[0].wait, 'Unavailable');
   const off = pickerRows([{ ...gemini, available: false }], [account('g1', { enabled: false, state: 'disabled' })], now)[0];
-  assert.deepEqual([off.wait, off.off], ['Turned off', true], 'every account turned off: says so, and the picker hides it unless searched');
+  assert.deepEqual([off.wait, off.off], ['Switched off', true], 'every account turned off: says so, and the picker hides it unless searched');
   const halfOff = pickerRows([gemini, { ...gemini, id: 'x:gemini', accounts: ['g2'] }], [account('g1', { state: 'error' }), account('g2', { enabled: false, state: 'disabled' })], now)[0];
   assert.deepEqual([halfOff.wait, halfOff.off], ['Connection error', false], 'one account still on: its trouble, not hidden');
   const unseen = pickerRows([{ ...gemini, available: false, accounts: ['g9'] }, { ...gemini, id: 'x:gemini', available: false, accounts: ['g2'] }], [account('g2', { enabled: false, state: 'disabled' })], now)[0];
@@ -143,6 +143,24 @@ test('3.1.263: a row whose account is on but cannot run says what is wrong, not 
   assert.equal(reason({ state: 'key_refused' }), 'Key refused');
   assert.equal(reason({ prepaidCreditHeld: true }), 'Credits paused');
   assert.equal(reason({}), 'Unavailable', 'nothing about the account tells why: no guess');
+});
+
+test('3.1.263: a waiting row and the Settings row of the same account say the same words (Felix, one account chip)', async () => {
+  const { pickerRows } = await import('../../../src/ui/lib/model-name.ts');
+  const { accountChip } = await import('../../../src/ui/settings/providers.ts');
+  const info = { id: 'own:alpha', provider: 'own', model: 'alpha', name: 'Alpha', engine: 'openai', efforts: [],
+    caps: {}, tier: 'frontier', strengths: {}, available: false, accounts: ['a1'] } as unknown as ModelInfo;
+  const cases: Array<[Partial<Account>, string]> = [
+    [{ state: 'key_refused' }, 'Key refused'],
+    [{ state: 'error' }, 'Connection error'],
+    [{ provider: 'claude', state: 'error', plan: 'free' }, 'Needs Pro or Max'],
+    [{ state: 'needs_login' }, 'Sign-in needed'],
+    [{ enabled: false, hold: { reason: 'billing' } as Account['hold'] }, 'Off: payment problem'],
+  ];
+  for (const [extra, words] of cases) {
+    const account = { id: 'a1', auth: 'api_key', state: 'ok', enabled: true, ...extra } as Account;
+    assert.deepEqual([pickerRows([info], [account], 0)[0].wait, accountChip(account, 0)], [words, words]);
+  }
 });
 
 test('3.1.263: usable models come first, waiting ones below them; older versions stay after the current ones', async () => {
