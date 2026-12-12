@@ -21,6 +21,7 @@ import { steerInput } from '../../../src/runtime/agents/dispatch-steer.ts';
 import { isStaleMessageGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
 import { linesSince } from '../../../src/runtime/agents/pre-send.ts';
 import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import { newestPersonLine } from '../../../src/runtime/chat/person-line.ts';
 import { realtimeHistory } from '../../../src/runtime/calls/realtime/setup.ts';
 import { newsMark } from '../../../src/runtime/context/chat-overview.ts';
 import { buildCheckpoint } from '../../../src/runtime/context/checkpoint.ts';
@@ -167,6 +168,13 @@ test('every windowed reader counts lines, not rows: a line before or behind a lo
   assert.equal(folded.lastSeq, news.seq);
 });
 
+test('the last person line for fallback routing is not buried by echoes', () => {
+  const q = quest();
+  const line = q.say(HUMAN_ID, 'I chose a model for this turn.');
+  echoes(q.line, 210);
+  assert.equal(newestPersonLine(q.s, q.room)?.id, line.id);
+});
+
 test('the lines a turn is routed by: echoes after my read mark take none of its places', async () => {
   const h = turnSetup();
   h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Hallo' });
@@ -184,10 +192,13 @@ test('the agent\'s own record takes no echo, and an echo recorded before is left
     h.turn(echo.seq);
     const refs = () => h.db.all<{ ref: string }>('SELECT ref FROM context_items WHERE ref LIKE ?', ['msg:%']).map((row) => row.ref);
     assert.deepEqual(refs(), [`msg:${asked.id}`]);
-    h.ledger.record(h.tom.id, 'main', { kind: 'message', ref: `msg:${echo.id}`, text: '· Tom → GPT-6.1 Sol · high' });
+    const old = h.ledger.record(h.tom.id, 'main', { kind: 'message', ref: `msg:${echo.id}`, text: '· Tom → GPT-6.1 Sol · high' });
     assert.ok(refs().includes(`msg:${echo.id}`), 'the stored record stays');
     const view = JSON.stringify(h.ledger.view(h.tom.id, 'main'));
     assert.match(view, /Where are we\?/);
     assert.doesNotMatch(view, /GPT-6\.1 Sol/);
+    assert.ok(!h.ledger.items(h.tom.id, 'main').some((item) => item.itemId === old.itemId));
+    assert.ok(!h.ledger.lines(h.tom.id, 'main', { visibleOnly: true }).some((item) => item.itemId === old.itemId));
+    assert.equal(h.ledger.original(h.tom.id, 'main', old.itemId), undefined);
   } finally { h.cleanup(); }
 });

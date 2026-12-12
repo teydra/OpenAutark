@@ -34,7 +34,7 @@ import { callArgsOf, originalOf, readJournal, withheldTool } from './originals.t
 import { forgetChat, prune, pruneAll, type RetentionDeps } from './retention.ts';
 import { forgetInLedger, type LedgerForget } from './forget.ts';
 import { LedgerStore, toItem, type LedgerRow, type ReplayChange } from './store.ts';
-import { goneWithScript, viewItem, type ViewDeps } from './view.ts';
+import { goneWithScript, ledgerEcho, viewItem, type ViewDeps } from './view.ts';
 
 /** Condensed texts and mark reasons are capped (a condensed text is keywords, never a second original). */
 const CONDENSED_CHARS = 4000;
@@ -132,7 +132,7 @@ export class ContextLedgerService implements ContextLedger {
     // 'versions' picks fields that hold none of a row's words; every row that carries text goes through item(), which redacts it.
     if (opts.fields === 'versions') return rows.map((row) => versionRow(toItem(row, 0)));
     const turns = this.turns(agentId, conversationId);
-    return rows.map((row) => this.item(row, turns));
+    return rows.filter((row) => !ledgerEcho(this.s, row)).map((row) => this.item(row, turns));
   }
 
   /** A notice never reads titles or condensed text. Check provenance only where it can make a hidden row unrestorable. */
@@ -186,12 +186,12 @@ export class ContextLedgerService implements ContextLedger {
   lines(agentId: string, conversationId: string, options?: { visibleOnly?: boolean }): LedgerItem[] {
     if (options?.visibleOnly) {
       const turns = this.turns(agentId, conversationId);
-      return this.store.visibleLineRows(agentId, conversationId).map((row) => this.item(row, turns));
+      return this.store.visibleLineRows(agentId, conversationId).filter((row) => !ledgerEcho(this.s, row)).map((row) => this.item(row, turns));
     }
     const posted = this.store.postedItems(agentId, conversationId);
     const turns = this.turns(agentId, conversationId);
     return this.store.rows(agentId, conversationId, undefined, ['message', 'assistant'])
-      .filter((row) => row.kind === 'message' || posted.has(row.item_id))
+      .filter((row) => row.kind === 'message' ? !ledgerEcho(this.s, row) : posted.has(row.item_id))
       .map((row) => this.item(row, turns));
   }
 
@@ -207,7 +207,7 @@ export class ContextLedgerService implements ContextLedger {
 
   original(agentId: string, conversationId: string, itemId: string): { text: string; pruned: boolean; args?: string; withheld?: 'blocked' | 'unverified' } | undefined {
     const row = this.store.row(agentId, conversationId, itemId.trim().toLowerCase());
-    if (!row) return undefined;
+    if (!row || ledgerEcho(this.s, row)) return undefined;
     const deps = this.viewDeps();
     const found = originalOf(deps, row, ORIGINAL_CHARS);
     const args = found.pruned ? undefined : callArgsOf(deps, row);

@@ -7,8 +7,9 @@
 import type { Message } from '../../shared/model/chat.ts';
 import type { RuntimeServices } from '../contracts.ts';
 
-const PAGE = 50;
-const PAGES = 4; // at most 200 lines back
+import { inputLines } from '../context/input-lines.ts';
+
+const LOOK_BACK = 200; // lines, not status echoes
 
 const isLine = (message: Pick<Message, 'kind'>): boolean => message.kind === 'text' || message.kind === 'answer';
 
@@ -16,13 +17,7 @@ const isLine = (message: Pick<Message, 'kind'>): boolean => message.kind === 'te
 export function newestPersonLine(services: Pick<RuntimeServices, 'chats'>, conversationId: string | undefined): Message | undefined {
   if (!conversationId) return undefined;
   try {
-    let before: number | undefined;
-    for (let page = 0; page < PAGES; page += 1) {
-      const lines = services.chats.messages(conversationId, { ...(before !== undefined ? { beforeSeq: before } : {}), limit: PAGE });
-      for (let i = lines.length - 1; i >= 0; i -= 1) if (lines[i].authorKind === 'human' && isLine(lines[i])) return lines[i];
-      if (lines.length < PAGE) return undefined;
-      before = lines[0].seq;
-    }
+    return inputLines(services.chats, conversationId, { limit: LOOK_BACK }).lines.findLast((line) => line.authorKind === 'human' && isLine(line));
   } catch { /* no history: none */ }
   return undefined;
 }

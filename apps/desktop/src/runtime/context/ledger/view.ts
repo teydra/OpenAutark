@@ -57,9 +57,15 @@ function callOf(deps: ViewDeps, row: LedgerRow, withOutput = true): { name: stri
   };
 }
 
-function messageOf(deps: ViewDeps, row: LedgerRow): Message | undefined {
+function messageOf(deps: Pick<ViewDeps, 'chats'>, row: LedgerRow): Message | undefined {
   if (!row.ref?.startsWith('msg:')) return undefined;
   try { return deps.chats.message(row.ref.slice(4)); } catch { return undefined; }
+}
+
+/** A status echo may still be on disk in a ledger captured before status echoes stopped entering input. */
+export function ledgerEcho(deps: Pick<ViewDeps, 'chats'>, row: LedgerRow): boolean {
+  const line = row.kind === 'message' ? messageOf(deps, row) : undefined;
+  return line !== undefined && isStatusEcho(line);
 }
 
 /** A condensed chat line of someone else, under its speaker's header (the condensed text as its plain body). */
@@ -98,8 +104,7 @@ export function goneWithScript(deps: ViewDeps, rows: readonly LedgerRow[]): Set<
 /** One view entry; undefined for a hidden item. */
 export function viewItem(deps: ViewDeps, row: LedgerRow): LedgerViewItem | undefined {
   if (row.state === 'hidden') return undefined;
-  const line = row.kind === 'message' ? messageOf(deps, row) : undefined;
-  if (line && isStatusEcho(line)) return undefined; // recorded before echoes were left out
+  if (ledgerEcho(deps, row)) return undefined;
   const origin = { ...(row.origin_engine ? { engine: row.origin_engine } : {}), ...(row.origin_model ? { model: row.origin_model } : {}) };
   const base = {
     itemId: row.item_id, kind: row.kind, origin, order: Number(row.order), ...(row.run_id ? { runId: row.run_id } : {}), state: row.state,

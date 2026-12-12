@@ -39,6 +39,7 @@ import { GROUP_NOTE } from '../chat/group-wake.ts';
 import { heldBack } from './dispatch-steer.ts';
 import { isRestartNote } from './restart-note.ts';
 import { inputLines } from '../context/input-lines.ts';
+import { isStatusEcho } from '../../shared/model/status-echo.ts';
 
 export interface WakeGroup {
   conversationId?: string;
@@ -347,18 +348,35 @@ export function isStaleHandOver(group: WakeGroup, statusOf: (taskId: string) => 
 export function answeredNote(chats: Pick<ChatService, 'messages'>, agentId: string, group: WakeGroup): string | undefined {
   if (!group.taskId || !group.conversationId || !group.wakes.some((wake) => wake.taskId === group.taskId && wake.reason === 'task')) return undefined;
   try {
-    const recent = chats.messages(group.conversationId, { limit: 100 });
-    // the task reached me with its anchor (tasks.add for me) or a give line naming me – the newest of them
-    const since = recent.filter((message) => message.taskId === group.taskId
-      && (message.kind === 'task' || (message.meta.status?.type === 'handoff' && message.meta.status.details?.to === agentId))).at(-1)?.seq;
-    if (since === undefined) return undefined;
-    const own = recent.filter((message) => message.seq > since && message.authorId === agentId && message.kind === 'text' && message.state !== 'streaming');
-    if (!own.length) return undefined;
-    const seqs = own.map((message) => `#${message.seq}`).join(', ');
+    const seqs = answeredSince(chats, group.conversationId, group.taskId, agentId);
+    if (!seqs.length) return undefined;
     return `I already wrote in this chat after this task reached me (${seqs}), in a turn that did not have the task yet. If that already does what it asks, I close it with tasks.update (status done, evidence: ${seqs}) instead of saying it again; otherwise I continue the task.`;
   } catch {
     return undefined;
   }
+}
+
+// The newest handoff is a structural bookmark, not prompt content. Other echoes spend none of the scan budget.
+function answeredSince(chats: Pick<ChatService, 'messages'>, chatId: string, taskId: string, agentId: string): string {
+  const pageSize = 100;
+  const own: string[] = [];
+  let beforeSeq: number | undefined;
+  let left = pageSize;
+  while (left > 0) {
+    const page = chats.messages(chatId, { beforeSeq, limit: pageSize });
+    for (let i = page.length - 1; i >= 0 && left > 0; i--) {
+      const row = page[i];
+      if (row.taskId === taskId && (row.kind === 'task' || (row.meta.status?.type === 'handoff' && row.meta.status.details?.to === agentId))) {
+        return own.reverse().join(', ');
+      }
+      if (isStatusEcho(row)) continue;
+      left--;
+      if (row.authorId === agentId && row.kind === 'text' && row.state !== 'streaming') own.push(`#${row.seq}`);
+    }
+    if (page.length < pageSize) break;
+    beforeSeq = page[0].seq;
+  }
+  return '';
 }
 
 /** Resolves when all promises settled or after `ms` (whichever comes first). */
