@@ -40,6 +40,11 @@ type Announce = (list: 'users' | 'devices', n: number) => void;
 const wired = new WeakMap<Db, { stampIds: boolean; announce: Announce }>();
 const announceIn = (db: Db, list: 'users' | 'devices', n: number | undefined): void => { if (n !== undefined) wired.get(db)?.announce(list, n); };
 
+/** The user number of the person or agent whose record id is ef (the owner's is 'human'); undefined: none yet. */
+export function userNumberOf(db: Db, ref: string): number | undefined {
+  return userByRef(db, ref)?.n;
+}
+
 /** The user number of a person or agent that comes in now (idempotent: one that has a number keeps it). */
 export function giveUser(db: Db, ref: string, kind: 'human' | 'ai', at: number): number {
   const known = userByRef(db, ref);
