@@ -16,19 +16,19 @@ test('a video too big for the phone (123.1 MB) says so in two short sentences th
   const size = 123.1 * MB;
   assert.notEqual(cantSave(size, phone, true), '', 'the same check that hides the Save button');
   const line = lightCopyLine(size, saveLimit(size, phone, true), 'Save to phone');
-  assert.equal(line, 'This is a lighter copy. The full video is too big for the phone (over 100 MB), so open it on your PC.');
+  assert.equal(line, 'This is a light copy. The full video is too big for the phone (over 100 MB), so open it on your PC.');
 });
 
 test('an older app (25 MB) says to update it, or use the PC', () => {
   const old = { link: () => true, port: () => true, appMax: () => 25 * MB };
   assert.equal(lightCopyLine(60 * MB, saveLimit(60 * MB, old, true), 'Save to phone'),
-    'This is a lighter copy. The full video is too big for this app (over 25 MB), so update the Autark app or open it on your PC.');
+    'This is a light copy. The full video is too big for this app (over 25 MB), so update the Autark app or open it on your PC.');
 });
 
 test('a light copy of a video the phone can save points to the Save button by its own words', () => {
   const size = 60 * MB;
   assert.equal(saveLimit(size, phone, true), null);
-  assert.equal(lightCopyLine(size, null, 'Save to phone'), 'This is a light version of the 60.0 MB video, so it plays smoothly here. For the full file, tap Save to phone.');
+  assert.equal(lightCopyLine(size, null, 'Save to phone'), 'This is a light copy of the 60.0 MB video, so it plays smoothly here. For the full video, tap Save to phone.');
   assert.match(lightCopyLine(size, null, 'Download'), /tap Download\.$/, 'a browser says Download');
 });
 
@@ -36,6 +36,6 @@ test('a normal clip that gets a light copy is never called too big (Vera #642: e
   for (const size of [10 * MB, 60 * MB]) {
     const line = lightCopyLine(size, saveLimit(size, phone, true), 'Save to phone');
     assert.doesNotMatch(line, /too big/);
-    assert.match(line, /^This is a light version of the [\d.]+ MB video, so it plays smoothly here\./);
+    assert.match(line, /^This is a light copy of the [\d.]+ MB video, so it plays smoothly here\./);
   }
 });

@@ -224,7 +224,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
       {mode !== 'audio' && (rec.state === 'ready' || recording) && <Preview stream={rec.stream} mirrored={mirrored} />}
       {rec.state === 'recorded' && rec.take && (
         mode === 'audio' || rec.take.mime.startsWith('audio/')
-          ? <audio class="w-record-playback" src={rec.take.url} controls preload="metadata" />
+          ? <audio class="w-record-playback" src={rec.take.url} controls preload="metadata" {...playerGuard(rec.take.url)} />
           : <video class="w-record-playback" src={rec.take.url} controls playsInline preload="metadata" {...playerGuard(rec.take.url)} />
       )}
       {(recording || rec.state === 'recorded') && (

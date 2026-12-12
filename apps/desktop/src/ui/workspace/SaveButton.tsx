@@ -1,13 +1,14 @@
 // The one "Save to phone" (in a phone app) / "Download" (a browser) button of a stored file: the Media and Video tabs'
 // line, a `file` block and a player that cannot play. It saves the file itself (media-save.ts) – never a player's light
-// copy – says how far a save over the link is, and for a moment that the phone app has the file in Downloads.
+// copy – says how far a save over the link is, and for a moment that the phone app saved the file
+// (Android writes it into Downloads; on iPhone the person picks the place in the share sheet).
 // Owns: that button. Never: decides how a file is saved or where it lands.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { FileRef } from '../../shared/model/system.ts';
 import { rpc } from '../lib/rpc.ts';
 import { toastError } from '../lib/toasts.ts';
-import { isPhoneApp } from '../pwa/native.ts';
+import { isAndroidApp, isPhoneApp } from '../pwa/native.ts';
 import { onSaved } from '../pwa/phone-download.ts';
 import { cantSave, saveFile } from './media-save.ts';
 
@@ -44,7 +45,7 @@ export function SaveButton(props: { fileId?: string; file?: FileRef | null; name
       .catch((error: unknown) => { listening.current(); toastError(error, "Couldn't save the file"); })
       .finally(() => setSaving(null));
   };
-  const label = saving === null ? (saved ? 'Saved to Downloads' : saveLabel()) : saving ? `Saving… ${Math.round(saving * 100)} %` : 'Saving…';
+  const label = saving === null ? (saved ? (isAndroidApp() ? 'Saved to Downloads' : 'Saved') : saveLabel()) : saving ? `Saving… ${Math.round(saving * 100)} %` : 'Saving…';
   if (size !== undefined && cantSave(size)) return null;
   return <button type="button" class={`button secondary ${props.class ?? ''}`} disabled={!id || saving !== null} onClick={save}>{label}</button>;
 }

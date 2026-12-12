@@ -28,8 +28,9 @@ export function appSaveMax(): number {
  * the app's disk can still refuse them). Returns the unsubscribe. An app before Android 10 may number the name in front.
  */
 export function onSaved(name: string, done: () => void): () => void {
+  const want = safeName(name);
   const off = onNative('saved', (msg) => {
-    if (typeof msg.name !== 'string' || !msg.name.endsWith(safeName(name))) return;
+    if (typeof msg.name !== 'string' || (msg.name !== want && msg.name.replace(/^\d+-/, '') !== want)) return;
     off();
     done();
   });

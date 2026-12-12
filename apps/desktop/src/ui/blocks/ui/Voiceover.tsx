@@ -274,7 +274,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
       )}
       {phase === 'recorded' && take && (
         <div class="w-voice-playback">
-          <audio ref={audio} src={take.url} controls preload="metadata" aria-label="Your voice" />
+          <audio ref={audio} src={take.url} controls preload="metadata" aria-label="Your voice" {...playerGuard(take.url)} />
           <div class="w-record-status tabular" role="status"><span>{duration(Math.round(take.seconds))}</span><span class="muted"> · from the first frame of the video</span></div>
         </div>
       )}
