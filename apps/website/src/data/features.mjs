@@ -118,7 +118,7 @@ export const groups = [
       { id: 'file-tab', icon: 'folder', title: 'Files in a tab', status: 'next',
         text: 'A plain editor and a folder list beside the chat. Any path on your PC, Ctrl+S to save. Open settings.json, a skill, a memory or an agent’s instructions without leaving the app.' },
       { id: 'see-prompt', icon: 'list', title: 'See what is sent', status: 'next',
-        text: 'Each agent’s folder keeps last-prompt.md: the whole system prompt the app sent on its last turn. Every shipped prompt can be replaced by your own version.' },
+        text: 'The Context viewer is not available yet. The activity log (agents.log) shows what the agent did.' },
       { id: 'protocol', icon: 'code', title: 'Scripts and other apps', status: 'available',
         text: 'Everything the window can do, a program can do too: the wf command line, or plain HTTP to the running app with the token in runtime.json.' },
       { id: 'theme', icon: 'wand', title: 'Change how it looks', status: 'available',

@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
 import { setNextRoute, takeNextModel, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
@@ -221,18 +221,14 @@ test('attachments are extracted before the delta; a failed extraction does not s
   assert.deepEqual(h.contextCalls, []);
 });
 
-test('last-prompt.md holds what is sent: the system prompt, then the input with the live context first', async () => {
+test('a main turn does not write private context to the synced agent folder', async () => {
   const h = setup();
   const temp = tempDir('wf-last-turn-');
   try {
     mkdirSync(path.join(temp.dir, 'agents', h.tom.id), { recursive: true });
     Object.assign(h.services.paths, { data: temp.dir });
-    const plan = (await planTurn(h.services, h.request()))!;
-    const turn = await buildTurn(h.services, plan, h.request(), h.route, []);
-    const written = readFileSync(path.join(temp.dir, 'agents', h.tom.id, 'last-prompt.md'), 'utf8');
-    assert.ok(written.includes(`# System prompt\n\n${turn.prompt.stable}\n\n# Input\n\n<live>\n${turn.prompt.volatile}\n</live>`), written);
-    const text = turn.input.map((part) => (part.type === 'text' ? part.text : '')).join('');
-    assert.ok(written.includes(text), 'the turn input as it goes out');
+    await new TurnExecutor(() => h.services).execute(h.request());
+    assert.deepEqual(readdirSync(path.join(temp.dir, 'agents', h.tom.id)), []);
   } finally { temp.cleanup(); }
 });
 

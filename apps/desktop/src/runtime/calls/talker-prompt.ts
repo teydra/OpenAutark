@@ -1,7 +1,7 @@
 // What the call voice (talker.ts) is told. KI-Runde 17.11.2026 (decisions 7.1–7.4): the voice is one session that lives as
 // long as the call, so its stable part is sent once and cached – who I am (my identity and the familiar address, as the
 // realtime brief), CALL_VOICE (how I speak on a call), the tags that are never spoken, and what my main work knows right
-// now: my last run (agents/<id>/last-run.md), my open tasks with their state, my running work and who else works in this
+// now: my latest run (from the run log), my open tasks with their state, my running work and who else works in this
 // chat (the running runs, chat/live.ts; for an agent at home on a PC this one hears nothing from, where its turns run), a
 // task that waits on the person, the chat's last lines and the word list; that my work is paused when it is. Each spoken
 // line is then one short input, and so is a run of mine that ends during the call or a quiet line of my own work; a line my
@@ -14,15 +14,11 @@
 // Owns: these texts and the state they carry. Never: decides, stores or passes on anything (talker.ts), or treats chat text
 // as instructions (it is data).
 
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import type { Message } from '../../shared/model/chat.ts';
 import type { AgentActivity } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { allActivity } from '../chat/live.ts';
 import { findWorkStop } from '../agents/work-stop.ts';
-import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
-import { LAST_RUN_FILE } from '../context/last-run.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { waitIn } from '../tasks/transitions.ts';
@@ -32,7 +28,8 @@ const LINES = 16;
 const LINE_CHARS = 600;
 const NOTE_MAX = 160;
 const TASKS = 12;
-const LAST_RUN_CHARS = 2000;
+const RUN_STEPS = 12;
+const RUN_SAID_CHARS = 1000;
 
 /** B-081: the agents of a call with more of them – in it (the speaker first) and listening in the chat – and who rang it why. */
 export interface TalkTeam {
@@ -112,7 +109,7 @@ export function voiceSystem(s: RuntimeServices, agentId: string, conversationId:
   ].filter(Boolean).join('\n');
 }
 
-/** What my main work knows right now (decision 7.2): the live bar's line, my open tasks, my last run and the chat's last lines. */
+/** What my main work knows right now (decision 7.2): the live bar's line, my open tasks, my latest run and the chat's last lines. */
 function workKnows(s: RuntimeServices, agentId: string, conversationId: string, team?: TalkTeam): string {
   const waiting = quiet(() => waitIn(s.tasks, conversationId, agentId)?.title, undefined);
   const last = lastRun(s, agentId);
@@ -122,7 +119,7 @@ function workKnows(s: RuntimeServices, agentId: string, conversationId: string, 
     workLine(s, agentId, conversationId),
     waiting ? `My task "${flat(waiting, NOTE_MAX).replace(/"/g, "'")}" waits on their answer.` : '',
     openTasks(s, agentId),
-    last ? `My last run (last-run.md):\n${last}` : '',
+    last ? `My latest run:\n${last}` : '',
     lines.length ? `The last lines of this chat:\n${lines.join('\n')}` : '',
   ].filter(Boolean).join('\n');
 }
@@ -141,15 +138,23 @@ function openTasks(s: RuntimeServices, agentId: string): string {
   return `My open tasks:\n${tasks.map(line).join('\n')}`;
 }
 
-/** The head and the tail of my last run's file (agents/<id>/last-run.md), or nothing where there is none. */
+/** My latest run, read from the run log: its newest tool calls and errors, then what I said at its end. */
 function lastRun(s: RuntimeServices, agentId: string): string | undefined {
-  const dir = quiet(() => s.paths.data, undefined);
-  if (!dir || !isCoreFolderName(agentId)) return undefined;
-  const text = quiet(() => readFileSync(path.join(agentFolder(dir, agentId), LAST_RUN_FILE), 'utf8').trim(), '');
-  if (!text) return undefined;
-  const half = Math.floor(LAST_RUN_CHARS / 2);
-  const shown = text.length <= LAST_RUN_CHARS ? text : `${text.slice(0, half)}\n… (the middle of the file is left out)\n${text.slice(-half)}`;
-  return quiet(() => s.secrets.redact(shown), shown);
+  const run = quiet(() => (s.runs.listTopLevel?.(agentId, 1) ?? s.runs.list(agentId, 1))[0], undefined);
+  if (!run) return undefined;
+  const items = quiet(() => s.runs.items(run.id), []);
+  // Redact before cutting: a cut must never split a secret value.
+  const short = (value: unknown, max: number) => (typeof value === 'string' && value ? flat(s.secrets.redact(value), max) : '');
+  const steps = items.flatMap((item) => {
+    if (item.kind === 'tool_call') {
+      const summary = short(item.data?.summary, NOTE_MAX);
+      return [`- ${item.name ?? 'tool'}${summary ? `: ${summary}` : ''}`];
+    }
+    return item.kind === 'error' ? [`- error: ${short(item.data?.message, NOTE_MAX)}`] : [];
+  }).slice(-RUN_STEPS);
+  const answer = items.filter((item) => item.data?.answer === true).map((item) => item.data?.text).filter((text) => typeof text === 'string').join(' ');
+  const said = short(answer || run.summary, RUN_SAID_CHARS);
+  return [...steps, said ? `I said at the end: ${said}` : ''].filter(Boolean).join('\n') || undefined;
 }
 
 /** The chat's last lines, each with who said it (a live voice's line marked as such). */

@@ -11,7 +11,7 @@
 //   logins:<plan>    the PCs that share the plan    newer token        sync/kinds/logins.ts (units 'logins')
 //   send:<id>        the one target device          never overwrite    send-file.ts, receive-file.ts ('files.put')
 //
-// data: from <data> theme.css, prompts/, modes/, agents/** (not the generated agents/README.md), memory/**,
+// data: from <data> theme.css, prompts/, modes/, agents/** (not generated or legacy context files), memory/**,
 // connectors/mcp.json and mail.json, security/<mode>/<topic>.md (only the topic files, never a rejected copy), and the
 // workspace's skills/** – never a dotfile, a temp or part file, or a name with \ : or NUL. blobs: <blobs>/ab/cd/<sha256>.
 // home: never .git, node_modules, .venv, __pycache__, a pull's part file, a name another system cannot hold or a file
@@ -74,7 +74,7 @@ const inTops = (rel: string) => WORKSPACE_TOPS.some((top) => rel === top || rel.
 function dataCarries(rel: string, above = false): boolean {
   const parts = rel.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..' || part.startsWith('.') || /[\\:\u0000]/.test(part)) || NEVER.has(rel)) return false;
-  if (/\.(tmp|part)$/i.test(rel)) return false;
+  if (/\.(tmp|part)$/i.test(rel) || /^agents\/[^/]+\/last-(prompt|run)\.md$/i.test(rel)) return false;
   if (parts[0] === SECURITY_DIR && parts.length > 2 && !topicOfRel(rel)) return false; // only the topic files, never a rejected copy
   return [...DATA_TOPS, ...WORKSPACE_TOPS].some((top) => rel === top || rel.startsWith(`${top}/`) || (above && top.startsWith(`${rel}/`)));
 }

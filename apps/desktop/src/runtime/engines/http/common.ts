@@ -165,10 +165,12 @@ const REFUSED_BEFORE_GENERATION = new Set([400, 401, 402, 403, 429]);
 const notSent = (status: number, data: WorkforceErrorData): WorkforceErrorData => (REFUSED_BEFORE_GENERATION.has(status) ? { ...data, details: { ...data.details, sent: false } } : data);
 
 /** POST JSON with the security rules; returns the Response (ok) or throws HttpEngineError. `local`: the server whose too small context a refusal may name; `quote`: a connection test, which shows the provider's words (`details.providerSaid`). */
-export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer, quote?: { key?: string }): Promise<Response> {
+export async function postJson(fetchFn: FetchFn, url: string, headers: Record<string, string>, body: unknown, signal: AbortSignal, local?: LocalServer, quote?: { key?: string }, capture?: import('../../context/request-capture.ts').ContextCapture): Promise<Response> {
   let response: Response;
   try {
-    response = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), redirect: 'error', signal });
+    const wire = JSON.stringify(body);
+    capture?.('outgoing', wire);
+    response = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: wire, redirect: 'error', signal });
   } catch (error) {
     if (signal.aborted) throw new HttpEngineError(ERR.cancelled());
     throw noAnswer('Could not reach the model. Check the connection before retrying.', error);

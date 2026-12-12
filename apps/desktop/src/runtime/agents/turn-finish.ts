@@ -74,7 +74,6 @@ import { forgetSent, recordSent } from './volatile-delta.ts'; // B-049 F6
 import { bookTurnCost, priceTurn, runTokens, saveRunCost } from './turn-cost.ts';
 import { effectful, hadTo, type AttemptResult, type RoutedTurn, type StopKind, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 import { splitTurnEnded } from './split-turn.ts'; // B-057
-import { writeLastRun } from '../context/last-run.ts'; // B-076
 import { sendsTemperature, turnTemperature } from './turn-attempt.ts'; // B-083
 
 const REPAIR_NS = 'repair_notes';
@@ -288,16 +287,6 @@ export function finishTurn(services: RuntimeServices, plan: TurnPlan, turn: Rout
     error: status === 'failed' ? (result.error?.message ?? 'The turn failed.') : paused ? result.error?.message ?? 'A usage limit was reached.' : status === 'interrupted' ? (request.signal.reason as Error | undefined)?.message : undefined,
     summary: summaryOf(finalMessage?.body ?? said),
   });
-
-  // B-076: what the agent did on this turn, readable beside last-prompt.md (context/last-run.ts) – the main lane only, so the
-  // two files describe the same turn (a split's parts run beside it; they stay in the run log).
-  if (!plan.split) try {
-    writeLastRun(services.paths?.data, agentId, {
-      runId: request.runId, trigger: request.reason, model: turn.route.modelId, effort: turn.route.effort, temperature, status, endedAt: services.clock.now(),
-      input: turn.input.map((part) => (part.type === 'text' ? part.text : `[image: ${part.mime}]`)).join('\n\n'),
-      items: services.runs.items(request.runId), finalText: finalMessage?.body ?? said,
-    }, (text) => services.secrets.redact(text), (message, data) => services.log?.debug(message, data));
-  } catch (error) { services.log?.debug('last run not written', { agentId, error: String(error) }); }
 
   bookTurnCost(services, agentId, request.runId, cost.run);
 

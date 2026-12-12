@@ -25,7 +25,6 @@ import { ownHowIWork, WORK_HEADING } from '../org/system-parts.ts';
 import { STANDARD, standardValues } from '../org/standard.ts';
 import { securityTopics } from '../security/topics.ts';
 import { agentFolder } from '../agent-core/layout.ts';
-import { LAST_PROMPT_FILE } from '../context/last-prompt.ts';
 import { taskParts } from './tasks.ts';
 import { KvRepo } from '../store/kv.ts';
 import { decode, FEED_NS } from './standard.ts';
@@ -200,8 +199,7 @@ export function agentPrompt(s: RuntimeServices, agentId: string): PromptView {
   const mode = s.modes.get(agent.mode);
   const sections = stableSections(s, set, { agent, mode, route: previewRoute(s, agent) });
   const parts = sections.map((section) => ({ name: section.name, title: (section.text.split('\n', 1)[0] ?? '').replace(/^#+\s*/, '').trim() || section.name, text: s.secrets.redact(section.text) }));
-  const last = path.join(agentFolder(s.paths.data, agent.id), LAST_PROMPT_FILE);
-  return { parts, blocks: agentBlocks(s, agent), values: identityValues(s, agent), ...(existsSync(last) ? { lastPrompt: last } : {}) };
+  return { parts, blocks: agentBlocks(s, agent), values: identityValues(s, agent) };
 }
 
 /** Writes an agent's own copy of a text (null: removed – the company's text or the standard stands for it again). */

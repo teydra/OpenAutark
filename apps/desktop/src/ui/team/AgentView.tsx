@@ -22,6 +22,7 @@ import { RpcError, rpc } from '../lib/rpc.ts';
 import { back, go } from '../lib/router.ts';
 import { AgentProfile } from './AgentProfile.tsx';
 import { AgentDetails } from './AgentDetails.tsx';
+import { ContextLink } from './ContextViewer.tsx';
 import { AgentBrowser } from './AgentBrowser.tsx';
 import { TitleMenu } from './TitleMenu.tsx';
 import { agentBrowser, agentMenu } from './menus.ts';
@@ -78,6 +79,7 @@ export function AgentView(props: { agentId: string }) {
           <button type="button" class="text-button agent-work-link" onClick={() => go.work(agent.id)}>Show work</button>
           <MemberChats memberId={agent.id} canStart={!archived && can('chats.create')} />
           <AgentDetails agent={agent} />
+          <ContextLink agentId={agent.id} />
         </div>
       </div>}
     </div>

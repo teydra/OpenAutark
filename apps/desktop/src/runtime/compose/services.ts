@@ -124,6 +124,7 @@ import '../contracts/evidence.ts';
 import { createEvidenceChecker } from '../subconscious/verify-evidence.ts'; // B-047 D11: files exist, links answer – before the verifier
 import '../contracts/numbers.ts';
 import { createNumbers } from '../numbers/index.ts'; // identity-sync P4: s.numbers
+import { evictRemoved } from '../context/request-capture.ts';
 
 export interface CoreOptions {
   host: Host;
@@ -193,6 +194,7 @@ export async function createCore(options: CoreOptions): Promise<Core> {
   // devices of the company never meet two things under one stamp – a member's link too: an employee's PC from before joins
   // the company's lists and re-stamps what it made before any other unit travels (devices/sync/switch.ts).
   s.numbers = createNumbers({ db, clock, log, bus, ownerName: () => settings.get().profile.name, paths: { data: paths.data, workspace: paths.workspace }, stampIds: true });
+  evictRemoved(s); // Context view: an archived agent's or a removed person's captured request goes
   s.security = createSecurity(services); // Sicher-Runde: the security gate (Trust AI / Secure mode, approval requests); late-bound to the rest
   s.security.follow?.(); // a settings change that opens a held step ends its request and to-do (security/service.ts releaseOpened)
   // <data>/theme.css is the app's look (root/theme.ts): an edit is pushed as theme.updated; stopping s.rootWatcher ends it.

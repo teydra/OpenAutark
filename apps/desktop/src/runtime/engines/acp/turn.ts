@@ -152,7 +152,9 @@ export async function runAcpTurn(args: {
     input.beforeDispatch?.();
     let answer: unknown;
     try {
-      answer = await Promise.race([proc.conn.request('session/prompt', { sessionId: session.id, prompt }, 0), unconfirmed]);
+      const params = { sessionId: session.id, prompt };
+      if (input.captureContext) input.captureContext('input-sent', JSON.stringify(params));
+      answer = await Promise.race([proc.conn.request('session/prompt', params, 0), unconfirmed]);
     } catch (error) {
       if (input.signal.aborted) return { ...base(), stop: 'interrupted', error: ERR.cancelled() };
       return { ...base(), ...failure(error, name, args.resumed) };

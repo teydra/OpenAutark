@@ -390,7 +390,7 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await page.waitForFunction(() => /Fridays/.test(document.querySelector('.pane-file .file-read')?.textContent ?? ''));
   await shot('14-memory-open-light');
 
-  // ---- an agent's page: SYSTEM.md and last-prompt.md open the same way
+  // ---- an agent's page: SYSTEM.md opens the same way
   const agents = await rpc.call('agents.list');
   await page.evaluate((id) => { location.hash = `#/team/${id}`; }, agents[0].id);
   const systemRow = page.locator('.agent-row', { hasText: 'SYSTEM.md' });
@@ -398,8 +398,6 @@ test('the file tab: folder list, editor, changes on disk, settings and skills op
   await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'SYSTEM.md');
   await readPage.waitFor();
   await shot('15-agent-system-light');
-  await page.locator('.agent-row', { hasText: 'last-prompt.md' }).getByRole('button', { name: 'Open' }).click();
-  await page.waitForFunction(() => document.querySelector('.browser-strip-tab.selected .browser-strip-title')?.textContent === 'last-prompt.md');
 
   // The chat's area at phone width (its Files row above the composer) is a narrow-layout check of the mobile shell,
   // which B-084 is rebuilding; it belongs with that shell's own window test. The Files feature itself (the not-found

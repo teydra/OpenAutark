@@ -100,6 +100,19 @@ export function register(table: HandlerTable): void {
     return agents.filter((agent) => sees({ ...agent, archivedAt: undefined })).map((agent) => viewAgent(person.id, agent, person.role === 'ceo'));
   });
   table.add('agents.get', { agent: 'open', params: { type: 'object', properties: { id: { type: ['string', 'null'], maxLength: 128 } } } }, (params, ctx) => ctx.services.org.require(id(input(params))));
+  table.add('agents.contextInspect', { agent: 'open', secure: true, params: {
+    type: 'object', required: ['id'], additionalProperties: false,
+    properties: {
+      id: { type: 'string', maxLength: 128 },
+      part: { type: 'string', enum: ['body', 'block', 'search'] },
+      revision: { type: 'integer', minimum: 1 }, block: { type: 'integer', minimum: 0 },
+      offset: { type: 'integer', minimum: 0 }, query: { type: 'string', maxLength: 200 },
+    },
+  } }, () => {
+    // 0P must bind callers to a trusted principal (and agent callers to their exact run). A local role, a proof of
+    // agent identity or the dispatcher's live set cannot provide that attribution. Keep this door closed until then.
+    throw new WorkforceError('forbidden', 'Context reads require authenticated run attribution.');
+  });
   table.add('agents.instructions', { agent: 'setup', person: 'ceo', params: {
     type: 'object',
     description: 'The agent\'s instructions: its SYSTEM.md as it is now (\'\' without one) – the agent page reads them here, no list carries them.',

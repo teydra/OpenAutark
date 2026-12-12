@@ -375,9 +375,9 @@ export async function runCodexTurn(args: {
     const session = input.session ? { ...input.session, ref: threadId } : { ref: threadId, generation: 1 };
     // Stopped while the server or the thread opened (e.g. "Stop all work" during a cold start): no model call after the Stop.
     if (input.signal.aborted) return { text: '', stop: 'interrupted', error: ERR.cancelled(), usage, session };
-    // B-080: no timer – Codex answers once the thread's running turn lets it (live: an abort took up to 9.5 min); the turn's
-    // signal (a Stop, the stall watch, a helper call's limit) ends the wait, and a turn Codex starts after that is interrupted.
+    // B-080: wait on the turn signal, not a timer; interrupt a turn Codex starts after the signal.
     input.beforeDispatch?.();
+    input.captureContext?.('input-sent', JSON.stringify({ system: input.system.stable, tools: input.tools, ...params }), 'codex-partial');
     const starting = rpc.request<{ turn?: { id?: string } }>('turn/start', params, 0);
     try {
       turnId = str((await orStopped(starting, input.signal))?.turn?.id);

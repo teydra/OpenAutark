@@ -54,6 +54,7 @@
 // never lets project-level config in the workspace (.claude/settings*.json, .mcp.json, project
 // skills/agents/commands) add permissions, hooks, plugins or MCP servers to a turn.
 
+import { attemptWithClaudeTap } from '../../context/claude-tap.ts';
 import { ManagedSessions, LEGACY_SESSION, type ManagedPathStore } from '../managed-session.ts'; // 0.3.19: which sessions resume natively (managed-path.ts marks)
 import * as path from 'node:path';
 import type { Account, Effort, EngineId } from '../../../shared/model/providers.ts';
@@ -208,6 +209,7 @@ export class ClaudeEngine implements Engine {
     const security = input.mcp ? secureService(this.deps.security) : undefined;
     const secure = security ? secureTurn(security, { agentId: input.agentId, runId: input.runId }, undefined, (note) => { void this.turns.steer(input.runId, gateSteer(note)).catch(() => undefined); }) : undefined; // 11.12.2026: the agent is told a step waited too
     let ran: Attempt;
+    let fallback: 'claude-tap' | 'claude-no-body' | undefined;
     try {
       // The stable prompt only: Claude Code replays a session's first system prompt on resume, and all sessions of an agent share it in the cache.
       if (promptFile) await this.files.writeFile(promptFile, input.system.stable);
@@ -231,7 +233,11 @@ export class ClaudeEngine implements Engine {
       const env = secure ? withOwnTemp(plain, this.deps.tempDir) : plain; // 25.11.2026: Secure mode's own temp folder (temp-env.ts)
       const fresh = !resume && agentTurn ? { ref: sessionId, generation } : undefined; // B-080: announced at the CLI's system/init
       if (fresh || resume) this.trust.opened(input.account, fresh?.ref ?? resume!); // pending until the turn's end seals it
-      ran = await this.turns.attempt(exe.command, args, env, input, content, fresh, secure);
+      const attempt = await attemptWithClaudeTap(env, input.captureContext, input.signal,
+        (launchEnv) => this.turns.attempt(exe.command, args, launchEnv, input, content, fresh, secure),
+        ({ parser, broken, started, interrupted }) => !interrupted && !parser.state.modelCalls && (broken || !started || parser.state.isError));
+      ran = attempt.result;
+      fallback = attempt.fallback;
     } finally {
       for (const file of temp) await this.files.rm(file).catch(() => {});
     }
@@ -245,6 +251,9 @@ export class ClaudeEngine implements Engine {
       text: parser.answer(), stop: 'done', usage: s.usage, contextTokens: s.contextTokens,
       contextWindow: parser.contextWindow(cliModel(ran.model)), session: { ref: await this.rebuilds.nextRef(resume, grownFrom, s.sessionId ?? sessionId, s.done && !s.isError && !broken), generation },
     };
+    if (input.captureContext && fallback) input.captureContext('input-sent', JSON.stringify({
+      model: input.model, system: input.system, tools: input.tools, messages: input.input,
+    }), fallback);
     if (ran.started && (agentTurn || resume) && result.session) void this.trust.sealed(input.account, result.session.ref, s.version);
     if (input.outputSchema && s.structured !== undefined) result.structured = s.structured;
     if (traceRefused) result.traceAsText = traceRefused;
