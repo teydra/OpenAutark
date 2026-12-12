@@ -7,7 +7,8 @@
 // server or a PC went away and, when a try fails, with backoff per PC – the one waiting rule (phoneuse/Again): the FRONT
 // pace while the app is in front (0.5 s … 2 s, front(); owner 27.11.2026: it reconnects fast by itself), the LINK pace
 // behind (1 s … 30 s); a PC that comes online is tried at once unless its channels keep dying – PcLinks.cameOnline –, and hands the page's frames (PageLink, identity-sync P8:
-// the one frame set, no streams) the channel the page uses (PcLinks: the first one up – owner 27.11.2026, no PC picker; the
+// the one frame set, no streams) the channel the page uses (PcLinks: the first one up that is not behind – owner 27.11.2026, no PC picker; 11.12.2026: a PC
+// whose welcome names a lower link protocol than another linked PC's is behind, the page moves off it by itself; the
 // page takes it as soon as it is up, not after the round's other PCs); when that PC drops, the page moves to another
 // channel at once. A PC below FRAMES_PROTOCOL (an older Autark) gives no channel: "Update Autark on <PC>"; a PC newer than
 // this app links with says so in a {t:'floor'} frame before it closes: "This app is older than <PC> – update it" (floor(),
@@ -467,7 +468,7 @@ public final class PhoneConnection {
 
     /** A channel to `fp` is kept from now on (the loop's openChannel; host tests set one up the same way). */
     void adopt(String fp, PeerChannel channel) {
-        synchronized (lock) { links.put(fp, channel); }
+        synchronized (lock) { links.put(fp, channel, System.currentTimeMillis(), channel.peerProtocol()); } // the PC's protocol decides whether it is behind (PcLinks.pick)
     }
 
     /** The loop's settle() with the current pairing, for host tests that drive the page's channel without the loop. */
