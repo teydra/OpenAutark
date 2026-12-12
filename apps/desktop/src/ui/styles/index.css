@@ -15,6 +15,7 @@
 @import "./chat-area.css"; /* B-072: a chat's area – its tabs above the messages */
 @import "./live-bar.css"; /* 13.11.2026: who works for the chat, above the composer */
 @import "./composer.css";
+@import "./held-step.css"; /* the held step card above the composer */
 @import "./ask-task-row.css"; /* rebuild B item 6: the task chip under an ask */
 @import "./schedule.css"; /* B-044: the schedule dialog and the chat's Scheduled line */
 @import "./markdown.css"; /* B-081: Markdown typography, split from blocks.css */

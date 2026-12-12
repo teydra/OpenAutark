@@ -35,3 +35,10 @@ test('the strip is gone from the chat; the ask message draws the chip', () => {
   assert.doesNotMatch(readFileSync(path.join(root, 'chat/ChatView.tsx'), 'utf8'), /AskStrip/);
   assert.match(readFileSync(path.join(root, 'blocks/MessageBody.tsx'), 'utf8'), /askTaskIds/);
 });
+
+test('the held-step card keeps its stylesheet imported (its width rule fits the phone)', () => {
+  const css = readFileSync(path.join(root, 'styles/held-step.css'), 'utf8');
+  assert.match(css, /\.held-step \{[^}]*width: min\(/);
+  assert.match(css, /\.mobile-shell \.held-step \{ width: auto;/);
+  assert.match(readFileSync(path.join(root, 'styles/index.css'), 'utf8'), /@import "\.\/held-step\.css"/);
+});
