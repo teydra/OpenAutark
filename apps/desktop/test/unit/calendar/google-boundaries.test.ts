@@ -13,7 +13,7 @@ import { HUMAN_ID } from '../../../src/shared/ids.ts';
 import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import type { CalendarList, CalendarSource } from '../../../src/shared/model/calendar.ts';
 import type { RuntimeServices } from '../../../src/runtime/contracts.ts';
-import type { Db } from '../../../src/runtime/db/index.ts';
+import type { Db } from '../../../src/runtime/db/database.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agentMaySource, agentMustNotChange, agentRows, agentSource, AGENT_GOOGLE_CHANGE, GOOGLE_AGENT_LABEL } from '../../../src/runtime/calendar/agent-view.ts';
 import { isPeerActor, peerActor } from '../../../src/runtime/calendar/rules.ts';
@@ -112,12 +112,12 @@ test('a linked PC is never the person: no Google title or time in busy or list, 
   assert.ok(own.includes(GOOGLE_TITLE), 'the local human view is unchanged');
   // a peer's add: made in the app's own calendar, tagged as a peer's, never mirrored into Google
   const added = await serveAsk(w.s, { op: 'add', title: 'Invented peer meeting', startAt: at(16), endAt: at(17) }, 'dev_ceo');
-  const row = w.s.calendar!.repo.get(added.event!.id)!;
+  const row = w.sources.rows.calendar.get(added.event!.id)!;
   assert.equal(row.createdBy, peerActor('dev_ceo'));
   assert.equal(isPeerActor(row.createdBy), true);
   assert.equal(mirrored(row), false, 'a peer\'s row is not written into Google');
   const mine = (await w.s.calendar!.add({ text: 'Invented own meeting', startAt: at(18), endAt: at(19), kind: 'event' }, HUMAN_ID)).event;
-  assert.equal(mirrored(w.s.calendar!.repo.get(mine.id)!), true, 'the person\'s own row still is');
+  assert.equal(mirrored(w.sources.rows.calendar.get(mine.id)!), true, 'the person\'s own row still is');
   assert.equal(mirrored({ sourceId: 'local', readOnly: false, createdBy: undefined as unknown as string }), false, 'a row with no known maker is not');
   assert.equal(mirrored({ sourceId: 'cal_google', readOnly: true, createdBy: HUMAN_ID }), false, 'a read row of Google is not written back');
 });
