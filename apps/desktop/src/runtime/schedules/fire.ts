@@ -45,7 +45,7 @@ function reminderChat(schedule: Schedule, s: FireDeps): string | undefined {
 /** `changed` (3.4.53, a watch): what its source saw, already cleaned and quoted – it follows the note. */
 export function fireSchedule(schedule: Schedule, occurrence: number, s: FireDeps, changed?: string): void {
   // Rebuild A step 0: what it makes (a line, a wake) is made for whoever made it; a watch is a monitor – the company's.
-  withPrincipal(schedule.spec.watch ? COMPANY : schedule.principal ?? COMPANY, () => fire(schedule, occurrence, s, changed));
+  withPrincipal(schedule.spec?.watch ? COMPANY : schedule.principal ?? COMPANY, () => fire(schedule, occurrence, s, changed));
 }
 
 function fire(schedule: Schedule, occurrence: number, s: FireDeps, changed?: string): void {
