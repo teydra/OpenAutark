@@ -1,0 +1,18 @@
+/* FullCalendar's classic palette pointed at Autark's tokens: light and dark follow data-theme by themselves. */
+:root, :root[data-color-scheme=dark] {
+  --fc-classic-background: var(--surface);
+  --fc-classic-foreground: var(--text);
+  --fc-classic-muted-foreground: var(--muted);
+  --fc-classic-faint-foreground: var(--muted);
+  --fc-classic-border: var(--line);
+  --fc-classic-strong-border: var(--line);
+  --fc-classic-faint: var(--hover);
+  --fc-classic-muted: var(--hover);
+  --fc-classic-strong: var(--selected);
+  --fc-classic-primary: var(--wf-c1);
+  --fc-classic-primary-foreground: #fff;
+  --fc-classic-today: color-mix(in srgb, var(--update) 7%, transparent);
+  --fc-classic-highlight: color-mix(in srgb, var(--update) 18%, transparent);
+  --fc-classic-now: var(--signal);
+}
+.fc-host { flex: 1; min-height: 0; -webkit-touch-callout: none; }

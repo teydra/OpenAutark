@@ -1,0 +1,18 @@
+/* EventCalendar's variables pointed at Autark's tokens: light and dark follow data-theme by themselves. */
+.ec {
+  --ec-bg-color: var(--surface);
+  --ec-day-bg-color: var(--surface);
+  --ec-popup-bg-color: var(--elevated);
+  --ec-text-color: var(--text);
+  --ec-border-color: var(--line);
+  --ec-today-bg-color: color-mix(in srgb, var(--update) 7%, transparent);
+  --ec-highlight-color: color-mix(in srgb, var(--update) 18%, transparent);
+  --ec-now-indicator-color: var(--signal);
+  --ec-event-bg-color: var(--wf-c1);
+  --ec-event-text-color: #fff;
+  --ec-button-bg-color: var(--surface);
+  --ec-button-border-color: var(--line);
+  --ec-button-text-color: var(--text);
+}
+.ec-host { flex: 1; min-height: 0; -webkit-touch-callout: none; }
+.ec-toolbar { display: none !important; }
