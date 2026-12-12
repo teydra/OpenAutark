@@ -101,6 +101,7 @@ test('the head\'s Delete is off as the page opens, on after All, off after None;
   const off = [true, 'Pick what to delete first'];
 
   assert.deepEqual(deleteState(), off, 'all selected, nothing picked yet');
+  assert.equal(head('Export').attributes.disabled, undefined, 'Export is open as the page opens, while Delete is grey');
   head('Delete').click();
   assert.deepEqual(asked, [], 'and it asks nothing');
   head('All').click();
