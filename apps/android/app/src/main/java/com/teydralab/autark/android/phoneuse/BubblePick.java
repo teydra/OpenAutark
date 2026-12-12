@@ -51,7 +51,7 @@ public final class BubblePick extends Activity {
     /** What came back (main thread, once). */
     interface Done { void picked(List<Got> files, String problem); }
 
-    /** One picked file in cache/bubble/: its kind (TodoPost.Item), the name it had, its type and size, a small picture or null. */
+    /** One picked file in cache/bubble/: its kind (TodoPost.PHOTO, TodoPost.FILE), the name it had, its type and size, a small picture or null. */
     static final class Got {
         final String kind;
         final File file;
@@ -160,7 +160,7 @@ public final class BubblePick extends Activity {
                 try {
                     cached = newFile(this, "paste", "bin");
                     try (OutputStream out = new FileOutputStream(cached)) { out.write(bytes); }
-                    got = new Got(TodoPost.Item.FILE, cached, name, mime, imageThumb(cached));
+                    got = new Got(TodoPost.FILE, cached, name, mime, imageThumb(cached));
                 } catch (IOException | RuntimeException error) {
                     if (cached != null) cached.delete();
                 }
@@ -269,7 +269,7 @@ public final class BubblePick extends Activity {
             try (OutputStream out = new FileOutputStream(file)) {
                 if (!upright.compress(Bitmap.CompressFormat.JPEG, 85, out)) { file.delete(); return null; }
             }
-            return new Got(TodoPost.Item.PHOTO, file, null, "image/jpeg", thumb(upright));
+            return new Got(TodoPost.PHOTO, file, null, "image/jpeg", thumb(upright));
         } catch (IOException | RuntimeException failed) {
             return null;
         } finally {
@@ -306,7 +306,7 @@ public final class BubblePick extends Activity {
             }
             Bitmap thumb = null;
             if (mime != null && mime.startsWith("image/")) thumb = imageThumb(file);
-            return new Got(TodoPost.Item.FILE, file, name, mime, thumb);
+            return new Got(TodoPost.FILE, file, name, mime, thumb);
         } catch (IOException | RuntimeException failed) {
             if (file != null) file.delete();
             problem[0] = german ? shown + " ließ sich nicht lesen." : shown + " could not be read.";

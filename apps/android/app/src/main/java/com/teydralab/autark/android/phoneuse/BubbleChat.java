@@ -155,7 +155,7 @@ final class BubbleChat {
         return params;
     }
 
-    // ------------------------------------------------------------------ the draft line (DraftLines): tasks.addLine {draft: true}
+    // ------------------------------------------------------------------ the draft line (Outbox): tasks.addLine {draft: true}
 
     static final String ADD_LINE = "tasks.addLine";
     static final String LIST = "tasks.list";
@@ -229,9 +229,32 @@ final class BubbleChat {
     }
 
     /** The PC refused the call's files: ids of uploads it does not hold (they went up through another PC of the company). The
-     *  phone still has the bytes, so it sends them up again, once – never a refused Send for that (Outbox, DraftLines). */
+     *  phone still has the bytes, so it sends them up again, once – never a refused Send for that (Outbox). */
     static boolean unknownFile(String refusal) {
         return refusal != null && refusal.contains("\"attachments\"");
+    }
+
+    /** An older PC's refusal names one key it does not know: that key leaves `params`, and the call goes once more. */
+    static boolean dropUnknown(Map<String, Object> params, String refusal) {
+        if (refusal == null) return false;
+        for (String key : new String[] { "from", "taskId", "seq" }) {
+            if (refusal.contains("\"params." + key + "\"") && params.containsKey(key)) {
+                params.remove(key);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The file ids the answer's tasks list: what the PC's task has. */
+    static java.util.Set<String> fileIds(Object result) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        for (Map<?, ?> view : views(result)) {
+            Object files = view.get("files");
+            if (!(files instanceof List)) continue;
+            for (Object one : (List<?>) files) if (one instanceof Map && ((Map<?, ?>) one).get("fileId") instanceof String) out.add((String) ((Map<?, ?>) one).get("fileId"));
+        }
+        return out;
     }
 
     /** Who got the task, as an agent id: its owner when that is an agent, else the assistant woken to sort it; null when neither. */
@@ -273,7 +296,6 @@ final class BubbleChat {
         return id instanceof String && !((String) id).isEmpty() ? (String) id : null;
     }
 
-    /** True when the result shows no task came of the line: `failed` names titles and no `tasks` stand, or the answer is not a result at all. */
     /** The lines of a Send the PC did not add (the result's `failed`). */
     static List<String> failedLines(Object result) {
         List<String> out = new ArrayList<>();
@@ -282,6 +304,7 @@ final class BubbleChat {
         return out;
     }
 
+    /** True when the result shows no task came of the line: `failed` names titles and no `tasks` stand, or the answer is not a result at all. */
     static boolean allFailed(Object result) {
         if (!(result instanceof Map)) return true;
         Map<?, ?> map = (Map<?, ?>) result;
