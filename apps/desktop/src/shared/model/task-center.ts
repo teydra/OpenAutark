@@ -72,6 +72,17 @@ export interface AddLineParams {
   dropped?: string[];
   /** Where the line comes from (see LineFrom); none: typed. */
   from?: LineFrom;
+  /**
+   * 12.12.2026: write the line as a DRAFT (runtime/tasks/draft.ts) – no router, no wake, no thread; every call with the same
+   * clientId updates the one row. `text` null/absent keeps the words, `attachments` are added (a fileId once), `seq` is the
+   * writer's text version (an older one is ignored), `pieces` how many audio pieces it holds in all, `open` whether its bubble
+   * is open. A write to a line that was sent already changes nothing and answers it. Without `draft`, a call whose clientId
+   * names a draft SENDS it: its words, time and files become the line (one wake). One door – the bubble's Send is this call.
+   */
+  draft?: boolean;
+  seq?: number;
+  pieces?: number;
+  open?: boolean;
 }
 
 /**
