@@ -33,6 +33,7 @@ import path from 'node:path';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Allow, ApprovalAnswer, ApprovalPlace, JobScope, SecuritySettings, SecuritySwitch } from '../../shared/model/security-settings.ts';
 import { effective, SECURITY_LABELS, webDomainsOf } from '../../shared/model/security-settings.ts';
+import { commandPrograms } from './command-programs.ts';
 import { answerWords, askEndedWords, askStep, blockedWhy, blockedWords, detailOf, permissionLang, plainSentence, type PermissionLang } from '../../shared/text/permission-words.ts';
 import type { ApprovalRequest } from '../../shared/api/methods-security-mode.ts';
 import { securityOf } from '../../shared/model/system.ts';
@@ -269,7 +270,8 @@ export class Security implements SecurityService {
   private sentence(req: GateRequest, capability: SecuritySwitch, lang: PermissionLang, isFolder?: boolean, place?: ApprovalPlace): string {
     const folder = isFolder ?? (req.path ? folderExists(path.resolve(this.services().paths.workspace, req.path)) : false);
     const who = this.services().org?.get(req.agentId)?.name ?? req.agentName?.slice(0, 80) ?? req.agentId;
-    return this.redact(plainSentence(askStep({ ...req, who }, capability, folder, place), lang));
+    const programs = capability === 'commands' ? commandPrograms(req.ask?.detail) : undefined;
+    return this.redact(plainSentence({ ...askStep({ ...req, who }, capability, folder, place), ...(programs ? { programs } : {}) }, lang));
   }
 
   /** The Secure reason for the agent: in full (with where to change it) the first time in a chat in this turn, a short reference after;

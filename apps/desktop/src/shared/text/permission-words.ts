@@ -35,6 +35,8 @@ export interface AskStep extends AskAbout {
   job?: JobKind;
   /** The file or folder the step reaches, by its last name. */
   name?: string;
+  /** A shell step: the programs it runs, when the runtime could read them for sure (else the sentence stays generic). */
+  programs?: readonly string[];
   folder?: boolean;
   app?: string;
   /** A 'use' job: the agent's name – the ask says who taps in which app. */
@@ -63,6 +65,9 @@ const short = (text: string | undefined): string => {
   return line.length > 60 ? `${line.slice(0, 59)}…` : line;
 };
 
+/** "uname", "uname and grep": the programs a command runs (runtime/security/command-programs.ts reads them), in the person's language. */
+const programWords = (programs: readonly string[] | undefined, lang: PermissionLang): string => (programs ?? []).join(lang === 'de' ? ' und ' : ' and ');
+
 type Say = (step: AskStep, name: string, text: string) => string;
 
 /** The app's own sentence per switch. `name`: the file, folder, app or site; `text`: AskAbout.text. */
@@ -72,7 +77,7 @@ const SAY: Readonly<Record<PermissionLang, Record<SecuritySwitch, Say>>> = {
       : !name ? 'I want to read files on this PC.' : s.folder ? `I want to look into the folder “${name}”.` : `I want to read the file “${name}”.`,
     write: (s, name) => s.verb === 'delete' ? (!name ? 'I want to delete files.' : s.more ? `I want to delete “${name}” and ${s.more} more.` : `I want to delete “${name}”.`)
       : !name ? 'I want to change files on this PC.' : s.folder ? `I want to change files in the folder “${name}”.` : `I want to change the file “${name}”.`,
-    commands: () => 'I want to run a command on this PC.',
+    commands: (s) => { const named = programWords(s.programs, 'en'); return named ? `I want to run ${named} on this PC.` : 'I want to run a command on this PC.'; },
     web: (s, name, text) => s.web === 'search' ? (text ? `I want to search the web for “${text}”.` : 'I want to search the web.')
       : name ? `I want to open the website ${name}${s.newSite ? ' for the first time' : ''}.` : 'I want to use a website.',
     computer: (_s, name) => name ? `I want to use the app ${name} on this PC.` : 'I want to use an app on this PC.',
@@ -92,7 +97,7 @@ const SAY: Readonly<Record<PermissionLang, Record<SecuritySwitch, Say>>> = {
       : !name ? 'Ich möchte Dateien auf diesem PC lesen.' : s.folder ? `Ich möchte in den Ordner „${name}“ schauen.` : `Ich möchte die Datei „${name}“ lesen.`,
     write: (s, name) => s.verb === 'delete' ? (!name ? 'Ich möchte Dateien löschen.' : s.more ? `Ich möchte „${name}“ und ${s.more} weitere löschen.` : `Ich möchte „${name}“ löschen.`)
       : !name ? 'Ich möchte Dateien auf diesem PC ändern.' : s.folder ? `Ich möchte Dateien im Ordner „${name}“ ändern.` : `Ich möchte die Datei „${name}“ ändern.`,
-    commands: () => 'Ich möchte einen Befehl auf diesem PC ausführen.',
+    commands: (s) => { const named = programWords(s.programs, 'de'); return named ? `Ich möchte ${named} auf diesem PC ausführen.` : 'Ich möchte einen Befehl auf diesem PC ausführen.'; },
     web: (s, name, text) => s.web === 'search' ? (text ? `Ich möchte im Internet nach „${text}“ suchen.` : 'Ich möchte im Internet suchen.')
       : name ? `Ich möchte die Website ${name}${s.newSite ? ' zum ersten Mal' : ''} öffnen.` : 'Ich möchte eine Website benutzen.',
     computer: (_s, name) => name ? `Ich möchte die App ${name} auf diesem PC benutzen.` : 'Ich möchte eine App auf diesem PC benutzen.',
@@ -200,8 +205,20 @@ export function blockedWords(who: string, sentence: string, why: string, lang: P
 /** What a work task, its header and the live bar say while a step waits for the person's click. */
 export const waitsForYouWords = (lang: PermissionLang): string => (lang === 'de' ? 'Wartet auf dich: Schritt erlauben' : 'Waits for you: allow a step');
 
-/** "Details", the link under an ask that opens the exact step. */
+/** "Details", the link under an ask that opens the exact step – the same word in German and English, so it needs no second copy. */
 export const DETAILS_WORD = 'Details';
+
+/** The ask card's Trust-switch button in German (the English words are Settings' own: security-model.ts modeTitle, confirmText, LOCK_WORD). 'Trust AI' stays the mode's name. */
+export const TRUST_SWITCH_DE = {
+  rest: 'Zu Trust AI wechseln',
+  confirm: 'Ja, wechseln',
+  ask: 'Trust AI öffnet dem Team alles. Modus wechseln?',
+  failed: 'Der Modus konnte nicht gewechselt werden',
+} as const;
+export interface TrustSwitchWords { rest: string; confirm: string; ask: string; failed: string }
+
+/** The Trust-switch words in the ask's language: German here, else the English ones the caller holds (Settings' own, never copied). */
+export const trustSwitchWords = (lang: PermissionLang, english: TrustSwitchWords): TrustSwitchWords => (lang === 'de' ? TRUST_SWITCH_DE : english);
 
 /** The quiet Secure-mode line on the Tasks page. */
 export const secureNoticeWords = (lang: PermissionLang): { text: string; action: string } => (lang === 'de'
