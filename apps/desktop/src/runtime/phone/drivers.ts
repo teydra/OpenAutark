@@ -2,10 +2,14 @@
 // Autark Android app's phone use (app-driver.ts, serial = the phone's device id). phone.devices lists both; a step with
 // a serial goes to the phone that carries it; without one it goes to the app phone whenever one is attached (the
 // person's own link, owner 10.11.2026: "Mach das über das Remote-System"), and to ADB only when no app phone is there.
-// say follows the same rule (only the app has a bubble). The same phone over ADB gets the same: an ADB serial whose app
-// phone is attached with phone use on goes to the app (appOf), so every agent step on a person's phone shows the bubble and
-// obeys Pause and ✕, and no ADB uiautomator session unbinds the app's accessibility service. Wireless pairing (pair, connect, disconnect, discover) stays ADB's. Maintenance (phone.status, phone.logcat …) takes the same
-// choice once: an app phone answers status and Autark's own log over the link, the rest needs an ADB serial (app-maintenance.ts).
+// say follows the same rule (only the app has a bubble).
+// The one phone-use rule for an ADB serial (appsFor; every step and every maintenance command goes through it): ADB cannot name its
+// phone's app id, so every connected app phone of the same model may be this phone. One of them with phone use off, or a model unknown
+// on either side: refused, nothing is sent. All on: a step goes to that app when it is certainly this phone (one app phone and one ADB
+// phone of the model), so it shows the bubble, obeys Pause and ✕, and no ADB uiautomator session unbinds the app's accessibility
+// service; else ADB. No app phone of the model: ADB. Only connected apps are listed, so the old row of a re-paired phone decides nothing.
+// Wireless pairing (pair, connect, disconnect, discover) stays ADB's. Maintenance (phone.status, phone.logcat …) asks an app phone
+// named or implied for status and Autark's own log over the link; the rest needs an ADB serial (app-maintenance.ts).
 // Which phones hang off this PC right now (PhonesHere) says so without asking a phone again: the device caps carry it to
 // my other PCs (devices/tools.ts localCaps), so every PC's prompt names the PC a phone is attached to.
 // Notifications and their actions (3.1.216 Messages, notifications.ts) work through the Autark app only: an ADB-only phone is refused.
@@ -33,6 +37,10 @@ export interface PhonesHere { here(): { app: string[]; adb: string[] }; adbInsta
 /** A phone's model as one comparable word: ADB says "SM S918B", the app "samsung SM-S918B". */
 const modelKey = (model: string | undefined): string => (model ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
+/** The refusal of the one rule; `on`: connected app phones of that model that do have phone use on. */
+const useOff = (on: readonly string[]): string => `Phone use is off for a matching Autark app phone. Turn on Phone use in the Autark app on that phone.${on.length ? ` ${on.join(', ')} ${on.length > 1 ? 'have' : 'has'} it on: pass that serial if it is the phone you mean.` : ''} No command was sent.`;
+const UNMATCHED = 'Could not match this ADB serial to any attached Autark app phone reliably. No command was sent.';
+
 /** Input secrets need the Autark app: an ADB-only phone has no recording state and no bubble to show a replay in. */
 const NEEDS_APP = 'Input recordings work through the Autark app with phone use on (skill phone-access); this phone is reached over ADB only. Nothing was touched.';
 
@@ -40,24 +48,30 @@ const NEEDS_APP = 'Input recordings work through the Autark app with phone use o
 const APP_KEYS: ReadonlySet<string> = new Set(['wakeup', 'back', 'home', 'recents', 'app_switch', 'notifications', 'quick_settings', 'enter']);
 
 export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'> & Partial<Pick<AdbPhone, 'runMaintenance' | 'emulator'>>, app: Pick<AppPhones, Exclude<keyof PhoneDriver, 'record' | 'gesture' | 'appFor'> | 'has' | 'serials'> & Partial<Pick<AppPhones, 'appFor' | 'fileStep' |'record' | 'gesture' | 'hardwareModel' | 'maintainStep' | 'notifyStep'>>): Adb & PhonesHere & MaintenancePhone & Required<NoticePhone> & { fileStep?: PhoneFileStep } {
-  /**
-   * The app phone that is the same phone as this ADB serial, when its phone use is on – and only then (06.12.2026, S23: no
-   * bubble, flicker). Only the app has a bubble, and it carries the person's Pause and ✕. Worse, `uiautomator dump` (every
-   * ADB ui_tree, every ADB phone.wait text/gone poll) makes Android unbind the app's accessibility service while it runs:
-   * the overlay window is removed and re-added about each second, and the app reports 'phone use off' meanwhile.
-   * ADB cannot name its phone's app id, so the match is the model, and only an unambiguous one: one ready app phone, one
-   * ADB phone of that model.
-   */
+  /** The one phone-use rule (header; 12.12.2026, S9: status was refused while screenshot ran): the connected app phones this ready ADB
+   *  phone may be, all with phone use on (none: no app of its model) – else it throws. */
+  const appsFor = async (device: PhoneDevice): Promise<PhoneDevice[]> => {
+    if (!app.serials().length) return [];
+    const key = modelKey(device.model);
+    // The reported hardware model, never the linked device's name, which the person can change.
+    const known = (await app.devices()).map((phone) => ({ phone, key: modelKey(app.hardwareModel ? app.hardwareModel(phone.serial) : phone.model) }));
+    if (!key || known.some((item) => !item.key)) throw new WorkforceError('unavailable', UNMATCHED);
+    const same = known.filter((item) => item.key.endsWith(key) || key.endsWith(item.key)).map((item) => item.phone);
+    if (same.some((phone) => phone.state !== 'device')) throw new WorkforceError('unavailable', useOff(same.filter((phone) => phone.state === 'device').map((phone) => phone.serial)));
+    return same;
+  };
+  /** The app phone a step on this ADB serial goes to: only one it certainly is (one app phone and one ADB phone of that model). */
   const appOf = async (adbSerial: string): Promise<string | undefined> => {
-    if (app.serials().length === 0) return undefined;
-    const listed = await adb.devices().catch(() => [] as PhoneDevice[]);
-    const key = modelKey(listed.find((device) => device.serial === adbSerial)?.model);
-    if (!key || listed.filter((device) => modelKey(device.model) === key).length !== 1) return undefined;
-    const same = (await app.devices()).filter((device) => modelKey(device.model).endsWith(key));
-    return same.length === 1 && same[0].state === 'device' ? same[0].serial : undefined;
+    if (!app.serials().length) return undefined;
+    const listed = await adb.devices(); // a list that fails ends the step: without it the rule cannot be asked
+    const device = listed.find((item) => item.serial === adbSerial);
+    if (device?.state !== 'device') return undefined; // no ready ADB phone of that serial: ADB says so itself
+    const same = await appsFor(device);
+    const key = modelKey(device.model);
+    return same.length === 1 && listed.filter((item) => modelKey(item.model) === key).length === 1 ? same[0].serial : undefined;
   };
   /** The driver for a step and the serial it is given: the app phone named, or any attached app phone when none is
-   *  named; an ADB serial of a phone whose app is ready goes to that app; else ADB. */
+   *  named; an ADB serial as the one rule says (appOf). */
   const route = async (serial: string | undefined): Promise<{ driver: PhoneDriver; serial: string | undefined }> => {
     if (serial ? app.has(serial) : app.serials().length > 0) return { driver: app, serial };
     const id = serial ? await appOf(serial) : undefined;
@@ -68,21 +82,7 @@ export function mergedPhones(adb: Adb & Pick<AdbPhone, 'attached' | 'installed'>
   // for every other tool that it works over ADB, not yet over the link. An ADB serial goes to ADB; nothing falls back from the app to ADB.
   const link = app.maintainStep ? { devices: () => app.devices(), maintainStep: app.maintainStep.bind(app) } : undefined;
   const viaApp = (serial: string | undefined) => (serial ? app.has(serial) : app.serials().length > 0);
-  // An ADB serial is refused while the matching app phone has phone use off, or when the two cannot be matched reliably (a model
-  // unknown on either side): a command must not reach a phone whose person has not turned phone use on.
-  const checkMaintenance: CheckPhone = async (_serial, device) => {
-    if (!device || !app.serials().length) return;
-    const known = await app.devices();
-    const key = modelKey(device.model);
-    const models = known.map((phone) => ({ phone, key: modelKey(app.hardwareModel ? app.hardwareModel(phone.serial) : phone.model) }));
-    const matches = models.filter(({ key: appKey }) => key && appKey && (appKey.endsWith(key) || key.endsWith(appKey)));
-    if (matches.some(({ phone }) => phone.state !== 'device')) {
-      throw new WorkforceError('unavailable', 'Phone use is off for a matching Autark app phone. Turn on Phone use in the Autark app on that phone. No command was sent.');
-    }
-    if (!key || models.some((item) => !item.key)) {
-      throw new WorkforceError('unavailable', 'Could not match this ADB serial to any attached Autark app phone reliably. No command was sent.');
-    }
-  };
+  const checkMaintenance: CheckPhone = async (_serial, device) => { if (device) await appsFor(device); };
 
   return {
     maintenance: adb.runMaintenance || link ? async (serial, op, signal, job) => {
