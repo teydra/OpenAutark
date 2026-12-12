@@ -19,7 +19,7 @@ function older(pc: Pc): Pc {
 const write = (pc: Pc, input: Parameters<typeof addLine>[1]) => addLine(pc.h.services as Parameters<typeof addLine>[0], input, 'human');
 const rows = (pc: Pc) => pc.h.db.all<{ id: string; status: string }>('SELECT id, status FROM tasks').map((row) => [row.id, row.status]);
 
-test('a PC before 0.3.56 gets no draft row and keeps syncing; it gets the line at Send', async () => {
+test('a PC before 0.3.57 gets no draft row and keeps syncing; it gets the line at Send', async () => {
   const net = new Net();
   const a = makePc(net, 'dev_a');
   const old = older(makePc(net, 'dev_old'));
