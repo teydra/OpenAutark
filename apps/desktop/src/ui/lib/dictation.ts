@@ -131,7 +131,7 @@ export function fallbackNote(by: Exclude<HeardBy, 'plan'>): { title: string; bod
 }
 
 /** Said once per take when this PC's small model wrote it because no better way could (voice.transcribe `fallback`). */
-export const SMALL_MODEL_NOTE = { title: 'Only the PC\'s small model wrote this', body: 'No better speech to text could run; unsure words are highlighted.' } as const;
+export const SMALL_MODEL_NOTE = { title: 'Only the small local model wrote this', body: 'No better speech to text could run; unsure words are highlighted.' } as const;
 
 /** How a take is heard: the language hint, the chat as context, the draft its held pieces belong to. */
 export interface HearOptions {

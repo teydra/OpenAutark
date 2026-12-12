@@ -133,8 +133,8 @@ final class Dictation {
                 if (cancelled) return;
                 // a toast, not the owner's problem line: the words are good to send, only worth a second look
                 if (smallModel && !heard.isEmpty()) Toast.makeText(context, german
-                        ? "Nur das kleine Modell dieses PCs hat das geschrieben – bitte die Wörter prüfen."
-                        : "Only the PC's small model wrote this – please check the words.", Toast.LENGTH_LONG).show();
+                        ? "Nur das kleine lokale Modell hat das geschrieben – bitte die Wörter prüfen."
+                        : "Only the small local model wrote this – please check the words.", Toast.LENGTH_LONG).show();
                 done.heard(heard, why);
             });
             work.shutdown();
