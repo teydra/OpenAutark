@@ -42,6 +42,8 @@ export interface EndpointTestDeps {
 const HTTP_ENGINES: ReadonlySet<EngineId> = new Set<EngineId>(['openai', 'anthropic', 'compatible']);
 /** At most this many model ids come back (the form shows the count and a few names). */
 export const TEST_MODELS = 200;
+/** At most this many models are asked while the provider refuses them one by one (a free Gemini key: each of its Pro models). */
+const TEST_TRIES = 8;
 /** A server on this PC loads its model first, which can take minutes on a small one. */
 const LOCAL_TIMEOUT_MS = 180_000;
 const KEY_REFUSED = 'Check that your API key has access to this model and your API account has enough credit, or try another key.';
@@ -70,13 +72,18 @@ export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestD
     const models = listed.map((model) => model.model).slice(0, TEST_MODELS);
     if (!listed.length) return { models };
     if (!input.allowPaid && !paidAllowed(deps.settings) && paidCause(account, deps.now()) !== undefined) return { models, untried: 'paid' };
-    const target = await deps.chatModel?.(account, listed) ?? { model: listed[0].model, effort: listed[0].defaultEffort ?? listed[0].efforts[0] ?? 'low' };
     const timeoutMs = deps.timeoutMs ?? (local ? LOCAL_TIMEOUT_MS : TRY_TIMEOUT_MS);
-    const signal = AbortSignal.timeout(timeoutMs);
-    const result = await engine.run(testTurn({ account, model: target.model, effort: target.effort, cwd: os.tmpdir(), signal, onEvent: () => {}, explain: true }, deps.now(), true));
-    if (signal.aborted) throw new WorkforceError('unavailable', `${target.model} did not answer within ${Math.max(1, Math.round(timeoutMs / 1000))} s – try again in a moment.`);
-    if (result.stop !== 'done' || !result.text.trim()) throw new WorkforceError('unavailable', failedText(target.model, result, Boolean(key) && !local));
-    return { models, answered: target.model };
+    // 24.1.86: a model refused for this key (gone, no quota) says nothing about the key – a chat goes on with the next one, so does Test
+    for (let rest = listed, tries = 1; ; tries++) {
+      const target = await deps.chatModel?.(account, rest) ?? { model: rest[0].model, effort: rest[0].defaultEffort ?? rest[0].efforts[0] ?? 'low' };
+      const signal = AbortSignal.timeout(timeoutMs);
+      const result = await engine.run(testTurn({ account, model: target.model, effort: target.effort, cwd: os.tmpdir(), signal, onEvent: () => {}, explain: true }, deps.now(), true));
+      if (signal.aborted) throw new WorkforceError('unavailable', `${target.model} did not answer within ${Math.max(1, Math.round(timeoutMs / 1000))} s – try again in a moment.`);
+      if (result.stop === 'done' && result.text.trim()) return { models, answered: target.model };
+      const others = rest.filter((model) => model.model !== target.model);
+      if (result.error?.details?.modelGone !== true || tries >= TEST_TRIES || !others.length) throw new WorkforceError('unavailable', failedText(target.model, result, Boolean(key) && !local));
+      rest = others;
+    }
   } finally {
     deps.keys.delete(account.id);
   }

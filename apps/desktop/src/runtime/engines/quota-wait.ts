@@ -18,6 +18,8 @@ const MAX_WAIT_MS = 7 * DAY_MS;
 
 const DAILY = /per.?day|daily|\bRPD\b/i;
 const PER_MODEL = /per.?model|(?:on|for) this model|model.?quota/i;
+/** "… limit: 0, model: gemini-3.1-pro" (Google's free tier for its Pro models, live 12.12.2026). */
+const ZERO_LIMIT = /\blimit:\s*0(?![.\d])/i;
 /** "retryDelay": "39s", "retryDelay":"1.5s" (Google RetryInfo). */
 const RETRY_DELAY = /retry.?delay\W{0,4}(\d+(?:\.\d+)?)s\b/i;
 /** "retry in 1h2m3s", "try again in 30 seconds", "resets after 2h 30m", "reset in 45m". */
@@ -71,6 +73,11 @@ export function quotaHint(text: string, now: number): QuotaHint {
   // Google's RetryInfo also says "retry in 40s" for a used-up daily quota: a daily one trusts only a wait of an hour or more
   const trusted = known !== undefined && (!daily || known >= HOUR_MS) ? known : undefined;
   return { waitMs: trusted ?? (daily ? nextPacificMidnight(now) - now : known), daily, perModel };
+}
+
+/** 12.12.2026 (24.1.86): a model's quota of 0 is no wait, though Google sends a retry time with it: this key does not include the model. */
+export function keyLacksModel(text: string): boolean {
+  return ZERO_LIMIT.test(text) && PER_MODEL.test(text);
 }
 
 /** The limit error for a provider's limit text: its wait as retryAfterMs, a daily quota as `details.quota`. */

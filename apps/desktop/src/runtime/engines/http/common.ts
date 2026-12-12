@@ -15,7 +15,7 @@ import { redactText } from '../../../shared/secrets/redact-text.ts';
 import { excerpt } from '../../../shared/text/chat-names.ts';
 import type { Account } from '../../../shared/model/providers.ts';
 import { ERR, tryJson } from '../shared.ts';
-import { limitFromText } from '../quota-wait.ts';
+import { keyLacksModel, limitFromText } from '../quota-wait.ts';
 import { contextError, type LocalServer } from './context-error.ts';
 
 export type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
@@ -81,9 +81,11 @@ const GONE_STATUS = new Set([400, 403, 404, 422]);
 const ERROR_PEEK = 16 * 1024;
 
 /** The model of this request is gone for this account: routing marks it (accounts/failure.ts 'gone') and takes another one. */
-export function goneError(): WorkforceErrorData {
-  return { code: 'unavailable', message: 'This model is not available for this account. Another model takes over.', details: { modelGone: true } };
+export function goneError(message = 'This model is not available for this account. Another model takes over.'): WorkforceErrorData {
+  return { code: 'unavailable', message, details: { modelGone: true } };
 }
+/** 24.1.86: the same consequence for a model the key has a quota of 0 for (engines/quota-wait.ts keyLacksModel). */
+const NO_QUOTA_TEXT = 'Your API key has no quota for this model. Turn on billing for the key, or choose another model in Settings › Models.';
 
 /** The Anthropic response field (not arbitrary body text); never emit its original message. */
 export function anthropicCreditError(payload: unknown): boolean {
@@ -203,6 +205,7 @@ export async function refusal(response: Response, local?: LocalServer, key?: str
   const overflow = overflowing ? contextError(tryJson(text), local) : undefined;
   if (overflow) return overflow;
   if (GONE_STATUS.has(response.status) && MODEL_GONE.test(text)) return withSaid(goneError(), response.status, text, key);
+  if (response.status === 429 && keyLacksModel(text)) return withSaid(goneError(NO_QUOTA_TEXT), response.status, text, key);
   const data = statusError(response.status);
   // 11.12.2026: the provider's own message of a refused request – the next failure says why (the user-facing line stays fixed)
   if (GONE_STATUS.has(response.status)) return withSaid(data, response.status, text, key);
