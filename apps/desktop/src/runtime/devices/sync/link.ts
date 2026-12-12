@@ -16,6 +16,8 @@ export const SLOW_MS = 20_000;
 export interface Link {
   peer: Peer;
   alive: boolean;
+  /** The current sync.have answer advertises drafts. Never inherited when the link is replaced. */
+  draftLines?: boolean;
   /** Its link-up's claim reached it: every later push carries a claim. */
   steady: boolean;
   /** Its vector as known here (its link-up and its answers). */

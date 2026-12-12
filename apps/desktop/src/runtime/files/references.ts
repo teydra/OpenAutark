@@ -37,10 +37,13 @@ export const RECLAIM_NS = 'files.reclaim';
 /** Messages listed per file (media.uses, conflict details). */
 export const MESSAGE_LIMIT = 100;
 
+/** The task columns that name files (also used to tell a draft-only attachment from a shared file). */
+const TASK_NAMES_FILE = 'instr(files, ?1) > 0 OR instr(widget, ?1) > 0 OR instr(result, ?1) > 0 OR instr(notes, ?1) > 0';
+
 /** One query per kind; `?1` is the file id, `chat` the conversation the use belongs to (or NULL). Settings: see inSettings. */
 const OTHER_SQL: Record<Exclude<MediaUseKind, 'settings'>, string> = {
   draft: 'SELECT conversation_id AS chat FROM drafts WHERE instr(attachments, ?1) > 0 LIMIT 1',
-  task: 'SELECT conversation_id AS chat FROM tasks WHERE instr(files, ?1) > 0 OR instr(widget, ?1) > 0 OR instr(result, ?1) > 0 OR instr(notes, ?1) > 0 LIMIT 1',
+  task: `SELECT conversation_id AS chat FROM tasks WHERE ${TASK_NAMES_FILE} LIMIT 1`,
   knowledge: `SELECT NULL AS chat FROM knowledge WHERE instr(source, ?1) > 0 OR instr(body, ?1) > 0
     UNION ALL SELECT NULL AS chat FROM kv WHERE ns = '${MEMORY_BLOBS_NS}' AND instr(value, ?1) > 0 LIMIT 1`,
   avatar: 'SELECT NULL AS chat FROM agents WHERE instr(avatar, ?1) > 0 LIMIT 1',
@@ -89,6 +92,15 @@ function messagesNaming(db: Db, fileId: string, limit: number): MessageHits {
     for (const row of named) if (!using.has(row.id)) (shows(row, fileId) ? using : mentioning).set(row.id, row);
   }
   return { using: [...using.values()].slice(0, limit + 1), mentioning: [...mentioning.values()].slice(0, limit), more: more || using.size > limit };
+}
+
+/** Whether a synced (non-draft) row already names the file. An unsent composer or a local app does not publish it. */
+export function hasSharedFileReference(db: Db, fileId: string): boolean {
+  if (!FILE_ID.test(fileId)) return false;
+  if (db.get(`SELECT 1 FROM tasks WHERE status <> 'draft' AND (${TASK_NAMES_FILE}) LIMIT 1`, [fileId])) return true;
+  const messages = messagesNaming(db, fileId, 1);
+  if (messages.using.length || messages.mentioning.length) return true;
+  return (['knowledge', 'avatar', 'chat', 'schedule'] as const).some((kind) => useOf(db, kind, fileId, undefined));
 }
 
 /** Every use of the file (messages listed up to MESSAGE_LIMIT, mentions counted) and whether an agent works with it. */

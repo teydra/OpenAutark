@@ -226,7 +226,7 @@ export function filesKind(s: RuntimeServices, options: FileOptions = {}): Kind {
  * 'sync.file' from a CEO PC: one piece of a data file (only the accepted text of a security file), of a stored file's bytes,
  * or – ops 'home' and 'browser' – of an agent's home project file or browser state, for another of its homes (homes.ts).
  */
-export async function servePiece(s: RuntimeServices, params: unknown, from: string): Promise<unknown> {
+export async function servePiece(s: RuntimeServices, params: unknown, from: string, holdBlob?: (id: string) => boolean): Promise<unknown> {
   if (linkOf(new DevicesRepo(s.db).get(from))?.kind !== 'ceo') throw new WorkforceError('forbidden', 'Files come only from the CEO\'s own PCs.');
   const p = (params ?? {}) as { op?: unknown; rel?: unknown; id?: unknown; offset?: unknown };
   if (p.op === 'home' || p.op === 'browser') return homePiece(s, p.op, p as Record<string, unknown>, from);
@@ -234,7 +234,8 @@ export async function servePiece(s: RuntimeServices, params: unknown, from: stri
     throw new WorkforceError('bad_request', 'Unknown file sync request.');
   }
   if (p.op === 'blob') {
-    const piece = await blobPiece(s, p.id as string, p.offset);
+    const id = p.id as string;
+    const piece = holdBlob?.(id) ? undefined : await blobPiece(s, id, p.offset);
     if (!piece) throw new WorkforceError('not_found', 'That file is not here.');
     return piece;
   }

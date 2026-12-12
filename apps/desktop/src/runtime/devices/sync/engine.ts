@@ -28,10 +28,11 @@ import { againIn, PACE, type Pace } from '../../../shared/flow/again.ts';
 import { DevicesRepo } from '../repo.ts';
 import { LinkRetry } from './link-retry.ts';
 import { selfId } from './home.ts';
-import { claimable, heardCaps, mayHave, reached, shapeOut, whole, windowed, type Self } from './access.ts';
+import { claimable, whole, windowed, type Self } from './access.ts';
 import { Isolate } from './isolate.ts';
 import { needsSwitch } from './switch.ts';
 import { hashOf, PAGE, Units, type Indexed, type Range } from './units.ts';
+import { DraftGate, knowsDrafts } from './drafts.ts';
 import { LEAF, reconcile } from './digest.ts';
 import { covers, deviceOfSource, only, Vectors, type Vector } from './vector.ts';
 import { sourceOf } from '../../../shared/stamp.ts';
@@ -43,6 +44,7 @@ import { switchTo, takeLists } from './lists.ts';
 import { LINKED_NS } from './health.ts';
 import { KvRepo } from '../../store/kv.ts';
 import { newLink, watchLinkUp, type Link } from './link.ts';
+import { post } from './post.ts';
 
 export { SEEN_METHOD, TELL_MS } from './gossip.ts';
 export type { Link } from './link.ts';
@@ -64,6 +66,7 @@ export class SyncEngine {
   readonly s: RuntimeServices;
   readonly numbers: Numbers;
   readonly units: Units;
+  readonly drafts: DraftGate;
   readonly vectors: Vectors;
   readonly kinds = new Map<string, Kind>();
   /** The fixed kind order: what a unit names arrives before it. */
@@ -103,6 +106,7 @@ export class SyncEngine {
     this.s = s;
     this.numbers = numbers;
     this.units = new Units(s.db);
+    this.drafts = new DraftGate(s);
     this.vectors = new Vectors(s.db);
     for (const kind of kinds) this.kinds.set(kind.name, kind);
     this.order = kinds.map((kind) => kind.name);
@@ -175,6 +179,12 @@ export class SyncEngine {
 
   /** A change goes to every linked device but `except` (the one it came from) with the next push. */
   push(wire: Wire, except?: string): void {
+    // When Send makes a private file public its bytes/metadata haven't changed, but old peers did not get that version.
+    for (const id of this.drafts.note(wire)) {
+      const file = this.units.get('files', id);
+      const state = this.kinds.get('files')?.read(id) as State | undefined; // a sync table row
+      if (file && state) this.push({ k: 'files', id, v: file.v, at: file.at, l: file.l, s: state });
+    }
     for (const link of this.links.values()) {
       if (link.peer.id === except || !link.alive) continue;
       link.pending.set(`${wire.k}/${wire.id}`, wire);
@@ -192,7 +202,7 @@ export class SyncEngine {
       const wires = this.sorted([...link.pending.values()]);
       link.pending.clear();
       const claim = link.steady ? this.claimFor(link, self!) : undefined;
-      if (wires.length || (claim && JSON.stringify(claim) !== link.claimed)) void this.enqueue(link, () => this.post(link, self!, wires, claim)).catch(() => undefined);
+      if (wires.length || (claim && JSON.stringify(claim) !== link.claimed)) void this.enqueue(link, () => post(this, link, self!, wires, claim)).catch(() => undefined);
       queued.push(link.chain);
     }
     return Promise.all(queued).then(() => undefined);
@@ -274,7 +284,7 @@ export class SyncEngine {
       }
       const have = { seen: this.own(self), all: this.vectors.all() }; link.step = 'have';
       trace?.phase('have'); const answer = await this.enqueue(link, async () => (await this.s.devices.call(link.peer.id, HAVE_METHOD, have)) as { seen?: unknown; all?: unknown; caps?: unknown });
-      heardCaps(this.s, link.peer.id, answer?.caps); // before any unit goes: what the peer knows
+      link.draftLines = knowsDrafts(answer?.caps); // every handshake, including absent caps
       this.gossip.heard(link, answer);
       this.gossip.merge(answer?.all, self);
       await stamping;
@@ -286,10 +296,21 @@ export class SyncEngine {
         link.step = `units ${kind}`; const first = link.alive ? this.units.lacking(kind, link.theirs) : [];
         const send = (range?: Range, keys?: ReadonlySet<string>) => this.sendLacking(link, self, kind, history, range?.lo || range?.hi ? range : undefined, keys);
         // More than a leaf of what was here before the sync: the other may hold it already – digests before states (digest.ts).
-        if (first.length > LEAF && first[LEAF].at === 0 && whole(self, link.peer)) await reconcile(this, link, kind, send);
+        // A vector from an older release can cover drafts it never received. Replay just the private units on a
+        // capable link, independent of the vector. They are always absent from the digest view.
+        const privateKeys = this.drafts.keys(kind);
+        if (link.draftLines && privateKeys.size) {
+          const wires = (await Promise.all([...privateKeys].map((key) => {
+            const unit = this.units.get(kind, key);
+            return unit ? this.wireOf({ kind, key, ...unit }, self, history({ kind, key, ...unit })) : [];
+          }))).flat();
+          if (wires.length) await this.enqueue(link, () => post(this, link, self, wires));
+        }
+        const visible = first.filter(({ key }) => !privateKeys.has(key));
+        if (visible.length > LEAF && visible[LEAF].at === 0 && whole(self, link.peer)) await reconcile(this, link, kind, send);
         else if (first.length) await send();
       }
-      link.step = 'claim'; trace?.phase('claim'); await this.enqueue(link, () => this.post(link, self, [], claim));
+      link.step = 'claim'; trace?.phase('claim'); await this.enqueue(link, () => post(this, link, self, [], claim));
       link.steady = true;
       link.pushed.clear();
       link.settle(true);
@@ -315,6 +336,7 @@ export class SyncEngine {
       if (!page.length) break;
       after = page[page.length - 1];
       const picked = page.filter((unit) => {
+        if (this.drafts.has(unit.kind, unit.key)) return false; // private states take their own path at link-up
         if (keys && !keys.has(unit.key)) return false; // the other holds it the same (digest.ts)
         const key = `${unit.kind}/${unit.key}`;
         if (link.pushed.get(key) === unit.v) return false; // it went live already
@@ -322,7 +344,7 @@ export class SyncEngine {
         return true;
       });
       const wires = (await Promise.all(picked.map((unit) => this.wireOf(unit, self, history(unit))))).flat();
-      if (wires.length) await this.enqueue(link, () => this.post(link, self, wires));
+      if (wires.length) await this.enqueue(link, () => post(this, link, self, wires));
     }
   }
 
@@ -338,34 +360,11 @@ export class SyncEngine {
     return [{ k: unit.kind, id: unit.key, v: unit.v, at: unit.at, ...(unit.l === undefined ? {} : { l: unit.l }), s: state, ...(first ? { f: 1 as const } : {}) }];
   }
 
-  /**
-   * Sends units (in calls of at most MAX_CALL characters – isolate.ts cuts them) and the claim with the last, cut below a
-   * unit held out there; each answer is a receipt. A call that fails ends the link (the next link-up sends again from the
-   * vectors) and its units go in smaller calls of their own then, down to the one unit that breaks it (isolate.ts).
-   */
-  private async post(link: Link, self: Self, wires: Wire[], claim?: Vector): Promise<void> {
-    const peer = link.peer.id;
-    const out = wires.filter((wire) => !this.isolate.held(peer, wire) && mayHave(this.s, wire, self, link.peer)).map((wire) => shapeOut(this.s, wire, self, link.peer));
-    const calls = this.isolate.calls(peer, out);
-    const seen = claim && this.isolate.cut(peer, claim);
-    if (!calls.length && seen) calls.push([]);
-    for (let index = 0; index < calls.length; index++) {
-      const last = index === calls.length - 1;
-      let answer: unknown;
-      try { answer = await this.s.devices.call(peer, UNITS_METHOD, { units: calls[index], ...(last && seen ? { seen } : {}) }); } catch (error) { this.isolate.broke(peer, calls[index]); throw error; }
-      this.isolate.took(peer, calls[index]);
-      this.gossip.heard(link, answer as { seen?: unknown; failed?: unknown; refused?: unknown });
-    }
-    if (claim) link.claimed = JSON.stringify(claim);
-    if (!link.steady) for (const wire of wires) link.pushed.set(`${wire.k}/${wire.id}`, wire.v);
-    if (out.length) reached(this.s, out, self, link.peer);
-  }
-
   /** Units for `link` now, after what is queued for it (no claim: a backfill, backfill.ts); false when they did not arrive. */
   async send(link: Link, wires: Wire[]): Promise<boolean> {
     const self = this.self();
     if (!self || !link.alive || !wires.length) return Boolean(self && link.alive);
-    try { await this.enqueue(link, () => this.post(link, self, wires)); return true; } catch { return false; }
+    try { await this.enqueue(link, () => post(this, link, self, wires)); return true; } catch { return false; }
   }
 
   /**
@@ -394,7 +393,7 @@ export class SyncEngine {
           const version = this.units.get(kind, id);
           return version ? this.wireOf({ kind, key: id, ...version }, self, false) : Promise.resolve([]);
         }))).flat();
-        if (wires.length) await this.enqueue(link, () => this.post(link, self, wires, link.steady ? this.claimFor(link, self) : undefined));
+        if (wires.length) await this.enqueue(link, () => post(this, link, self, wires, link.steady ? this.claimFor(link, self) : undefined));
       })().catch(() => undefined);
     }, againIn(link.tries, this.retryPace));
     (timer as { unref?: () => void }).unref?.();

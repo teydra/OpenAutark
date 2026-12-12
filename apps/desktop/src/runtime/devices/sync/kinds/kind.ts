@@ -28,6 +28,8 @@ export interface Wire {
   s: State | null;
   /** Part of a device's first link-up history (it counts as read there, wakes nobody). */
   f?: 1;
+  /** Draft-private file metadata or task removal; a relay holds it back before its task arrives. */
+  d?: 1;
   /** The company device a unit came from, passed between a member's own devices (access.ts: the origin marks of the member rules). */
   o?: string;
 }

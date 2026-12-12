@@ -49,6 +49,7 @@ export async function stampExisting(engine: SyncEngine, done: () => void = () =>
  * with bulk slices sees its own changes, Kind.existing; what its first stamping left is stamped at the next start).
  */
 export function stampNow(engine: SyncEngine): void {
+  engine.drafts.refresh();
   for (const kind of engine.kinds.values()) {
     if (kind.async || kind.existing) continue;
     try { for (const slice of slicesOf(engine, kind)) if (!stampSlice(engine, kind, slice)) return; } catch (error) { engine.s.log.warn('sync units not stamped', { kind: kind.name, error: errorText(error) }); }
@@ -166,6 +167,7 @@ function record(engine: SyncEngine, kind: Kind, key: string, state: State | unde
     gone = true;
   }
   if (state && kind.removal?.(state)) gone = true; // a removal that says what it removed: a tombstone with its state (Kind.removal)
+  if (kindName === 'tasks' && state?.status === 'draft') engine.drafts.note({ k: kindName, id: key, s: state });
   if (state) for (const along of kind.along?.(state) ?? []) engine.changed(along.kind, along.key);
   const h = state ? hashOf(kind.compared ? kind.compared(state) : state) : '';
   if (old ? old.h === h && old.gone === gone : gone) return; // nothing that travels changed (also the echo of a write)
