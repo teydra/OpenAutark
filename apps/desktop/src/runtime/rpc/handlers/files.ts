@@ -28,6 +28,7 @@ import { onDevice, TEXT_MAX_BYTES } from './files-path.ts';
 import { htmlPage } from '../../files/print-page.ts';
 import { checkNetHost } from '../../files/net-hosts.ts';
 import { needBlob } from '../../devices/sync/blobs.ts';
+import { DraftGate } from '../../devices/sync/drafts.ts';
 import { filePath } from '../../security/rpc-needs.ts';
 import { readPiece } from '../../devices/files/index.ts';
 
@@ -61,7 +62,10 @@ function state(services: RuntimeServices): FilesState {
 
 function uploads(services: RuntimeServices): ChunkUploads {
   const s = state(services);
-  s.uploads ??= new ChunkUploads({ temp: services.paths.temp, files: services.files, clock: services.clock, log: services.log });
+  if (!s.uploads) {
+    const drafts = new DraftGate(services);
+    s.uploads = new ChunkUploads({ temp: services.paths.temp, files: services.files, clock: services.clock, log: services.log, holdDraftFile: (id) => drafts.holdFile(id) });
+  }
   return s.uploads;
 }
 
@@ -199,7 +203,7 @@ export function register(table: HandlerTable): void {
 
   table.add('files.uploadChunk', { agent: 'open', person: 'member', params: {
     type: 'object',
-    description: 'chunked upload for recordings/large files (chunks ≤ 4 MB, base64). Chunks of one `uploadId` (prefix \'up\') arrive in `index` order; the call with `final: true` stores the joined bytes and returns the FileRef. Intermediate calls return `{ re…',
+    description: 'chunked upload for recordings/large files (chunks ≤ 4 MB, base64). Chunks of one `uploadId` (prefix \'up\', or \'upd\' for a draft) arrive in `index` order; the call with `final: true` stores the joined bytes and returns the FileRef. Intermediate calls return `{ re…',
     properties: {
       uploadId: { type: ['string', 'null'], maxLength: 64 },
       index: { type: ['integer', 'null'], minimum: 0, maximum: 100000 },

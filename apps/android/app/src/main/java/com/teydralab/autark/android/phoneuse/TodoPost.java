@@ -121,7 +121,9 @@ final class TodoPost {
     synchronized String name(Shot shot) { return "screen-" + (shots.indexOf(shot) + 1) + ".jpg"; }
 
     /** A new upload id for files.uploadChunk (the PC's id form: "up_" and 8–40 of [0-9a-z]). */
-    static String uploadId() { return "up_" + UUID.randomUUID().toString().replace("-", ""); }
+    static String uploadId() { return uploadId(false); }
+    // Older PCs accept only up_. They refuse a draft piece before storing it; a normal Send still uses up_.
+    static String uploadId(boolean draft) { return (draft ? "upd_" : "up_") + UUID.randomUUID().toString().replace("-", ""); }
 
     /** How many files.uploadChunk calls a file of `bytes` takes (an empty file: one, the final). */
     static int chunks(long bytes) { return (int) Math.max(1, (bytes + CHUNK - 1) / CHUNK); }

@@ -359,8 +359,13 @@ final class Outbox {
 
     /** One file up in files.uploadChunk pieces of TodoPost.CHUNK (never whole in memory); its file id from the final answer's FileRef, or null. */
     static String store(Wire wire, InputStream in, long size, String name, String mime) throws Waiting, Refused, IOException, InterruptedException {
+        return store(wire, in, size, name, mime, false);
+    }
+
+    /** Draft files are private from storage, even before the next RPC attaches them to their draft row. */
+    static String store(Wire wire, InputStream in, long size, String name, String mime, boolean draft) throws Waiting, Refused, IOException, InterruptedException {
         int count = TodoPost.chunks(size);
-        String uploadId = TodoPost.uploadId();
+        String uploadId = TodoPost.uploadId(draft);
         byte[] piece = new byte[(int) Math.max(1, Math.min(TodoPost.CHUNK, size))];
         Object stored = null;
         for (int index = 0; index < count; index++) {

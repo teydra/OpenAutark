@@ -326,3 +326,20 @@ test('the phone bubble gives its draft through the one task door: the Tasks fiel
   assert.deepEqual(again.map((made) => made.id), [task.id, another.id], 'the same clientId answers the first tasks');
   assert.equal((await f.todo.call<TaskView[]>('todos.list')).length, before.length + 1, 'the timed line is the person\'s own');
 });
+
+test('draft upload sessions mark stored metadata before tasks.addLine can attach it', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  // A phone can finish its upload just as another PC links up, before the next RPC.
+  const stored = await f.phone.call<{ file: FileRef }>('files.uploadChunk', {
+    uploadId: 'upd_' + '0'.repeat(24), index: 0, dataBase64: b64('one piece'), final: true, name: 'draft piece.txt',
+  });
+  const { DraftGate } = await import('../../../src/runtime/devices/sync/drafts.ts');
+  const hold = new DraftGate(f.services);
+  assert.equal(hold.has('files', stored.file.id), true);
+  assert.ok(f.services.files.get(stored.file.id));
+  const ordinary = await f.phone.call<{ file: FileRef }>('files.uploadChunk', {
+    uploadId: newId('up'), index: 0, dataBase64: b64('another piece'), final: true, name: 'ordinary upload.txt',
+  });
+  assert.equal(hold.has('files', ordinary.file.id), false);
+});

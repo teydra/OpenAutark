@@ -40,6 +40,8 @@ public final class DraftLinesTest {
         final Map<String, Map<String, Object>> rows = new LinkedHashMap<>();
         int tasks, stored;
 
+        final List<String> uploadIds = new ArrayList<>();
+
         @SuppressWarnings("unchecked")
         @Override public Object call(String method, Map<String, Object> params) throws Outbox.Waiting, Outbox.Refused {
             if (!up) throw new Outbox.Waiting();
@@ -49,6 +51,7 @@ public final class DraftLinesTest {
                     if (failUpload) throw new Outbox.Waiting();
                     if (!Boolean.TRUE.equals(params.get("final"))) return Map.of("received", 1);
                     uploaded.add((String) params.get("name"));
+                    uploadIds.add((String) params.get("uploadId"));
                     return Map.of("received", 3, "file", Map.of("id", prefix + (++stored), "name", params.get("name")));
                 }
                 case "tasks.addLine": {
@@ -234,6 +237,8 @@ public final class DraftLinesTest {
         check(attached.size() == 2 && "p2.wav".equals(((Map<?, ?>) attached.get(0)).get("name")) && "p3.wav".equals(((Map<?, ?>) attached.get(1)).get("name")), "p1 (on the row) is not sent again: " + attached);
         check(pc.rows.size() == 1 && "open".equals(pc.only().get("status")) && pc.files(pc.only()) == 3, "one row, now a task, with all three pieces");
         check(pc.uploaded.equals(List.of("p1.wav", "p2.wav", "p3.wav")), "no piece up twice: " + pc.uploaded);
+        check(pc.uploadIds.get(0).startsWith("upd_") && pc.uploadIds.get(1).startsWith("upd_") && pc.uploadIds.get(2).startsWith("up_"),
+            "draft uploads opt in to privacy; the piece first uploaded at Send uses the legacy-safe session");
     }
 
     /** A delete reaches the PC with the task id; a line the PC never heard of leaves no call. */

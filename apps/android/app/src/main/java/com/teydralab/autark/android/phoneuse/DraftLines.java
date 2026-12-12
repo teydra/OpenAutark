@@ -487,7 +487,7 @@ final class DraftLines {
                 File file = file(line.clientId, att);
                 String fileId;
                 try (InputStream in = new FileInputStream(file)) {
-                    fileId = Outbox.store(wire, in, file.length(), att.name, att.mime);
+                    fileId = Outbox.store(wire, in, file.length(), att.name, att.mime, true);
                 } catch (FileNotFoundException gone) {
                     try { drop(line.clientId, att.id); } catch (IOException ignored) { /* seen again */ }
                     continue;
