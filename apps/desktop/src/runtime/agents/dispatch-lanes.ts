@@ -89,11 +89,12 @@ export class SplitLanes {
       const runId = newId('run', now);
       const notes = services.splits?.inputFor(input.splitId) ?? [];
       const origin = groupOrigin(services, input.splitId);
+      const principal = services.runs.get(split.parentRunId)?.principal; // Rebuild A step 0: a part acts for the principal of the turn that made it
       const entry = runEntry({
         runId, agentId: agent.id, lane: laneKey(agent.id, split.splitId), reason: 'split', split,
         wakeIds: [], attempts: 0, startedAt: now, ...(origin ? { origin } : {}),
       });
-      this.host.runs.launch(services, entry, { runId: entry.runId, agentId: agent.id, reason: 'split', split, notes, ...(origin ? { origin } : {}) });
+      this.host.runs.launch(services, entry, { runId: entry.runId, agentId: agent.id, reason: 'split', split, notes, ...(origin ? { origin } : {}), ...(principal ? { principal } : {}) });
       return 'started';
     } catch (error) {
       services.log.warn('split lane could not start', { ...input, error: String(error) });

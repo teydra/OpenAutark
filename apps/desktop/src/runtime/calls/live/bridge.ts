@@ -20,6 +20,7 @@ import type { Run, RunItem } from '../../../shared/model/runs.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import type { Timers } from '../../flow/timers.ts';
 import { saveRepairNotes } from '../../agents/turn-finish.ts';
+import { linePrincipal } from '../../scope.ts';
 import { isDirect } from '../../chat/direct.ts';
 import { waitIn } from '../../tasks/transitions.ts';
 import { clockSeconds, profileZone } from '../../context/time.ts';
@@ -276,7 +277,9 @@ export class Bridge {
     // chat/delivery-route.ts): the wake carries that task, so it goes on instead of a chat turn beside it.
     // A caller's or another app's words answer nothing the agent waits for from the person (review 07.12.2026 P4-1).
     const waiting = outsideLast(entry) ? undefined : this.waitingTask(callChat, agentId);
-    s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: handOverKey(entry.state.callId) });
+    // Rebuild A step 0: what the person said in the call makes them the principal; a caller or another app does not.
+    const principal = outsideLast(entry) ? undefined : linePrincipal(s.db, { authorKind: 'human', authorId: HUMAN_ID });
+    s.wakes.wake({ agentId, reason: 'message', conversationId: callChat, ...(waiting ? { taskId: waiting } : {}), note: renderSteer(delta, view, true), coalesceKey: handOverKey(entry.state.callId), principal });
     if (run && mode === 'now') await s.dispatcher.urgent(agentId, callChat).catch((error: unknown) => s.log.warn('call bridge: urgent failed', { error: String(error) }));
   }
 

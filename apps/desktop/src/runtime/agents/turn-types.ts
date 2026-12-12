@@ -17,6 +17,7 @@ import type { Account, RouteDecision } from '../../shared/model/providers.ts';
 import type { AgentActivity, RunStatus, WakeReason } from '../../shared/model/runs.ts';
 import type { TaskView } from '../../shared/model/tasks.ts';
 import type { Origin } from '../../shared/model/origin.ts';
+import type { Scope } from '../../shared/model/scope.ts';
 import type { SplitTurn } from '../../shared/model/splits.ts'; // B-057
 import type { SubconsciousTrace } from '../../shared/model/subconscious.ts';
 import type { ActionCategory, ToolSpec } from '../tools/types.ts';
@@ -92,6 +93,8 @@ export interface TurnRequest {
   origin?: Origin;
   /** B-054 fix: the note of the outside event that origin came from (WakeGroup.originNote). */
   originNote?: string;
+  /** Rebuild A step 0: the scope the turn acts for (WakeGroup.principal; a part: its parent run's); absent: the company – a monitor, an event. Tags only. */
+  principal?: Scope;
   notes: Array<{ text: string; at: number; reason?: WakeReason }>;
   /** Runde „Halb“ 21.11.2026: other chats due at the turn's start, riding along – their notes; their unseen lines come with them (agents/turn-riders.ts). */
   riders?: Array<{ conversationId: string; notes: Array<{ text: string; at: number; reason?: WakeReason }> }>;

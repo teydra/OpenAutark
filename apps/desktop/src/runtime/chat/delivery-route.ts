@@ -28,6 +28,7 @@ import { isExternalAgent } from '../bridges/external-agents.ts';
 import { externalAgentName } from '../../shared/model/external-agents.ts';
 import { waitIn } from '../tasks/transitions.ts';
 import { isTaskRoom, taskInRoom } from '../tasks/thread.ts';
+import { linePrincipal } from '../scope.ts';
 import { markAddressed } from './addressed.ts'; // privacy fix 15.11.2026: which person's lines reached whom
 import { isDirect } from './direct.ts';
 import { LoopGuard, type LoopGuardOptions } from './loop-guard.ts';
@@ -146,7 +147,7 @@ export class DeliveryRouter {
     if (!agents.length) return;
     const lead = this.fallback(message.conversationId, agents);
     this.s.wakes.wake({
-      agentId: lead, reason: 'review', conversationId: message.conversationId, note: nudgeNote(message.seq),
+      agentId: lead, reason: 'review', conversationId: message.conversationId, note: nudgeNote(message.seq), principal: linePrincipal(this.s.db, message),
       dueAt: this.s.clock.now() + NUDGE_MS, coalesceKey: nudgeKey(message.conversationId),
     });
   }
@@ -202,11 +203,12 @@ export class DeliveryRouter {
   /** `own: false` (06.12.2026): the line reaches them without being theirs – no addressed mark, so no closing words of theirs post. */
   private wakeAll(message: Message, agentIds: string[], options: Urgency & { note?: string; fold?: boolean; own?: boolean } = {}): void {
     const thread = isTaskRoom(this.s, message.conversationId); // its wakes carry the task – each agent's own in that room (P4)
+    const principal = linePrincipal(this.s.db, message); // Rebuild A step 0: a person's line is that person's request
     for (const agentId of agentIds) {
       const waiting = message.authorId !== agentId ? this.waitingTask(message.conversationId, agentId, message.authorId) : undefined;
       const own = thread && !waiting ? this.taskIn(message, agentId) : undefined;
       this.s.wakes.wake({
-        agentId, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId),
+        agentId, reason: 'message', conversationId: message.conversationId, coalesceKey: chatWakeKey(message.conversationId), principal,
         ...(waiting ? { taskId: waiting } : { ...(own ? { taskId: own } : {}), ...(options.note ? { note: options.note } : {}) }),
       });
     }

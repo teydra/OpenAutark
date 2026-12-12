@@ -27,6 +27,7 @@ import type { SecretInfo } from '../shared/model/security.ts';
 import type { Device } from '../shared/model/devices.ts';
 import type { AgentActivity, Run, RunItem, WakeReason } from '../shared/model/runs.ts';
 import type { Origin } from '../shared/model/origin.ts';
+import type { Scope } from '../shared/model/scope.ts';
 import type { SubconsciousTrace } from '../shared/model/subconscious.ts';
 import type { FileRef, Settings, SettingsPatch } from '../shared/model/system.ts';
 import type { UiBlock } from '../shared/blocks/catalog.ts';
@@ -238,6 +239,8 @@ export interface WakeRequest {
   coalesceKey?: string; // wakes with the same key for the same agent merge
   /** B-054: what caused it (runtime-written; chat and task wakes may omit it). On a merge the older origin wins. */
   origin?: Origin;
+  /** Rebuild A step 0: the scope the woken turn acts for; absent: that of the code that wakes (runtime/scope.ts currentPrincipal). On a merge a person's beats the company's, else the older wins. */
+  principal?: Scope;
 }
 
 /** A stored wake (row of `wakes`). Added for the dispatcher's claim/done cycle. */
@@ -253,6 +256,7 @@ export interface Wake {
   claimedAt?: number;
   attempts: number;
   origin?: Origin; // B-054 (wakes.source/source_label)
+  principal?: Scope; // Rebuild A step 0 (wakes.principal)
 }
 
 export interface WakeQueue {

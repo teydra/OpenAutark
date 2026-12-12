@@ -46,6 +46,7 @@ import { CALL_TOOL, coreNames } from './core-sets.ts';
 import { noteLearned } from './learned.ts';
 import { callRefusal, callTarget, cannotWork } from './builtin/tools-meta.ts';
 import { withoutSecretValues } from '../secrets/guard.ts';
+import { runPrincipal, withPrincipal } from '../scope.ts';
 import { missed } from '../devices/back-wake.ts'; // B-080
 import { gateToolCall, verdictOf } from '../security/tool-gate.ts'; // Sicher-Runde 19.11.2026
 import { takenRefusal } from './task-taken.ts'; // 02.12.2026 (task_52zcqqxn)
@@ -261,7 +262,8 @@ export class Registry implements ToolRegistry {
       if (gated.refused) { report(false); return refuse(gated.refused); }
       waited = gated.note;
     }
-    const call = this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest, ...(waited ? { waited } : {}) }, callId, idemKey, target?.name);
+    // Rebuild A step 0: an MCP call arrives outside the turn's async context – it acts for its run's principal.
+    const call = withPrincipal(runPrincipal(services.db, ctx.runId), () => this.invoke(services, { tool, args: input, action, ctx, company: placedIn.target, guest, ...(waited ? { waited } : {}) }, callId, idemKey, target?.name));
     this.running.set(idemKey, call);
     try { return await call; } finally { this.running.delete(idemKey); report(false); }
   }

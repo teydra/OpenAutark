@@ -9,6 +9,7 @@
 // Owns: the hand-over and the arriving wake. Never: decides a wake (the dispatcher) or runs an agent.
 
 import type { RuntimeServices, Wake, WakeRequest } from '../../contracts.ts';
+import { parseScope } from '../../../shared/model/scope.ts';
 import { chatWakeKey, deliverHandedOver } from '../../chat/delivery-route.ts';
 import { fromEmployer } from './employee.ts';
 import { homeElsewhere, isCeoPc, links, onEmployeePc, ownWake } from './home.ts';
@@ -17,7 +18,7 @@ import type { SyncEngine } from './engine.ts';
 
 export const WAKES_METHOD = 'sync.wakes';
 
-const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, origin: wake.origin });
+const request = (wake: Wake): WakeRequest => ({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, origin: wake.origin, principal: wake.principal });
 
 export class WakeHandOver {
   private readonly s: RuntimeServices;
@@ -84,7 +85,7 @@ export class WakeHandOver {
     const task = text(wake.taskId);
     // A message's wake merges with any wake for the same chat here (as a delivery here would make it).
     const coalesceKey = wake.reason === 'message' && chat && !task ? chatWakeKey(chat) : `linked:${wake.reason}:${chat ?? ''}:${task ?? ''}`;
-    this.s.wakes.wake({ agentId: wake.agentId, reason: wake.reason, conversationId: chat, taskId: task, note: text(wake.note), coalesceKey, ...(origin ? { origin } : {}) });
+    this.s.wakes.wake({ agentId: wake.agentId, reason: wake.reason, conversationId: chat, taskId: task, note: text(wake.note), coalesceKey, ...(origin ? { origin } : {}), principal: parseScope(wake.principal) });
     // The writer's device could not reach the turn running here – this device reads the line's level itself (fold or cut).
     if (!home && wake.reason === 'message' && chat) deliverHandedOver(this.s, wake.agentId, chat);
   }

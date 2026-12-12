@@ -111,7 +111,7 @@ export class TaskWatcher implements OwnershipService {
       if (!run) continue;
       if (run.taskId) { cut.add(run.taskId); continue; }
       if (run.conversationId && this.active(run.agentId)) {
-        this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: restartNote({ cause: cutCause(run.error) }), coalesceKey: `recover:${run.conversationId}` });
+        this.s.wakes.wake({ agentId: run.agentId, reason: 'retry', conversationId: run.conversationId, dueAt: now, note: restartNote({ cause: cutCause(run.error) }), coalesceKey: `recover:${run.conversationId}`, principal: run.principal });
       }
     }
     let continued = 0;

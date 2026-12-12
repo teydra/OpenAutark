@@ -62,6 +62,8 @@ import { turnEnded, type IdleOutcome } from '../idle/turn-end.ts';
 import { isCheckInWake } from '../idle/check-in.ts';
 import { againIn, PACE } from '../../shared/flow/again.ts';
 import type { Timers } from '../flow/timers.ts';
+import { COMPANY } from '../../shared/model/scope.ts';
+import { withPrincipal } from '../scope.ts';
 
 /**
  * Einfach-Runde 2 point 3: when a failed turn's wakes are due again – the one waiting rule, againIn(attempts, PACE.work):
@@ -220,7 +222,7 @@ export class RunningTurns {
     if (personWaits(services, agent.id, group, conversationId)) entry.person = true;
     this.launch(services, entry, {
       runId: entry.runId, agentId: agent.id, conversationId: group.conversationId, taskId: group.taskId,
-      reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}),
+      reason: group.reason, ...(group.origin ? { origin: group.origin } : {}), ...(group.originNote ? { originNote: group.originNote } : {}), ...(group.principal ? { principal: group.principal } : {}),
       notes: notesOf(group),
       ...(riders.length ? { riders: riders.map((rider) => ({ conversationId: rider.conversationId!, notes: notesOf(rider) })) } : {}),
     });
@@ -238,7 +240,8 @@ export class RunningTurns {
       onRoute: (route) => this.onRoute(entry, route),
     };
     // Nobody awaits a normal run: a failure in the bookkeeping must not become an unhandled rejection.
-    entry.finished = this.execute(request, entry).catch((error: unknown) => {
+    // Rebuild A step 0: the turn and its after-work (check-in, retry, a part's return) act for its principal – else the company.
+    entry.finished = withPrincipal(request.principal ?? COMPANY, () => this.execute(request, entry)).catch((error: unknown) => {
       services.log.error('dispatcher run bookkeeping failed', { agentId: entry.agentId, runId: entry.runId, error: String(error) });
     });
   }

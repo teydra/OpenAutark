@@ -32,6 +32,8 @@ import { isHumanActor } from '../../shared/model/people.ts';
 import { isExternalAgent } from '../../shared/model/external-agents.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import type { Origin } from '../../shared/model/origin.ts';
+import type { Scope } from '../../shared/model/scope.ts';
+import { strongerPrincipal } from '../scope.ts';
 import type { Task, TaskStatus } from '../../shared/model/tasks.ts';
 import { isQuietWake } from '../chat/quiet-pickup.ts';
 import { rankOf } from '../wakes/rank.ts'; // Einfach-Runde 2 point 25: the one rank of the wake reasons
@@ -46,6 +48,8 @@ export interface WakeGroup {
   origin?: Origin;
   /** B-054 fix: the note of the wake that origin came from – only an outside event's ('event'), never an agent's own. */
   originNote?: string;
+  /** Rebuild A step 0: who the turn acts for – its wakes' principal (a person's beats the company's, else the oldest); becomes TurnRequest.principal. */
+  principal?: Scope;
   wakes: Wake[];
   /** Strongest reason in the group (becomes TurnRequest.reason). */
   reason: WakeReason;
@@ -144,12 +148,13 @@ export function groupWakes(wakes: Wake[]): WakeGroup[] {
     const group = groups.get(key);
     if (!group) {
       groups.set(key, {
-        conversationId: wake.conversationId, taskId: wake.taskId, ...(wake.origin ? { origin: wake.origin } : {}), ...eventNote(wake), wakes: [wake],
+        conversationId: wake.conversationId, taskId: wake.taskId, ...(wake.origin ? { origin: wake.origin } : {}), ...eventNote(wake), ...(wake.principal ? { principal: wake.principal } : {}), wakes: [wake],
         reason: wake.reason, rank, dueAt: wake.dueAt, createdAt: wake.createdAt, priority: 0, overdue: false,
       });
       continue;
     }
     group.wakes.push(wake);
+    group.principal = strongerPrincipal(group.principal, wake.principal);
     if (wake.origin && (!group.origin || wake.createdAt < group.createdAt)) { // the oldest origin wins (queue.ts merges alike)
       group.origin = wake.origin;
       group.originNote = eventNote(wake).originNote; // its note goes with it – or none
