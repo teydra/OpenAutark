@@ -89,12 +89,12 @@ test('<idle/> over open work does not end it: the check-in names the task – an
   assert.equal(h.executor.last().request.taskId, task.id, 'giving it woke me on it');
   await h.end({ idle: true });
   assert.equal(h.checkIn()?.at, h.clock.now() + 30 * MIN);
-  assert.equal(h.checkIn()?.note, `I wrote <idle/>, but still open with nothing set to bring me back: ${task.id} "Send the invoices". Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
+  assert.equal(h.checkIn()?.note, `I wrote <idle/>, but still open with nothing set to bring me back: [[tasks 3 ${task.id}:open]]. Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
   assert.equal(h.row()?.taskId, task.id, 'on the task of the turn');
 
   await h.line('Are they out?');
   await h.end({ idle: true, unanswered: h.chat.id });
-  assert.equal(h.checkIn()?.note, `I wrote <idle/>, but Lena wrote to me in ${h.chat.id} and my last turn sent no answer: I answer now with a <chat to="${h.chat.id}"> block. Still open with nothing set to bring me back: ${task.id} "Send the invoices". Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
+  assert.equal(h.checkIn()?.note, `I wrote <idle/>, but Lena wrote to me in ${h.chat.id} and my last turn sent no answer: I answer now with a <chat to="${h.chat.id}"> block.\n\nStill open with nothing set to bring me back: [[tasks 3 ${task.id}:open]]. Each one I do now, give (tasks.update for), park (waiting/until) or drop with the reason – then <idle/>.`);
 
   h.tasks.update(task.id, { status: 'waiting', waitingOn: { on: 'who', who: HUMAN_ID, why: 'the bank details' } }, 'ag_tom');
   await h.line('Thanks.');
@@ -125,7 +125,7 @@ test('check-ins come 30 minutes, 1 h, 2 h apart while they move nothing; the thi
     assert.equal(turn.request.agentId, 'ag_tom');
     await h.end();
     assert.equal(h.checkIn()?.at, h.clock.now() + wait * MIN, `check-in ${n} comes ${wait} minutes on`);
-    assert.ok(h.checkIn()!.note.endsWith(` (check-in ${n} of 3)`), h.checkIn()!.note);
+    assert.ok(h.checkIn()!.note.endsWith(`\n\n(check-in ${n} of 3)`), h.checkIn()!.note);
     assert.deepEqual(readState(h.services, 'ag_tom'), { asks: n - 1, chain: n - 1 });
   }
   await h.due();
@@ -147,7 +147,7 @@ test('a check-in that worked starts the count over: the next comes in 30 minutes
   await h.end();
   await h.due();
   await h.end();
-  assert.ok(h.checkIn()!.note.endsWith('(check-in 2 of 3)'));
+  assert.ok(h.checkIn()!.note.endsWith('\n\n(check-in 2 of 3)'));
   await h.due();
   await h.end({ worked: true });
   assert.equal(h.checkIn()?.at, h.clock.now() + 30 * MIN);
@@ -180,7 +180,7 @@ test('a failed turn with nothing to restart it gets a check-in in 30 minutes wit
   assert.equal(h.checkIn()?.note, 'My last turn failed (The model refused the request.) and nothing restarted it. I look at what it left and go on; when the same thing fails again I say what blocks me on the task (tasks.update waiting) instead of trying once more.');
   const turn = await h.due();
   await h.end({ status: 'failed', error: 'The model refused the request.' });
-  assert.ok(h.checkIn()!.note.endsWith('(check-in 2 of 3)'), 'a failed check-in adds one');
+  assert.ok(h.checkIn()!.note.endsWith('\n\n(check-in 2 of 3)'), 'a failed check-in adds one');
   assert.equal(h.checkIn()?.at, h.clock.now() + 60 * MIN);
   assert.equal(turn.request.origin?.source, ORIGINS.checkIn.source);
 
