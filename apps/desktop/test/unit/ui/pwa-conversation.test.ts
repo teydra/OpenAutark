@@ -27,7 +27,7 @@ const loud = Float32Array.from({ length: 512 }, (_, i) => { let v = 0; for (let 
 const silent = new Float32Array(512);
 const uploads = (log: string[]) => log.filter((entry) => entry.startsWith('upload Utterance.wav ')).length;
 
-function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string } = {}) {
+function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: boolean; holdChat?: boolean; noChat?: boolean; language?: string; sendError?: string; micError?: string } = {}) {
   const log: string[] = [];
   const calls: Array<{ method: string; params: Record<string, unknown> }> = [];
   const observers: Array<(message: Message) => void> = [];
@@ -64,6 +64,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
     capture: {
       openMicrophone: async (onSamples) => {
         log.push('microphone');
+        if (options.micError) throw new DOMException('Requested device not found', options.micError);
         if (options.holdMic) await new Promise<void>((resolve) => { heldMics.push(resolve); });
         feed = onSamples;
         return { stream: {} as MediaStream, close: () => log.push('microphone closed') };
@@ -79,6 +80,7 @@ function setup(options: { microphone?: string; uploadFails?: boolean; holdMic?: 
     wakeLock: async () => { log.push('wake lock'); return { release: () => log.push('wake lock released') }; },
     onHide: (listener) => { hide.push(listener); return () => log.push('hide listener removed'); },
     microphoneProblem: () => options.microphone,
+    listenOnly: (on) => log.push(`listen only ${on}`),
     language: () => options.language,
     publish: (view, error, list) => { views.push(view ? { ...view } : null); chats.push(list); if (!view) errors.push(error); },
     after: () => () => {},
@@ -331,4 +333,25 @@ test('starting a conversation warms the voice once; a second chat on the open mi
   await t.conversation.start('ch_a');
   await t.conversation.start('ch_b');
   assert.equal(t.log.filter((entry) => entry === 'voice warmed').length, 1);
+});
+
+test('3.4.59: a computer with no microphone still joins the call, listening only', async () => {
+  const f = setup({ micError: 'NotFoundError' });
+  await f.conversation.start('ch_room', 'call_running');
+  await tick();
+  assert.equal(f.conversation.active, true);
+  assert.deepEqual(f.calls.find((call) => call.method === 'calls.start')?.params, { conversationId: 'ch_room', callId: 'call_running' }, 'it is in the call');
+  assert.ok(f.log.includes('listen only true'), 'and says it only listens');
+  f.reply('ch_room', 'Good morning.');
+  assert.deepEqual(f.speaking.map((entry) => entry.text), ['Good morning.'], 'it hears the call');
+  f.conversation.stop();
+  assert.equal(f.conversation.active, false);
+  assert.ok(f.log.includes('listen only false'));
+});
+
+test('a microphone that is there but refused still fails the start: only no microphone means listening only', async () => {
+  const f = setup({ micError: 'NotAllowedError' });
+  await assert.rejects(f.conversation.start('ch_1'), { name: 'NotAllowedError' });
+  assert.equal(f.conversation.active, false);
+  assert.ok(!f.log.includes('listen only true'));
 });
