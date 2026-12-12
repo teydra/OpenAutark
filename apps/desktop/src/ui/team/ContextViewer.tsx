@@ -1,3 +1,4 @@
+// Owns: opening and rendering the latest main-lane request. Never: prefetches on the profile or persists request bodies.
 // The latest main-lane request, fetched only when the owner opens it.
 import { createPortal } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';

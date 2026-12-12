@@ -1,3 +1,4 @@
+// Owns: the Rebuild A integration seam and the legacy principal mapping. Never: defines a new scope type or policy.
 // Rebuild A integration seam. Only this adapter knows the pre-migration, single data-principal runtime.
 import type { Run } from '../../shared/model/runs.ts';
 import type { ClientScope } from '../../shared/api/protocol.ts';

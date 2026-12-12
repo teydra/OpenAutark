@@ -1,3 +1,4 @@
+// Owns: the Context viewer RPC types and provenance labels. Never: grants access or transports headers.
 import type { EngineId } from '../model/providers.ts';
 
 export type ContextLabel = 'outgoing' | 'input-sent' | 'unavailable';

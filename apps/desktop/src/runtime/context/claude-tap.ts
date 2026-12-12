@@ -1,3 +1,4 @@
+// Owns: a per-process loopback pass-through for Claude Code. Never: records transport headers or switches upstream mid-turn.
 // A per-process loopback pass-through for Claude Code. The destination is fixed before we listen.
 import { randomUUID } from 'node:crypto';
 import { Agent as HttpAgent, createServer, request as httpRequest, type IncomingHttpHeaders } from 'node:http';

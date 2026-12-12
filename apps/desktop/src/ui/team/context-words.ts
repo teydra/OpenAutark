@@ -1,3 +1,4 @@
+// Owns: English and German wording for the Context viewer. Never: translates the recorded JSON.
 import { permissionLang } from '../../shared/text/permission-words.ts';
 import { settings } from '../lib/store.ts';
 

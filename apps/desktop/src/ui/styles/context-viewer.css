@@ -1,3 +1,4 @@
+/* Owns: full-window Context layout and fields. Never: restyles the host profile. */
 .agent-context-link { align-self: flex-start; color: var(--muted); font: 12px var(--mono, monospace); }
 
 .context-viewer[open] {

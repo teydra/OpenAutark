@@ -19,19 +19,11 @@
 // and the attempt ends 'unavailable' ("The
 // engine stopped responding."), so turn.ts's failover applies (B-080: no account cools for it); a run note records the cut
 // with how long the engine was silent (quietMs) and how long the attempt ran (afterMs).
-// B-048 E1 (LEDGER): the attempt names its run to the context ledger (services.ledger.capture – the chat lines its
-// input shows, then the run's journal items, become ledger items); an engine-native call's full output
-// (tool_end.output, redacted) is journaled with its result, so the ledger can restore and replay it. B-049 F9: an
-// engine-native call made inside a code-mode script is journaled with `nested` (and its script's id as `parent`).
-// The attempt names its run to the context ledger (the chat lines its input shows, then the run's journal items, become ledger
-// items) and journals the subconscious's calls of this turn as real calls with their outputs (journalTrace), so they stay in the
-// ledger and in a rebuilt history; an engine that cannot show them natively gets them as a block in the input (engines/trace-text.ts).
+// B-048 E1: ties the run to its replay ledger and journals redacted native tool output and subconscious calls.
 // B-054: our tools see what started the run (ToolContext.origin, the wake group's) and the first line of an app-written
 // wake note (ToolContext.wakeNote, at most WAKE_NOTE_MAX characters; only an outside event's ('event') own note, never a
 // schedule, retry, review or message note – dispatch-groups.ts originNote).
-// B-057 (agents/split-turn.ts): a split's calls carry ToolContext.split (also through the hub lease); its engine runs in its
-// worktree or its group's folder. 07.11.2026: no turn waits for a heavy slot any more (split-admit.ts and the
-// supervisor's admission are gone) – the attempt goes straight to 'Working'; how many turns run is the dispatcher's rule.
+// B-057: split calls carry ToolContext.split through the lease and run in the split worktree.
 // B-059 #184: a provider's transient failure (an engine timeout, a cloud provider's HTTP 500/502/504 – never a local
 // runtime's) ends the attempt 'unavailable' – an outage, not a failure of the model (engines/provider-outage.ts
 // providerOutage), so turn.ts's cooling and failover apply (B-080: an engine timeout is our own process, details.local: no cooling).

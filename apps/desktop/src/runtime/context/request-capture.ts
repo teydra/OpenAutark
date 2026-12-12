@@ -1,3 +1,4 @@
+// Owns: the latest main-lane dispatch, private to this runtime/company. Never: writes files, logs, sync, events or agent tools.
 // Latest main-lane dispatch, private to this runtime/company. No files, logs, sync, event feed or agent tools.
 import { WorkforceError } from '../../shared/errors.ts';
 import type { ContextRead, ContextRecord, ContextReason, ContextResult } from '../../shared/api/methods-context.ts';
