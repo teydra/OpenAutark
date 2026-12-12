@@ -19,6 +19,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { WorkforceError } from '../../../shared/errors.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { GOOGLE_SERIES_EDIT_REASON, isOnlineUrl, type CalendarAccess, type CalendarEvent, type MeetingInput, type MeetingReply, type SourceCalendar } from '../../../shared/model/calendar.ts';
+import { wallOf } from '../../../shared/text/when.ts';
 import { inWindow, type SourceOccurrence } from './apply.ts';
 import { builtInClients } from './built-in-clients.ts';
 import { changedMeanwhile, entryChanges, stopsRead } from './edit.ts';
@@ -27,6 +28,7 @@ import { GoogleApi } from './google-api.ts';
 import { GOOGLE_AUTH_URL, GOOGLE_REVOKE_URL, GOOGLE_TOKEN_HOST, GOOGLE_TOKEN_URL } from './google-auth.ts';
 import { attendeesFor, occurrenceOf, type GoogleEvent, type GoogleTime } from './google-events.ts';
 import { HttpFailure } from './http.ts';
+import { addDays } from './ics-time.ts';
 import { withJoinLink } from './ics.ts';
 import { AccountConsent, AccountTokens, revokeToken, type OAuthClient, type OAuthPreset } from './oauth-account.ts';
 import type { CalendarStream, Landing, ProviderDeps, ProviderRead, PutOptions, ReadResult, SignInProvider, SyncWindow, WriteOptions } from './provider.ts';
@@ -281,9 +283,11 @@ export class GoogleCalendar implements SignInProvider {
 
   /** The master event of the series behind `row`, once the date the editor saw is still that version. */
   private async master(api: GoogleApi, calendarId: string, row: CalendarEvent, seriesId: string): Promise<GoogleEvent> {
+    const master = await api.getEvent(calendarId, seriesId);
     const date = await api.getEvent(calendarId, row.externalId!);
     if (row.etag && date.etag !== row.etag) throw changedMeanwhile('Google Calendar');
-    return api.getEvent(calendarId, seriesId);
+    if (!master.etag) throw new WorkforceError('unavailable', 'Google Calendar did not give a series version to check.');
+    return master;
   }
 
   /** Removing the connection: the token leaves memory and Google is told to drop the sign-in (best effort). */

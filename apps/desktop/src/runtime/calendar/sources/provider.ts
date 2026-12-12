@@ -86,7 +86,7 @@ export interface Provider {
    * With attendees the calendar sends the invitations / updates.
    */
   put?(source: SourceRecord, input: MeetingInput, row?: CalendarEvent, options?: PutOptions): Promise<Landing>;
-  /** Removes the entry `row` is the copy of, if unchanged (the organizer's removal cancels it for everyone; `reason` goes with it where the calendar takes one – Microsoft). */
+  /** Removes the entry `row` is the copy of, if unchanged (the organizer's removal cancels it for everyone; `reason` goes with it only where the provider supports conditional cancellation). */
   remove?(source: SourceRecord, row: CalendarEvent, options?: WriteOptions & { reason?: string }): Promise<Landing>;
   /** Answers an invitation (`scope` 'all': every date of it); a declined entry that left the calendar is in `removals`. */
   reply?(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, comment?: string, options?: WriteOptions): Promise<Landing>;

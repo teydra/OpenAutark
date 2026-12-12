@@ -196,10 +196,13 @@ export class MicrosoftCalendar implements SignInProvider {
       return { calendarId, upserts: [this.entry(await api.get(written.id))], removals: [] };
     }
     const series = options.scope === 'all' ? row.seriesId : undefined;
-    if (series) await this.sameAsSeen(api, row);
     const target = series ?? row.externalId!;
     const changes = entryChanges(input, row);
     const current = series || changes.notes !== undefined || changes.attendees ? await api.get(target) : undefined;
+    if (series) {
+      await this.sameAsSeen(api, row);
+      if (!current?.['@odata.etag']) throw new WorkforceError('unavailable', 'Outlook did not give a series version to check.');
+    }
     // an online meeting's join details sit in the notes: new notes would take the meeting off
     if (changes.notes !== undefined && current?.isOnlineMeeting) throw new WorkforceError('bad_request', 'This is a Teams meeting: change its notes in Outlook, so the join details stay.');
     const body = changedBody(full, changes, current);
