@@ -94,6 +94,20 @@ export interface DraftMeta { clientId: string; seq: number; pieces?: number; ope
 /** A draft nobody wrote to for this long shows as "Recording interrupted" even when its writer never said it closed (the app was killed). */
 export const DRAFT_IDLE_MS = 3 * 60_000;
 
+/** A line in the draft state (the one test; the one hiding rule for agents is runtime/tasks/repo.ts DRAFT_HIDDEN). */
+export function isDraft(task: Pick<Task, 'status'>): boolean { return task.status === 'draft'; }
+
+/**
+ * Whether the Tasks card "Recording interrupted" shows this line: a draft whose bubble is not open (`open` false), or that no
+ * writer touched for DRAFT_IDLE_MS (its app was killed before it could say it closed). A draft whose bubble is open and
+ * writing stays out of the page – the bubble is its place.
+ */
+export function isInterruptedDraft(task: Pick<Task, 'status' | 'ledger' | 'updatedAt'>, now: number): boolean {
+  if (task.status !== 'draft') return false;
+  const meta = task.ledger.draft;
+  return meta?.open !== true || now - task.updatedAt >= DRAFT_IDLE_MS;
+}
+
 /** What a task keeps across turns and owners (the ledger column: one JSON container, read as it is by older PCs too). */
 export interface TaskLedger {
   draft?: DraftMeta; // a 'draft' line's own facts (tasks/draft.ts): what the phone's bubble last wrote, how many audio pieces it expects, whether it is open
