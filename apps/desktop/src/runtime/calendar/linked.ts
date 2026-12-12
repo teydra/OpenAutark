@@ -10,14 +10,12 @@
 // or a connected calendar's notes, or logs titles.
 
 import { WorkforceError } from '../../shared/errors.ts';
-import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
+import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/calendar.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { linkOf } from '../devices/sync/home.ts';
-import { agentAvailability, googleReader } from './agent-google.ts';
-import type { AgentTurn } from './consent.ts';
 import { localAvailability, type MemberServices } from './members.ts';
 import type { Span } from './rules.ts';
 
@@ -27,7 +25,7 @@ const MAX_WINDOW = 31 * DAY;
 const MAX_ENTRIES = 300;
 
 export type AskOp = 'busy' | 'list' | 'add';
-export interface AskParams { op: AskOp; from?: number; to?: number; title?: string; startAt?: number; endAt?: number; agent?: AgentTurn }
+export interface AskParams { op: AskOp; from?: number; to?: number; title?: string; startAt?: number; endAt?: number }
 /** One entry as a linked PC sends it (titles already masked there). */
 export interface PeerEntry { title: string; startAt: number; endAt: number; allDay?: true; kind: 'event' | 'to-do' }
 export interface AskAnswer {
@@ -40,29 +38,14 @@ export interface AskAnswer {
   /** op 'add': the appointment made there. */
   event?: { id: string; startAt: number; endAt: number };
   stale?: { since?: number };
-  /** Asked for an agent: where live Google busy times are from, and what could not be read. */
-  origins?: string[];
-  notes?: string[];
 }
 
 type Obj = Record<string, unknown>;
 const plain = (value: unknown): value is Obj => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const time = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-const lines = (value: unknown): string[] | undefined => (Array.isArray(value) && value.length ? value.filter((line): line is string => typeof line === 'string').slice(0, 10).map((line) => excerpt(line, 300)) : undefined);
 const spans = (value: unknown): Span[] => (Array.isArray(value) ? value.filter((span): span is Span => plain(span) && time(span.startAt) && time(span.endAt) && span.endAt > span.startAt).slice(0, 2000) : []);
 
 export type AskServices = MemberServices & Pick<RuntimeServices, 'tasks'>;
-
-/** The agent turn a peer asks for. It asks this PC's person for their Google consent, so their agent ids mean nothing here. */
-function peerTurn(value: Obj): AgentTurn {
-  const text = (field: unknown) => (typeof field === 'string' ? excerpt(field, 60) : '');
-  const account = plain(value.account) ? value.account : undefined;
-  const [provider, auth, plan] = [text(account?.provider), text(account?.auth), text(account?.plan)];
-  return {
-    agentId: SYSTEM_ID, agentName: text(value.agentName) || 'An agent', taskKey: text(value.taskKey),
-    ...(provider && auth ? { account: { provider, auth, ...(plan ? { plan } : {}) } as AgentTurn['account'] } : {}),
-  };
-}
 
 /** 'calendar.ask' from linked PC `from` (see the header). */
 export async function serveAsk(s: AskServices, params: unknown, from: string): Promise<AskAnswer> {
@@ -70,7 +53,7 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   const link = linkOf(record);
   if (!link || !record) throw new WorkforceError('forbidden', 'Calendar requests come only from linked PCs.');
   const p = plain(params) ? params : {};
-  if (plain(p.agent)) throw new WorkforceError('unavailable', 'Agent calendar requests to linked PCs are disabled.');
+  if (p.agent !== undefined) throw new WorkforceError('unavailable', 'Agent calendar requests to linked PCs are disabled.');
   const calendar = s.calendar;
   if (!calendar) throw new WorkforceError('unavailable', 'The calendar is not available on this PC yet.');
   if (p.op === 'add') {
@@ -84,9 +67,9 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   if (p.op !== 'busy' && p.op !== 'list') throw new WorkforceError('bad_request', 'Unknown calendar request.');
   if (!time(p.from) || !time(p.to) || p.to <= p.from || p.to - p.from > MAX_WINDOW) throw new WorkforceError('bad_request', 'Give from and to (at most 31 days).');
   const stale = await s.calendarSources?.freshen([HUMAN_ID]); // the asking PC plans with this answer
-  // 'list' is that person's own page. An agent's ask gets no synced Google row (agent-view.ts) and the live times instead.
-  const local = plain(p.agent) ? await agentAvailability(s, HUMAN_ID, p.from, p.to, false, googleReader(s, peerTurn(p.agent), p.from, p.to)) : localAvailability(s, HUMAN_ID, p.from, p.to, false, p.op === 'list');
-  const answer = { ...facts(s, p.from, p.to, local), ...(stale ? { stale } : {}), ...(local.origins ? { origins: local.origins } : {}), ...(local.notes ? { notes: local.notes } : {}) };
+  // A link does not attest who will read the reply. Never include the local Google cache.
+  const local = localAvailability(s, HUMAN_ID, p.from, p.to);
+  const answer = { ...facts(s, p.from, p.to, local), ...(stale ? { stale } : {}) };
   if (p.op === 'busy' || link.kind === 'employee') return answer; // an employee's PC sees the company's free/busy only
   const entries: PeerEntry[] = (local.rows ?? []).slice(0, MAX_ENTRIES).map((row) => {
     let title = row.title ?? '';
@@ -107,7 +90,6 @@ function facts(s: AskServices, from: number, to: number, local = localAvailabili
 
 /** Asks linked PC `deviceId` (named `who.name` / `who.pc` in the answers); offline: a clear 'unavailable'. */
 export async function askPeer(s: Pick<RuntimeServices, 'devices'>, deviceId: string, params: AskParams, who: { name: string; pc: string }, signal?: AbortSignal): Promise<AskAnswer> {
-  if (params.agent) throw new WorkforceError('unavailable', 'Agent calendar requests to linked PCs are disabled.');
   let online = false;
   try { online = s.devices.online(deviceId); } catch { online = false; }
   if (!online) throw new WorkforceError('unavailable', `${who.name} is offline (${who.pc}).`, { details: { deviceId, reachable: false } });
@@ -128,7 +110,6 @@ export async function askPeer(s: Pick<RuntimeServices, 'devices'>, deviceId: str
     tz: typeof reply.tz === 'string' && reply.tz ? reply.tz : 'UTC', ...(hours ? { hours } : {}),
     bufferMin: typeof reply.bufferMin === 'number' && reply.bufferMin >= 0 && reply.bufferMin <= 120 ? reply.bufferMin : 0,
     busy: spans(reply.busy), fixed: spans(reply.fixed), ...(entries ? { entries } : {}), ...(event ? { event } : {}),
-    ...(lines(reply.origins) ? { origins: lines(reply.origins) } : {}), ...(lines(reply.notes) ? { notes: lines(reply.notes) } : {}),
   };
 }
 

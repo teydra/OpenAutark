@@ -28,7 +28,7 @@ const why = (error: unknown) => (error instanceof WorkforceError ? error.message
 
 /** A member's time as an agent may know it: of a Google calendar only what the door reads live (agent-google.ts). */
 const agentRead = (s: MemberServices, member: Member, from: number, to: number, google: GoogleReader, signal?: AbortSignal) =>
-  member.where === 'here' ? agentAvailability(s, member.ownerId, from, to, member.room === true, google) : availability(s, member, from, to, 'busy', signal, google.turn);
+  member.where === 'here' ? agentAvailability(s, member.ownerId, from, to, member.room === true, google) : availability(s, member, from, to, 'busy', signal);
 
 /** Busy times of each member in [from, to) for an agent – shown in `tz` (this PC's zone); an unreachable member says why. */
 export async function membersBusy(s: MemberServices, members: readonly Member[], from: number, to: number, tz: string, signal: AbortSignal | undefined, google: GoogleReader): Promise<MemberBusy[]> {

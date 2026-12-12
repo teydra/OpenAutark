@@ -59,15 +59,14 @@ export async function readGoogle(s: GoogleServices, turn: AgentTurn, ownerId: st
 }
 
 /** readGoogle once per owner for a whole tool call, over [from, to): one request serves the entries and every day's gaps. */
-export type GoogleReader = ((ownerId: string) => Promise<GoogleRead>) & { turn: AgentTurn };
+export type GoogleReader = (ownerId: string) => Promise<GoogleRead>;
 export function googleReader(s: GoogleServices, turn: AgentTurn, from: number, to: number, signal?: AbortSignal): GoogleReader {
   const held = new Map<string, Promise<GoogleRead>>();
-  const reader = (ownerId: string) => {
+  return (ownerId: string) => {
     let read = held.get(ownerId);
     if (!read) held.set(ownerId, (read = readGoogle(s, turn, ownerId, from, to, signal)));
     return read;
   };
-  return Object.assign(reader, { turn });
 }
 
 /** A member's availability on this PC as an agent may know it: the live Google times in (the synced rows are out already). */

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCalendar, stopCalendar } from '../../../src/runtime/compose/calendar.ts';
 import { readGoogle } from '../../../src/runtime/calendar/agent-google.ts';
-import { askPeer } from '../../../src/runtime/calendar/linked.ts';
+import { availability } from '../../../src/runtime/calendar/members.ts';
 import { world } from './fixture.ts';
 
 const turn = { agentId: 'invented', agentName: 'Invented', taskKey: 'invented', account: { provider: 'claude' as const, auth: 'cli' as const } };
@@ -24,6 +24,6 @@ test('shipping composition leaves the agent Google door off', async () => {
 test('agent peer request refuses before consulting any transport', async () => {
   let used = false;
   const s = { devices: { online: () => { used = true; return true; }, call: () => { used = true; throw Error('unexpected'); } } } as never;
-  await assert.rejects(askPeer(s, 'synthetic', { op: 'busy', from: 1, to: 2, agent: turn }, { name: 'Synthetic', pc: 'Synthetic' }), /disabled/);
+  await assert.rejects(availability(s, { who: 'synthetic', name: 'Synthetic', where: 'linked', deviceId: 'synthetic', pc: 'Synthetic', online: true }, 1, 2, 'busy'), /disabled/);
   assert.equal(used, false);
 });

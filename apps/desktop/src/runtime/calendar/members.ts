@@ -20,7 +20,6 @@ import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/calendar.ts';
 import '../contracts/people.ts';
 import { links } from '../devices/sync/home.ts';
-import type { AgentTurn } from './consent.ts';
 import { askPeer, type AskAnswer, type PeerEntry } from './linked.ts';
 import { busySpans, isFixed, type Span } from './rules.ts';
 import { profileZone } from './service.ts';
@@ -155,13 +154,15 @@ async function addressAvailability(s: MemberServices, address: string, from: num
 
 /** A member's availability for [from, to) – asked on their PC when it is there (offline/unreachable: throws 'unavailable').
  *  `op`: 'busy' is what agents plan with; 'list' is the person's page only (calendar.person, refused to agents).
- *  `agent`: a linked PC reads Google live for this agent turn (its person's consent counts there). */
-export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal, agent?: AgentTurn): Promise<Availability> {
+ *  Linked busy reads are unavailable until the peer route can guarantee a Google-free reply. */
+export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal): Promise<Availability> {
   if (member.where === 'none') throw new WorkforceError('not_found', member.reason);
   if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true, op === 'list');
   if (member.where === 'address') return addressAvailability(s, member.address, from, to);
-  const reply: AskAnswer = await askPeer(s, member.deviceId, { op, from, to, ...(agent ? { agent } : {}) }, { name: member.name, pc: member.pc }, signal);
-  return { tz: reply.tz, hours: reply.hours, bufferMin: reply.bufferMin, busy: reply.busy, fixed: reply.fixed, ...(reply.entries ? { entries: reply.entries } : {}), ...(reply.origins ? { origins: reply.origins } : {}), ...(reply.notes ? { notes: reply.notes } : {}) };
+  // Older peers can return synced Google times even for busy. Until the peer path is verified, only the person's page may ask.
+  if (op === 'busy') throw new WorkforceError('unavailable', 'Agent calendar requests to linked PCs are disabled.');
+  const reply: AskAnswer = await askPeer(s, member.deviceId, { op, from, to }, { name: member.name, pc: member.pc }, signal);
+  return { tz: reply.tz, hours: reply.hours, bufferMin: reply.bufferMin, busy: reply.busy, fixed: reply.fixed, ...(reply.entries ? { entries: reply.entries } : {}) };
 }
 
 /** The member's working window on `date` (their own zone; a room: the whole day in `tz`). */
