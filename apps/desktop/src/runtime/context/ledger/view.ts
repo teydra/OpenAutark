@@ -16,7 +16,7 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { isStatusEcho } from '../../../shared/model/status-echo.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { isScriptCall } from '../../engines/code-mode.ts';
-import { readCall, readItem, managedRows, originalOf, toolOutput, withheldTool, type OriginalDeps } from './originals.ts';
+import { readCall, readItem, managedRows, originalOf, sourceGone, toolOutput, withheldTool, SOURCE_UNAVAILABLE, type OriginalDeps } from './originals.ts';
 import type { LedgerRow } from './store.ts';
 
 /** Tool outputs in a rebuild: the model's own cap (tools/outputs.ts MAX_TEXT_CHARS). */
@@ -110,6 +110,9 @@ export function viewItem(deps: ViewDeps, row: LedgerRow): LedgerViewItem | undef
     itemId: row.item_id, kind: row.kind, origin, order: Number(row.order), ...(row.run_id ? { runId: row.run_id } : {}), state: row.state,
     ...(Number(row.nested) ? { nested: true } : {}), // B-049 F9: a call inside a code-mode script (agents/rebuild-items.ts never replays it)
   };
+  // A chat line whose source row is gone (deleted, or replaced – a superseded wait – by a path that never told the ledger): a
+  // neutral marker, never its stale title or condensed words, and no stamp (there is no way back to it).
+  if (sourceGone(deps, row)) return { ...base, role: 'user', text: SOURCE_UNAVAILABLE };
   const tool = row.kind === 'tool' || row.kind === 'skill' || row.kind === 'file';
   const held = tool && withheldTool(deps, row);
   if (held) return held.name
@@ -138,7 +141,7 @@ export function viewItem(deps: ViewDeps, row: LedgerRow): LedgerViewItem | undef
   }
   if (row.kind === 'message') {
     const line = messageLine(deps, row);
-    return { ...base, role: line?.own ? 'assistant' : 'user', text: line?.text ?? safe(deps, row.condensed ?? row.title) };
+    return { ...base, role: line?.own ? 'assistant' : 'user', text: line?.text ?? SOURCE_UNAVAILABLE }; // no message ref to read: never the stored title
   }
   const original = originalOf(deps, row, VIEW_TEXT_CHARS);
   return { ...base, role: 'assistant', text: original.text };

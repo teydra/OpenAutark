@@ -60,13 +60,15 @@ test('older than 30 minutes drops out; at most the newest lines; nothing to say 
   assert.match(lines[0], /"update 3"$/);
 });
 
-test('the live part carries it as its own section after "## My chats"', () => {
+test('the live part does not carry it: no company default reaches the prompt until real row authorization (Rebuild A 0P)', () => {
   const o = office();
   o.say(o.group.id, 'ag_lukas', 'It was Konrad\'s helper.');
   const names = volatileSections({ ...o.services, modes: { get: () => undefined } } as never, { agent: o.org.get('ag_konrad')!, route: { modelId: 'fake:m', engine: 'fake', accountId: 'a', effort: 'medium', category: 'chat', reason: 't', by: 'rules', alternatives: [] } as never })
     .filter((section) => !section.failed).map((section) => section.name);
-  assert.ok(names.includes('told'), names.join(','));
-  if (names.includes('chats')) assert.equal(names.indexOf('told'), names.indexOf('chats') + 1);
+  assert.ok(!names.includes('told'), names.join(','));
+  const text = volatileSections({ ...o.services, modes: { get: () => undefined } } as never, { agent: o.org.get('ag_konrad')!, principal: 'company', route: { modelId: 'fake:m', engine: 'fake', accountId: 'a', effort: 'medium', category: 'chat', reason: 't', by: 'rules', alternatives: [] } as never } as never)
+    .map((section) => section.text).join('\n');
+  assert.doesNotMatch(text, /Told the person lately/);
 });
 
 test('one post to several chats is one line naming them all; the newest MAX_LINES are messages, not rows', () => {
@@ -74,7 +76,7 @@ test('one post to several chats is one line naming them all; the newest MAX_LINE
   const second = o.chats.create({ title: 'Release', agentIds: ['ag_lukas', 'ag_konrad'], createdBy: HUMAN_ID });
   for (let i = 0; i < MAX_LINES; i++) { o.clock.advance(1_000); o.say(o.group.id, 'ag_paula', `update ${i}`); }
   o.clock.advance(1_000);
-  for (const chat of [o.lukas.id, o.group.id, second.id]) o.say(chat, 'ag_lukas', 'The release is out.');
+  for (const chat of [o.lukas.id, o.group.id, second.id]) o.say(chat, 'ag_lukas', 'The release is out.', { meta: { send: 'rel-1' } }); // one explicit send id: one send
   const lines = told(o).split('\n').slice(2);
   assert.equal(lines.length, MAX_LINES);
   assert.match(lines.at(-1)!, new RegExp(`^- \\d\\d:\\d\\d Lukas in a 1:1 with Alex, ${o.group.id} "Leadership", ${second.id} "Release": "The release is out\\."$`));
@@ -98,17 +100,37 @@ test('one line per send, not per wording: two posts of the same words are two, o
   assert.notEqual(lines[0].slice(0, 7), lines[1].slice(0, 7), 'each at its own time');
 });
 
-test('copies from before the send id are one only when posted within seconds', () => {
+test('rows without an explicit send id are never merged by words or time: each is its own send, in one chat or across chats', () => {
   const o = office();
+  // Two independent identical sends of the current RPC (one row per call, no batch identity), in the same chat, same instant.
   o.say(o.group.id, 'ag_lukas', 'Backup ran.');
+  o.say(o.group.id, 'ag_lukas', 'Backup ran.');
+  // Legacy rows from before the send id, across chats, one second apart.
   o.clock.advance(1_000);
   o.say(o.lukas.id, 'ag_lukas', 'Backup ran.');
+  o.say(o.agentsOnly.id, 'ag_lukas', 'Backup ran.'); // no person in it: never counted
   o.clock.advance(10 * 60_000);
   o.say(o.group.id, 'ag_lukas', 'Backup ran.');
   const lines = told(o).split('\n').slice(2);
-  assert.equal(lines.length, 2, told(o));
-  assert.match(lines[0], new RegExp(`Lukas in ${o.group.id} "Leadership", a 1:1 with Alex: "Backup ran\\."$`));
+  assert.equal(lines.length, 4, told(o));
+  assert.match(lines[0], new RegExp(`Lukas in ${o.group.id} "Leadership": "Backup ran\\."$`));
   assert.match(lines[1], new RegExp(`Lukas in ${o.group.id} "Leadership": "Backup ran\\."$`));
+  assert.match(lines[2], /Lukas in a 1:1 with Alex: "Backup ran\."$/);
+  assert.match(lines[3], new RegExp(`Lukas in ${o.group.id} "Leadership": "Backup ran\\."$`));
+});
+
+test('one explicit send id groups only its own author and its own words: a reused id of another colleague or another text stays a line of its own', () => {
+  const o = office();
+  o.say(o.group.id, 'ag_lukas', 'Done.', { meta: { send: 's1' } });
+  o.say(o.lukas.id, 'ag_lukas', 'Done.', { meta: { send: 's1' } });
+  o.say(o.group.id, 'ag_paula', 'Done.', { meta: { send: 's1' } }); // another author with the same id: not Lukas's send
+  o.say(o.group.id, 'ag_lukas', 'Done, and more.', { meta: { send: 's1' } }); // other words under the same id
+  o.say(o.group.id, 'ag_paula', 'Ping.', { meta: { send: '   ' } });
+  o.say(o.group.id, 'ag_paula', 'Ping.', { meta: { send: 7 } });
+  const lines = told(o).split('\n').slice(2);
+  assert.equal(lines.length, 5, told(o));
+  assert.equal(lines.filter((line) => line.includes('Lukas in') && line.includes('a 1:1 with Alex') && line.includes('"Done."')).length, 1, 'the real two-chat send is one line naming both');
+  assert.equal(lines.filter((line) => line.endsWith('"Ping."')).length, 2, 'a blank or non-text id groups nothing');
 });
 
 test('the cap counts sends, after they are put together: a send into many chats pushes no other line out', () => {

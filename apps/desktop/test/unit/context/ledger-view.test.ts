@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mid, ledgerSetup } from './ledger-fixture.ts';
+import { restoreItems } from '../../../src/runtime/context/ledger/restore.ts';
 
 function filled() {
   const t = ledgerSetup();
@@ -110,5 +111,49 @@ test('the person\'s edit retitles the message item; a deleted message keeps none
     assert.deepEqual(ledger.original(tom.id, 'main', id), { text: 'Deleted message', pruned: true });
     assert.ok(!ledger.view(tom.id, 'main').some((entry) => entry.itemId === id));
     assert.match(ledger.needsRebuild(tom.id, 'main')!.reason, /1 hidden/, 'a rebuild drops it from the native session too');
+  } finally { t.cleanup(); }
+});
+
+test('a chat line whose source row is gone (a wait replaced by a path the ledger never heard of) reads as one neutral marker in the view, the item and a restore – never its stale title or condensed words', () => {
+  const t = ledgerSetup();
+  try {
+    const { ledger, tom, chat } = t;
+    const first = t.say('Waiting on Ava Berger for the invoice, due Monday.');
+    const second = t.say('Still waiting on Ava Berger – no invoice yet.');
+    t.turn(second.seq); // capture: both lines become ledger items
+    const a = mid(t.db, first);
+    const b = mid(t.db, second);
+    ledger.mark(tom.id, 'main', [{ itemId: a, state: 'condensed', condensed: 'Ava Berger owes the invoice', reason: 'short', by: 'subconscious' }]);
+    const before = ledger.view(tom.id, 'main');
+    assert.match(before.find((entry) => entry.itemId === a)!.text, /Ava Berger owes the invoice\n\{"compacted"/, 'while the source stands, the condensed text shows');
+    assert.match(before.find((entry) => entry.itemId === b)!.text, /Still waiting on Ava Berger/);
+
+    // The lifecycle replaces the waits: the old rows vanish with no bus event (synced, swept or deleted behind the ledger's back).
+    t.db.run('DELETE FROM messages WHERE id IN (?, ?)', [first.id, second.id]);
+    t.say('Invoice arrived; nothing is waiting.');
+
+    const after = ledger.view(tom.id, 'main');
+    const marker = '[Earlier message unavailable: its source was deleted.]';
+    for (const id of [a, b]) {
+      const entry = after.find((item) => item.itemId === id)!;
+      assert.equal(entry.text, marker, `${id} is only the marker`);
+      assert.equal(entry.role, 'user');
+      assert.equal(entry.stamp, undefined, 'no way back that is not there');
+    }
+    assert.doesNotMatch(JSON.stringify(after), /\bAva\b|Berger|invoice|compacted/i, 'no stale title, no condensed words, no stamp anywhere in the view');
+    assert.equal(JSON.stringify(ledger.traceView?.(tom.id, 'main', 10) ?? []).includes('Ava'), false);
+
+    const items = ledger.items(tom.id, 'main');
+    for (const id of [a, b]) {
+      const item = items.find((entry) => entry.itemId === id)!;
+      assert.equal(item.title, marker);
+      assert.equal(item.condensed, undefined);
+      assert.deepEqual(ledger.original(tom.id, 'main', id), { text: marker, pruned: true, gone: true });
+    }
+    const restored = restoreItems(t.services, tom.id, 'main', { ids: [a, b] });
+    assert.doesNotMatch(restored, /\bAva\b|Berger|invoice/i, 'a restore says nothing of the deleted words either');
+    assert.match(restored, /Nothing restored\./);
+    assert.ok(restored.includes(`[${a}] ${marker}`) && restored.includes(`[${b}] ${marker}`));
+    assert.equal(ledger.view(tom.id, 'main').find((entry) => entry.itemId === a)!.state, 'condensed', 'a restore of a gone item changes no mark');
   } finally { t.cleanup(); }
 });

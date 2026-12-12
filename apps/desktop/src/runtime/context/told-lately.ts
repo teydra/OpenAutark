@@ -5,6 +5,11 @@
 // not in, so a second agent sees what the person already heard before writing about the same thing. Only agents' normal
 // lines: never a person's words, no quiet or status line, none of mine – and only rows the run's principal may read
 // (scopeOf, Rebuild A §2): a line it may not see brings neither its words nor its chat's name.
+// One send is only what carries one explicit send id (agents/chat-line.ts: a block or a chat.send call to several chats) from
+// one author with one text; every other row – an old one without an id, a second call with the same words – is a send of its
+// own, keyed by its row, never merged by its words or its time (12.12.2026, review).
+// NOT in the live prompt (prompt-volatile.ts does not build it) until real row authorization (Rebuild A 0P) is the reader's rule:
+// no default reader here, the caller names the principal and its scope rule.
 // Owns: that section's query and lines. Never: more than the first words of a line, or a person's own lines.
 
 import type { RuntimeServices } from '../contracts.ts';
@@ -22,10 +27,6 @@ export const WINDOW_MS = 30 * 60_000;
 export const MAX_LINES = 8;
 /** First words shown of each line. */
 export const FIRST_WORDS = 90;
-/** Copies without a send id (posted before 12.12.2026) are one send only this close together (on the data of that day every
- *  such set lay within 2 seconds); the same words later are another line. */
-export const SAME_SEND_MS = 5_000;
-
 type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'settings' | 'clock'> & Partial<Pick<RuntimeServices, 'people' | 'tasks'>>;
 
 /** Who the section is read by: the run's principal, and the rule that names a row's scope. */
@@ -62,18 +63,28 @@ function where(services: Services, chatId: string, authorId: string): string {
 }
 
 /** One send: its newest copy and every chat it stands in. */
-interface Send { row: Message; id?: string; chats: Set<string> }
+interface Send { row: Message; chats: Set<string> }
 
-/** The newest MAX_LINES sends since `since`, oldest first. One send is the copies with one send id (agents/chat-line.ts);
- *  copies from before the id: the same words of the same colleague within SAME_SEND_MS. */
+/** What puts rows into one send: the same explicit send id, the same author, the same words. A row without a usable id is
+ *  its own send, keyed by its row id – never by its words or its time. */
+function sendKey(row: Message): string {
+  const id = typeof row.meta.send === 'string' ? row.meta.send.trim() : '';
+  return id ? `send:${row.authorId}\u0000${id}\u0000${row.body.trim()}` : `row:${row.id}`;
+}
+
+/** The newest MAX_LINES sends since `since`, oldest first, the cap counted after the rows are grouped. */
 function toldSends(services: Services, agentId: string, since: number, reader: Reader): Array<{ row: Message; chats: string[] }> {
   const sends: Send[] = [];
+  const byKey = new Map<string, Send>();
   for (const row of recentLines(services, agentId, since, reader)) { // newest first
-    const id = typeof row.meta.send === 'string' ? row.meta.send : undefined;
-    const known = sends.find((send) => id !== undefined ? send.id === id
-      : send.id === undefined && send.row.authorId === row.authorId && send.row.body.trim() === row.body.trim() && send.row.createdAt - row.createdAt <= SAME_SEND_MS);
+    const key = sendKey(row);
+    const known = byKey.get(key);
     if (known) known.chats.add(row.conversationId);
-    else if (sends.length < MAX_LINES) sends.push({ row, ...(id !== undefined ? { id } : {}), chats: new Set([row.conversationId]) });
+    else if (sends.length < MAX_LINES) {
+      const send = { row, chats: new Set([row.conversationId]) };
+      byKey.set(key, send);
+      sends.push(send);
+    }
   }
   return sends.reverse().map(({ row, chats }) => ({ row, chats: [...chats].reverse() }));
 }

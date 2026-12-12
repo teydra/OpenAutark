@@ -167,6 +167,17 @@ export interface Original {
   /** Bytes of the original past `text` (a cut). */
   more: number;
   withheld?: 'blocked' | 'unverified';
+  /** The chat message behind the row is deleted: `text` is a neutral marker, never the row's old title or condensed words. */
+  gone?: true;
+}
+
+/** What stands where a chat message was deleted: no title, no condensed words of it (a stale ledger row never speaks for a removed source). */
+export const SOURCE_UNAVAILABLE = '[Earlier message unavailable: its source was deleted.]';
+
+/** True when a message row's source is gone from the chat (a lookup that fails reads as gone). Rows with no message ref are not judged here. */
+export function sourceGone(deps: Pick<OriginalDeps, 'chats'>, row: Pick<LedgerRow, 'kind' | 'ref'>): boolean {
+  if (row.kind !== 'message' || !row.ref?.startsWith('msg:')) return false;
+  try { return !deps.chats.message(row.ref.slice(4)); } catch { return true; }
 }
 
 /** A tool result's output as fully as it is kept, up to `max` characters. */
@@ -207,6 +218,7 @@ export function withheldTool(deps: Pick<OriginalDeps, 'db' | 'journal'>, row: Pi
 export function originalOf(deps: OriginalDeps, row: LedgerRow, max: number): Original {
   const held = withheldTool(deps, row);
   if (held) return { text: held.text, pruned: true, more: 0, withheld: held.reason };
+  if (row.pruned_at === null && sourceGone(deps, row)) return { text: SOURCE_UNAVAILABLE, pruned: true, more: 0, gone: true };
   const left: Original = { text: safe(deps, row.condensed ?? row.title), pruned: true, more: 0 };
   if (row.pruned_at !== null || !row.ref) return left;
   if (row.ref.startsWith('msg:')) {

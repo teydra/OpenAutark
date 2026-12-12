@@ -45,6 +45,7 @@ export function restoreItems(services: RuntimeServices, agentId: string, thread:
       blocks.push(`[${id}] ${original.text}${where ? ' ' + where : ''}`);
       continue;
     }
+    if (original?.gone) { blocks.push(`[${id}] ${original.text}`); continue; } // a deleted message: no title, no condensed words of it
     if (!original || original.pruned) {
       const where = awayLine(services, agentId, thread, id) ?? 'The original is gone (kept at least 14 days after it was condensed, then removed for space).';
       blocks.push(`[${id}] ${item.title}\n${where} What is left: ${original?.text || item.condensed || item.title}`);

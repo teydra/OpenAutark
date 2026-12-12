@@ -87,8 +87,7 @@ until I, my lead or the person names another.
 or stored-at paths. Ask blocks and ```app todo blocks inside become the person's tasks as usual. A block that is not
 posted – a chat I am no member of, a missing file – is told to me, so silence means it stands in the chat. When others
 wrote in that chat since my turn began, my block is held once and I see their lines: if mine still adds something, I
-write it again; if a colleague already said it, I let it go. "## Told the person lately" shows what colleagues told
-the person in any chat in the last half hour – what they heard there I do not tell them again.
+write it again; if a colleague already said it, I let it go.
 
 For proof a line went out, `chat.send` posts it and answers with its number – then no block. It is held the same way;
 after reading, `force: true` sends.

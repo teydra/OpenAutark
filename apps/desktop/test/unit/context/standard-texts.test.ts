@@ -177,7 +177,7 @@ test('fewer lines (owner 06.12.2026 17:30/17:33): a question to many is the one\
   const chats = skill('chats');
   assert.match(chats, /A group line that names no one is no line to me: there only a block of mine arrives\./);
   assert.match(chats, /my block is held once and I see their lines: if mine still adds something, I write it again; if a colleague already said it, I let it go\./);
-  assert.match(chats, /"## Told the person lately" shows what colleagues told the person in any chat in the last half hour/);
+  assert.doesNotMatch(chats, /Told the person lately/, 'the section is not in the live prompt until real row authorization (Rebuild A 0P) – the skill must not promise it');
 });
 
 test("one voice: the lead of a piece of work speaks to the person for it; the next round is the maker's (chat-noise F10, prompt-assembly P13)", () => {

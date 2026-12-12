@@ -30,7 +30,7 @@ import type { Message } from '../../../shared/model/chat.ts';
 import { renderContext } from '../delta.ts';
 import { redactText, renderMessages } from '../render.ts';
 import { LedgerCapture, observation } from './capture.ts';
-import { callArgsOf, originalOf, readJournal, withheldTool } from './originals.ts';
+import { callArgsOf, originalOf, readJournal, sourceGone, withheldTool, SOURCE_UNAVAILABLE } from './originals.ts';
 import { forgetChat, prune, pruneAll, type RetentionDeps } from './retention.ts';
 import { forgetInLedger, type LedgerForget } from './forget.ts';
 import { LedgerStore, toItem, type LedgerRow, type ReplayChange } from './store.ts';
@@ -120,6 +120,7 @@ export class ContextLedgerService implements ContextLedger {
     const item = toItem(row, turns);
     const held = withheldTool({ db: this.s.db }, row);
     if (held) return { ...item, title: held.text, pruned: true, condensed: undefined };
+    if (row.pruned_at === null && sourceGone({ chats: this.s.chats }, row)) return { ...item, title: SOURCE_UNAVAILABLE, pruned: true, condensed: undefined };
     item.title = this.redact(item.title);
     if (item.condensed) item.condensed = this.redact(item.condensed);
     return item;
@@ -205,13 +206,13 @@ export class ContextLedgerService implements ContextLedger {
     return this.store.foldPending(agentId, conversationId);
   }
 
-  original(agentId: string, conversationId: string, itemId: string): { text: string; pruned: boolean; args?: string; withheld?: 'blocked' | 'unverified' } | undefined {
+  original(agentId: string, conversationId: string, itemId: string): { text: string; pruned: boolean; args?: string; withheld?: 'blocked' | 'unverified'; gone?: true } | undefined {
     const row = this.store.row(agentId, conversationId, itemId.trim().toLowerCase());
     if (!row || ledgerEcho(this.s, row)) return undefined;
     const deps = this.viewDeps();
     const found = originalOf(deps, row, ORIGINAL_CHARS);
     const args = found.pruned ? undefined : callArgsOf(deps, row);
-    return { text: found.text, pruned: found.pruned, ...(found.withheld ? { withheld: found.withheld } : {}), ...(args ? { args } : {}) };
+    return { text: found.text, pruned: found.pruned, ...(found.withheld ? { withheld: found.withheld } : {}), ...(found.gone ? { gone: true as const } : {}), ...(args ? { args } : {}) };
   }
 
   view(agentId: string, conversationId: string): LedgerView {
