@@ -1,7 +1,7 @@
 // Rebuild A step 0: scope tags for calendar rows; never visibility or authorization.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { COMPANY, userScope } from '../../../src/shared/model/scope.ts';
+import { userScope } from '../../../src/shared/model/scope.ts';
 import { scopeOf } from '../../../src/runtime/scope.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -23,8 +23,8 @@ test('calendar scope follows its stored owner, including the local human on a me
   assert.equal(calendar('room:unknown'), undefined);
   assert.equal(calendar('room:'), undefined);
   assert.equal(calendar(person), userScope(user));
-  assert.equal(calendar('ag_abcdefgh'), COMPANY);
-  assert.equal(calendar('room:test'), COMPANY);
+  assert.equal(calendar('ag_abcdefgh'), undefined);
+  assert.equal(calendar('room:test'), undefined);
   assert.equal(calendar('per_number00'), undefined);
   assert.equal(calendar('unrecognized'), undefined);
   db.run("INSERT INTO devices (id, name, kind, role, fingerprint, self, n, user_n) VALUES ('dev_member', 'Member PC', 'pc', 'home', 'fp_member', 1, 1, ?)", [user]);

@@ -22,7 +22,6 @@ here**: it lands separately (0P) and nothing may rely on it before.
 | Chat and its message stream | company when **every human** reads it **from its first message**; the one human who is its only reader; else unresolved | `companyChat` is a **CEO-only** rule: a CEO reads every company chat, an employee only as a member from the join (unless the chat shares its history). A group an employee is not in, a reader who joined later, or a CEO who reads only from when it stopped being the owner's own, is not "all members" – unresolved. |
 | Task | company when every human `readsTask`; the owner alone for the owner's own to-do; else unresolved | A task lives in no chat: its room (its own or its quest's) and its maker/assignee decide, plus a CEO's company tasks. A past room member, `owner`, or an unknown person in its fields: unresolved. |
 | Calendar event or source | by its stored `owner_id` – see Calendar | |
-| Agent, space, person (directory rows) | company, when the row exists | See "Directory vs gates". Not derived from run data; no memory or derived row is tagged. |
 
 Always unresolved: an app-owned chat (`settings.system`), a people's own chat (`settings.peopleChat`), a chat with a past
 member, a bridged outside contact (`ext:…`) or an unknown member, chat, message and task tags on an employee's PC (where `human` is the
@@ -34,22 +33,17 @@ employee, `devices/sync/home.ts` `isSeat`), and anything whose people cannot be 
   This does not change Calendar's own read rules (`calendar/members.ts`, sources).
 - A human owner gives that person's scope. `human` means the person on **this PC** (`selfNumbers` user), so a member's PC
   gives its member; without a local user number it is unresolved. `owner` and `per_…` resolve through their user record.
-- An agent gives company **only if the `agents` row exists**; a `room:<slug>` gives company **only if a connected
-  calendar source carries that owner** (rooms exist as sources). An unknown agent or room, a person with no user number
-  or an unrecognised owner is unresolved, not company.
+- Agent and room calendars are unresolved even when the owner exists: an owner record does not prove every person
+  can read the calendar. Do not equate an unknown or restricted audience with the company.
 - Calendar AI-provider consent (C's agent door, planned): one row per user and provider company, scope the user's,
   resolved from the stored user record id with `userScopeOf`. Imported, legacy or missing consent rows grant nothing.
 
-## Directory vs gates (for B)
+## Directory and group info (B)
 
-- **Directory/profile rows** – who is in the company: name, picture, role, manager, model line – are company rows
-  by design. `scopeOf` for `agent` / `space` / `person` is company when the row exists, `undefined` otherwise. That is
-  all B may read from it.
-- **Run/work gates** are separate decisions in `people/access.ts`: `mayUseAgent`, `visibleAgents`, `maySeeSpace`,
-  `readsTask`, `chatAccess`. A tag never replaces them and they are not derived from a tag.
-- **Group audience:** DESIGN says a group chat is company scope. Today that holds only where the audience above is
-  proven; a group some humans cannot read is `undefined`, and no screen may imply otherwise from this tag. Making every
-  group's audience provable is step 4's key, not this step's.
+- Agent, space and person records are not tagged here. An existing raw row is not a proven company-visible profile
+  projection. Keep the existing directory and profile access checks.
+- Group info may use a proven chat tag where available. Group membership is not necessarily company-wide.
+  A tag never replaces `chatAccess`, `mayUseAgent`, `visibleAgents`, `maySeeSpace` or any other access rule.
 
 ## Pending (not built, nothing may assume it)
 
@@ -67,6 +61,8 @@ employee, `devices/sync/home.ts` `isSeat`), and anything whose people cannot be 
 | 1:1 between two people | Two humans: the type has no scope for two. | DESIGN D4 (step 4) |
 | Chat of some humans only; a chat whose audience changed over time | Not every human, not one. | step 4 (B) |
 | App-owned chat (`settings.system`) | Belongs to the app. | step 4 |
+| Directory profiles | Verify the audience of the actual fields exposed; raw row existence is not enough. | B |
+| Agent and room calendars | Ownership alone does not establish a company-wide audience. | C |
 | Shared chat notes | Check note readers separately before equating them with message readers. | step 4 |
 | Stored files | One blob can be attached in several chats; the scope is the referencing row's. | step 4 |
 | Settings | One file mixes company, user and device keys. | step 1 |
@@ -78,7 +74,6 @@ employee, `devices/sync/home.ts` `isSeat`), and anything whose people cannot be 
 
 ## What B, C and D can use now
 
-- **B:** directory/profile rows (`agent`/`space`/`person` → company). Chat scopes where `scopeOf` answers; treat `undefined`
-  as "not tagged". No tag as a gate.
+- **B:** chat scopes for group info where `scopeOf` answers; directory/profile access stays as it is. No tag as a gate.
 - **C:** Calendar owner → scope as above; `userScopeOf` for per-user consent rows; task scopes where `scopeOf` answers.
 - **D:** only sources with a scope; skip `undefined` ones. Nothing about who a run acted for until 0P.

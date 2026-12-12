@@ -7,8 +7,6 @@
 //    task asks readsTask, for every human of the company; the owner ('human') reads what this PC holds. A whole chat stream
 //    needs every reader to read it from its first message: a reader who joined later, or a CEO who reads only from when it
 //    stopped being the owner's own, makes the stream's audience change over its history – unresolved.
-//  * Directory rows (agent, space, person) are the company's by design (who is in the company); who may WORK with an agent
-//    or a space (mayUseAgent, visibleAgents, maySeeSpace) stays a gate of people/access.ts and is not derived from a tag.
 //  * userScopeOf: the scope of a human by record id, for the one who stores a user's own row (e.g. a consent per user).
 // Owns: scopeOf, userScopeOf. Never: what a scope may see (that is the key), who a run acted for (0P).
 
@@ -30,9 +28,7 @@ export type ScopedRow =
   | { kind: 'chat'; id: string }
   | { kind: 'message'; conversationId: string }
   | { kind: 'task'; task: ScopedTask }
-  | { kind: 'calendar'; ownerId: string }
-  /** Company directory rows: who and what is in the company (the row exists). Not a gate for working with them. */
-  | { kind: 'agent' | 'space' | 'person'; id: string };
+  | { kind: 'calendar'; ownerId: string };
 
 /** The scope of the human with this record id ('human' = the owner, or a per_… id); undefined when they have no user number. */
 export function userScopeOf(db: Db, ref: string): Scope | undefined {
@@ -99,11 +95,6 @@ function taskScope(db: Db, task: ScopedTask): Scope | undefined {
   return audienceScope(db, readers, humans);
 }
 
-/** Whether `table` has a row with this id. */
-function exists(db: Db, table: 'agents' | 'spaces' | 'people', id: string): boolean {
-  try { return Boolean(db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id])); } catch { return false; }
-}
-
 /**
  * The scope `row` has today where it can be proven; undefined: the audience is not provably the company or one human
  * (docs/SCOPE.md: what it leaves open). Every kind is explicit; an unknown kind or id is undefined, never the company.
@@ -121,12 +112,8 @@ export function scopeOf(db: Db, row: ScopedRow): Scope | undefined {
         return local === undefined ? undefined : userScope(local);
       }
       if (isHumanActor(ownerId)) return userScopeOf(db, ownerId === OWNER_ALIAS ? HUMAN_ID : ownerId);
-      // An agent or a room that exists: rooms are the connected calendars of 'room:<slug>' (calendar/members.ts).
-      if (exists(db, 'agents', ownerId)) return COMPANY;
-      return ownerId.startsWith('room:') && db.get('SELECT 1 FROM calendar_sources WHERE owner_id = ?', [ownerId]) ? COMPANY : undefined;
+      // Existence does not prove a company-wide audience for an agent or room calendar.
+      return undefined;
     }
-    case 'agent': return exists(db, 'agents', row.id) ? COMPANY : undefined;
-    case 'space': return exists(db, 'spaces', row.id) ? COMPANY : undefined;
-    case 'person': return exists(db, 'people', row.id) ? COMPANY : undefined;
   }
 }

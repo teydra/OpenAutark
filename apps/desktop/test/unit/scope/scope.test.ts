@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMPANY, parseScope, userOfScope, userScope } from '../../../src/shared/model/scope.ts';
+import { chatOrigin } from '../../../src/shared/model/origin.ts';
 import { scopeOf, userScopeOf, type ScopedTask } from '../../../src/runtime/scope.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
@@ -117,22 +118,17 @@ test('task: said in the owner\'s own chat it stays his; a CEO\'s company chat at
   const f = fixture(t, { ceo2: true });
   chat(f.db, 'own', [['human', 'human', 1], ['ag_one', 'agent', 1]], { direct: true });
   chat(f.db, 'group', GROUP);
-  const said = (chatId: string) => scopeOf(f.db, { kind: 'task', task: { id: 'tsk_2', assigneeKind: 'agent', assigneeId: 'ag_one', createdBy: 'ag_one', assignedBy: 'ag_one', createdAt: 100, origin: { source: `chat:${chatId}` } } });
+  const said = (chatId: string) => scopeOf(f.db, { kind: 'task', task: { id: 'tsk_2', assigneeKind: 'agent', assigneeId: 'ag_one', createdBy: 'ag_one', assignedBy: 'ag_one', createdAt: 100, origin: chatOrigin(chatId) } });
   assert.equal(said('own'), userScope(f.owner));
   assert.equal(said('group'), COMPANY);
 });
 
-test('directory rows are the company\'s when the row exists; no other kind and no unknown id', (t) => {
-  const f = fixture(t, { anna: true });
-  f.db.run(`INSERT INTO spaces (id, name, kind, created_at) VALUES ('sp_main', 'Main', 'team', 0)`);
-  assert.equal(scopeOf(f.db, { kind: 'agent', id: 'ag_one' }), COMPANY);
-  assert.equal(scopeOf(f.db, { kind: 'space', id: 'sp_main' }), COMPANY);
-  assert.equal(scopeOf(f.db, { kind: 'person', id: ANNA }), COMPANY);
-  assert.equal(scopeOf(f.db, { kind: 'agent', id: 'ag_gone' }), undefined);
-  assert.equal(scopeOf(f.db, { kind: 'space', id: 'sp_gone' }), undefined);
-  assert.equal(scopeOf(f.db, { kind: 'person', id: 'per_nobodynow' }), undefined);
-  assert.equal(scopeOf(f.db, { kind: 'memory' } as never), undefined); // derived data: not proven, so not tagged
-  assert.equal(scopeOf(f.db, { kind: 'run', run: {} } as never), undefined); // run attribution is 0P, not here
+test('directory, memory and run rows are not tagged', (t) => {
+  const { db } = fixture(t, { anna: true });
+  db.run(`INSERT INTO spaces (id, name, kind, created_at) VALUES ('sp_main', 'Main', 'team', 0)`);
+  for (const [kind, id] of [['agent', 'ag_one'], ['space', 'sp_main'], ['person', ANNA], ['memory', 'note'], ['run', 'run']]) {
+    assert.equal(scopeOf(db, { kind, id } as never), undefined, kind);
+  }
 });
 
 test('userScopeOf: a human by record id; none without a user number', (t) => {
