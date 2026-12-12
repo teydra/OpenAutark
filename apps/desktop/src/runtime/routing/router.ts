@@ -56,7 +56,7 @@ import { fastest, helperDefault, noteHelperRoute } from './helper-default.ts';
 import { workPlanOf } from './preference.ts';
 import { listPrice, marginalCost, scoreModel, strengthOf, tierRank, type CostMode, type Tier } from './score.ts';
 import { NEED_TEXT, NO_FIT_TEXT, needChoice, raisedText, stepUpEffort } from './need.ts';
-import { splitPolicy } from './split-route.ts';
+import { needsPolicy } from './split-route.ts';
 import { topTier } from './person-turn.ts';
 import { kindDefault, kindTier } from './kind.ts';
 import { isManager } from '../../shared/model/agent-kind.ts';
@@ -106,7 +106,7 @@ export class RouterImpl implements Router {
     const now = s.clock.now();
     const settings = s.settings.get().routing;
     const runtime = request.agent.id === SYSTEM_ID;
-    const policy = splitPolicy(effectivePolicy(s, request.agent), request);
+    const policy = needsPolicy(effectivePolicy(s, request.agent), request, settings.costMode);
     const category = resolveCategory(request.mode.category, request.text);
     const costMode: CostMode = policy.costMode ?? settings.costMode ?? 'balanced';
     const workPlan = runtime ? undefined : workPlanOf(s); // agent work prefers that plan; helpers stay on the helper default
@@ -276,7 +276,7 @@ export class RouterImpl implements Router {
     // 5. Auto: the model I am on while it fits my kind – its tier, nothing else – and is not one I only stand on,
     //    an older version as its family's newest; else my kind's default. A part past its start stays where its session
     //    is; a fresh one that names no model starts on its origin's unless that is above what executing needs.
-    const lead = !request.split && isManager(request.agent, managedBy(s.org)); // a part executes
+    const lead = !request.split && !request.needs?.work && isManager(request.agent, managedBy(s.org)); // a part executes, and so does a turn that asks for a quick answer
     const newest = onModel ? candidates.entryFor(onModel) : undefined;
     const mine = newest ? ranked.find((entry) => entry.model.id === newest.model.id) : undefined;
     const tier = kindTier(pool, lead, costMode);

@@ -158,12 +158,17 @@ export function callRowId(s: Pick<RuntimeServices, 'db'>, conversationId: string
  * does not. Read from the call's own row, so it holds on every PC. Unknown call: false.
  */
 export function callRunning(s: Pick<RuntimeServices, 'db' | 'chats' | 'clock'>, conversationId: string, callId: string): boolean {
+  return callStartedAt(s, conversationId, callId) !== undefined;
+}
+
+/** When that call started, while it runs (callRunning's rule); undefined for an ended or unknown call. */
+export function callStartedAt(s: Pick<RuntimeServices, 'db' | 'chats' | 'clock'>, conversationId: string, callId: string): number | undefined {
   const rowId = callRowId(s, conversationId, callId);
   const row = rowId ? quiet(() => s.chats.message(rowId), undefined) : undefined;
   const record = row ? callRecord(row) : undefined;
-  if (!record) return false;
+  if (!record) return undefined;
   const state = callState(record, quiet(() => s.clock.now(), Date.now()));
-  return state === 'running' || state === 'ringing';
+  return state === 'running' || state === 'ringing' ? record.startedAt : undefined;
 }
 
 /** Changes a call row's record; the row is saved and announced (it syncs) when it changed. False without such a row. */
