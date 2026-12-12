@@ -133,7 +133,7 @@ test('realtime voice fails after the tries are used up: the voice conversation t
   assert.deepEqual(done.slice(-3), ['calls.realtimeOpen', 'discard', 'voice call_far']);
 });
 
-test('realtime voice fails after two tries: the voice conversation\'s ask has only the two that are left', async () => {
+test('realtime voice fails after two tries: the voice conversation\'s ask has only the one that is left (the failed start counts too)', async () => {
   const done: string[] = [];
   await app(done, { callPc: true, move: 'gave up' });
   const starts = [refused('dev_server'), refused('dev_server'), new Error('no realtime model'), refused('dev_server'), refused('dev_server'), refused('dev_server')];

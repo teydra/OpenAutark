@@ -158,6 +158,17 @@ public final class LinksTest {
         check(elsewhere.pick(order, 61_000) == here, "a call live on another PC holds nothing");
         elsewhere.put("server", new Fake("server"), 0, 4);
         check(elsewhere.pick(order, 62_000) == here, "and the page is not pulled off it later");
+
+        PcLinks<Fake> late = links(); // answered on another PC after the ring's tries; the ringing PC comes up inside the minute
+        Fake nb = new Fake("notebook"), sv = new Fake("server");
+        late.put("notebook", nb, 0, 4);
+        late.want("server", 60_000);
+        check(late.pick(order, 0) == nb, "the PC that rang has no channel: the page is on the other PC");
+        late.callLive(true);
+        late.pick(order, 1_000);
+        late.put("server", sv, 0, 4);
+        check(late.pick(order, 30_000) == nb, "the ringing PC comes up mid-call: the page stays with the call");
+        check(late.pick(order, 7_200_000) == nb, "and keeps staying while the voice runs");
     }
 
     /** The pin's time runs on the monotonic clock: a wall clock that is set neither ends nor stretches it. */

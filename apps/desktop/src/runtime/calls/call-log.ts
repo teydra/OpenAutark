@@ -285,14 +285,12 @@ export class CallLog {
   private member = (callId: string, device: CallDevice, signal?: AbortSignal): Member =>
     legOf(device, signal, () => { try { this.end(callId, device.key, true); } catch { /* it is out already */ } }, this.timers);
 
-  /** What the leaves of call-leave.ts reach here. */
-  private get ways(): LeaveWays {
-    return {
-      s: this.s, out: (callId, deviceKey) => this.out(callId, deviceKey), who: (deviceKey) => this.who(deviceKey),
-      write: (rowId, change) => this.write(rowId, change), record: (conversationId, callId) => this.record(conversationId, callId),
-      note: (conversationId, callId, device, left, hungUp) => this.note(conversationId, callId, device, left, hungUp),
-    };
-  }
+  /** What the leaves of call-leave.ts reach here: made once; `s` is read when used, so it stays the live services. */
+  private readonly ways: LeaveWays = ((log: CallLog): LeaveWays => ({
+    get s() { return log.s; }, out: (callId, deviceKey) => log.out(callId, deviceKey), who: (deviceKey) => log.who(deviceKey),
+    write: (rowId, change) => log.write(rowId, change), record: (conversationId, callId) => log.record(conversationId, callId),
+    note: (conversationId, callId, device, left, hungUp) => log.note(conversationId, callId, device, left, hungUp),
+  }))(this);
 
   /** A device's join or leave as a quiet note of the call (call-row.ts deviceNote): the holder PC writes it into the row (noted). */
   private note(conversationId: string, callId: string, device: CallJoin, left: boolean, hungUp = false, handoff?: AudioHandoff): void {

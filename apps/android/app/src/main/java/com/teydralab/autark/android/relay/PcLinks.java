@@ -175,7 +175,9 @@ final class PcLinks<C> {
         for (String fp : order) if (live(fp)) newest = Math.max(newest, protocol(fp));
         int best = Integer.MAX_VALUE;
         for (String fp : order) if (live(fp)) best = Math.min(best, rank(fp, newest));
-        if (wanted != null && calling && wanted.equals(used)) held = true; // the call is live on the PC that rang
+        // A live call holds the pin only where it is live: on the PC that rang. Live elsewhere (answered on another PC after
+        // the ring's tries), the pin is dropped, so a ringing PC that comes up later never pulls the page off the call.
+        if (wanted != null && calling && !held) { if (wanted.equals(used)) held = true; else wanted = null; }
         if (wanted != null && !held && now >= wantedUntil) wanted = null;
         if (wanted != null && live(wanted) && (!refused.contains(wanted) || best == 2)) { used = wanted; return channels.get(used); }
         if (used != null && live(used) && rank(used, newest) == best) return channels.get(used); // the page stays on an open channel
