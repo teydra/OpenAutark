@@ -62,7 +62,9 @@ export const ENTRIES = [
 ];
 
 /** Modules nothing imports yet, on purpose, with the reason. Warned about, never silently ignored. */
-export const KNOWN_ORPHANS = {};
+export const KNOWN_ORPHANS = {
+  'src/runtime/context/told-lately.ts': 'Rebuild D step 4: out of the live prompt until Rebuild A 0P (authenticated run attribution) decides who may read it; prompt-volatile.ts imports it again then',
+};
 
 const MODULE = /\.(?:ts|tsx|mjs|css)$/;
 // Statements only: an import or export at the start of a line, so import-like text in a string
