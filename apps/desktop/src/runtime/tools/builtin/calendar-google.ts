@@ -125,11 +125,7 @@ export async function googleMeeting(args: MeetingArgs, checked: Checked, tz: str
     const id = args.id?.trim() ?? '';
     const ref = readEntryId(id);
     const google = sources.list(HUMAN_ID).filter((one) => one.kind === 'google');
-    if (!ref) {
-      const synced = id ? sources.row(id) : undefined;
-      if (synced && google.some((one) => one.id === synced.sourceId)) return { output: failure('This is the id of a synced copy of a Google entry. Read it again with calendar.list and use that id.') };
-      return { other: undefined };
-    }
+    if (!ref) return { other: undefined }; // the agent-view rule excludes REST rows
     source = google.find((one) => one.id === ref.sourceId);
     eventId = ref.eventId;
     if (!source) return { output: failure('No calendar entry with this id (calendar.list shows them).') };

@@ -195,10 +195,16 @@ test('calendar.meeting writes through the server: create, change only what is gi
   const sent = w.google.calls.length;
   assert.match((await w.call('calendar.meeting', { action: 'cancel', id: 'g:cal_g:ev1' })).text, /^Agents cannot delete/);
   assert.deepEqual(w.google.calls.slice(sent).map((call) => call.tool), ['get_event'], 'the entry is read for its link; nothing is changed');
-  assert.match((await w.call('calendar.meeting', { action: 'change', id: 'cev_copy', title: 'x' })).text, /Read it again with calendar\.list/);
   assert.equal(w.google.calls.length, sent + 1);
 });
 
+test('calendar.connect names a Google connection by its account, never by a calendar name the sync client read', async () => {
+  const w = await setup();
+  const labels = async () => ((await w.call('calendar.connect', { action: 'list' })).data!.sources as Array<{ label: string }>).map((source) => source.label);
+  assert.deepEqual(await labels(), ['robin@example.com']);
+  w.sources[0] = { ...GOOGLE, label: 'Choir' };
+  assert.deepEqual(await labels(), ['Google Calendar']);
+});
 test('the day of requests: a warning at 80 %, then one line that says until when, and nothing is sent', async () => {
   const w = await setup();
   const warned: string[] = [];

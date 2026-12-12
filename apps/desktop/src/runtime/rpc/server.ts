@@ -26,6 +26,9 @@
 // secrets), or letting a slow/closed connection throw into the bus.
 
 import { topicOf } from '../../shared/api/events.ts';
+import type { CalendarEvent } from '../../shared/model/calendar.ts';
+import { agentMayRead } from '../calendar/agent-view.ts';
+import { isPersonScope } from '../security/rpc-guard.ts';
 import type { EventName, OpenWork } from '../../shared/api/events.ts';
 import { isRequest } from '../../shared/api/protocol.ts';
 import type { ClientScope, RpcEvent, RpcRequest, RpcResponse, Topic } from '../../shared/api/protocol.ts';
@@ -338,6 +341,9 @@ export class RpcServer {
       return;
     }
     if (!mayReceive(client.scope, topic, event, data)) return;
+    // Google's AI rule: an owner session that is not the person (an agent's wf, a runtime.json token) never hears one of
+    // Google's calendar rows (calendar/agent-view.ts).
+    if (event === 'calendar.upserted' && !isPersonScope(client.scope) && !agentMayRead(this.deps.services().db, data as CalendarEvent)) return;
     const visible = visibleData(client.scope, event, data); // per-scope payload (an external agent's messages)
     this.send(client, visible === data ? (shared.frame ??= { event, data }) : { event, data: visible });
   }

@@ -83,8 +83,8 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   if (p.op !== 'busy' && p.op !== 'list') throw new WorkforceError('bad_request', 'Unknown calendar request.');
   if (!time(p.from) || !time(p.to) || p.to <= p.from || p.to - p.from > MAX_WINDOW) throw new WorkforceError('bad_request', 'Give from and to (at most 31 days).');
   const stale = await s.calendarSources?.freshen([HUMAN_ID]); // the asking PC plans with this answer
-  // For an agent the synced Google rows stay out and the live times come in (calendar/agent-google.ts).
-  const local = plain(p.agent) ? await agentAvailability(s, HUMAN_ID, p.from, p.to, false, googleReader(s, peerTurn(p.agent), p.from, p.to)) : localAvailability(s, HUMAN_ID, p.from, p.to);
+  // 'list' is that person's own page. An agent's ask gets no synced Google row (agent-view.ts) and the live times instead.
+  const local = plain(p.agent) ? await agentAvailability(s, HUMAN_ID, p.from, p.to, false, googleReader(s, peerTurn(p.agent), p.from, p.to)) : localAvailability(s, HUMAN_ID, p.from, p.to, false, p.op === 'list');
   const answer = { ...facts(s, p.from, p.to, local), ...(stale ? { stale } : {}), ...(local.origins ? { origins: local.origins } : {}), ...(local.notes ? { notes: local.notes } : {}) };
   if (p.op === 'busy' || link.kind === 'employee') return answer; // an employee's PC sees the company's free/busy only
   const entries: PeerEntry[] = (local.rows ?? []).slice(0, MAX_ENTRIES).map((row) => {

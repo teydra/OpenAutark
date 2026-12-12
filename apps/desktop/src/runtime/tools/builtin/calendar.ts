@@ -19,8 +19,8 @@ import { HUMAN_ID } from '../../../shared/ids.ts';
 import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type MeetingInput } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
-import { googleReader, googleSources, originOf } from '../../calendar/agent-google.ts';
-import { agentEntry, spanText, turnPerson, UNTRUSTED_NOTE, type AgentEntry } from '../../calendar/agent-view.ts';
+import { googleName, googleReader, googleSources, originOf } from '../../calendar/agent-google.ts';
+import { agentEntry, agentMayRead, agentRows, spanText, turnPerson, UNTRUSTED_NOTE, type AgentEntry } from '../../calendar/agent-view.ts';
 import { resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { turnOf } from '../../calendar/consent.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
@@ -133,12 +133,12 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
       return seen.answer({ ...span, members: busy, ...gaps, note: 'Busy times: I read titles only of the person whose calendar it is, in a turn only they read.', ...stale });
     }
     const list = calendar.list(only.ownerId, range.from, range.to);
-    const synced = new Set(googleSources(ctx.services, only.ownerId).map((source) => source.id));
-    const entries: Array<AgentEntry & { origin?: string }> = list.events.filter((row) => !synced.has(row.sourceId)).map((row) => {
+    const live = new Set(googleSources(ctx.services, only.ownerId).map((source) => source.id)); // read through the door below
+    const entries: Array<AgentEntry & { origin?: string }> = agentRows(ctx.services.db, list.events).map((row) => {
       const task = row.taskId ? ctx.services.tasks.get(row.taskId) : undefined;
       return agentEntry(row, task, list.tz);
     });
-    if (synced.size) {
+    if (live.size) {
       const read = await google(only.ownerId);
       seen.add(read);
       for (const row of read.rows) if (row.startAt < range.to && row.endAt > range.from) entries.push({ ...agentEntry(row, undefined, list.tz), origin: originOf(row.sourceId) });
@@ -146,7 +146,7 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     }
     const untrusted = entries.some((entry) => entry.source === 'connected');
     return seen.answer({ ...span, tz: list.tz, entries, ...gaps, ...(untrusted ? { note: UNTRUSTED_NOTE } : {}),
-      ...(list.staleSources.some((id) => !synced.has(id)) ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
+      ...(list.staleSources.some((id) => !live.has(id)) ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
   },
 });
 
@@ -193,7 +193,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
     const sources = ctx.services.calendarSources;
     if (!sources) return failure('Connected calendars are not available.');
     const shown = (list: readonly { id: string; kind: string; label: string; status: string; visible: boolean; writable?: boolean; meetingKinds?: string[]; lastSyncAt?: number; error?: string }[]) =>
-      list.map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label, status, visible, writable: writable === true, ...(meetingKinds?.length ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
+      list.map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label: kind === 'google' ? googleName(label) : label, status, visible, writable: writable === true, ...(meetingKinds?.length ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
     const door = ctx.services.calendarAgents;
     const googleIds = googleSources(ctx.services, HUMAN_ID).map((source) => source.id);
     try {
@@ -334,6 +334,7 @@ const meeting = defineTool<MeetingArgs>({
       if (!id) return failure('Give id: the entry\'s id from calendar.list.');
       if (args.action !== 'change') await sources.freshen([HUMAN_ID]);
       const before = sources.row(id);
+      if (before && !agentMayRead(ctx.services.db, before)) return failure('No calendar entry with this id (calendar.list shows them).');
       // A change sends the whole entry. Read its own calendar now, and merge from that fresh copy.
       if (args.action === 'change' && before && !before.readOnly && before.sourceId !== LOCAL_SOURCE_ID) {
         if (!await sources.refreshForWrite(before.sourceId)) return failure("I couldn't refresh this event's calendar. Nothing was changed. Try again after the calendar syncs.");

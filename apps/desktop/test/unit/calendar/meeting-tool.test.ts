@@ -287,7 +287,7 @@ test('calendar.meeting on a Google account never reaches the sync client: create
     assert.equal((await w.call('calendar.meeting', { action: 'answer', id: 'g:cal_g:inv', answer: 'accepted' })).error, false);
     const cancelled = await w.call('calendar.meeting', { action: 'cancel', id: 'g:cal_g:own' });
     assert.match(cancelled.text, /^Agents cannot delete in Google Calendar.*eid=own$/);
-    assert.match((await w.call('calendar.meeting', { action: 'cancel', id: 'cev_sync' })).text, /synced copy of a Google entry/);
+    assert.match((await w.call('calendar.meeting', { action: 'cancel', id: 'cev_sync' })).text, /^No calendar entry with this id/);
     assert.deepEqual(sent, ['create', 'update', 'respond']);
     assert.deepEqual(touched, [], `the sync client stays untouched (calendar ${visible ? 'shown' : 'hidden'})`);
   }

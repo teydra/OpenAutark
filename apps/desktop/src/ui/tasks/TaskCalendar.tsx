@@ -10,8 +10,8 @@
 // now); a past day is only read (no slot clicks, no drags). On one column another day's head carries "Today" beside its note; at 360 px the head wraps (the note takes a second line) – nothing leaves the screen.
 // Owns: the grid's markup, the drag and the slot click. Never: what a day shows (calendar-model.ts) or the calls.
 
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { calendarWindow, dayZone } from '../lib/day-store.ts';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { calendarWindow, dayZone, showCalendar } from '../lib/day-store.ts';
 import { agentName } from '../lib/store.ts';
 import { DAY_MINUTES, HOUR_PX, aiPlaced, atMinute, clickSpan, dayView, dragged, spanClock, weekOf, type AiPlaced, type CalItem, type Laned, type Lookup } from './calendar-model.ts';
 import { openTask } from './jump.ts';
@@ -176,6 +176,7 @@ function WeekGrid(props: CalendarProps) {
 }
 
 export function TaskCalendar(props: CalendarProps) {
+  useEffect(() => showCalendar(), []); // while it is on screen the connected calendars are read often
   const week = props.span === 'week';
   return (
     <section class="task-cal" aria-label="Calendar">

@@ -1,6 +1,6 @@
 // What agents see of a Google calendar. The person's own view keeps a synced copy (sources/google.ts); agents never read
 // it: their entries and busy times of a Google calendar come live through the door (google-mcp.ts), or the answer says in
-// one line why they cannot. Rows of a Google source are taken out of everything an agent reads from the calendar's table.
+// one line why they cannot. The synced rows never reach an agent (agent-view.ts agentRows, the one rule).
 // Owns: that exchange. Never: reads the synced copy of a Google calendar, or stores what the door answered.
 
 import { WorkforceError } from '../../shared/errors.ts';
@@ -24,8 +24,12 @@ export interface GoogleRead {
 
 export type GoogleServices = Pick<MemberServices, 'calendarSources' | 'calendarAgents' | 'settings'>;
 
+/** The Google calendars the door reads for `ownerId`. */
 export const googleSources = (s: Pick<MemberServices, 'calendarSources'>, ownerId: string): CalendarSource[] =>
   (s.calendarSources?.list(ownerId) ?? []).filter((source) => source.kind === 'google');
+
+/** A Google connection as an agent may name it: the account. Any other label is a calendar name the sync client read. */
+export const googleName = (label: string): string => (label.includes('@') ? label : 'Google Calendar');
 
 const overlaps = (row: { startAt: number; endAt: number }, from: number, to: number) => row.startAt < to && row.endAt > from;
 
@@ -34,7 +38,7 @@ export async function readGoogle(s: GoogleServices, turn: AgentTurn, ownerId: st
   const out: GoogleRead = { rows: [], busy: [], origins: [], notes: [] };
   for (const source of googleSources(s, ownerId).filter((one) => one.visible)) {
     const door = s.calendarAgents;
-    if (!door) { out.notes.push(`${source.label}: agents cannot read Google Calendar here.`); continue; }
+    if (!door) { out.notes.push(`${googleName(source.label)}: agents cannot read Google Calendar here.`); continue; }
     try {
       const zone = profileZone(s);
       const read = await door.events(turn, source.id, { from, to, zone }, signal);
@@ -45,10 +49,10 @@ export async function readGoogle(s: GoogleServices, turn: AgentTurn, ownerId: st
         out.rows.push(row);
         if (takesTime(event) && !row.allDay) out.busy.push({ startAt: row.startAt, endAt: row.endAt });
       }
-      if (read.more) out.notes.push(`${source.label}: more events than I read; ask for fewer days.`);
+      if (read.more) out.notes.push(`${googleName(source.label)}: more events than I read; ask for fewer days.`);
     } catch (error) {
       if (!(error instanceof WorkforceError)) throw error;
-      out.notes.push(`${source.label}: ${error.message}`);
+      out.notes.push(`${googleName(source.label)}: ${error.message}`);
     }
   }
   return out;
@@ -66,11 +70,10 @@ export function googleReader(s: GoogleServices, turn: AgentTurn, from: number, t
   return Object.assign(reader, { turn });
 }
 
-/** A member's availability on this PC as an agent may know it: the synced Google rows out, the live ones in. */
+/** A member's availability on this PC as an agent may know it: the live Google times in (the synced rows are out already). */
 export async function agentAvailability(s: MemberServices, ownerId: string, from: number, to: number, room: boolean, google: (ownerId: string) => Promise<GoogleRead>): Promise<Availability> {
-  const skip = new Set(googleSources(s, ownerId).map((source) => source.id));
-  const local = localAvailability(s, ownerId, from, to, room, skip);
-  if (!skip.size) return local;
+  const local = localAvailability(s, ownerId, from, to, room);
+  if (!googleSources(s, ownerId).length) return local;
   const read = await google(ownerId);
   const rows = read.rows.filter((row) => overlaps(row, from, to));
   const busy = read.busy.filter((span) => overlaps(span, from, to));

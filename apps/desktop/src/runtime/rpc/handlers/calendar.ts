@@ -8,6 +8,11 @@
 // and removed, no room (rooms are the owner's to connect), so the head of staff's free/busy sees their real appointments;
 // external agents have none. B-078 (D20): calendar.person (owner) – a person's
 // next days for their page, from their own linked PC (calendar.ask) or their rows here.
+// calendar.view and calendar.sync are the person's own (refused to every agent): they reach the person's door of the
+// connected calendars (sources/index.ts humanCalendar), the only way besides the schedule to Google's REST API. What that
+// door brought is the person's to see (calendar/agent-view.ts agentRows; Google's rule: an agent reads Google live through
+// Google's MCP, never from our cache): for an agent's session calendar.list leaves Google's rows out, calendar.move and
+// calendar.remove do not find them, calendar.person is refused (and rpc/server.ts keeps their events from it).
 // Owns: parameter checks and scope rules. Never: calendar rules (runtime/calendar/*), or a source's address or
 // token in an answer or an error.
 
@@ -21,9 +26,12 @@ import { bad, id, input, num, onlyKeys, optBool, optId, optNum, optOneOf, optTex
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { isPersonId, OWNER_ALIAS } from '../../../shared/model/people.ts';
 import '../../contracts/people.ts';
+import { isPersonScope } from '../../security/rpc-guard.ts';
+import { humanCalendar, type HumanCalendar } from '../../calendar/sources/index.ts';
 import { resolveMember, roomId } from '../../calendar/members.ts';
 import { personCalendar } from '../../calendar/team.ts';
 import { personOf } from '../actor.ts';
+import { agentMayRead, agentRows } from '../../calendar/agent-view.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The widest window calendar.list answers (a month view plus its edges). */
@@ -43,6 +51,28 @@ function sourcesOf(ctx: HandlerContext): CalendarSources {
   const service = ctx.services.calendarSources;
   if (!service) throw new WorkforceError('unavailable', 'Connected calendars are not available yet.', { details: { service: 'calendarSources' } });
   return service;
+}
+
+/** The person's own door to their connected calendars – only behind methods an agent is refused. */
+function personDoor(ctx: HandlerContext): HumanCalendar {
+  const door = humanCalendar(ctx.services.calendarSources);
+  if (!door) throw new WorkforceError('unavailable', 'Connected calendars are not available yet.', { details: { service: 'calendarSources' } });
+  return door;
+}
+
+/** The person's own change goes on into Google at once; an agent's waits for the next read (no agent makes a Google call). */
+async function saved<T>(ctx: HandlerContext, change: T | Promise<T>): Promise<T> {
+  const result = await change;
+  if (isPersonScope(ctx.scope)) humanCalendar(ctx.services.calendarSources)?.saved();
+  return result;
+}
+
+/** A row an agent's session may not have is not there for it either: a change would answer with it. */
+function findable(ctx: HandlerContext, rowId: string): string {
+  if (isPersonScope(ctx.scope)) return rowId;
+  const row = ctx.services.calendarSources?.row(rowId);
+  if (row && !agentMayRead(ctx.services.db, row)) throw new WorkforceError('not_found', 'Calendar entry not found.', { details: { id: rowId } });
+  return rowId;
 }
 
 /** An end after `start` within MAX_SPAN_MS. */
@@ -65,6 +95,37 @@ function icsUrl(o: Obj): string {
 const label = (o: Obj) => optText(o, 'label', { max: 80 })?.trim() || undefined;
 
 export function register(table: HandlerTable): void {
+  /** The connections whose calendar is on screen: one that closes takes its view with it. */
+  const watched = new WeakSet<AbortSignal>();
+
+  table.add('calendar.view', { agent: 'person', params: {
+    type: 'object',
+    description: 'the person\'s window or phone says what its calendar shows: `visible` with [from, to) (at most 62 days), `front` when it just came to the front. While it is visible the connected calendars are read every 2 minutes instead of 15, and dates outside the usual window are read once.',
+    properties: {
+      visible: { type: ['boolean', 'null'] },
+      from: { type: ['integer', 'null'], minimum: 0 },
+      to: { type: ['integer', 'null'], minimum: 0 },
+      front: { type: ['boolean', 'null'] },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    let range: { from: number; to: number } | null = null;
+    if (optBool(o, 'visible')) {
+      const from = num(o, 'from', { min: 0 });
+      const to = num(o, 'to', { min: 0 });
+      if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
+      range = { from, to };
+    }
+    const door = personDoor(ctx);
+    const viewer = ctx.signal;
+    if (range && !watched.has(viewer)) {
+      watched.add(viewer);
+      viewer.addEventListener('abort', () => door.view(viewer, null, false), { once: true });
+    }
+    door.view(viewer, viewer.aborted ? null : range, optBool(o, 'front') === true);
+  });
+
   table.add('calendar.list', { agent: 'open', params: {
     type: 'object',
     description: 'the owner\'s rows overlapping [from, to) (at most 62 days) – events, their to-dos with a time, done ones at the time they were done, the agents\' to-dos on the AI lane – with the tasks those rows show, the agents\' runs, the zone and…',
@@ -80,7 +141,8 @@ export function register(table: HandlerTable): void {
     const to = num(o, 'to', { min: 0 });
     const agentId = optId(o, 'agentId');
     if (to <= from || to - from > MAX_LIST_RANGE_MS) bad('to', 'a time after from (at most 62 days later)');
-    return agentId === undefined ? calendarOf(ctx).list(HUMAN_ID, from, to) : calendarOf(ctx).list(HUMAN_ID, from, to, agentId);
+    const list = agentId === undefined ? calendarOf(ctx).list(HUMAN_ID, from, to) : calendarOf(ctx).list(HUMAN_ID, from, to, agentId);
+    return isPersonScope(ctx.scope) ? list : { ...list, events: agentRows(ctx.services.db, list.events) };
   });
 
   table.add('calendar.add', { agent: 'open', params: {
@@ -97,10 +159,10 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const startAt = num(o, 'startAt', { min: 0 });
-    return calendarOf(ctx).add({
+    return saved(ctx, calendarOf(ctx).add({
       text: text(o, 'text', { max: 2000, multiline: true }), startAt, endAt: endAfter(o, 'endAt', startAt, false),
       kind: optOneOf(o, 'kind', CALENDAR_ADD_KINDS), clientId: optText(o, 'clientId', { max: 100 }),
-    }, HUMAN_ID);
+    }, HUMAN_ID));
   });
 
   table.add('calendar.move', { agent: 'open', params: {
@@ -116,7 +178,7 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     const startAt = num(o, 'startAt', { min: 0 });
-    return calendarOf(ctx).move(id(o), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), HUMAN_ID);
+    return saved(ctx, calendarOf(ctx).move(findable(ctx, id(o)), startAt, endAfter(o, 'endAt', startAt, true)!, num(o, 'rev', { min: 0 }), HUMAN_ID));
   });
 
   table.add('calendar.remove', { agent: 'open', params: {
@@ -126,11 +188,11 @@ export function register(table: HandlerTable): void {
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    calendarOf(ctx).remove(id(o), HUMAN_ID);
+    return saved(ctx, calendarOf(ctx).remove(findable(ctx, id(o)), HUMAN_ID));
   });
 
   // B-078 (D20): the owner opens a person's page and sees their next days (calendar/team.ts personCalendar).
-  table.add('calendar.person', { agent: 'open', secure: true, params: {
+  table.add('calendar.person', { agent: 'person', secure: true, params: {
     type: 'object',
     description: 'Owner: a person\'s (per_…) calendar for [from, to) (at most 14 days) – asked on their own PC when it is linked here.',
     properties: {
@@ -205,14 +267,14 @@ export function register(table: HandlerTable): void {
     await sources.remove(sourceId, person?.id ?? HUMAN_ID);
   });
 
-  table.add('calendar.sync', { agent: 'open', secure: true, params: {
+  table.add('calendar.sync', { agent: 'person', secure: true, params: {
     type: 'object',
-    description: 'Owner: syncs one source now (or all).',
+    description: 'Owner: syncs one source now (or all), Google too – the person\'s own button.',
     properties: { id: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
-    return sourcesOf(ctx).sync(optId(o, 'id'), 'button');
+    return personDoor(ctx).sync(optId(o, 'id'));
   });
 
   table.add('calendar.google', { agent: 'open', secure: true, params: {
