@@ -279,7 +279,8 @@ test('Tasks page: head, quests, the one field with time marks, the lists by stat
   const venue = view.locator('ul[aria-label="Asked by you"] .work-row', { hasText: 'Book the venue for the offsite' });
   await venue.waitFor({ timeout: 15_000 });
   const staff = (await rpc.call('agents.list')).filter((agent) => !agent.archivedAt).map((agent) => agent.name);
-  await until(async () => staff.includes((await venue.locator('.ai-who').textContent())?.trim() ?? ''), 'the router gave it an owner');
+  await until(async () => staff.includes((await venue.locator('.ai-who-name').textContent())?.trim() ?? ''), 'the router gave it an owner');
+  assert.equal(await venue.locator('.ai-who .avatar').count(), 1, 'its owner\'s face stands before the name');
   await venue.locator('.work-open').click();
   const asked = room.locator('article.message.human', { hasText: 'Book the venue for the offsite' }); // its chat starts with the person's words, once
   await asked.first().waitFor({ timeout: 15_000 });

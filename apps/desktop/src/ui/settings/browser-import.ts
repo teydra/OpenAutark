@@ -1,5 +1,5 @@
 // "Find browser passwords" (owner 09.12.2026): the pure rules of BrowserImportPanel.tsx, tested in
-// test/unit/ui/browser-import.test.ts – which sources start ticked, the row's text (names only), which sources a "Take" sends, the lines
+// test/unit/ui/browser-import.test.ts – which sources start ticked, the row text (name and login count), which sources an "Import" sends, the lines
 // an import leaves (the existing importLine, one per source, as for several files) and the reasons a browser gave for rows
 // it could not open.
 // Owns: these translations. Never: keeps, logs or shows a value, or talks RPC.
@@ -14,22 +14,42 @@ export const directSources = (sources: readonly BrowserSource[]): BrowserSource[
 /** Every direct source starts ticked. */
 export const startTicks = (sources: readonly BrowserSource[]): Set<string> => new Set(directSources(sources).map((source) => source.id));
 
-/** The ids "Take all" (every direct source) or "Take selected" (the ticked ones) sends, in the list's order. */
+/** The ids "Import all" (every direct source) or "Import selected" (the ticked ones) sends, in the list's order. */
 export function takeIds(sources: readonly BrowserSource[], ticked: ReadonlySet<string>, all: boolean): string[] {
   return directSources(sources).filter((source) => all || ticked.has(source.id)).map((source) => source.id);
 }
 
-/** A row's text: the name only ("Chrome (Work)") – no login count: counting needs the profile's Login Data copied, which waits for the person's click. */
-export const sourceText = (source: BrowserSource): string => source.label;
+/** A row's text: the name and what it holds ("Chrome (Work) · 12 logins"), or "export needed" when the browser keeps its file locked. */
+export function sourceText(source: BrowserSource): string {
+  if (source.logins === undefined) return source.method === 'guided' ? `${source.label} · export needed` : source.label;
+  return `${source.label} · ${source.logins} ${source.logins === 1 ? 'login' : 'logins'}`;
+}
+
+/** How long the export may wait before the panel says it cannot find the file and offers the file picker (the wait itself goes on). */
+export const QUIET_MS = 2 * 60_000;
+
+/** Said after QUIET_MS without a file: the export may have been saved somewhere Autark does not know, or the browser did not export. */
+export const QUIET_LINE = "Can't find the file – choose it.";
 
 /** The line after a wait that ran out: with a CSV left behind it did arrive – it was just not one Autark takes. */
-export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}` : `No export file from ${label} arrived in Downloads, Documents or the Desktop. Click Export… to try again.`);
+export const timeoutLine = (label: string, stray: boolean): string => (stray ? `Nothing was imported from ${label}` : `No export file from ${label} was found. Click Export… to try again, or choose the file.`);
 
-/** The line after a cancelled or timed-out export that left CSVs behind: their paths, so the person can delete the plain-text file. */
+/** The line after a cancelled or timed-out export that left CSVs behind (or a start after Autark was closed during one): their paths, so the person can import and delete, or delete, the plain-text file. */
 export function leftLine(files: readonly string[] | undefined, cloud?: CloudName): string | undefined {
   if (!files?.length) return undefined;
-  const note = cloud ? `. ${keptCloudLine(cloud)}` : '';
-  return `${files.length === 1 ? 'This exported file is' : 'These exported files are'} still on this PC – delete ${files.length === 1 ? 'it' : 'them'}, it holds passwords as plain text: ${files.join(', ')}${note}`;
+  const one = files.length === 1;
+  return `${one ? 'A password file is' : 'Password files are'} still on this PC, and anyone can read ${one ? 'it' : 'them'}: ${files.join(', ')}. Import and delete ${one ? 'it' : 'them'}, or just delete ${one ? 'it' : 'them'}.${cloud ? ` ${keptCloudLine(cloud)}` : ''}`;
+}
+
+/** The lines after "Import and delete" or the chosen file: one import line per file taken, where each was and whether it is gone, and what is still left. */
+export function takenFileLines(taken: { results: readonly SecretImportSummary[]; files: readonly ExportedFile[]; left?: string[] }, check = false): Array<{ text: string; tone: 'ok' | 'muted' | 'error' }> {
+  const left = leftLine(taken.left);
+  return [
+    ...taken.results.map((result) => ({ text: importLine(result, 'browser', check), tone: 'ok' as const })),
+    ...reasonLines(taken.results).map((text) => ({ text, tone: 'muted' as const })),
+    ...taken.files.map((file) => ({ text: fileLine(file), tone: file.kept ? 'error' as const : 'muted' as const })),
+    ...(left ? [{ text: left, tone: 'error' as const }] : []),
+  ];
 }
 
 /** The line after a guided import: where the exported file was, and whether it is gone. */
@@ -52,7 +72,7 @@ export function reasonLines(results: readonly SecretImportSummary[]): string[] {
     .slice(0, 3);
 }
 
-/** The lines after "Take": one importLine per source, then the reasons. */
+/** The lines after "Import all" or "Import selected": one importLine per source, then the reasons. */
 export function takenLines(results: readonly SecretImportSummary[], checks = false): string[] {
   return [...results.map((result) => importLine(result, 'browser', checks)), ...reasonLines(results)];
 }

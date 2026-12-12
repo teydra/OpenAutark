@@ -1,6 +1,7 @@
 // Electron window check of "Switch to Trust AI" on a permission ask (task 3.4.14, 10.12.2026: a first-day user was held
 // and the switch was four clicks away). Demo engine, isolated profile, Secure mode (set in Settings, commands ask):
-//   * a held step: its card offers the button under Tasks and in the ask's own view, also at phone width (390x844);
+//   * a held step: its card offers the button under Tasks and in the ask's own view, behind the card's "More"
+//     (11.12.2026), also at phone width (390x844);
 //   * one tap asks Settings' own "Change the mode?" line and nothing changes; Escape takes it back;
 //   * "Yes, change it" switches to Trust AI: the ask ends by itself, its card goes and the step runs.
 // SCREENSHOTS=<dir> keeps the screenshots.
@@ -75,6 +76,10 @@ test('a step held by Secure mode alone: its card switches to Trust AI in two tap
 
   // The button stands inside the card, whole, below or beside the answers, at either width.
   const check = async (card, width) => {
+    // 11.12.2026 (task 24.1.16): the card shows Allow once, No, More – the switch stands behind More
+    const more = card.locator('.w-more'); // the choice's own "More" (the row's menu button is called More too)
+    await more.waitFor({ timeout: 15_000 });
+    if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click();
     const button = card.getByRole('button', { name: SWITCH });
     await button.waitFor({ timeout: 15_000 });
     await button.scrollIntoViewIfNeeded();
@@ -86,7 +91,7 @@ test('a step held by Secure mode alone: its card switches to Trust AI in two tap
     assert.equal(await button.evaluate((el) => el.scrollWidth <= el.clientWidth), true, 'its words fit');
     return button;
   };
-  const listCard = page.locator('.ask-card', { hasText: /run a command/i });
+  const listCard = page.locator('.ask-card', { hasText: /run echo on this PC/i });
   // the ask's page shows the plain sentence as its title (the block does not repeat it); the exact step sits behind Details inside the tool
   const askView = page.locator('.todo-tool', { hasText: 'echo moved' });
   const askPage = () => page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, request.todoId);

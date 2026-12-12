@@ -5,7 +5,7 @@
 //   route  – S10 (routing/split-route.ts): a part names its model where its context starts – a catalog model id = that
 //            model; 'cheap' = the router's 'cheaper' need from the parent's model; 'strong' = the strong tier or above;
 //            Halb 21.11.2026: a needs word (check | chain | judgment – a fresh part's own) = the kind default in the cost
-//            mode and at the effort it asks for (RouteRequest.split.needs, routing/split-route.ts SPLIT_NEED).
+//            mode and at the effort it asks for (RouteRequest.needs.work, routing/split-route.ts SPLIT_NEED).
 //            17.11.2026 (measured: 12 of 56 parts named none and ran on their origin's model, 9 of them on the frontier
 //            tier, with the reason "requested by the agent"): a part that names none starts on its origin's model – a fresh
 //            one (from its brief) on the executing default when its origin is above it (RouteRequest.split.fresh,
@@ -43,7 +43,7 @@ import { effectsKnown } from '../context/recent-actions.ts';
 import { seedSplitSession, type SeedResult } from '../splits/fork.ts';
 import { SHUTDOWN_CUT } from '../splits/reconcile.ts';
 import { resultOf } from '../splits/results.ts';
-import { SPLIT_NEED, needsOfModel } from '../routing/split-route.ts';
+import { SPLIT_NEED, needsOfModel, workNeeds } from '../routing/split-route.ts';
 import { isPaidLock } from '../accounts/paid-lock.ts';
 import { boundaryOf } from './boundary.ts';
 import { SessionStore, type SessionBinding } from './sessions.ts';
@@ -97,7 +97,7 @@ export function splitPrevious(services: Pick<RuntimeServices, 'runs' | 'log'>, s
   };
   if (!choice || choice === 'same') return where(from); // none named: its origin's model, with the origin's effort
   if (choice === 'strong') return where(undefined); // needs.tier (splitRoute) – the executing default inside it
-  // Halb 21.11.2026: its needs – the kind default in the cost mode they ask for (split.needs, routing/split-route.ts), at their effort
+  // Halb 21.11.2026: its needs – the kind default in the cost mode they ask for (needs.work, routing/split-route.ts), at their effort
   const needs = needsOfModel(choice);
   if (needs) return where(undefined, effort ?? SPLIT_NEED[needs].effort);
   // B-083 D1: `from` – the model the part is on (its origin's before its first turn); it stays there while the one it asks for cannot run.
@@ -123,10 +123,9 @@ export function splitRoute(plan: Pick<TurnPlan, 'split'>): Partial<Pick<RouteReq
   const model = split.model?.trim();
   const fresh = split.firstTurn && split.context === 'brief' && (!model || model === 'same');
   const needs = needsOfModel(model);
-  const floor = model === 'strong' ? 'strong' : needs ? SPLIT_NEED[needs].floor : undefined;
   return {
-    split: { splitId: split.splitId, ...(fresh ? { fresh: true as const } : {}), ...(needs ? { needs } : {}) },
-    ...(floor ? { needs: { tier: floor } } : {}),
+    split: { splitId: split.splitId, ...(fresh ? { fresh: true as const } : {}) },
+    ...(model === 'strong' ? { needs: { tier: 'strong' as const } } : needs ? { needs: workNeeds(needs) } : {}),
   };
 }
 

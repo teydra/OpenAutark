@@ -101,7 +101,7 @@ export type RuntimeStatus =
 
 export type PickKind = 'files' | 'folder' | 'images' | 'audio' | 'video';
 /** What a picked folder is for – main chooses the dialog's title and button from it (Settings › About: the backup to restore; Settings › Security: a folder the team works in). */
-export type FolderPurpose = 'backup' | 'restore' | 'chats' | 'security' | 'agent-home';
+export type FolderPurpose = 'backup' | 'restore' | 'chats' | 'security' | 'agent-home' | 'password-file';
 export interface AgentFolderChoice { home: string; name: string; role: string }
 export type FolderSelection<P extends FolderPurpose> = P extends 'agent-home' ? AgentFolderChoice : string;
 

@@ -177,7 +177,8 @@ li.tasks-sec.later { margin-top: 6px; list-style: none; }
 .work-row.on { background: var(--selected); }
 .ai-line { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; width: 100%; padding: 4px 8px; border-radius: 8px; color: var(--text); font-size: calc(13px * var(--ui-text, 1)); text-align: left; }
 .work-row .ai-line { flex: 1 1 auto; min-width: 0; padding: 8px; }
-.ai-who { overflow: hidden; color: var(--secondary); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.ai-who { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; overflow: hidden; color: var(--secondary); font-weight: 600; }
+.ai-who-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .ai-what { display: flex; flex-direction: column; min-width: 0; }
 .ai-title { overflow-wrap: anywhere; }
 .ai-title .task-dot { margin-right: 6px; vertical-align: 1px; }

@@ -25,7 +25,7 @@
 // Never: scores or picks a model, reads the policy itself, or changes state.
 
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import { servesModel, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import type { EffectivePolicy } from './policies.ts';
 import { NEVER, strengthOf, tierRank, unmetNeed, withinTiers, type Tier } from './score.ts';
 import { compareVersions, familyOf } from '../models/family.ts';
@@ -165,7 +165,7 @@ export function buildPool(input: PoolInput): Pool {
   const entries = preferToolEntries(availableEntries(bounded, autoFor));
   // a used-up plan counts here (it is healthy "as if"), so its readings do not lock it; a paying or unknown account still does
   const whole = () => preferToolEntries(availableEntries(stages(input.models.filter((model) => model.available)).bounded, (model) => s.accounts.list()
-    .filter((account) => account.provider === model.provider && account.enabled && (!model.accounts.length || model.accounts.includes(account.id))
+    .filter((account) => servesModel(account, model)
       && serves(model, account) && (allowPaid || (!account.credits && !['pay_per_use', 'unclassified'].includes(paidCause(account, now, model.model) ?? ''))))));
   const runs = (model: ModelInfo): PoolEntry | undefined => {
     if (unusable(model) || !inBand(model)) return undefined;

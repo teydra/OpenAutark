@@ -93,7 +93,8 @@ test('a held step: the work task says "Waits for you: allow a step", one tap ope
   assert.equal((await head.textContent()).trim(), LINE);
   await shot('waiting-02-task-header');
   await head.click();
-  await until(() => page.evaluate((id) => location.hash.startsWith('#/tasks/') && !location.hash.includes(id), work.id), 'the tap opens the ask, not the work task');
+  assert.ok(await page.evaluate((id) => location.hash === `#/tasks/${id}`, work.id), 'the card stands in this room: the tap stays here');
+  assert.ok(await page.locator('.held-step').first().isVisible(), 'and the card is in view');
   const once = page.locator('button', { hasText: 'Allow once' });
   await once.first().waitFor({ timeout: 15_000 });
   await shot('waiting-03-card');

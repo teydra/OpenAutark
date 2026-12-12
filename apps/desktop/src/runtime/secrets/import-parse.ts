@@ -152,8 +152,12 @@ function delimiterOf(text: string): string {
   return count > 0 ? best : ',';
 }
 
-/** RFC 4180 rows: quoted fields with "" escapes and line breaks; CRLF or LF; a leading BOM dropped; empty lines skipped. */
-export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 1): string[][] {
+/**
+ * RFC 4180 rows: quoted fields with "" escapes and line breaks; CRLF or LF; a leading BOM dropped; empty lines skipped.
+ * `broken` (optional) gets the index of each row whose quotes are wrong – a quote inside a plain field, text after a closing
+ * quote, a quote never closed – so a caller can skip such a row instead of trusting a guessed split.
+ */
+export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 1, broken?: Set<number>): string[][] {
   const text = input.replace(/^﻿/, '');
   const delimiter = delimiterOf(text);
   const rows: string[][] = [];
@@ -171,14 +175,21 @@ export function parseCsv(input: string, maxRows = MAX_IMPORT_ROWS + 1): string[]
     const char = text[i];
     if (quoted) {
       if (char === '"' && text[i + 1] === '"') { field += '"'; i += 2; continue; }
-      if (char === '"') { quoted = false; i++; continue; }
+      if (char === '"') {
+        quoted = false; i++;
+        const next = text[i];
+        if (next !== undefined && next !== delimiter && next !== '\r' && next !== '\n') broken?.add(rows.length); // text after the closing quote
+        continue;
+      }
       field += char; i++; continue;
     }
     if (char === '"' && !field.trim()) { field = ''; quoted = true; i++; continue; }
+    if (char === '"') broken?.add(rows.length); // a quote inside a plain field
     if (char === delimiter) { row.push(field); field = ''; i++; continue; }
     if (char === '\r' || char === '\n') { endRow(); i += char === '\r' && text[i + 1] === '\n' ? 2 : 1; continue; }
     field += char; i++;
   }
+  if (quoted) broken?.add(rows.length); // the last quote is never closed
   if (rows.length < maxRows && (field || row.length)) endRow();
   return rows;
 }
@@ -227,7 +238,8 @@ function metaOf(get: (column: 'description' | 'tags' | 'route') => string | unde
 }
 
 function fromCsv(text: string, fileName?: string): ParsedExport {
-  const rows = parseCsv(text);
+  const broken = new Set<number>();
+  const rows = parseCsv(text, undefined, broken);
   if (!rows.length) throw new Error('The file is empty.');
   const [header, ...body] = rows;
   const columns = columnsOf(header);
@@ -237,6 +249,7 @@ function fromCsv(text: string, fileName?: string): ParsedExport {
   const items: ImportedItem[] = [];
   const skips = skipList();
   for (const [rowIndex, row] of body.entries()) {
+    if (broken.has(rowIndex + 1)) { skips.skip(`row ${rowIndex + 2}`, 'its quotes are broken, so the columns cannot be told apart'); continue; } // no name: a guessed split could put a password in it
     const type = get(row, 'type')?.toLowerCase();
     const kind = get(row, 'kind')?.toLowerCase();
     const password = columns.password === undefined ? undefined : row[columns.password]; // a password keeps its spaces

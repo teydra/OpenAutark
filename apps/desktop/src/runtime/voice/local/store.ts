@@ -11,6 +11,11 @@ import type { LocalSpeechModel } from '../../../shared/model/local-speech-models
 
 export const MANIFEST = '.installed.json';
 
+/** An automatic download of a local model (speech, search) starts this long after the runtime started – one number for every such rail. */
+export const START_DELAY_MS = 30_000;
+/** Disk space that must stay free after an automatic download. */
+export const LOW_DISK_BYTES = 2_000_000_000;
+
 /** <data>/models/speech – every local speech model's parent folder. */
 export const speechRoot = (dataDir: string) => path.join(dataDir, 'models', 'speech');
 

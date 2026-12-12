@@ -56,7 +56,7 @@ function rememberNotice(id: string): void {
 export function atToastTarget(
   item: { conversationId?: string; taskId?: string }, at: Route = route.peek(), list: ReadonlyArray<Pick<TaskView, 'id'>> = todos.peek(),
 ): boolean {
-  if (at.view === 'chat') return item.conversationId === at.id;
+  if (at.view === 'chat') return item.conversationId === at.id || (item.taskId !== undefined && taskViews.peek().get(item.taskId)?.ledger?.askedIn === at.id); // a held step's to-do: its card stands in this chat (chat/HeldStep.tsx)
   if (at.view !== 'tasks') return false;
   if (at.task && item.conversationId !== undefined) {
     const task = taskViews.peek().get(at.task);

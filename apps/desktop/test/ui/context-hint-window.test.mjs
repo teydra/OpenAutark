@@ -90,9 +90,9 @@ test('an Ollama limit explains why the task stopped and opens the real model cho
   const second = await makeTask(selected);
   await page.evaluate((id) => { location.hash = `#/tasks/${id}`; }, second.id);
   const emptyCard = page.locator(`[data-message-id="msg_failed_${second.id}"] .model-limit`);
-  await emptyCard.getByRole('button', { name: 'Choose model' }).click();
-  await menu.getByText('No connected model is big enough').waitFor();
-  assert.equal(await menu.getByRole('menuitemradio').count(), 0);
-  await menu.getByRole('menuitem', { name: 'Add a model' }).click();
+  // #620 leftover: the picker's own list is empty, so the card says so and sends to Settings instead of opening an empty picker
+  await emptyCard.getByText('No connected model is big enough.', { exact: true }).waitFor();
+  assert.equal(await emptyCard.getByRole('button', { name: 'Choose model' }).count(), 0);
+  await emptyCard.getByRole('button', { name: 'Add a bigger model' }).click();
   await page.waitForURL((url) => url.hash === '#/settings/models', { timeout: 10_000 });
 });

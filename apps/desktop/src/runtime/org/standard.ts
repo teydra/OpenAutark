@@ -23,14 +23,14 @@ import { ownHowIWork } from './system-parts.ts';
 export type StandardKind = AgentKind;
 export const STANDARD = 'standard' as const;
 
-/** The values that choose the standard's parts: {{leads}} for an agent who leads, {{trust}} / {{secure}} by the mode. */
-export function standardValues(kind: StandardKind, mode: SecurityMode = 'trust'): Record<'leads' | 'trust' | 'secure', string> {
-  return { leads: kind === 'manager' ? 'yes' : '', trust: mode === 'trust' ? 'yes' : '', secure: mode === 'secure' ? 'yes' : '' };
+/** The values that choose the standard's parts: {{leads}} for an agent who leads, {{trust}} / {{secure}} by the mode, {{lean}} for a model on this PC (3.4.77a, context/lean.ts). */
+export function standardValues(kind: StandardKind, mode: SecurityMode = 'trust', lean = false): Record<'leads' | 'trust' | 'secure' | 'lean', string> {
+  return { leads: kind === 'manager' ? 'yes' : '', trust: mode === 'trust' ? 'yes' : '', secure: mode === 'secure' ? 'yes' : '', lean: lean ? 'yes' : '' };
 }
 
-/** The standard's "# How I work" for `kind` and `mode`, rendered with `values` ('' when no standard is installed). */
-export function standardHow(prompts: Pick<PromptTemplates, 'renderText'>, kind: StandardKind, values: Readonly<Record<string, string>>, mode: SecurityMode = 'trust'): string {
-  return ownHowIWork(prompts.renderText(STANDARD, { ...values, ...standardValues(kind, mode) })).how;
+/** The standard's "# How I work" for `kind` and `mode`, rendered with `values` ('' when no standard is installed); `lean`: without its {{^lean}} parts. */
+export function standardHow(prompts: Pick<PromptTemplates, 'renderText'>, kind: StandardKind, values: Readonly<Record<string, string>>, mode: SecurityMode = 'trust', lean = false): string {
+  return ownHowIWork(prompts.renderText(STANDARD, { ...values, ...standardValues(kind, mode, lean) })).how;
 }
 
 /** Every old standard comment, wherever it stands (an agent may have copied one into its text). */

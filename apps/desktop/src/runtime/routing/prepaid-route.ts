@@ -10,7 +10,7 @@ import { resolveCategory } from './categories.ts';
 import { asListed, modelMatches } from './pins.ts';
 import { cleanPolicy, effectivePolicy } from './policies.ts';
 import { NEVER, strengthOf, unmetNeed, withinTiers } from './score.ts';
-import { splitPolicy } from './split-route.ts';
+import { needsPolicy } from './split-route.ts';
 
 export function prepaidRouteProof(
   services: RuntimeServices, request: RouteRequest, now: number,
@@ -25,7 +25,7 @@ export function prepaidRouteProof(
     const agent = sending ? s.org.get(request.agent.id) : request.agent;
     if (!agent) return false;
     cleanPolicy(agent.modelPolicy); // The normal router tolerates legacy, invalid policy; that is not proof.
-    const policy = splitPolicy(effectivePolicy(s, agent), request);
+    const policy = needsPolicy(effectivePolicy(s, agent), request, s.settings.get().routing.costMode);
     const category = resolveCategory(request.mode.category, request.text);
     // The mode minimum tier is a preference, not a hard constraint. A non-self start model may run outside the band. Match all eligible copies without asking whether they run now.
     const pins = policy.pin && !policy.pin.self ? new Set(modelMatches(catalog, policy.pin.modelId, asListed)) : undefined;

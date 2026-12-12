@@ -172,7 +172,7 @@ const results = defineTool<{ groupId?: string; idx?: number; steps?: number }>({
     properties: {
       groupId: { type: 'string', minLength: 1, maxLength: 80, description: "Default my newest group, this thread's first; any chat's." },
       idx: { type: 'integer', minimum: 1, maximum: SPLIT_LIMITS.partsPerCall, description: 'One part.' },
-      steps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: 'Instead, the last n commands of each working part.' },
+      steps: { type: 'integer', minimum: 1, maximum: STEPS_MAX, description: `A number from 1 to ${STEPS_MAX}, e.g. 5 (not true): instead, the last n commands of each working part.` },
     },
     additionalProperties: false,
   },

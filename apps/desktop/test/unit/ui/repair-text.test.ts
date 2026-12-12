@@ -79,6 +79,7 @@ test('an unavailable password store offers retry and help without assuming there
   const { title, body } = problemText(problem('keyring_unavailable', { detail: 'D-Bus could not reach Secret Service.' }), []);
   assert.equal(title, 'Autark can’t open your computer’s password store');
   assert.match(body[0]!, /Try again.*Help/);
+  assert.match(body[1]!, /saved logins and keys.*needs one to start/); // B9: one line says why a keyring is needed
   assert.doesNotMatch(body.join(' '), /D-Bus|Secret Service|password window|quit/i);
 });
 

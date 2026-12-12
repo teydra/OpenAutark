@@ -7,7 +7,8 @@
 //   when another one is open, so its call card shows; 3.1.182: Join is the only button – the person's own join brings
 //   the call's voice here, runtime/calls/call-attach.ts, and the device it left shows this line again)
 //   Team-Call 21.11.2026 – another person's call (LiveCall.others): "Call with <who is in> · <name>: <last line>"  [Join]
-// While a call rings here a ring tone plays: one soft WebAudio bell phrase scheduled once on the audio timeline for the
+// While a call rings here a ring tone plays: the soft bell phrase of shared/model/ringtone.ts (the same samples the Android
+// app plays) looped once on the audio timeline for the
 // ring's remaining time (no JS interval); it stops when the ring leaves the list or this device talks in that chat. The
 // only timer is one armed for the ring's end, so the line goes even before the runtime's next list.
 // It rings whatever the chat's notification level says: the call is the agent's own decision.
@@ -18,12 +19,14 @@
 import { iosStoreTextOnly } from '../../lib/store-text-only.ts';
 import { effect, signal } from '@preact/signals';
 import { AI_VOICE_NOTICE, type LiveCall } from '../../../shared/model/call.ts';
+import { CHIME_RATE, renderChime, ringGain } from '../../../shared/model/ringtone.ts';
 import { navigate, route } from '../../lib/router.ts';
 import { rpc } from '../../lib/rpc.ts';
 import { liveList } from '../../lib/use-load.ts';
 import { conversationMap, shownConversationId } from '../../lib/store.ts';
 import { toastError } from '../../lib/toasts.ts';
 import { isTaken } from '../../calls/accepted-call.ts';
+import { onNative } from '../../pwa/native-port.ts';
 import { watchPeopleAudio } from './people-call.ts';
 import { NOTICE_PRIORITY, registerNotice, type Notice, type NoticeAction } from '../../shell/notices.ts';
 
@@ -32,6 +35,15 @@ const callList = liveList<'calls.live', LiveCall>({ method: 'calls.live', read: 
 export const liveCalls = callList.items;
 /** Bumped when a ring's time is over (one armed timer), so the providers read the clock again. */
 const ringClock = signal(0);
+
+/** The rings the Android app shows itself ({t:'call.native', ids}): its own card, notice and tone. */
+const nativeRings = signal<ReadonlySet<string>>(new Set());
+onNative('call.native', (msg) => { nativeRings.value = new Set(Array.isArray(msg.ids) ? msg.ids.filter((id): id is string => typeof id === 'string') : []); });
+
+/** The rings this page presents (card, line, tone): all but those the app owns – never by the app's mere version. */
+export function pageRings<T extends { callId: string }>(calls: readonly T[]): T[] {
+  return calls.filter((call) => !nativeRings.value.has(call.callId));
+}
 
 export interface CallNoticeContext { now: number; open: string | null; talking(conversationId: string): boolean; meeting?: string }
 export interface CallNoticeActions { answer(conversationId: string, callId: string, join?: boolean): unknown; decline(callId: string): unknown; open(conversationId: string): void }
@@ -57,7 +69,7 @@ export function ringsAloud(call: Pick<LiveCall, 'alert'>): boolean {
  * the person's own call (its voice comes here) as for another person's (this device joins beside them).
  */
 export function callNotices(calls: readonly LiveCall[], context: CallNoticeContext, actions: CallNoticeActions): Notice[] {
-  const ringing = ringingHere(calls, context).map((call): Notice => ({
+  const ringing = pageRings(ringingHere(calls, context)).map((call): Notice => ({
     id: `ring:${call.callId}`, tone: 'info', text: `${call.agentName ?? 'An agent'} calls · ${AI_VOICE_NOTICE}${call.why ? ` · ${clip(call.why, 120)}` : ''}`, priority: NOTICE_PRIORITY.ring,
     actions: [
       { label: 'Accept', primary: true, run: () => { if (context.open !== call.conversationId) actions.open(call.conversationId); return actions.answer(call.conversationId, call.callId); } },
@@ -79,51 +91,35 @@ export function callNotices(calls: readonly LiveCall[], context: CallNoticeConte
 
 // ------------------------------------------------------------------ the ring tone
 
-let tone: { context: AudioContext; until: number } | null = null;
+let tone: { context: AudioContext; until: number; volume: number | undefined } | null = null;
 
-// the ring: [seconds into the phrase, Hz, level, ring-out in seconds] – a soft E4 under a rising E5 G#5 B5 E6 – and
-// the partials of each note: [multiple of its pitch, level, share of its ring-out]
-const RING_NOTES = [[0, 329.63, 0.55, 1.4], [0, 659.25, 1, 0.8], [0.16, 830.61, 1, 0.8], [0.32, 987.77, 1, 0.8], [0.56, 1318.51, 1, 1.1]] as const;
-const RING_PARTIALS = [[1, 1, 1], [2, 0.18, 0.55], [4, 0.05, 0.2]] as const;
-const RING_EVERY = 2.8;
-const RING_PEAK = 0.12;
-
-/** One soft bell ring (a rising E major phrase, about 1.7 s, every 2.8 s) scheduled until `until` on the audio timeline. */
-function playTone(until: number): void {
-  if (tone?.until === until) return;
+/** The ring tone (shared/model/ringtone.ts), looped until `until` at the agent's volume (chat.call; absent = full). */
+function playTone(until: number, volume: number | undefined): void {
+  if (tone?.until === until && tone.volume === volume) return;
   stopTone();
   const seconds = (until - Date.now()) / 1000;
-  if (seconds <= 0 || typeof AudioContext === 'undefined') return;
+  if (seconds <= 0 || typeof AudioContext === 'undefined' || volume === 0) return;
   try {
     const context = new AudioContext();
     void context.resume?.().catch(() => undefined);
+    const samples = renderChime(CHIME_RATE);
+    const buffer = context.createBuffer(1, samples.length, CHIME_RATE);
+    buffer.copyToChannel(samples, 0);
     const start = context.currentTime + 0.05;
     const end = start + seconds;
-    // fades the last 30 ms, so a note cut by the ring's end does not click
-    const master = context.createGain();
-    master.gain.setValueAtTime(1, Math.max(start, end - 0.03));
-    master.gain.linearRampToValueAtTime(0, end);
-    master.connect(context.destination);
-    for (let phrase = start; phrase < end; phrase += RING_EVERY) {
-      for (const [offset, frequency, level, ringOut] of RING_NOTES) {
-        const at = phrase + offset;
-        if (at >= end) break;
-        for (const [multiple, share, length] of RING_PARTIALS) {
-          const decay = ringOut * length;
-          const gain = context.createGain();
-          gain.gain.setValueAtTime(0, at);
-          gain.gain.linearRampToValueAtTime(RING_PEAK * level * share, at + 0.008);
-          gain.gain.exponentialRampToValueAtTime(0.0001, at + decay);
-          gain.connect(master);
-          const oscillator = context.createOscillator();
-          oscillator.frequency.value = frequency * multiple;
-          oscillator.connect(gain);
-          oscillator.start(at);
-          oscillator.stop(Math.min(at + decay, end));
-        }
-      }
-    }
-    tone = { context, until };
+    // the agent's volume; the last 30 ms fade, so a phrase cut by the ring's end does not click
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(ringGain(volume), start);
+    gain.gain.setValueAtTime(ringGain(volume), Math.max(start, end - 0.03));
+    gain.gain.linearRampToValueAtTime(0, end);
+    gain.connect(context.destination);
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(gain);
+    source.start(start);
+    source.stop(end);
+    tone = { context, until, volume };
   } catch {
     tone = null; // no audio here: the line and the OS notice still ring
   }
@@ -146,12 +142,12 @@ function watchCalls(talking: CallNoticeContext['talking']): void {
   let armed: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
     void ringClock.value;
-    const ringing = ringingHere(liveCalls.value, { now: Date.now(), talking });
+    const ringing = pageRings(ringingHere(liveCalls.value, { now: Date.now(), talking }));
     if (armed !== undefined) clearTimeout(armed);
     armed = undefined;
     if (!ringing.length) { stopTone(); return; }
     const loud = ringing.filter(ringsAloud);
-    if (loud.length) playTone(Math.max(...loud.map((call) => call.until ?? 0))); else stopTone();
+    if (loud.length) playTone(Math.max(...loud.map((call) => call.until ?? 0)), Math.max(...loud.map((call) => call.phoneRing?.volume ?? 100))); else stopTone();
     armed = setTimeout(() => { armed = undefined; ringClock.value += 1; }, Math.max(0, Math.min(...ringing.map((call) => call.until ?? 0)) - Date.now()) + 50);
   });
 }

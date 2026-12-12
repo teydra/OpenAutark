@@ -31,7 +31,9 @@ public final class AppNotices {
     private static volatile boolean resumed;
 
     /** The Autark orange (the mark's dot in autark_icon.png). */
-    private static final int ORANGE = 0xFFFF4F00;
+    static final int ORANGE = 0xFFFF4F00;
+
+    static final int REQUEST_NOTIFICATIONS = 43;
 
     private AppNotices() {}
 
@@ -91,7 +93,7 @@ public final class AppNotices {
         if (Build.VERSION.SDK_INT < 33 || pairing.getBoolean("askedNotifications", false)
                 || activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
         pairing.edit().putBoolean("askedNotifications", true).apply();
-        activity.requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 43);
+        activity.requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQUEST_NOTIFICATIONS);
     }
 
     /** The route a tapped notification or shortcut carries, or null. */
@@ -99,9 +101,8 @@ public final class AppNotices {
         return intent == null ? null : PhoneRoutes.valid(intent.getStringExtra(PhoneRoutes.EXTRA));
     }
 
-    /** The app came on screen: its message notifications and a ringing call's notice have done their job. */
+    /** Message notifications clear on resume; incoming calls have their own lifetime. */
     public static void clear(Context context) {
-        CallNotice.clear(context);
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         for (StatusBarNotification shown : manager.getActiveNotifications()) {

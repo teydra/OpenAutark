@@ -4,6 +4,9 @@
 // holds no page document says so and why (computer/tree.ts frameOnly) – for any read at least as deep as a plain one.
 
 import { test } from 'node:test';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { deviceTools, registerDeviceHandlers } from '../../../src/runtime/devices/tools.ts';
 import { ComputerService } from '../../../src/runtime/computer/service.ts';
@@ -71,13 +74,19 @@ function computerRig(answers: Record<string, (args: Record<string, unknown>) => 
     async idleSeconds() { return 60; },
   } as Host;
   const computer = new ComputerService({ host, supervisor: { spawn: () => { throw new Error('no processes in tests'); } }, resourcesDir: '/r', log: new MemoryLogger(), helper, platform: 'win32' });
-  const runCtx = { agent: agent('ag_lena', 'Lena'), runId: 'run_1', mode: 'computer', signal: new AbortController().signal, status() {} } as unknown as ToolContext;
+  const runCtx = { agent: agent('ag_lena', 'Lena'), runId: 'run_1', mode: 'computer', signal: new AbortController().signal, status() {}, services: { paths: { workspace: tmpdir() } } } as unknown as ToolContext;
   const all = new Map(computerTools(computer).map((tool) => [tool.name, tool]));
   const run = async (name: string, args: Record<string, unknown>) => {
     const out = (await all.get(name)!.run(args, runCtx)) as ToolOutput;
     return out.content.filter((part) => part.type === 'text').map((part) => (part as { text: string }).text).join('\n');
   };
-  return { run };
+  /** The text and the first image (base64) of the result. */
+  const runFull = async (name: string, args: Record<string, unknown>) => {
+    const out = (await all.get(name)!.run(args, runCtx)) as ToolOutput;
+    const image = out.content.find((part) => part.type === 'image') as { dataBase64: string } | undefined;
+    return { text: out.content.filter((part) => part.type === 'text').map((part) => (part as { text: string }).text).join('\n'), image: image?.dataBase64 };
+  };
+  return { run, runFull };
 }
 
 const FRAME = [
@@ -166,4 +175,68 @@ test('B-080 frameOnly: Chrome and Edge titles (Edge with its zero-width space), 
   assert.equal(frameOnly('Unbenannt - Google Chrome', `${frame}\n    - document [ref=e3]`), undefined, 'an unnamed document node counts');
   assert.equal(frameOnly('Google Chrome Hilfe.pdf - Adobe Acrobat', frame), undefined, 'a title that only mentions Chrome');
   assert.equal(frameOnly('Edge.docx - Word', frame), undefined);
+});
+
+// saveTo (23.1.123, feedback A43132D2): the picture the agent gets is kept as a file – exactly those bytes – for a window or a region only.
+test('computer.screenshot saveTo: refused for the whole screen, a non-.png path and a path outside write permission; no capture happens', async () => {
+  let shots = 0;
+  const rig = computerRig({ screenshot: () => { shots += 1; return { data: Buffer.from('x').toString('base64'), mime: 'image/png', width: 4, height: 2, x: 0, y: 0, srcWidth: 4 }; } });
+  assert.match(await rig.run('computer.screenshot', { saveTo: '/tmp/a.png' }), /saveTo needs a window or a region/);
+  assert.match(await rig.run('computer.screenshot', { display: 1, saveTo: '/tmp/a.png' }), /saveTo needs a window or a region/);
+  assert.match(await rig.run('computer.screenshot', { window: 7, saveTo: '/tmp/a.jpg' }), /saveTo must end in \.png/);
+  assert.equal(shots, 0);
+});
+
+test('computer.screenshot saveTo: writes exactly the returned picture (PNG asked from the helper), creates parent folders, names path and size', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'shot-'));
+  try {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3, 4, 5]);
+    const asked: Array<Record<string, unknown>> = [];
+    const rig = computerRig({ screenshot: (args) => { asked.push(args); return { data: bytes.toString('base64'), mime: 'image/png', width: 6, height: 3, x: 10, y: 20, srcWidth: 6 }; } });
+    const file = path.join(dir, 'evidence', 'deep', 'chart.png');
+    const { text, image } = await rig.runFull('computer.screenshot', { window: 7, saveTo: file });
+    assert.equal(asked.length, 1, 'one capture: the file is the returned picture, not a second one');
+    assert.equal(asked[0]!.format, 'png');
+    assert.deepEqual(await readFile(file), bytes);
+    assert.deepEqual(Buffer.from(image!, 'base64'), bytes);
+    assert.match(text, new RegExp(`Saved 6×3 PNG to ${file.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`));
+    await rig.run('computer.screenshot', { region: { x: 0, y: 0, width: 6, height: 3 }, saveTo: path.join(dir, 'evidence', 'r.png') });
+    assert.ok((await readFile(path.join(dir, 'evidence', 'r.png'))).equals(bytes));
+    await rig.run('computer.screenshot', { window: 7 });
+    assert.equal(asked[2]!.format, 'jpeg', 'without saveTo the picture stays the cheap JPEG');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('computer.screenshot: a window picture that is a screen copy (the window did not draw itself) says so, with or without saveTo', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'shot-'));
+  try {
+    let fromScreen = true;
+    const rig = computerRig({ screenshot: () => ({ data: Buffer.from('x').toString('base64'), mime: 'image/png', width: 6, height: 3, x: 0, y: 0, srcWidth: 6, ...(fromScreen ? { fromScreen: true } : {}) }) });
+    const sentence = 'The window did not draw itself, so this is a copy of the screen at its place – a window in front of it would show.';
+    const plain = await rig.run('computer.screenshot', { window: 7 });
+    assert.ok(plain.includes(`\n${sentence}`), 'one line of the result text');
+    const file = path.join(dir, 'w.png');
+    const saved = (await rig.run('computer.screenshot', { window: 7, saveTo: file })).split('\n');
+    assert.match(saved[0]!, /^Saved 6×3 PNG to /, 'the Saved line stays first');
+    assert.ok(saved.indexOf(sentence) > 0, 'the sentence follows it');
+    fromScreen = false;
+    assert.doesNotMatch(await rig.run('computer.screenshot', { window: 7, saveTo: file }), /did not draw itself/);
+    assert.doesNotMatch(await rig.run('computer.screenshot', { window: 7 }), /did not draw itself/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('computer.screenshot: a covered window whose picture is a screen copy says only the screen-copy line (the two would contradict)', async () => {
+  const rig = computerRig({ screenshot: () => ({ data: Buffer.from('x').toString('base64'), mime: 'image/png', width: 6, height: 3, x: 0, y: 0, srcWidth: 6, covered: true, fromScreen: true }) });
+  const text = await rig.run('computer.screenshot', { window: 7 });
+  assert.match(text, /did not draw itself/);
+  assert.doesNotMatch(text, /the picture is the window itself/);
+});
+
+test('computer.screenshot saveTo: its path is a write file of the gate (the verdicts match files.write in test/unit/security/tool-needs.test.ts), and the schema names the limits', () => {
+  const shot = byName.get('computer.screenshot')!;
+  assert.deepEqual([shot.needs?.files, shot.needs?.access, shot.needs?.gate], [['saveTo'], 'write', 'computer']);
+  const props = shot.inputSchema.properties as Record<string, { description?: string }>;
+  assert.match(props.saveTo!.description!, /only with window or region/);
+  assert.match(shot.description, /saveTo/);
+  assert.ok(shot.description.length < 500);
 });

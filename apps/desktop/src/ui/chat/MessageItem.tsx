@@ -31,7 +31,7 @@ import { fromBridgeOwner } from '../../shared/model/bridges.ts';
 import { isAutomaticSender, isExternalAgent } from '../../shared/model/external-agents.ts';
 import { isAgentNotice } from '../../shared/model/message-changes.ts';
 import { AgentAvatar, Icon } from '../lib/ui.tsx';
-import { agentMap, agentName } from '../lib/store.ts';
+import { agentMap, agentName, models } from '../lib/store.ts';
 import { taskTitle } from '../lib/chat-naming.ts';
 import { go } from '../lib/router.ts';
 import { fullDate, plainPreview, time } from '../lib/format.ts';
@@ -60,11 +60,12 @@ import { canSaveFrom, keysIn, keysLine, maskedBody, saveAsSecret } from './messa
 import { ReceiptMark } from './Receipt.tsx';
 import type { Receipt } from './receipts.ts';
 import { pendingOf, sendingText } from './pending-sends.ts';
-import { modelLimitOf, modelLimitTitle, modelMissedOf } from './model-limit.ts';
+import { modelLimitOf, modelLimitTitle, modelMissedOf, sizeLine } from './model-limit.ts';
+import { biggerModels } from '../lib/model-fit.ts';
 import { AgentModelPicker } from '../team/AgentModelPicker.tsx';
 import { can } from '../lib/session.ts';
 
-function Failure(props: { message: Message }) {
+function Failure(props: { message: Message; superseded?: boolean }) {
   const { message } = props;
   const [busy, setBusy] = useState(false);
   const retry = async () => {
@@ -78,16 +79,24 @@ function Failure(props: { message: Message }) {
   const missed = modelMissedOf(message);
   const pin = agent?.modelPolicy?.pin;
   const chosen = pin && pin !== 'auto' && pin !== message.meta.modelContextRejected ? modelShortName(pin) : undefined;
+  // the picker's own list (biggerModels, the catalog's word until it is opened): none big enough → the card sends to Settings instead
+  const bigger = required ? biggerModels(models.value, required, message.meta.modelContextRejected).length > 0 : true;
+  const size = sizeLine(message, models.value);
   if (required) return (
     <div class="message-failure model-limit state-failed">
       <div role="status">
         <strong><Icon name="warning-circle" size={14} />{modelLimitTitle(message)}</strong>
+        {size && <div>{size}</div>}
         {missed && <div>{missed}</div>}
-        <div>{canChoose ? `Pick ${missed ? 'another' : 'a bigger'} model – Autark retries with it.` : 'Ask for a bigger model, then press Retry.'}</div>
+        <div>{canChoose ? (bigger ? `Pick ${missed ? 'another' : 'a bigger'} model – Autark retries with it.` : 'No connected model is big enough.') : 'Ask for a bigger model, then press Retry.'}</div>
       </div>
       <div class="model-limit-actions">
-        {canChoose && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
-        <button type="button" class="text-button" disabled={busy} onClick={() => void retry()}>Retry</button>
+        {canChoose && bigger && <AgentModelPicker agent={agent} required={required} rejected={message.meta.modelContextRejected} label={chosen ?? 'Choose model'} className="button secondary small model-limit-pick" onPicked={() => void retry()} />}
+        {canChoose && !bigger && <button type="button" class="button secondary small model-limit-pick" onClick={() => go.settings('models')}>Add a bigger model</button>}
+        {(() => {
+          const stale = props.superseded && !bigger; // a newer card failed the same way and nothing bigger exists: Retry would fail again
+          return <button type="button" class="text-button" disabled={busy || stale} title={stale ? 'A newer try failed the same way. Add a bigger model first.' : undefined} onClick={() => void retry()}>Retry</button>;
+        })()}
       </div>
       {message.meta.error && <details><summary>Details</summary>{message.meta.error}</details>}
     </div>
@@ -171,7 +180,7 @@ function SendingLine(props: { message: Message }) {
   );
 }
 
-function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt }) {
+function MessageItemInner(props: { message: Message; suggested?: PickTag; receipt?: Receipt; superseded?: boolean }) {
   const { message } = props;
   const [editing, setEditing] = useState(false);
   const build = (open: MenuOpen) => messageMenu(message, open, { edit: () => setEditing(true) });
@@ -215,7 +224,7 @@ function MessageItemInner(props: { message: Message; suggested?: PickTag; receip
         {message.attachments.length > 0 && <AttachmentList attachments={message.attachments} conversationId={message.conversationId} message={human ? message : undefined} />}
         <SecretAttachments ids={message.meta.secrets} />
       </div>
-      {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} />}
+      {(message.state === 'failed' || message.state === 'stopped') && <Failure message={message} superseded={props.superseded} />}
       <Actions message={message} suggested={props.suggested} own={human} menu={build} receipt={props.receipt} />
     </article>
   );

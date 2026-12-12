@@ -24,13 +24,13 @@ import { TokenService } from '../pwa/tokens.ts';
 import { BridgeRepo } from '../bridges/repo.ts';
 import { decisionConnection } from '../decision/systemone.ts';
 import { isDecisionModelName } from '../models/catalog-merge.ts';
-import { embeddingChoice, embeddingLockNote } from '../models/embeddings.ts';
+import { embeddingChoice, embeddingLockNote, localState } from '../models/embeddings.ts';
 import { helperModel } from '../routing/helper-default.ts';
 import { resolvePin, routeOrder } from '../routing/pins.ts';
 import { factsLine, specialistKinds } from '../routing/model-facts.ts';
 import { availableEntries, modelAccess } from '../routing/pool.ts';
 import { RunRepo } from '../store/runs.ts';
-import { LOCAL_EMBEDDING_NAME, LocalEmbedder } from '../vectors/local-model.ts';
+import { localPossible } from '../vectors/local-model.ts';
 import { cleanLabel, holdState } from '../accounts/plan-hold.ts'; // B-080
 import { profileZone } from './time.ts';
 
@@ -89,13 +89,17 @@ function decisionWords(services: RuntimeServices): string {
 /** The embedding model vector.embed and vector.search use now (models/embeddings.ts). */
 function searchWords(services: RuntimeServices): string {
   const stored = useValue(services.settings.get().routing, 'embeddings');
-  if (stored === USE_OFF || stored === USE_AUTO) return 'off';
-  const possible = quiet(() => new LocalEmbedder({ dataDir: services.paths.data }).possible(), false);
+  if (stored === USE_OFF) return 'off';
+  const possible = quiet(() => localPossible(), false);
   const choice = embeddingChoice(services, possible);
-  if (choice?.kind === 'local') return `${LOCAL_EMBEDDING_NAME} on this PC`;
+  if (choice?.kind === 'local') {
+    const now = localState(quiet(() => services.paths.data, undefined), choice.model, stored === USE_AUTO || stored === USE_LOCAL);
+    return `${now.name} on this PC${now.note ? ` (${now.note})` : ''}`;
+  }
+  if (stored === USE_AUTO) return 'off (this PC cannot run a model)';
   if (choice) return onAccount(services, choice.model, choice.accountId, choice.provider);
   if (quiet(() => embeddingLockNote(services, possible), undefined)) return `${stored} is not used while paid use is off`;
-  return `${stored === USE_LOCAL ? LOCAL_EMBEDDING_NAME : stored} is not available now`;
+  return `${stored} is not available now`;
 }
 
 /** Both, read now without a route (a turn's router can differ for a moment, routing/helper-default.ts helperModel). */

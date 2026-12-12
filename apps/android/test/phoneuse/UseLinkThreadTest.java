@@ -147,7 +147,7 @@ public final class UseLinkThreadTest {
         check(!link.contains(" attach();") && !link.contains("{attach();")); // no direct attach() left anywhere
         // identity-sync P8: no second socket – the app's calls and the device's phoneUse.request go over the page's link
         check(!link.contains("WebSocketClient") && !link.contains("\"token\"") && link.contains("link.serve(\"phoneUse.request\", this::received);"));
-        check(link.contains("return running != null && running.link.linked() && running.steps.post(")); // p22: no link, no "sent" – Decline keeps ringing
+        check(!link.contains("public static boolean call(")); // p22: no fire-and-forget call – Decline waits for the PC's answer (IncomingCallsTest)
         check(link.contains("link.appCall(method, params, new PageLink.Answer()")); // every call goes through PageLink (its writes leave on its own thread)
         check(link.contains("if (stopped || !link.linked()) return;")); // a step for a link that ended sends nothing        // The precise 'off' answers the PC passes on to the AI stay as they are.
         check(link.contains("\"The person has not yet agreed to the phone-use disclosure in the app.\" : \"Phone use is off on this phone.\""));

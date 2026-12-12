@@ -206,3 +206,11 @@ test('agents.split_results {steps}: a working part\'s last commands, a failed on
   assert.equal((await r.call(results, { groupId, idx: 1, steps: 1 })).text, '### #1 A – still running\n- shell.exec: npm test (failed)');
   assert.ok((await r.call(results, { groupId: 'sgr_none', steps: 1 })).failed);
 });
+
+test('agents.split_results {steps}: the schema and its text agree – a number from 1 to 30', () => {
+  const results = splitTools.find((tool) => tool.name === 'agents.split_results')!;
+  const steps = (results.inputSchema.properties as Record<string, { type: string; minimum: number; maximum: number; description: string }>).steps!;
+  assert.deepEqual([steps.type, steps.minimum, steps.maximum], ['integer', 1, 30]);
+  assert.match(steps.description, /number/);
+  assert.match(steps.description, /\b30\b/);
+});

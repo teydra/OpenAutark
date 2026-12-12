@@ -5,7 +5,7 @@
 //   2. Another agent's ring for the person runs → this agent joins it ("Ava + Ben call"; two agents in one ring); a ring
 //      that already carries two agents → this one is queued and rings when that ring ends.
 //   3. One ring at a time per agent: an agent whose ring runs gets that ring's answer, not a second ring. No other limit
-//      (Stanislaus 09.12.2026: "Nein, natürlich nicht nur drei" – the 3-per-hour and 30-minute caps are gone).
+//      (the 3-per-hour and 30-minute caps are gone).
 //   4. Devices: the agent's list (ids, names or numbers from devices.list), else 'auto' = every phone + every PC the person
 //      used in the last 5 minutes (presence.ts); nobody at a PC and no phone → every PC.
 //   5. Loudness per device: the agent's alert, capped by the device's setting (Settings → Calls: sound / display / never),

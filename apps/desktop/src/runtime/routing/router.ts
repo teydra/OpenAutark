@@ -50,13 +50,13 @@ import { categoryLabel, resolveCategory } from './categories.ts';
 import { effectivePolicy } from './policies.ts';
 import { PIN_TEXT, pinProblem, resolvePin, routeOrder, settingsPin } from './pins.ts';
 import { BY_REQUEST, MODEL_REQUESTED, UNWEIGHED_TEXT, effortSource, modelAsked, startEffortBy } from './previous.ts';
-import { NO_MODEL_MESSAGE, askedMiss, cannotRun, missWhy, nothingFits } from './unfit.ts';
+import { NO_MODEL_MESSAGE, askedMiss, cannotRun, hasLiveAccount, missWhy, nothingFits } from './unfit.ts';
 import { buildPool, type PoolEntry } from './pool.ts';
 import { fastest, helperDefault, noteHelperRoute } from './helper-default.ts';
 import { workPlanOf } from './preference.ts';
 import { listPrice, marginalCost, scoreModel, strengthOf, tierRank, type CostMode, type Tier } from './score.ts';
 import { NEED_TEXT, NO_FIT_TEXT, needChoice, raisedText, stepUpEffort } from './need.ts';
-import { splitPolicy } from './split-route.ts';
+import { needsPolicy } from './split-route.ts';
 import { topTier } from './person-turn.ts';
 import { kindDefault, kindTier } from './kind.ts';
 import { isManager } from '../../shared/model/agent-kind.ts';
@@ -106,7 +106,7 @@ export class RouterImpl implements Router {
     const now = s.clock.now();
     const settings = s.settings.get().routing;
     const runtime = request.agent.id === SYSTEM_ID;
-    const policy = splitPolicy(effectivePolicy(s, request.agent), request);
+    const policy = needsPolicy(effectivePolicy(s, request.agent), request, settings.costMode);
     const category = resolveCategory(request.mode.category, request.text);
     const costMode: CostMode = policy.costMode ?? settings.costMode ?? 'balanced';
     const workPlan = runtime ? undefined : workPlanOf(s); // agent work prefers that plan; helpers stay on the helper default
@@ -179,6 +179,12 @@ export class RouterImpl implements Router {
     let failedPrice: number | undefined; // B-080: the list price of the first pin that cannot run now
     const tryPin = (pin: { modelId: string; source: keyof typeof PIN_TEXT; self?: true }, banded: boolean, only?: ReadonlySet<string>): RouteDecision | undefined => {
       const pinned = resolvePin(models, pin.modelId, order);
+      // 11.12.2026 (#620 leftover, Sara on 0.3.53): a pin none of whose accounts is switched on (all off, or removed) is no pin: normal
+      // routing, and no "pinned model unavailable" for the chat's card to keep saying "<model> did not run" in every new chat
+      if (pinned && !hasLiveAccount(s, pinned)) {
+        s.log.info('start model has no account switched on - normal routing', { agentId: request.agent.id, pin: pin.modelId, source: pin.source }); // nothing is replaced unseen (turn.ts)
+        return undefined;
+      }
       let why = pinned ? unusable(pinned) : 'unavailable';
       if (!why && (banded || pin.self) && pinned && !inBand(pinned)) why = 'policy';
       const usable = pinned && !why ? (pin.self ? candidates.runs(pinned)?.accounts ?? [] : accountsFor(pinned)) : [];
@@ -276,7 +282,7 @@ export class RouterImpl implements Router {
     // 5. Auto: the model I am on while it fits my kind – its tier, nothing else – and is not one I only stand on,
     //    an older version as its family's newest; else my kind's default. A part past its start stays where its session
     //    is; a fresh one that names no model starts on its origin's unless that is above what executing needs.
-    const lead = !request.split && isManager(request.agent, managedBy(s.org)); // a part executes
+    const lead = !request.split && !request.needs?.work && isManager(request.agent, managedBy(s.org)); // a part executes, and so does a turn that asks for a quick answer
     const newest = onModel ? candidates.entryFor(onModel) : undefined;
     const mine = newest ? ranked.find((entry) => entry.model.id === newest.model.id) : undefined;
     const tier = kindTier(pool, lead, costMode);

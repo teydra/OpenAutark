@@ -32,8 +32,8 @@ import { routesFor } from '../media/generate-route.ts';
 import type { GenerationKind } from '../media/providers/types.ts';
 import { GENERAL_MODE } from '../modes/service.ts';
 import { isDecisionModelName } from './catalog-merge.ts';
-import { LOCAL_EMBEDDING_NAME, LocalEmbedder } from '../vectors/local-model.ts';
-import { embeddingChoice, embeddingLockNote } from './embeddings.ts';
+import { localPossible } from '../vectors/local-model.ts';
+import { embeddingChoice, embeddingLockNote, localState } from './embeddings.ts';
 import { functionStatus } from './functions.ts';
 import { hearingLogin } from '../voice/hear-file.ts';
 import { listenerReady } from '../voice/listen-transcribe.ts';
@@ -154,10 +154,14 @@ function madeUse(s: RuntimeServices, use: ModelUse, stored: string, thisPc: bool
 }
 
 function embeddingsUse(s: RuntimeServices, stored: string): Resolved {
-  const possible = quiet(() => new LocalEmbedder({ dataDir: s.paths.data }).possible(), false);
-  if (stored === USE_OFF || stored === USE_AUTO) return { ...OFF, thisPc: possible }; // nothing chosen: finding goes by words
+  const possible = quiet(() => localPossible(), false);
+  if (stored === USE_OFF) return { ...OFF, thisPc: possible };
   const choice = quiet(() => embeddingChoice(s, possible), undefined);
-  if (choice?.kind === 'local') return { kind: 'this-pc', modelId: USE_LOCAL, name: LOCAL_EMBEDDING_NAME, thisPc: possible };
+  if (choice?.kind === 'local') {
+    const auto = stored === USE_AUTO || stored === USE_LOCAL;
+    return { kind: 'this-pc', modelId: auto ? USE_AUTO : choice.model, thisPc: possible, ...localState(s.paths.data, choice.model, auto) };
+  }
+  if (stored === USE_AUTO) return { ...OFF, thisPc: possible }; // this PC cannot run a model: finding goes by words
   if (choice?.kind === 'http') {
     const account = quiet(() => s.accounts.get(choice.accountId), undefined);
     const modelId = `${account ? modelOwner(account, quiet(() => s.settings.get().providers, undefined)) : choice.provider}:${choice.model}`;

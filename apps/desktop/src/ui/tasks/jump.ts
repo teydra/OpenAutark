@@ -49,9 +49,10 @@ export function openTaskInChat(task: Pick<TaskView, 'conversationId' | 'messageI
 /**
  * After the person answered a permission ask (its row notes the room that asked, tasks/approval-todo.ts): that room
  * opens, because the agent's answer arrives there (09.12.2026: a first-day user stayed on "Done · Allow once"). Nothing
- * for every other to-do, or when that room is on screen already. Rule (Vera 09.12.2026): only an answer in the ask's own
- * view calls this (TodoWidget, drawn in TaskFacts/TaskStart); lists – Tasks page, Waiting on you, Settings › Security –
- * stay where they are, so three waiting asks are answered one after another.
+ * for every other to-do, or when that room is on screen already (the card in the chat itself, chat/HeldStep.tsx). The
+ * ask's own view (TodoWidget, drawn in TaskFacts/TaskStart) and its row on the Tasks page (TodoRow, 11.12.2026 task
+ * 24.1.16: after "Allow once" there a tester stayed in Tasks, two taps from her chat) call this; Waiting on you and
+ * Settings › Security stay where they are.
  */
 export function openAskedIn(taskId: string): void {
   const room = taskViews.peek().get(taskId)?.ledger?.askedIn;

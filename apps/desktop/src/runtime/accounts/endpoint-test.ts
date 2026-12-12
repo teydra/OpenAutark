@@ -15,6 +15,7 @@ import { endpointFor, HttpEngineError, LOCAL_PROVIDERS } from '../engines/http/c
 import { WorkforceError } from '../../shared/errors.ts';
 import { engineFor } from './candidates.ts';
 import { handleId, handleValue, mustFit, type SecretPort } from './connect.ts';
+import { providerQuote } from './failure.ts';
 import { paidAllowed, paidCause, type PaidSettings } from './paid-lock.ts';
 import { testTurn, TRY_TIMEOUT_MS } from './test-turn.ts';
 import type { ChatModel } from '../routing/test-model.ts';
@@ -86,11 +87,11 @@ export async function testEndpoint(input: EndpointTestInput, deps: EndpointTestD
 function failedText(model: string, result: EngineTurnResult, keyed: boolean): string {
   const error = result.error;
   if (!error) return `${model} answered the test message with nothing – try again in a moment.`;
-  const said = typeof error.details?.providerSaid === 'string' ? error.details.providerSaid : undefined;
+  const quote = providerQuote(error.details);
   const advice = !keyed ? error.message
     : error.code === 'rate_limited' ? KEY_LIMITED
     : error.code === 'forbidden' || error.code === 'bad_request' ? KEY_REFUSED : error.message;
-  const refused = keyed && (error.code === 'forbidden' || error.code === 'bad_request' || !!said);
+  const refused = keyed && (error.code === 'forbidden' || error.code === 'bad_request' || !!quote);
   const outcome = refused ? 'the provider rejected' : 'Autark could not complete';
-  return `The model list loaded, but ${outcome} a test message to ${model}. ${advice}${said ? ` The provider said: “${said}”` : ''}`;
+  return `The model list loaded, but ${outcome} a test message to ${model}. ${advice}${quote ? ` ${quote}` : ''}`;
 }

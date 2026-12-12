@@ -7,7 +7,8 @@
 // server or a PC went away and, when a try fails, with backoff per PC – the one waiting rule (phoneuse/Again): the FRONT
 // pace while the app is in front (0.5 s … 2 s, front(); owner 27.11.2026: it reconnects fast by itself), the LINK pace
 // behind (1 s … 30 s); a PC that comes online is tried at once unless its channels keep dying – PcLinks.cameOnline –, and hands the page's frames (PageLink, identity-sync P8:
-// the one frame set, no streams) the channel the page uses (PcLinks: the first one up – owner 27.11.2026, no PC picker; the
+// the one frame set, no streams) the channel the page uses (PcLinks: the first one up that is not behind – owner 27.11.2026, no PC picker; 11.12.2026: a PC
+// whose welcome names a lower link protocol than another linked PC's is behind, the page moves off it by itself; the
 // page takes it as soon as it is up, not after the round's other PCs); when that PC drops, the page moves to another
 // channel at once. A PC below FRAMES_PROTOCOL (an older Autark) gives no channel: "Update Autark on <PC>"; a PC newer than
 // this app links with says so in a {t:'floor'} frame before it closes: "This app is older than <PC> – update it" (floor(),
@@ -189,6 +190,32 @@ public final class PhoneConnection {
      *  that has not refused in this connection; when every linked PC refused, the page stays where it is ('Not paired'). */
     public void refused() {
         if (links.refuse(links.usedPc())) nudge();
+    }
+
+    /** How long the page stays pinned to the PC that rang (PcLinks.want): the answer, a link flap in it and the media leg's set-up. */
+    static final long PIN_MS = 60_000;
+
+    /** The fingerprint of the PC with this company device id, or null (this phone does not pin it). */
+    private String fingerprintOf(String deviceId) {
+        String fp = null;
+        for (Pc pc : paired.pcs) if (deviceId.equals(pc.deviceId)) fp = pc.fingerprint;
+        return fp;
+    }
+
+    /** True when this phone pins the PC with this company device id (the page can ride it). */
+    public boolean knows(String deviceId) { return fingerprintOf(deviceId) != null; }
+
+    /** 21.1.69: a ring is answered by the PC that rang (its company device id) – only that one holds the call live. The page is
+     *  pinned to it for PIN_MS: it goes there as soon as that PC's channel is open and returns when that channel comes back
+     *  after a flap. True when the page's frames ride that PC's open channel now; false: not yet (or this phone has no such
+     *  PC – knows() says), the caller asks again. */
+    public boolean pageTo(String deviceId) {
+        String fp = fingerprintOf(deviceId);
+        if (fp == null) return false;
+        links.want(fp, System.currentTimeMillis() + PIN_MS);
+        synchronized (pageGate) { if (shown != null && !shown.isClosed() && fp.equals(shownPc)) return true; }
+        nudge();
+        return false;
     }
 
     /** Try now instead of after the pause. */
@@ -467,7 +494,7 @@ public final class PhoneConnection {
 
     /** A channel to `fp` is kept from now on (the loop's openChannel; host tests set one up the same way). */
     void adopt(String fp, PeerChannel channel) {
-        synchronized (lock) { links.put(fp, channel); }
+        synchronized (lock) { links.put(fp, channel, System.currentTimeMillis(), channel.peerProtocol()); } // the PC's protocol decides whether it is behind (PcLinks.pick)
     }
 
     /** The loop's settle() with the current pairing, for host tests that drive the page's channel without the loop. */

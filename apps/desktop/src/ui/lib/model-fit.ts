@@ -11,3 +11,16 @@ export const NEVER = -0.95;
 export function isChatModel(model: ModelInfo): boolean {
   return !model.functions?.length && (model.strengths?.chat ?? 0) > NEVER;
 }
+
+/**
+ * The models the "too small" card can offer for a task of `required` tokens – the one list the model picker shows and the card's
+ * "Add a bigger model" reads. Not the model that was too small; one that names no window stays. `can` (RPC models.runnable) narrows it
+ * to what the router could run now; without it the catalog's word stands.
+ */
+export function biggerModels(all: readonly ModelInfo[], required: number, rejected: string | undefined, can?: { runs: readonly string[]; paid: readonly string[] }): ModelInfo[] {
+  return all.filter((model) => {
+    const limit = model.caps.contextTokens;
+    const runs = !can || can.runs.includes(model.id) || can.paid.includes(model.id);
+    return model.available && isChatModel(model) && runs && model.id !== rejected && model.caps.tools !== false && (limit === undefined || limit >= required);
+  });
+}

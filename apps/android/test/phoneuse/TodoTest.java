@@ -130,7 +130,7 @@ public final class TodoTest {
         // 9.12.2026: the app's own words (bubble, call screen, call notices) are in the app's language – English, like the rest of it –
         // never the Autark profile's (that is what agents speak and how dictation hears) and never the phone's
         String base = "app/src/main/java/com/teydralab/autark/android/";
-        for (String file : new String[] {"CallNotice.java", "KeepAlive.java", "phoneuse/AskNotice.java",
+        for (String file : new String[] {"KeepAlive.java", "phoneuse/AskNotice.java",
                 "phoneuse/BubblePick.java", "phoneuse/BubbleSettings.java", "phoneuse/Dictation.java", "phoneuse/TodoButton.java",
                 "phoneuse/UseBubble.java", "phoneuse/UseDisclosure.java"}) {
             String text = source(base + file);

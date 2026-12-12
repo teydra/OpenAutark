@@ -32,7 +32,9 @@ export function speechAsTts<T extends string>(use: T): Exclude<T, 'speech'> | 't
 export const USE_AUTO = 'auto';
 /** A media use (or embeddings) turned off. */
 export const USE_OFF = 'off';
-/** This PC's own model, as a stored value (embeddings; tts: the local voice). */
+/** This PC's own models of the search by meaning, as stored values ("auto" takes one by the PC's RAM); runtime/vectors/local-catalog.ts holds them. */
+export const EMBEDDING_PICKS = ['standard', 'small'] as const;
+/** This PC's own model, as a stored value (tts: the local voice; embeddings: an older settings file's word for "auto"). */
 export const USE_LOCAL = 'local';
 /** A plan login that makes a use's media itself; `source` names it in a result's note ("Made with <source> instead."). */
 export interface UseLogin { value: 'codex' | 'antigravity'; label: string; hint: string; source: string }
@@ -40,12 +42,11 @@ export interface UseLogin { value: 'codex' | 'antigravity'; label: string; hint:
 export const LOGIN_CHOICES: Readonly<Partial<Record<ModelUse, readonly UseLogin[]>>> = {
   image: [
     { value: 'codex', label: 'GPT Image', hint: 'On the ChatGPT plan', source: 'the ChatGPT plan' },
-    // Temporarily unavailable: the image tool cannot yet be safely confined in installed builds.
   ],
   stt: [{ value: 'antigravity', label: 'Gemini transcription', hint: 'On the Google Antigravity login', source: 'Google Antigravity' }],
 };
 export const loginChoice = (use: ModelUse, value: string) => LOGIN_CHOICES[use]?.find((choice) => choice.value === value);
-/** A login in one line: "Gemini image on the Google Antigravity login". */
+/** A login in one line: "Gemini transcription on the Google Antigravity login". */
 export const loginName = (login: Pick<UseLogin, 'label' | 'hint'>): string => `${login.label} ${login.hint.replace(/^On/, 'on')}`;
 /** routing.stt: the ChatGPT plan's dictation (voice/plan-transcribe.ts) – also what "auto" takes first while a plan login is here. */
 export const PLAN_DICTATION = 'codex';
@@ -117,7 +118,7 @@ export const USE_ABOUT: Readonly<Record<ModelUse, string>> = {
   video: 'Makes videos',
   music: 'Makes music and songs',
   sound: 'Makes sound effects',
-  embeddings: 'Finds files and memory by meaning – without a model, by words',
+  embeddings: 'Finds files and memory by words and meaning',
 };
 
 /** The settings change one value of a use makes (routing.<use>, for speech and voice also the voice keys; a local model not on this PC yet: its download). */

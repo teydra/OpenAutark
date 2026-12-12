@@ -27,6 +27,7 @@ import { toastError } from '../lib/toasts.ts';
 import { Spinner } from '../lib/ui.tsx';
 import { answersFor } from './model-tag-view.ts';
 import { MessageItem, StatusGroup } from './MessageItem.tsx';
+import { supersededCards } from './model-limit.ts';
 import { catchUp, isNew, type CatchUpStart } from './catch-up.ts';
 import { burstLineFor, groupRows, rowHas, type Row } from './message-rows.ts';
 import { NewPill, UnreadDivider } from './UnreadDivider.tsx';
@@ -234,6 +235,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
   const divider = () => <UnreadDivider key="unread-divider" count={info!.count} />;
   const members = conversationMap.value.get(conversationId)?.members ?? [];
   const answers = answersFor(rows); // a reply → the pick on the person's line it answers (answeredTag)
+  const replaced = supersededCards(rows.flatMap((row) => (row.kind === 'message' ? [row.message] : []))); // "too small" cards a newer one has replaced
   for (const row of rows) {
     if (info && rowHas(row, info.dividerBefore)) nodes.push(divider());
     const held = row.kind === 'message' ? receipts[row.message.id] : undefined;
@@ -241,7 +243,7 @@ export function MessageList(props: { conversationId: string; loading: boolean; s
     nodes.push(row.kind === 'call'
       ? <CallTranscript key={row.callId} messages={row.messages} />
       : row.kind === 'message'
-      ? <MessageItem key={row.message.id} message={row.message} suggested={answers.get(row.message.id)} receipt={receipt} />
+      ? <MessageItem key={row.message.id} message={row.message} suggested={answers.get(row.message.id)} receipt={receipt} superseded={replaced.has(row.message.id)} />
       : <StatusGroup key={row.messages[0].id} messages={row.messages} />);
   }
 
