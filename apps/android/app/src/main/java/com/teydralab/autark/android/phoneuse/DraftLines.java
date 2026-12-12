@@ -576,6 +576,8 @@ final class DraftLines {
             Map<String, Object> json = Json.object(new String(Files.readAllBytes(state.toPath()), StandardCharsets.UTF_8));
             String clientId = Json.str(json, "clientId");
             if (clientId == null || clientId.isEmpty()) return null;
+            String folderId = dir.getName().substring(PREFIX.length()); // a rehome cut off after its rename: the folder names the line
+            if (!clientId.replaceAll("[^A-Za-z0-9_-]", "_").equals(folderId)) clientId = folderId;
             Line line = new Line(clientId, Json.str(json, "place"));
             String text = Json.str(json, "text");
             line.text = text == null ? "" : text;
