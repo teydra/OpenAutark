@@ -64,11 +64,29 @@ public final class BubbleCaretTest {
         check(!body.contains("field.getText().length()") && body.contains("field.setSelection(BubbleCaret.at(start, length), BubbleCaret.at(end, length))"),
                 "the bubble's caret follows BubbleTyping's, not the end");
         check(!typing.contains("setSelection(typing.input.length())"), "set() no longer moves the caret to the end");
-        check(typing.contains("typing.input.setSelection(BubbleCaret.at(at, next.length()))"), "set() puts the caret where it is told");
+        check(typing.contains("typing.input.setSelection(BubbleCaret.at(at, typing.input.length()))"), "set() puts the caret where it is told, inside the field's own text");
+        longDraft(typing);
         check(typing.contains("public void afterTextChanged(Editable now) { mirror(); }")
                 && typing.contains("protected void onSelectionChanged(int start, int end) { super.onSelectionChanged(start, end); mirror(); }"),
                 "each text or caret change is mirrored");
         check(typing.contains("field.typed(now.getText().toString(), now.getSelectionStart(), now.getSelectionEnd())"), "the mirror carries the caret");
+    }
+
+    /** 12.12.2026, S23 0.3.55: a 42,442-character dictated draft opened the typing field, an 8000 LengthFilter kept 8000 of
+     *  it and setSelection(42442) threw – the app died with the draft. The field takes any length, and every caret set on it
+     *  is clamped to the field's own length, never to the length it was asked to hold. */
+    private static void longDraft(String typing) {
+        check(!typing.contains("new InputFilter.LengthFilter") && !typing.contains("setFilters("), "the typing field cuts nothing");
+        check(!typing.contains("input.setSelection(caret);"), "the start caret is not set unclamped");
+        check(typing.contains("input.setSelection(BubbleCaret.at(caret, input.length()));"), "the start caret is clamped to the field");
+        int sets = 0;
+        for (int at = typing.indexOf(".setSelection("); at >= 0; at = typing.indexOf(".setSelection(", at + 1)) {
+            sets++;
+            String call = typing.substring(at, typing.indexOf(';', at));
+            check(call.contains("BubbleCaret.at(") && call.contains("input.length()"), "every caret set is clamped to the field's own length: " + call);
+        }
+        check(sets == 3, "the three caret sets (begin, set, caret): " + sets);
+        check(BubbleCaret.at(42_442, 8000) == 8000 && BubbleCaret.at(42_442, 42_444) == 42_442, "a caret past a shorter text lands at its end");
     }
 
     /** Dictated words while typing go in at the caret, not at the end with a jump. */

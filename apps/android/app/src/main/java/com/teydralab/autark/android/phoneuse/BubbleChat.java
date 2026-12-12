@@ -10,7 +10,9 @@
 // line with the draft's shots before a call (shotsLine). The head and the hold say where a send goes (destination). Each shot is named for the agent, which reads "[Image: <name>]" with the
 // picture: SHOT. The plus menu's files (task_r0y9wcex) go with the same task after the shots, named for the agent too: a
 // photo as PHOTO, a recording as "Audio recording, <length>.m4a" (sound, not words), a picked file by its own name.
-// Pure, so a host test pins it.
+// The words go whole: the phone keeps no length cap of its own (12.12.2026: an 8000 cap cut a 42,000-character dictation);
+// the PC's one limit (desktop shared/model/task-center.ts LINE_TEXT_MAX) refuses a longer line, and a refused send comes back
+// into the bubble's field with its words (TodoButton.holdToPanel). Pure, so a host test pins it.
 // Never: Android classes, or a chat line for a send from the to-do bubble – that is a task. The line written into the use
 // bubble while an agent uses the phone is no chat line either: it is one phoneUse.line for the run that holds the phone.
 package com.teydralab.autark.android.phoneuse;
@@ -25,8 +27,7 @@ final class BubbleChat {
 
     /** The image name the agent reads (Konrad 26.11.: the hint is this sentence, not "a line on the Tasks page"). */
     static final String SHOT = "Screenshot of the page the person was on when asking";
-    /** tasks.addLine's limits: the text, the client id. */
-    static final int TEXT_MAX = 8000;
+    /** tasks.addLine's limit for the client id (the text has none here: see the header). */
     static final int CLIENT_ID_MAX = 100;
 
     /** The name of shot `index` (1 …): the sentence, a number from the second on. */
@@ -93,7 +94,7 @@ final class BubbleChat {
     static Map<String, Object> line(String chatId, String words, String clientId) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("conversationId", chatId);
-        params.put("body", words.length() > TEXT_MAX ? words.substring(0, TEXT_MAX) : words);
+        params.put("body", words);
         params.put("clientId", "bubble:" + clientId);
         params.put("via", FROM);
         return params;
@@ -111,20 +112,20 @@ final class BubbleChat {
 
     /** phoneUse.line: the person's line for the exact run that holds the phone (the PC tells it to that running turn at once,
      *  no chat line). `job` is the run id the bubble showed, `id` the outbox entry's durable client id (the PC answers a repeat
-     *  with the first, so a resend after a lost answer delivers once), `text` trimmed and at most TEXT_MAX. */
+     *  with the first, so a resend after a lost answer delivers once), `text` trimmed and whole. */
     static Map<String, Object> holdLine(String job, String words, String clientId) {
         String text = words.trim();
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("job", job);
         params.put("id", clientId);
-        params.put("text", text.length() > TEXT_MAX ? text.substring(0, TEXT_MAX) : text);
+        params.put("text", text);
         return params;
     }
 
     /** The PC's call that takes a line for a run (see holdLine). */
     static final String HOLD_LINE = "phoneUse.line";
 
-    /** tasks.addLine's params: the person's words (at most TEXT_MAX), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
+    /** tasks.addLine's params: the person's words (whole), the post's client id, the uploaded files {fileId, name} on the first to-do, from the phone. */
     static Map<String, Object> addLine(String text, String clientId, List<String[]> attachments) {
         Map<String, Object> params = addLineAsBefore(text, clientId, attachments);
         params.put("from", FROM);
@@ -135,7 +136,7 @@ final class BubbleChat {
     static Map<String, Object> addLineAsBefore(String text, String clientId, List<String[]> attachments) {
         Map<String, Object> params = new LinkedHashMap<>();
         String words = text == null ? "" : text;
-        params.put("text", words.length() > TEXT_MAX ? words.substring(0, TEXT_MAX) : words);
+        params.put("text", words);
         params.put("clientId", clientId.length() > CLIENT_ID_MAX ? clientId.substring(0, CLIENT_ID_MAX) : clientId);
         List<Map<String, Object>> files = new ArrayList<>();
         for (String[] file : attachments) {

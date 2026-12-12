@@ -175,6 +175,12 @@ final class TodoButton {
         thread.setDaemon(true);
         return thread;
     });
+    /** The draft's writes to the disk (BubbleDraft): their own thread, so a slow upload never holds the person's words back. */
+    private final ExecutorService draftWork = Executors.newSingleThreadExecutor(job -> {
+        Thread thread = new Thread(job, "autark-todo-draft");
+        thread.setDaemon(true);
+        return thread;
+    });
     // A slow link/upload must never make a send capture a later page.
     private final ExecutorService sendCapture = Executors.newSingleThreadExecutor(job -> {
         Thread thread = new Thread(job, "autark-todo-send-shot");
@@ -264,8 +270,11 @@ final class TodoButton {
     private UseLink languageFor;
     private long languageAt; // when the profile language was last asked (SpeechLang.due)
     private boolean busy;
-    /** The text while the window is gone (the link paused); never stored anywhere else. */
+    /** The text while the window is gone (the link paused), and its caret (-1: the end); on the disk too (kept, BubbleDraft). */
     private String draft = "";
+    private int draftCaret = -1;
+    /** The draft on the phone's disk as it changes (12.12.2026: a long dictation died with the app); read back at start(). */
+    private final BubbleDraft kept;
     private boolean closed;
 
     /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden. */
@@ -341,6 +350,7 @@ final class TodoButton {
         this.keyguard = (KeyguardManager) service.getSystemService(Context.KEYGUARD_SERVICE);
         this.power = (PowerManager) service.getSystemService(Context.POWER_SERVICE);
         this.outbox = new Outbox(new File(service.getFilesDir(), Outbox.FOLDER));
+        this.kept = new BubbleDraft(outbox, draftWork);
     }
 
     /** Shows while this phone is paired, from now on (the main thread). */
@@ -348,6 +358,13 @@ final class TodoButton {
         UseLink.onLinked(onLink);
         DotCall.PHONE.watch(onCall);
         callChanged(); // a bubble that starts again during a call picks it up
+        Outbox.Draft before = kept.restore(); // the words of a bubble the app lost (a crash, an OS kill, an update) come back
+        if (before != null && field == null && draft.isEmpty()) {
+            draft = before.text;
+            draftCaret = before.caret;
+            headDevice = before.device; // a draft keeps its recipient (BubbleTarget) – in its own company only (refreshHead)
+            headId = before.recipient;
+        }
         IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_OFF);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_USER_PRESENT);
@@ -370,6 +387,7 @@ final class TodoButton {
         work.shutdownNow();
         sendCapture.shutdownNow();
         quickWork.shutdownNow();
+        draftWork.shutdown(); // a write under way still ends; the draft stays on the disk for the next start
         main.post(() -> {
             closed = true;
             draftEpoch++;
@@ -622,6 +640,7 @@ final class TodoButton {
         removeBin();
         if (root == null) return;
         draft = field == null ? "" : field.getText().toString(); // a pause of the link (or hiding) keeps what the person typed
+        draftCaret = field == null ? -1 : field.getSelectionEnd();
         try { windows.removeView(root); } catch (RuntimeException ignored) { /* already gone */ }
         root = null;
         params = null;
@@ -1212,7 +1231,7 @@ final class TodoButton {
 
     /** Keep the words and the line in the panel (a hold that did not go out, an entry Autark refused); Send captures the page again. */
     private void holdToPanel(String words, String note) {
-        if (root == null) { draft = SpokenAudio.join(draft, words); return; } // the window is gone (the lock): the draft keeps the words
+        if (root == null) { draft = SpokenAudio.join(draft, words); keepDraft(); return; } // the window is gone (the lock): the draft keeps the words
         if (!words.isEmpty() && field != null) {
             String now = field.getText().toString().trim();
             setText(now.isEmpty() ? words : now + " " + words);
@@ -1330,12 +1349,14 @@ final class TodoButton {
             return false;
         });
         field.setText(draft);
+        if (draftCaret >= 0) field.setSelection(BubbleCaret.at(draftCaret, field.length()));
         draft = "";
+        draftCaret = -1;
         // a line more or less of text moves the panel's top, not the send button (keepSend)
         field.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
-            @Override public void afterTextChanged(android.text.Editable now) { keepSend(); }
+            @Override public void afterTextChanged(android.text.Editable now) { keepSend(); keepDraft(); }
         });
         input.addView(field, new LinearLayout.LayoutParams(0, -2, 1));
         mic = icon(R.drawable.ic_todo_mic, german ? "Diktieren" : "Dictate", this::dictate);
@@ -1592,6 +1613,7 @@ final class TodoButton {
         headId = id;
         headTitle = title;
         headGone = false;
+        keepDraft(); // the draft keeps this recipient after a restart too
         String idKey = BubbleTarget.idKey(device);
         if (idKey != null) place.edit().putString(idKey, id).putString(BubbleTarget.nameKey(device), title).apply();
         grow(pick, false);
@@ -2215,7 +2237,7 @@ final class TodoButton {
         } else if (!text.isEmpty()) {
             String now = window ? field.getText().toString() : draft;
             String next = SpokenAudio.join(now, text);
-            if (window) setText(next); else draft = next;
+            if (window) setText(next); else { draft = next; keepDraft(); }
         }
         boolean kept = keepAudio(take.held());
         say(problem != null ? problem : kept ? heldLine() : text.isEmpty() ? (german ? "Nichts verstanden." : "Didn't catch that.") : null);
@@ -2579,9 +2601,21 @@ final class TodoButton {
         post.clear();
         thumbs.clear();
         draft = "";
+        draftCaret = -1;
         if (field != null) setText("");
         if (strip != null) renderStrip();
         refreshHead(); // no draft now: the head follows the phone's call target again
+        keepDraft(); // empty: its file goes
+    }
+
+    /** The draft as it is now goes to the phone's disk (BubbleDraft, off this thread): the field's text and caret, else the
+     *  text kept while the window is gone; with the recipient it keeps. Empty: the file goes. Not once the bubble closed –
+     *  its teardown must not overwrite the words kept for the next start. */
+    private void keepDraft() {
+        if (closed) return;
+        String text = field != null ? field.getText().toString() : draft;
+        int caret = field != null ? field.getSelectionEnd() : draftCaret;
+        kept.changed(text, caret, headDevice, headId);
     }
 
     /** An AI tap on Send or Call stays the person's. */

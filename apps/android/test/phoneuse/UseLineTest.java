@@ -60,10 +60,10 @@ public final class UseLineTest {
         check(round.sent.size() == 1 && "line".equals(round.sent.get(0).kind) && new Outbox(root).isEmpty(), "delivered and gone");
         Map<String, Object> hold = BubbleChat.holdLine("run_a", "  words \n", "cid");
         check("words".equals(hold.get("text")) && "cid".equals(hold.get("id")) && "run_a".equals(hold.get("job")), "the text goes trimmed");
-        check(((String) BubbleChat.holdLine("run_a", "x".repeat(200_000), "id").get("text")).length() == BubbleChat.TEXT_MAX, "never more than the PC takes");
+        check(((String) BubbleChat.holdLine("run_a", "x".repeat(42_442), "id").get("text")).length() == 42_442, "a long dictated line goes whole (12.12.2026): the PC's one limit decides, not a cut here");
         check("To: Agent A".equals(BubbleChat.destination(false, "Agent A")) && "An: Agent A".equals(BubbleChat.destination(true, "Agent A")), "the empty field names who reads");
         Map<String, Object> longest = BubbleChat.line("ch_a", "x".repeat(200_000), "id");
-        check(((String) longest.get("body")).length() < 200_000, "never more than a send takes");
+        check(((String) longest.get("body")).length() == 200_000, "the words go whole: a PC that takes less refuses, and the words come back into the field");
     }
 
     /** The wire as TodoButton.wire builds it: a refused code is final only where Outbox.forGood(method, code) says so. */

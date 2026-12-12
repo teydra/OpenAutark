@@ -89,7 +89,7 @@ public final class ShotWaitTest {
         String hide = source("app/src/main/java/com/teydralab/autark/android/phoneuse/ShotHide.java");
         check(hide.contains("registerFrameCommitCallback") && hide.contains("COMMIT_LIMIT_MS") && hide.contains("SETTLE_MS"), "ShotHide waits for the frame commit, with a limit");
         check(todo.contains("input.setGravity(Gravity.BOTTOM)") && !todo.contains("input.setGravity(Gravity.CENTER_VERTICAL)"), "plus, mic and send sit at the bottom of the input row");
-        check(todo.contains("private void keepWhole() { keepSend(); }") && todo.contains("afterTextChanged(android.text.Editable now) { keepSend(); }"), "text changes and menu/strip changes keep the send button");
+        check(todo.contains("private void keepWhole() { keepSend(); }") && todo.contains("afterTextChanged(android.text.Editable now) { keepSend(); keepDraft(); }"), "text changes and menu/strip changes keep the send button");
         int say = todo.indexOf("private void say(String text)");
         check(todo.substring(say, todo.indexOf("private void setBusy", say)).contains("keepSend();"), "the status line is followed by keepSend");
         check(!todo.contains("Bildschirmfreigabe") && !todo.contains("screen access"), "the failure line names no screen sharing (there is none on this path)");
