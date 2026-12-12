@@ -39,8 +39,6 @@ import { liveSyncOf } from '../../devices/sync/live.ts';
 import { moveRefused } from '../../agents/move.ts'; // Umzug 21.11.2026
 import '../../../shared/api/methods-log.ts'; // agents.log (module augmentation)
 import type { HandlerContext, HandlerTable } from '../table.ts';
-import { contextPrincipal } from '../../context/principal.ts';
-import { capturesOf } from '../../context/request-capture.ts';
 import { ownAgent } from '../../security/rpc-needs.ts';
 import { actorOf, personOf, stillHere, type Actor } from '../actor.ts';
 import { isHumanActor, isPersonId } from '../../../shared/model/people.ts';
@@ -110,14 +108,10 @@ export function register(table: HandlerTable): void {
       revision: { type: 'integer', minimum: 1 }, block: { type: 'integer', minimum: 0 },
       offset: { type: 'integer', minimum: 0 }, query: { type: 'string', maxLength: 200 },
     },
-  } }, (params, ctx) => {
-    // Not an owner rule: the person reads every agent's request, an agent only its own, during its own turn (principal.ts).
-    const target = id(input(params));
-    const principal = contextPrincipal({ caller: ctx.scope, target, liveRunsOf: (agentId) =>
-      ctx.services.dispatcher.activity().flatMap((live) => (live.agentId === agentId ? ctx.services.runs.get(live.runId) ?? [] : [])) });
-    if (principal === undefined) throw new WorkforceError('forbidden', 'The person reads this; an agent only its own, during its own turn.');
-    ctx.services.org.require(target);
-    return capturesOf(ctx.services.db).inspect(principal, params);
+  } }, () => {
+    // 0P must bind callers to a trusted principal (and agent callers to their exact run). A local role, a proof of
+    // agent identity or the dispatcher's live set cannot provide that attribution. Keep this door closed until then.
+    throw new WorkforceError('forbidden', 'Context reads require authenticated run attribution.');
   });
   table.add('agents.instructions', { agent: 'setup', person: 'ceo', params: {
     type: 'object',

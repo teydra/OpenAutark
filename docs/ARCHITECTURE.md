@@ -1002,8 +1002,9 @@ rewords every scheduled message – an agent's too, still posted under its name 
 * **What was really sent** (B-066; the Context view): the latest main-lane request of each agent, per principal, stays in
   this runtime's memory only (`context/request-capture.ts`: secrets masked, the newest ones within 64 MiB / 256 entries;
   gone at a restart, with the agent's archive and with the person's removal; no file, log or sync). Context at the bottom
-  of an agent's profile shows it (`agents.contextInspect`: the person, or the agent itself during its own turn –
-  `context/principal.ts`); where the exact request is not available the record says so. What an agent did on its turns is
+  of an agent's profile is its viewer; where the exact request is not available the record says so. Runs without an
+  attributed principal are not captured (`context/principal.ts`), and `agents.contextInspect` denies all production reads
+  until Rebuild A's authenticated run attribution (0P) can establish the caller's authority. What an agent did on its turns is
   in the activity log (Team › agent › Show work, `agents.log` / `runs.items`, the `agents.log` tool).
   Engines add their own text around ours (Claude's prefix and tool
   descriptions, Codex's skills and multi-agent notes and the person's `~/.codex/AGENTS.md`); our prose was about 15 %

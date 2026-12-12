@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { contextPrincipal } from '../../../src/runtime/context/principal.ts';
-import type { ClientScope } from '../../../src/shared/api/protocol.ts';
 import { attemptWithClaudeTap, startClaudeTap } from '../../../src/runtime/context/claude-tap.ts';
 import { capturesOf, evictRemoved, RequestCaptures } from '../../../src/runtime/context/request-capture.ts';
 import { Bus } from '../../../src/runtime/bus.ts';
@@ -145,19 +144,10 @@ test('a proven forwarding failure before dispatch allows one retry without the o
   assert.deepEqual(attempt, { result: 'untapped', fallback: 'claude-tap' });
 });
 
-test('a Context read is answered for the principal the caller acts for, not for an owner: unknown callers get none', () => {
-  const run = (status: 'running' | 'done', principal?: string) => ({ id: 'r', agentId: id, trigger: 'message', status, principal }) as const;
-  const of = (caller: ClientScope, live: ReturnType<typeof run>[] = [], target = id) => contextPrincipal({ caller, target, liveRunsOf: () => live });
-  assert.equal(of({ kind: 'owner', person: true }), 'company');
-  assert.equal(of({ kind: 'device', deviceId: 'd' }), 'company');
-  // The agent's own look, only inside its turn and only when that turn's principal is one.
-  assert.equal(of({ kind: 'owner', agentId: id }, [run('running')]), 'company');
-  assert.equal(of({ kind: 'owner', agentId: id }, [run('running', 'user:7')]), 'user:7');
-  assert.equal(of({ kind: 'owner', agentId: id }, []), undefined);
-  assert.equal(of({ kind: 'owner', agentId: id }, [run('running', 'user:7'), run('running')]), undefined);
-  assert.equal(of({ kind: 'owner', agentId: id }, [run('running')], 'agent-2'), undefined);
-  assert.equal(of({ kind: 'owner' }, [run('running')]), undefined);
-  assert.equal(of({ kind: 'peer', deviceId: 'd' }, [run('running')]), undefined);
+test('a capture requires the principal on the run row; an unattributed run gets no company fallback', () => {
+  const run = { id: 'r', agentId: id, trigger: 'message', status: 'running' } as const;
+  assert.equal(contextPrincipal({ run }), undefined);
+  assert.equal(contextPrincipal({ run: { ...run, principal: 'user:7' } }), 'user:7');
 });
 
 test('a capture goes when its agent is archived or its user removed, and a turn still running cannot put it back', () => {
