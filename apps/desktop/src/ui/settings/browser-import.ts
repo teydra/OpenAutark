@@ -4,7 +4,7 @@
 // it could not open.
 // Owns: these translations. Never: keeps, logs or shows a value, or talks RPC.
 
-import { deletedCloudLine, keptCloudLine, keptLine, type BrowserSource, type CloudName, type DeletedLeft, type ExportedFile } from '../../shared/model/browser-export.ts';
+import { deletedCloudLine, keptCloudLine, keptLine, type BrowserSource, type CloudName, type DeletedLeft, type ExportedFile, type RefusedFile } from '../../shared/model/browser-export.ts';
 import type { SecretImportSummary } from '../../shared/model/security.ts';
 import { importLine } from './secret-groups.ts';
 
@@ -41,13 +41,17 @@ export function leftLine(files: readonly string[] | undefined, cloud?: CloudName
   return `${one ? 'A password file is' : 'Password files are'} still on this PC, and anyone can read ${one ? 'it' : 'them'}: ${files.join(', ')}. Import and delete ${one ? 'it' : 'them'}, or just delete ${one ? 'it' : 'them'}.${cloud ? ` ${keptCloudLine(cloud)}` : ''}`;
 }
 
+/** The left files that have no line of their own: a refused one is already named, with why. */
+export const otherLeft = ({ left, refused }: { left?: readonly string[]; refused?: readonly RefusedFile[] }): string[] => (left ?? []).filter((file) => !refused?.some((one) => one.path === file));
+
 /** The lines after "Import and delete" or the chosen file: one import line per file taken, where each was and whether it is gone, and what is still left. */
-export function takenFileLines(taken: { results: readonly SecretImportSummary[]; files: readonly ExportedFile[]; left?: string[] }, check = false): Array<{ text: string; tone: 'ok' | 'muted' | 'error' }> {
-  const left = leftLine(taken.left);
+export function takenFileLines(taken: { results: readonly SecretImportSummary[]; files: readonly ExportedFile[]; refused?: readonly RefusedFile[]; left?: string[] }, check = false): Array<{ text: string; tone: 'ok' | 'muted' | 'error' }> {
+  const left = leftLine(otherLeft(taken));
   return [
     ...taken.results.map((result) => ({ text: importLine(result, 'browser', check), tone: 'ok' as const })),
     ...reasonLines(taken.results).map((text) => ({ text, tone: 'muted' as const })),
     ...taken.files.map((file) => ({ text: fileLine(file), tone: file.kept ? 'error' as const : 'muted' as const })),
+    ...(taken.refused ?? []).map(({ line }) => ({ text: line, tone: 'error' as const })),
     ...(left ? [{ text: left, tone: 'error' as const }] : []),
   ];
 }

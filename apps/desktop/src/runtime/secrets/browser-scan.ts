@@ -30,13 +30,16 @@ function channels(vendor: string, stable: string, name: RegExp, browser: Browser
   return [stable, ...more].map((channel): [BrowserKind, string] => [browser, userData(channel)]);
 }
 
+/** Windows' roaming app data: %APPDATA%, else its place under the home folder. */
+export const roamingOf = ({ home, env }: ScanEnv, p: Paths = path): string => env?.APPDATA || p.join(home, 'AppData', 'Roaming');
+
 /** The user-data folders of the Chromium browsers per OS (whether they are there or not). */
 export function chromiumFolders(scan: ScanEnv, p: Paths = path): Array<[BrowserKind, string]> {
   const { home, platform } = scan;
   const env = scan.env ?? {};
   if (platform === 'win32') {
     const local = env.LOCALAPPDATA || p.join(home, 'AppData', 'Local');
-    const roaming = env.APPDATA || p.join(home, 'AppData', 'Roaming');
+    const roaming = roamingOf(scan, p);
     return [
       ...channels(p.join(local, 'Google'), 'Chrome', /^Chrome/i, 'chrome', p), ['chromium', p.join(local, 'Chromium', 'User Data')],
       ['brave', p.join(local, 'BraveSoftware', 'Brave-Browser', 'User Data')], ...channels(p.join(local, 'Microsoft'), 'Edge', /^Edge( |$)/i, 'edge', p),
@@ -64,7 +67,7 @@ export function chromiumFolders(scan: ScanEnv, p: Paths = path): Array<[BrowserK
 /** Where Firefox keeps its profiles.ini per OS (a folder that holds it means Firefox is installed). */
 export function firefoxFolders(scan: ScanEnv, p: Paths = path): string[] {
   const { home, platform } = scan;
-  if (platform === 'win32') return [p.join(scan.env?.APPDATA || p.join(home, 'AppData', 'Roaming'), 'Mozilla', 'Firefox')];
+  if (platform === 'win32') return [p.join(roamingOf(scan, p), 'Mozilla', 'Firefox')];
   if (platform === 'darwin') return [p.join(home, 'Library', 'Application Support', 'Firefox')];
   // Firefox 162 on a fresh user keeps its profiles in the XDG config folder; older ones, and the snap and flatpak builds, in their own .mozilla
   return [

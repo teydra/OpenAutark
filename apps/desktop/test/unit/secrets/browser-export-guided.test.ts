@@ -143,7 +143,7 @@ test('a file over the size limit is left alone; a file put in the taken one\'s p
   const t = folder();
   try {
     const big = path.join(t.downloads, 'Chrome Passwords big.csv');
-    assert.deepEqual(await wait(t.downloads, 'chrome', () => writeFileSync(big, CSV('u', 'x'.repeat(MAX_IMPORT_CHARS)))), { outcome: 'timeout', taken: [] });
+    assert.deepEqual(await wait(t.downloads, 'chrome', () => writeFileSync(big, CSV('u', 'x'.repeat(MAX_IMPORT_CHARS)))), { outcome: 'unreadable', taken: [] });
     assert.ok(existsSync(big));
     rmSync(big);
     const file = path.join(t.downloads, 'Chrome Passwords.csv');

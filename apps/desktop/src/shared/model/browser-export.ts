@@ -88,7 +88,7 @@ export interface BrowserSource {
 }
 
 /** What the guided export came to (secrets.browserExport): the import's results, or why none. */
-export type GuidedOutcome = 'imported' | 'cancelled' | 'timeout';
+export type GuidedOutcome = 'imported' | 'unreadable' | 'cancelled' | 'timeout';
 
 /** A folder that is copied to a cloud (runtime/secrets/cloud-folder.ts): a file deleted there stays in the cloud's bin. */
 export type CloudName = 'OneDrive' | 'iCloud';
@@ -112,8 +112,11 @@ export const keptLine = (file: string, cloud?: CloudName): string => `The export
 /** A browser's password export Autark cannot read (too large, too many logins or broken): nothing was taken and the plain-text file is still there. */
 export const unreadLine = (file: string, cloud?: CloudName): string => `Autark could not read the password file ${file} (it is damaged, or too large: over 5 MB or 10,000 logins), so nothing was imported from it. It is still on this PC and anyone can read it – delete it yourself.${cloud ? ` ${keptCloudLine(cloud)}` : ''}`;
 
+/** A password file that was not imported and why (`line`: the whole sentence, path included); it is still there. */
+export interface RefusedFile { path: string; line: string }
+
 /** The answer of secrets.browserExport: how it ended, the import's summary and the file it came from, and – when no import happened – the password CSVs still in Downloads, Documents or the Desktop (their paths; `cloud`: one is in a cloud folder). */
-export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; left?: string[]; cloud?: CloudName }
+export interface GuidedResult<Summary = unknown> { outcome: GuidedOutcome; result?: Summary; file?: ExportedFile; refused?: RefusedFile[]; left?: string[]; cloud?: CloudName }
 
 /** The answer of secrets.browserLeft: the password export files an export that did not end cleanly left behind, and the cloud folder one is in. */
 export interface LeftFiles { left: string[]; cloud?: CloudName }

@@ -40,6 +40,8 @@ export interface GuidedOptions {
   take: (parsed: ParsedExport, fileName: string) => Promise<void>;
   /** Says which file was taken, once it is deleted (or could not be) – also when `take` failed; `same` is that file's identity, for "Delete it" when it is kept. */
   taken?: (file: ExportedFile, same: LeftExport) => void;
+  /** A password export of this browser that cannot be read (too large, too many logins): it ends the wait and stays. */
+  unread?: (path: string) => void;
   signal?: AbortSignal;
   timeoutMs?: number;
   settleMs?: number;
@@ -50,7 +52,7 @@ export interface GuidedOptions {
 const watchFolder = (dir: string, listener: () => void): FSWatcher => fsWatch(dir, { persistent: false }, listener);
 
 /** The CSVs in `folders` newer than `since`, newest first (name + age in ms). A symlink or anything but a plain file is no candidate; a folder that cannot be read holds none. */
-function candidates(folders: readonly string[], since: number, now: number): Array<{ file: string; age: number; key: string }> {
+function candidates(folders: readonly string[], since: number, now: number, until = Infinity): Array<{ file: string; age: number; key: string }> {
   const out: Array<{ file: string; age: number; key: string }> = [];
   for (const dir of new Set(folders)) {
     let names: string[];
@@ -60,7 +62,7 @@ function candidates(folders: readonly string[], since: number, now: number): Arr
       try {
         const file = path.join(dir, name);
         const info = lstatSync(file);
-        if (info.isFile() && info.mtimeMs >= since) out.push({ file, age: now - info.mtimeMs, key: `${file}:${info.mtimeMs}:${info.size}` });
+        if (info.isFile() && info.mtimeMs >= since && info.mtimeMs <= until) out.push({ file, age: now - info.mtimeMs, key: `${file}:${info.mtimeMs}:${info.size}` });
       } catch { /* gone again */ }
     }
   }
@@ -71,8 +73,8 @@ function candidates(folders: readonly string[], since: number, now: number): Arr
 export interface LeftExport { path: string; dev: number; ino: number; /** Autark took this file itself and could not delete it: the same device and inode is enough. */ ours?: true }
 
 /** The password exports written since `since` that are still there – what a cancelled or timed-out export may have left (which files, never content). */
-export function leftExports(folders: readonly string[], since: number): LeftExport[] {
-  return candidates(folders, since, Date.now()).flatMap(({ file }) => {
+export function leftExports(folders: readonly string[], since: number, until = Infinity): LeftExport[] {
+  return candidates(folders, since, Date.now(), until).flatMap(({ file }) => {
     try {
       const read = readExport(file);
       return read ? [{ path: file, dev: read.dev, ino: read.ino }] : [];
@@ -121,8 +123,8 @@ function removeSame({ path: file, dev, ino }: LeftExport): boolean {
  * Autark itself took (`ours`: its first line was checked then, and the wipe may have changed it), those that are still the same
  * file by device and inode; `left` are the others that are still there.
  */
-export function deleteLeftExports(folders: readonly string[], since: number, named: readonly LeftExport[]): { deleted: string[]; left: string[] } {
-  const still = leftExports(folders, since);
+export function deleteLeftExports(folders: readonly string[], since: number, named: readonly LeftExport[], until = Infinity): { deleted: string[]; left: string[] } {
+  const still = leftExports(folders, since, until);
   const deleted: string[] = [];
   const left: string[] = [];
   for (const one of named) {
@@ -134,7 +136,7 @@ export function deleteLeftExports(folders: readonly string[], since: number, nam
 
 /**
  * Opens the browser and waits for the export. Resolves with how it ended: 'imported' (the file was taken and deleted),
- * 'cancelled' (the signal) or 'timeout'. A launch that fails rejects before anything is watched for long.
+ * 'unreadable' (the export arrived and cannot be read; `unread` names it), 'cancelled' (the signal) or 'timeout'. A launch that fails rejects before anything is watched for long.
  */
 export async function runGuidedExport(options: GuidedOptions): Promise<GuidedOutcome> {
   const { folders, since, signal } = options;
@@ -172,10 +174,14 @@ export async function runGuidedExport(options: GuidedOptions): Promise<GuidedOut
             const found = candidates(folders, since, Date.now()).filter((one) => !tried.has(one.key));
             const young = found.find((one) => one.age < settle);
             if (young) { clearTimeout(timer); timer = setTimeout(scan, settle - young.age + 20); }
+            let unread: string | undefined;
             for (const one of found.filter((entry) => entry.age >= settle)) {
               tried.add(one.key);
-              if (await takeFile(one.file, options.browser, options.take, options.taken) === 'taken') { end('imported'); return; }
+              const got = await takeFile(one.file, options.browser, options.take, options.taken);
+              if (got === 'taken') { end('imported'); return; }
+              if (got === 'unreadable') unread ??= one.file;
             }
+            if (unread && !ended) { options.unread?.(unread); end('unreadable'); return; } // after the others: a good one beside it is taken first
           } while (again && !ended);
         } catch (error) { end(error instanceof Error ? error : new Error('The export could not be imported.')); } finally { running = false; }
       })();

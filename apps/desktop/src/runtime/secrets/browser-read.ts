@@ -12,7 +12,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { BrowserKind } from '../../shared/model/browser-export.ts';
 import { withCopy } from './browser-copy.ts';
 import { decryptValue, prefixOf, type BrowserKeys, type KeyLookup } from './browser-keys.ts';
-import { MAX_IMPORT_ROWS, safeUrl, type ImportedLogin } from './import-parse.ts';
+import { safeUrl, type ImportedLogin } from './import-parse.ts';
 
 /** What one Login Data gave: the logins, and how many rows it could not unlock. */
 export interface ChromiumRead { logins: ImportedLogin[]; locked: number }
@@ -21,12 +21,12 @@ const WITH_PASSWORD = 'blacklisted_by_user = 0 AND length(password_value) > 0';
 
 interface Row { origin_url: string | null; signon_realm: string | null; username_value: string | null; password_value: Uint8Array }
 
-/** The logins of a Login Data, unlocked with `keys` (a key is looked up only for a prefix some row has). */
+/** All logins of a Login Data (never cut: MAX_IMPORT_ROWS bounds a file, which is refused whole), unlocked with `keys` (a key is looked up only for a prefix some row has). */
 export async function readChromium(file: string, browser: BrowserKind, keys: KeyLookup, tmp: string): Promise<ChromiumRead> {
   const rows = await withCopy(file, (copy) => {
     const db = new DatabaseSync(copy);
     try {
-      return db.prepare(`SELECT origin_url, signon_realm, username_value, password_value FROM logins WHERE ${WITH_PASSWORD} LIMIT ${MAX_IMPORT_ROWS}`).all() as unknown as Row[];
+      return db.prepare(`SELECT origin_url, signon_realm, username_value, password_value FROM logins WHERE ${WITH_PASSWORD}`).all() as unknown as Row[];
     } finally { db.close(); }
   }, tmp);
   const logins: ImportedLogin[] = [];

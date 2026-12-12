@@ -13,7 +13,7 @@ import { migrate } from '../../../src/runtime/db/migrate.ts';
 import { ManualClock } from '../fakes.ts';
 import { SecretVault } from '../../../src/runtime/secrets/service.ts';
 import { forgetRecent } from '../../../src/runtime/secrets/browser-export-guided.ts';
-import { clearExportMarker, exportStartedAt, markExportStarted } from '../../../src/runtime/secrets/export-marker.ts';
+import { clearExportMarker, exportOfferedUntil, exportStartedAt, markExportStarted } from '../../../src/runtime/secrets/export-marker.ts';
 import { HandlerTable } from '../../../src/runtime/rpc/table.ts';
 import { registerBrowserImport } from '../../../src/runtime/rpc/handlers/browser-import.ts';
 
@@ -21,7 +21,7 @@ const CHROME = (user: string, pass: string) => `name,url,username,password,note\
 const FIREFOX = (user: string, pass: string) => `url,username,password,httpRealm,formActionOrigin,guid,timeCreated,timeLastUsed,timePasswordChanged\nhttps://example.test,${user},${pass},,,{g},1,1,1\n`;
 
 interface Folders { downloads: string; documents: string; desktop: string; more?: string[] }
-type Answer = { outcome?: string; file?: { path: string; kept: boolean }; left?: string[]; results?: Array<{ added: number }>; files?: Array<{ path: string; kept: boolean }> };
+type Answer = { refused?: Array<{ path: string; line: string }>; outcome?: string; file?: { path: string; kept: boolean }; left?: string[]; results?: Array<{ added: number }>; files?: Array<{ path: string; kept: boolean }> };
 
 /** The export RPCs against temp folders: Firefox is the guided browser; `launch` is the person clicking in the browser; `stop` is the window closing. */
 function rig(base: string, folders: Folders | undefined, launch: () => void) {
@@ -194,20 +194,71 @@ test('a second Export keeps the first click\'s time: a file saved between the tw
   } finally { t.done(); }
 });
 
-test('a marker nobody clicked again for a day is not believed: a CSV the person keeps is not offered for deleting', async () => {
+test('a crash and a weekend off: the file is still named; a CSV saved more than a day after the last click is not offered', async () => {
   const t = bases();
   try {
     const downloads = t.dir('Downloads');
     const r = rig(t.base, { downloads, documents: t.dir('Documents'), desktop: t.dir('Desktop') }, () => undefined);
     const threeDays = new Date(Date.now() - 3 * 24 * 60 * 60_000);
-    markExportStarted(r.temp, threeDays.getTime());
+    const click = threeDays.getTime() - 60_000;
+    markExportStarted(r.temp, click);
     utimesSync(path.join(r.temp, 'browser-export-since.json'), threeDays, threeDays);
-    writeFileSync(path.join(downloads, 'my-backup.csv'), CHROME('u', 'p-backup'));
+    const left = path.join(downloads, 'logins.csv');
+    writeFileSync(left, FIREFOX('u', 'p-weekend'));
+    utimesSync(left, threeDays, threeDays);
+    writeFileSync(path.join(downloads, 'my-backup.csv'), CHROME('u', 'p-backup')); // saved today
+    assert.equal(exportStartedAt(r.temp), click);
+    assert.ok(exportOfferedUntil(r.temp) < Date.now());
+    assert.deepEqual(await r.call('secrets.browserLeft'), { left: [left] });
+    assert.deepEqual(await r.call('secrets.browserDeleteLeft'), { deleted: [left], left: [] });
+    assert.ok(existsSync(path.join(downloads, 'my-backup.csv')));
     assert.equal(exportStartedAt(r.temp), undefined);
-    assert.deepEqual(await r.call('secrets.browserLeft'), { left: [] });
-    const now = Date.now();
-    markExportStarted(r.temp, now);
-    assert.equal(exportStartedAt(r.temp), now, 'a new click does not carry the old time on');
+  } finally { t.done(); }
+});
+
+test('"Import and delete" goes past a file it cannot read, in either order: the good one is imported, both are reported', async () => {
+  for (const unreadNewer of [true, false]) {
+    const t = bases();
+    try {
+      const desktop = t.dir('Desktop');
+      const r = rig(t.base, { downloads: t.dir('Downloads'), documents: t.dir('Documents'), desktop }, () => undefined);
+      markExportStarted(r.temp, Date.now() - 60_000);
+      const big = path.join(desktop, 'big.csv');
+      const good = path.join(desktop, 'good.csv');
+      writeFileSync(big, CHROME('u', 'p-big'));
+      truncateSync(big, 6 * 1024 * 1024);
+      writeFileSync(good, CHROME('u', 'p-good'));
+      const older = new Date(Date.now() - 30_000);
+      utimesSync(unreadNewer ? good : big, older, older);
+      assert.equal((await r.call('secrets.browserLeft')).left?.length, 2);
+      const done = await r.call('secrets.browserTake');
+      assert.deepEqual([done.results?.map((one) => one.added), done.files?.map((one) => one.path), done.refused?.map((one) => one.path), done.left], [[1], [good], [big], [big]], `unreadable newer: ${unreadNewer}`);
+      assert.match(done.refused![0].line, /could not read the password file/);
+      assert.ok(existsSync(big) && !existsSync(good));
+    } finally { t.done(); }
+  }
+});
+
+test('Export…: a file that cannot be taken ends the wait at once and is named; a good one beside it is imported', async () => {
+  const t = bases();
+  try {
+    const downloads = t.dir('Downloads');
+    const big = path.join(downloads, 'all.csv');
+    const good = path.join(downloads, 'good.csv');
+    let both = false;
+    const r = rig(t.base, { downloads, documents: t.dir('Documents'), desktop: t.dir('Desktop') }, () => {
+      writeFileSync(big, FIREFOX('u', 'p-row') + FIREFOX('u', 'p-row').split('\n')[1].concat('\n').repeat(10_000)); // 10,001 rows
+      if (both) writeFileSync(good, FIREFOX('u', 'p-good'));
+    });
+    const alone = await r.call('secrets.browserExport', { id: 'firefox' });
+    assert.deepEqual([alone.outcome, alone.refused?.map((one) => one.path), alone.left], ['unreadable', [big], [big]]);
+    assert.match(alone.refused![0].line, /10,000 logins/);
+    assert.ok(existsSync(big));
+    assert.equal(r.secrets.list().length, 0);
+    rmSync(big);
+    both = true;
+    const beside = await r.call('secrets.browserExport', { id: 'firefox' });
+    assert.deepEqual([beside.outcome, beside.left], ['imported', [big]]);
   } finally { t.done(); }
 });
 

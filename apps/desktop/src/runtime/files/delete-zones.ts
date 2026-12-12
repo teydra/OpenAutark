@@ -16,7 +16,7 @@ import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { browserName } from '../../shared/model/browser-export.ts';
-import { chromiumFolders, firefoxFolders } from '../secrets/browser-scan.ts';
+import { chromiumFolders, firefoxFolders, roamingOf } from '../secrets/browser-scan.ts';
 
 export interface Zone { dir: string; what: string; /** A browser profile: the browser's name (shell-searches.ts names it). */ browser?: string }
 export interface OpenZone extends Zone {
@@ -78,10 +78,10 @@ export function samePath(platform: NodeJS.Platform, a: string, b: string): boole
 export function browserProfiles(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv): Zone[] {
   const m = pathOf(platform);
   const zone = (dir: string, name: string): Zone => ({ dir, what: `the person's ${name} profile data`, browser: name });
-  const whole = platform === 'win32' ? zone(m.join(env.APPDATA || m.join(home, 'AppData', 'Roaming'), 'Opera Software'), 'Opera')
+  const scan = { home, platform, env };
+  const whole = platform === 'win32' ? zone(m.join(roamingOf(scan, m), 'Opera Software'), 'Opera')
     : platform === 'darwin' ? zone(m.join(home, 'Library', 'Safari'), 'Safari')
       : zone(m.join(home, '.mozilla'), 'Firefox');
-  const scan = { home, platform, env };
   const scanned = [
     ...chromiumFolders(scan, m).map(([kind, dir]) => zone(dir, browserName(kind))),
     ...firefoxFolders(scan, m).map((dir) => zone(dir, browserName('firefox'))),

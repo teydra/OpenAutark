@@ -80,7 +80,7 @@ function skipList() {
 
 /** A larger text is refused (an export of thousands of logins is far smaller). */
 export const MAX_IMPORT_CHARS = 5 * 1024 * 1024;
-/** At most this many entries are imported; a file with more is refused whole, never cut. */
+/** At most this many entries a file may hold; one with more is refused whole, never cut. */
 export const MAX_IMPORT_ROWS = 10_000;
 /** The format of a CSV with a password column that no known browser or password manager wrote (e.g. a project's users.csv). */
 export const GENERIC_EXPORT = 'a password export';

@@ -149,6 +149,16 @@ test('the keyring is asked only when a row needs it: v10 rows alone never touch 
   } finally { rmSync(base, { recursive: true, force: true }); }
 });
 
+test('the direct read takes every login: more than 10,000 are not cut', async () => {
+  const base = mkdtempSync(path.join(os.tmpdir(), 'autark-test-many-'));
+  try {
+    const file = path.join(base, 'Login Data');
+    const password = lock('probe-pass-6', PEANUT_KEY);
+    loginData(file, Array.from({ length: 10_001 }, (_, at) => ({ origin: 'https://example.test', user: `u${at}`, password })));
+    assert.equal((await readChromium(file, 'chrome', keys, base)).logins.length, 10_001);
+  } finally { rmSync(base, { recursive: true, force: true }); }
+});
+
 test('a Login Data that cannot be unlocked is said, not skipped silently', async () => {
   const t = chromeHome();
   try {
