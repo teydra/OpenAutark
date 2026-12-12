@@ -19,7 +19,8 @@
 // One take at a time: a newer start tells the older caller its take ended, a start overtaken while the
 // microphone opens throws DictationCancelled. F27 (16.11.2026, "ein inkonsistentes System"): when the ChatGPT plan's
 // dictation was asked first and gave no text (voice.transcribe planMissed) and another way heard the take, finish() says
-// so once per take in the status line (fallbackNote) – marked words then come from that way. F23: `heardPieces` gives the
+// so once per take in the status line (fallbackNote) – marked words then come from that way. The same line says when only
+// the PC's small model could hear a take that nobody chose it for (voice.transcribe `fallback`, SMALL_MODEL_NOTE). F23: `heardPieces` gives the
 // latest take's pieces as each is heard (its words or why not) – the live words while recording (blocks/ui/live-words.ts,
 // a Dictation of its own on the recorder's stream, with its short `cutter`). Owner 19.11.2026: `dictationLive` says whether any
 // take of this page holds the microphone – part of the page's "voice live" (boot/voice-live.ts), so it goes on hidden. 28.11.2026: with "Include phone audio" the Android app's mix of microphone and other apps' sound is the take's one source (phone-audio.ts).
@@ -129,6 +130,9 @@ export function fallbackNote(by: Exclude<HeardBy, 'plan'>): { title: string; bod
   return { title: 'ChatGPT dictation was not reachable', body: by === 'service' ? `${who}.` : `${who}; unsure words are highlighted.` };
 }
 
+/** Said once per take when this PC's small model wrote it because no better way could (voice.transcribe `fallback`). */
+export const SMALL_MODEL_NOTE = { title: 'Only the PC\'s small model wrote this', body: 'No better speech to text could run; unsure words are highlighted.' } as const;
+
 /** How a take is heard: the language hint, the chat as context, the draft its held pieces belong to. */
 export interface HearOptions {
   language?: string;
@@ -144,7 +148,7 @@ type Stored = { ref: FileRef } | { held: HeldTake } | { error: unknown };
 interface TakeFile { blob: Blob; name: string }
 
 /** `stored`: its upload, started at once – or only once needed while the phone hears by itself (storedOf). */
-interface TakePiece { file: TakeFile; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'> }
+interface TakePiece { file: TakeFile; lengthMs: number; owner?: string; stored?: Promise<Stored>; tried: boolean; voiceless?: true; heard?: MarkedText; error?: unknown; missedBy?: Exclude<HeardBy, 'plan'>; fallback?: true }
 
 interface Take {
   mic: Pick<Microphone, 'close'> | null;
@@ -216,7 +220,8 @@ export class Dictation {
     await take.chain;
     const joined = joinPieces(take.pieces.flatMap((piece) => piece.heard ? [piece.heard] : []));
     const missedBy = take.pieces.find((piece) => piece.heard && piece.missedBy)?.missedBy;
-    if (missedBy && joined.text) this.deps.notice?.(fallbackNote(missedBy)); // once per take, only with words to show
+    const small = take.pieces.some((piece) => piece.heard && piece.fallback);
+    if (joined.text && (missedBy || small)) this.deps.notice?.(missedBy ? fallbackNote(missedBy) : SMALL_MODEL_NOTE); // once per take, only with words to show
     const kept: KeptPiece[] = [];
     let failure: unknown;
     for (const piece of take.pieces) {
@@ -325,6 +330,7 @@ export class Dictation {
       const heard = await this.deps.transcribe({ fileId: stored.ref.id, ...(language ? { language } : {}), ...(chatId ? { chatId } : {}), ...(before ? { before } : {}) });
       piece.heard = markedOf(heard);
       if (heard?.planMissed && heard.by && heard.by !== 'plan') piece.missedBy = heard.by;
+      if (heard?.fallback) piece.fallback = true;
       this.tell(take, { ms: piece.lengthMs, text: piece.heard.text });
     } catch (error) {
       piece.error = error;

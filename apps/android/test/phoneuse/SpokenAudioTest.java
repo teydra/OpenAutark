@@ -66,6 +66,7 @@ public final class SpokenAudioTest {
         check(((String) next.get("before")).length() == SpokenAudio.BEFORE_MAX && ((String) next.get("before")).endsWith(" end"), "the text before, its last 2000 chars");
         check("ch_1".equals(next.get("chatId")), "the call's chat as context");
         check("Wie geht es dir?".equals(SpokenAudio.text(map("text", " Wie geht es dir? ", "by", "plan"))), "the text of the answer");
+        check(SpokenAudio.smallModelOnly(map("text", "x", "fallback", true)) && !SpokenAudio.smallModelOnly(map("text", "x", "by", "local")), "only the PC's small model for want of a better way");
         check("".equals(SpokenAudio.text(null)) && "".equals(SpokenAudio.text(map("text", 3))), "no text, nothing");
         check("wir testen das".equals(SpokenAudio.join("wir testen", "das")) && "das".equals(SpokenAudio.join("", "das")) && "wir".equals(SpokenAudio.join("wir", " ")), "pieces join");
     }

@@ -11,7 +11,7 @@
 // F05: each model's source as the person reads it (sourceLabel – the same in buildModel and fromRow).
 // Never: I/O, network or clock access (callers pass everything in).
 
-import { DECISION_PROVIDER, MODEL_FUNCTIONS, PROVIDER_NAMES, type Account, type EngineId, type ModelCaps, type ModelFunction, type ModelInfo, type ModelPrice, type ProviderId } from '../../shared/model/providers.ts';
+import { DECISION_PROVIDER, MODEL_FUNCTIONS, NO_TRANSCRIPTION, PROVIDER_NAMES, type Account, type EngineId, type ModelCaps, type ModelFunction, type ModelInfo, type ModelPrice, type ProviderId } from '../../shared/model/providers.ts';
 import { speechAsTts, type ModelUse } from '../../shared/model/models-uses.ts';
 import { connectService } from '../../shared/model/providers-connect.ts';
 import type { EngineModel } from '../engines/types.ts';
@@ -146,6 +146,9 @@ function specialtiesOf(model: string, prior: PriorEntry | undefined, provider: P
   if (provider === DECISION_PROVIDER) return ['decision'];
   if (!uses?.length) return specialties(model, prior, provider);
   if (uses.includes('work') || uses.includes('decision')) return [];
+  // A provider without a transcription endpoint transcribes through chat: a chat model named there for speech to text stays
+  // a general model, one that listens (decision/listener.ts) – not a specialist for an endpoint that does not exist.
+  if (NO_TRANSCRIPTION.has(provider) && uses.every((use) => use === 'stt') && !specialties(model, prior, provider).length) return [];
   return [...new Set([...uses.map(speechAsTts), ...specialties(model, prior, provider)])];
 }
 

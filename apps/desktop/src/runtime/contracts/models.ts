@@ -120,6 +120,8 @@ export interface RouteRequest {
    *  preview, a helper call), so the model is free to change (routing/router.ts). */
   boundary?: boolean;
   exclude?: string[]; // models/accounts that just failed
+  /** Models settings.json names for this use serve too, beside the caller's (work; decision for the runtime): a turn that writes a recording down. */
+  alsoUse?: 'stt';
   /** `work` (11.12.2026, task 3.4.69): what the turn's hardest step asks – check, chain or judgment (routing/split-route.ts SPLIT_NEED).
    *  A part names it (agents/split-turn.ts), a call's agent turn declares 'check' (callRoute); Auto picks the kind default in the
    *  cost mode it asks for. The agent's pin, the Work model and a request of the agent's own come first. */

@@ -68,7 +68,7 @@ export function runtimeAgent(now: number, anyTier = false): Agent {
 }
 
 /** Cheap/strong band first; nothing usable there → the best-value (economy) model of any tier. */
-export async function routeHelper(deps: Pick<EngineRunnerDeps, 'router' | 'clock'>, purpose: string, extra: Pick<RouteRequest, 'needs' | 'exclude'>, effort?: Effort): Promise<RouteDecision> {
+export async function routeHelper(deps: Pick<EngineRunnerDeps, 'router' | 'clock'>, purpose: string, extra: Pick<RouteRequest, 'needs' | 'exclude' | 'alsoUse'>, effort?: Effort): Promise<RouteDecision> {
   const request = (anyTier: boolean): RouteRequest => ({
     agent: runtimeAgent(deps.clock.now(), anyTier),
     mode: { ...GENERAL_MODE, category: 'cheap-chat' },

@@ -46,6 +46,8 @@ export interface PoolInput {
   plansExhausted?: () => boolean;
   /** The use Auto serves: agents' work (default) or runtime helper calls' decisions (servesAuto). */
   use?: Extract<ModelUse, 'work' | 'decision'>;
+  /** RouteRequest.alsoUse: models named for it serve too. */
+  alsoUse?: ModelUse;
 }
 
 export interface PoolEntry { model: ModelInfo; accounts: Account[] }
@@ -83,7 +85,7 @@ export function runnableAccounts(s: Pick<RuntimeServices, 'accounts'>, model: Mo
 
 /** Read availability and the paid-use lock once per model. The same account rules apply to picking a
  * route (including splits), the prompt shortlist, and the comparison tool's diagnostics. */
-export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = new Set(), plansExhausted?: () => boolean, use: ModelUse = 'work') {
+export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = new Set(), plansExhausted?: () => boolean, use: ModelUse = 'work', alsoUse?: ModelUse) {
   const allowPaid = paidAllowed(s.settings);
   const now = s.clock.now();
   let plans: boolean | undefined; // 3.4.47: read once, only when a prepaid-only credits key asks
@@ -102,7 +104,7 @@ export function modelAccess(s: RuntimeServices, exclude: ReadonlySet<string> = n
   const accountsFor = (model: ModelInfo): Account[] => healthy(model).filter((account) => !cost(model, account));
   const lockedFor = (model: ModelInfo) => healthy(model).flatMap((account) => { const cause = cost(model, account); return cause ? [{ account, cause }] : []; });
   const entries = providerEntries(s);
-  const serves = (model: ModelInfo, account: Account) => servesAuto(account, entries, use, model.model);
+  const serves = (model: ModelInfo, account: Account) => servesAuto(account, entries, use, model.model) || (alsoUse !== undefined && servesAuto(account, entries, alsoUse, model.model));
   /** What Auto may pick: accountsFor without an account whose entry keeps this model to other uses. */
   const autoFor = (model: ModelInfo): Account[] => accountsFor(model).filter((account) => serves(model, account));
   return { healthy, accountsFor, autoFor, serves, lockedFor, allowPaid, now };
@@ -143,7 +145,7 @@ export function availableEntries(models: readonly ModelInfo[], accountsFor: (mod
 export function buildPool(input: PoolInput): Pool {
   const { s, category, policy, needs, minTier } = input;
   const exclude = input.exclude ?? new Set<string>();
-  const { accountsFor, autoFor, serves, lockedFor, allowPaid, now } = modelAccess(s, exclude, input.plansExhausted, input.use);
+  const { accountsFor, autoFor, serves, lockedFor, allowPaid, now } = modelAccess(s, exclude, input.plansExhausted, input.use, input.alsoUse);
   const structured = (model: ModelInfo) => { try { return s.engines.get(model.engine).caps.structured; } catch { return false; } };
   const inBand = (model: ModelInfo) => withinTiers(model.tier, policy.floorTier, policy.ceilingTier) && !policy.avoid.includes(model.id);
   const unusable = (model: ModelInfo): string | undefined => {
