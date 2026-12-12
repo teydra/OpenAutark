@@ -111,10 +111,12 @@ export function register(table: HandlerTable): void {
       offset: { type: 'integer', minimum: 0 }, query: { type: 'string', maxLength: 200 },
     },
   } }, (params, ctx) => {
-    // Not an owner rule: whoever acts for the capture's principal reads it – the person, or the agent in its own turn.
-    const principal = contextPrincipal({ caller: ctx.scope, runsOf: (agentId) => ctx.services.runs.list(agentId, 10) });
-    if (principal === undefined) throw new WorkforceError('forbidden', 'This connection has no context principal.');
-    ctx.services.org.require(id(input(params)));
+    // Not an owner rule: the person reads every agent's request, an agent only its own, during its own turn (principal.ts).
+    const target = id(input(params));
+    const principal = contextPrincipal({ caller: ctx.scope, target, liveRunsOf: (agentId) =>
+      ctx.services.dispatcher.activity().flatMap((live) => (live.agentId === agentId ? ctx.services.runs.get(live.runId) ?? [] : [])) });
+    if (principal === undefined) throw new WorkforceError('forbidden', 'The person reads this; an agent only its own, during its own turn.');
+    ctx.services.org.require(target);
     return capturesOf(ctx.services.db).inspect(principal, params);
   });
   table.add('agents.instructions', { agent: 'setup', person: 'ceo', params: {

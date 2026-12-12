@@ -999,13 +999,13 @@ rewords every scheduled message – an agent's too, still posted under its name 
   keeps up to three lines in its own main skill `briefing-notes` (which reaches everyone below it by skill route), from
   the person's reactions and real outcomes – own-impression notes made results worse in the B-086 tests. The manager mode
   lists the skill and names the brief as the manager's leverage and the promotion path.
-* **What was really sent** (B-066): `agents/<id>/last-prompt.md` holds each agent's last system prompt as the engine
-  got it (`context/last-prompt.ts`; B-076: its head names SYSTEM.md as the main part), and beside it
-  `agents/<id>/last-run.md` what the agent did on that turn (`context/last-run.ts`, written at the turn's end: the input –
-  start and end of a long one –, every step with each result under its call, the final text; redacted before any cut;
-  the newest steps stay when the file would pass 200,000 characters); both only for the main lane, not a split's parts;
-  earlier turns are in the activity log (Team › agent › Show work, `agents.log` / `runs.items`, the `agents.log` tool);
-  asked for its system prompt, an agent hands over `last-prompt.md` as a file (skill `system-prompt`). Engines add their own text around ours (Claude's prefix and tool
+* **What was really sent** (B-066; the Context view): the latest main-lane request of each agent, per principal, stays in
+  this runtime's memory only (`context/request-capture.ts`: secrets masked, the newest ones within 64 MiB / 256 entries;
+  gone at a restart, with the agent's archive and with the person's removal; no file, log or sync). Context at the bottom
+  of an agent's profile shows it (`agents.contextInspect`: the person, or the agent itself during its own turn –
+  `context/principal.ts`); where the exact request is not available the record says so. What an agent did on its turns is
+  in the activity log (Team › agent › Show work, `agents.log` / `runs.items`, the `agents.log` tool).
+  Engines add their own text around ours (Claude's prefix and tool
   descriptions, Codex's skills and multi-agent notes and the person's `~/.codex/AGENTS.md`); our prose was about 15 %
   (Claude) and 25 % (Codex) of a first request, measured 03.11., the rest mostly tool schemas.
 * **Stable section** (`context/prompt-stable.ts`, byte-identical for the same agent and mode so providers cache it; since
@@ -2652,7 +2652,8 @@ phone path, the employee push and the HTTPS route via `tailscale serve`.
   `unavailable` and the call hears so (below). Its **stable part** (cached for the call, `talker-prompt.ts voiceSystem`):
   who I am (identity, first-name line), how I speak on a call (`CALL_VOICE`: heard, not read – one or two short sentences,
   the answer first, no lists or spelled-out paths; what I do not know I do not guess but pass on; a line not for me gets
-  silence), and what my main work knows now: `agents/<id>/last-run.md`, my open tasks with their state, my running work
+  silence), and what my main work knows now: my latest run from the run log (its newest tool calls and errors, then what I said at its
+  end – the log `agents.log` reads), my open tasks with their state, my running work
   and who else works in the chat (the running runs, §4.2),
   the chat's last lines (a paused agent's voice is told the work is paused; the team text names who rang). The answer is
   plain text, read aloud **sentence by sentence** as the model writes it (`calls/voice-row.ts`: the row stays `streaming`

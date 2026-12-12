@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { tempDir } from '../store/helpers.ts';
 import { setNextRoute, takeNextModel, takeNextRoute } from '../../../src/runtime/agents/next-route.ts';
@@ -228,8 +228,7 @@ test('a main turn does not write private context to the synced agent folder', as
     mkdirSync(path.join(temp.dir, 'agents', h.tom.id), { recursive: true });
     Object.assign(h.services.paths, { data: temp.dir });
     await new TurnExecutor(() => h.services).execute(h.request());
-    assert.equal(existsSync(path.join(temp.dir, 'agents', h.tom.id, 'last-prompt.md')), false);
-    assert.equal(existsSync(path.join(temp.dir, 'agents', h.tom.id, 'last-run.md')), false);
+    assert.deepEqual(readdirSync(path.join(temp.dir, 'agents', h.tom.id)), []);
   } finally { temp.cleanup(); }
 });
 
