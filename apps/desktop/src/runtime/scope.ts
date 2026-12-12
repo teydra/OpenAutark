@@ -13,14 +13,15 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ClientScope } from '../shared/api/protocol.ts';
-import { HUMAN_ID } from '../shared/ids.ts';
+import { HUMAN_ID, isId } from '../shared/ids.ts';
 import type { Message } from '../shared/model/chat.ts';
 import { originChat } from '../shared/model/origin.ts';
+import { isHumanActor, OWNER_ALIAS } from '../shared/model/people.ts';
 import type { Run } from '../shared/model/runs.ts';
 import { COMPANY, isUser, parseScope, userScope, type Scope } from '../shared/model/scope.ts';
 import type { Task } from '../shared/model/tasks.ts';
 import type { Db } from './db/database.ts';
-import { userNumberOf } from './numbers/index.ts';
+import { selfNumbers, userNumberOf } from './numbers/index.ts';
 import { companyChat } from './people/access.ts';
 
 /** A row whose scope is asked: by kind, with what the rule needs of it. */
@@ -28,6 +29,7 @@ export type ScopedRow =
   | { kind: 'chat' | 'chat_notes'; id: string }
   | { kind: 'message'; conversationId: string }
   | { kind: 'task'; task: Pick<Task, 'assigneeKind' | 'assigneeId' | 'origin'> }
+  | { kind: 'calendar'; ownerId: string }
   | { kind: 'run'; run: Pick<Run, 'principal'> }
   /** Company rows by design (DESIGN §2): agents and their memory, spaces, people. docs/SCOPE.md lists the rows with no answer yet. */
   | { kind: 'agent' | 'space' | 'person' | 'memory' };
@@ -55,6 +57,14 @@ export function scopeOf(db: Db, row: ScopedRow): Scope | undefined {
       if (chat) return chatScope(db, chat); // said in a chat: that chat's
       const own = row.task.assigneeKind === 'human' && (row.task.assigneeId === undefined || row.task.assigneeId === HUMAN_ID);
       return own ? userScopeOf(db, HUMAN_ID) : COMPANY; // the owner's own to-do is theirs; every other task the company's
+    }
+    case 'calendar': {
+      const { ownerId } = row;
+      // Calendar is local today: 'human' means the person on this PC, not always the company's CEO.
+      const local = ownerId === HUMAN_ID ? selfNumbers(db)?.user : undefined;
+      if (local !== undefined) return userScope(local);
+      if (isHumanActor(ownerId)) return userScopeOf(db, ownerId === OWNER_ALIAS ? HUMAN_ID : ownerId);
+      return isId(ownerId, 'ag') || ownerId.startsWith('room:') ? COMPANY : undefined;
     }
     case 'run': return row.run.principal ?? COMPANY; // a run's items take its principal's scope; a run from before is the company's
     default: return COMPANY;
