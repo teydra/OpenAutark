@@ -21,15 +21,13 @@ import type { Attachment } from '../../shared/model/chat.ts';
 import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import { daySettingsOf } from '../../shared/model/day-settings.ts';
 import type { CreateTaskInput, TaskView } from '../../shared/model/tasks.ts';
-import type { QuickTaskParams, QuickTaskResult, QuickTaskTarget } from '../../shared/model/task-center.ts';
+import { LINE_TEXT_MAX, type QuickTaskParams, type QuickTaskResult, type QuickTaskTarget } from '../../shared/model/task-center.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { checkMayGive } from '../people/task-rules.ts';
 import type { CreateOptions } from './create.ts';
 import { TaskRepo } from './repo.ts';
 import { threadOf } from './thread.ts';
 import { restNotes } from './todo-draft.ts';
-
-export const MAX_QUICK_TEXT = 8000;
 
 type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log'>>;
 /** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
@@ -60,7 +58,7 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   const text = input.text.trim();
   const attachments = input.attachments ?? [];
   if (!text && !attachments.length) throw new WorkforceError('bad_request', 'Type what should be done.');
-  if (text.length > MAX_QUICK_TEXT) throw new WorkforceError('bad_request', 'That is too long for one task.');
+  if (text.length > LINE_TEXT_MAX) throw new WorkforceError('bad_request', 'That is too long for one task.');
   const clientId = input.clientId ? `qt:${by}:${input.clientId}` : undefined;
   const sent = clientId ? new TaskRepo(s.db).byClientId(clientId) : undefined;
   if (sent) return { task: s.tasks.get(sent.id) ?? (sent as TaskView) };

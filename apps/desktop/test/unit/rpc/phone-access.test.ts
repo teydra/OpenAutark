@@ -18,6 +18,7 @@ import { memoryDb, recordingBus } from '../devices/fakes.ts';
 import { rpcFixture, s1Table, TestClient } from './s1-helpers.ts';
 import { MemoryLogger } from '../fakes.ts';
 import { BubbleInputs } from '../../../src/runtime/phone/bubble-input.ts';
+import { LINE_TEXT_MAX } from '../../../src/shared/model/task-center.ts';
 
 const OWNER: ClientScope = { kind: 'owner', person: true }; // FX1: the person
 const PHONE: ClientScope = { kind: 'device', deviceId: 'dev_phone0000001', secure: true };
@@ -222,11 +223,12 @@ test('phoneUse.line (3.4.13): only the paired phone itself, for a run that holds
   assert.deepEqual(await call('phoneUse.line', line, PHONE), { ok: true });
   assert.deepEqual(await call('phoneUse.line', line, PHONE), { ok: true }, 'a resend is the same line');
   assert.deepEqual([told.length, told[0].slice(0, 2)], [1, ['agent_1', 'run_a']]);
+  assert.deepEqual(await call('phoneUse.line', { ...line, id: 'c4', text: `${'word '.repeat(8500)}end` }, PHONE), { ok: true }, 'a long dictated line (12.12.2026, ~42,000 characters) goes whole');
   await rejects(call('phoneUse.line', { ...line, id: 'c2', job: 'run_other' }, PHONE), 'not_found'); // a run that does not hold this phone
   inputs.finished('run_a');
   await rejects(call('phoneUse.line', { ...line, id: 'c3' }, PHONE), 'not_found'); // the run ended
-  for (const invalid of [{ ...line, id: '' }, { ...line, job: '' }, { ...line, text: '' }, { ...line, extra: 1 }, { job: 'run_a', id: 'x' }, { ...line, text: 'x'.repeat(8001) }]) await rejects(call('phoneUse.line', invalid, PHONE), 'bad_request');
-  assert.equal(told.length, 1);
+  for (const invalid of [{ ...line, id: '' }, { ...line, job: '' }, { ...line, text: '' }, { ...line, extra: 1 }, { job: 'run_a', id: 'x' }, { ...line, text: 'x'.repeat(LINE_TEXT_MAX + 1) }]) await rejects(call('phoneUse.line', invalid, PHONE), 'bad_request');
+  assert.equal(told.length, 2);
 });
 
 test('phoneUse.line without a phone service on this PC is not_found', async () => {

@@ -53,9 +53,6 @@ export type PhoneUseOp = 'state' | 'ui_tree' | 'screenshot' | 'tap' | 'bubble_ta
 /** The longest line the bubble shows. */
 export const PHONE_SAY_MAX = 120;
 
-/** The longest line the person can type into the bubble (the app's field keeps the same cap). */
-export const PHONE_LINE_MAX = 8000;
-
 /** The most buttons one question carries, and the longest label (the app keeps the same). */
 export const PHONE_SAY_BUTTONS_MAX = 8;
 export const PHONE_BUTTON_MAX = 40;
