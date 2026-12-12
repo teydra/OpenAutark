@@ -8,10 +8,12 @@
 
 import { WorkforceError } from '../../../shared/errors.ts';
 import { audioPortInfo } from '../../calls/audio-port/wiring.ts';
+import { floorOf } from '../../calls/live/live-wiring.ts';
 import { fallbackLine, TRANSPORT } from '../../calls/voice/engine-choice.ts';
 import { lastFailure, recordNow, shownWhy, voiceFailed } from '../../calls/voice/voice-failures.ts';
 import { voiceCallsOf } from '../../calls/voice/wiring.ts';
 import type { VoiceEngineId } from '../../../shared/model/call-live.ts';
+import { VOICE_READ_OUT } from '../../../shared/model/call-voice-keys.ts';
 import { id, input, oneOf, optBool, optText, text } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { callDevice } from './calls.ts';
@@ -51,13 +53,21 @@ export function register(table: HandlerTable): void {
   });
   table.add('calls.voiceEvents', { agent: 'person', params: {
     type: 'object',
-    description: 'Fallback when the runtime has no sideband: the provider\'s data-channel events, relayed by the device that holds the call. agentId: of that agent\'s own voice only (session.closed: its connection on this device is gone).',
+    description: 'Fallback when the runtime has no sideband: the provider\'s data-channel events, relayed by the device that holds the call. autark.read_out {messageId}: the device read that line of the free voice to its end. agentId: of that agent\'s own voice only (session.closed: its connection on this device is gone).',
     properties: { callId: { type: ['string', 'null'], maxLength: 64 }, events: { type: ['array', 'null'], maxItems: 200 }, agentId: { type: ['string', 'null'], maxLength: 128 } },
     additionalProperties: false,
   } }, (params, ctx) => {
     const o = input(params);
     const events = Array.isArray(o.events) ? o.events : [];
-    voice(ctx).relayed(text(o, 'callId', { max: 64 }), callDevice(ctx).key, events, optText(o, 'agentId', { max: 128 }));
+    const callId = text(o, 'callId', { max: 64 });
+    // the free voice's line read to its end on the device: the floor hears it, no voice session does
+    const rest = events.filter((event) => {
+      const read = event as { type?: unknown; messageId?: unknown } | null;
+      if (read?.type !== VOICE_READ_OUT) return true;
+      if (typeof read.messageId === 'string') floorOf(ctx.services)?.readOut(callId, read.messageId);
+      return false;
+    });
+    if (rest.length || !events.length) voice(ctx).relayed(callId, callDevice(ctx).key, rest, optText(o, 'agentId', { max: 128 }));
     return { ok: true as const };
   });
   // 3.1.100 (07.12.2026: the ChatGPT voice was switched on, the call ran on the free voice and nothing said why): the device

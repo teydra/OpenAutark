@@ -31,6 +31,9 @@
 //   verdict in the form of silence names nobody; one that cannot be read otherwise wakes the agents who took part in the
 //   call. One log line counts the verdict, nothing of the call's content. A call that left this PC another way only closes
 //   its session. No per-agent subconscious run.
+// A call with a floor (calls/floor): the floor says who speaks – a named or granted agent, else the lead – and the voice
+// writes that agent's part only; it takes the floor as it starts, gives it up when nothing is said, and speaks the turns the
+// floor grants (turn).
 // A failed or empty answer, or a line that cannot be stored, goes through the normal delivery: the agent answers as it does
 // without the voice (with a team: the one who speaks); when no model can run at all, the call also hears that at once
 // (no-lane.ts); a line whose model has written nothing by TALKER_SLOW_MS has the call hear that it takes longer, and one
@@ -43,15 +46,15 @@ import type { CallRecord } from '../../shared/model/call.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import type { Run } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
-import { chatWakeKey } from '../chat/delivery-route.ts';
 import type { ChatOpener, KeptChat } from '../decision/engine-runner.ts';
-import { CALL_WAKE, handOver } from './call-hand-over.ts';
-import { CALL_END_MS, endVerdict } from './call-end.ts';
+import { CALL_END_MS, callBlock, endVerdict } from './call-end.ts';
 import { liveOf } from './live/live-wiring.ts';
 import { LATE_LINE, SLOW_LINE, lateNote, noLane, sayNoLane, slowNote, tellCall } from './no-lane.ts';
 import { VOICE_CUT_OFF, voiceAskAgain, voiceAloudNote, voiceLine, voiceQuietNote, voiceRunNote, voiceSystem, type TalkTeam } from './talker-prompt.ts';
-import { readVoice, sayableSoFar, sentencesDone, type VoiceAnswer } from './voice-text.ts';
+import { readVoice, sayableSoFar, sentencesDone } from './voice-text.ts';
 import { VoiceRow } from './voice-row.ts';
+import { floorDone, floorOwes, floorTurn } from './talker-floor.ts';
+import { passOn } from './talker-pass.ts';
 import { agentsOf, speakerOf, voiceOf } from './voice-speaker.ts';
 export { voiceSystem, type TalkTeam } from './talker-prompt.ts';
 export { actsOn } from './call-verdict.ts'; // its home; the voice's verdict is read there
@@ -63,8 +66,6 @@ export const TALKER_SLOW_MS = 12_000;
 export const TALKER_TIMEOUT_MS = 45_000;
 /** The voice's last act after the call – the per-agent verdict – has its own budget; nobody waits for it. */
 export { CALL_END_MS };
-const BLOCK_LINES = 120;
-const BLOCK_CHARS = 12_000;
 /** A line that asks something (speech-to-text writes the mark): one word of silence is not enough for it. */
 const ASKS = /[?？؟]/;
 
@@ -105,6 +106,8 @@ interface Live {
   cutOff?: boolean;
   begun?: boolean;
   again?: boolean;
+  /** A call with a floor: who the running (or last) answer speaks as. */
+  speaker?: string;
 }
 
 export class CallTalker {
@@ -217,6 +220,11 @@ export class CallTalker {
     const lines = [...entry.lines];
     const notes = [...entry.notes];
     const aloud = [...entry.aloud];
+    const limitMs = this.deps.timeoutMs ?? TALKER_TIMEOUT_MS, slowMs = this.deps.slowMs ?? TALKER_SLOW_MS; // chat.say's deadline is the ask's one limit
+    const floor = floorTurn(this.s, entry, lines.length, limitMs, (id) => this.nameOf(id));
+    const forced = (entry.speaker = floor.speaker);
+    if (lines.length || floor.granted) floor.claim(); // a note alone takes the floor only with its first words
+    const speaker = (text: string) => (forced ? { known: true, id: forced } : speakerOf(entry, text));
     const row = new VoiceRow(this.deps.services, { conversationId: entry.conversationId, callId: entry.callId, agentId: entry.agentId, name: this.nameOf(entry.agentId) });
     entry.row = row;
     let raw = '';
@@ -225,12 +233,13 @@ export class CallTalker {
     const onText = (delta: string) => {
       raw += delta;
       if (nobody || this.stopped || entry.seq !== run) return;
-      const who = speakerOf(entry, raw);
+      const who = speaker(raw);
       if (!who.known) return;
       if (!who.id) { nobody = true; return; } // no opening tag: nobody speaks
       if (lines.length && sayableSoFar(raw).trim()) entry.begun = true;
       const piece = sentencesDone(sayableSoFar(raw));
       if (piece.length <= spoken.length) return;
+      if (!spoken && !lines.length && !floor.granted) floor.claim();
       spoken = piece;
       row.speaks(who.id, this.nameOf(who.id));
       this.keep(row, piece); // decision 7.3: each finished sentence goes to the reader at once
@@ -240,8 +249,7 @@ export class CallTalker {
     const onRestart = () => { raw = ''; nobody = false; };
     let failed: unknown;
     const before = !lines.length ? [] : entry.again ? [voiceAskAgain(entry.team !== undefined)] : entry.cutOff ? [VOICE_CUT_OFF] : [];
-    const input = [...aloud, ...notes, ...before, ...(lines.length ? [voiceLine(this.s, lines)] : [])].join('\n\n');
-    const limitMs = this.deps.timeoutMs ?? TALKER_TIMEOUT_MS, slowMs = this.deps.slowMs ?? TALKER_SLOW_MS; // chat.say's deadline is the ask's one limit
+    const input = [...aloud, ...notes, ...before, ...(lines.length ? [voiceLine(this.s, lines)] : []), ...floor.note].join('\n\n');
     const slow = setTimeout(() => { if (lines.length && !raw && !this.stopped && entry.seq === run && this.calls.get(entry.conversationId) === entry) { const route = quiet(() => entry.chat.route?.(), undefined); tellCall(this.s, entry, SLOW_LINE, slowNote(slowMs, route?.local ? route.model : undefined)); } }, slowMs);
     const cut = AbortSignal.timeout(limitMs); // only a mark, set before chat.say's own deadline timer: it has fired when that one cuts – Date.now() after a busy loop turn can say otherwise
     const said = await entry.chat.say({ input, signal: controller.signal, deadlineMs: limitMs, onText, onRestart })
@@ -251,7 +259,7 @@ export class CallTalker {
     if (this.calls.get(entry.conversationId) !== entry) { this.keep(row, spoken, true); return; }
     entry.controller = undefined;
     // Neither words nor a hand-over for lines of theirs (a team call's answer without its tag says nothing either).
-    const left = said !== undefined && lines.length > 0 && !spoken && this.saysNothing(entry, said.text || raw);
+    const left = said !== undefined && lines.length > 0 && !spoken && this.saysNothing(entry, said.text || raw, forced);
     if (left && !entry.again && (entry.begun || lines.some((line) => ASKS.test(line.body)))) {
       entry.again = true;
       entry.notes = entry.notes.slice(notes.length); // the session holds them: the second ask is about their lines
@@ -266,11 +274,10 @@ export class CallTalker {
     if (lines.length) { entry.cutOff = false; entry.begun = false; entry.again = false; }
     entry.notes = entry.notes.slice(notes.length);
     if (said) entry.aloud = entry.aloud.slice(aloud.length); // the voice knows it now
-    // a note, or a line said while the answer was heard, that came while it wrote
-    if (entry.notes.length || entry.lines.length) void this.answer(entry, ++entry.seq).catch(() => undefined);
     const last = lines.at(-1);
     if (handOn) {
       this.keep(row, '', true);
+      this.turnOver(entry, row, forced);
       if (last) this.deliver(last, entry.team ? entry.agentId : undefined);
       return;
     }
@@ -278,23 +285,50 @@ export class CallTalker {
       if (noLane(failed)) sayNoLane(this.s, entry.conversationId, entry.callId || undefined, failed); // no model can run: the call hears it at once
       else if (last) tellCall(this.s, entry, LATE_LINE, lateNote(cut.aborted ? limitMs : undefined)); // cut at the limit, mid-sentence too, or failed: never silent
       this.keep(row, spoken, true);
+      this.turnOver(entry, row, forced);
       if (last) this.deliver(last, entry.team ? entry.agentId : undefined);
       return;
     }
     const text = said.text || raw;
-    const who = speakerOf(entry, text);
+    const who = speaker(text);
     const answer = readVoice(text);
     if (!who.id) { // nobody speaks: the lines stay quiet in the chat, the agents read them next turn – and what the voice passes on goes on
       this.keep(row, spoken, true);
-      if (answer.now || answer.next) await this.passOn(entry, lines, { ...answer, say: '' }, entry.agentId);
+      this.turnOver(entry, row, forced);
+      if (answer.now || answer.next) await passOn(this.s, entry, lines, { ...answer, say: '' }, entry.agentId, this.deliver);
       return;
     }
     if (entry.team && !entry.team.inCall.some((agent) => agent.id === who.id)) quiet(() => this.deps.calls?.join(entry.conversationId, entry.team!.callId, who.id), undefined);
     row.speaks(who.id, this.nameOf(who.id));
     // FIXES-3 E1 (review R1): silence written out before its tag – the row goes; what the reader already read cannot be taken back
     const stored = this.keep(row, answer.silent ? '' : answer.say || spoken, true, said.by);
+    this.turnOver(entry, row, forced);
     if (answer.say && !stored) { if (last) this.deliver(last, entry.team ? entry.agentId : undefined); return; }
-    await this.passOn(entry, lines, answer, who.id);
+    await passOn(this.s, entry, lines, answer, who.id, this.deliver);
+  }
+
+  /**
+   * An answer ended. The floor hears how – words out are read aloud until the device says so, none ends the turn – and then
+   * what came while the voice wrote is next: a line, a note, or a turn the floor gave meanwhile.
+   */
+  private turnOver(entry: Live, row: VoiceRow, agentId: string | undefined): void {
+    floorDone(this.s, entry.callId, agentId, row.message);
+    this.due(entry);
+  }
+
+  /** Answers what waits, unless an answer runs already. */
+  private due(entry: Live): void {
+    if (entry.controller || this.stopped || this.calls.get(entry.conversationId) !== entry) return;
+    if (!entry.lines.length && !entry.notes.length && !floorOwes(this.s, entry)) return;
+    void this.answer(entry, ++entry.seq).catch((error: unknown) => this.s.log.warn('call voice failed', { conversationId: entry.conversationId, error: String(error) }));
+  }
+
+  /** The floor gave a turn in a call this voice speaks for (live-wiring.ts grant): it says it, now or after the running answer. False: not this voice's call. */
+  turn(conversationId: string, callId: string): boolean {
+    const entry = this.calls.get(conversationId);
+    if (this.stopped || !entry?.team || entry.callId !== callId) return false;
+    this.due(entry);
+    return true;
   }
 
   /** The words into the voice's row – growing while it writes, final when the answer ends; false when the row could not be stored. */
@@ -309,45 +343,21 @@ export class CallTalker {
   }
 
   /** Whether an answer gives the person nothing and the agent's work nothing. */
-  private saysNothing(entry: Live, text: string): boolean {
+  private saysNothing(entry: Live, text: string, forced?: string): boolean {
     const answer = readVoice(text);
-    return !answer.now && !answer.next && (!answer.say || !speakerOf(entry, text).id);
+    return !answer.now && !answer.next && (!answer.say || !(forced || speakerOf(entry, text).id));
   }
 
   private nameOf(agentId: string): string {
     return quiet(() => this.s.org.get(agentId)?.name, undefined) ?? 'Agent';
   }
 
-  /**
-   * What the voice passes on (decision 8.1): 'now' into the agent's running turn wherever it runs, 'next' to that turn's
-   * next model request. Where it is not steered – an idle agent, an engine that cannot steer – the hand-over is the note
-   * of the agent's wake in the call's chat, and 'now' cuts a running turn.
-   */
-  private async passOn(entry: Live, lines: Message[], answer: VoiceAnswer, agentId: string): Promise<void> {
-    const mode = answer.now ? 'now' : answer.next ? 'next' : undefined;
-    const pass = answer.now ?? answer.next;
-    if (!mode || !pass) return;
-    const s = this.s;
-    const last = lines.at(-1);
-    const to = entry.team ? agentId : undefined; // with a team the line goes to the one who spoke
-    const bridge = entry.callId ? liveOf(s)?.bridge : undefined; // calls rebuilt (P2): the Bridge hands it over with the call's lines since the agent's cursor
-    if (bridge && await bridge.voiceRead(entry.callId, agentId, pass, mode)) return;
-    const text = handOver(mode, entry.conversationId, lines, answer.say, pass);
-    const steered = await Promise.resolve(s.dispatcher.relay?.(agentId, entry.conversationId, text, mode)).catch(() => false);
-    if (steered) return;
-    if (last) this.deliver(last, to);
-    try { s.wakes.wake({ agentId, reason: 'message', conversationId: entry.conversationId, note: text, coalesceKey: chatWakeKey(entry.conversationId) }); } catch (error) {
-      s.log.warn('call voice: hand-over wake failed', { conversationId: entry.conversationId, error: String(error) });
-    }
-    if (mode === 'now') await s.dispatcher.urgent(agentId, entry.conversationId).catch((error: unknown) => s.log.warn('call voice: urgent failed', { conversationId: entry.conversationId, error: String(error) }));
-  }
-
   /** The line goes the normal way after all: the delivery's wake (with a task that waits on the person); `to`: that agent only. */
-  private deliver(line: Message, to?: string): void {
+  private deliver = (line: Message, to?: string): void => {
     try { this.s.delivery.onMessage({ ...line, silent: false, ...(to ? { mentions: [to] } : {}) }); } catch (error) {
       this.s.log.warn('call voice: delivery failed', { conversationId: line.conversationId, error: String(error) });
     }
-  }
+  };
 
   /**
    * A run of the agent that ended while the call runs: one short input for the voice (decision 7.2). A run that ended
@@ -410,6 +420,7 @@ export class CallTalker {
     entry.seq += 1;
     entry.controller.abort();
     entry.controller = undefined;
+    floorDone(this.s, entry.callId, entry.speaker);
   }
 
   /** One input of the agent's own work: answered at once when the voice is free, else with what it answers next – said in its words, or nothing. */
@@ -423,7 +434,7 @@ export class CallTalker {
   private async handOver(entry: Live): Promise<void> {
     const s = this.s;
     const agents = agentsOf(this.s, entry.conversationId);
-    const block = this.callBlock(entry);
+    const block = callBlock(entry.callId ? quiet(() => this.deps.calls?.record(entry.conversationId, entry.callId), undefined) : undefined);
     if (!agents.length || !block) return;
     const bridge = entry.callId ? liveOf(s)?.bridge : undefined;
     await endVerdict(s, {
@@ -432,14 +443,6 @@ export class CallTalker {
       keep: (agentId) => { const own = bridge?.endBlock(entry.callId, agentId); return own === undefined ? block : own; }, // P2: from the agent's cursor (null: it read every line)
       skip: (agentId) => bridge?.decided(entry.callId, agentId) === true,
     }, (ask) => entry.chat.say({ input: `${ask}\n\n${block}`, deadlineMs: CALL_END_MS })); // this call's lines, with the ask that is about them only
-  }
-
-  /** The call's lines as one block, as the agents read it. */
-  private callBlock(entry: Live): string | undefined {
-    const record = entry.callId ? quiet(() => this.deps.calls?.record(entry.conversationId, entry.callId), undefined) : undefined;
-    const lines = (record?.lines ?? []).slice(-BLOCK_LINES).map((line) => `${line.name}: ${line.text}`).join('\n');
-    if (!lines.trim()) return undefined;
-    return `The call in this chat has ended. What was said in it, in order:\n${lines.slice(0, BLOCK_CHARS)}`;
   }
 }
 

@@ -15,7 +15,6 @@ import { HUMAN_ID, SYSTEM_ID } from '../../../shared/ids.ts';
 import { callRecord, type CallLineMeta } from '../../../shared/model/call.ts';
 import type { Message } from '../../../shared/model/chat.ts';
 import { SHARED_VOICE, type AudioSource, type LiveVoiceEvents, type LiveVoiceSession } from '../../../shared/model/call-live.ts';
-import type { FloorInput } from '../../../shared/model/call-floor.ts';
 import { spokenMeta } from '../../../shared/voice/conversation-parts.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { onlyAccountName, quiet } from '../call-row.ts';
@@ -77,7 +76,7 @@ export function voiceSink(hub: CallLive, entry: LiveEntry, key: string = SHARED_
   let startedAs: string | undefined;
   let refused = false;
   const speaking = () => startedAs ?? speaker();
-  const answer = (agentId: string, phase: Extract<FloorInput, { t: 'answer' }>['phase']) => {
+  const answer = (agentId: string, phase: 'start' | 'delta' | 'done' | 'end') => {
     if (entry.state.floor) hub.floor?.input(entry, { t: 'answer', agentId, phase, at: hub.nowMs() });
   };
   return {
