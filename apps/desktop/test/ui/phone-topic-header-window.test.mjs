@@ -27,8 +27,11 @@ test('phone: the header of a chat with a topic shows the topic, at 270, 360 and 
     t.after(() => browser.close());
     const page = await (await browser.newContext({ colorScheme: 'dark', ...options })).newPage();
     page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (line) => { if (line.type() === 'error') errors.push(line.text()); });
     await page.goto(ownPageUrl(runtime));
-    await page.locator('.shell, .mobile-shell').first().waitFor({ timeout: 30_000 });
+    await page.locator('.shell, .mobile-shell').first().waitFor({ timeout: 30_000 }).catch(async (error) => {
+      throw new Error(`no app on the page. It shows: "${(await page.locator('body').innerText()).slice(0, 300)}" (${(await page.content()).length} characters); errors: ${errors.join(' | ').slice(0, 600)}; runtime: ${runtime.stderr().slice(-600)}`, { cause: error });
+    });
     await page.evaluate((id) => { location.hash = `#/chat/${id}`; }, chat.id);
     await page.locator('.chat-header .chat-title').waitFor({ timeout: 15_000 });
     return page;
