@@ -217,9 +217,9 @@
    "minApp": "0.3.27"
   },
   "skills/chats/SKILL.md": {
-   "v": 8,
-   "sha256": "138ff248f5703370910f1629a4ea9442b74f0f6253f580b509afbd5319218c61",
-   "minApp": "0.3.53"
+   "v": 9,
+   "sha256": "cb06884003c884ed8bc75485d84f5b069dd86cba3bf7891c8560841b1e9c07cd",
+   "minApp": "0.3.57"
   },
   "skills/competing-attempts/SKILL.md": {
    "v": 2,
