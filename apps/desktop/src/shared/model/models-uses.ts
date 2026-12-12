@@ -40,12 +40,11 @@ export interface UseLogin { value: 'codex' | 'antigravity'; label: string; hint:
 export const LOGIN_CHOICES: Readonly<Partial<Record<ModelUse, readonly UseLogin[]>>> = {
   image: [
     { value: 'codex', label: 'GPT Image', hint: 'On the ChatGPT plan', source: 'the ChatGPT plan' },
-    // Temporarily unavailable: the image tool cannot yet be safely confined in installed builds.
   ],
   stt: [{ value: 'antigravity', label: 'Gemini transcription', hint: 'On the Google Antigravity login', source: 'Google Antigravity' }],
 };
 export const loginChoice = (use: ModelUse, value: string) => LOGIN_CHOICES[use]?.find((choice) => choice.value === value);
-/** A login in one line: "Gemini image on the Google Antigravity login". */
+/** A login in one line: "Gemini transcription on the Google Antigravity login". */
 export const loginName = (login: Pick<UseLogin, 'label' | 'hint'>): string => `${login.label} ${login.hint.replace(/^On/, 'on')}`;
 /** routing.stt: the ChatGPT plan's dictation (voice/plan-transcribe.ts) – also what "auto" takes first while a plan login is here. */
 export const PLAN_DICTATION = 'codex';

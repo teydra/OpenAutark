@@ -286,10 +286,12 @@ export class Transcriber implements VoiceApi, SpeechToText {
         },
       },
     };
+    // 3.4.73: flow/ways.ts logs each way that was asked – which login or model heard it, or failed (the code only).
+    const route = (name: string) => (name === 'plan' ? 'codex' : name === 'login' ? 'antigravity' : name === 'service' && status.choice ? `${status.choice.provider}:${status.choice.model}` : name);
     let won: WaysResult<Heard>;
     try {
       // The local model answering with a non-WorkforceError (a bug) ends the chain; every other failure moves on.
-      won = await tryWays(order.map((name) => all[name]), { movesOn: (error, way) => way !== 'local' || error instanceof WorkforceError });
+      won = await tryWays(order.map((name) => all[name]), { log: { info: (message, data) => s.log?.info?.(message, data), line: (way) => `transcribe via ${route(way)}` }, movesOn: (error, way) => way !== 'local' || error instanceof WorkforceError });
     } catch (error) {
       if (!(error instanceof NoWay)) throw error;
       const failed = missOf(error.misses, 'local'); // the local model's reason (memory, blocked engine) is the one the person can act on
