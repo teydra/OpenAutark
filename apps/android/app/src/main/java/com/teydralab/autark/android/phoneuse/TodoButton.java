@@ -277,11 +277,11 @@ final class TodoButton {
     private final BubbleDraft kept;
     private boolean closed;
 
-    /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden. */
+    /** Main thread: none of these states may disappear in a silent self-update, even with the panel hidden; the draft's
+     *  words alone never hold it – they are kept on the disk and come back after it (BubbleDraft.holdsUpdate). */
     boolean updateBusy() {
-        return look == Look.PANEL || shooting || recording != null || dictation != null
-                || transcribing || asking || hold.active() || holdTake != null || busy
-                || !draft.isEmpty() || field != null && field.length() != 0 || !post.bare();
+        return BubbleDraft.holdsUpdate(look == Look.PANEL, shooting || recording != null || dictation != null
+                || transcribing || asking || hold.active() || holdTake != null || busy, !post.bare());
     }
     /** The panel's y before the keyboard moved it up (-1: not moved); whether the person types in it now (BubbleTyping). */
     private int yBeforeKeyboard = -1;

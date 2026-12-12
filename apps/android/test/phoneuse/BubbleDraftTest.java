@@ -29,6 +29,7 @@ public final class BubbleDraftTest {
             newestWins(new File(root, "newest"));
             forget(new File(root, "forget"));
             brokenFiles(new File(root, "broken"));
+            update(new File(root, "update"));
             wiring(source("app/src/main/java/com/teydralab/autark/android/phoneuse/TodoButton.java"));
         } finally {
             deleteAll(root);
@@ -98,7 +99,22 @@ public final class BubbleDraftTest {
         check("next".equals(new Outbox(folder).draft().text) && !new File(folder, Outbox.DRAFT + ".tmp").exists(), "the next write replaces it whole");
     }
 
+    /** A kept draft with the bubble closed lets a silent self-update run (its words come back after it); an open bubble,
+     *  its work or shots and files in the draft hold it. */
+    private static void update(File folder) throws Exception {
+        new BubbleDraft(new Outbox(folder), Runnable::run).changed("word ".repeat(8488), 100, "dev_a", null);
+        check(new Outbox(folder).draft() != null, "a draft is kept");
+        check(!BubbleDraft.holdsUpdate(false, false, false), "kept draft, bubble closed: the update is not held");
+        check(BubbleDraft.holdsUpdate(true, false, false), "bubble open: held");
+        check(BubbleDraft.holdsUpdate(false, true, false), "recording, hearing or sending: held");
+        check(BubbleDraft.holdsUpdate(false, false, true), "shots or files in the draft (memory only): held");
+        check("word ".repeat(8488).equals(new BubbleDraft(new Outbox(folder), Runnable::run).restore().text), "after the update the words are back");
+    }
+
     private static void wiring(String button) {
+        String busy = method(button, "boolean updateBusy()");
+        check(busy.contains("BubbleDraft.holdsUpdate(look == Look.PANEL,") && busy.contains("!post.bare()")
+                && !busy.contains("draft.isEmpty()") && !busy.contains("field.length()"), "updateBusy: the panel, the work and files hold an update, the kept words do not");
         String watcher = button.substring(button.indexOf("field.addTextChangedListener("), button.indexOf("input.addView(field"));
         check(watcher.contains("keepSend(); keepDraft();"), "every change of the field's text is kept");
         String start = method(button, "void start()");
