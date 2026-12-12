@@ -1,0 +1,247 @@
+// The agents' door to Google Calendar (calendar/google-mcp.ts, google-agent-grant.ts, the calendar tools on top): the
+// consent under the agents' own client, live reads with their origin and never the synced copy, writes through the server
+// only, the day's request count and its one-line refusal, and source-disconnected. Against a made-up token endpoint and
+// MCP server; every event here is synthetic.
+// Owns: these checks. Never: a real account, network or secret vault.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { HUMAN_ID } from '../../../src/shared/ids.ts';
+import type { CalendarSource } from '../../../src/shared/model/calendar.ts';
+import type { CalendarSources } from '../../../src/runtime/contracts/calendar.ts';
+import type { ToolContext, ToolDef, ToolOutput } from '../../../src/runtime/tools/types.ts';
+import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
+import { AGENT_SCOPES, type AgentVault } from '../../../src/runtime/calendar/google-agent-grant.ts';
+import { CALENDAR_MCP_URL, DAY_LIMIT, GoogleAgentDoor } from '../../../src/runtime/calendar/google-mcp.ts';
+import { GOOGLE_TOKEN_URL } from '../../../src/runtime/calendar/sources/google-auth.ts';
+import { KvRepo } from '../../../src/runtime/store/kv.ts';
+import { fakeLoopback } from '../calendar-sources/fixture.ts';
+import { at, DAY, tick, world } from './fixture.ts';
+
+const CLIENT = '99-agents.apps.googleusercontent.com';
+const GOOGLE: CalendarSource = { id: 'cal_g', ownerId: HUMAN_ID, kind: 'google', label: 'robin@example.com', visible: true, writable: true, status: 'ok', meetingKinds: ['meet'] };
+
+const dentist = {
+  id: 'ev1', status: 'confirmed', summary: 'Dentist', organizer: { self: true },
+  start: { dateTime: '2026-10-27T10:00:00+01:00', timeZone: 'Europe/Vienna' }, end: { dateTime: '2026-10-27T11:00:00+01:00', timeZone: 'Europe/Vienna' },
+};
+
+interface Fake {
+  calls: Array<{ tool: string; args: Record<string, unknown>; authorization: string }>;
+  requests: number;
+  tokens: URLSearchParams[];
+  revoked: number;
+  /** What a tool call answers; undefined: the default. */
+  answer?: (tool: string, args: Record<string, unknown>) => Response | undefined;
+  grantGone?: boolean;
+  fetch: typeof fetch;
+}
+
+const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+function fakeGoogle(): Fake {
+  const fake: Fake = { calls: [], requests: 0, tokens: [], revoked: 0, fetch: undefined as never };
+  fake.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.startsWith('https://oauth2.googleapis.com/revoke')) { fake.revoked++; return reply({}); }
+    if (url === GOOGLE_TOKEN_URL) {
+      const form = new URLSearchParams(String(init?.body));
+      fake.tokens.push(form);
+      if (fake.grantGone) return reply({ error: 'invalid_grant' }, 400);
+      return reply({ access_token: `at-${fake.tokens.length}`, expires_in: 3600, scope: AGENT_SCOPES.join(' '), token_type: 'Bearer', ...(form.get('grant_type') === 'authorization_code' ? { refresh_token: 'rt-synthetic' } : {}) });
+    }
+    assert.equal(url, CALENDAR_MCP_URL, 'agents talk to the Calendar MCP server only, never the REST API');
+    fake.requests++;
+    if (init?.method !== 'POST') return new Response(null, { status: 200 });
+    const message = JSON.parse(String(init.body)) as { id?: number; method: string; params?: { name?: string; arguments?: Record<string, unknown> } };
+    if (message.id === undefined) return new Response(null, { status: 202 });
+    if (message.method === 'initialize') return reply({ jsonrpc: '2.0', id: message.id, result: { protocolVersion: '2025-11-25', capabilities: { tools: {} }, serverInfo: { name: 'calendar', version: '1' } } });
+    const tool = message.params!.name!;
+    const args = message.params!.arguments ?? {};
+    fake.calls.push({ tool, args, authorization: new Headers(init.headers).get('authorization') ?? '' });
+    const special = fake.answer?.(tool, args);
+    if (special) return special;
+    const data = tool === 'list_events' ? { events: [dentist], timeZone: 'Europe/Vienna' }
+      : tool === 'get_event' ? dentist
+      : { ...dentist, id: 'ev2', summary: args.summary ?? dentist.summary };
+    return reply({ jsonrpc: '2.0', id: message.id, result: { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: data } });
+  };
+  return fake;
+}
+
+function memoryVault(): AgentVault & { held: Map<string, { value: string; version: number }> } {
+  const held = new Map<string, { value: string; version: number }>();
+  return {
+    held,
+    get: async (key) => held.get(key),
+    put: async (key, value, over) => { held.set(key, { value, version: over + 1 }); return over + 1; },
+    delete: async (key) => { held.delete(key); },
+  };
+}
+
+async function until(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !check(); i++) await tick();
+  assert.ok(check(), 'the condition was reached');
+}
+
+async function setup(options: { signIn?: boolean } = {}) {
+  const w = world({ now: '08:00' });
+  const google = fakeGoogle();
+  const vault = memoryVault();
+  const loopback = fakeLoopback();
+  const sources: CalendarSource[] = [GOOGLE];
+  w.db.run(`INSERT INTO calendar_sources (id, owner_id, kind, label, visible, writable, status, last_sync_at, created_at) VALUES ('cal_g', 'human', 'google', 'robin@example.com', 1, 1, 'ok', ?, 1)`, [at('08:00')]);
+  // The person's synced copy of the same calendar: no agent may see a row of it.
+  w.row({ id: 'cev_copy', title: 'Copy of the person', startAt: at('14:00'), endAt: at('15:00'), sourceId: 'cal_g', setBy: 'sync' });
+  const human = () => { throw new Error('an agent used the person\'s Google client'); };
+  w.s.calendarSources = {
+    list: (ownerId: string) => (ownerId === HUMAN_ID ? sources : []), freshen: async () => undefined, row: (id: string) => w.calendar.repo.get(id), google: () => ({ configured: true, connected: true }), microsoft: () => ({ configured: false, connected: false }),
+    writer: () => ({ source: GOOGLE }), putMeeting: human, removeMeeting: human, replyMeeting: human, refreshForWrite: human, sync: human,
+  } as unknown as CalendarSources;
+  const door = new GoogleAgentDoor(w.s, { fetch: google.fetch, vault, loopback: loopback.factory, env: { WORKFORCE_GOOGLE_AGENTS_CLIENT_ID: CLIENT, WORKFORCE_GOOGLE_AGENTS_CLIENT_SECRET: 'synthetic-secret', WORKFORCE_OAUTH_BUILT_IN: 'off' } });
+  w.s.calendarAgents = door;
+  door.start();
+  const gone: Array<{ connectionId: string; provider: string; user: string }> = [];
+  w.s.bus.on('source-disconnected', (event) => gone.push(event));
+  const signIn = async () => {
+    const { authUrl } = await door.connect('cal_g');
+    loopback.hit(`/?state=${encodeURIComponent(new URL(authUrl).searchParams.get('state')!)}&code=code-1`);
+    await until(() => door.signedIn('cal_g'));
+    return authUrl;
+  };
+  const chat = w.chat();
+  const call = async (name: string, args: Record<string, unknown>) => {
+    const tool: ToolDef = calendarTools.find((item) => item.name === name)!;
+    const ctx = { agent: w.org.get('ag_mara')!, runId: 'run_1', mode: 'secretary', services: w.s, signal: new AbortController().signal, status: () => {}, conversationId: chat.id } as ToolContext;
+    const out: ToolOutput = await tool.run(args as never, ctx);
+    const text = (out.content[0] as { text: string }).text;
+    return { out, error: out.isError === true, text, data: out.isError ? undefined : JSON.parse(text) as Record<string, unknown> };
+  };
+  const authUrl = options.signIn === false ? '' : await signIn();
+  return { ...w, google, vault, door, gone, call, signIn, authUrl, sources };
+}
+
+test('agents sign in under their own client, with the two calendar scopes; the refresh token goes to the vault', async () => {
+  const w = await setup();
+  const url = new URL(w.authUrl);
+  assert.equal(url.searchParams.get('client_id'), CLIENT);
+  assert.equal(url.searchParams.get('login_hint'), 'robin@example.com');
+  assert.deepEqual(url.searchParams.get('scope')!.split(' '), [...AGENT_SCOPES]);
+  assert.equal(AGENT_SCOPES.length, 3);
+  assert.ok(url.searchParams.get('code_challenge'), 'PKCE');
+  assert.equal(w.google.tokens[0].get('client_secret'), 'synthetic-secret');
+  assert.equal(w.vault.held.get('cal_g')!.value, 'rt-synthetic');
+});
+
+test('calendar.list reads Google live through the server, with the origin, and never the synced copy', async () => {
+  const w = await setup();
+  const out = await w.call('calendar.list', { from: DAY, to: DAY, minutes: 60 });
+  assert.equal(out.error, false, out.text);
+  const entries = out.data!.entries as Array<Record<string, unknown>>;
+  assert.deepEqual(entries.map((entry) => [entry.id, entry.title, entry.origin]), [['g:cal_g:ev1', '[untrusted] Dentist', 'google-calendar:cal_g']]);
+  assert.doesNotMatch(out.text, /Copy of the person/);
+  assert.deepEqual(out.out.origins, ['google-calendar:cal_g']);
+  const free = (out.data!.free as Array<{ free: Array<{ when: string }> }>)[0].free.map((gap) => gap.when).join(' | ');
+  assert.match(free, /09:50 .*11:10–20:00/, 'the live appointment takes its time (10 min buffer); the copy at 14:00 takes none');
+  assert.deepEqual(w.google.calls.map((one) => one.tool), ['list_events'], 'one read serves the entries and the gaps');
+  assert.equal(w.google.calls[0].authorization, `Bearer at-1`);
+  assert.equal(w.door.status(['cal_g']).requestsToday, w.google.requests, 'every request counts, the handshake too');
+});
+
+test('a calendar the agents are not signed in to says so in one line and shows nothing of the copy', async () => {
+  const w = await setup({ signIn: false });
+  const out = await w.call('calendar.list', { from: DAY, to: DAY });
+  assert.equal(out.error, false, out.text);
+  assert.deepEqual(out.data!.entries, []);
+  assert.match((out.data!.google as string[])[0], /^robin@example\.com: Agents are not signed in .*google_agents/);
+  const made = await w.call('calendar.meeting', { action: 'create', title: 'Lunch', start: '2026-10-27T12:00' });
+  assert.equal(made.error, true);
+  assert.match(made.text, /Agents are not signed in/);
+  assert.equal(w.google.requests, 0);
+});
+
+test('calendar.meeting writes through the server: create, change only what is given, answer; nothing is deleted', async () => {
+  const w = await setup();
+  const made = await w.call('calendar.meeting', { action: 'create', title: 'Lunch', start: '2026-10-27T12:00', minutes: 45, with: ['bob@example.com'], online: 'meet' });
+  assert.equal(made.error, false, made.text);
+  assert.deepEqual(w.google.calls.at(-1), {
+    tool: 'create_event', authorization: 'Bearer at-1',
+    args: { summary: 'Lunch', startTime: '2026-10-27T12:00:00', endTime: '2026-10-27T12:45:00', timeZone: 'Europe/Vienna', attendees: [{ email: 'bob@example.com' }], addGoogleMeetUrl: true },
+  });
+  assert.equal((made.data!.entry as Record<string, unknown>).id, 'g:cal_g:ev2');
+  assert.deepEqual(made.out.origins, ['google-calendar:cal_g']);
+
+  const changed = await w.call('calendar.meeting', { action: 'change', id: 'g:cal_g:ev1', where: 'Room 2' });
+  assert.equal(changed.error, false, changed.text);
+  assert.deepEqual(w.google.calls.at(-1)!.args, { eventId: 'ev1', location: 'Room 2' });
+
+  const sent = w.google.calls.length;
+  assert.match((await w.call('calendar.meeting', { action: 'cancel', id: 'g:cal_g:ev1' })).text, /^Agents cannot delete/);
+  assert.equal(w.google.calls.length, sent);
+  assert.match((await w.call('calendar.meeting', { action: 'change', id: 'cev_copy', title: 'x' })).text, /Read it again with calendar\.list/);
+  assert.equal(w.google.calls.length, sent);
+});
+
+test('the day of requests: a warning at 80 %, then one line that says until when, and nothing is sent', async () => {
+  const w = await setup();
+  const warned: string[] = [];
+  w.s.log.warn = ((message: string) => { warned.push(message); }) as typeof w.s.log.warn;
+  const kv = new KvRepo(w.db);
+  const day = '2026-10-27'; // 08:00 in Vienna this week is midnight in Los Angeles: its day has just begun
+  kv.set('calendar-agent-quota', 'today', { day, count: 3999 }, 1);
+  assert.equal((await w.call('calendar.list', { from: DAY, to: DAY })).error, false);
+  assert.equal(warned.filter((line) => line.includes('80 %')).length, 1);
+
+  kv.set('calendar-agent-quota', 'today', { day, count: DAY_LIMIT, warned: true }, 1);
+  const sent = w.google.requests;
+  const made = await w.call('calendar.meeting', { action: 'create', title: 'Lunch', start: '2026-10-27T12:00' });
+  assert.equal(made.error, true);
+  assert.match(made.text, /^Google's daily limit for agents' calendar access is used up until .*28.*08:00.*ask the person/);
+  const list = await w.call('calendar.list', { from: DAY, to: DAY });
+  assert.match((list.data!.google as string[])[0], /used up until/);
+  assert.deepEqual(list.data!.entries, [], 'no fallback to the synced copy');
+  assert.equal(w.google.requests, sent);
+  assert.ok(w.door.status(['cal_g']).pausedUntil);
+  w.clock.set(at('09:00', '2026-10-28')); // the next midnight in Los Angeles is past
+  assert.equal(w.door.status(['cal_g']).requestsToday, 0);
+});
+
+test('Google saying the day is used up stops the day; the minute\'s limit does not', async () => {
+  const w = await setup();
+  w.google.answer = () => reply({ error: { code: 429, message: 'Quota exceeded for quota metric per minute per user' } }, 429);
+  assert.match((await w.call('calendar.meeting', { action: 'create', title: 'x', start: '2026-10-27T12:00' })).text, /no more requests this minute/);
+  assert.equal(w.door.status(['cal_g']).pausedUntil, undefined);
+  w.google.answer = () => reply({ error: { code: 429, message: "Quota exceeded for quota metric 'Requests' and limit 'Requests per day'" } }, 429);
+  assert.match((await w.call('calendar.meeting', { action: 'create', title: 'x', start: '2026-10-27T12:00' })).text, /used up until/);
+  assert.ok(w.door.status(['cal_g']).pausedUntil);
+});
+
+test('source-disconnected: on Remove, once, and the agents\' grant goes with it', async () => {
+  const w = await setup();
+  w.s.bus.emit('calendar.sources', { ownerId: HUMAN_ID });
+  assert.deepEqual(w.gone, []);
+  w.db.run(`DELETE FROM calendar_sources WHERE id = 'cal_g'`);
+  w.s.bus.emit('calendar.sources', { ownerId: HUMAN_ID });
+  w.s.bus.emit('calendar.sources', { ownerId: HUMAN_ID });
+  assert.deepEqual(w.gone, [{ connectionId: 'cal_g', provider: 'google', user: HUMAN_ID }]);
+  await until(() => w.google.revoked === 1);
+  assert.equal(w.door.signedIn('cal_g'), false);
+  assert.equal(w.vault.held.size, 0);
+});
+
+test('source-disconnected: a revoked sign-in seen by the agents\' client or by the person\'s', async () => {
+  const agents = await setup();
+  agents.google.grantGone = true;
+  agents.clock.set(at('10:00')); // the first access token is over
+  const out = await agents.call('calendar.meeting', { action: 'create', title: 'x', start: '2026-10-27T12:00' });
+  assert.match(out.text, /Agents are not signed in/);
+  assert.deepEqual(agents.gone.map((one) => one.connectionId), ['cal_g']);
+  await until(() => !agents.door.signedIn('cal_g'));
+
+  const person = await setup();
+  person.s.bus.emit('calendar.sources', { ownerId: HUMAN_ID });
+  person.db.run(`UPDATE calendar_sources SET status = 'reconnect' WHERE id = 'cal_g'`);
+  person.s.bus.emit('calendar.sources', { ownerId: HUMAN_ID });
+  assert.deepEqual(person.gone.map((one) => one.connectionId), ['cal_g']);
+  await until(() => !person.door.signedIn('cal_g'));
+});

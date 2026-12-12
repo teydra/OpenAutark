@@ -16,6 +16,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/calendar.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { linkOf } from '../devices/sync/home.ts';
+import { agentAvailability, googleReader } from './agent-google.ts';
 import { localAvailability, type MemberServices } from './members.ts';
 import type { Span } from './rules.ts';
 
@@ -25,7 +26,7 @@ const MAX_WINDOW = 31 * DAY;
 const MAX_ENTRIES = 300;
 
 export type AskOp = 'busy' | 'list' | 'add';
-export interface AskParams { op: AskOp; from?: number; to?: number; title?: string; startAt?: number; endAt?: number }
+export interface AskParams { op: AskOp; from?: number; to?: number; title?: string; startAt?: number; endAt?: number; agent?: true }
 /** One entry as a linked PC sends it (titles already masked there). */
 export interface PeerEntry { title: string; startAt: number; endAt: number; allDay?: true; kind: 'event' | 'to-do' }
 export interface AskAnswer {
@@ -38,11 +39,15 @@ export interface AskAnswer {
   /** op 'add': the appointment made there. */
   event?: { id: string; startAt: number; endAt: number };
   stale?: { since?: number };
+  /** Asked for an agent: where live Google busy times are from, and what could not be read. */
+  origins?: string[];
+  notes?: string[];
 }
 
 type Obj = Record<string, unknown>;
 const plain = (value: unknown): value is Obj => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const time = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+const lines = (value: unknown): string[] | undefined => (Array.isArray(value) && value.length ? value.filter((line): line is string => typeof line === 'string').slice(0, 10).map((line) => excerpt(line, 300)) : undefined);
 const spans = (value: unknown): Span[] => (Array.isArray(value) ? value.filter((span): span is Span => plain(span) && time(span.startAt) && time(span.endAt) && span.endAt > span.startAt).slice(0, 2000) : []);
 
 export type AskServices = MemberServices & Pick<RuntimeServices, 'tasks'>;
@@ -66,8 +71,9 @@ export async function serveAsk(s: AskServices, params: unknown, from: string): P
   if (p.op !== 'busy' && p.op !== 'list') throw new WorkforceError('bad_request', 'Unknown calendar request.');
   if (!time(p.from) || !time(p.to) || p.to <= p.from || p.to - p.from > MAX_WINDOW) throw new WorkforceError('bad_request', 'Give from and to (at most 31 days).');
   const stale = await s.calendarSources?.freshen([HUMAN_ID]); // the asking PC plans with this answer
-  const local = localAvailability(s, HUMAN_ID, p.from, p.to);
-  const answer = { ...facts(s, p.from, p.to, local), ...(stale ? { stale } : {}) };
+  // For an agent the synced Google rows stay out and the live times come in (calendar/agent-google.ts).
+  const local = p.agent === true ? await agentAvailability(s, HUMAN_ID, p.from, p.to, false, googleReader(s, p.from, p.to)) : localAvailability(s, HUMAN_ID, p.from, p.to);
+  const answer = { ...facts(s, p.from, p.to, local), ...(stale ? { stale } : {}), ...(local.origins ? { origins: local.origins } : {}), ...(local.notes ? { notes: local.notes } : {}) };
   if (p.op === 'busy' || link.kind === 'employee') return answer; // an employee's PC sees the company's free/busy only
   const entries: PeerEntry[] = (local.rows ?? []).slice(0, MAX_ENTRIES).map((row) => {
     let title = row.title ?? '';
@@ -108,6 +114,7 @@ export async function askPeer(s: Pick<RuntimeServices, 'devices'>, deviceId: str
     tz: typeof reply.tz === 'string' && reply.tz ? reply.tz : 'UTC', ...(hours ? { hours } : {}),
     bufferMin: typeof reply.bufferMin === 'number' && reply.bufferMin >= 0 && reply.bufferMin <= 120 ? reply.bufferMin : 0,
     busy: spans(reply.busy), fixed: spans(reply.fixed), ...(entries ? { entries } : {}), ...(event ? { event } : {}),
+    ...(lines(reply.origins) ? { origins: lines(reply.origins) } : {}), ...(lines(reply.notes) ? { notes: lines(reply.notes) } : {}),
   };
 }
 

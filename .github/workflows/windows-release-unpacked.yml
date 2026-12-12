@@ -47,6 +47,8 @@ jobs:
         with:
           google-client-id: ${{ vars.AUTARK_GOOGLE_CLIENT_ID }}
           google-client-secret: ${{ secrets.AUTARK_GOOGLE_CLIENT_SECRET }}
+          google-agents-client-id: ${{ vars.AUTARK_GOOGLE_AGENTS_CLIENT_ID }}
+          google-agents-client-secret: ${{ secrets.AUTARK_GOOGLE_AGENTS_CLIENT_SECRET }}
       - name: Package the unsigned app folder
         working-directory: apps/desktop
         shell: pwsh

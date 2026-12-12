@@ -55,6 +55,9 @@ export interface EventMap {
   'calendar.removed': { id: string; ownerId: string; taskId?: string };
   /** B-041: a member's connected calendars changed – read them with calendar.sources (topic 'system', owner only). */
   'calendar.sources': { ownerId: string };
+  /** A connected calendar account is gone – removed, or its sign-in revoked: whoever keeps its data drops it (memory by
+   *  the origin 'google-calendar:<connectionId>'). Fired by calendar/google-agent-grant.ts; topic 'system'. */
+  'source-disconnected': { connectionId: string; provider: 'google'; user: string };
   /** A connector was added, changed (status, tools) or removed – read them with apps.list
    *  (topic 'system', secure Settings devices; `id` the connector that changed). */
   'apps.changed': { id: string };

@@ -184,7 +184,7 @@ export const SECTIONS: readonly SectionDef[] = [
   ] },
   { key: 'calendar', title: 'Calendar – your own Google or Microsoft app (calendars are connected with the tool calendar.connect)', optional: true, keys: [
     text('googleClientId', 'Your own Google OAuth client id for Google Calendar', 'a client id, or null (none)', { pattern: PATTERNS.googleClientId }),
-    text('googleSecretId', 'The vault id of that client\'s secret – never the secret itself', 'a secret id, or null (none)', { maxLength: 80 }),
+    text('googleSecretId', 'The vault id of that client\'s secret – never the secret itself', 'a secret id, or null (none)', { maxLength: 80 }), text('googleAgentsClientId', 'Your own Google OAuth client id for the agents\' Google Calendar access', 'a client id, or null (none)', { pattern: PATTERNS.googleClientId }), text('googleAgentsSecretId', 'The vault id of that client\'s secret – never the secret itself', 'a secret id, or null (none)', { maxLength: 80 }),
     text('microsoftClientId', 'Your own Microsoft app (client) id for Outlook / Microsoft 365 calendars (a public client, no secret)', 'a GUID, or null (none)', { pattern: PATTERNS.microsoftClientId }),
   ] },
   { key: 'devices', title: 'Linked PCs', keys: [

@@ -44,9 +44,12 @@ export interface Availability {
   rows?: CalendarEvent[];
   /** What a linked PC sent for 'list' (masked there already). */
   entries?: PeerEntry[];
+  /** An agent's read: where the busy times that came live from Google are from, and what could not be read. */
+  origins?: string[];
+  notes?: string[];
 }
 
-export type MemberServices = Pick<RuntimeServices, 'db' | 'settings' | 'devices'> & Partial<Pick<RuntimeServices, 'calendar' | 'calendarSources' | 'people' | 'log'>>;
+export type MemberServices = Pick<RuntimeServices, 'db' | 'settings' | 'devices'> & Partial<Pick<RuntimeServices, 'calendar' | 'calendarSources' | 'calendarAgents' | 'people' | 'log'>>;
 
 /** An e-mail address as written, lowercased; undefined when it is none. */
 export function addressOf(value: unknown): string | undefined {
@@ -126,10 +129,10 @@ function ownHours(s: MemberServices): { hours: { start: string; end: string }; b
 }
 
 /** The local answer of calendar.ask and of a member here: busy, fixed, zone and hours of `ownerId` for [from, to). */
-export function localAvailability(s: MemberServices, ownerId: string, from: number, to: number, room = false): Availability {
+export function localAvailability(s: MemberServices, ownerId: string, from: number, to: number, room = false, skip?: ReadonlySet<string>): Availability {
   const calendar = s.calendar;
   if (!calendar) throw new WorkforceError('unavailable', 'The calendar is not available.');
-  const rows = calendar.list(ownerId, from, to).events;
+  const rows = calendar.list(ownerId, from, to).events.filter((row) => !skip?.has(row.sourceId));
   const own = ownHours(s);
   return {
     tz: profileZone(s), ...(room ? {} : { hours: own.hours }), bufferMin: room ? 0 : own.bufferMin, busy: busySpans(rows),
@@ -147,13 +150,14 @@ async function addressAvailability(s: MemberServices, address: string, from: num
   return { tz: profileZone(s), hours: own.hours, bufferMin: 0, busy: found.busy.map(({ startAt, endAt }) => ({ startAt, endAt })), fixed: [] };
 }
 
-/** A member's availability for [from, to) – asked on their PC when it is there (offline/unreachable: throws 'unavailable'). */
-export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal): Promise<Availability> {
+/** A member's availability for [from, to) – asked on their PC when it is there (offline/unreachable: throws 'unavailable').
+ *  `agent`: the linked PC answers for an agent (no synced Google rows, calendar/agent-google.ts). */
+export async function availability(s: MemberServices, member: Member, from: number, to: number, op: 'busy' | 'list', signal?: AbortSignal, agent?: true): Promise<Availability> {
   if (member.where === 'none') throw new WorkforceError('not_found', member.reason);
   if (member.where === 'here') return localAvailability(s, member.ownerId, from, to, member.room === true);
   if (member.where === 'address') return addressAvailability(s, member.address, from, to);
-  const reply: AskAnswer = await askPeer(s, member.deviceId, { op, from, to }, { name: member.name, pc: member.pc }, signal);
-  return { tz: reply.tz, hours: reply.hours, bufferMin: reply.bufferMin, busy: reply.busy, fixed: reply.fixed, ...(reply.entries ? { entries: reply.entries } : {}) };
+  const reply: AskAnswer = await askPeer(s, member.deviceId, { op, from, to, ...(agent ? { agent } : {}) }, { name: member.name, pc: member.pc }, signal);
+  return { tz: reply.tz, hours: reply.hours, bufferMin: reply.bufferMin, busy: reply.busy, fixed: reply.fixed, ...(reply.entries ? { entries: reply.entries } : {}), ...(reply.origins ? { origins: reply.origins } : {}), ...(reply.notes ? { notes: reply.notes } : {}) };
 }
 
 /** The member's working window on `date` (their own zone; a room: the whole day in `tz`). */

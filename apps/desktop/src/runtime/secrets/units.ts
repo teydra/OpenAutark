@@ -72,6 +72,7 @@ export function heldByApp(services: Held): Set<string> {
     add(record?.clientSecretId);
   }
   try { add(services.settings?.get().calendar?.googleSecretId); } catch { /* no settings here */ }
+  try { add(services.settings?.get().calendar?.googleAgentsSecretId); } catch { /* no settings here */ }
   return held;
 }
 

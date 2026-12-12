@@ -7,6 +7,12 @@ inputs:
   google-client-secret:
     description: Desktop OAuth client value for the shipped local runtimes.
     required: true
+  google-agents-client-id:
+    description: Desktop OAuth application ID for agents' Calendar MCP access (empty leaves it out).
+    required: false
+  google-agents-client-secret:
+    description: Its client value.
+    required: false
 runs:
   using: composite
   steps:
@@ -16,4 +22,6 @@ runs:
       env:
         AUTARK_GOOGLE_CLIENT_ID: ${{ inputs.google-client-id }}
         AUTARK_GOOGLE_CLIENT_SECRET: ${{ inputs.google-client-secret }}
+        AUTARK_GOOGLE_AGENTS_CLIENT_ID: ${{ inputs.google-agents-client-id }}
+        AUTARK_GOOGLE_AGENTS_CLIENT_SECRET: ${{ inputs.google-agents-client-secret }}
       run: npm run build -- --release

@@ -36,6 +36,8 @@ export interface ToolOutput {
   structured?: unknown;
   /** For external effects: what really happened (unknown = may have happened; never retry blindly). */
   effect?: { status: 'confirmed' | 'unknown' | 'failed'; externalId?: string };
+  /** Where outside data in this result came from ('google-calendar:<id>'): what is kept of it expires and is deleted by it. */
+  origins?: string[];
 }
 
 /**

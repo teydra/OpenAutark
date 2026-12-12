@@ -10,6 +10,7 @@ import type { PersonCalendar, PersonCalendarEntry } from '../../shared/model/cal
 import { wallTime } from '../../shared/text/when.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/calendar.ts';
+import { agentAvailability, googleReader } from './agent-google.ts';
 import { spanText } from './agent-view.ts';
 import { availability, memberWindow, type Member, type MemberServices } from './members.ts';
 import { commonGaps, type MemberWindow, type Span } from './rules.ts';
@@ -19,37 +20,48 @@ const HOUR = 60 * 60_000;
 const ZONE_REACH = 14 * HOUR;
 
 export interface BusyLine { start: string; end: string; when: string }
-export type MemberBusy = { who: string; name: string; tz?: string; busy?: BusyLine[]; unreachable?: string };
+export type MemberBusy = { who: string; name: string; tz?: string; busy?: BusyLine[]; unreachable?: string; origins?: string[]; notes?: string[] };
 
 const lines = (spans: readonly Span[], tz: string): BusyLine[] =>
   spans.map((span) => ({ start: new Date(span.startAt).toISOString(), end: new Date(span.endAt).toISOString(), when: spanText(span.startAt, span.endAt, tz) }));
 const why = (error: unknown) => (error instanceof WorkforceError ? error.message : 'not reachable right now');
 
-/** Busy times of each member in [from, to) – shown in `tz` (this PC's zone); an unreachable member says why. */
-export async function membersBusy(s: MemberServices, members: readonly Member[], from: number, to: number, tz: string, signal?: AbortSignal): Promise<MemberBusy[]> {
+type GoogleOf = ReturnType<typeof googleReader>;
+
+/** A member's time as an agent may know it: of a Google calendar only what the door reads live (agent-google.ts). */
+const agentRead = (s: MemberServices, member: Member, from: number, to: number, google: GoogleOf, signal?: AbortSignal) =>
+  member.where === 'here' ? agentAvailability(s, member.ownerId, from, to, member.room === true, google) : availability(s, member, from, to, 'busy', signal, true);
+
+/** Busy times of each member in [from, to) for an agent – shown in `tz` (this PC's zone); an unreachable member says why. */
+export async function membersBusy(s: MemberServices, members: readonly Member[], from: number, to: number, tz: string, signal?: AbortSignal, google: GoogleOf = googleReader(s, from, to, signal)): Promise<MemberBusy[]> {
   return Promise.all(members.map(async (member): Promise<MemberBusy> => {
     try {
-      const available = await availability(s, member, from, to, 'busy', signal);
-      return { who: member.who, name: member.name, ...(available.tz !== tz ? { tz: available.tz } : {}), busy: lines(available.busy, tz) };
+      const available = await agentRead(s, member, from, to, google, signal);
+      return { who: member.who, name: member.name, ...(available.tz !== tz ? { tz: available.tz } : {}), busy: lines(available.busy, tz), ...(available.origins ? { origins: available.origins } : {}), ...(available.notes ? { notes: available.notes } : {}) };
     } catch (error) { return { who: member.who, name: member.name, unreachable: why(error) }; }
   }));
 }
 
 /** Free time of at least `minutes` all reachable members share on `date` (from `now` on); the unreachable ones listed. */
-export async function freeTogether(s: MemberServices, members: readonly Member[], date: string, minutes: number, now: number, tz: string, signal?: AbortSignal):
-  Promise<{ free: Span[]; unreachable: Array<{ who: string; name: string; why: string }> }> {
+export async function freeTogether(s: MemberServices, members: readonly Member[], date: string, minutes: number, now: number, tz: string, signal?: AbortSignal, reader?: GoogleOf):
+  Promise<{ free: Span[]; unreachable: Array<{ who: string; name: string; why: string }>; origins: string[]; notes: string[] }> {
   const from = wallTime(date, 0, tz) - ZONE_REACH;
   const to = wallTime(date, 24 * 60, tz) + ZONE_REACH;
   const windows: MemberWindow[] = [];
   const unreachable: Array<{ who: string; name: string; why: string }> = [];
+  const google = reader ?? googleReader(s, from, to, signal);
+  const origins = new Set<string>();
+  const notes = new Set<string>();
   await Promise.all(members.map(async (member) => {
     try {
-      const available = await availability(s, member, from, to, 'busy', signal);
+      const available = await agentRead(s, member, from, to, google, signal);
+      available.origins?.forEach((origin) => origins.add(origin));
+      available.notes?.forEach((note) => notes.add(note));
       const window = memberWindow(available, date, tz);
       windows.push({ busy: available.busy, from: Math.max(now, window.from), to: window.to, bufferMin: available.bufferMin });
     } catch (error) { unreachable.push({ who: member.who, name: member.name, why: why(error) }); }
   }));
-  return { free: windows.length ? commonGaps(windows, minutes) : [], unreachable };
+  return { free: windows.length ? commonGaps(windows, minutes) : [], unreachable, origins: [...origins], notes: [...notes] };
 }
 
 /**

@@ -1,5 +1,5 @@
 // Composition of the Tasks page's calendar (B-041, Quests round 20.11.2026): the calendar (events, to-dos with a time),
-// the connected sources on RuntimeServices, plus the one keep-awake hold (day/keep-awake.ts: turns, the switch on mains, queued
+// the connected sources and the agents' door to Google Calendar (calendar/google-mcp.ts) on RuntimeServices, plus the one keep-awake hold (day/keep-awake.ts: turns, the switch on mains, queued
 // night work) (the person's line is tasks/quick.ts, no service). Every part
 // gets the late-bound services record `s` and picks what it needs; start() subscribes listeners and arms timers,
 // stopCalendar(s) undoes it in reverse order at shutdown. B-078 (D20): the peer method 'calendar.ask'
@@ -9,6 +9,7 @@
 
 import type { RuntimeServices } from '../contracts.ts';
 import '../contracts/calendar.ts';
+import { GoogleAgentDoor } from '../calendar/google-mcp.ts';
 import { CalendarServiceImpl } from '../calendar/service.ts';
 import { CalendarSourcesImpl } from '../calendar/sources/index.ts';
 import { KeepAwake } from '../day/keep-awake.ts';
@@ -24,8 +25,10 @@ export function createCalendar(s: RuntimeServices): void {
   const sources = new CalendarSourcesImpl(s);
   s.calendar = calendar;
   s.calendarSources = sources;
+  const agents = new GoogleAgentDoor(s);
+  s.calendarAgents = agents;
   registerCalendarAsk(s, EVERY_LINK);
-  const parts: Startable[] = [calendar, sources, new KeepAwake(s)];
+  const parts: Startable[] = [calendar, sources, agents, new KeepAwake(s)];
   running.set(s, parts);
   for (const part of parts) {
     try { part.start(); } catch (error) { s.log.warn('calendar part did not start', { error: String(error) }); }

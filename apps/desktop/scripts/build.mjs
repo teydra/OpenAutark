@@ -55,6 +55,8 @@ const esmBanner = { js: "import { createRequire as __cr } from 'node:module'; co
 // or the tracked source snapshot. Missing either value leaves the built-in Google client unavailable.
 const googleClientId = process.env.AUTARK_GOOGLE_CLIENT_ID?.trim();
 const googleClientSecret = process.env.AUTARK_GOOGLE_CLIENT_SECRET?.trim();
+const googleAgentsClientId = process.env.AUTARK_GOOGLE_AGENTS_CLIENT_ID?.trim();
+const googleAgentsClientSecret = process.env.AUTARK_GOOGLE_AGENTS_CLIENT_SECRET?.trim();
 if (args.includes('--release') && (!googleClientId || !googleClientSecret)) {
   throw new Error('Release build requires AUTARK_GOOGLE_CLIENT_ID and AUTARK_GOOGLE_CLIENT_SECRET.');
 }
@@ -63,6 +65,10 @@ const calendarRuntime = {
     ...common.define,
     __AUTARK_GOOGLE_OAUTH__: JSON.stringify(googleClientId && googleClientSecret
       ? { clientId: googleClientId, clientSecret: googleClientSecret }
+      : null),
+    // The agents' own Google desktop client (Google's Workspace AI tools rule; calendar/google-mcp.ts).
+    __AUTARK_GOOGLE_AGENTS_OAUTH__: JSON.stringify(googleAgentsClientId && googleAgentsClientSecret
+      ? { clientId: googleAgentsClientId, clientSecret: googleAgentsClientSecret }
       : null),
   },
 };

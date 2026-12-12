@@ -190,14 +190,20 @@ test('calendar.meeting online: one string – any, meet, teams or a join URL; th
   assert.deepEqual(outlook.log.put.map((one) => [one.options?.sourceId, one.input.online]), [['cal_ms', 'any'], ['cal_ms', 'teams']]);
 
   const both = setup({ calendars: [MS, GOOGLE, LINK] });
+  const made: Array<[string, boolean | undefined]> = []; // a Google calendar is written through the agents' door only
+  (both.s as { calendarAgents?: unknown }).calendarAgents = { create: async (sourceId: string, fields: { addGoogleMeetUrl?: boolean }) => {
+    made.push([sourceId, fields.addGoogleMeetUrl]);
+    return { origin: `google-calendar:${sourceId}`, event: { id: 'e1', summary: 'Sync', start: { dateTime: '2026-10-27T13:00:00Z' }, end: { dateTime: '2026-10-27T13:30:00Z' }, organizer: { self: true }, conferenceUrl: 'https://meet.google.com/abc-defg-hij' } };
+  } };
   await both.call('calendar.meeting', { ...start, online: 'meet' });
   await both.call('calendar.meeting', { ...start, online: 'any' });
   await both.call('calendar.meeting', { ...start, online: 'meet', calendar: 'cal_g' });
-  assert.deepEqual(both.log.put.map((one) => [one.options?.sourceId, one.input.online]), [['cal_g', 'meet'], ['cal_ms', 'any'], ['cal_g', 'meet']]);
+  assert.deepEqual(both.log.put.map((one) => [one.options?.sourceId, one.input.online]), [['cal_ms', 'any']]);
+  assert.deepEqual(made, [['cal_g', true], ['cal_g', true]]);
   assert.match((await both.call('calendar.meeting', { ...start, online: 'meet', calendar: 'cal_ms' })).text, /^This calendar cannot make a Meet link\. Put a link instead/);
-  const off = setup({ calendars: [{ ...GOOGLE, writable: false }, MS, LINK] });
-  (off.s as { calendarSources: CalendarSources }).calendarSources.writer = (_owner, id) => (id === 'cal_g' ? { reason: 'Google sign-in expired. Connect again.' } : { source: MS });
-  assert.equal((await off.call('calendar.meeting', { ...start, online: 'meet' })).error, true, 'a Google calendar that cannot write now does not count');
+  const off = setup({ calendars: [GOOGLE, MS, LINK] }); // no door wired: the sources' writer is never the way into Google
+  assert.match((await off.call('calendar.meeting', { ...start, online: 'meet' })).text, /^Agents cannot write into Google Calendar here/);
+  assert.deepEqual(off.log.put, []);
 
   const row = copy('cev_1', at('10:00'), at('11:00'), { response: 'organizer' });
   const change = setup({ rows: [row] });
