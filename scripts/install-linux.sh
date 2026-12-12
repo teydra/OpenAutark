@@ -19,6 +19,8 @@
 
 set -euo pipefail
 
+release_url=https://github.com/teydra/OpenAutark/releases/latest/download
+
 # Everything sits in functions and runs from the last line, so a download cut off half way runs nothing.
 
 say() { printf '%s\n' "$*"; }
@@ -41,6 +43,27 @@ has_lib() { # has_lib <soname>; ldconfig lives in /sbin, which is not on every u
 }
 
 has_command() { command -v "$1" >/dev/null 2>&1; }
+
+# apt-get install waits for another install to finish (DPkg::Lock::Timeout below) instead of failing on its lock; this says
+# so in plain words. /proc/locks is readable without root, the lock file itself is not.
+say_if_dpkg_busy() { # say_if_dpkg_busy [lock file]
+  local inode
+  inode=$(stat -c %i "${1:-/var/lib/dpkg/lock-frontend}" 2>/dev/null) || return 0
+  grep -q ":$inode " /proc/locks 2>/dev/null || return 0
+  say 'Another install or update is running on this PC (often the automatic updates). Waiting up to 5 minutes for it …'
+}
+
+# download_verified <asset>: puts that release file at $work/<asset> and goes on only if it matches its published SHA-256.
+download_verified() {
+  local asset=$1 want got
+  fetch "$release_url/$asset" "$work/$asset" || die 'download failed. Check the connection and run the line again.'
+  fetch "$release_url/SHA256SUMS.txt" "$work/SHA256SUMS.txt" || die 'could not download the checksums.'
+  want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$work/SHA256SUMS.txt")
+  [ -n "$want" ] || die "SHA256SUMS.txt has no line for $asset."
+  got=$(sha256sum "$work/$asset" | awk '{print $1}')
+  [ "$got" = "$want" ] || die 'the download does not match its published checksum. Nothing was installed; run the line again.'
+  say 'Checksum OK (SHA-256 matches the published value).'
+}
 
 # What Autark needs from the system and does not carry itself. Prints one word per missing part.
 missing_parts() {
@@ -71,7 +94,8 @@ install_missing() {
       fuse) packages+=(fuse3) ;;
     esac
   done
-  "${sudo[@]}" apt-get install -y --no-install-recommends "${packages[@]}" </dev/null \
+  say_if_dpkg_busy
+  "${sudo[@]}" apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends "${packages[@]}" </dev/null \
     || die "could not install: ${packages[*]}. Install them yourself, then run this line again."
 }
 
@@ -136,15 +160,15 @@ use_deb() {
   [ "${AUTARK_FORMAT:-}" != appimage ] || return 1
   has_command apt-get && has_command dpkg || return 1
   local ids
+  # shellcheck source=/dev/null
   ids=$(. "${AUTARK_OS_RELEASE:-/etc/os-release}" 2>/dev/null && printf '%s %s' "${ID:-}" "${ID_LIKE:-}") || return 1
   case " $ids " in *" debian "* | *" ubuntu "*) return 0 ;; esac
   return 1
 }
 
 install_deb() {
-  local base=https://github.com/teydra/OpenAutark/releases/latest/download
   local asset=autark-linux-x64.deb
-  has_command sudo || die "sudo is needed to install the package. Download $base/$asset and install it as root: apt-get install ./$asset"
+  has_command sudo || die "sudo is needed to install the package. Download $release_url/$asset and, in that folder, install it as root: su -c 'apt-get install ./$asset'"
 
   # Not in the home folder: apt reads the file as its own user and must be able to open it.
   work=$(mktemp -d)
@@ -152,26 +176,20 @@ install_deb() {
   trap 'rm -rf "$work"' EXIT
 
   say 'Downloading Autark (about 130 MB) …'
-  fetch "$base/$asset" "$work/$asset" || die 'download failed. Check the connection and run the line again.'
-  fetch "$base/SHA256SUMS.txt" "$work/SHA256SUMS.txt" || die 'could not download the checksums.'
-  local want got
-  want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$work/SHA256SUMS.txt")
-  [ -n "$want" ] || die "SHA256SUMS.txt has no line for $asset."
-  got=$(sha256sum "$work/$asset" | awk '{print $1}')
-  [ "$got" = "$want" ] || die 'the download does not match its published checksum. Nothing was installed; run the line again.'
-  echo 'Checksum OK (SHA-256 matches the published value).'
+  download_verified "$asset"
   chmod 644 "$work/$asset"
 
   say 'Installing Autark. Linux asks for your password once.'
   # </dev/null: apt must not read the rest of this script from the pipe. sudo asks on the terminal itself.
   sudo apt-get update </dev/null || say 'Could not refresh the package lists, trying anyway.'
-  sudo apt-get install -y "$work/$asset" </dev/null \
+  say_if_dpkg_busy
+  sudo apt-get -o DPkg::Lock::Timeout=300 install -y "$work/$asset" </dev/null \
     || die 'could not install the package. Fix what apt reports above, then run this line again.'
 
   say ''
   say 'Autark is installed. Open it from your app menu. It updates itself from inside the app.'
   if [ -e "$HOME/Applications/Autark.AppImage" ]; then
-    say 'The older AppImage copy in ~/Applications stays where it is; the app menu now starts the installed package.'
+    say 'The older AppImage copy in ~/Applications stays where it is; the app menu switches to the installed package the first time it starts.'
   fi
   if [ -z "${AUTARK_NO_START:-}" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ] && [ -x /opt/Autark/autark ]; then
     say 'Starting Autark now …'
@@ -180,7 +198,6 @@ install_deb() {
 }
 
 install_appimage() {
-  local base=https://github.com/teydra/OpenAutark/releases/latest/download
   local asset=autark-linux-x64.AppImage
   local data=${XDG_DATA_HOME:-$HOME/.local/share}
   local dir=$HOME/Applications
@@ -196,13 +213,7 @@ install_appimage() {
   trap 'rm -rf "$work"' EXIT
 
   say 'Downloading Autark (about 150 MB) …'
-  fetch "$base/$asset" "$work/$asset" || die 'download failed. Check the connection and run the line again.'
-  fetch "$base/SHA256SUMS.txt" "$work/SHA256SUMS.txt" || die 'could not download the checksums.'
-  local want got
-  want=$(awk -v f="$asset" '$2 == f || $2 == "*" f { print $1; exit }' "$work/SHA256SUMS.txt")
-  [ -n "$want" ] || die "SHA256SUMS.txt has no line for $asset."
-  got=$(sha256sum "$work/$asset" | awk '{print $1}')
-  [ "$got" = "$want" ] || die 'the download does not match its published checksum. Nothing was installed; run the line again.'
+  download_verified "$asset"
   chmod 755 "$work/$asset"
 
   local inside=usr/share/icons/hicolor/1024x1024/apps/autark.png

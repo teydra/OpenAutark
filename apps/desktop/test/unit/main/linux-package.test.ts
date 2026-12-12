@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { applyLauncher, autostartFile, followPackage, linuxAutostartEntry, type LauncherDeps } from '../../../src/main/launcher-tasks.ts';
 import { ASIDE_SUFFIX, installerEntry, settleMenuEntry, signInProgram, type LinuxPackageDeps } from '../../../src/main/linux-package.ts';
+import { downloadName, RELEASE_URL } from '../../../src/shared/model/autark-releases.ts';
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'autark-linux-package-'));
 after(() => rmSync(tmp, { recursive: true, force: true }));
@@ -198,6 +199,9 @@ test('a .deb installed while the AppImage runs: its sign-in start moves to the p
 
 const script = readFileSync(new URL('../../../../../scripts/install-linux.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
+const unix = { skip: process.platform === 'win32' && 'needs bash' };
+const shellFunction = (name: string) => new RegExp(`^${name}\\(\\) \\{.*\\n(?:[\\s\\S]*?\\n)?\\}\\n`, 'm').exec(script)?.[0] ?? assert.fail(`the installer has no ${name}()`);
+
 test('installerEntry is what scripts/install-linux.sh writes', () => {
   const heredoc = /cat >"\$entry" <<EOF\n([\s\S]*?\n)EOF\n/.exec(script)?.[1];
   assert.ok(heredoc, 'the installer writes its entry from a here-document');
@@ -208,9 +212,8 @@ test('installerEntry is what scripts/install-linux.sh writes', () => {
   assert.match(script, /local entry=\$data\/applications\/autark\.desktop/);
 });
 
-test('installerEntry quotes an unusual home folder as the script does', { skip: process.platform === 'win32' && 'needs bash' }, () => {
-  const quote = /^exec_quote\(\) \{\n[\s\S]*?\n\}\n/m.exec(script)?.[0];
-  assert.ok(quote);
+test('installerEntry quotes an unusual home folder as the script does', unix, () => {
+  const quote = shellFunction('exec_quote');
   for (const home of ['/home/a b', '/home/50%', '/home/$x', '/home/q"uote', '/home/back`tick', '/home/back\\slash']) {
     const quoted = execFileSync('bash', ['-c', `${quote}exec_quote "$1"`, 'bash', `${home}/Applications/Autark.AppImage`], { encoding: 'utf8' });
     assert.ok(installerEntry(home, '/d').includes(`\nExec=${quoted} %U\n`), `${home}: ${quoted}`);
@@ -221,4 +224,56 @@ test('the package’s menu entry names the window class the app really has', () 
   const pkg = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8')) as { desktopName?: string };
   assert.equal(pkg.desktopName, 'autark.desktop'); // electron-builder writes StartupWMClass from it, and the file keeps this name
   assert.match(script, /^StartupWMClass=autark$/m);
+});
+
+test('scripts/install-linux.sh downloads the release files the app names', () => {
+  assert.ok(script.includes(`\nrelease_url=${RELEASE_URL}/latest/download\n`));
+  for (const deb of [true, false]) assert.ok(script.includes(`local asset=${downloadName('linux', 'x64', deb)}\n`), `deb: ${deb}`);
+});
+
+test('the installer takes the .deb on Debian and its relatives, the AppImage everywhere else', unix, () => {
+  const release = path.join(tmp, 'os-release');
+  const takesDeb = (env: Record<string, string> = {}) => execFileSync('bash', ['-c',
+    `set -euo pipefail\nhas_command() { [ "$1" != "\${MISSING:-}" ]; }\n${shellFunction('use_deb')}if use_deb; then echo deb; else echo appimage; fi`,
+  ], { encoding: 'utf8', env: { ...process.env, AUTARK_FORMAT: '', AUTARK_OS_RELEASE: release, ...env } }).trim();
+
+  const systems: Array<['deb' | 'appimage', string]> = [
+    ['deb', 'ID=debian'],
+    ['deb', 'ID=ubuntu\nID_LIKE=debian'],
+    ['deb', "ID='ubuntu'"],
+    ['deb', 'ID=linuxmint\nID_LIKE="ubuntu debian"'],
+    ['deb', 'ID=pop\nID_LIKE="ubuntu debian"'],
+    ['deb', 'ID=zorin\nID_LIKE="ubuntu debian"'],
+    ['deb', 'ID=elementary\nID_LIKE=ubuntu'],
+    ['deb', 'ID=kali\nID_LIKE=debian'],
+    ['deb', 'ID=raspbian\nID_LIKE=debian'],
+    ['appimage', 'ID=fedora'],
+    ['appimage', 'ID=arch'],
+    ['appimage', 'ID="rhel"\nID_LIKE="fedora"'],
+    ['appimage', 'ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"'],
+    ['appimage', 'ID=other\nID_LIKE="notdebian ubuntuish"'],
+  ];
+  for (const [format, text] of systems) {
+    writeFileSync(release, `${text}\n`);
+    assert.equal(takesDeb(), format, text);
+  }
+  writeFileSync(release, 'ID=ubuntu\n');
+  assert.equal(takesDeb({ AUTARK_FORMAT: 'appimage' }), 'appimage', 'asked for');
+  assert.equal(takesDeb({ MISSING: 'apt-get' }), 'appimage', 'no apt');
+  assert.equal(takesDeb({ MISSING: 'dpkg' }), 'appimage', 'no dpkg');
+  assert.equal(takesDeb({ AUTARK_OS_RELEASE: path.join(tmp, 'no-such-file') }), 'appimage', 'no os-release');
+});
+
+test('the installer waits for a running install instead of failing, and says so', { skip: process.platform !== 'linux' && 'needs /proc/locks' }, () => {
+  const installs = script.match(/^ *("\$\{sudo\[@\]\}"|sudo) apt-get .*\binstall\b.*$/gm) ?? [];
+  assert.equal(installs.length, 2);
+  for (const line of installs) assert.match(line, /-o DPkg::Lock::Timeout=300 /);
+
+  const lock = path.join(tmp, 'lock-frontend');
+  writeFileSync(lock, '');
+  const check = ['bash', '-c', `set -euo pipefail\nsay() { echo "$*"; }\n${shellFunction('say_if_dpkg_busy')}say_if_dpkg_busy "$1"\necho END`, 'bash', lock];
+  const run = ([command, ...args]: string[]) => execFileSync(command!, args, { encoding: 'utf8' });
+  assert.equal(run(check), 'END\n', 'free: not a word');
+  // flock(1) holds the lock while the check runs: /proc/locks lists only locks whose taker still lives.
+  assert.match(run(['flock', lock, ...check]), /Waiting up to 5 minutes for it …\nEND\n$/);
 });
