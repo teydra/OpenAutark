@@ -34,6 +34,7 @@
 // flap), app → page call.pc {pc, on} (on: the page rides that PC now; false: the app gave up); 'status' says callPc:true
 // (calls/accepted-call.ts).
 // FILES 08.12.2026: 'status' says saveMax (bytes) – the most one 'download' may bring (pwa/phone-download.ts appSaveMax).
+// CALLS: app → page call.native {ids} (replayed) – the rings the app shows itself (chat/call/call-notices.ts pageRings).
 // Owns: the port, parsing and dispatch, and SHELL. Never: what a message means (phone-companies.ts, share.ts, … decide).
 
 /** The lowest bridge number of the phone app this interface needs (owner 27.11.2026: an app takes a fetched interface
@@ -49,7 +50,7 @@ let port: MessagePort | null = null;
 let started = false;
 const handlers = new Map<string, Set<Handler>>();
 const last = new Map<string, NativeMessage>();
-const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'bubble.state']);
+const REPLAYED = new Set(['companies', 'status', 'crash', 'usage', 'link.state', 'phoneAudio', 'call.native', 'bubble.state']);
 
 /** True once the app handed the page its port. */
 export function hasNativePort(): boolean {

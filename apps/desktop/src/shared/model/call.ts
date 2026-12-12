@@ -105,6 +105,8 @@ export interface CallRing {
   by: string; why: string; say?: string; until: number; answeredAt?: number; declined?: { at: number; name: string };
   /** Calls rebuilt (DESIGN 07.12.2026 §5.7): sound or display only (RingPolicy), the devices it rings, urgent, and the agents that joined the ring. */
   alert?: RingAlert; devices?: string[]; urgent?: true; also?: string[];
+  /** chat.call volume (0–100) and vibrate: how a sound ring feels; absent = full ring volume, vibrating. */
+  volume?: number; vibrate?: boolean;
 }
 
 /** B-081: an agent's call rings this long on every device of the person. */
@@ -215,12 +217,27 @@ export function callDeviceNames(record: Pick<CallRecord, 'name' | 'joined'> & Pa
 /** One display entry of a running call's roster (LiveCall.members; in a room an agent listening is listed too): an agent by id, a person's leg by name and device label. */
 export interface CallMember { kind: 'agent' | 'person'; id?: string; name: string; device?: string }
 
+/** What a phone's own incoming-call UI is built from: the 'notify' event of a ring, and calls.live after a reconnect. */
+export interface PhoneRing {
+  id: string;
+  until: number;
+  alert?: 'sound' | 'display';
+  devices?: Array<{ device: string; name: string; alert: 'sound' | 'display' }>;
+  with?: string[];
+  /** The same agent identity as the chat avatar; an avatar is a stored file id, not a URL. */
+  caller?: { name: string; role?: string; avatar?: string; mark?: string };
+  /** The agent's choice (chat.call): volume 0–100 of the phone's ring volume, vibrate on/off; absent = full volume, vibrating. */
+  volume?: number; vibrate?: boolean;
+}
+
 /** B-081: a ringing or running call as every device lists it (calls.live): the status line's Accept / Join. */
 export interface LiveCall {
   callId: string;
   rowId: string;
   conversationId: string;
   state: 'ringing' | 'running';
+  /** Ringing: the ring as its 'notify' event said it – the Android app rebuilds a ring it missed from this (original `until`). */
+  phoneRing?: PhoneRing;
   /** Running: who is in – one entry per leg (each device of a person, each agent in), display only; person ids never go here. */
   members?: CallMember[];
   /** 3.1.182, running: the device the holder's sound is on (its other devices in the call are quiet legs), display only. */

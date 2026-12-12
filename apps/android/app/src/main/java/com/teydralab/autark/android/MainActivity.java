@@ -80,7 +80,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
 
     private WebView web;
     private PhoneChrome chrome;
-    private FrameLayout content;
+    private FrameLayout content, incomingCard;
     private UpdateBar updates;
     private LinearLayout sharedFilesPrompt;
     private String sharedFilesOffered;
@@ -127,6 +127,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.addView(updates.view, new LinearLayout.LayoutParams(-1, -2));
+        incomingCard = new FrameLayout(this);
+        root.addView(incomingCard, new LinearLayout.LayoutParams(-1, -2));
         root.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root); // first: the window's decor exists before SystemBars asks it for the insets controller
         optional(() -> { SystemBars.install(this, root, content); PairScreens.bars(SystemBars::apply); });
@@ -179,12 +181,26 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         String accepted = intent.getStringExtra(CallSession.EXTRA_ACCEPT);
         if (accepted != null) { // calls rebuild P3: the Accept tap of a ring (notice, call screen or Telecom): audio runs inside this one tap
             intent.removeExtra(CallSession.EXTRA_ACCEPT);
-            if (route != null && accepted.matches("[A-Za-z0-9._~-]{1,200}")) { Log.i("AutarkCall", "accept route=" + route); CallSession.accepted(this, accepted); askMicrophone(); }
+            CallNotice.Incoming ring = CallNotice.active(accepted);
+            // a ring the app no longer holds (Android killed it while the notice stayed) is still the person's Accept: the call opens, and CallSession keeps the restored ring from ringing again
+            if (ring != null ? !ring.acceptRoute.equals(route) : !CallRingPlan.isAcceptRoute(route, accepted)) return;
+            CallSession.accepted(this, accepted);
+            askMicrophone();
         }
         if (route != null) { if (pageUp) web.evaluateJavascript("location.hash='" + route + "'", null); else pendingRoute = route; }
         ShareIn.Shared shared = ShareIn.accept(intent);
         if (shared != null) { if (pageUp) port.share(shared.text, shared.files); else pendingShare = shared; }
         if (PhoneUseUpgrade.wanted(intent)) { intent.removeExtra(PhoneUseUpgrade.EXTRA); PhoneUseUpgrade.begin(this, updates::step); }
+    }
+
+    static void incomingChanged() { on(MainActivity::showIncomingCall); }
+
+    private void showIncomingCall() {
+        if (incomingCard == null) return;
+        incomingCard.removeAllViews();
+        if (port != null) port.calls(); // before the PC's call list reaches the page: one card, never two
+        CallNotice.Incoming incoming = CallNotice.latest();
+        if (incoming != null) incomingCard.addView(CallCard.compact(this, incoming), new FrameLayout.LayoutParams(-1, -2));
     }
 
     /** A call was accepted: the microphone's Android permission is asked now, at the tap, so the page's audio starts without a question of its own (the first call only). */
@@ -266,6 +282,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // identity-sync P8: the page reaches the company over this app's link, which names the phone (no token); a place follows in pageReady.
         web.loadUrl(origin + "/");
         optional(() -> AppNotices.askOnce(this, preferences));
+        optional(this::offerFullScreenCalls);
     }
 
     /** The old company's page and link go; the link's sockets close on a thread of their own (CompanyLink.stop: the main
@@ -274,7 +291,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         hideSharedFilesPrompt();
         sharedFilesOffered = null;
         port.dispose(); // the old company's page (a late 'card' or 'switch') never reaches the next company
-        if (link != null) link.stop(this);
+        if (link != null) { CallNotice.clear(this); link.stop(this); }
         link = null;
     }
 
@@ -481,7 +498,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         ShareIn.clear();
         com.teydralab.autark.android.phoneuse.UseService.forgetDraft(context, gone); // written for this company (its outbox entries too): never to go out to the next one
         CaptureFiles.clear(context); // camera files the page or bubble asked for, not uploaded yet
-        AppNotices.clear(context); // its message notices and a ringing call's notice
+        AppNotices.clear(context);
+        CallNotice.clear(context);
         // task_244tjyzf: the bubble's recipient (chat id and title) is the company's own and goes with it. N5: only this
         // company's – another company's target stays (ForgetTargets: by the device id the Forget began with, never by prefix).
         SharedPreferences bubble = context.getSharedPreferences(com.teydralab.autark.android.phoneuse.BubbleTarget.PREFS, android.content.Context.MODE_PRIVATE);
@@ -704,6 +722,8 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(true)); // the resting to-do dot steps aside (DotDodge)
         AppNotices.resumed(true);
         optional(() -> AppNotices.clear(this));
+        showIncomingCall();
+        optional(this::offerFullScreenCalls);
         if (link != null) { link.connection.front(true); link.connection.check(); optional(() -> KeepAlive.start(this)); }
         if (web != null && !setup) { web.onResume(); port.syncFront(true); }
         optional(() -> SelfUpdate.resumed(this, updates::step));
@@ -715,7 +735,7 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         // Owner 27.11.2026: a newer interface fetched file by file loads now, unless the page's voice is live (PhoneUi).
         optional(() -> { if (pageUp && !setup && !voiceLive && PhoneUi.store(this).reloadDue()) web.reload(); PhoneUi.resumed(this); });
     }
-    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
+    @Override protected void onPause() { paused = true; if (port != null) port.syncFront(false); optional(() -> com.teydralab.autark.android.phoneuse.UseService.appFront(false)); if (link != null) link.connection.front(false); UsageCount.paused(); AppNotices.resumed(false); CallNotice.appLeft(this); if (web != null) { if (!voiceLive) web.onPause(); CookieManager.getInstance().flush(); } super.onPause(); }
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         String place = web == null || setup ? null : PhoneRoutes.place(web.getUrl());
@@ -761,8 +781,13 @@ public final class MainActivity extends Activity implements PhoneNavigation.Host
         if (web != null) { content.removeAllViews(); web.destroy(); }
         super.onDestroy();
     }
+    private void offerFullScreenCalls() {
+        if (!setup && link != null && inFront()) CallPermission.offer(this, preferences);
+    }
+
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
+        if (code == AppNotices.REQUEST_NOTIFICATIONS) optional(this::offerFullScreenCalls);
         if (!PairScreens.onPermissionResult(code, results) && chrome != null) chrome.permissionResult(code);
     }
     @Override protected void onActivityResult(int code, int result, Intent data) {

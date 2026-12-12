@@ -5,9 +5,11 @@
 // Owns: these assertions only. Never: audio or a runtime.
 
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import type { LiveCall } from '../../../src/shared/model/call.ts';
-import { callNotices, ringingHere } from '../../../src/ui/chat/call/call-notices.ts';
+import { callNotices, pageRings, ringingHere } from '../../../src/ui/chat/call/call-notices.ts';
+import { adoptPort, resetNativePort } from '../../../src/ui/pwa/native-port.ts';
 import { MAX_NOTICE_ACTIONS, NOTICE_PRIORITY } from '../../../src/ui/shell/notices.ts';
 
 const NOW = 1_000_000;
@@ -70,4 +72,26 @@ test('3.1.184: a running call of the meeting on screen has no Join notice; anoth
   const elsewhere = callNotices([running], { now: NOW, open: null, talking: () => false, meeting: 'ch_b' }, actions().actions);
   assert.deepEqual(elsewhere, [], 'the meeting screen already shows it');
   assert.equal(callNotices([running], { now: NOW, open: null, talking: () => false, meeting: 'ch_other' }, actions().actions).length, 1);
+});
+
+test('a ring the Android app shows itself has no line and no card here – only the one it names, and only once it said so', async () => {
+  const channel = new MessageChannel();
+  const options = { now: NOW, open: null, talking: () => false };
+  const shown = () => callNotices([ring, { ...ring, callId: 'call_other' }], options, actions().actions).map((notice) => notice.id);
+  // the port's own message event: the app's handler was registered first, so its state is set when this one runs
+  const app = (ids: string[]) => new Promise<void>((done) => {
+    channel.port1.addEventListener('message', () => done(), { once: true });
+    channel.port2.postMessage(JSON.stringify({ t: 'call.native', ids }));
+  });
+  try {
+    adoptPort(channel.port1);
+    assert.deepEqual(shown(), ['ring:call_r', 'ring:call_other'], 'an app that has not said so (or an older one): the page rings');
+    await app(['call_r']);
+    assert.deepEqual(shown(), ['ring:call_other']);
+    assert.deepEqual(pageRings([ring]), []);
+    await app([]);
+    assert.deepEqual(shown(), ['ring:call_r', 'ring:call_other'], 'the app let it go: the page has it again');
+  } finally { resetNativePort(); channel.port2.close(); }
+  const card = readFileSync(new URL('../../../src/ui/calls/IncomingCall.tsx', import.meta.url), 'utf8');
+  assert.match(card, /pageRings\(ringingNow\(/, 'the full-screen card follows the same rule');
 });

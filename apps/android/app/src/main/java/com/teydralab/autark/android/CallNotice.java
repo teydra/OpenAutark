@@ -1,23 +1,8 @@
-// Owns: an agent's ring on this phone (KI-Runde 17.11.2026: a WebView has no web push, so a ring never reached the app; calls
-// rebuild P3 07.12.2026: a real incoming call, Accept opens the call with audio in one tap).
-// The PC's 'notify' of kind 'call' ({title, body, conversationId, call: {id, until, alert?, devices?, with?}}, calls/ring.ts) is
-// read by CallRingPlan (pure, host-tested): whether this phone rings at all (`devices`), how loud (`alert`: 'sound' – absent, an
-// older PC – or 'display'), and which way – a sound ring on a phone without a cellular call goes through Android's own call
-// machinery (CallConnectionService: a self-managed Telecom connection), everything else is this notice alone. The notice is
-// Notification.CallStyle.forIncomingCall on Android 12+ (Accept / Decline by Android's own call look; before 12 a plain notice with
-// the two actions): on the channel "Calls" with the phone's ring tone, repeating until touched, and – on a locked phone, when the
-// app may – a full-screen call screen (CallScreen); or on the channel "Calls – quiet" (no sound, no vibration, a heads-up
-// notice) for a display-only ring. It is gone when the ring's time is over: the PC sends the same event once more with the time
-// up when the ring ends anywhere – answered, declined or missed on another device. Accept opens MainActivity on the call's chat
-// with the route #/chat/<id>?answer=<call>&autoAudio=1 and the extra callAccept (CallSession): the page answers that ring and
-// starts its audio in that one start; Decline is calls.decline over the app's own socket (phoneuse/UseLink) and takes the
-// notice with it only once that went out. Opening the app clears the notice (AppNotices.clear). Nothing while the app is on
-// screen: the page shows its own call notice and ring tone then. Every ring notice's header line says "AI voice
-// (machine-generated)" (CallVoiceNote, Konrad 27.11.2026), and "With: Paula" when other agents ring along.
-// Never: answers or declines by itself, or rings past the ring's time.
+// Native rings: one deadline across the in-app card, expanded call screen, Telecom and Android shade. The 'notify' event
+// brings a ring; after a reconnect calls.live does (the PC's active rings), for the ones the phone missed. owned() is what
+// the page must not show itself. Decline silences at once and closes only when the PC answered (IncomingCalls).
 package com.teydralab.autark.android;
 
-import com.teydralab.autark.android.phoneuse.UiLang;
 import com.teydralab.autark.android.phoneuse.UseLink;
 import android.app.KeyguardManager;
 import android.app.Notification;
@@ -28,54 +13,145 @@ import android.app.Person;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import android.media.AudioAttributes;
 import android.media.AudioManager;
-import android.media.RingtoneManager;
+import android.graphics.Bitmap;
+import android.graphics.drawable.Icon;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.os.Build;
 import android.os.PowerManager;
+import android.service.notification.StatusBarNotification;
 import android.util.Log;
 import com.teydralab.autark.android.relay.Json;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class CallNotice extends BroadcastReceiver {
     private static final String TAG = "AutarkCall";
     private static final int ID = 4130;
     private static final String CALL_ID = "callId";
 
-    /** One ring as the notice shows it: the plan's decision and the words of the 'notify' event. */
+    private static final String CHANNEL_FOREGROUND = "calls-in-app";
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final IncomingCalls<Incoming> CALLS = new IncomingCalls<>();
+    /** Rings the PC sent to other devices: nothing shows here, and the page shows nothing for them either. */
+    private static final Set<String> ELSEWHERE = new LinkedHashSet<>();
+    /** A decline the PC has not answered by then counts as lost (a half-dead link never says so itself). */
+    private static final long DECLINE_WAIT_MS = 6_000;
+
     static final class Incoming {
         final CallRingPlan.Ring ring;
-        final CallRingPlan.Plan plan;
-        final String title, why, chatRoute, acceptRoute;
+        CallRingPlan.Plan plan;
+        final CallIdentity caller;
+        final String why, acceptRoute;
+        Bitmap avatar;
+        boolean posted;
+        Runnable timeout;
 
-        Incoming(CallRingPlan.Ring ring, CallRingPlan.Plan plan, String title, String why, String chatRoute, String acceptRoute) {
-            this.ring = ring; this.plan = plan; this.title = title; this.why = why; this.chatRoute = chatRoute; this.acceptRoute = acceptRoute;
+        Incoming(CallRingPlan.Ring ring, CallRingPlan.Plan plan, CallIdentity caller, String why, String acceptRoute) {
+            this.ring = ring; this.plan = plan; this.caller = caller; this.why = why; this.acceptRoute = acceptRoute;
+        }
+
+        long left() { return CALLS.left(ring.callId, SystemClock.elapsedRealtime()); }
+
+        void quiet(Context app) {
+            plan = CallRingPlan.plan(ring.display(), phone(app));
         }
     }
 
-    /** One 'notify' event of kind 'call' from the PC. */
+    /** The phone link delivers notices off the UI thread. Call state and Telecom live on the main thread. */
     static void show(Context context, Map<String, Object> data) {
-        Object call = data.get("call");
-        if (!(call instanceof Map) || AppNotices.onScreen()) return;
-        @SuppressWarnings("unchecked") Map<String, Object> raw = (Map<String, Object>) call;
         Context app = context.getApplicationContext();
         UseLink link = UseLink.linked();
+        MAIN.post(() -> {
+            if (link == UseLink.linked()) receive(app, data, link);
+        });
+    }
+
+    private static void receive(Context app, Map<String, Object> data, UseLink link) {
+        Object call = data.get("call");
+        if (!(call instanceof Map)) return;
+        @SuppressWarnings("unchecked") Map<String, Object> raw = (Map<String, Object>) call;
         CallRingPlan.Ring ring = CallRingPlan.parse(raw, link == null ? null : link.deviceId());
-        String conversation = Json.str(data, "conversationId");
-        String chatRoute = PhoneRoutes.chat(conversation);
-        if (ring == null || chatRoute == null) return;
+        if (ring == null) return;
+        String id = ring.callId;
         long left = CallRingPlan.left(ring, System.currentTimeMillis());
-        if (left <= 0 || !ring.forThisPhone) { cancel(app, ring.callId); CallConnectionService.cancel(ring.callId); return; } // the ring is over (answered, declined or missed on a PC), or not for this phone: the notice goes
-        if (CallConnectionService.ringing(ring.callId)) return; // the same ring again: it rings already
-        String acceptRoute = CallRingPlan.acceptRoute(conversation, ring.callId);
+        if (left <= 0) { ELSEWHERE.remove(id); end(app, id); return; }
+        if (!ring.forThisPhone) {
+            if (ELSEWHERE.add(id)) MAIN.postDelayed(() -> ELSEWHERE.remove(id), left);
+            end(app, id);
+            return;
+        }
+        ELSEWHERE.remove(id);
+        if (id.equals(CallSession.callId()) || CallConnectionService.ringing(id)) return;
+        String acceptRoute = CallRingPlan.acceptRoute(Json.str(data, "conversationId"), id);
+        if (acceptRoute == null) return;
         CallRingPlan.Plan plan = CallRingPlan.plan(ring, phone(app));
-        String title = Json.str(data, "title");
-        String why = Json.str(data, "body");
-        boolean german = UiLang.german(app);
-        Incoming incoming = new Incoming(ring, plan, title == null || title.isEmpty() ? (german ? "Anruf" : "Call") : title, why == null ? "" : why, chatRoute, acceptRoute);
-        Log.i(TAG, "ring " + ring.callId + " alert=" + ring.alert + " channel=" + plan.channel + " telecom=" + plan.telecom + " fullScreen=" + plan.fullScreen + " callStyle=" + plan.callStyle);
-        if (plan.telecom && CallConnectionService.ring(app, incoming)) return; // Telecom's onShowIncomingCallUi posts the notice
-        post(app, plan.telecom ? new Incoming(ring.display(), CallRingPlan.plan(ring.display(), phone(app)), incoming.title, incoming.why, chatRoute, acceptRoute) : incoming);
+        String title = Json.str(data, "title"), why = Json.str(data, "body");
+        CallIdentity caller = CallIdentity.of(raw, title == null || title.isEmpty() ? "Agent" : title);
+        Incoming in = new Incoming(ring, plan, caller, why == null ? "" : why, acceptRoute);
+        long now = SystemClock.elapsedRealtime();
+        if (!CALLS.add(id, in, now, left)) return;
+        in.timeout = () -> end(app, id);
+        MAIN.postDelayed(in.timeout, left);
+        MainActivity.incomingChanged();
+        caller.load(avatar -> MAIN.post(() -> {
+            if (active(id) != in) return;
+            in.avatar = avatar;
+            MainActivity.incomingChanged();
+            CallScreen.changed(id);
+            if (in.posted) notice(app, in);
+        }));
+        Log.i(TAG, "ring " + id + " alert=" + ring.alert + " telecom=" + plan.telecom + " fullScreen=" + plan.fullScreen);
+        if (plan.telecom && CallConnectionService.ring(app, in)) return;
+        if (plan.telecom) in.quiet(app);
+        post(app, in);
+    }
+
+    /** The link stands again (UseLink's attach answer, any thread): what the PC rings now is the truth. A ring this phone
+     *  missed comes up with its own deadline, one that ended meanwhile goes, a lost decline is sent again. */
+    public static void restore(Context context, UseLink link) {
+        Context app = context.getApplicationContext();
+        MAIN.post(() -> {
+            if (link != UseLink.linked()) return;
+            List<String> asked = new ArrayList<>(CALLS.ids());
+            asked.addAll(ELSEWHERE);
+            link.call("calls.live", Json.map(), new UseLink.Answer() {
+                @Override public void result(Object result) {
+                    MAIN.post(() -> { if (link == UseLink.linked()) restored(app, link, asked, CallRingPlan.live(result)); });
+                }
+                @Override public void error(String message) { Log.w(TAG, "calls.live: " + message); }
+            });
+        });
+    }
+
+    private static void restored(Context app, UseLink link, List<String> asked, CallRingPlan.Live live) {
+        if (live == null) return;
+        for (String id : IncomingCalls.gone(asked, live.ringing)) { ELSEWHERE.remove(id); end(app, id); }
+        for (Map<String, Object> notice : live.notices) receive(app, notice, link);
+        for (String id : live.ringing) if (CALLS.declineOf(id) != IncomingCalls.Decline.NONE) decline(app, id);
+    }
+
+    /** The rings that are the app's to show (or nobody's on this phone): the page shows no card and plays no tone for them. */
+    static Set<String> owned() {
+        Set<String> owned = new LinkedHashSet<>(CALLS.ids());
+        owned.addAll(ELSEWHERE);
+        if (CallSession.callId() != null) owned.add(CallSession.callId()); // accepted here: the page is taking it over
+        return owned;
+    }
+
+    static IncomingCalls.Decline declineOf(String id) { return CALLS.declineOf(id); }
+
+    static Incoming active(String id) { return CALLS.get(id, SystemClock.elapsedRealtime()); }
+    static Incoming latest() { return CALLS.latest(SystemClock.elapsedRealtime()); }
+
+    private static void end(Context app, String id) {
+        cancel(app, id);
+        CallConnectionService.cancel(id);
     }
 
     /** What the phone says of itself now: the plan's input. */
@@ -87,34 +163,73 @@ public final class CallNotice extends BroadcastReceiver {
         PowerManager power = app.getSystemService(PowerManager.class);
         boolean locked = (keys != null && keys.isKeyguardLocked()) || (power != null && !power.isInteractive());
         NotificationManager manager = app.getSystemService(NotificationManager.class);
-        boolean fullScreen = Build.VERSION.SDK_INT < 34 || (manager != null && manager.canUseFullScreenIntent());
-        return new CallRingPlan.Phone(Build.VERSION.SDK_INT, cellular, locked, CallConnectionService.permitted(app), fullScreen);
+        boolean fullScreen = CallPermission.allowed(manager);
+        int ringer = audio == null ? CallRingPlan.RINGER_NORMAL : audio.getRingerMode(); // AudioManager's own numbers
+        return new CallRingPlan.Phone(Build.VERSION.SDK_INT, cellular, locked, CallConnectionService.permitted(app), fullScreen, ringer);
     }
 
-    /** Posts (or replaces) the ring's notice – the plan's channel, CallStyle where Android has it, full screen where the plan says. */
+    /** First presentation (directly or when Telecom asks us to show its incoming UI). */
     static void post(Context app, Incoming in) {
-        NotificationManager manager = app.getSystemService(NotificationManager.class);
-        if (manager == null) return;
-        long left = CallRingPlan.left(in.ring, System.currentTimeMillis());
-        if (left <= 0) return;
-        boolean german = UiLang.german(app);
-        manager.createNotificationChannel(channel(in.plan.sound, german));
-        String callId = in.ring.callId;
-        PendingIntent open = PendingIntent.getActivity(app, callId.hashCode(), new Intent(app, MainActivity.class).putExtra(PhoneRoutes.EXTRA, in.chatRoute).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent accept = PendingIntent.getActivity(app, callId.hashCode() + 1, acceptIntent(app, in), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent decline = PendingIntent.getBroadcast(app, callId.hashCode(), new Intent(app, CallNotice.class).putExtra(CALL_ID, callId), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        try {
-            notify(manager, callId, build(app, in, left, german, open, accept, decline, in.plan.callStyle), in.plan.sound);
-        } catch (RuntimeException styleRefused) {
-            Log.w(TAG, "CallStyle not taken (" + styleRefused.getMessage() + "): the plain call notice");
-            try { notify(manager, callId, build(app, in, left, german, open, accept, decline, false), in.plan.sound); }
-            catch (RuntimeException error) { /* notifications not allowed: the page rings when opened */ }
-        }
+        if (active(in.ring.callId) != in || in.posted) return;
+        in.posted = true;
+        notice(app, in);
+        if (CALLS.declineOf(in.ring.callId) == IncomingCalls.Decline.NONE) CallRinger.start(app, in.ring.callId, in.plan, in.left());
     }
 
-    private static void notify(NotificationManager manager, String callId, Notification notice, boolean insistent) {
-        if (insistent) notice.flags |= Notification.FLAG_INSISTENT; // the ring tone repeats until the notice is touched or its time is over
-        manager.notify(callId, ID, notice);
+    /** The person is looking at the app: it (or its call screen) is in front, the phone unlocked with the screen on. */
+    private static boolean inApp(Context app) {
+        KeyguardManager keyguard = app.getSystemService(KeyguardManager.class);
+        PowerManager power = app.getSystemService(PowerManager.class);
+        return (AppNotices.onScreen() || CallScreen.onScreen()) && (keyguard == null || !keyguard.isKeyguardLocked())
+                && (power == null || power.isInteractive());
+    }
+
+    /** Is this ring's notice on the quiet in-app channel right now? Read from the shade, not kept in a second place. */
+    private static boolean shownInApp(NotificationManager manager, String id) {
+        for (StatusBarNotification shown : manager.getActiveNotifications()) {
+            if (ID == shown.getId() && id.equals(shown.getTag())) return CHANNEL_FOREGROUND.equals(shown.getNotification().getChannelId());
+        }
+        return false;
+    }
+
+    /** MainActivity or CallScreen left the screen (the phone locked, the person went home): a ring that came up while the app was open
+     *  sits on the quiet in-app channel, so it is posted again – notice() now finds the app gone: loud channel, full-screen call screen,
+     *  CallStyle. Checked a moment later, because opening the call screen from the card (or minimising it) pauses one activity before the
+     *  other resumes. */
+    static void appLeft(Context context) {
+        Context app = context.getApplicationContext();
+        MAIN.postDelayed(() -> {
+            NotificationManager manager = app.getSystemService(NotificationManager.class);
+            if (manager == null) return;
+            for (String id : CALLS.ids()) {
+                Incoming in = active(id);
+                if (in == null || !CallRingPlan.backgroundNow(in.posted, shownInApp(manager, id), AppNotices.onScreen(), CallScreen.onScreen())) continue;
+                manager.cancel(id, ID); // a fresh post, not an update: only a new one can bring up the full-screen call screen
+                notice(app, in);
+            }
+        }, 400);
+    }
+
+    private static void notice(Context app, Incoming in) {
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        long left = in.left();
+        if (manager == null || left <= 0) return;
+        boolean inApp = inApp(app); // decided at every post: the person looking at the app (unlocked, screen on) gets the quiet card, otherwise the call screen
+        String channel = inApp ? CHANNEL_FOREGROUND : CallRingPlan.CHANNEL;
+        for (String legacy : CallRingPlan.LEGACY_SOUND_CHANNELS) manager.deleteNotificationChannel(legacy); // an upgraded phone: the old channel's system ring would play on top of CallRinger
+        manager.createNotificationChannel(channel(channel));
+        String id = in.ring.callId;
+        PendingIntent open = CallScreen.pending(app, id);
+        PendingIntent accept = PendingIntent.getActivity(app, id.hashCode() + 1, acceptIntent(app, in), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent decline = PendingIntent.getBroadcast(app, id.hashCode(), new Intent(app, CallNotice.class).putExtra(CALL_ID, id), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        boolean fullScreen = !inApp && in.plan.fullScreen && CALLS.declineOf(id) == IncomingCalls.Decline.NONE;
+        try {
+            manager.notify(id, ID, build(app, in, channel, left, open, accept, decline, fullScreen, fullScreen && in.plan.callStyle));
+        } catch (RuntimeException styleRefused) {
+            Log.w(TAG, "CallStyle not taken: trying plain ongoing notice");
+            try { manager.notify(id, ID, build(app, in, channel, left, open, accept, decline, fullScreen, false)); }
+            catch (RuntimeException error) { /* notifications not allowed: the in-app card still works */ }
+        }
     }
 
     /** The Accept: the app opens on `route` (the call's chat answering this ring) and tells CallSession the ring was accepted. */
@@ -123,93 +238,126 @@ public final class CallNotice extends BroadcastReceiver {
                 .putExtra(CallSession.EXTRA_ACCEPT, callId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
-    private static Intent acceptIntent(Context app, Incoming in) {
-        return acceptIntent(app, in.acceptRoute == null ? in.chatRoute : in.acceptRoute, in.ring.callId);
+    static Intent acceptIntent(Context app, Incoming in) {
+        return acceptIntent(app, in.acceptRoute, in.ring.callId);
     }
 
     /** The Accept the way a tap does it, for Telecom's own answer (a headset button, a watch): the app opens on the call. */
     static boolean acceptNow(Context app, Incoming in) {
+        if (active(in.ring.callId) != in) return false;
         try { app.startActivity(acceptIntent(app, in)); return true; }
         catch (RuntimeException refused) { Log.w(TAG, "Accept could not open the app from here: the notice stays"); return false; }
     }
 
-    private static Notification build(Context app, Incoming in, long left, boolean german, PendingIntent open, PendingIntent accept, PendingIntent decline, boolean callStyle) {
-        Notification.Builder builder = AppNotices.branded(new Notification.Builder(app, in.plan.channel));
-        String withLine = CallRingPlan.withLine(in.ring.with, german);
-        // Konrad 27.11.2026: the call's voice is machine-generated, said in the notice's header line – on every ring, with who rings along
-        builder.setContentTitle(in.title).setContentText(in.why).setSubText(withLine == null ? CallVoiceNote.TEXT : CallVoiceNote.TEXT + " · " + withLine)
-                .setCategory(Notification.CATEGORY_CALL).setOngoing(true).setShowWhen(true).setTimeoutAfter(left)
-                .setContentIntent(open).setAutoCancel(true);
-        if (in.plan.fullScreen) builder.setFullScreenIntent(CallScreen.pending(app, in, german), true);
-        if (callStyle && Build.VERSION.SDK_INT >= 31) {
-            builder.setStyle(Notification.CallStyle.forIncomingCall(new Person.Builder().setName(in.title).setImportant(true).build(), decline, accept));
+    private static Notification build(Context app, Incoming in, String channel, long left,
+                                      PendingIntent open, PendingIntent accept, PendingIntent decline, boolean fullScreen, boolean callStyle) {
+        Notification.Builder builder = AppNotices.branded(new Notification.Builder(app, channel));
+        String with = CallRingPlan.withLine(in.ring.with);
+        String voice = with == null ? CallVoiceNote.TEXT : CallVoiceNote.TEXT + " · " + with;
+        String label = CallCard.LABEL;
+        IncomingCalls.Decline declining = CALLS.declineOf(in.ring.callId);
+        String detail = declining != IncomingCalls.Decline.NONE ? CallCard.declineLine(declining)
+                : in.caller.role.isEmpty() ? in.why : in.caller.role + (in.why.isEmpty() ? "" : " · " + in.why);
+        builder.setContentTitle(label + " · " + in.caller.name).setContentText(detail).setSubText(label + " · " + voice)
+                .setCategory(Notification.CATEGORY_CALL).setOngoing(true).setOnlyAlertOnce(true).setTimeoutAfter(left)
+                .setContentIntent(open);
+        if (fullScreen) builder.setFullScreenIntent(open, true);
+        if (in.avatar != null) builder.setLargeIcon(in.avatar);
+        if (declining == IncomingCalls.Decline.SENDING) return builder.build(); // nothing to tap while the PC has not answered
+        if (callStyle && declining == IncomingCalls.Decline.NONE && Build.VERSION.SDK_INT >= 31) { // CallStyle would hide the line of a lost decline
+            Person.Builder caller = new Person.Builder().setName(in.caller.name).setImportant(true).setBot(true);
+            if (in.avatar != null) caller.setIcon(Icon.createWithBitmap(in.avatar));
+            builder.setStyle(Notification.CallStyle.forIncomingCall(caller.build(), decline, accept));
         } else {
-            builder.addAction(new Notification.Action.Builder(null, german ? "Annehmen" : "Accept", accept).build())
-                    .addAction(new Notification.Action.Builder(null, german ? "Ablehnen" : "Decline", decline).build());
+            builder.addAction(new Notification.Action.Builder(null, "Accept", accept).build())
+                    .addAction(new Notification.Action.Builder(null, "Decline", decline).build());
         }
         return builder.build();
     }
 
-    /** "Calls": the ring tone and vibration; "Calls – quiet": a heads-up notice, nothing to hear or feel. */
-    private static NotificationChannel channel(boolean sound, boolean german) {
-        NotificationChannel channel = new NotificationChannel(sound ? CallRingPlan.CHANNEL_SOUND : CallRingPlan.CHANNEL_QUIET,
-                sound ? (german ? "Anrufe" : "Calls") : (german ? "Anrufe – leise" : "Calls – quiet"), NotificationManager.IMPORTANCE_HIGH);
-        if (sound) {
-            channel.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE), new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
-            channel.enableVibration(true);
-        } else {
-            channel.setSound(null, null);
-            channel.enableVibration(false);
-            channel.setShowBadge(false);
-        }
+    private static NotificationChannel channel(String id) {
+        boolean foreground = CHANNEL_FOREGROUND.equals(id);
+        String name = foreground ? "In-app calls" : "Calls";
+        NotificationChannel channel = new NotificationChannel(id, name, foreground ? NotificationManager.IMPORTANCE_LOW : NotificationManager.IMPORTANCE_HIGH);
+        channel.setSound(null, null);
+        channel.enableVibration(false);
+        channel.setShowBadge(false);
         return channel;
     }
 
-    /** The ring's notice goes (the ring is over, accepted or declined), and the full-screen call screen with it. */
+    /** Terminal event only: dismissing or minimising the activity is not a terminal event. */
     static void cancel(Context context, String callId) {
+        Incoming in = CALLS.remove(callId);
+        if (in != null) MAIN.removeCallbacks(in.timeout);
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager != null) manager.cancel(callId, ID);
-        CallScreen.close(callId);
+        CallRinger.stop(callId);
+        CallScreen.changed(callId);
+        MainActivity.incomingChanged();
     }
 
-    /** A pending incoming ring must not be interrupted by a silent update. */
-    static boolean ringing(Context context) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null) return true;
-        for (android.service.notification.StatusBarNotification shown : manager.getActiveNotifications()) {
-            if (shown.getId() == ID) return true;
-        }
-        return false;
-    }
+    /** A pending incoming ring must not be interrupted by a silent update (even with notifications blocked). */
+    static boolean ringing(Context context) { return latest() != null; }
 
-    /** The app came on screen: the page shows the ringing call itself (a ring the person did not accept ends here; an accepted one goes on). */
+    /** Only when switching or forgetting the paired company, not when bringing the app to the front. */
     static void clear(Context context) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null) return;
-        for (android.service.notification.StatusBarNotification shown : manager.getActiveNotifications()) {
-            if (shown.getId() == ID) manager.cancel(shown.getTag(), ID);
-        }
-        CallConnectionService.dropRinging();
-        CallScreen.close(null);
+        ELSEWHERE.clear();
+        for (String id : CALLS.ids()) end(context, id);
+        CallRinger.stopAll();
     }
 
-    /**
-     * calls.decline for this call, and the notice goes once the decline is handed to a link with a socket (p22: not
-     * proof it arrived – a socket that ends before the line goes out, or a step still running ahead of it, can drop or delay it).
-     * False when there was no link: the ring goes on, and Accept opens the app where the page declines.
-     */
-    static boolean decline(Context context, String callId) {
-        boolean sent = UseLink.call("calls.decline", Json.map(CALL_ID, callId));
-        Log.i(TAG, "decline " + callId + " sent=" + sent);
-        if (!sent) return false;
-        cancel(context, callId);
-        CallConnectionService.declined(callId);
-        return true;
+    /** The person's no, from any surface: silent at once; the ring closes when the PC answered, and stays to tap again
+     *  when the request got lost. */
+    static void decline(Context context, String callId) {
+        Context app = context.getApplicationContext();
+        CallRinger.stop(callId);
+        CallConnectionService.declined(callId); // Telecom's side is done with the tap
+        CALLS.decline(callId, SystemClock.elapsedRealtime(), (id, answer) -> send(id, answer), new IncomingCalls.Surfaces() {
+            @Override public void changed(String id) {
+                Incoming in = active(id);
+                if (in != null && in.posted) notice(app, in);
+                CallScreen.changed(id);
+                MainActivity.incomingChanged();
+            }
+            @Override public void over(String id) { cancel(app, id); }
+        });
+    }
+
+    private static void send(String callId, IncomingCalls.Answer answer) {
+        UseLink link = UseLink.linked();
+        if (link == null) { answer.over(false); return; }
+        Runnable late = () -> answer.over(false);
+        MAIN.postDelayed(late, DECLINE_WAIT_MS);
+        link.call("calls.decline", Json.map(CALL_ID, callId), new UseLink.Answer() {
+            private void said(boolean over) {
+                Log.i(TAG, "decline " + callId + " answered=" + over);
+                MAIN.post(() -> { MAIN.removeCallbacks(late); answer.over(over); });
+            }
+            @Override public void result(Object result) { said(true); }
+            @Override public void error(String message) { said(false); }
+            @Override public void error(String message, String code) { said("conflict".equals(code)); } // "no longer rings"
+        });
     }
 
     @Override public void onReceive(Context context, Intent intent) {
         String callId = intent.getStringExtra(CALL_ID);
-        if (callId != null) decline(context.getApplicationContext(), callId);
+        if (callId == null) return;
+        if (active(callId) != null) { decline(context, callId); return; }
+        declineUnknown(context, callId);
+    }
+
+    /** A Decline on a notice whose ring this process does not hold (Android killed the app while the notice stayed; the PC still rings):
+     *  the notice goes and the ring is remembered as declined; when calls.live brings it back it is a lost decline, which restored() sends again. */
+    private static void declineUnknown(Context context, String callId) {
+        Context app = context.getApplicationContext();
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        if (manager != null) manager.cancel(callId, ID);
+        CallConnectionService.declined(callId);
+        MAIN.post(() -> {
+            CALLS.declineEarly(callId);
+            MAIN.postDelayed(() -> CALLS.forgetEarly(callId), CallRingPlan.RING_MAX_MS);
+            UseLink link = UseLink.linked();
+            if (link != null) restore(app, link); // the link is already up: ask the PC now
+        });
     }
 }
