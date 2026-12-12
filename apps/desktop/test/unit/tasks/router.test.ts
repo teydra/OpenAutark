@@ -23,6 +23,8 @@ import { agent, harness } from '../chat/harness.ts';
 import { DevicesRepo } from '../../../src/runtime/devices/repo.ts';
 import { TAKEOVER_MS, watchAwayFrom } from '../../../src/runtime/devices/sync/home.ts';
 import { record } from '../devices/sync-net.ts';
+import { buildDelta } from '../../../src/runtime/context/delta.ts';
+import { threadOf } from '../../../src/runtime/tasks/thread.ts';
 
 const SYSTEM_MD = (who: string, role: string) => `# Who I am\nI am ${who}.\n\n## My role\n${role}\n\n## What I have here\n- nothing of note`;
 
@@ -322,6 +324,35 @@ test('no model or an unknown answer is no "Unsure" either: the line names the ca
   const odd = company(() => ({ by: 'b', outcome: 'unsure' }));
   const b = await odd.route({ title: 'Something' });
   assert.match(odd.lines(b.id)[0]!.text, /Not placed – the router did not answer \(unreadable answer\)\./);
+});
+
+test('a placement nobody made or an unsure one reaches its manager: the handoff line stays in their input and the wake says they place it', async () => {
+  const cases: Array<[Answer, RegExp]> = [
+    [() => ({ by: 'timeout', outcome: 'unsure' }), /Not placed – the router did not answer \(timeout\)\. Lukas \(personal manager\) places it\./],
+    [() => ({ none: true, by: 'b', reason: 'No clear request.' }), /Unsure – Lukas \(personal manager\) decides: No clear request\./],
+  ];
+  for (const [answer, why] of cases) {
+    const h = company(answer);
+    const services = Object.assign(h.services as RuntimeServices, {
+      runs: { item: () => undefined, get: () => undefined } as never,
+      settings: { get: () => ({ profile: { name: 'Alex', timezone: 'UTC' } }) } as never,
+    });
+    const task = await h.route({ title: 'Send the customer the download link' });
+    assert.equal(task.assigneeId, 'ag_lukas');
+    const input = buildDelta(services, {} as never, { agent: h.org.get('ag_lukas')!, conversationId: threadOf(services, task.id).id, sinceSeq: 0 }).text;
+    assert.match(input, why, 'the manager\'s input holds the line');
+    const notes = h.wakeRows().filter((wake) => wake.agent_id === 'ag_lukas' && wake.task_id === task.id).map((wake) => wake.note ?? '').join('\n');
+    assert.match(notes, /gave me "Send the customer the download link"\. /);
+    assert.match(notes, why, 'and the wake carries the explanation');
+  }
+  const sure = company((request) => ({ choice: request.options!.find((option) => option.startsWith('Konrad –'))!, by: 'b', reason: 'Konrad – releases.' }));
+  const services = Object.assign(sure.services as RuntimeServices, {
+    runs: { item: () => undefined, get: () => undefined } as never,
+    settings: { get: () => ({ profile: { name: 'Alex', timezone: 'UTC' } }) } as never,
+  });
+  const task = await sure.route({ title: 'Ship the release' });
+  assert.doesNotMatch(buildDelta(services, {} as never, { agent: sure.org.get('ag_konrad')!, conversationId: threadOf(services, task.id).id, sinceSeq: 0 }).text, /→ Konrad/, 'a sure pick is state only');
+  assert.doesNotMatch(sure.wakeRows().map((wake) => wake.note ?? '').join('\n'), /places it|Unsure|Not placed/);
 });
 
 test('decision hub: a "none" is marked as the model\'s answer; an unknown option is not; a deadline that ends the chain is logged', async () => {

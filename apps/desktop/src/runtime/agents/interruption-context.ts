@@ -17,6 +17,7 @@ import type { TurnPlan, TurnRequest } from './turn-types.ts';
 import { displayZone, dueText } from '../context/time.ts';
 import { noteLabel } from './note-label.ts';
 import { DETAILED, causeOf, restartNote, type RestartCause } from './restart-note.ts';
+import { inputLines } from '../context/input-lines.ts';
 
 export const BRIEF_INTERRUPTION_MS = 60_000;
 const INPUT = 'turnInput';
@@ -84,7 +85,7 @@ function lastCut(s: Services, plan: TurnPlan, request: TurnRequest, lastSeq: num
     const oldest = runs.at(-1)!;
     const first = cutAt(s, oldest, oldest.id === latest.id ? items : s.runs.items(oldest.id));
     const since = latest.startedAt ?? first;
-    const messages = plan.conversationId ? s.chats.messages(plan.conversationId, { beforeSeq: lastSeq + 1, limit: 60 })
+    const messages = plan.conversationId ? inputLines(s.chats, plan.conversationId, { beforeSeq: lastSeq + 1, limit: 60 }).lines
       .filter(message => message.seq > (mark?.lastSeq ?? plan.memberCursor) && message.authorId !== plan.agent.id
         && (message.kind !== 'status' || (isAgentNotice(message) && message.meta.status?.details?.by !== plan.agent.id))
         && (mark !== undefined || message.createdAt > since)) : [];

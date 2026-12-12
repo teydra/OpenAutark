@@ -9,6 +9,7 @@
 // with those lines, short. `force: true` skips the look. Agent-only rooms and task threads post without it.
 // Owns: this tool definition. Never: posts into a chat the agent is no member of, or as anyone but the calling agent.
 
+import { randomUUID } from 'node:crypto';
 import type { ToolContext, ToolDef } from '../types.ts';
 import { failure, json } from '../types.ts';
 import { stripIdle } from '../../agents/chat-out.ts';
@@ -73,6 +74,7 @@ const sendMessage = defineTool<SendArgs>({
     const failed: Array<{ to: string; why: string }> = [];
     const heldIn: Array<{ chatId: string; newLines: string }> = [];
     const fileNotes = new Set<string>();
+    const send = randomUUID(); // one send, however many chats it goes into
     for (const to of targets) {
       const where = lineTarget(ctx.services, ctx.agent.id, to);
       if (!('conversationId' in where)) {
@@ -84,7 +86,7 @@ const sendMessage = defineTool<SendArgs>({
         if (news.length) { heldIn.push({ chatId: where.conversationId, newLines: lineList(news) }); continue; }
       }
       try {
-        const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level: args.level ?? 'normal', body, files: args.files ?? [] });
+        const { message, fileErrors } = await postLine(ctx.services, { agentId: ctx.agent.id, runId: ctx.runId, to, target: where, level: args.level ?? 'normal', body, files: args.files ?? [], send });
         fileErrors.forEach((line) => fileNotes.add(line));
         sent.push({ chatId: message.conversationId, seq: message.seq, messageId: message.id, ...(where.taskRoom ? { task: to } : {}) });
       } catch (error) {

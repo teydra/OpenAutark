@@ -11,7 +11,8 @@ const PAGE = 200;
 /**
  * Up to `limit` lines without echoes, oldest first: the first after `afterSeq`, else the newest before `beforeSeq`.
  * `keep`: a reader's own further cut (a settled page leaves out live rows) – the page stays full past them too.
- * `through`: the newest row read, echoes included – a reader's cursor may pass them.
+ * `through`: as far as a reader's cursor may pass – the newest row read, echoes included; the last returned line when a
+ * forward read holds more than it returns.
  */
 export function inputLines(chats: Pick<RuntimeServices['chats'], 'messages'>, conversationId: string, options: { afterSeq?: number; beforeSeq?: number; limit: number; keep?: (message: Message) => boolean }): { lines: Message[]; through: number } {
   const forward = options.afterSeq !== undefined;
@@ -26,5 +27,6 @@ export function inputLines(chats: Pick<RuntimeServices['chats'], 'messages'>, co
     if (lines.length >= options.limit || page.length < PAGE) break;
     if (forward) afterSeq = page.at(-1)!.seq; else beforeSeq = page[0]!.seq;
   }
-  return { lines: forward ? lines.slice(0, options.limit) : lines.slice(-options.limit), through };
+  if (forward && lines.length > options.limit) return { lines: lines.slice(0, options.limit), through: lines[options.limit - 1]!.seq };
+  return { lines: forward ? lines : lines.slice(-options.limit), through };
 }

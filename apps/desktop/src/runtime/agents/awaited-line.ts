@@ -11,13 +11,14 @@ import { requestOf } from '../../shared/model/kept-line.ts';
 import { addressedSeqs } from '../chat/addressed.ts';
 import { roomOf } from '../tasks/thread.ts';
 import { awaitsAnswer } from './publishing.ts';
+import { inputLines } from '../context/input-lines.ts';
 import type { WakeGroup } from './dispatch-groups.ts';
 
 /** The newest awaited line of a person in this chat after `afterSeq`, up to `upTo`. */
 export function awaitedLine(services: Pick<RuntimeServices, 'db' | 'chats' | 'tasks'>, agentId: string, chatId: string, afterSeq: number, upTo = Infinity): Message | undefined {
   const own = addressedSeqs(services, agentId, chatId);
   const asked = taskRequest(services, agentId);
-  return services.chats.messages(chatId, { afterSeq, limit: 200 })
+  return inputLines(services.chats, chatId, { afterSeq, limit: 200 }).lines
     .filter((message) => message.seq <= upTo && (own.has(message.seq) || asked(message)) && (awaitsAnswer(message, agentId) || (message.kind === 'status' && asked(message))))
     .at(-1);
 }

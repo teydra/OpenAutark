@@ -10,6 +10,7 @@ import type { RuntimeServices } from '../contracts.ts';
 import type { Message } from '../../shared/model/chat.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { fromOwnPerson, fromPerson } from '../agents/publishing.ts';
+import { inputLines } from '../context/input-lines.ts';
 
 const RECENT_CHARS = 6000;
 const RECENT_LINES = 12;
@@ -33,13 +34,15 @@ function nameOf(services: RuntimeServices, authorId: string): string {
   }
 }
 
+/** A line someone wrote or read: a status line is none of what goes along, and takes no place in its window. */
+const isSaid = (message: Message) => message.kind !== 'status' && message.body.trim() !== '';
+
 /** "Name: text" lines, each whole: the newest agent lines within `max` characters, every line of the person's (B-080). */
 function linesOf(services: RuntimeServices, messages: readonly Message[], max: number, agentId: string): string[] {
   const redact = redactor(services);
   const lines: string[] = [];
   let used = 0;
   for (const message of [...messages].reverse()) {
-    if (message.kind === 'status' || !message.body.trim()) continue;
     const line = `${nameOf(services, message.authorId)}: ${redact(message.body).trim()}`;
     const full = lines.length > 0 && used + line.length > max;
     if (full && !fromPerson(message, agentId)) continue;
@@ -63,14 +66,15 @@ const SINCE_CHARS = 9000;
  */
 export function chatSince(services: RuntimeServices, input: { agentId: string; conversationId: string; afterSeq?: number }): { lines: string[]; person: string[]; seq?: number } {
   const redact = redactor(services);
-  const messages = input.afterSeq === undefined
-    ? services.chats.messages(input.conversationId, { limit: RECENT_LINES })
-    : services.chats.messages(input.conversationId, { afterSeq: input.afterSeq, limit: SINCE_LIMIT });
+  // status lines are none of the mind's: they take no place in its window, and its cursor passes them (`through`)
+  const { lines: messages, through } = inputLines(services.chats, input.conversationId, {
+    ...(input.afterSeq === undefined ? { limit: RECENT_LINES } : { afterSeq: input.afterSeq, limit: SINCE_LIMIT }),
+    keep: isSaid,
+  });
   const lines: string[] = [];
   const own: string[] = [];
   let used = 0;
   for (const message of [...messages].reverse()) {
-    if (message.kind === 'status' || !message.body.trim()) continue;
     const person = fromPerson(message, input.agentId);
     const max = person ? PERSON_CHARS : MIND_LINE_CHARS;
     const body = redact(message.body).trim();
@@ -81,7 +85,7 @@ export function chatSince(services: RuntimeServices, input: { agentId: string; c
     if (fromOwnPerson(message, input.agentId)) own.unshift(body); // an outside contact's words grant nothing here
     used += line.length;
   }
-  const seq = messages.reduce<number | undefined>((top, message) => (top === undefined || message.seq > top ? message.seq : top), input.afterSeq);
+  const seq = through > (input.afterSeq ?? 0) ? through : input.afterSeq;
   return { lines, person: own, ...(seq !== undefined ? { seq } : {}) };
 }
 
@@ -90,6 +94,6 @@ export function askContext(services: RuntimeServices, input: { agentId: string; 
   const context = input.context ?? 'recent';
   if (context === 'none' || !input.conversationId) return '';
   const limit = context === 'chat' ? CHAT_LINES : RECENT_LINES;
-  const lines = linesOf(services, services.chats.messages(input.conversationId, { limit }), context === 'chat' ? CHAT_CHARS : RECENT_CHARS, input.agentId);
+  const lines = linesOf(services, inputLines(services.chats, input.conversationId, { limit, keep: isSaid }).lines, context === 'chat' ? CHAT_CHARS : RECENT_CHARS, input.agentId);
   return lines.join('\n');
 }

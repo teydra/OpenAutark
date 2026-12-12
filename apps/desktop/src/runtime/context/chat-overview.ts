@@ -8,10 +8,11 @@
 // Every line the agent receives carries the same chat id (context/render.ts lineLabel); a <chat to="…"> block names it.
 // Owns: that section's lines and caps. Never: message text beyond the one preview line, or chats the agent is not in.
 import type { RuntimeServices } from '../contracts.ts';
-import type { ConversationSummary } from '../../shared/model/chat.ts';
+import type { ConversationSummary, Message } from '../../shared/model/chat.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { chatTitleFor, memberName } from '../chat/titles.ts';
 import { dueText, profileZone } from './time.ts';
+import { inputLines } from './input-lines.ts';
 
 export const MAX_CHATS = 40;
 export const PREVIEW_CHARS = 100;
@@ -23,8 +24,8 @@ type Services = Pick<RuntimeServices, 'chats' | 'org' | 'settings'> & Partial<Pi
 /** " · 3 new · newest Jonas Thu 12 Nov 19:31: "…"" for lines after my cursor in `chat` ('' when none). */
 export function newsMark(services: Services, chat: ConversationSummary, agentId: string): string {
   const cursor = chat.members.find((member) => member.memberId === agentId && !member.leftAt)?.readSeq ?? 0;
-  const lines = services.chats.messages(chat.id, { afterSeq: cursor, limit: MAX_COUNTED })
-    .filter((message) => message.authorId !== agentId && message.kind !== 'status' && message.state !== 'streaming');
+  const theirs = (message: Message) => message.authorId !== agentId && message.kind !== 'status' && message.state !== 'streaming';
+  const { lines } = inputLines(services.chats, chat.id, { afterSeq: cursor, limit: MAX_COUNTED, keep: theirs });
   const newest = lines.at(-1);
   if (!newest) return '';
   const zone = profileZone(services);

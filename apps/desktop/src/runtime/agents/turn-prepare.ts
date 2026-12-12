@@ -91,6 +91,8 @@ import { mailMarker } from '../tools/mail-scope.ts';
 import { closingLine } from './closing-line.ts';
 import { hadTo } from './turn-types.ts';
 import { localRuntime } from '../engines/provider-outage.ts';
+import { scopeOf } from '../ranges/scope.ts';
+import { inputLines } from '../context/input-lines.ts';
 
 /** Runs read for the effort and kind of work of my newest done run on the model I am on. */
 const RETURN_WINDOW = 50;
@@ -148,7 +150,7 @@ export async function planTurn(services: RuntimeServices, request: TurnRequest):
   const room = conversationId ? services.chats.members(conversationId) : [];
   const member = room.find((item) => item.memberId === agent.id && !item.leftAt);
   const memberCursor = member?.readSeq ?? 0;
-  const unseen = conversationId ? services.chats.messages(conversationId, { afterSeq: memberCursor, limit: 40 }) : [];
+  const unseen = conversationId ? inputLines(services.chats, conversationId, { afterSeq: memberCursor, limit: 40 }).lines : []; // status echoes take no place
   const lastInput = unseen.filter(message => message.authorKind === 'human' && message.kind !== 'status').at(-1);
   // KI-Runde 17.11.2026 (decision 8.3): a turn is a call turn only while that call still runs; the lines of an ended call
   // read as said in a call that has ended (context/speech-notes.ts) and the turn posts only what it addresses.
@@ -323,7 +325,8 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   if (!account) throw new WorkforceError('unavailable', 'The chosen account is not available.');
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
-  const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route };
+  const run = services.runs.get(request.runId); // its principal (Rebuild A §2) bounds what other chats' lines the prompt shows
+  const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route, principal: run ? scopeOf(run) : undefined };
   const staleCheck = plan.staleCheck ?? (services.ledger ? markStaleFileReads(services.ledger, plan.agent.id, plan.thread, services.log, services.settings.get().profile.timezone).catch(error => {
     services.log.warn('stale file read check failed', { agentId: plan.agent.id, error: String(error) });
   }) : undefined);

@@ -23,6 +23,7 @@ import { servesAuto } from '../../../shared/model/provider-entries.ts';
 import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { accountUsable } from '../../../shared/model/plan-roles.ts';
+import { inputLines } from '../../context/input-lines.ts';
 import { isRoomChat, joinCallsChat, systemLead } from '../live/calls-chat.ts';
 import { adapterFor } from './adapters.ts';
 import { DEFAULT_REALTIME_VOICE } from './openai.ts';
@@ -201,7 +202,7 @@ export function realtimeVocabulary(s: Pick<RuntimeServices, 'settings'> & { acco
 /** The chat's recent text lines as realtime context (the person → user, this agent → assistant, a colleague → "(Lena wrote) …"). */
 export function realtimeHistory(s: Pick<RuntimeServices, 'chats' | 'org'>, conversationId: string, agentId: string): Array<{ role: 'user' | 'assistant'; text: string }> {
   let messages: ReturnType<RuntimeServices['chats']['messages']> = [];
-  try { messages = s.chats.messages(conversationId, { limit: HISTORY_LINES }); } catch { return []; }
+  try { messages = inputLines(s.chats, conversationId, { limit: HISTORY_LINES }).lines; } catch { return []; }
   const out: Array<{ role: 'user' | 'assistant'; text: string }> = [];
   for (const message of messages) {
     if (message.kind !== 'text' || message.state !== 'final' || !message.body.trim()) continue;

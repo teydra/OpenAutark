@@ -37,6 +37,7 @@ export type * from './contracts/models.ts';
 export type * from './contracts/safety.ts';
 import type { SpeechToText } from './contracts/voice.ts';
 import type { SecurityService } from './security/service.ts';
+import type { ScopeOf } from './ranges/scope.ts';
 export type * from './contracts/voice.ts';
 /** Addition (CTX4): skill modes on save and skills from agent files (augments contracts/models.ts). */
 export type * from './contracts/skills.ts';
@@ -370,8 +371,9 @@ export interface PromptParts {
 }
 
 export interface ContextService {
-  /** Builds the system prompt sections for a turn; `direct` (S2): the tools a resumed session holds, so "More tools" lists the rest. */
-  prompt(input: { agent: Agent; conversationId?: string; taskId?: string; thread?: string; mode: ModeInfo; route: RouteDecision; direct?: readonly string[] }): PromptParts;
+  /** Builds the system prompt sections for a turn; `direct` (S2): the tools a resumed session holds, so "More tools" lists the
+   *  rest; `principal`: the run's (Rebuild A §2) – what of other chats the live part may show, absent: the company's rows only. */
+  prompt(input: { agent: Agent; conversationId?: string; taskId?: string; thread?: string; mode: ModeInfo; route: RouteDecision; direct?: readonly string[]; principal?: ReturnType<ScopeOf> }): PromptParts;
   /** New chat lines the agent has not seen yet, rendered for the engine (context/delta.ts: within their reach). */
   delta(input: { agent: Agent; conversationId: string; sinceSeq: number }): { text: string; images: Array<{ path: string; mime: string }>; lastSeq: number };
   /** Portable checkpoint for handoffs/model switches. */

@@ -62,6 +62,7 @@ export const NEW_LINES = 'New lines while I work:';
 import { isHumanActor } from '../../shared/model/people.ts';
 import { renderContext } from '../context/delta.ts';
 import { viaNote } from '../context/via-note.ts';
+import { inputLines } from '../context/input-lines.ts';
 import { suggestionTag, agentBody, attachmentLines, changeNotice, elideApps, lineIndex, lineLabel, neutralize, replyLine, stateNote, type RenderContext } from '../context/render.ts';
 import { hasMarks, MARKS_LEGEND } from '../../shared/voice/marks.ts';
 import { isRecording } from '../context/attachments.ts';
@@ -122,7 +123,7 @@ export function steerInput(
   services: RuntimeServices, agentId: string, conversationId: string, afterSeq: number, heading = NEW_LINES,
   earlier?: EarlierFrom,
 ): SteerInput | undefined {
-  const messages = services.chats.messages(conversationId, { afterSeq, limit: MAX_LINES });
+  const { lines: messages, through } = inputLines(services.chats, conversationId, { afterSeq, limit: MAX_LINES }); // status echoes take no place
   const ctx = renderContext(services, agentId);
   const { byId, latest } = lineIndex(messages);
   let lastSeq = afterSeq;
@@ -145,6 +146,7 @@ export function steerInput(
     lines.push(render(ctx, message, byId));
     marked ||= message.authorKind === 'human' && hasMarks(agentBody(message));
   }
+  if (!held) lastSeq = Math.max(lastSeq, through); // the cursor passes the echoes too
   if (lastSeq === afterSeq && !held) return undefined;
   // Before the first new line stand only own lines, status lines and rows still streaming: the window gains the own ones.
   const before = firstShown !== undefined && earlier ? earlierLines(services, ctx, conversationId, earlier, firstShown - 1) : undefined;
@@ -165,7 +167,7 @@ function earlierLines(services: RuntimeServices, ctx: RenderContext, conversatio
   if (upToSeq <= from.after) return { lines, marked };
   const readable = (message: Message) => elideApps(agentBody(message)).trim() !== '' || message.attachments.length > 0 || Boolean(message.meta?.secrets?.length);
   try {
-    const page = services.chats.messages(conversationId, { beforeSeq: upToSeq + 1, limit: EARLIER_SCAN });
+    const page = inputLines(services.chats, conversationId, { beforeSeq: upToSeq + 1, limit: EARLIER_SCAN }).lines;
     const { byId } = lineIndex(page);
     const picked = page.filter((message) => message.seq > from.after && (message.kind === 'text' || message.kind === 'answer') && message.state !== 'streaming'
       && !(from.runId && message.runId === from.runId) && readable(message));

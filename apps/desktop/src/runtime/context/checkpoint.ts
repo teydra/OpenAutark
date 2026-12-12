@@ -13,6 +13,7 @@ import { uiBlocksOf } from '../../shared/blocks/parse.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { goalChain } from './task-text.ts';
 import { roomOf } from '../tasks/thread.ts';
+import { inputLines } from './input-lines.ts';
 
 const RECENT = 20;
 const MAX_ARTIFACTS = 12;
@@ -52,7 +53,7 @@ export function buildCheckpoint(services: RuntimeServices, input: { agentId: str
   const task = input.taskId ? services.tasks.get(input.taskId) : undefined;
   const conversationId = input.conversationId ?? (task ? roomOf(task) : undefined); // a task's work: its room (rebuild tasks P2)
   const conversation = conversationId ? services.chats.get(conversationId) : undefined;
-  const recent = conversation ? services.chats.messages(conversation.id, { limit: RECENT }) : [];
+  const recent = conversation ? inputLines(services.chats, conversation.id, { limit: RECENT }).lines : [];
   const human = lastHumanRequest(recent, !task);
 
   if (!task) {

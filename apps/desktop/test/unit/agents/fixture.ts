@@ -43,6 +43,7 @@ export function setup(caps: Partial<EngineCaps> = {}) {
     modes: { get: (key: string) => { if (key === 'general') return GENERAL_MODE; throw new Error(`unknown mode ${key}`); } },
     runs: {
       list: (agentId: string) => runs.filter((run) => run.agentId === agentId),
+      get: (runId: string) => runs.find((run) => run.id === runId),
       start: () => {}, finish: () => {}, item: (runId: string, item: { kind: string; data?: unknown }) => { items.push({ ...item, runId }); },
       items: (runId: string) => items.filter((item) => item.runId === runId).map((item, index) => ({ id: `ri_${index + 1}`, seq: index + 1, createdAt: 0, ...item, data: (item.data ?? {}) as Record<string, unknown> })),
     },

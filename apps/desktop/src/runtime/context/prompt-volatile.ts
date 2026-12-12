@@ -37,6 +37,7 @@ import { currentWorkSection, myQuestsSection, relatedSection } from './quest-tex
 import { calendarSection } from './calendar.ts'; // "## My calendar": my check-in and my schedules ahead
 import { chatOverview } from './chat-overview.ts'; // 13.11.2026: "## My chats"
 import { toldLatelySection } from './told-lately.ts'; // 06.12.2026: "## Told the person lately"
+import type { ScopeOf } from '../ranges/scope.ts';
 import { modelsFactsLine } from './setup-facts.ts';
 import { SPLIT_SKIP, activeSplitsLine, splitFacts, splitSection } from './split-section.ts'; // B-057
 import { originLines, siblingLines } from '../splits/live-lines.ts'; // 08.12.2026 (Stanislaus 07.12. 23:29): parts' live lines
@@ -61,6 +62,8 @@ export interface VolatileInput {
   /** The turn's mode – the agent's own (agents/turn-prepare.ts); absent: the agent's mode key is looked up. */
   mode?: ModeInfo;
   route: RouteDecision;
+  /** The run's principal (Rebuild A §2): what of other chats the live part may show; absent: the company's rows only. */
+  principal?: ReturnType<ScopeOf>;
 }
 
 function nowSection(services: RuntimeServices, input: VolatileInput, zone: string): string {
@@ -149,7 +152,7 @@ export function volatileSections(services: RuntimeServices, input: VolatileInput
     ['models', () => modelsFactsLine(services)], // B-089: the shortlist with prices, AA indices and how a turn is paid (B-078 D16)
     ['work-nearby', () => workNearbySection(services, { agent, taskId })], // B-055 G (Q11): at most 3 lines / 300 chars, '' when no one works nearby
     ['chats', () => chatOverview(services, agent.id, conversationId)],
-    ['told', () => toldLatelySection(services, agent.id)], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
+    ['told', () => toldLatelySection(services, agent.id, { principal: input.principal ?? 'company' })], // 06.12.2026: what colleagues told a person in the last 30 minutes, across chats
     ['splits', () => (split ? '' : activeSplitsLine(services, agent.id, input.thread, conversationId))], // B-057 R1-4: its split groups still at work (B-080: from every chat, this thread's first)
     ['part-lines', () => (split ? siblingLines(services, split) : originLines(services, agent.id, input.thread, conversationId, taskId))], // 08.12.2026: what my parts said since my last turn; a part: its other parts' newest words
     ['team', () => (split ? '' : teamNowSection(services, agent))], // 04.12.2026: a lead's reports by state – working, open, idle, paused ('' without reports)

@@ -32,6 +32,7 @@ import { WorkforceError } from '../../shared/errors.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { linkWords } from '../../shared/text/clean.ts';
 import { isHumanActor, isPersonId } from '../../shared/model/people.ts';
+import { NOT_PLACED, UNSURE } from '../../shared/model/status-echo.ts';
 import { giverOf, isFinished, isPaused, type Task, type TaskView, ownerOf } from '../../shared/model/tasks.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import type { Effort } from '../../shared/model/providers.ts';
@@ -224,11 +225,11 @@ function ruleOwner(t: TaskServiceImpl, by: string, manager: Agent | undefined, t
 export function routeLine(s: Partial<Pick<RuntimeServices, 'org' | 'settings' | 'people'>>, receiver: string, routed: Routed): string {
   if (!routed.unsure && !routed.failed) return routed.why;
   const who = `${nameOf(s, receiver)}${routed.rule === 'space' ? ' (lead of this space)' : routed.rule === 'personal' ? ' (personal manager)' : ''}`;
-  if (routed.failed) return `Not placed – the router did not answer (${routed.why}). ${who} places it.`;
+  if (routed.failed) return `${NOT_PLACED}the router did not answer (${routed.why}). ${who} places it.`;
   const why = routed.why.trim().replace(/[.!]+$/, '');
   const near = routed.second;
   const closest = near ? ` Closest: ${nameOf(s, near.id)}${near.why ? ` (${near.why.replace(/^[^–]*?\s[–-]\s+/, '').replace(/\.$/, '')})` : ''}.` : '';
-  return `Unsure – ${who} ${why ? `decides: ${why}.` : 'places it.'}${closest}`;
+  return `${UNSURE}${who} ${why ? `decides: ${why}.` : 'places it.'}${closest}`;
 }
 
 /** Records the router's pick on a task being given or made (`ledger.routed`; the line itself stands in the task's room) – no answer is no pick. */
@@ -370,7 +371,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
   if (to.kind === 'agent' && input.route) setTaskRoute(s.db, to.id, id, { ...input.route, reason: `given by ${nameOf(s, by)}`, at: now });
   if (receiver !== previous) handoffLine(t, task, by, receiver, to.routed); // a part's too: its line stands in its task's room (one log, P4)
   const view = t.emit(task);
-  if (receiver !== by || to.kind === 'agent') tellGiven(t, task, by);
+  if (receiver !== by || to.kind === 'agent') tellGiven(t, task, by, to.routed);
   return view;
 }
 
@@ -378,15 +379,19 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
  * The receiver of new or given work hears of it at once ("<giver> gave me …"). Work I give myself is no news to me: a bare
  * wake starts a to-do, so a wait I set in the turn that made it stands (FIXES-3b F2.3; agents/turn-prepare.ts B-047), and
  * in its own turn it needs no wake at all; a quest I make myself wakes me never – its to-dos carry the work (FIXREAL 6a,
- * real run 20.11.: two wakes, one with 4 output tokens).
+ * real run 20.11.: two wakes, one with 4 output tokens). Work the router did not place or is unsure about (`routed`) is
+ * news in every case: the wake says that the receiver places it, or they would start doing it themselves.
  */
-export function tellGiven(t: TaskServiceImpl, task: Task, by: string): void {
+export function tellGiven(t: TaskServiceImpl, task: Task, by: string, routed?: Routed): void {
   const owner = ownerOf(task);
   if (!owner || task.assigneeKind === 'team') return;
   const title = excerpt(task.title, 120);
   if (task.assigneeKind === 'agent') {
-    if (owner === by && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
-    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(owner === by ? {} : { note: `${nameOf(t.s, by)} gave me "${title}".` }) });
+    const place = routed?.failed || routed?.unsure ? routeLine(t.s, owner, routed) : '';
+    if (owner === by && !place && (task.kind === 'quest' || t.isRunning(task.id, owner))) return; // my own quest, or its own turn on it, knows
+    const given = owner === by ? (place ? `"${title}":` : '') : `${nameOf(t.s, by)} gave me "${title}".`;
+    const note = [given, place].filter(Boolean).join(' ');
+    tell(t.s, owner, { reason: 'task', taskId: task.id, ...(note ? { note } : {}) });
     return;
   }
   if (owner === by) return; // the person's own to-do

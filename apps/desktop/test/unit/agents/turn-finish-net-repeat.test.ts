@@ -86,7 +86,7 @@ test('3.4.46 kept: a chat.send that was held posted nothing – the closing word
 // 09.12.2026 (Felix, #502): a task's room stores a normal line silent (chat-line.ts); it is still an answer – only a line asked quiet is not.
 test('3.4.46: in a task\'s room a normal line (stored silent) is the answer – the closing words stay in the run log', async () => {
   const { h, request, finish, mine } = await turn();
-  const line = (level: 'normal' | 'quiet', body: string) => postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level, body, files: [] });
+  const line = (level: 'normal' | 'quiet', body: string) => postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level, body, files: [], send: 'send_1' });
   const { message } = await line('normal', 'Stripe ist eingetragen.');
   assert.equal(message.silent, true);
   finish('Ich habe Stripe eingetragen und die Aufgabe abgeschlossen.');
@@ -95,7 +95,7 @@ test('3.4.46: in a task\'s room a normal line (stored silent) is the answer – 
 
 test('3.4.46 kept: in a task\'s room a line asked quiet is no answer – the closing words post', async () => {
   const { h, request, finish, mine } = await turn();
-  await postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level: 'quiet', body: 'Ich suche gerade.', files: [] });
+  await postLine(h.services, { agentId: h.tom.id, runId: request.runId, to: 'task_1', target: { conversationId: h.chat.id, taskRoom: true }, level: 'quiet', body: 'Ich suche gerade.', files: [], send: 'send_2' });
   finish('Gefunden: Stripe ist eingetragen.');
   assert.deepEqual(mine(h.chat.id), ['Ich suche gerade.', 'Gefunden: Stripe ist eingetragen.']);
 });

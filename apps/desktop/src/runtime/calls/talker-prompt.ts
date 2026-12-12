@@ -23,6 +23,7 @@ import { allActivity } from '../chat/live.ts';
 import { findWorkStop } from '../agents/work-stop.ts';
 import { agentFolder, isCoreFolderName } from '../agent-core/layout.ts';
 import { LAST_RUN_FILE } from '../context/last-run.ts';
+import { inputLines } from '../context/input-lines.ts';
 import { DevicesRepo } from '../devices/repo.ts';
 import { homeElsewhere } from '../devices/sync/home.ts';
 import { waitIn } from '../tasks/transitions.ts';
@@ -155,7 +156,7 @@ function lastRun(s: RuntimeServices, agentId: string): string | undefined {
 /** The chat's last lines, each with who said it (a live voice's line marked as such). */
 function recentLines(s: RuntimeServices, agentId: string, conversationId: string, team?: TalkTeam): string[] {
   const person = quiet(() => s.settings.get().profile?.name?.trim(), undefined) || 'The person';
-  return quiet(() => s.chats.messages(conversationId, { limit: LINES }), [] as Message[]).flatMap((message) => {
+  return quiet(() => inputLines(s.chats, conversationId, { limit: LINES }).lines, [] as Message[]).flatMap((message) => {
     if (message.kind !== 'text' || message.state !== 'final' || !message.body.trim()) return [];
     const live = message.meta?.call?.voice ? ' (live voice)' : '';
     const from = message.authorKind === 'human' ? person

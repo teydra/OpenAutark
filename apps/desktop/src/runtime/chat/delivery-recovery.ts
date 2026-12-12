@@ -14,6 +14,7 @@
 import type { Message } from '../../shared/model/chat.ts';
 import type { Run } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
+import { inputLines } from '../context/input-lines.ts';
 
 /** Older messages are not delivered again: a crash recovery, not a backlog. */
 export const RECOVER_WINDOW_MS = 3 * 24 * 60 * 60_000;
@@ -49,7 +50,7 @@ export function unansweredMessages(s: RecoveryDeps): Message[] {
   for (const chat of s.chats.list({ includeHidden: true, threads: true })) {
     const agents = chat.members.filter(member => member.kind === 'agent' && !member.leftAt);
     if (!agents.length) continue;
-    const newest = newestText(s.chats.messages(chat.id, { limit: SCAN }));
+    const newest = newestText(inputLines(s.chats, chat.id, { limit: SCAN }).lines);
     if (!newest || (newest.authorKind !== 'human' && newest.authorKind !== 'external')) continue;
     if (now - newest.createdAt > RECOVER_WINDOW_MS) continue;
     if (agents.some(member => member.readSeq >= newest.seq)) continue;

@@ -281,7 +281,7 @@ export function takenLines(s: Pick<RuntimeServices, 'chats'>, agentId: string, c
   try {
     const member = s.chats.members(conversationId).find((item) => item.memberId === agentId && !item.leftAt);
     if (!member) return [];
-    return s.chats.messages(conversationId, { afterSeq: member.readSeq, limit: 200 });
+    return inputLines(s.chats, conversationId, { afterSeq: member.readSeq, limit: 200 }).lines;
   } catch { return []; }
 }
 

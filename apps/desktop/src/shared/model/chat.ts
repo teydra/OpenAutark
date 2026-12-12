@@ -135,6 +135,7 @@ export interface MessageMeta {
   status?: StatusLine; // for kind 'status'
   answer?: { blockKey: string; taskId?: string; summary: string; question?: string }; // for kind 'answer'; question: what the block asked (B-076)
   level?: 'normal' | 'push' | 'quiet'; // an agent's line: the level it asked for (agents/chat-line.ts) – `silent` alone also marks a task room's normal line
+  send?: string; // an agent's line: the same id on every copy of one send to several chats (agents/chat-line.ts)
   [key: string]: unknown;
 }
 

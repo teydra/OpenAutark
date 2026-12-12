@@ -27,6 +27,7 @@ import { hasPerson, steerOther, steerRelay, steerTurn, type SteerResult } from '
 import type { FoldRetries } from './dispatch-fold.ts';
 import { noteDeferred } from './dispatch-boundary.ts';
 import { abortTurn, type RunEntry, type RunningTurns, type TurnDeps } from './dispatch-runs.ts';
+import { inputLines } from '../context/input-lines.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts'; // Einfach-Runde 2 point 25: the chat's one wake key, never built by hand
 
 export const SETTLE_MS = 5000;
@@ -137,7 +138,7 @@ export class IncomingLines {
     try {
       const chats = this.deps.services().chats;
       const member = chats.members(conversationId).find((item) => item.memberId === agentId && !item.leftAt);
-      return chats.messages(conversationId, { afterSeq: Math.max(member?.readSeq ?? 0, taken), limit: UNSEEN_LINES })
+      return inputLines(chats, conversationId, { afterSeq: Math.max(member?.readSeq ?? 0, taken), limit: UNSEEN_LINES }).lines
         .some((message) => message.authorKind === 'human' && message.kind !== 'status' && message.state !== 'streaming');
     } catch { return true; }
   }

@@ -38,6 +38,7 @@ import { rankOf } from '../wakes/rank.ts'; // Einfach-Runde 2 point 25: the one 
 import { GROUP_NOTE } from '../chat/group-wake.ts';
 import { heldBack } from './dispatch-steer.ts';
 import { isRestartNote } from './restart-note.ts';
+import { inputLines } from '../context/input-lines.ts';
 
 export interface WakeGroup {
   conversationId?: string;
@@ -238,7 +239,7 @@ export function ridersOf(chats: Pick<ChatService, 'get' | 'members' | 'messages'
     try {
       if (!chats.get(other.conversationId)) return false;
       const member = chats.members(other.conversationId).find((item) => item.memberId === agentId && !item.leftAt);
-      return Boolean(member) && !chats.messages(other.conversationId, { afterSeq: member!.readSeq, limit: 200 }).some((message) => message.authorId !== agentId && (byPerson(message) || heldBack(message)));
+      return Boolean(member) && !inputLines(chats, other.conversationId, { afterSeq: member!.readSeq, limit: 200 }).lines.some((message) => message.authorId !== agentId && (byPerson(message) || heldBack(message)));
     } catch {
       return false;
     }
@@ -277,7 +278,7 @@ export function isStaleMessageGroup(chats: Pick<ChatService, 'members' | 'messag
   try {
     const member = chats.members(group.conversationId).find((item) => item.memberId === agentId && !item.leftAt);
     if (!member) return true;
-    const unseen = chats.messages(group.conversationId, { afterSeq: member.readSeq, limit: 200 });
+    const unseen = inputLines(chats, group.conversationId, { afterSeq: member.readSeq, limit: 200 }).lines;
     return !unseen.some((message) => message.authorId !== agentId && message.kind !== 'status' && message.state !== 'streaming');
   } catch {
     return false;
@@ -308,7 +309,7 @@ export function waitsFor(chats: Pick<ChatService, 'members' | 'messages'>, agent
       const member = chats.members(group.conversationId).find((item) => item.memberId === agentId && !item.leftAt);
       if (!member) return [];
       // B-080: a colleague's silent streaming row (background work, a follow row of work elsewhere) is no answer here.
-      const unseen = chats.messages(group.conversationId, { afterSeq: member.readSeq, limit: 200 })
+      const unseen = inputLines(chats, group.conversationId, { afterSeq: member.readSeq, limit: 200 }).lines
         .filter((message) => message.authorId !== agentId && message.kind !== 'status' && !(message.silent && message.state === 'streaming'));
       if (!unseen.length) return [];
       const pickup = group.wakes.every(quietPickup); // live round 5: a pure pickup also waits for colleagues still answering there

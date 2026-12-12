@@ -13,6 +13,7 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { memberName } from '../chat/titles.ts';
 import { clockText, profileZone } from '../context/time.ts';
+import { inputLines } from '../context/input-lines.ts';
 
 /** A line someone else wrote in a chat, as a hold shows it. */
 export interface NewLine { author: string; at: string; seq: number; text: string }
@@ -40,8 +41,8 @@ export const seenOf = (runId: string): SeenSeq | undefined => seenByRun.get(runI
  */
 export function linesSince(services: RuntimeServices, agentId: string, conversationId: string, seen: number | undefined, since: number): NewLine[] {
   const lines = seen !== undefined && seen > 0
-    ? services.chats.messages(conversationId, { afterSeq: seen, limit: 50 })
-    : services.chats.messages(conversationId, { limit: 50 }).filter((message) => message.createdAt >= since);
+    ? inputLines(services.chats, conversationId, { afterSeq: seen, limit: 50 }).lines
+    : inputLines(services.chats, conversationId, { limit: 50 }).lines.filter((message) => message.createdAt >= since);
   const zone = profileZone(services);
   return lines
     .filter((message) => message.kind === 'text' && message.authorId !== agentId && !message.silent && message.state !== 'streaming' && message.body.trim())

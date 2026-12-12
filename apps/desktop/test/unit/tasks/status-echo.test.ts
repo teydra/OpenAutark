@@ -16,6 +16,16 @@ import { chatTools } from '../../../src/runtime/tools/builtin/chat.ts';
 import type { ToolContext } from '../../../src/runtime/tools/types.ts';
 import { agent, harness } from '../chat/harness.ts';
 import { ledgerSetup } from '../context/ledger-fixture.ts';
+import { setup as turnSetup } from '../agents/fixture.ts';
+import { steerInput } from '../../../src/runtime/agents/dispatch-steer.ts';
+import { isStaleMessageGroup } from '../../../src/runtime/agents/dispatch-groups.ts';
+import { linesSince } from '../../../src/runtime/agents/pre-send.ts';
+import { planTurn } from '../../../src/runtime/agents/turn-prepare.ts';
+import { realtimeHistory } from '../../../src/runtime/calls/realtime/setup.ts';
+import { newsMark } from '../../../src/runtime/context/chat-overview.ts';
+import { buildCheckpoint } from '../../../src/runtime/context/checkpoint.ts';
+import { takenLines } from '../../../src/runtime/context/quest-text.ts';
+import { askContext, chatSince } from '../../../src/runtime/subconscious/exchange.ts';
 
 /** A quest like 3.1.273: its parts, their gives, waits, reopens, field changes and switch lines between the real words. */
 function quest() {
@@ -99,6 +109,71 @@ test('what someone wrote is never an echo: results, questions, kept words, an ag
   assert.equal(note('Ready: a line that is no task\'s', {}), false);
   assert.equal(note('Sara joined', {}, 'member_added'), false);
   assert.equal(isStatusEcho({ kind: 'text', meta: {} }), false);
+  // a handoff that leaves its receiver something to do, also one stored before the mark
+  assert.equal(note('Alex → Lukas · Not placed – the router did not answer (timeout). Lukas places it.', { taskId: 't' }, 'handoff'), false);
+  assert.equal(note('Alex → Lukas · Unsure – Lukas (personal manager) places it.', { taskId: 't' }, 'handoff'), false);
+  assert.equal(note('Alex → Konrad · Konrad – GitHub is Software & Product.', { taskId: 't' }, 'handoff'), true);
+});
+
+/** `count` echoes as they pile up in a busy thread: switch lines, handoffs, waits, field changes. */
+function echoes(send: (text: string, type: StatusLine['type'], details: Record<string, unknown>) => unknown, count: number) {
+  const rows: Array<[string, StatusLine['type'], Record<string, unknown>]> = [
+    ['Vera → Claude Opus 5.5 · xhigh – effort from my task (given by Konrad)', 'model_switched', { from: 'a', to: 'b' }],
+    ['Moritz → Konrad', 'handoff', { taskId: 't', from: 'ag_mo', to: 'ag_ko' }],
+    ['Waiting: Autark rebuild · the sealing cost', 'note', { taskId: 't', status: 'waiting', echo: true }],
+    ['Rebuild A – users and sync · Notes updated (by Konrad)', 'note', { taskId: 't' }],
+  ];
+  for (let i = 0; i < count; i++) send(...rows[i % rows.length]!);
+}
+
+test('every windowed reader counts lines, not rows: a line before or behind a long tail of echoes stays in reach', () => {
+  const q = quest();
+  q.chats.setMembers(q.room, { add: ['ag_ve'] }, HUMAN_ID, { quiet: true });
+  const asked = q.say(HUMAN_ID, 'Please keep the vault untouched.');
+  echoes(q.line, 260);
+  const answer = q.say('ag_ve', 'Understood, the vault stays.');
+  q.chats.markRead(q.room, 'ag_mo', asked.seq);
+  const both = ['The person: Please keep the vault untouched.', 'Vera: Understood, the vault stays.'];
+
+  // readers of the newest lines
+  assert.equal(askContext(q.s, { agentId: 'ag_mo', conversationId: q.room }), both.join('\n'), 'the subconscious\'s own call');
+  const first = chatSince(q.s, { agentId: 'ag_mo', conversationId: q.room });
+  assert.deepEqual([first.lines.length, first.person, first.seq], [2, ['Please keep the vault untouched.'], answer.seq], 'the mind\'s first read');
+  assert.deepEqual(realtimeHistory(q.s, q.room, 'ag_mo').map((entry) => entry.role), ['user', 'user'], 'a live voice');
+  assert.deepEqual(buildCheckpoint(q.s, { agentId: 'ag_mo', conversationId: q.room }).open, ['Latest request: Please keep the vault untouched.'], 'the hand-over');
+
+  // readers of the first lines after a cursor
+  assert.match(newsMark(q.s, q.chats.summary(q.room), 'ag_mo'),/· 1 new · newest Vera [^:]*\d\d:\d\d: "Understood, the vault stays\."$/, '"My chats"');
+  assert.deepEqual(takenLines(q.s, 'ag_mo', q.room).map((message) => message.body), ['Understood, the vault stays.'], 'the lines a turn takes');
+  assert.deepEqual(linesSince(q.s, 'ag_mo', q.room, asked.seq, 0).map((line) => line.text), ['Understood, the vault stays.'], 'the pre-send look');
+  const later = chatSince(q.s, { agentId: 'ag_mo', conversationId: q.room, afterSeq: asked.seq });
+  assert.deepEqual([later.lines, later.seq], [['Vera: Understood, the vault stays.'], answer.seq]);
+  assert.equal(isStaleMessageGroup(q.s.chats, 'ag_mo', { conversationId: q.room, wakes: [{ reason: 'message' }] } as never), false, 'its wake is not dropped as stale');
+  const steered = steerInput(q.s, 'ag_mo', q.room, asked.seq)!;
+  assert.match(steered.text, /Understood, the vault stays\./, 'lines folded into a running turn');
+  assert.equal(steered.lastSeq, answer.seq);
+
+  // echoes alone: nothing to read, and the cursor passes them
+  echoes(q.line, 30);
+  const last = q.stored().at(-1)!.seq;
+  assert.deepEqual([steerInput(q.s, 'ag_mo', q.room, answer.seq)?.lines, steerInput(q.s, 'ag_mo', q.room, answer.seq)?.lastSeq], [0, last]);
+  const quiet = chatSince(q.s, { agentId: 'ag_mo', conversationId: q.room, afterSeq: answer.seq });
+  assert.deepEqual([quiet.lines, quiet.seq], [[], last]);
+
+  // the earlier lines of a fold are found behind the echoes too
+  const news = q.say(HUMAN_ID, 'And the logins?');
+  const folded = steerInput(q.s, 'ag_mo', q.room, last, 'New:', { after: 0 })!;
+  assert.match(folded.text, /Please keep the vault untouched\.[\s\S]*Understood, the vault stays\.[\s\S]*And the logins\?/);
+  assert.equal(folded.lastSeq, news.seq);
+});
+
+test('the lines a turn is routed by: echoes after my read mark take none of its places', async () => {
+  const h = turnSetup();
+  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Hallo' });
+  echoes((text, type, details) => h.chats.status(h.chat.id, { type, text, details }, { authorId: h.tom.id }), 60);
+  h.chats.send({ conversationId: h.chat.id, authorId: HUMAN_ID, body: 'Und was kostet das Ganze?' });
+  const plan = (await planTurn(h.services, h.request()))!;
+  assert.equal(plan.focus, 'Und was kostet das Ganze?');
 });
 
 test('the agent\'s own record takes no echo, and an echo recorded before is left out of its history', () => {

@@ -35,6 +35,7 @@ import { isPersonMention } from './mentions.ts';
 import { GROUP_NOTE, NUDGE_MS, nudgeKey, nudgeNote, topAgents } from './group-wake.ts';
 import { replyModeOf, replyModeSplit } from './reply-modes.ts';
 import { runWorked } from './worked.ts';
+import { inputLines } from '../context/input-lines.ts';
 
 export type DeliveryDeps = Pick<RuntimeServices, 'chats' | 'wakes' | 'clock'>
   & Partial<Pick<RuntimeServices, 'org' | 'dispatcher' | 'notifications' | 'log' | 'tasks' | 'runs' | 'tools' | 'db' | 'bus' | 'people'>>; // people (F-52): colleagues' names; runs/tools (B-080): chat/worked.ts
@@ -299,7 +300,7 @@ export function deliverHandedOver(s: Pick<RuntimeServices, 'chats' | 'dispatcher
     const member = members.find(m => m.memberId === agentId && !m.leftAt);
     if (!member) return;
     const pair = members.filter(m => !m.leftAt).length === 2;
-    for (const line of s.chats.messages(conversationId, { afterSeq: member.readSeq, limit: 200 })) {
+    for (const line of inputLines(s.chats, conversationId, { afterSeq: member.readSeq, limit: 200 }).lines) {
       if (line.kind !== 'text' || line.authorId === agentId) continue;
       // The writer's PC picked this agent; here only what is sure is its own: our 1:1 or its @mention (privacy fix 15.11.).
       if (line.silent !== true && (pair || line.mentions.includes(agentId))) markAddressed(s, line, [agentId]);

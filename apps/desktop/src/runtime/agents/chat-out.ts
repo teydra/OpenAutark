@@ -54,6 +54,7 @@
 // chat.send tool; this outbox keeps the block syntax, the once-per-run rule, the hold and the notes. Which lines count as new
 // is agents/pre-send.ts, shared with chat.send's own look.
 
+import { randomUUID } from 'node:crypto';
 import type { RuntimeServices } from '../contracts.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import { imitatedCall } from '../engines/rebuild-text.ts';
@@ -181,6 +182,8 @@ export class ChatOutbox {
   private readonly failed = new Set<string>();
   /** The ids of the messages each block (blockKey) became. */
   private readonly sent = new Map<string, string[]>();
+  /** The send id of each block (blockKey): its copies are one send, also one a later attempt or a re-written block posts. */
+  private readonly sendIds = new Map<string, string>();
   private buffer = '';
   /** Where in `buffer` the last real closing tag ends: what lies before it is posted (the buffer itself is kept whole – see chatBlocks). */
   private consumed = 0;
@@ -388,6 +391,8 @@ export class ChatOutbox {
   }
 
   private async post(block: ChatBlock, live: boolean, key: string, source: 'stream' | number = 'stream'): Promise<void> {
+    const send = this.sendIds.get(key) ?? randomUUID();
+    this.sendIds.set(key, send);
     for (const to of block.to) {
       const target = `${to}|${key}`;
       if (to === this.skip || this.delivered.has(target)) continue;
@@ -408,7 +413,7 @@ export class ChatOutbox {
           const news = this.newLines(where.conversationId);
           if (news.length && await this.hold(block, to, where.conversationId, news, key, source)) continue;
         }
-        const { message, fileErrors } = await postLine(this.services, { agentId: this.agentId, runId: this.runId, to, target: where, level: block.level, body: block.body, files: block.files });
+        const { message, fileErrors } = await postLine(this.services, { agentId: this.agentId, runId: this.runId, to, target: where, level: block.level, body: block.body, files: block.files, send });
         if (fileErrors.length) this.note(`Files of my block to ${to}: ${fileErrors.join(' ')} The text went out without them.`, live);
         this.delivered.add(target);
         this.posted.push(where.conversationId);

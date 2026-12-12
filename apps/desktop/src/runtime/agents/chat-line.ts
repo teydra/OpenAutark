@@ -49,13 +49,15 @@ function targetOf(services: RuntimeServices, agentId: string, to: string): LineT
 /** Posts one line of `agentId` into the target's chat; `fileErrors` names files that could not be attached. */
 export async function postLine(services: RuntimeServices, input: {
   agentId: string; runId: string; to: string; target: { conversationId: string; taskRoom: boolean }; level: ChatLevel; body: string; files: readonly string[];
+  /** One id for every copy of one send – a block or a chat.send call to several chats (context/told-lately.ts shows it once). */
+  send: string;
 }): Promise<{ message: Message; fileErrors: string[] }> {
   const { conversationId, taskRoom } = input.target;
   const files = input.files.length ? await importFiles(services, input.agentId, input.files, conversationId) : undefined;
   const quiet = input.level === 'quiet' || (taskRoom && input.level === 'normal' && !asks(input.body)); // a task's room: quiet by default
   const message = services.chats.send({
     conversationId, body: input.body, authorId: input.agentId, authorKind: 'agent', runId: input.runId,
-    priority: input.level === 'push' ? 'important' : 'normal', silent: quiet, meta: { level: input.level }, // level: what was asked (a task's room stores normal as silent; net-repeat.ts reads it)
+    priority: input.level === 'push' ? 'important' : 'normal', silent: quiet, meta: { level: input.level, send: input.send }, // level: what was asked (a task's room stores normal as silent; net-repeat.ts reads it)
     ...(taskRoom ? { taskId: input.to } : {}), ...(files?.attachments.length ? { attachments: files.attachments } : {}),
   });
   // The message is out: a failing to-do step is only logged, never told as a line that did not arrive.

@@ -9,6 +9,7 @@
 
 import type { RuntimeServices } from '../../contracts.ts';
 import { RECOVER_WINDOW_MS } from '../../chat/delivery-recovery.ts';
+import { inputLines } from '../../context/input-lines.ts';
 
 /** `ids`: the messages of a batch from the company's PC that were written here just now (not known here before). */
 export function wakeOnLines(s: RuntimeServices, ids: string[]): void {
@@ -18,7 +19,7 @@ export function wakeOnLines(s: RuntimeServices, ids: string[]): void {
   for (const id of ids) { try { const message = s.chats.message(id); if (message) chats.add(message.conversationId); } catch { /* gone again */ } }
   for (const chat of chats) {
     try {
-      const page = s.chats.messages(chat, { limit: 50 });
+      const page = inputLines(s.chats, chat, { limit: 50 }).lines;
       const newest = [...page].reverse().find((message) => message.kind === 'text' && !message.silent && message.state !== 'streaming');
       if (!newest || !fresh.has(newest.id) || newest.authorKind !== 'human') continue;
       if (s.clock.now() - newest.createdAt > RECOVER_WINDOW_MS) continue;

@@ -10,6 +10,7 @@ import type { RuntimeServices } from '../../contracts.ts';
 import { coreInstructions } from '../../agent-core/prompt.ts';
 import { realtimeInstructions, realtimeVocabulary } from '../realtime/setup.ts';
 import { quiet } from '../call-row.ts';
+import { inputLines } from '../../context/input-lines.ts';
 import { isCallsChat } from './calls-chat.ts';
 import type { Digest } from './digest.ts';
 import type { CallLive, LiveEntry } from './hub.ts';
@@ -94,7 +95,7 @@ export function voiceBrief(hub: CallLive, entry: LiveEntry, key: string = SHARED
 }
 
 function chatLines(s: RuntimeServices, entry: LiveEntry, hub: CallLive): string[] {
-  const messages = quiet(() => s.chats.messages(entry.state.conversationId, { limit: CHAT_LINES * 2 }), []);
+  const messages = quiet(() => inputLines(s.chats, entry.state.conversationId, { limit: CHAT_LINES * 2 }).lines, []);
   // The standing "Calls" chat holds every such call's transcript: only this call's rows – its marked lines, and what was
   // written there without a call since it started (an agent's own post).
   const shared = isCallsChat(s, entry.state.conversationId);
