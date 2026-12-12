@@ -89,12 +89,12 @@ test('rule 0, name after the focus answers: the focus keeps its turn, the named 
   assert.deepEqual(queueOf(f.state), [B, P]);
 });
 
-test('named: the speaking agent is no new next; a second name in the same final only comes in through the gate', () => {
+test('named: the speaking agent is no new next; the other names of the same final wait behind it, in the order said', () => {
   const f = floor();
   f.go({ t: 'named', agentIds: [K, P, B], at: 10 }, speaking(K));
   assert.equal(f.state.next?.agentId, P);
   f.go(bid(P, 'stale', 20, 0), speaking(K));
-  assert.deepEqual(queueOf(f.state), [], 'the next one does not bid');
+  assert.deepEqual(queueOf(f.state), [B], 'B waits behind; the next one does not bid');
 });
 
 test('bids: first in, first out, one per agent – a new one replaces the old in place; listening agents only; about ≤ 80', () => {
@@ -108,12 +108,16 @@ test('bids: first in, first out, one per agent – a new one replaces the old in
   assert.equal(f.state.queue[2].about.length, FLOOR_ABOUT_CHARS);
 });
 
-test('bid life: after FLOOR_BID_TTL_MS a bid is gone; a next that never speaks is gone too', () => {
-  const f = floor();
-  f.go(bid(P, 'x', 0), speaking(K));
-  f.go({ t: 'tick', at: FLOOR_BID_TTL_MS - 1 }, speaking(K));
+test('bid life: a bid ages only while the floor is free – FLOOR_BID_TTL_MS there and it is gone; a next that never speaks is gone too', () => {
+  const held = floor();
+  held.go(bid(P, 'x', 0), speaking(K));
+  held.go({ t: 'tick', at: 3 * FLOOR_BID_TTL_MS }, speaking(K));
+  assert.deepEqual(queueOf(held.state), [P], 'K still holds the floor: P waits on');
+  const f = floor({ queue: [], aiChain: FLOOR_AI_CHAIN_MAX }); // nothing is granted: the bid waits on a free floor
+  f.go(bid(P, 'x', 0));
+  f.go({ t: 'tick', at: FLOOR_BID_TTL_MS - 1 });
   assert.deepEqual(queueOf(f.state), [P]);
-  f.go({ t: 'tick', at: FLOOR_BID_TTL_MS }, speaking(K));
+  f.go({ t: 'tick', at: FLOOR_BID_TTL_MS });
   assert.deepEqual(queueOf(f.state), []);
   f.go({ t: 'named', agentIds: [B], at: 50_000 });
   f.go({ t: 'tick', at: 50_000 + FLOOR_BID_TTL_MS });

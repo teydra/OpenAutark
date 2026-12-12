@@ -1,7 +1,8 @@
 // Calls rebuilt (DESIGN 07.12.2026 §5.6, the Gate's hard rule): the person says an agent's name in a call – "Karla, schau
 // mal auf Instagram" – and that agent is in, before any model is asked. Speech recognition writes names the way they
 // sound ("Karla" for Carla, "Oscar" for Oskar), so a name matches case-insensitively, with one typo (Levenshtein ≤ 1 on
-// names of 5+ letters) or by sound (a small German/English phonetic key). Common words never count as a name, and
+// names of 5+ letters), by sound (a small German/English phonetic key) or, on names of 5+ letters, with one vowel heard
+// wrong ("Burris" = Boris). Only the call's own agents are ever matched. Common words never count as a name, and
 // "alle / everyone / ihr alle" is its own answer: the person speaks to everyone, nobody new is brought in.
 // Owns: the name match. Never: roles, models or the call's state.
 
@@ -14,7 +15,7 @@ const EVERYONE = /\b(alle|allesamt|ihr alle|everyone|everybody|all of you|you al
 /** Frequent words a phonetic or one-letter match would mistake for a name (German and English). */
 const COMMON = new Set([
   'aber', 'alle', 'also', 'auch', 'bitte', 'dann', 'dass', 'denn', 'doch', 'eine', 'einen', 'eben', 'gerade', 'hallo', 'hier',
-  'immer', 'jetzt', 'kann', 'klar', 'klare', 'kurz', 'mach', 'machen', 'mal', 'mehr', 'mein', 'meine', 'nein', 'nicht', 'noch',
+  'immer', 'jetzt', 'kann', 'klar', 'klare', 'klaro', 'kurz', 'mach', 'machen', 'mal', 'mehr', 'mein', 'meine', 'nein', 'nicht', 'noch',
   'oder', 'schon', 'sein', 'sind', 'stop', 'stopp', 'super', 'und', 'weil', 'weiter', 'wenn', 'wer', 'wie', 'will', 'wir', 'zum',
   'about', 'also', 'and', 'can', 'clear', 'from', 'have', 'here', 'just', 'like', 'make', 'more', 'need', 'now', 'okay', 'please',
   'that', 'then', 'there', 'this', 'what', 'when', 'will', 'with', 'yes', 'your', 'alias', 'nine', 'mine', 'line', 'mira',
@@ -63,8 +64,14 @@ function sameName(heard: string, name: string): boolean {
   if (COMMON.has(heard)) return false;
   if (name.length >= 5 && heard.length >= 5 && distance(heard, name, 1) <= 1) return true; // shorter: "Paul" is not Greta
 
-  return name.length >= 3 && soundKey(heard) === soundKey(name);
+  if (name.length < 3) return false;
+  const [said, wanted] = [soundKey(heard), soundKey(name)];
+  if (said === wanted) return true;
+  // one vowel heard wrong: the same first sound and the same consonants, so "Klasse" is never Clara
+  return name.length >= 5 && heard.length >= 5 && said[0] === wanted[0] && consonants(said) === consonants(wanted) && distance(said, wanted, 1) <= 1;
 }
+
+const consonants = (key: string): string => key.replace(/[aeiou]/g, '');
 
 /**
  * The agents an utterance names, in the order they are said (each once). A name of several words ("Anna Lena") matches

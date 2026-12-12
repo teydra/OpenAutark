@@ -10,7 +10,8 @@
 // direct request p95 2.1 s, max 2.8 s, on 500 input tokens instead of 2,700–5,000. The direct request's own slow tail (p99 3.6–4.0 s,
 // 09.12.2026) is cut by asking once more when the first answer is still missing after GATE_HEDGE_MS (lean-codex.ts `hedged`).
 // The agents the person named hear it at once: the Bridge relays to their running turn or wakes them (P2's addressed,
-// not while the call is stopped); with a call floor they are also its `named` input (calls/floor, F1). With a floor the
+// not while the call is stopped); with a call floor they are also its `named` input (calls/floor, F1), handed over in the
+// same tick as the sentence. With a floor the
 // Gate's listener pass also runs when the voice finished an answer (hub.onAnswerDone), and its bids go to the floor
 // (CallFloor.bids, F2) instead of bringing agents in. Who may come in or bid is calls-chat.ts mayJoin. An agent that turns `in` in a call of the standing "Calls" chat becomes a member there
 // (calls-chat.ts). Without a hub (tests, headless, before P2) nothing is wired and calls behave as before.
@@ -105,7 +106,8 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
     close: (callId) => { chats.get(callId)?.close(); chats.delete(callId); },
     card: (state, agentId) => rosterCard(s, state, agentId),
     mayJoin: (state, agentId) => mayJoin(s, state, agentId, 'gate'),
-    bids: (callId, bids, heard) => floorOf(services)?.bids(callId, bids, heard),
+    bids: (callId, bids, heard, asked) => floorOf(services)?.bids(callId, bids, heard, asked),
+    named: (callId, agentIds) => floorOf(services)?.named(callId, agentIds),
     down: (callId) => floorOf(services)?.release(callId),
     clock: s.clock,
     timers: realTimers,
@@ -122,7 +124,6 @@ export function wireGate(services: object, calls: CallParts, options: { opener?:
       void gate.utterance(callId, text, source)
         .then((decision) => {
           if (!decision?.addressed?.length) return undefined;
-          if (hub.state(callId)?.floor) floorOf(services)?.named(callId, decision.addressed);
           // One decider per question (GLOBAL-CALLS.md, 09.12.2026): the free voice is the mouth and decides whether it answers
           // itself or hands the work on (<main>, talker.ts passOn). A woken agent beside it answered the same question a
           // second time, and the two answers disagreed (0.3.42 group call: 200 vs 180 degrees).

@@ -4,7 +4,8 @@
    Owns: the queue's rows. Never: colour values (tokens.css), the faces or the knock chip (calls.css). */
 
 .call-in.next .call-in-face::after { border-color: var(--call-agent); border-style: dashed; } /* Roster.tsx: the face of who speaks next */
-.call-floor { display: flex; flex-direction: column; gap: 6px; }
+/* under the faces, outside their scroll area: the queue is never cut off; only a very long one scrolls in itself */
+.call-floor { display: flex; flex-direction: column; gap: 6px; flex: none; max-height: 40vh; overflow: auto; }
 .call-floor-row {
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--call-edge); border-radius: 12px;
   background: var(--call-control); color: var(--call-fg); font-size: calc(13px * var(--ui-text, 1));

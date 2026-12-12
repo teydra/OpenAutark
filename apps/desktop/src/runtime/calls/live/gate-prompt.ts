@@ -52,8 +52,10 @@ export interface GateInput {
   lines: string[];
   /** The lead agent (in the call already). */
   lead: { agentId: string; name: string };
-  /** One card per listening agent. */
+  /** One card per agent that may bid. */
   cards: RosterCard[];
+  /** With a call floor: the agents that asked to speak before this sentence and still wait. */
+  waiting?: Array<{ agentId: string; about: string }>;
   /** A pass after an agent's answer (answerDone): that agent's name – its answer is the last of `lines`. */
   answered?: string;
 }
@@ -66,6 +68,7 @@ export function gateLine(input: GateInput): string {
     'Listening agents:',
     ...input.cards.map((card) => `- ${cardText(card)}`),
     ...(lines.length ? ['Last lines:', ...lines] : []),
+    ...(input.waiting?.length ? [`Waiting to speak since before this sentence: ${input.waiting.map((bid) => (bid.about ? `${bid.agentId} (${bid.about})` : bid.agentId)).join(', ')}. Bid for one again only if it still matters now – one you leave out does not speak.`] : []),
     input.answered !== undefined
       ? `${input.answered} has just finished answering. Should a listening agent add something now?`
       : `The person now says: "${input.utterance.replace(/\s+/g, ' ').trim().slice(0, 600)}"`,

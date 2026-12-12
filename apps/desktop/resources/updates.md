@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.56
+Calls with several AIs: the turns now decide who speaks. An AI that was picked or asked to speak does so when the one before has been heard; AIs you name in one sentence answer one after another, each once; an AI that was not picked, named or waiting does not cut in; a waiting request is not dropped when you speak on – it is checked again; names still work when speech recognition spells them a little differently; and the box that shows who speaks next is no longer cut off in a small window. Nothing from an older version has to be repaired.
+
 ## 0.3.55
 Calls: in a call with several AIs, they now take turns by default – one speaks at a time. A profile that set calls.floor.mode itself keeps its choice. If the small model that decides the turns cannot run (no usable model, or paid use is off), the call goes on as before for the rest of that call: the first AI keeps speaking, and an AI you name by name still comes in; the log says so once. Nothing from an older version has to be repaired.
 

@@ -90,8 +90,8 @@ export function InCall(props: { state: CallLiveState; layout: 'phone' | 'panel';
       <div class="in-call-body">
         <Roster state={state} now={now} compact={props.layout === 'panel'} />
         {knocking.map((agent) => <KnockChip key={agent.agentId} callId={state.callId} agent={agent} />)}
-        <FloorQueue state={state} />
       </div>
+      <FloorQueue state={state} />
       <div class="in-call-caption" aria-live="polite">
         {stopped && <StopBanner state={state} />}
         {cannotSpeak.value && conversation && <p class="in-call-notice">{voiceLoadingLine(Object.values(speechPulls.value)) ?? CANNOT_SPEAK}</p>}
