@@ -6,18 +6,19 @@ import { chatSection } from '../../shared/text/chat-sections.ts';
 import { byActivity } from '../chat/list-order.ts';
 import { pendingModel } from './agent-model.ts';
 
-type Chat = Pick<ConversationSummary, 'id' | 'members' | 'settings' | 'archivedAt' | 'lastMessageAt' | 'createdAt' | 'task'>;
+type Chat = Pick<ConversationSummary, 'id' | 'members' | 'settings' | 'archivedAt' | 'lastMessageAt' | 'createdAt' | 'task' | 'titleNamed'>;
 
 /** Group rooms and task threads keep their own details even if they have only two members. */
-export function profilePartner(chat: Pick<Chat, 'members' | 'task' | 'settings'>): Member | undefined {
+export function profilePartner(chat: Pick<Chat, 'members' | 'task' | 'settings' | 'titleNamed'>): Member | undefined {
   if (chat.task || chatSection(chat) !== 'main') return;
+  if (!chat.settings.direct && (chat.titleNamed || chat.members.length !== 2)) return;
   const active = chat.members.filter((member) => !member.leftAt);
   if (active.length === 2 && active.some((member) => member.memberId === HUMAN_ID)) {
     return active.find((member) => member.memberId !== HUMAN_ID && (member.kind === 'agent' || member.kind === 'human'));
   }
 }
 
-/** Browse existing, visible 1:1s only; this code has no access to a chat-creation action. */
+/** Find the current person’s existing 1:1 (also used to decide whether Call can start). */
 export function existingProfileChat<C extends Chat>(chats: readonly C[], memberId: string): C | undefined {
   return chats.filter((chat) => !chat.archivedAt && profilePartner(chat)?.memberId === memberId).sort((a, b) => Number(!!b.settings.direct) - Number(!!a.settings.direct) || byActivity(a, b))[0];
 }
@@ -52,13 +53,14 @@ export function profileModel({ configured, live, pc }: ModelInput) {
 }
 
 type AgentFacts<M, R> = ModelInput & { status: string; instructions?: string; manager?: M; reports: R[] };
-type ProfileFacts<M, R> = { conversationId?: string; existingChatId?: string; canCall?: boolean; locale?: string; agent?: AgentFacts<M, R> };
+type ProfileFacts<M, R> = { conversationId?: string; existingChatId?: string; showAgentChat?: boolean; canCall?: boolean; locale?: string; agent?: AgentFacts<M, R> };
 
 export function profileSections<M, R>(facts: ProfileFacts<M, R>) {
   const agent = facts.agent;
   return {
     action: facts.conversationId ? { kind: 'search' as const, id: facts.conversationId }
-      : facts.existingChatId ? { kind: 'open' as const, id: facts.existingChatId } : undefined,
+      : agent && facts.showAgentChat ? { kind: 'openAgent' as const }
+        : facts.existingChatId ? { kind: 'open' as const, id: facts.existingChatId } : undefined,
     call: !agent && !facts.conversationId && !!facts.canCall,
     state: agent?.status,
     about: aboutPreview(agent?.instructions ?? '', facts.locale),

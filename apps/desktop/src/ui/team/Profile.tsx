@@ -1,12 +1,12 @@
 // One profile body for chat and Team. It reads identity, instructions and live work from their existing sources.
-// Owns: The shared profile controls and SYSTEM.md read lifetime. Never: creates a chat.
+// Owns: Shared profile controls and SYSTEM.md reads. Never: chooses a chat scope or key.
 import { useRef, useState } from 'preact/hooks';
 import '../../shared/model/agent-core.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import type { Agent } from '../../shared/model/org.ts';
 import { AgentAvatar, Icon, IconButton } from '../lib/ui.tsx';
 import { agentMap, agentName, agents, conversations, isMobile } from '../lib/store.ts';
-import { isPersonSession, peopleMap } from '../lib/people.ts';
+import { isPersonSession, people, peopleMap } from '../lib/people.ts';
 import { go } from '../lib/router.ts';
 import { durationText } from '../../shared/text/run-notes.ts';
 import { taskTitle } from '../lib/chat-naming.ts';
@@ -15,6 +15,8 @@ import { useDevices } from '../lib/devices.ts';
 import { useLoad } from '../lib/use-load.ts';
 import { can, canEditOwnerSettings } from '../lib/session.ts';
 import { rpc } from '../lib/rpc.ts';
+import { toastError } from '../lib/toasts.ts';
+import { directReachable, openDirect } from '../chat/direct.ts';
 import { Markdown } from '../blocks/markdown.tsx';
 import { AgentEditor } from './AgentEditor.tsx';
 import { AgentModelPicker } from './AgentModelPicker.tsx';
@@ -26,6 +28,7 @@ import { existingProfileChat, profileSections } from './profile-model.ts';
 import { profileLocale, profileWords } from './profile-words.ts';
 import { managerOf } from './people-model.ts';
 import { pcs, runsOn } from './runs-on.ts';
+import { mayEditCompanyProfile, profileDeviceRows, profileRunAccess } from './profile-foundation.ts';
 
 type Member = { kind: 'agent'; agent: Agent } | { kind: 'person'; id: string };
 
@@ -65,9 +68,14 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
   const [search, setSearch] = useState(false);
   const [query, setQuery] = useState('');
   const [callOpen, setCallOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
   const callAnchor = useRef<HTMLButtonElement>(null);
   const archived = agent?.archivedAt !== undefined;
-  const live = agent ? ownRun(id) : undefined;
+  const running = agent ? ownRun(id) : undefined;
+  const access = running && profileRunAccess(running);
+  const live = access?.opened;
+  const companyEditor = mayEditCompanyProfile(peopleMap.value.get(HUMAN_ID));
+  const deviceRows = profileDeviceRows(person, id === HUMAN_ID, companyEditor);
   const presence = agent ? presenceOfAgent(agent) : undefined;
   useDevices(!!agent);
   const pc = agent ? runsOn({ deviceId: live ? live.deviceId : agent.deviceId }, pcs.value, { showOnlyPc: true })?.name : undefined;
@@ -77,14 +85,19 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
     isAgent: (id) => agentMap.value.has(id), isPerson: (id) => peopleMap.value.has(id), personSession: isPersonSession(),
   });
   const view = profileSections({
-    conversationId: props.conversationId, existingChatId: existing?.id, locale: profileLocale(),
+    conversationId: props.conversationId, existingChatId: existing?.id, showAgentChat: !archived, locale: profileLocale(),
     canCall: can('calls.start') && !!person && person.status === 'active' && !!existing && callable(existing),
     agent: agent && {
       status: presence ? words[presence.key] : '', instructions: instructions.text, configured: agent.modelPolicy?.pin,
-      live, pc, manager, reports: agents.value.filter((entry) => entry.managerId === id && entry.archivedAt === undefined),
+      live, pc, manager, reports: [
+        ...agents.value.filter((entry) => entry.managerId === id && entry.archivedAt === undefined)
+          .map(({ id, name }) => ({ id, name, kind: 'agent' as const })),
+        ...people.value.filter((entry) => entry.managerId === id && entry.status !== 'revoked')
+          .map(({ id, name }) => ({ id, name, kind: 'person' as const })),
+      ],
     },
   });
-  const editable = agent && !archived && canEditOwnerSettings() && can('agents.update') && can('agents.instructions');
+  const editable = agent && !archived && companyEditor && can('agents.update') && can('agents.instructions');
   const model = view.model;
   const modelLabel = model && [
     model.choosing ? words.choosing : model.liveName || modelShortName(model.active) || words.auto,
@@ -94,8 +107,17 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
   const phone = isMobile.value && !!props.conversationId;
   const closeSearch = () => { setSearch(false); setQuery(''); };
   const action = view.action;
-  const edit = editable && !editing && !search && <IconButton icon="pencil-simple" label={words.edit} size="small" iconSize={phone ? 20 : 16}
-    disabled={instructions.text === undefined} onClick={() => setEditing(true)} />;
+  const openChat = async () => {
+    if (opening || !action) return;
+    if (action.kind === 'search') { setSearch(true); return; }
+    if (action.kind === 'open') { go.chat(action.id); return; }
+    if (!directReachable()) { if (existing) go.chat(existing.id); return; }
+    setOpening(true);
+    try { await openDirect(id); } finally { setOpening(false); }
+  };
+  const ownEditable = id === HUMAN_ID && canEditOwnerSettings();
+  const edit = !editing && !search && (editable || ownEditable) && <IconButton icon="pencil-simple" label={words.edit} size="small" iconSize={phone ? 20 : 16}
+    disabled={!ownEditable && instructions.text === undefined} onClick={() => ownEditable ? go.settings('general') : setEditing(true)} />;
   return (
     <section class="profile" aria-label={words.profile}>
       {props.onClose && <div class={`profile-top${phone ? ' phone' : ''}`}>
@@ -116,7 +138,7 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
           <div class="profile-identity">
             <AgentAvatar agentId={id} size={80} />
             <h1>{name}</h1>
-            {(role || editable) && <div class="profile-role">
+            {(role || editable || ownEditable) && <div class="profile-role">
               {role && <span>{role}</span>}
               {!phone && edit}
             </div>}
@@ -127,15 +149,12 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
               setEditing(false);
             }} />
           ) : <>
-            {view.state && <button type="button" class="profile-row profile-state" title={presence?.tip} onClick={() => go.work(id)}>
+            {view.state && <button type="button" class="profile-row profile-state" onClick={() => go.work(id)}>
               <span class={`profile-dot status-${presence?.key}`} aria-hidden="true" />
-              <span><strong>{view.state}</strong>{task && ` · ${task}`}{live && ` · ${durationText(live.startedAt, undefined)}`}</span>
+              <span><strong>{view.state}</strong>{task && ` · ${task}`}{live && ` · ${durationText(live.startedAt, undefined)}`}{running && !live && access?.forName && ` · ${words.forPrincipal} ${access.forName}`}</span>
               <Icon name="caret-right" size={14} class="profile-end" />
             </button>}
-            {action && <button type="button" class="profile-row profile-action" onClick={() => {
-              if (action.kind === 'search') setSearch(true);
-              else go.chat(action.id);
-            }}><Icon name={action.kind === 'search' ? 'magnifying-glass' : 'chat-circle'} size={18} />
+            {action && <button type="button" class="profile-row profile-action" disabled={opening || (action.kind === 'openAgent' && !existing && !directReachable())} onClick={() => void openChat()}><Icon name={action.kind === 'search' ? 'magnifying-glass' : 'chat-circle'} size={18} />
               <span>{action.kind === 'search' ? words.search : words.openChat}</span>
             </button>}
             {view.call && existing && <>
@@ -144,6 +163,19 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
               </button>
               <CallSheet open={callOpen} onClose={() => setCallOpen(false)} anchor={callAnchor.current} chat={existing} onStarted={go.chat} />
             </>}
+            {deviceRows.link?.qrUrl && <section class="profile-row profile-divider profile-device-row" aria-label={words.pairing}>
+              <strong>{words.pairing}</strong>
+              <img src={deviceRows.link.qrUrl} alt={words.pairing} width={128} height={128} />
+            </section>}
+            {deviceRows.phoneKey?.update && <label class="profile-row profile-divider profile-device-switch">
+              <span>{words.phoneKey}<small>{words.phoneKeyHint}</small></span>
+              <input type="checkbox" role="switch" checked={deviceRows.phoneKey.sharing ?? false}
+                onChange={(event) => {
+                  const value = event.currentTarget.checked;
+                  event.currentTarget.checked = deviceRows.phoneKey?.sharing ?? false;
+                  void deviceRows.phoneKey?.update?.(value).catch((error) => toastError(error, words.phoneKey));
+                }} />
+            </label>}
             {view.about && <div class="profile-about profile-divider" aria-label={words.about}>
               {expanded ? <Markdown text={instructions.text ?? ''} /> : <p>{view.about.preview}</p>}
               {view.about.expandable && <button type="button" class="profile-more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
@@ -151,18 +183,18 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
               </button>}
             </div>}
             {agent && modelLabel && <div class="profile-divider">
-              {archived || !can('models.setPolicy') ? <span class="profile-row">{modelLabel}</span> :
-                <AgentModelPicker agent={agent} label={modelLabel} title={modelLabel} className="profile-row profile-model" row />}
+              {archived || !companyEditor || !can('models.setPolicy') ? <span class="profile-row">{modelLabel}</span> :
+                <AgentModelPicker agent={agent} label={modelLabel} title={modelLabel} className="profile-row profile-model" row policyOnly />}
             </div>}
             {view.manager && <div class="profile-row profile-divider profile-manager">
               <span>{words.manager}</span>
               {view.manager.kind === 'self'
-                ? <span class="profile-manager-person"><AgentAvatar agentId={HUMAN_ID} size={24} />{words.you}</span>
+                ? <ManagerButton id={HUMAN_ID} kind="person" label={words.you} />
                 : <ManagerButton id={view.manager.id} kind={view.manager.kind} />}
             </div>}
             {view.reports.length > 0 && <div class="profile-reports profile-divider">
               <span>{words.reports}</span>
-              <div>{view.reports.map((report) => <button key={report.id} type="button" class="profile-report" aria-label={report.name} title={report.name} onClick={() => go.agent(report.id)}>
+              <div>{view.reports.map((report) => <button key={report.id} type="button" class="profile-report" aria-label={report.name} title={report.name} onClick={() => report.kind === 'agent' ? go.agent(report.id) : go.person(report.id)}>
                 <AgentAvatar agentId={report.id} size={32} />
               </button>)}</div>
             </div>}
@@ -173,9 +205,9 @@ export function Profile(props: { member: Member; conversationId?: string; onClos
   );
 }
 
-function ManagerButton(props: { id: string; kind: 'agent' | 'person' }) {
+function ManagerButton(props: { id: string; kind: 'agent' | 'person'; label?: string }) {
   const { id, kind } = props;
   return <button type="button" class="profile-manager-person" onClick={() => kind === 'agent' ? go.agent(id) : go.person(id)}>
-    <AgentAvatar agentId={id} size={24} /><span>{agentName(id)}</span><Icon name="caret-right" size={14} />
+    <AgentAvatar agentId={id} size={24} /><span>{props.label ?? agentName(id)}</span><Icon name="caret-right" size={14} />
   </button>;
 }

@@ -61,5 +61,5 @@ test('wiring: an older task card is the chip, a rendered text draws its spots, a
   assert.match(src('blocks/markdown.tsx'), /useTaskChips\(root, html\)/);
   assert.match(src('blocks/markdown.tsx'), /ADD_ATTR: \[[^\]]*'data-task'/, 'the sanitizer keeps the spot');
   assert.doesNotMatch(src('chat/MessageActions.tsx'), /New task from this message|Start thread|Open thread/);
-  assert.match(src('lib/shell-state.ts'), /export type ChatPanel = 'details';/, 'no thread panel');
+  assert.match(src('lib/shell-state.ts'), /export type ChatPanel = 'details' \| 'profile';/, 'no thread panel');
 });

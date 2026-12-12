@@ -54,6 +54,8 @@ test('the agent page shows the model it is on and opens the choice on a click', 
   assert.match(page, /<AgentModelPicker agent=\{agent\} label=\{modelLabel\}/, 'the row hands the picker the current model');
   assert.match(read('team/AgentModelPicker.tsx'), /onClick=\{\(\) => show\(!open\)\}>\s*<span class="chip-label">\{props\.label\}<\/span>/, 'the button carries the current model');
   assert.doesNotMatch(page, /Start model/, 'one row: the former Now and Start model rows are one');
+  assert.match(page, /row policyOnly \/>/, 'Profile edits only the stored policy');
+  assert.match(read('team/AgentModelPicker.tsx'), /if \(props\.policyOnly\) \{ void apply\(model\.id, 'next'\); return; \}/, 'the Profile does not request the one-shot Now route');
 });
 
 test('Settings › Models: up front only whether models work; the ten uses and Model choice are behind "Advanced"', () => {

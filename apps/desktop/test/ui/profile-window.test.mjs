@@ -34,6 +34,7 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
   const info = await runtimeInfo(home);
   rpc = await connect(info.port, info.token, 'cli');
   await rpc.call('settings.update', { onboarding: { step: 'done' }, profile: { language: 'en' } });
+  const preHire = (await rpc.call('chats.list')).map((chat) => chat.id);
   const manager = await rpc.call('agents.create', { name: 'Konrad', role: 'Head of Software & Product' });
   const felix = await rpc.call('agents.create', { name: 'Felix', role: 'Tool scout & design', managerId: manager.id });
   const instructions = `# My role\n\n${preview} The fourth sentence is shown only when expanded.`;
@@ -44,6 +45,7 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
     patch.avatar = { kind: 'image', value: picture.id };
   }
   await rpc.call('agents.update', { id: felix.id, patch });
+  assert.deepEqual((await rpc.call('chats.list')).map((chat) => chat.id), preHire, 'hire does not write DMs');
   const opened = await rpc.call('chats.direct', { memberId: felix.id });
   const direct = opened.id ?? opened.conversationId;
   assert.ok(direct, 'a seeded 1:1');
@@ -126,6 +128,16 @@ test('one-to-one Profile: avatar and name, desktop and 412px, Team, and group de
   assert.equal(await page.evaluate(() => location.hash), `#/chat/${direct}`);
   assert.equal((await rpc.call('chats.list')).length, count);
 
+  await go(`#/team/${manager.id}`);
+  await teamProfile.getByRole('heading', { name: 'Konrad' }).waitFor();
+  await teamProfile.getByRole('button', { name: 'Open chat' }).click();
+  await name.getByText('Konrad').waitFor();
+  assert.equal((await rpc.call('chats.list')).length, count + 1, 'first open, not hire, creates the direct row');
+  await go('#/team/person/human');
+  const self = page.locator('.person-view .profile');
+  await self.getByRole('button', { name: 'Edit' }).waitFor();
+  assert.equal(await self.getByRole('switch').count(), 0, 'no dead key switch before Rebuild A supplies it');
+  assert.equal(await self.getByRole('button', { name: 'Open chat' }).count(), 0, 'no chat with yourself');
   await go(`#/chat/${group.id}`);
   await name.click();
   await page.locator('.chat-panel.sheet .chat-details').waitFor();

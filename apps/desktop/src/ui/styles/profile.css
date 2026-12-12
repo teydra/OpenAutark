@@ -63,3 +63,7 @@ button.profile-row:hover, .profile-manager-person:is(button):hover, .profile-mor
   .chat-profile.phone { animation: profile-push .16s ease-out; }
   @keyframes profile-push { from { transform: translateX(14px); opacity: .7; } }
 }
+
+.profile-device-row { flex-direction: column; align-items: flex-start; gap: 6px; }
+.profile-device-row small, .profile-device-switch small { display: block; color: var(--muted); }
+.profile-device-switch { justify-content: space-between; }

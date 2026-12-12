@@ -5,7 +5,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { Message } from '../../../shared/model/chat.ts';
 import { listTime } from '../../lib/format.ts';
-import { errorText, rpc } from '../../lib/rpc.ts';
+import { errorText } from '../../lib/rpc.ts';
+import { findInChat } from './find-in-chat.ts';
 import { focusMessage } from '../../lib/shell-state.ts';
 import { agentName } from '../../lib/store.ts';
 import { Spinner } from '../../lib/ui.tsx';
@@ -22,7 +23,7 @@ export function MessageSearch(props: { conversationId: string; query: string; on
     if (text.length < 2) return;
     let alive = true;
     const timer = setTimeout(() => {
-      rpc.call('chats.search', { text, conversationId: props.conversationId, limit: 20 })
+      findInChat(props.conversationId, text)
         .then((list) => { if (alive) { setHits(list.map(({ message, snippet }) => ({ message, snippet }))); setError(null); } })
         .catch((err) => { if (alive) setError(errorText(err)); });
     }, 250);

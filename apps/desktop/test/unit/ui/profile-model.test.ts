@@ -14,11 +14,13 @@ test('agent and manager profiles show only the facts they have', () => {
   assert.deepEqual(ordinary.reports, []);
   assert.equal(ordinary.call, false);
   assert.ok(ordinary.about && ordinary.model);
-  const manager = profileSections({ agent: { ...agent, manager: undefined, instructions: '', reports: ['felix'] } });
+  const manager = profileSections({ showAgentChat: true, agent: { ...agent, manager: undefined, instructions: '', reports: ['felix'] } });
   assert.equal(manager.manager, undefined);
   assert.equal(manager.about, undefined);
   assert.deepEqual(manager.reports, ['felix']);
-  assert.equal(manager.action, undefined);
+  assert.deepEqual(manager.action, { kind: 'openAgent' });
+  assert.deepEqual(profileSections({ agent, showAgentChat: true, existingChatId: 'old' }).action, { kind: 'openAgent' });
+  assert.equal(profileSections({ agent, showAgentChat: false }).action, undefined, 'an archived agent need not start a chat');
 });
 
 test('person profile has no agent-only facts; its chat actions depend on where it opened', () => {
@@ -58,14 +60,17 @@ test('About starts at the prose and previews at most three sentences', () => {
 const member = (memberId: string, kind: Member['kind'] = 'agent'): Member => ({ conversationId: 'direct', memberId, kind, joinedAt: 0, readSeq: 0, role: 'member' });
 const me = member('human', 'human');
 const felix = member('felix');
-const base = { id: 'direct', members: [me, felix], settings: {}, createdAt: 1 };
+const base = { id: 'direct', members: [me, felix], settings: {}, createdAt: 1, titleNamed: false };
 
-test('Open chat selects only a visible, already-existing 1:1, and never a group or task', () => {
+test('existing-chat lookup selects only a visible 1:1, never a group or task', () => {
   const group = { ...base, id: 'group', createdAt: 5, members: [...base.members, member('konrad')] };
   const gone = { ...base, id: 'archived', createdAt: 4, archivedAt: 9 };
   const task = { ...base, id: 'task', createdAt: 3, task: true as const };
   const noMe = { ...base, id: 'other', createdAt: 2, members: [felix, member('someone', 'human')] };
   assert.equal(profilePartner(group), undefined);
+  assert.equal(profilePartner({ ...base, titleNamed: true }), undefined, 'a topic room with two people is not a direct chat');
+  assert.equal(profilePartner({ ...base, members: [...base.members, { ...member('konrad'), leftAt: 2 }] }), undefined, 'a group stays a group when someone leaves');
+  assert.equal(profilePartner({ ...base, titleNamed: true, settings: { direct: true } })?.memberId, 'felix');
   assert.equal(profilePartner(task), undefined);
   assert.equal(profilePartner(noMe), undefined);
   assert.equal(existingProfileChat([group, gone, task, noMe], 'felix'), undefined);
