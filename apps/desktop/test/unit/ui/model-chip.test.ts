@@ -126,6 +126,8 @@ test('23.1.47: a model no account can run now stays, greyed with why – the ear
   assert.deepEqual([off.wait, off.off], ['Turned off', true], 'every account turned off: says so, and the picker hides it unless searched');
   const halfOff = pickerRows([gemini, { ...gemini, id: 'x:gemini', accounts: ['g2'] }], [account('g1', { state: 'error' }), account('g2', { enabled: false, state: 'disabled' })], now)[0];
   assert.deepEqual([halfOff.wait, halfOff.off], ['Unavailable', false], 'one account still on: not hidden');
+  const unseen = pickerRows([{ ...gemini, available: false, accounts: ['g9'] }, { ...gemini, id: 'x:gemini', available: false, accounts: ['g2'] }], [account('g2', { enabled: false, state: 'disabled' })], now)[0];
+  assert.equal(unseen.off, false, 'a copy on an account this connection cannot see is not turned off: the row stays');
   assert.match(chip, /\(q \|\| \(!row\.newer && !row\.off\)\)/, 'off rows only by search, like older versions');
   assert.match(chip, /\{row\.wait && <span class="menu-hint">\{row\.wait\}<\/span>\}/);
   assert.match(chip, /class=\{`menu-item model-option\$\{row\.wait \? ' unavailable' : ''\}`\}/);

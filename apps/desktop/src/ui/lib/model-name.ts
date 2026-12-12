@@ -79,10 +79,8 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
     let back: number | undefined;
     let signedOut = false;
     let paidOff = false;
-    let enabled = false;
     const runs = (account: Account | undefined, model: string) => {
       if (!account) return true;
-      enabled ||= account.enabled;
       if (!isUsableState(account)) { signedOut ||= account.enabled && account.state === 'needs_login'; return false; }
       if (!paidUse && accountCharge(account) === 'paid') { paidOff = true; return false; }
       // a plan on its extra usage costs money too: used up while paid use is off
@@ -97,7 +95,7 @@ export function pickerRows(list: readonly ModelInfo[], accounts: readonly Accoun
     });
     if (able.length) row.model = able[0].model;
     else {
-      row.off = !enabled && row.copies.some((info) => info.accounts.some((id) => byId.has(id)));
+      row.off = row.copies.every((info) => info.accounts.length > 0 && info.accounts.every((id) => byId.get(id)?.enabled === false));
       row.wait = back !== undefined ? `Used up until ${resetClock(back, now)}` : signedOut ? 'Not signed in' : paidOff ? 'Paid use is off'
         : row.off ? 'Turned off' : 'Unavailable';
     }
