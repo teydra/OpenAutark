@@ -4,6 +4,7 @@
 // Owns: fixtures only. Never imported by src/.
 
 import assert from 'node:assert/strict';
+import { humanCalendar } from '../../../src/runtime/calendar/sources/index.ts';
 import type { GoogleEvent } from '../../../src/runtime/calendar/sources/google-events.ts';
 import { tick, world } from './fixture.ts';
 import { FakeGoogle } from './google-fake.ts';
@@ -14,6 +15,9 @@ export const CLIENT = '1234-abc.apps.googleusercontent.com';
 export const timed = (id: string, date: string, from: string, to: string, extra: Partial<GoogleEvent> = {}): GoogleEvent => ({
   id, summary: id, start: { dateTime: new Date(vienna(date, from)).toISOString(), timeZone: 'Europe/Vienna' }, end: { dateTime: new Date(vienna(date, to)).toISOString(), timeZone: 'Europe/Vienna' }, ...extra,
 });
+
+/** The person's own door (rpc calendar.view / calendar.sync): the only one that reaches Google besides the schedule. */
+export const person = (w: ReturnType<typeof world>) => humanCalendar(w.sources)!;
 
 export async function until(check: () => boolean, rounds = 200): Promise<void> {
   for (let i = 0; i < rounds && !check(); i++) await tick();
