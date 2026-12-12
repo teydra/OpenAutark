@@ -54,6 +54,16 @@ function rig() {
 
 const ask = { question: 'Which file is the final report?', options: ['report-final.pdf', 'report-draft.pdf'] };
 
+test('a source with Google Calendar entries reaches no decision model', async () => {
+  const { h, registry, decide } = rig();
+  registry.register(tool('calendar.list', 'read', { run: async () => ({ content: [{ type: 'text' as const, text: 'CALENDAR-MARKER' }], origins: ['google-calendar:cal_g'] }) }));
+  const out = await decide({ ...ask, source: { tool: 'calendar.list' } });
+  assert.equal(out.isError, true);
+  assert.match(textOf(out), /no other model may get: I read it myself/);
+  assert.doesNotMatch(textOf(out), /CALENDAR-MARKER/);
+  assert.equal(h.decisions.calls.length, 0);
+});
+
 test('a read source reaches only the decision: the result and the decide journal hold neither it nor the context', async () => {
   const { h, ran, decide, reply } = rig();
   h.decisions.answer({ choice: 'report-final.pdf', confidence: 0.9, by: 'fake', outcome: 'choice' });
