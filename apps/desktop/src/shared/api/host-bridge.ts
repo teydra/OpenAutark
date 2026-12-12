@@ -118,12 +118,31 @@ export interface HostOps {
   'app.update': { args: Record<string, never>; result: import('../model/devices.ts').UpdateAnswer };
   /** 08.12.2026: an HTML page printed to PDF bytes (main/print-pdf.ts: no script, nothing loaded, no navigation – the page may still resolve a hostname it names; PDF_LIMITS) – A4 unless the page's own @page says otherwise. */
   'pdf.print': { args: { html: string }; result: { data: Uint8Array } };
+  /**
+   * 12.12.2026 (task 3.1.264): one look through this PC's webcam in a hidden window of its own (main/camera.ts): one JPEG,
+   * or with `seconds` > 0 a WebM clip and one JPEG a second (CAMERA_LIMITS). The runtime asks only for call.look, after
+   * the person's Camera switch of this PC.
+   */
+  'camera.capture': { args: { seconds: number }; result: CameraShot };
   /** 10.12.2026 (files.delete): one file or folder into this PC's Recycle Bin or Trash (shell.trashItem). Rejects when it cannot go there – never a hard delete. */
   trash: { args: { path: string }; result: { ok: true } };
 }
 
 /** 08.12.2026: limits of `pdf.print` – the page's characters (files.write's own bound), one job's time, jobs waiting behind it, the PDF's bytes that may cross the bridge (09.12.2026). */
 export const PDF_LIMITS = { htmlChars: 20_000_000, jobMs: 30_000, waiting: 3, bytes: 50_000_000 } as const;
+
+/** 12.12.2026: limits of `camera.capture` – the clip's longest length, the picture asked of the camera, the wait for its
+ *  exposure, the clip's bit rate, one job's time, jobs waiting behind it, the bytes of one answer. */
+export const CAMERA_LIMITS = { seconds: 5, width: 1280, height: 720, warmMs: 1_000, bitsPerSecond: 1_000_000, jobMs: 30_000, waiting: 2, bytes: 8_000_000 } as const;
+
+/** 12.12.2026: what the camera gave – JPEGs in the order taken, the clip when one was asked, `black`: nothing to see
+ *  (closed lid, covered lens), `camera`: the device's own name. */
+export interface CameraShot {
+  pictures: Array<{ data: Uint8Array; width: number; height: number }>;
+  clip?: { data: Uint8Array; mime: 'video/webm'; durationMs: number };
+  black: boolean;
+  camera: string;
+}
 
 /** MM4: limits of `media.analyze` – frames per call, longest image edge, one job's time, jobs waiting behind it. */
 export const KEYFRAME_LIMITS = { frames: 12, defaultFrames: 6, edge: 768, minEdge: 64, jobMs: 30_000, waiting: 3 } as const; // R41: `edge` may be asked smaller (minEdge…edge) – a poster frame for the Media list
@@ -181,6 +200,7 @@ export const HOST_OPS: readonly HostOp[] = [
   'memory.info', 'memory.relieve', // 08.12.2026
   'pdf.print', // 08.12.2026
   'trash', // 10.12.2026
+  'camera.capture', // 12.12.2026
 ];
 
 export interface AppInfo {

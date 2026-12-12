@@ -19,6 +19,8 @@ export interface HiddenWindow {
   load(url: string): Promise<void>;
   /** The loaded page as PDF bytes (the print window, print-pdf.ts). */
   pdf?(): Promise<Uint8Array>;
+  /** An expression run in the loaded page, its promise awaited (the camera window, camera.ts). */
+  run?(code: string): Promise<unknown>;
   /** The renderer went away or the window was closed. */
   onGone(listener: () => void): void;
   destroy(): void;

@@ -43,6 +43,13 @@ export const PC_USES: readonly PcUse[] = ['shared', 'team'];
 /** The topics whose standard text follows pcUse. */
 export const PC_USE_TOPICS: readonly string[] = ['computer', 'write'];
 
+/**
+ * 12.12.2026 (task 3.1.264): whether agents may take a picture with this PC's camera (call.look, camera: "webcam"). Off
+ * unless the person switches it on; both modes. A rule of that tool, not a lock: it stops no other program or command.
+ */
+export type CameraUse = 'off' | 'on';
+export const CAMERA_USES: readonly CameraUse[] = ['off', 'on'];
+
 export interface SecuritySettings {
   mode: SecurityMode;
   /** Reading files outside the company's own folders. */
@@ -82,6 +89,8 @@ export interface SecuritySettings {
   otherPcs?: OtherPcs;
   /** Who uses this PC, in both modes (absent = 'shared'; read it with pcUseOf). */
   pcUse?: PcUse;
+  /** This PC's camera for agents, in both modes (absent = 'off'; read it with cameraOf). */
+  camera?: CameraUse;
   /** Agents' feedback to Autark's maker, Trust AI mode only (absent = as `message` says; read it with feedbackOf). */
   feedback?: Feedback;
 }
@@ -99,6 +108,11 @@ export function feedbackOf(settings: Pick<SecuritySettings, 'mode' | 'message' |
 /** Who uses this PC (absent: the person too). */
 export function pcUseOf(settings: Pick<SecuritySettings, 'pcUse'> | undefined): PcUse {
   return settings?.pcUse === 'team' ? 'team' : 'shared';
+}
+
+/** This PC's camera for agents (absent or unknown: off). */
+export function cameraOf(settings: Pick<SecuritySettings, 'camera'> | undefined): CameraUse {
+  return settings?.camera === 'on' ? 'on' : 'off';
 }
 
 /** The variant of a topic's standard text the settings choose ('team' for a PC_USE_TOPICS topic on a team PC; undefined: the plain text). */
@@ -172,7 +186,7 @@ export const CRITICAL_TOPICS: Readonly<Record<SecurityMode, readonly SecurityTop
 };
 
 /** Words for the UI and the prompt. */
-export const SECURITY_LABELS: Readonly<Record<SecurityTopic | SecuritySwitch | 'pcUse', string>> = {
+export const SECURITY_LABELS: Readonly<Record<SecurityTopic | SecuritySwitch | 'pcUse' | 'camera', string>> = {
   general: 'When to check with you',
   captcha: 'Bot checks ("I\'m not a robot")',
   read: 'Reading files',
@@ -189,6 +203,7 @@ export const SECURITY_LABELS: Readonly<Record<SecurityTopic | SecuritySwitch | '
   money: 'Spending money',
   otherPcs: 'Calls from agents on other PCs',
   pcUse: 'Who uses this PC',
+  camera: 'Camera',
   feedback: 'Feedback from agents to Autark\'s maker',
 };
 
@@ -227,6 +242,7 @@ export function effective(settings: SecuritySettings): SecuritySettings {
   const open = securityDefaults('trust');
   for (const key of TRUST_SWITCHES) (open as unknown as Record<string, unknown>)[key] = settings[key];
   if (settings.otherPcs) open.otherPcs = settings.otherPcs;
+  if (settings.camera) open.camera = settings.camera;
   open.feedback = feedbackOf(settings);
   return open;
 }

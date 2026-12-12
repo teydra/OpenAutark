@@ -85,6 +85,8 @@ export interface ToolContext {
   status(note: string): void;
   /** Catalog id of the model the run's turn uses, when the caller knows it. */
   modelId?: string;
+  /** The call itself named `device` (placement.ts); set where the call is placed, not on the PC it is forwarded to. */
+  deviceNamed?: boolean;
   /** X08: set when this PC runs the call for a linked PC (its name; devices/tools.ts runRemoteTool). */
   fromPc?: string;
   /** The registry's id of this call (set by ToolRegistry.call): a tool that waits names it to the turn's tool boundary. */

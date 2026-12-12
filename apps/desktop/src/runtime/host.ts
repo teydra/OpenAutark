@@ -78,6 +78,8 @@ export interface Host {
   };
   /** 08.12.2026: an HTML page as PDF bytes (host op 'pdf.print'). Missing headless – files.write says so there. */
   printPdf?(html: string): Promise<Uint8Array>;
+  /** 12.12.2026: this PC's webcam (host op 'camera.capture'). Missing headless – call.look says so there. */
+  camera?(input: HostOps['camera.capture']['args']): Promise<HostOps['camera.capture']['result']>;
   /**
    * 10.12.2026 (files.delete): one file or folder into this PC's Recycle Bin or Trash (host op 'trash'); rejects when it cannot
    * go there, and it is never deleted for good instead. Missing headless – files.delete says so there.

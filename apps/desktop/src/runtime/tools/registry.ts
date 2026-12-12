@@ -255,9 +255,10 @@ export class Registry implements ToolRegistry {
     // company's settings); a call into another company of this PC passes this company's gate for its own agent here and that
     // company's gate there (devices/tools.ts, builtin/companies.ts).
     let waited: string | undefined; // 09.12.2026: the step was held for the person's permission and allowed – its result says so first
+    const early = placedIn.target ? undefined : tool.refusedNow?.(ctx, input); // before the gate and before any forwarding: nobody approves what cannot run
+    if (early) { report(false); return refuse(early); }
     if (!target) {
-      const early = placedIn.target ? undefined : tool.refusedNow?.(ctx, input); // before the gate: nobody approves what cannot run
-      const gated = early ? { refused: early } : await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message }));
+      const gated = await gateToolCall(services.security, tool, input, { ...asked, summary: action.summary }, ctx).catch((error: unknown) => ({ refused: toErrorData(error).message, note: undefined }));
       if (gated.refused) { report(false); return refuse(gated.refused); }
       waited = gated.note;
     }

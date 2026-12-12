@@ -133,6 +133,7 @@ function SecurityBody(props: { settings: Settings }) {
         <ModeRow mode={security.mode} editable={editable} lockNote={note} />
         <SwitchRow mode={security.mode} name="otherPcs" settings={security} editable={editable} />
         <SwitchRow mode={security.mode} name="pcUse" settings={security} editable={editable} />
+        <SwitchRow mode={security.mode} name="camera" settings={security} editable={editable} />
         {security.mode === 'trust' && <SwitchRow mode={security.mode} name="feedback" settings={security} editable={editable} />}
       </Group>
       {security.mode === 'trust' ? <TrustGroups {...shown} /> : <SecureGroups {...shown} />}

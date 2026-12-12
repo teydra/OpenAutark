@@ -5,6 +5,9 @@ PC, how it shows, how I check for it and how I fix it. With every new version th
 since the version its PC ran before, looks through its company and puts right what it finds. A release adds its section
 here before it ships (the release check looks for it).
 
+## 0.3.56
+Camera: agents can now take a photo or a short clip (up to 5 seconds) with a PC's own webcam, outside a call, when you switch it on: Settings › Security, "Camera", on each PC on its own. It is off by default and only you can switch it on. You get a system notice each time, and the picture is saved in the file library. The switch stops Autark's camera tool; it does not lock the camera against other programs. Nothing from an older version has to be repaired.
+
 ## 0.3.55
 Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package. Nothing from an older version has to be repaired.
 
