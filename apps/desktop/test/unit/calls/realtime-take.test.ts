@@ -66,6 +66,22 @@ test('open with a ring in a 1:1: it answers as the caller and opens with its lin
   assert.deepEqual([h.record().participant, h.record().ring?.answeredAt], ['device:pc', h.clock.now()]);
 });
 
+// 21.1.69 (Vera's MUST on e01d72a10): the phone's realtime start asks `there`. It is the start that answers the ring, so the opening
+// line is told by it – a first ask beside it would have answered the ring before and left the voice without its line.
+test('open `there`: a ring of another reachable PC is refused before anything opens (naming it); the ring of this PC is answered and opens with its line', async () => {
+  const h = setup();
+  Object.assign(h.services, { devices: { online: (id: string) => id === 'dev_server' } });
+  writeCallRow(h.services, h.row.id, (record) => ({ ...record, pc: 'dev_server' }));
+  await assert.rejects(h.realtime.open(h.chat.id, PC, undefined, 'call_ring', true), (error: unknown) => (error as { code?: string }).code === 'conflict' && (error as { details?: { rang?: string } }).details?.rang === 'dev_server');
+  assert.equal(h.opened.length, 0, 'no provider session was opened for a ring that is not this PC\'s');
+  assert.equal(h.record().participant, 'agent:ag_ava', 'the ring is untouched');
+  writeCallRow(h.services, h.row.id, (record) => { const { pc: _pc, ...rest } = record; return rest; }); // it rang here
+  await h.realtime.open(h.chat.id, PC, undefined, 'call_ring', true);
+  assert.equal(h.opened[0].texts.length, 1, 'the voice that answers the ring is told to open with the caller\'s line');
+  assert.match(h.opened[0].texts[0].text, /"Gerd, kurz zum Logo\."$/);
+  assert.equal(h.record().ring?.answeredAt, h.clock.now());
+});
+
 test('another person\'s device joins beside: the running voice stays, nobody is evicted', async () => {
   const h = setup();
   const first = await h.realtime.open(h.chat.id, PC, undefined, 'call_ring');

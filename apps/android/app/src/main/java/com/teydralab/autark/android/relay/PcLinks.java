@@ -15,7 +15,11 @@
 // the phone out of the company: it still links and serves the page, with a page that says 'behind'); with every linked
 // PC at the same protocol nothing changes. One rule: each linked PC ranks refused (2), else behind (1), else 0; the page goes to
 // the first PC of the best rank and stays on its PC while that rank is the best. A PC's rank changes only when a channel
-// comes or goes or the PC refuses (once), so the page never circles.
+// comes or goes or the PC refuses (once), so the page never circles. One exception to the rank: a ring is answered on the
+// PC that rang – the page is pinned to it (want) for PIN_MS: it goes there as soon as that PC's channel is open – also one
+// that comes back after a link flap, and also when that PC is behind – and stays while the pin holds, unless that PC
+// refused the page while another did not; a pin never blocks the page (no open channel to that PC: the page rides the
+// rank).
 // Never: opens or closes a channel itself (PhoneConnection does), or knows what a channel is beyond "closed".
 package com.teydralab.autark.android.relay;
 
@@ -53,6 +57,9 @@ final class PcLinks<C> {
     }
     private final Set<String> refused = new HashSet<>();
     private String used;
+    /** The PC the page is pinned to (want) and until when (ms, the caller's clock); null: none. */
+    private String wanted;
+    private long wantedUntil;
 
     PcLinks(Predicate<C> closed) { this.closed = closed; }
 
@@ -143,12 +150,22 @@ final class PcLinks<C> {
         retryAt.keySet().removeIf(fp -> !flaps.containsKey(fp));
     }
 
+    /** The page is pinned to `fp` until `until` – a ring is answered on the PC that rang. At each pick the page rides it when its
+     *  channel is open (a channel that comes back after a flap takes the page again); after `until` the pin is gone and the
+     *  page never jumps, in the middle of something else. */
+    synchronized void want(String fp, long until) { wanted = fp; wantedUntil = until; }
+
     /** Settles the page's PC (see the header) and returns its channel, or null when none is up. */
-    synchronized C pick(List<String> order) {
+    synchronized C pick(List<String> order) { return pick(order, System.currentTimeMillis()); }
+
+    /** The same at `now` (the clock the pin runs on). */
+    synchronized C pick(List<String> order, long now) {
         int newest = 0; // the highest link protocol among the linked PCs: a PC below it is behind
         for (String fp : order) if (live(fp)) newest = Math.max(newest, protocol(fp));
         int best = Integer.MAX_VALUE;
         for (String fp : order) if (live(fp)) best = Math.min(best, rank(fp, newest));
+        if (wanted != null && now >= wantedUntil) wanted = null;
+        if (wanted != null && live(wanted) && (!refused.contains(wanted) || best == 2)) { used = wanted; return channels.get(used); }
         if (used != null && live(used) && rank(used, newest) == best) return channels.get(used); // the page stays on an open channel
         used = null;
         for (String fp : order) if (live(fp) && rank(fp, newest) == best) { used = fp; break; }

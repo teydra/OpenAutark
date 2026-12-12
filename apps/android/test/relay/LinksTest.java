@@ -26,6 +26,7 @@ public final class LinksTest {
     public static void main(String[] args) throws Exception {
         allOnlineLinked();
         firstStays();
+        wanted();
         failover();
         refusals();
         behind();
@@ -75,6 +76,40 @@ public final class LinksTest {
         both.put("b", b);
         both.put("a", a);
         check(both.pick(Arrays.asList("a", "b")) == a, "two channels up at once: the first in the phone's order");
+    }
+
+    /** 21.1.69: a ring is answered on the PC that rang – the page is pinned to it for a while: onto its channel as soon as one is open
+     *  (also one that comes back after a link flap), and it stays there; once the pin is over the page never jumps again. */
+    private static void wanted() {
+        PcLinks<Fake> links = links();
+        List<String> order = Arrays.asList("notebook", "server");
+        Fake notebook = new Fake("notebook"), server = new Fake("server");
+        links.put("notebook", notebook);
+        check(links.pick(order, 0) == notebook, "the page is on the notebook");
+        links.want("server", 60_000);
+        check(links.pick(order, 1_000) == notebook, "no channel to the pinned PC: the page stays (a pin never blocks it)");
+        links.put("server", server);
+        check(links.pick(order, 2_000) == server && "server".equals(links.usedPc()), "its channel opens: the page rides it");
+        check(links.pick(order, 3_000) == server, "and keeps it");
+        server.closed = true; // the flap: the pinned PC's channel ends
+        check(links.pick(order, 4_000) == notebook && "notebook".equals(links.usedPc()), "its channel dropped: the page rides another one meanwhile");
+        Fake back = new Fake("server");
+        links.put("server", back);
+        check(links.pick(order, 5_000) == back, "the channel is back within the pin: the page returns to it");
+        check(links.pick(order, 6_000) == back, "and keeps it");
+        back.closed = true;
+        check(links.pick(order, 7_000) == notebook, "dropped again: the page rides another channel");
+        Fake late = new Fake("server");
+        links.put("server", late);
+        check(links.pick(order, 61_000) == notebook, "after the pin the page never jumps, in the middle of something else");
+
+        PcLinks<Fake> expired = links();
+        Fake only = new Fake("notebook");
+        expired.put("notebook", only);
+        check(expired.pick(order, 0) == only, "the page is on the notebook");
+        expired.want("server", 10_000);
+        expired.put("server", new Fake("server"));
+        check(expired.pick(order, 10_000) == only, "a pin that ran out takes nothing");
     }
 
     private static void failover() {

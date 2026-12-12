@@ -192,6 +192,32 @@ public final class PhoneConnection {
         if (links.refuse(links.usedPc())) nudge();
     }
 
+    /** How long the page stays pinned to the PC that rang (PcLinks.want): the answer, a link flap in it and the media leg's set-up. */
+    static final long PIN_MS = 60_000;
+
+    /** The fingerprint of the PC with this company device id, or null (this phone does not pin it). */
+    private String fingerprintOf(String deviceId) {
+        String fp = null;
+        for (Pc pc : paired.pcs) if (deviceId.equals(pc.deviceId)) fp = pc.fingerprint;
+        return fp;
+    }
+
+    /** True when this phone pins the PC with this company device id (the page can ride it). */
+    public boolean knows(String deviceId) { return fingerprintOf(deviceId) != null; }
+
+    /** 21.1.69: a ring is answered by the PC that rang (its company device id) – only that one holds the call live. The page is
+     *  pinned to it for PIN_MS: it goes there as soon as that PC's channel is open and returns when that channel comes back
+     *  after a flap. True when the page's frames ride that PC's open channel now; false: not yet (or this phone has no such
+     *  PC – knows() says), the caller asks again. */
+    public boolean pageTo(String deviceId) {
+        String fp = fingerprintOf(deviceId);
+        if (fp == null) return false;
+        links.want(fp, System.currentTimeMillis() + PIN_MS);
+        synchronized (pageGate) { if (shown != null && !shown.isClosed() && fp.equals(shownPc)) return true; }
+        nudge();
+        return false;
+    }
+
     /** Try now instead of after the pause. */
     public void nudge() {
         synchronized (lock) { wake = true; lock.notifyAll(); }
