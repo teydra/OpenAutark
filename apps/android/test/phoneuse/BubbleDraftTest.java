@@ -142,7 +142,7 @@ public final class BubbleDraftTest {
         String watcher = button.substring(button.indexOf("field.addTextChangedListener("), button.indexOf("input.addView(field"));
         check(watcher.contains("keepSend(); keepDraft();"), "every change of the field's text is kept");
         String start = method(button, "void start()");
-        check(start.contains("kept.restore()") && start.contains("draft = before.text;") && start.contains("draftCaret = before.caret;")
+        check(start.contains("kept.restore(company(),") && start.contains("draft = before.text;") && start.contains("draftCaret = before.caret;")
                 && start.contains("headId = before.recipient;"), "a new bubble brings the lost draft back, with its caret and recipient");
         check(button.contains("if (draftCaret >= 0) field.setSelection(BubbleCaret.at(draftCaret, field.length()));"), "the caret comes back clamped to the text");
         check(method(button, "private void draftSent()").contains("keepDraft();"), "Send (and Forget, which ends in draftSent) clears the kept draft");
