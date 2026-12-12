@@ -72,6 +72,10 @@ export type { HearOptions, Hearing } from './hear-file.ts';
 
 const NOT_SET_UP = 'Speech to text is not set up yet: nothing here can turn speech into text – no ChatGPT or Google Antigravity login, no model that listens, no transcription service and no downloaded speech model. Download a speech model (Settings › Models › Speech to text) or connect an OpenAI or OpenAI-compatible account with a transcription model.';
 const LOCAL_MISSING = 'You chose this device\'s own speech model for speech to text, and none is downloaded yet. Download one (Settings › Models › Speech to text) or choose another way.';
+/** Why a way is left out when nothing for it is connected here: no reason to tell the person. */
+const NOTHING_THERE: ReadonlySet<string> = new Set(['no_plan_login', 'no plan transcription', 'no plan login that hears', 'no speech-to-text model chosen', 'no connected model hears audio']);
+/** A way before the local model that was there but failed or was left out (not: one nothing is connected for). */
+const betterWayMissed = (miss: Miss): boolean => miss.way !== 'local' && (miss.error !== undefined || (miss.skipped !== undefined && !NOTHING_THERE.has(miss.skipped)));
 /** A WAV up to this size is checked for voice before it is heard (a minute of 16 kHz PCM16 is 1.9 MB). */
 export const VOICE_CHECK_MAX_BYTES = 32 * 1024 * 1024;
 /** A dictation transcribes the take it uploaded just before (the run itself takes ≤ 120 s) … */
@@ -319,8 +323,9 @@ export class Transcriber implements VoiceApi, SpeechToText {
     // No words heard is no failure to fall back after (silence must not go on to a paid service).
     if (!heard.text && !dictation) throw new WorkforceError('unavailable', NO_TEXT);
     if (!dictation || !heard.text || options.live) return by('local', heard);
-    // this device's model shows its weakest words; `fallback`: nobody chose it, nothing better could hear (the page says so)
-    return { ...by('local', { ...heard, text: markUncertainWords(heard.text, heard.words) }), ...(order[0] === 'local' ? {} : { fallback: true as const }) };
+    // this device's model shows its weakest words; `fallback`: nobody chose it and a better way was there but left out or
+    // failed (the page says so) – on a PC where nothing else is connected, the note would only be noise
+    return { ...by('local', { ...heard, text: markUncertainWords(heard.text, heard.words) }), ...(order[0] !== 'local' && won.misses.some(betterWayMissed) ? { fallback: true as const } : {}) };
   }
 
   /** The take heard by the speech-to-text function model's transcription endpoint. */

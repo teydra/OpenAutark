@@ -1,7 +1,7 @@
 // 12.12.2026: a 16-minute dictation was written by this PC's small model – the plan was off and the only key that hears
 // (Gemini, billed per use) was left out. Over the real catalog, accounts and router: the plan off, such a key listens
 // before this PC's model; a key named for speech to text only listens and does nothing else; a refused call or paid use
-// off falls to this PC's model, with the reason in the log and `fallback` in the answer. Owns: these assertions only.
+// off falls to this PC's model, with the reason in the log and `fallback` in the answer – but not where nothing else is connected. Owns: these assertions only.
 // Never: a real provider, key or speech model.
 
 import { after, test } from 'node:test';
@@ -25,11 +25,13 @@ const FILE_ID = 'd'.repeat(64);
 const GEMINI = 'models/gemini-3.8-flash';
 const WORDS = 'the words of the person';
 
-async function rig(options: { uses?: string[]; paid?: boolean; gemini?: 'hears' | 'refuses' } = {}) {
+async function rig(options: { uses?: string[]; paid?: boolean; gemini?: 'hears' | 'refuses'; bare?: true } = {}) {
   const h = setup();
-  h.accounts.upsert(account('codex', 'codex', { enabled: false, state: 'disabled' }), false);
-  h.accounts.upsert(account('google', 'google'), false);
-  h.engine('compatible').lists.set('google', [{ model: GEMINI, name: 'Gemini', efforts: ['none'] }]);
+  if (!options.bare) h.accounts.upsert(account('codex', 'codex', { enabled: false, state: 'disabled' }), false);
+  if (!options.bare) { // bare: no codex login, no key – this PC's model is the only way there is
+    h.accounts.upsert(account('google', 'google'), false);
+    h.engine('compatible').lists.set('google', [{ model: GEMINI, name: 'Gemini', efforts: ['none'] }]);
+  }
   h.settings.update({
     routing: { allowPaidFallback: options.paid ?? true },
     ...(options.uses ? { providers: { google: { key: 'secret://k', models: [{ id: GEMINI, uses: options.uses }] } } } : {}),
@@ -89,6 +91,13 @@ test('a refused call falls to this PC\'s model: the log names the way, never the
   assert.deepEqual([heard.by, heard.fallback, asked.at(-1)], ['local', true, 'local']);
   assert.ok(lines(log).includes('transcribe via listener failed (unavailable)'), lines(log).join(' | '));
   assert.doesNotMatch(JSON.stringify(log), /small model words|words of the person/);
+});
+
+test('where this PC\'s model is the only way there is, the answer is not marked fallback: nobody could do better', async () => {
+  const { transcriber, asked, log } = await rig({ bare: true });
+  assert.deepEqual(await transcriber.transcribe({ fileId: FILE_ID }), { text: 'small model words', by: 'local' });
+  assert.deepEqual(asked, ['local']);
+  assert.equal(skipped(log).listener, 'no connected model hears audio', 'the log still names what was left out');
 });
 
 test('paid use off, and a live line: the key is not billed, the log says why', async () => {

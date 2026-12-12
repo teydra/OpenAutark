@@ -69,9 +69,9 @@ export function hearingOrder(choice: string, paidService = false, paidListener =
   if (choice === USE_OFF) return [];
   if (choice === USE_LOCAL) return ['local'];
   if (choice === USE_AUTO || choice === PLAN_DICTATION) {
-    const rest: HearingWay[] = paidListener && !paidService ? ['service', 'listener'] : ['listener', 'service'];
-    rest.splice(paidListener ? (paidService ? 0 : 1) : paidService ? 1 : 2, 0, 'login');
-    return ['plan', ...rest, 'local'];
+    // the four orders (the login goes before what bills per use; a free listener or endpoint goes before the login)
+    if (paidListener) return paidService ? ['plan', 'login', 'listener', 'service', 'local'] : ['plan', 'service', 'login', 'listener', 'local'];
+    return paidService ? ['plan', 'listener', 'login', 'service', 'local'] : ['plan', 'listener', 'service', 'login', 'local'];
   }
   if (loginChoice('stt', choice)) return ['login', 'listener', 'service', 'local'];
   return ['service', 'listener', 'local'];

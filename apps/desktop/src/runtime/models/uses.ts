@@ -126,6 +126,11 @@ function sttListener(s: RuntimeServices): Omit<Resolved, 'thisPc'> | undefined {
   if (at < 0 || !quiet(() => listenerReady(s), false)) return undefined;
   const service = ways.indexOf('service');
   if (service >= 0 && service < at && quiet(() => functionStatus(s, 'stt').choice, undefined)) return undefined;
+  return listenerUse(s);
+}
+
+/** The model that hears (listen options' first) on the account that would run it, as a use; undefined: none can. */
+function listenerUse(s: RuntimeServices): Omit<Resolved, 'thisPc'> | undefined {
   const model = quiet(() => listenOptions(s, 'stt').models[0], undefined);
   const account = model ? quiet(() => s.accounts.candidates(model.engine, model.model)[0], undefined) : undefined;
   return model && account ? { kind: 'model', accountId: account.id, modelId: model.id, name: model.name } : undefined;
@@ -138,10 +143,8 @@ function sttLocalOrService(s: RuntimeServices, stored: string, facts: ReturnType
   if (status.off) return { ...OFF, thisPc };
   const gone = status.settingUnavailable ? { gone: stored } : {};
   if (status.choice) return { kind: 'model', accountId: status.choice.accountId, ...shown(s, status.choice.modelId), thisPc, ...gone };
-  const listener = quiet(() => listenOptions(s, 'stt').models[0], undefined);
-  const account = listener ? quiet(() => s.accounts.candidates(listener.engine, listener.model)[0], undefined) : undefined;
-  if (listener && account) return { kind: 'model', accountId: account.id, modelId: listener.id, name: listener.name, thisPc, ...gone };
-  return { ...NONE, thisPc, ...gone };
+  const listener = listenerUse(s);
+  return listener ? { ...listener, thisPc, ...gone } : { ...NONE, thisPc, ...gone };
 }
 
 function madeUse(s: RuntimeServices, use: ModelUse, stored: string, thisPc: boolean): Resolved {
