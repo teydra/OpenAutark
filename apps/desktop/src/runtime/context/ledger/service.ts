@@ -120,7 +120,13 @@ export class ContextLedgerService implements ContextLedger {
     const item = toItem(row, turns);
     const held = withheldTool({ db: this.s.db }, row);
     if (held) return { ...item, title: held.text, pruned: true, condensed: undefined };
-    if (row.pruned_at === null && sourceGone({ chats: this.s.chats }, row)) return { ...item, title: SOURCE_UNAVAILABLE, pruned: true, condensed: undefined };
+    if (row.pruned_at === null && sourceGone({ chats: this.s.chats }, row)) return {
+      agentId: item.agentId, conversationId: item.conversationId, itemId: item.itemId,
+      kind: item.kind, order: item.order, createdAt: item.createdAt, tokens: item.tokens,
+      title: SOURCE_UNAVAILABLE, state: item.state, origin: {}, pruned: true,
+      ...(item.pinnedUntil !== undefined ? { pinnedUntil: item.pinnedUntil } : {}),
+      ...(item.markedBy ? { markedBy: item.markedBy } : {}),
+    };
     item.title = this.redact(item.title);
     if (item.condensed) item.condensed = this.redact(item.condensed);
     return item;

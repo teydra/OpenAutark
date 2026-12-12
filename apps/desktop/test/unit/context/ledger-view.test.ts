@@ -123,7 +123,10 @@ test('a chat line whose source row is gone (a wait replaced by a path the ledger
     t.turn(second.seq); // capture: both lines become ledger items
     const a = mid(t.db, first);
     const b = mid(t.db, second);
-    ledger.mark(tom.id, 'main', [{ itemId: a, state: 'condensed', condensed: 'Ava Berger owes the invoice', reason: 'short', by: 'subconscious' }]);
+    ledger.mark(tom.id, 'main', [{ itemId: a, state: 'condensed', condensed: 'Ava Berger owes the invoice', reason: 'Ava Berger owes the invoice', by: 'subconscious' }]);
+    const live = ledger.items(tom.id, 'main').find((entry) => entry.itemId === a)!;
+    assert.equal(live.markReason, 'Ava Berger owes the invoice');
+    assert.equal(live.condensed, 'Ava Berger owes the invoice');
     const before = ledger.view(tom.id, 'main');
     assert.match(before.find((entry) => entry.itemId === a)!.text, /Ava Berger owes the invoice\n\{"compacted"/, 'while the source stands, the condensed text shows');
     assert.match(before.find((entry) => entry.itemId === b)!.text, /Still waiting on Ava Berger/);
@@ -144,6 +147,7 @@ test('a chat line whose source row is gone (a wait replaced by a path the ledger
     assert.equal(JSON.stringify(ledger.traceView?.(tom.id, 'main', 10) ?? []).includes('Ava'), false);
 
     const items = ledger.items(tom.id, 'main');
+    assert.doesNotMatch(JSON.stringify(items), /Ava Berger|invoice/i, 'no stale free text in serialized items');
     for (const id of [a, b]) {
       const item = items.find((entry) => entry.itemId === id)!;
       assert.equal(item.title, marker);
