@@ -4,8 +4,8 @@
 //    no effect left);
 //  - a timer's time: the to-do's `at` – none in its widget;
 //  - the checklist: `ledger.checklist` – a row changed only as lines takes them over.
-// An agent's note once on its own waiting task moves into the wait at the watcher's first pass (tasks/wait-note.ts), not here:
-// a removed schedule has to travel as a removal. Rows are read by toTask, which reads an older PC's shape the same way. Every row keeps its place in the sync (as 131): the
+// Notes in `schedules` stay as they are – id, time, words (tasks/wait-note.ts: only a note made later on a wait with no time
+// of its own is held by the wait). Rows are read by toTask, which reads an older PC's shape the same way. Every row keeps its place in the sync (as 131): the
 // new shape is no fresh change that would overwrite an edit made on a PC that is offline now. Safe to run twice.
 // Owns: that conversion. Never: touches another column.
 

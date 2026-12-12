@@ -1,6 +1,6 @@
 // A deadline on a wait is a one-shot follow-up, not an appointment or an automatic reopening. The one exception is a delayed
 // start (`opens`): nothing is awaited but the time itself, so the task opens then. A waiting task's look-again time is
-// waitingOn.until, with its owner's own words in waitingOn.note (tasks/wait-note.ts): one wake, not two.
+// waitingOn.until, with its owner's own words in waitingOn.note when a wait has no time of its own (tasks/wait-note.ts).
 // Owns: the default deadline and the persisted one-shot delivery of dated waits. Never: ends a wait on something outside.
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -9,7 +9,6 @@ import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { dayZone } from '../day/clock.ts';
 import { recoverDepends } from './depends.ts';
 import { tell } from './give.ts';
-import { holdsLook, isNoteOnce } from './wait-note.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { ownerOf } from '../../shared/model/tasks.ts';
 import { describeTask, taskRefs } from '../wakes/fresh.ts';
@@ -44,11 +43,6 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
     try {
       if (repair) recoverDepends(t, task);
       task = t.repo.get(id);
-      // a note once set before the task waited – or before one home – moves into the wait (tasks/wait-note.ts, via mutate)
-      if (repair && task && holdsLook(task) && s.scheduler?.list({ taskId: id, ownerId: task.assigneeId }).some(isNoteOnce)) {
-        t.emit(t.mutate(id, () => {}));
-        task = t.repo.get(id);
-      }
       const wait = task?.waitingOn;
       if (!task || task.status !== 'waiting' || !wait || wait.followedUp) continue;
       let at = wait.until;

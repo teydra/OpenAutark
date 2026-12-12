@@ -27,7 +27,7 @@ import { WHEN_SCHEMA, isoIn, ruleWords, specFromWhen, type RepeatArgs } from '..
 import { clip, defineTool, internal } from './util.ts';
 import { askForId, requireTask, turnTask } from './tasks-util.ts';
 import { WATCH_SCHEMA, watchMade, watchSpec, watchUrl, type WhenWatch } from './tasks-watch.ts';
-import { holdsLook, pendingLook, waitingLooks } from '../../tasks/wait-note.ts';
+import { canHold, pendingLook, waitingLooks } from '../../tasks/wait-note.ts';
 
 /** My own schedules or those of agents I manage – never the person's. */
 function mayChange(ownerId: string, ctx: ToolContext): boolean {
@@ -58,7 +58,7 @@ function made(schedule: Schedule, ctx: ToolContext): Record<string, unknown> {
 
 export const remindTool = defineTool<{ text?: string; at?: string; repeat?: RepeatArgs; when?: WhenWatch; about?: string; list?: boolean; all?: boolean; cancel?: string }>({
   name: 'tasks.remind',
-  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. With when, it wakes me at each change instead of at a time. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. On my own waiting task, a note once is the next look of that wait (one wake; a newer one replaces it). When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
+  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. With when, it wakes me at each change instead of at a time. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. On my own waiting task with no follow-up time of its own, my first note once is the next look of that wait (one wake); any other note stays a note of its own. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -111,12 +111,12 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
     // Without `about`: the task my turn is about (turnTask); a chat line's turn tied to a task names one – or "none".
     const about = named === 'none' ? undefined : named ? requireTask(ctx, named).id : turnTask(ctx)?.id;
     if (!named && !about && ctx.taskId) return failure(askForId(ctx));
-    // A note once about my own waiting task is that wait's next look, not a second wake (tasks/wait-note.ts).
+    // A note once on my own waiting task that has no time of its own is that wait's next look, not a second wake; any other
+    // note – a second one, one beside a follow-up time – is a note of its own (tasks/wait-note.ts).
     const waiting = !watch && args.at !== undefined && about ? ctx.services.tasks.get(about) : undefined;
-    if (waiting && holdsLook(waiting) && waiting.assigneeId === ctx.agent.id && spec.at !== undefined) {
-      const replaced = pendingLook(waiting)?.note;
+    if (waiting && canHold(waiting) && waiting.assigneeId === ctx.agent.id && spec.at !== undefined) {
       ctx.services.tasks.setLook(waiting.id, { at: spec.at, note: args.text.trim() });
-      return json({ ok: true, noteId: waiting.id, rule: ruleWords(spec), next: [isoIn(spec.at, spec.tz)], about: waiting.id, ...(replaced ? { replaced } : {}) });
+      return json({ ok: true, noteId: waiting.id, rule: ruleWords(spec), next: [isoIn(spec.at, spec.tz)], about: waiting.id });
     }
     const schedule = scheduler.create({
       ownerId: ctx.agent.id, ...(ctx.conversationId ? { conversationId: ctx.conversationId } : {}), ...(about ? { taskId: about } : {}),

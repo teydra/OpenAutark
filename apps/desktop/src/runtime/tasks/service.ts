@@ -42,7 +42,7 @@ import { checklistLedger, readChecklist, readPlan, settleItems, type PlanItem } 
 import { handOverItem, runAgain } from './checklist.ts';
 import { answerCard, laterCard, type CardAnswer } from './cards.ts';
 import { nameOf } from './names.ts';
-import { settleLook, type Look } from './wait-note.ts';
+import { canHold, pendingLook, settleLook, type Look } from './wait-note.ts';
 
 export type TaskDeps = Pick<RuntimeServices, 'db' | 'bus' | 'clock' | 'chats' | 'wakes'>
   & Partial<Pick<RuntimeServices, 'org' | 'subconscious' | 'scheduler' | 'notifications' | 'log' | 'dispatcher' | 'catalog' | 'people' | 'settings' | 'decisions' | 'ownership'>>;
@@ -350,18 +350,21 @@ export class TaskServiceImpl implements TaskService {
     draft.updatedAt = this.s.clock.now();
     const settle = settleLook(this.s, current, draft); // a waiting task's next look has one home (tasks/wait-note.ts)
     settleRing(draft, current, draft.updatedAt); // a time set that came already counts as rung (tasks/timers.ts)
-    if (!this.repo.save(draft, current.rev)) {
-      throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: id } });
-    }
-    settle();
+    this.s.db.tx(() => { // the task and the note it hands back change together or not at all
+      if (!this.repo.save(draft, current.rev)) {
+        throw new WorkforceError('conflict', 'The task changed meanwhile. Reload and try again.', { details: { taskId: id } });
+      }
+      settle();
+    });
     return draft;
   }
 
-  /** tasks.remind on my own waiting task: the note is that wait's next look (tasks/wait-note.ts); null drops it. */
+  /** tasks.remind on my own waiting task: the note is that wait's next look (tasks/wait-note.ts); null drops a held one – never a time the wait has of its own. */
   setLook(id: string, look: Look | null): TaskView {
     return this.emit(this.mutate(id, (draft) => {
-      if (draft.status !== 'waiting' || !draft.waitingOn) return;
-      const { followedUp: _done, until, ...wait } = draft.waitingOn;
+      if (look && !canHold(draft)) throw new WorkforceError('conflict', 'This wait has a time of its own or holds a note already; the note stays a note.', { details: { taskId: id } });
+      if (!look && !pendingLook(draft)) return;
+      const { followedUp: _done, until: _at, ...wait } = draft.waitingOn!;
       draft.waitingOn = look ? { ...wait, until: look.at, note: look.note } : { ...wait, note: '' }; // '' drops it (settleLook)
     }));
   }

@@ -1,22 +1,21 @@
-// A waiting task's next look has one home (12.12.2026, Rebuild C step 1): its wait – `waitingOn.until`, with the owner's
-// words in `waitingOn.note`. An agent's note once on its own waiting task IS that look, not a second wake in `schedules`:
-// tasks.remind writes it there, a note set before the task started to wait moves in, and a wait that ends or changes owner
-// before its time hands it back as a note. Repeats, watches and notes on open tasks or others' tasks stay schedules.
-// Owns: the moves between a schedule and a wait. Never: touches a paused wait or a delayed start.
+// A waiting task's own next look (12.12.2026, Rebuild C step 1): a wait with no follow-up time of its own can hold its owner's
+// first note once as that follow-up – `waitingOn.until`, with the owner's words in `waitingOn.note` – so there is one wake, not
+// two. The wait holds ONE look, and never one that displaces something: a wait that already has a time of its own (explicit or
+// default), a second note, a repeat, a watch and every note saved earlier (a note on an open task, a row from before) stay in
+// `schedules` with their own id, time, words and delivery – nothing is merged or moved by a migration or a restart. A held look
+// goes back to `schedules` (same time and words) when its wait ends or changes owner, or when the wait is given a time of its own.
+// nextWake (watch.ts) is the one reader of both homes.
+// Owns: the moves between a schedule and a wait. Never: merges notes, overwrites a wait's own time, touches a paused wait or a delayed start.
 
 import type { RuntimeServices } from '../contracts.ts';
 import type { Db } from '../db/database.ts';
-import { isFinished, isPaused, type Schedule, type Task } from '../../shared/model/tasks.ts';
+import { isFinished, isPaused, type Task } from '../../shared/model/tasks.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { dayZone } from '../day/clock.ts';
-import { isOneOff } from '../schedules/spec.ts';
 
-type Deps = Pick<RuntimeServices, 'clock'> & Partial<Pick<RuntimeServices, 'scheduler' | 'settings' | 'log'>>;
+type Deps = Pick<RuntimeServices, 'clock'> & Partial<Pick<RuntimeServices, 'scheduler' | 'settings'>>;
 /** A look still ahead: when, and the owner's words. */
 export interface Look { at: number; note: string }
-
-/** The longest words a wait keeps (tasks.remind takes this much). */
-const NOTE_MAX = 4000;
 
 /** SQL: the task row `alias` holds a look still ahead. */
 export const lookSql = (alias: string): string => `(${alias}.status = 'waiting' AND ${alias}.assignee_kind = 'agent'
@@ -39,27 +38,14 @@ export function holdsLook(task: Pick<Task, 'status' | 'assigneeKind' | 'assignee
   return task.status === 'waiting' && task.assigneeKind === 'agent' && Boolean(task.assigneeId) && Boolean(task.waitingOn) && !isPaused(task) && !task.waitingOn!.opens;
 }
 
-/** A note once: what a wait can hold – never a repeat or a watch. */
-export function isNoteOnce(schedule: Schedule): boolean {
-  return schedule.kind === 'reminder' && schedule.active && schedule.nextAt !== undefined && isOneOff(schedule.spec) && !schedule.spec.watch;
-}
-
-/** The owner's notes once about a task that waits move into its wait: the earliest time, all words. Returns their ids. */
-function moveIn(s: Deps, draft: Task): string[] {
-  if (!holdsLook(draft) || !s.scheduler) return [];
-  const notes = s.scheduler.list({ taskId: draft.id, ownerId: draft.assigneeId }).filter(isNoteOnce);
-  if (!notes.length) return [];
-  const { followedUp, ...wait } = draft.waitingOn!;
-  const ahead = followedUp ? undefined : wait.until;
-  const words = [...(!followedUp && wait.note ? [wait.note] : []), ...notes.map((note) => note.payload.note ?? note.title)];
-  const at = Math.min(...notes.map((note) => note.nextAt!), ...(ahead !== undefined ? [ahead] : []));
-  draft.waitingOn = { ...wait, until: at, note: [...new Set(words)].join(' · ').slice(0, NOTE_MAX) };
-  return notes.map((note) => note.id);
+/** Whether the wait can take a new look: it holds none, and has no time of its own that the look would displace (a delivered one is over). */
+export function canHold(task: Pick<Task, 'status' | 'assigneeKind' | 'assigneeId' | 'waitingOn'>): boolean {
+  return holdsLook(task) && !pendingLook(task) && (task.waitingOn!.until === undefined || task.waitingOn!.followedUp === true);
 }
 
 /**
  * Keeps a look in its one home across a change of `before` into `draft` (tasks/service.ts mutate) and returns what is left
- * to do once the draft is saved. A wait that replaces another keeps the look; `note: ''` on the draft drops it.
+ * to do once the draft is saved (inside the save's transaction). A wait that replaces another keeps the look; `note: ''` on the draft drops it.
  */
 export function settleLook(s: Deps, before: Task, draft: Task): () => void {
   const held = pendingLook(before);
@@ -70,21 +56,17 @@ export function settleLook(s: Deps, before: Task, draft: Task): () => void {
     draft.waitingOn = wait;
   };
   if (draft.waitingOn?.note === '') dropNote();
-  else if (held && holdsLook(draft) && draft.assigneeId === before.assigneeId) {
-    draft.waitingOn = { ...draft.waitingOn!, note: draft.waitingOn!.note ?? held.note, until: draft.waitingOn!.until ?? held.at };
-  } else if (held) {
+  else if (held && holdsLook(draft) && draft.assigneeId === before.assigneeId && (draft.waitingOn!.until === undefined || draft.waitingOn!.until === held.at)) {
+    draft.waitingOn = { ...draft.waitingOn!, note: draft.waitingOn!.note ?? held.note, until: held.at };
+  } else if (held) { // the wait ended, changed owner or got a time of its own: the look is a note again
     back = held;
     dropNote();
   }
-  const moved = moveIn(s, draft);
   return () => {
-    for (const id of moved) s.scheduler?.remove(id);
     if (!back || isFinished(draft.status) || back.at <= s.clock.now()) return; // over, or its time came
-    try {
-      s.scheduler?.create({
-        ownerId: before.assigneeId!, taskId: before.id, kind: 'reminder', title: excerpt(back.note, 60),
-        spec: { at: back.at, tz: dayZone(s) }, payload: { note: back.note },
-      });
-    } catch (error) { s.log?.warn('a waiting task\'s note could not be kept', { taskId: before.id, error: String(error) }); }
+    s.scheduler?.create({
+      ownerId: before.assigneeId!, taskId: before.id, kind: 'reminder', title: excerpt(back.note, 60),
+      spec: { at: back.at, tz: dayZone(s) }, payload: { note: back.note },
+    });
   };
 }
