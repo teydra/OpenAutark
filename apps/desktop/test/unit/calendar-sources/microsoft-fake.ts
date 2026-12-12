@@ -44,12 +44,28 @@ export class FakeMicrosoft {
   rejectAll = false;
   /** Graph answers 503. */
   down = false;
+  /** Graph is busy: answers this status, with Retry-After in seconds when given. */
+  throttle?: { status: 429 | 503; retryAfter?: number };
+  /** Graph no longer takes delta links (410). */
+  deltaExpired = false;
+  /** The account's calendars beside the main one; their events sit in `events` and are named in `home`. */
+  calendars: Array<{ id: string; name: string; canEdit: boolean; owner: string }> = [];
+  private home = new Map<string, string>();
+  /** How often the main calendar changed: what its delta tells. */
+  private version = 0;
   private access = 0;
   private seq = 0;
   validAccess = new Set<string>();
 
-  add(event: Partial<GraphEvent> & { id: string }): void {
+  add(event: Partial<GraphEvent> & { id: string }, calendarId?: string): void {
     this.events.set(event.id, { isOrganizer: false, isCancelled: false, isAllDay: false, responseStatus: { response: 'notResponded' }, ...event });
+    if (calendarId) this.home.set(event.id, calendarId); else this.version++;
+  }
+
+  private drop(id: string): void {
+    if (!this.home.has(id)) this.version++;
+    this.events.delete(id);
+    this.home.delete(id);
   }
 
   /** API calls as "METHOD /path" (no host, no query). */
@@ -69,37 +85,62 @@ export class FakeMicrosoft {
     if (target.host === 'login.microsoftonline.com') return this.oauth(new URLSearchParams(init.body ?? ''));
     if (target.host !== 'graph.microsoft.com') return json(404, {});
     if (this.down) return json(503, { error: { code: 'serviceNotAvailable', message: 'secret body ?token=abc' } });
+    if (this.throttle) {
+      const { status, retryAfter } = this.throttle;
+      return answer(status, JSON.stringify({ error: { code: 'TooManyRequests', message: 'secret body ?token=abc' } }), retryAfter ? { 'retry-after': String(retryAfter) } : {});
+    }
     if (this.rejectAll || !this.validAccess.has((init.headers.authorization ?? '').replace(/^Bearer /, ''))) return json(401, { error: { code: 'InvalidAuthenticationToken' } });
     const path = target.pathname.replace('/v1.0', '').split('/').filter(Boolean).map(decodeURIComponent);
     const body = init.body ? JSON.parse(init.body) as Record<string, any> : undefined;
     const [, what, id, action] = path;
     if (path[0] === 'me' && path.length === 1) return json(200, { mail: this.mail, userPrincipalName: this.principal });
     if (what === 'calendar' && path.length === 2) return json(200, { defaultOnlineMeetingProvider: this.defaultProvider, allowedOnlineMeetingProviders: this.allowedProviders });
-    if (what === 'calendarView') return this.view(target.searchParams);
+    if (what === 'calendars' && path.length === 2) return json(200, { value: this.listed() });
+    if (what === 'calendars' && action === 'calendarView') return this.view(target.pathname, target.searchParams, id);
+    if (what === 'calendars' && action === 'events' && init.method === 'POST') return this.write(body!, undefined, id);
+    if (what === 'calendarView' && id === 'delta') return this.delta(target.searchParams);
+    if (what === 'calendarView') return this.view(target.pathname, target.searchParams);
     if (what === 'calendar' && id === 'getSchedule') return this.getSchedule(body!);
     if (what !== 'events') return json(404, {});
     if (!id) return init.method === 'POST' ? this.write(body!, undefined) : json(405, {});
     const event = this.events.get(id);
     if (!event) return json(404, { error: { code: 'ErrorItemNotFound' } });
-    if (action === 'cancel' && init.method === 'POST') { this.events.delete(id); return answer(202, ''); }
+    if (action === 'cancel' && init.method === 'POST') { this.drop(id); return answer(202, ''); }
     if (action && init.method === 'POST') {
       const response = { accept: 'accepted', tentativelyAccept: 'tentativelyAccepted', decline: 'declined' }[action];
       if (!response || body?.sendResponse !== true) return json(400, { error: { code: 'BadRequest' } });
-      if (action === 'decline') this.events.delete(id); else this.events.set(id, { ...event, responseStatus: { response } });
+      if (action === 'decline') this.drop(id); else { this.events.set(id, { ...event, responseStatus: { response } }); this.version++; }
       return answer(202, '');
     }
     if (init.method === 'GET') return json(200, event);
     if (init.method === 'PATCH') return this.write(body!, event);
-    if (init.method === 'DELETE') { this.events.delete(id); return answer(204, ''); }
+    if (init.method === 'DELETE') { this.drop(id); return answer(204, ''); }
     return json(405, {});
   };
 
+  private listed() {
+    const own = (this.mail ?? this.principal).toLowerCase();
+    return [
+      { id: 'AAMk-main', name: 'Calendar', isDefaultCalendar: true, canEdit: true, owner: { address: own } },
+      ...this.calendars.map((one) => ({ id: one.id, name: one.name, isDefaultCalendar: false, canEdit: one.canEdit, owner: { address: one.owner } })),
+    ];
+  }
+
+  /** The main calendar's delta: a first link for a window, then "anything changed since that link?". */
+  private delta(query: URLSearchParams) {
+    const since = query.get('$deltatoken');
+    if (since && this.deltaExpired) return json(410, { error: { code: 'SyncStateNotFound' } });
+    const link = `https://graph.microsoft.com/v1.0/me/calendarView/delta?$deltatoken=${this.version}`;
+    const value = since && Number(since) !== this.version ? [{ id: 'changed' }] : [];
+    return json(200, { value, '@odata.deltaLink': link });
+  }
+
   /** Create (no `old`) or change: the stored event as Graph shows it. */
-  private write(body: Record<string, any>, old: GraphEvent | undefined) {
+  private write(body: Record<string, any>, old: GraphEvent | undefined, calendarId?: string) {
     const id = old?.id ?? `AAMk-${++this.seq}`;
     const next: GraphEvent = { ...(old ?? { isOrganizer: true, isCancelled: false, responseStatus: { response: 'organizer' } }), id, '@odata.etag': `W/"v${++this.seq}"` };
     if (body.subject !== undefined) next.subject = body.subject;
-    if (body.body) next.bodyPreview = body.body.content;
+    if (body.body) { next.bodyPreview = body.body.content; next.body = { content: body.body.content }; }
     if (body.start) next.start = { dateTime: `${body.start.dateTime}.0000000`, timeZone: 'UTC' };
     if (body.end) next.end = { dateTime: `${body.end.dateTime}.0000000`, timeZone: 'UTC' };
     if (body.isAllDay !== undefined) next.isAllDay = body.isAllDay;
@@ -108,19 +149,21 @@ export class FakeMicrosoft {
     if (body.isOnlineMeeting && (body.onlineMeetingProvider || this.linkWithoutProvider)) { next.isOnlineMeeting = true; next.onlineMeeting = { joinUrl: `https://teams.microsoft.com/l/meetup-join/${id}` }; }
     next.organizer ??= { emailAddress: { address: this.mail ?? this.principal } };
     this.events.set(id, next);
+    if (calendarId) this.home.set(id, calendarId); else if (!this.home.has(id)) this.version++;
     return json(old ? 200 : 201, next);
   }
 
-  private view(query: URLSearchParams) {
+  private view(pathname: string, query: URLSearchParams, calendarId?: string) {
     const from = Date.parse(query.get('startDateTime')!);
     const to = Date.parse(query.get('endDateTime')!);
     const offset = Number(query.get('skip') ?? 0);
     const inside = [...this.events.values()].filter((event) => {
+      if (this.home.get(event.id) !== calendarId) return false;
       const start = Date.parse(`${event.start!.dateTime!.replace(/(\.\d{3})\d+/, '$1')}Z`);
       const end = Date.parse(`${event.end!.dateTime!.replace(/(\.\d{3})\d+/, '$1')}Z`);
       return end > from && start < to;
     });
-    const next = new URL(`https://graph.microsoft.com/v1.0/me/calendarView`);
+    const next = new URL(`https://graph.microsoft.com${pathname}`);
     for (const [key, value] of query) next.searchParams.set(key, value);
     next.searchParams.set('skip', String(offset + this.pageSize));
     const more = offset + this.pageSize < inside.length;

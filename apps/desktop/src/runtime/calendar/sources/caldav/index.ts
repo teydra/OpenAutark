@@ -194,7 +194,7 @@ export class CaldavCalendar implements Provider {
       const ref = `${calendarId.replace(/\/?$/, '/')}${uid}.ics`;
       const text = buildEvent(input, uid, state.address, zone, now);
       const answer = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', 'if-none-match': '*' } });
-      this.checkWrite(answer.status);
+      this.checkWrite(answer);
       return this.written(calendarId, text, input, ref, answer.etag, state, zone);
     }
     const ref = this.refFor(row);
@@ -202,7 +202,7 @@ export class CaldavCalendar implements Provider {
     if (isSeries(entry.text)) throw new WorkforceError('bad_request', SERIES);
     const text = rewriteEvent(entry.text, input, now, zone, state.address);
     const answer = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', ...(entry.etag ? { 'if-match': entry.etag } : {}) } });
-    this.checkWrite(answer.status);
+    this.checkWrite(answer);
     return this.written(row.calendarId ?? '', text, input, ref, answer.etag, state, zone);
   }
 
@@ -220,7 +220,7 @@ export class CaldavCalendar implements Provider {
       throw error;
     }
     const answer = await dav.send('DELETE', this.url(state, ref), { headers: etag ? { 'if-match': etag } : {} });
-    if (answer.status !== 404 && answer.status !== 410) this.checkWrite(answer.status);
+    if (answer.status !== 404 && answer.status !== 410) this.checkWrite(answer);
     return gone;
   }
 
@@ -231,7 +231,7 @@ export class CaldavCalendar implements Provider {
     const text = state.address ? setPartstat(entry.text, state.address, answer) : undefined;
     if (!text) throw new WorkforceError('bad_request', 'This entry is no invitation to the person.');
     const put = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', ...(entry.etag ? { 'if-match': entry.etag } : {}) } });
-    this.checkWrite(put.status);
+    this.checkWrite(put);
     const calendarId = row.calendarId ?? '';
     const item = readIcs(text, row.startAt - DAY, row.endAt + DAY, this.d.zone(), state.address).occurrences.find((occurrence) => occurrence.externalId === row.externalId);
     if (!item) {
@@ -269,10 +269,10 @@ export class CaldavCalendar implements Provider {
     return { text: answer.text, etag: answer.etag };
   }
 
-  private checkWrite(status: number): void {
+  private checkWrite({ status, retryAfter }: { status: number; retryAfter?: number }): void {
     if (status >= 200 && status < 300) return;
     if (status === 401 || status === 403) throw new WorkforceError('forbidden', 'The calendar server does not let Autark change this calendar.');
-    throw refusal(status, 'The entry');
+    throw refusal(status, 'The entry', retryAfter);
   }
 
   /** The occurrence of the text just written, as the row will be. */

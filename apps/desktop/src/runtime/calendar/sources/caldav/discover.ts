@@ -115,13 +115,13 @@ export function collections(xml: string, url: string, origin: string): FoundCale
 /** The principal → home → collections walk from `start`. undefined: nothing calendar-like there (try the next candidate). Throws 'forbidden' for a refused login. */
 export async function walk(dav: Dav, start: URL): Promise<Found | undefined> {
   const asked = await dav.send('PROPFIND', start.href, { depth: '0', body: BODIES.principal });
-  if (asked.status === 401 || asked.status === 403) throw refusal(asked.status, 'The account');
+  if ([401, 403, 429, 503].includes(asked.status)) throw refusal(asked.status, 'The account', asked.retryAfter);
   if (asked.status !== 207) return undefined;
   const first = multistatus(asked.text)[0];
   const principalHref = hrefs(dig(first?.prop, 'current-user-principal'))[0];
   const principal = (principalHref && resolve(principalHref, asked.url)) || new URL(asked.url);
   const homeAnswer = await dav.send('PROPFIND', principal.href, { depth: '0', body: BODIES.home });
-  if (homeAnswer.status === 401 || homeAnswer.status === 403) throw refusal(homeAnswer.status, 'The account');
+  if ([401, 403, 429, 503].includes(homeAnswer.status)) throw refusal(homeAnswer.status, 'The account', homeAnswer.retryAfter);
   if (homeAnswer.status !== 207) return undefined;
   const props = multistatus(homeAnswer.text)[0]?.prop;
   const homeHref = hrefs(child(props, 'calendar-home-set'))[0];
@@ -130,7 +130,7 @@ export async function walk(dav: Dav, start: URL): Promise<Found | undefined> {
   const mailto = hrefs(child(props, 'calendar-user-address-set')).map((value) => /^mailto:(.+)$/i.exec(value)?.[1]?.trim().toLowerCase()).find((value) => value && isEmail(value));
   const defaultHref = hrefs(child(props, 'schedule-default-calendar-url'))[0];
   const listing = await dav.send('PROPFIND', home.href, { depth: '1', body: BODIES.calendars });
-  if (listing.status === 401 || listing.status === 403) throw refusal(listing.status, 'The account');
+  if ([401, 403, 429, 503].includes(listing.status)) throw refusal(listing.status, 'The account', listing.retryAfter);
   if (listing.status !== 207) return undefined;
   const calendars = collections(listing.text, listing.url, home.origin);
   if (!calendars.length) return undefined;

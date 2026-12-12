@@ -28,8 +28,11 @@ export class FakeCaldav {
   readonly address: string;
   readonly resources = new Map<string, { etag: string; text: string }>();
   readonly calls: Call[] = [];
-  /** Answers every request with this status (a refused login: 401). */
+  /** Answers every request with this status (a refused login: 401), with `retryAfter` seconds as Retry-After. */
   failWith?: number;
+  retryAfter?: number;
+  /** Changes inside each calendar: its ctag. */
+  private readonly changes = new Map<string, number>();
   private counter = 0;
 
   constructor(style: 'icloud' | 'nextcloud', options: { user?: string; password?: string; address?: string } = {}) {
@@ -65,7 +68,13 @@ export class FakeCaldav {
   put(path: string, text: string): string {
     const etag = `"e${++this.counter}"`;
     this.resources.set(path, { etag, text });
+    this.bump(path);
     return etag;
+  }
+
+  private bump(path: string): void {
+    const collection = this.collections.find((item) => path.startsWith(item.path));
+    if (collection) this.changes.set(collection.path, (this.changes.get(collection.path) ?? 0) + 1);
   }
 
   /** Someone else changes the entry: a new etag. */
@@ -101,7 +110,7 @@ export class FakeCaldav {
     const target = new URL(url);
     const d = (name: string) => this.tag(name, true);
     const c = (name: string) => this.tag(name, false);
-    if (this.failWith) return reply(this.failWith);
+    if (this.failWith) return reply(this.failWith, '', this.retryAfter ? { 'retry-after': String(this.retryAfter) } : {});
     const expected = `Basic ${Buffer.from(`${this.user}:${this.password}`).toString('base64')}`;
     if (init.headers.authorization !== expected) return reply(401, 'unauthorized');
     if (target.hostname !== this.entry && target.hostname !== this.home) return reply(404);
@@ -128,7 +137,7 @@ export class FakeCaldav {
           const comps = (collection.comps ?? ['VEVENT', 'VTODO']).map((name) => `<${c('comp')} name="${name}"/>`).join('');
           const privileges = collection.privileges.map((name) => `<${d('privilege')}><${d(name)}/></${d('privilege')}>`).join('');
           return this.ok(this.style === 'icloud' ? `https://${this.home}:443${collection.path}` : collection.path,
-            `<${d('resourcetype')}><${d('collection')}/>${type}</${d('resourcetype')}><${d('displayname')}>${collection.name}</${d('displayname')}>`
+            `<${d('resourcetype')}><${d('collection')}/>${type}</${d('resourcetype')}><${d('displayname')}>${collection.name}</${d('displayname')}><${d('getctag')}>ctag-${this.changes.get(collection.path) ?? 0}</${d('getctag')}>`
             + `<${c('supported-calendar-component-set')}>${comps}</${c('supported-calendar-component-set')}><${d('current-user-privilege-set')}>${privileges}</${d('current-user-privilege-set')}>`);
         });
         return this.multi([this.ok(this.homePath, `<${d('resourcetype')}><${d('collection')}/></${d('resourcetype')}>`), ...items]);
@@ -136,12 +145,18 @@ export class FakeCaldav {
       return reply(400);
     }
     if (init.method === 'REPORT') {
-      if (!(init.body ?? '').includes('time-range')) return reply(400);
+      const body = init.body ?? '';
       const collection = this.collections.find((item) => item.path === path);
       if (!collection) return reply(404);
-      const items = [...this.resources].filter(([key]) => key.startsWith(path)).map(([key, value]) =>
-        this.ok(key, `<${d('getetag')}>${value.etag}</${d('getetag')}><${c('calendar-data')}>${this.escape(value.text)}</${c('calendar-data')}>`));
-      return this.multi(items);
+      const entry = (href: string, value: { etag: string; text: string }, data: boolean) =>
+        this.ok(href, `<${d('getetag')}>${value.etag}</${d('getetag')}>${data ? `<${c('calendar-data')}>${this.escape(value.text)}</${c('calendar-data')}>` : ''}`);
+      if (body.includes('calendar-multiget')) {
+        const hrefs = [...body.matchAll(/<d:href>([^<]*)<\/d:href>/g)].map((match) => match[1].replace(/&amp;/g, '&'));
+        return this.multi(hrefs.flatMap((href) => { const value = this.resources.get(href); return value ? [entry(href, value, true)] : []; }));
+      }
+      if (!body.includes('time-range')) return reply(400);
+      const data = body.includes('calendar-data'); // without it: the inventory, by address and version
+      return this.multi([...this.resources].filter(([key]) => key.startsWith(path)).map(([key, value]) => entry(key, value, data)));
     }
     const found = this.resources.get(path);
     if (init.method === 'GET') return found ? reply(200, found.text, { etag: found.etag, 'content-type': 'text/calendar' }) : reply(404);
@@ -155,6 +170,7 @@ export class FakeCaldav {
       if (!found) return reply(404);
       if (init.headers['if-match'] && init.headers['if-match'] !== found.etag) return reply(412);
       this.resources.delete(path);
+      this.bump(path);
       return reply(204);
     }
     return reply(405);
