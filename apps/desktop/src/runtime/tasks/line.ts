@@ -26,7 +26,7 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { chatAccess } from '../people/access.ts';
-import { draftKey, findLine, writeDraft } from './draft.ts';
+import { draftKey, findLine, namedId, writeDraft } from './draft.ts';
 import { quickCreate, type QuickInput } from './quick.ts';
 import { TaskRepo } from './repo.ts';
 
@@ -73,6 +73,8 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
     && (repo.byClientId(draftKey(by, input.clientId))?.id !== draft.id || (!input.text.trim() && !input.attachments?.length))) {
     return { tasks: [view(s.tasks.get(draft.id) ?? (draft as TaskView))], failed: [] };
   }
+  // Its row is not here: the draft was written through another PC and has not synced yet. The line is made under the draft's id (one task when that row arrives).
+  const id = draft ? undefined : namedId(s, by, input);
   const taken = draft?.status === 'draft' ? draft : undefined;
   const text = input.text.trim() || !taken ? input.text : taken.notes;
   const found = lineTodosOf(text, s.clock.now(), dayZone(s), choiceOf(input), input.slotAt);
@@ -86,7 +88,7 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
       text: todo.title, clientId: `${input.clientId}:${index}`,
       ...(todo.at !== undefined ? { at: todo.at } : {}), ...(todo.minutes !== undefined ? { minutes: todo.minutes } : {}),
       ...(input.quest ? { quest: input.quest } : {}),
-      ...(index === 0 && files.length ? { attachments: files } : {}), ...(index === 0 && taken ? { takeDraft: taken } : {}), ...(origin ? { origin } : {}),
+      ...(index === 0 && files.length ? { attachments: files } : {}), ...(index === 0 && taken ? { takeDraft: taken } : {}), ...(index === 0 && id ? { named: { id, clientId: input.clientId } } : {}), ...(origin ? { origin } : {}),
     };
     try {
       const made = await quickCreate(s, line, by);

@@ -33,7 +33,7 @@ import { chatTitleFor } from '../chat/titles.ts';
 
 /** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
 /** `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team). */
-export interface CreateOptions { takeDraft?: Task; anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string; askedFor?: string; askDetail?: string }
+export interface CreateOptions { takeDraft?: Task; /** A Send of a draft line whose row is not on this PC yet (draft.ts namedId): the task is made under the draft's id. */ named?: { id: string; clientId: string }; anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string; askedFor?: string; askDetail?: string }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
 function runsOf(t: TaskServiceImpl, createdBy: string) {
@@ -87,7 +87,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const now = s.clock.now();
   const armed = input.widget && assigneeKind === 'human' ? prepareWidget(input.widget, now, options.runtimeWidget ? SYSTEM_ID : input.createdBy, dayZone(s)) : undefined;
   const task: Task = {
-    id: options.takeDraft?.id ?? syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
+    id: options.takeDraft?.id ?? options.named?.id ?? syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
     status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
     ledger: {
       movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
@@ -101,6 +101,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   };
   const draft = options.takeDraft; // Send of a draft line: the same row becomes this task (same id, time of the first word, its files)
   if (draft) { task.rev = draft.rev + 1; task.createdAt = draft.createdAt; if (draft.ledger.draft) task.ledger.draft = draft.ledger.draft; } // the draft's own facts stay: a retried Send (any PC) finds its line by task id and clientId
+  if (options.named) task.ledger.draft = { clientId: options.named.clientId, seq: 0 }; // as a taken draft keeps its facts: a retried Send or a late draft write finds this line by id and clientId
   if (options.anchor) { task.conversationId = options.anchor.conversationId; task.messageId = options.anchor.id; } // the message it points to
   const spaceId = input.spaceId ?? chat?.spaceId ?? (parent ? taskSpace(s, parent) : s.org?.get(input.createdBy)?.spaceId);
   if (spaceId) task.spaceId = spaceId;

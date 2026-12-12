@@ -3,7 +3,8 @@
 // first line, shortened), the dictation pieces in `files` (the attachments every task line has – each fileId once, in order),
 // its own facts in ledger.draft (shared/model/tasks.ts DraftMeta). It has no room, no owner to place and wakes nobody; every
 // read for agents leaves it out (repo.ts DRAFT_HIDDEN). The line's key is the one line 0 of its Send has (`qt:<by>:<clientId>:0`),
-// so Send – the same call without `draft` (quick.ts) – takes this row over: same id, same files, one wake.
+// so Send – the same call without `draft` (quick.ts) – takes this row over: same id, same files, one wake. A Send through a PC
+// that has no row yet makes the line under the draft's id (namedId); the sync then lets the sent row win over the draft row (tables.ts tasks).
 // Owns: writing and reading that row. Never: wakes, places or posts anything, or deletes a file.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -14,6 +15,8 @@ import { ORIGINS, type Origin } from '../../shared/model/origin.ts';
 import { LINE_TEXT_MAX } from '../../shared/model/task-center.ts';
 import type { DraftMeta, Task, TaskView } from '../../shared/model/tasks.ts';
 import { syncedId } from '../numbers/index.ts';
+import { isId } from '../../shared/ids.ts';
+import { parseStamp } from '../../shared/stamp.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { TaskRepo } from './repo.ts';
 
@@ -50,6 +53,22 @@ export function findLine(repo: TaskRepo, by: string, input: Pick<DraftWrite, 'cl
   const byId = input.taskId ? repo.get(input.taskId) : undefined;
   if (byId && byId.createdBy === by && byId.ledger.draft?.clientId === input.clientId) return byId;
   return repo.byClientId(draftKey(by, input.clientId));
+}
+
+/**
+ * The id a Send names that this PC has no row for yet (the draft was written through another PC and its row has not synced
+ * here): the sent line is made under that same id, so the row that syncs in later is this line, never a second task. Only an id
+ * a PC of this writer could have made – a stamp of the writer's own user (or of this device's user, a member's own PC), or an
+ * old-shape task id – and only while no row of that id is here (a row that is here is `findLine`'s).
+ */
+export function namedId(s: Pick<RuntimeServices, 'db'> & Partial<Pick<RuntimeServices, 'numbers'>>, by: string, input: Pick<DraftWrite, 'clientId' | 'taskId'>): string | undefined {
+  const id = input.taskId;
+  if (!id || new TaskRepo(s.db).get(id)) return undefined;
+  const stamp = parseStamp(id);
+  if (!stamp) return isId(id, 'task') ? id : undefined;
+  const numbers = s.numbers;
+  const mine = [numbers?.userOf(by)?.n, numbers?.self()?.user];
+  return mine.includes(stamp.user) ? id : undefined;
 }
 
 const titleOf = (text: string, files: readonly Attachment[]): string => excerpt(text.split(/\r?\n/).find((line) => line.trim())?.trim() || files[0]?.name || 'Draft', 120);
