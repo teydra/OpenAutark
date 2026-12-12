@@ -326,7 +326,7 @@ export async function buildTurn(services: RuntimeServices, plan: TurnPlan, reque
   const info = services.catalog.get(route.modelId);
   const model = info?.model ?? route.modelId.slice(route.modelId.indexOf(':') + 1);
   const run = services.runs.get(request.runId); // its principal (Rebuild A §2) bounds what other chats' lines the prompt shows
-  const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route, principal: run ? scopeOf(run) : undefined };
+  const promptInput = { agent: plan.agent, conversationId: plan.conversationId, taskId: plan.task?.id, thread: plan.thread, mode: plan.mode, route, principal: run ? scopeOf(services.db, run) : undefined };
   const staleCheck = plan.staleCheck ?? (services.ledger ? markStaleFileReads(services.ledger, plan.agent.id, plan.thread, services.log, services.settings.get().profile.timezone).catch(error => {
     services.log.warn('stale file read check failed', { agentId: plan.agent.id, error: String(error) });
   }) : undefined);

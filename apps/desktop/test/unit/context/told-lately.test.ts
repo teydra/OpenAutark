@@ -127,18 +127,22 @@ test('the cap counts sends, after they are put together: a send into many chats 
 test('a reader is told only what its principal may see: neither the words nor the chat\'s name of a row outside it', () => {
   const o = office();
   const gerds = o.chats.create({ title: 'Gerd\'s taxes', agentIds: ['ag_lukas', 'ag_paula'], createdBy: HUMAN_ID, lead: 'ag_lukas' });
+  const unknown = o.chats.create({ title: 'Unclassified room', agentIds: ['ag_lukas', 'ag_paula'], createdBy: HUMAN_ID });
+  o.say(unknown.id, 'ag_paula', 'Never include this.');
   o.say(gerds.id, 'ag_paula', 'Your tax letter is drafted.');
   o.say(gerds.id, 'ag_lukas', 'Filed for both of you.', { meta: { send: 's1' } });
   o.say(o.group.id, 'ag_lukas', 'Filed for both of you.', { meta: { send: 's1' } });
   o.say(o.group.id, 'ag_paula', 'The release is out.');
-  const scopeOf: ScopeOf = (row) => ('conversationId' in row && row.conversationId === gerds.id ? 'user:1' : 'company'); // as A's rule will name Gerd's rows
-  const read = (principal: ReturnType<ScopeOf>) => toldLatelySection(o.services, 'ag_konrad', { principal, scopeOf });
+  const scopeOf: ScopeOf = (_db, row) => !('conversationId' in row) ? 'company'
+    : row.conversationId === unknown.id ? undefined : row.conversationId === gerds.id ? 'user:1' : 'company';
+  const read = (principal: NonNullable<ReturnType<ScopeOf>>) => toldLatelySection(o.services, 'ag_konrad', { principal, scopeOf });
   const gerd = read('user:1');
   assert.match(gerd, /"Gerd's taxes": "Your tax letter is drafted\."/);
   assert.match(gerd, /"Filed for both of you\."/);
+  assert.doesNotMatch(gerd, /Unclassified|Never include/);
   for (const principal of ['user:2', 'company'] as const) {
     const section = read(principal);
-    assert.doesNotMatch(section, /tax|Gerd/i, `${principal} sees neither the words nor the chat's name`);
+    assert.doesNotMatch(section, /tax|Gerd|Unclassified|Never include/i, `${principal} sees neither the words nor the chat's name`);
     assert.match(section, new RegExp(`Lukas in ${o.group.id} "Leadership": "Filed for both of you\\."`), 'the copy it may see stays');
     assert.match(section, /"The release is out\."/);
   }

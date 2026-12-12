@@ -30,7 +30,7 @@ type Services = Pick<RuntimeServices, 'db' | 'chats' | 'org' | 'settings' | 'clo
 
 /** Who the section is read by: the run's principal, and the rule that names a row's scope. */
 export interface Reader {
-  principal: ReturnType<ScopeOf>;
+  principal: NonNullable<ReturnType<ScopeOf>>;
   scopeOf?: ScopeOf;
 }
 
@@ -47,7 +47,7 @@ function recentLines(services: Services, agentId: string, since: number, reader:
      ORDER BY m.created_at DESC, m.rowid DESC`,
     [since, since, agentId],
   ).map(toMessage).filter((message) => {
-    const of = scope(message);
+    const of = scope(services.db, message);
     return of === 'company' || of === reader.principal;
   });
 }
