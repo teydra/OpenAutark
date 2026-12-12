@@ -28,6 +28,7 @@ import type { RecordMode } from './recorder.ts';
 import { RecordDevice } from './RecordDevice.tsx';
 import { VoiceoverWidget, canVoiceover } from './Voiceover.tsx';
 import { s, strings } from './util.ts';
+import { playerGuard } from '../../lib/media-stream.ts';
 
 const START_LABEL: Record<RecordMode, string> = { audio: 'Start microphone', video: 'Start camera', screen: 'Choose screen' };
 
@@ -224,7 +225,7 @@ function PlainRecordWidget(props: AskWidgetProps) {
       {rec.state === 'recorded' && rec.take && (
         mode === 'audio' || rec.take.mime.startsWith('audio/')
           ? <audio class="w-record-playback" src={rec.take.url} controls preload="metadata" />
-          : <video class="w-record-playback" src={rec.take.url} controls playsInline preload="metadata" />
+          : <video class="w-record-playback" src={rec.take.url} controls playsInline preload="metadata" {...playerGuard(rec.take.url)} />
       )}
       {(recording || rec.state === 'recorded') && (
         <div class="w-record-head">

@@ -63,11 +63,15 @@ const TOKEN_GUARD: PlayerGuard = {
   onContextMenu: (event) => event.preventDefault(),
 };
 
+/** Inside a phone app a video is a blob: URL (read over the link), and the WebView's own "Download" does nothing with it. */
+const BLOB_GUARD: PlayerGuard = { controlsList: 'nodownload' };
+
 /**
- * For a player of `url`: when the URL carries the device token (the PWA's /files?token=), no
+ * For a player of `url`: a blob: URL gets no "Download" item (the Save button is the one way to save); when the URL carries the device token (the PWA's /files?token=), no
  * "Save as", casting, picture-in-picture or context menu ("Copy video address", "Open in new tab"),
  * which would hand the token out. Nothing for other URLs.
  */
 export function playerGuard(url: string | null): PlayerGuard {
+  if (url?.startsWith('blob:')) return BLOB_GUARD;
   return url && /[?&]token=/.test(url) ? TOKEN_GUARD : {};
 }

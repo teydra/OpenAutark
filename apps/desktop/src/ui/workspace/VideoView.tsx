@@ -25,7 +25,7 @@ import { shownConversationId } from '../lib/store.ts';
 import { toastError } from '../lib/toasts.ts';
 import { Button, Spinner, type MenuSection } from '../lib/ui.tsx';
 import { mediaFacts } from './media-facts.ts';
-import { cantSave } from './media-save.ts';
+import { saveLimit } from './media-save.ts';
 import { SaveButton, saveLabel } from './SaveButton.tsx';
 import { focusComposer } from './send-page.ts';
 import { joinPointer, pointerText, type PointerClip } from './video-pointer.ts';
@@ -111,7 +111,7 @@ export function VideoView(props: { conversationId: string; fileId?: string }) {
   return (
     <div class="pane-view pane-video" {...menu}>
       <div class="pane-stage">{stage}</div>
-      {clip?.size !== undefined && playId !== clip.fileId && platform !== 'desktop' && <p class="pane-light-note">{lightCopyLine(clip.size, cantSave(clip.size), saveLabel())}</p>}
+      {clip?.size !== undefined && playId !== clip.fileId && platform !== 'desktop' && <p class="pane-light-note">{lightCopyLine(clip.size, saveLimit(clip.size), saveLabel())}</p>}
       <div class="pane-foot">
         {versions.length > 1 && (
           <div class="pane-video-versions" role="group" aria-label="Versions">

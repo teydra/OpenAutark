@@ -9,7 +9,7 @@
 // Owns: the message and the chunking. Never: decides where the file lands (the app does), downloads anything outside the app.
 
 import { PHONE_FILE_MAX, toBase64 } from '../lib/files.ts';
-import { hasNativePort, nativeValue, sendNative } from './native-port.ts';
+import { hasNativePort, nativeValue, onNative, sendNative } from './native-port.ts';
 
 export const CHUNK_BYTES = 512 * 1024;
 /** What an app that names no limit takes in one save (Android up to 0.3.38, the iPhone app). */
@@ -21,6 +21,19 @@ export const BROWSER_DOWNLOAD_MAX = 25 * 1024 * 1024;
 export function appSaveMax(): number {
   const said = nativeValue('saveMax');
   return typeof said === 'number' && said > 0 ? Math.min(said, PHONE_FILE_MAX) : PHONE_DOWNLOAD_MAX;
+}
+
+/**
+ * Calls `done` once the app says it wrote the file `name` into Downloads ({t:'saved'}; sent bytes alone are no proof –
+ * the app's disk can still refuse them). Returns the unsubscribe. An app before Android 10 may number the name in front.
+ */
+export function onSaved(name: string, done: () => void): () => void {
+  const off = onNative('saved', (msg) => {
+    if (typeof msg.name !== 'string' || !msg.name.endsWith(safeName(name))) return;
+    off();
+    done();
+  });
+  return off;
 }
 
 /** A file name without folders, at most 120 characters ("download" when nothing is left). */

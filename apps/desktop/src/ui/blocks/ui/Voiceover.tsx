@@ -33,6 +33,7 @@ import { holdTake, releaseTake, takeBusy, useDeviceChoice } from './media-device
 import { RecordDevice } from './RecordDevice.tsx';
 import { SampleTape, momentAt, paceHint, targetWpm, wavSeconds } from './voiceover.ts';
 import { s } from './util.ts';
+import { playerGuard } from '../../lib/media-stream.ts';
 
 type Phase = 'idle' | 'preparing' | 'ready' | 'countdown' | 'recording' | 'recorded' | 'error';
 interface Take { blob: Blob; url: string; seconds: number }
@@ -263,7 +264,7 @@ export function VoiceoverWidget(props: AskWidgetProps) {
       {block.instructions !== undefined && idle && <Markdown text={s(block.instructions)} class="w-details" />}
       {parsed.cues === undefined && <p class="w-record-error" role="alert">The lines of this voice-over could not be read: {parsed.problem}</p>}
       {media.url
-        ? <video ref={video} class="w-voice-video" src={media.url} muted playsInline preload="auto" aria-label="Video to speak to" controls={idle || phase === 'ready'} />
+        ? <video ref={video} class="w-voice-video" src={media.url} muted playsInline preload="auto" aria-label="Video to speak to" controls={idle || phase === 'ready'} {...playerGuard(media.url)} />
         : media.note ?? <div class="b-media-missing"><span>{media.failed ? 'The video could not be opened.' : 'Loading the video…'}</span></div>}
       {showStage && <CueStage cues={cues} time={time} running={recording} wpm={words.wpm} count={phase === 'countdown' ? count : 0} />}
       {idle && cues.length > 0 && (
