@@ -1,31 +1,43 @@
-// Rebuild A step 0 (shared/model/scope.ts, runtime/scope.ts, migration 139): the type, which scope a row has today, and who a
-// turn's work acts for – a person's line, a part, a wake, a tool call, a schedule; a monitor and anything unmarked run as the
-// company. Tags only: nothing here checks what may be seen. Owns: these assertions only. Never: real engines or timers.
+// Rebuild A step 0 (#716): the Scope type and the row tags of runtime/scope.ts. Tags only – nothing here checks what may be
+// seen. A tag is a Scope only where today's audience is every human of the company or exactly one human; everything else is
+// undefined, never the company. In-memory databases with hand-made rows; no engines, no timers.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { COMPANY, heldBy, parseScope, userOfScope, userScope } from '../../../src/shared/model/scope.ts';
-import { callerPrincipal, currentPrincipal, linePrincipal, scopeOf, strongerPrincipal, withPrincipal } from '../../../src/runtime/scope.ts';
+import { scopeOf, userScopeOf, type ScopedTask } from '../../../src/runtime/scope.ts';
 import { giveUser } from '../../../src/runtime/numbers/index.ts';
 import { Db } from '../../../src/runtime/db/database.ts';
 import { migrate } from '../../../src/runtime/db/migrate.ts';
-import { groupWakes } from '../../../src/runtime/agents/dispatch-groups.ts';
-import { RunRepo } from '../../../src/runtime/store/runs.ts';
-import { ScheduleRepo } from '../../../src/runtime/schedules/repo.ts';
-import { fireSchedule } from '../../../src/runtime/schedules/fire.ts';
-import { Registry } from '../../../src/runtime/tools/registry.ts';
-import type { ToolDef } from '../../../src/runtime/tools/types.ts';
-import type { SplitService } from '../../../src/runtime/contracts.ts';
-import type { Run } from '../../../src/shared/model/runs.ts';
-import type { Schedule } from '../../../src/shared/model/tasks.ts';
-import { agent, harness } from '../chat/harness.ts';
-import { flush, setup } from '../dispatcher/fakes.ts';
 
-/** The owner is user 1, the colleague per_ben user 2. */
-function users(db: Db): void {
-  giveUser(db, 'human', 'human', 1);
-  giveUser(db, 'per_ben', 'human', 1);
+const ANNA = 'per_annaanna'; // an employee, not a CEO
+const CEO2 = 'per_ceoceoce'; // a second CEO
+
+type Fixture = { db: Db; owner: number; anna?: number; ceo2?: number };
+
+/** The owner is always there; `with` adds people (an employee, a second CEO) and a few agents. */
+function fixture(t: { after: (fn: () => void) => void }, add: { anna?: boolean; ceo2?: boolean } = {}): Fixture {
+  const db = new Db(':memory:');
+  t.after(() => db.close());
+  migrate(db);
+  const f: Fixture = { db, owner: giveUser(db, 'human', 'human', 1) };
+  const person = (id: string, scopes: string) => db.run(`INSERT INTO people (id, name, scopes, status, created_at, updated_at) VALUES (?, ?, ?, 'active', 0, 0)`, [id, id, scopes]);
+  if (add.anna) { person(ANNA, '{"role":"employee","spaces":[]}'); f.anna = giveUser(db, ANNA, 'human', 1); }
+  if (add.ceo2) { person(CEO2, '{"role":"ceo","spaces":"all"}'); f.ceo2 = giveUser(db, CEO2, 'human', 1); }
+  for (const id of ['ag_one', 'ag_two', 'ag_three']) db.run(`INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES (?, ?, '', 'human', 0, 0)`, [id, id]);
+  return f;
 }
+
+function chat(db: Db, id: string, members: Array<[string, string, number, number?]>, settings: object = {}, messageAt: number[] = [10]): string {
+  db.run(`INSERT INTO conversations (id, title, created_by, settings, created_at, updated_at) VALUES (?, ?, 'human', ?, 0, 0)`, [id, id, JSON.stringify(settings)]);
+  for (const [member, kind, joinedAt, leftAt] of members) {
+    db.run(`INSERT INTO members (conversation_id, member_id, kind, joined_at, left_at) VALUES (?, ?, ?, ?, ?)`, [id, member, kind, joinedAt, leftAt ?? null]);
+  }
+  messageAt.forEach((at, i) => db.run(`INSERT INTO messages (id, conversation_id, seq, author_id, author_kind, created_at) VALUES (?, ?, ?, 'human', 'human', ?)`, [`${id}-${i}`, id, i + 1, at]));
+  return id;
+}
+
+const GROUP: Array<[string, string, number]> = [['human', 'human', 1], ['ag_one', 'agent', 1], ['ag_two', 'agent', 1]];
 
 test('the type: round trip, and nothing else parses', () => {
   for (const text of [COMPANY, userScope(1), userScope(42)]) assert.equal(parseScope(text), text);
@@ -38,158 +50,98 @@ test('the type: round trip, and nothing else parses', () => {
   assert.equal(heldBy(userScope(2), 2), true);
 });
 
-test('two principals: a person beats the company, the older person beats the newer', () => {
-  assert.equal(strongerPrincipal(undefined, undefined), undefined);
-  assert.equal(strongerPrincipal(undefined, COMPANY), COMPANY);
-  assert.equal(strongerPrincipal(COMPANY, userScope(1)), userScope(1));
-  assert.equal(strongerPrincipal(userScope(1), COMPANY), userScope(1));
-  assert.equal(strongerPrincipal(userScope(1), userScope(2)), userScope(1));
+test('chat: the owner\'s own chat is his; with only CEOs a group is the company\'s', (t) => {
+  const f = fixture(t, { ceo2: true });
+  chat(f.db, 'own', [['human', 'human', 1], ['ag_one', 'agent', 1]], { direct: true });
+  chat(f.db, 'group', GROUP);
+  const scope = (id: string) => scopeOf(f.db, { kind: 'chat', id });
+  assert.equal(scope('own'), userScope(f.owner)); // a CEO does not read the owner's own chat (companyChat is false)
+  assert.equal(scope('group'), COMPANY); // a CEO reads every company chat, so owner and CEO2 are every human here
+  assert.equal(scopeOf(f.db, { kind: 'message', conversationId: 'own' }), userScope(f.owner));
+  assert.equal(scopeOf(f.db, { kind: 'chat_notes', id: 'group' }), COMPANY);
 });
 
-test('scopeOf: today\'s visibility – company chat, one human\'s chat, between two people neither, and tasks', () => {
-  const h = harness();
-  users(h.db);
-  h.org.add(agent('ag_tom', 'Tom'));
-  h.org.add(agent('ag_lea', 'Lea'));
-  const group = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], createdBy: 'human' });
-  const own = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  const agentsOnly = h.chats.create({ agentIds: ['ag_tom', 'ag_lea'], humans: false, createdBy: 'ag_tom' });
-  const between = h.chats.create({ agentIds: [], createdBy: 'human' });
-  h.db.run(`INSERT INTO members (conversation_id, member_id, kind, joined_at, read_seq) VALUES (?, 'per_ben', 'human', 1, 0)`, [between.id]);
-  const scope = (id: string) => scopeOf(h.db, { kind: 'chat', id });
-  assert.equal(scope(group.id), COMPANY);
-  assert.equal(scope(agentsOnly.id), COMPANY);
-  assert.equal(scope(own.id), userScope(1));
-  assert.equal(scope(between.id), undefined);
-  assert.equal(scopeOf(h.db, { kind: 'message', conversationId: own.id }), userScope(1));
-  assert.equal(scopeOf(h.db, { kind: 'task', task: { assigneeKind: 'human', assigneeId: 'human' } }), userScope(1), 'the owner\'s own to-do');
-  assert.equal(scopeOf(h.db, { kind: 'task', task: { assigneeKind: 'agent', assigneeId: 'ag_tom' } }), COMPANY);
-  assert.equal(scopeOf(h.db, { kind: 'task', task: { assigneeKind: 'agent', assigneeId: 'ag_tom', origin: { source: `chat:${own.id}`, label: 'Tom' } } }), userScope(1), 'said in his 1:1');
-  assert.equal(scopeOf(h.db, { kind: 'run', run: {} }), COMPANY);
-  assert.equal(scopeOf(h.db, { kind: 'run', run: { principal: userScope(2) } }), userScope(2));
-  assert.equal(scopeOf(h.db, { kind: 'memory' }), COMPANY);
+test('chat: companyChat is CEO-only – an employee outside the chat makes it unresolved, a member from the start makes it the company\'s', (t) => {
+  const f = fixture(t, { anna: true, ceo2: true });
+  chat(f.db, 'without-anna', GROUP);
+  chat(f.db, 'with-anna', [...GROUP, [ANNA, 'human', 1]]);
+  assert.equal(scopeOf(f.db, { kind: 'chat', id: 'without-anna' }), undefined);
+  assert.equal(scopeOf(f.db, { kind: 'chat', id: 'with-anna' }), COMPANY);
 });
 
-test('the principal holds while the work runs – not in a timer it started', async () => {
-  assert.equal(currentPrincipal(), undefined);
-  assert.equal(withPrincipal(userScope(1), () => currentPrincipal()), userScope(1));
-  assert.equal(currentPrincipal(), undefined);
-  let later: unknown = 'not run';
-  let release!: () => void;
-  const fired = new Promise<void>((resolve) => { release = resolve; });
-  await withPrincipal(userScope(1), async () => {
-    await Promise.resolve();
-    assert.equal(currentPrincipal(), userScope(1));
-    setImmediate(() => { later = currentPrincipal(); release(); });
-  });
-  await fired;
-  assert.equal(later, undefined);
+test('chat: history – a reader who sees only part of the stream leaves it unresolved', (t) => {
+  const f = fixture(t, { anna: true, ceo2: true });
+  chat(f.db, 'late-member', [...GROUP, [ANNA, 'human', 50]], {}, [10, 60]); // Anna joined after the first line
+  chat(f.db, 'late-member-full', [...GROUP, [ANNA, 'human', 50]], { history: 'full' }, [10, 60]); // … but the chat shares its history
+  chat(f.db, 'no-lines-yet', [...GROUP, [ANNA, 'human', 50]], {}, []);
+  assert.equal(scopeOf(f.db, { kind: 'chat', id: 'late-member' }), undefined);
+  assert.equal(scopeOf(f.db, { kind: 'chat', id: 'late-member-full' }), COMPANY);
+  assert.equal(scopeOf(f.db, { kind: 'chat', id: 'no-lines-yet' }), COMPANY);
+  // began as the owner's own, a third member joined later: a CEO reads from that join (companySince), not from the start
+  const g = fixture(t, { ceo2: true });
+  chat(g.db, 'grown', [['human', 'human', 1], ['ag_one', 'agent', 1], ['ag_two', 'agent', 5]], {}, [2, 6]);
+  assert.equal(scopeOf(g.db, { kind: 'chat', id: 'grown' }), undefined);
 });
 
-test('a wake: made for whoever the code acts for, a person\'s wins a merge, and the group carries it', () => {
-  const h = harness();
-  users(h.db);
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'task', coalesceKey: 'k' });
-  assert.equal(h.wakes.list('ag_tom')[0].principal, undefined, 'unmarked: the company');
-  withPrincipal(userScope(1), () => h.wakes.wake({ agentId: 'ag_tom', reason: 'task', coalesceKey: 'k' }));
-  withPrincipal(COMPANY, () => h.wakes.wake({ agentId: 'ag_tom', reason: 'task', coalesceKey: 'k' }));
-  const wakes = h.wakes.list('ag_tom');
-  assert.equal(wakes.length, 1);
-  assert.equal(wakes[0].principal, userScope(1));
-  assert.equal(groupWakes(wakes)[0].principal, userScope(1));
+test('chat: members who cannot be placed leave it unresolved – left, bridged, unknown, app-owned, people\'s own, missing', (t) => {
+  const f = fixture(t, { ceo2: true });
+  chat(f.db, 'left', [...GROUP, [CEO2, 'human', 1, 5]]);
+  chat(f.db, 'bridged', [...GROUP, ['ext:telegram:7', 'human', 1]]);
+  chat(f.db, 'unknown', [...GROUP, ['per_nobodynow', 'human', 1]]);
+  chat(f.db, 'system', GROUP, { system: 'status' });
+  chat(f.db, 'two-persons', [[CEO2, 'human', 1], ['ag_one', 'agent', 1]], { peopleChat: true });
+  for (const id of ['left', 'bridged', 'unknown', 'system', 'two-persons', 'missing']) assert.equal(scopeOf(f.db, { kind: 'chat', id }), undefined, id);
 });
 
-test('a person\'s line is that person\'s request; an agent\'s line carries its run\'s', () => {
-  const h = harness();
-  users(h.db);
-  h.org.add(agent('ag_tom', 'Tom'));
-  h.org.add(agent('ag_lea', 'Lea'));
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  h.chats.send({ conversationId: chat.id, body: 'please look', authorId: 'human' });
-  assert.equal(h.wakes.list('ag_tom')[0].principal, userScope(1));
-  new RunRepo(h.db).save({ id: 'run_1', agentId: 'ag_tom', trigger: 'message', status: 'running', principal: userScope(2) } as Run);
-  assert.equal(linePrincipal(h.db, { authorKind: 'agent', authorId: 'ag_tom', runId: 'run_1' }), userScope(2));
-  assert.equal(linePrincipal(h.db, { authorKind: 'agent', authorId: 'ag_tom' }), undefined);
+test('chat: an employee\'s PC is another perspective – nothing is resolved there', (t) => {
+  const f = fixture(t);
+  chat(f.db, 'own', [['human', 'human', 1], ['ag_one', 'agent', 1]], { direct: true });
+  assert.equal(scopeOf(f.db, { kind: 'chat', id: 'own' }), userScope(f.owner));
+  f.db.run(`INSERT INTO devices (id, name, kind, role, fingerprint, self, n, allow) VALUES ('dev_boss', 'Boss PC', 'pc', 'home', 'fp_boss', 0, 2, '{"joinedAs":"employee"}')`);
+  assert.equal(scopeOf(f.db, { kind: 'chat', id: 'own' }), undefined);
 });
 
-test('a turn and a part act for their principal; unmarked work for the company', async () => {
-  const h = setup();
-  users(h.db);
-  h.org.add(agent('ag_tom', 'Tom'));
-  const turns = new Map([['sp_1', { splitId: 'sp_1', groupId: 'sg_1', idx: 1, of: 1, title: 'Part', parentRunId: 'run_parent', context: 'brief', firstTurn: true }]]);
-  h.services.splits = { turnFor: (id: string) => turns.get(id), inputFor: () => [], get: () => undefined, onSplitRunEnd: () => {}, afterParentTurn: () => {} } as unknown as SplitService;
-  h.services.runs.get = ((id: string) => (id === 'run_parent' ? { id, status: 'done', principal: userScope(1) } : undefined)) as typeof h.services.runs.get;
-  const seen: unknown[] = [];
-  const execute = h.executor.execute.bind(h.executor);
-  h.executor.execute = (request) => { seen.push(currentPrincipal()); return execute(request); };
-  const chat = h.chats.create({ agentIds: ['ag_tom'], createdBy: 'human' });
-  h.dispatcher.start();
-  h.chats.send({ conversationId: chat.id, body: 'go', authorId: 'human' });
-  await flush();
-  assert.equal(h.executor.last().request.principal, userScope(1), 'the person\'s line');
-  h.dispatcher.startSplit({ agentId: 'ag_tom', splitId: 'sp_1' });
-  await flush();
-  assert.equal(h.executor.last().request.principal, userScope(1), 'the part inherits its parent\'s');
-  h.wakes.wake({ agentId: 'ag_tom', reason: 'task', taskId: 'task_1' });
-  for (const call of h.executor.calls) call.finish();
-  await flush();
-  assert.equal(h.executor.last().request.principal, undefined);
-  assert.deepEqual(seen, [userScope(1), userScope(1), COMPANY]);
-  h.executor.last().finish();
-  await flush();
+test('task: the one decision is readsTask – owner-only, the company\'s for CEOs, an employee who cannot read it leaves it unresolved', (t) => {
+  const f = fixture(t, { anna: true, ceo2: true });
+  const task = (over: Partial<ScopedTask> = {}): ScopedTask => ({ id: 'tsk_1', assigneeKind: 'agent', assigneeId: 'ag_one', createdBy: 'human', assignedBy: 'human', createdAt: 100, ...over });
+  const scope = (over?: Partial<ScopedTask>) => scopeOf(f.db, { kind: 'task', task: task(over) });
+  assert.equal(scope({ assigneeKind: 'human', assigneeId: undefined }), userScope(f.owner)); // the owner's own to-do: CEO2 never reads it
+  assert.equal(scope(), undefined); // a CEO reads it, Anna does not: not every human
+  assert.equal(scope({ assigneeKind: 'human', assigneeId: ANNA }), COMPANY); // Anna, the owner and (as a CEO) CEO2
+  f.db.run(`INSERT INTO conversations (id, title, created_by, settings, created_at, updated_at) VALUES ('tsk_1', 't', 'human', '{}', 0, 0)`);
+  f.db.run(`INSERT INTO members (conversation_id, member_id, kind, joined_at) VALUES ('tsk_1', ?, 'human', 1)`, [ANNA]);
+  assert.equal(scope(), COMPANY); // Anna is in its room
+  f.db.run(`UPDATE members SET left_at = 5 WHERE conversation_id = 'tsk_1'`);
+  assert.equal(scope(), undefined); // she read it once and left: the audience over time is unknown
+  assert.equal(scope({ createdBy: 'owner' }), undefined); // an id of another perspective
+  assert.equal(scope({ createdBy: 'per_nobodynow' }), undefined);
 });
 
-test('an agent\'s tool call acts for its run\'s principal', async () => {
-  const h = harness();
-  users(h.db);
-  const tom = h.org.add(agent('ag_tom', 'Tom'));
-  Object.assign(h.services, {
-    modes: { get: () => ({ key: 'general', name: 'General', tools: ['*'] }) },
-    permissions: { check: async () => ({ effect: 'allow' }) },
-    runs: { item: () => ({ id: 'ri_1' }), updateItem: () => undefined, items: () => [] },
-    secrets: { redact: (text: string) => text },
-  });
-  new RunRepo(h.db).save({ id: 'run_1', agentId: 'ag_tom', trigger: 'message', status: 'running', principal: userScope(1) } as Run);
-  const registry = new Registry({ services: () => h.services });
-  let seen: unknown;
-  registry.register({ name: 'test.probe', description: 'x', inputSchema: { type: 'object' }, category: 'read', run: async () => { seen = currentPrincipal(); return { content: [] }; } } as ToolDef);
-  await registry.call('test.probe', {}, { agent: tom, runId: 'run_1', mode: 'general', signal: new AbortController().signal, status: () => {} }, 'c1');
-  assert.equal(seen, userScope(1));
+test('task: said in the owner\'s own chat it stays his; a CEO\'s company chat at that time is the company\'s', (t) => {
+  const f = fixture(t, { ceo2: true });
+  chat(f.db, 'own', [['human', 'human', 1], ['ag_one', 'agent', 1]], { direct: true });
+  chat(f.db, 'group', GROUP);
+  const said = (chatId: string) => scopeOf(f.db, { kind: 'task', task: { id: 'tsk_2', assigneeKind: 'agent', assigneeId: 'ag_one', createdBy: 'ag_one', assignedBy: 'ag_one', createdAt: 100, origin: { source: `chat:${chatId}` } } });
+  assert.equal(said('own'), userScope(f.owner));
+  assert.equal(said('group'), COMPANY);
 });
 
-test('an RPC caller: a person\'s device, an agent\'s run – the launch token and a linked PC name nobody', () => {
-  const h = harness();
-  users(h.db);
-  new RunRepo(h.db).save({ id: 'run_1', agentId: 'ag_tom', trigger: 'message', status: 'running', principal: userScope(2) } as Run);
-  assert.equal(callerPrincipal(h.db, { kind: 'device', deviceId: 'dv_1' }), userScope(1));
-  assert.equal(callerPrincipal(h.db, { kind: 'owner', person: true }), userScope(1));
-  assert.equal(callerPrincipal(h.db, { kind: 'person', personId: 'per_ben', deviceId: 'dv_2' }), userScope(2));
-  assert.equal(callerPrincipal(h.db, { kind: 'agent', agentId: 'ag_tom', runId: 'run_1' }), userScope(2));
-  assert.equal(callerPrincipal(h.db, { kind: 'owner' }), undefined);
-  assert.equal(callerPrincipal(h.db, { kind: 'peer', deviceId: 'dv_3' }), undefined);
+test('directory rows are the company\'s when the row exists; no other kind and no unknown id', (t) => {
+  const f = fixture(t, { anna: true });
+  f.db.run(`INSERT INTO spaces (id, name, kind, created_at) VALUES ('sp_main', 'Main', 'team', 0)`);
+  assert.equal(scopeOf(f.db, { kind: 'agent', id: 'ag_one' }), COMPANY);
+  assert.equal(scopeOf(f.db, { kind: 'space', id: 'sp_main' }), COMPANY);
+  assert.equal(scopeOf(f.db, { kind: 'person', id: ANNA }), COMPANY);
+  assert.equal(scopeOf(f.db, { kind: 'agent', id: 'ag_gone' }), undefined);
+  assert.equal(scopeOf(f.db, { kind: 'space', id: 'sp_gone' }), undefined);
+  assert.equal(scopeOf(f.db, { kind: 'person', id: 'per_nobodynow' }), undefined);
+  assert.equal(scopeOf(f.db, { kind: 'memory' } as never), undefined); // derived data: not proven, so not tagged
+  assert.equal(scopeOf(f.db, { kind: 'run', run: {} } as never), undefined); // run attribution is 0P, not here
 });
 
-test('a schedule acts for whoever made it; a watch is a monitor: the company', () => {
-  const h = harness();
-  users(h.db);
-  const repo = new ScheduleRepo(h.db);
-  const reminder = (id: string, spec: Schedule['spec']): Schedule => ({ id, ownerId: 'ag_tom', kind: 'reminder', title: 'look', spec, payload: { note: 'look' }, runs: 0, active: true, createdAt: 1 } as Schedule);
-  withPrincipal(userScope(1), () => repo.insert(reminder('sch_1', { at: 5 })));
-  withPrincipal(userScope(1), () => repo.insert(reminder('sch_2', { watch: { hook: 'h1' } } as Schedule['spec'])));
-  assert.equal(repo.get('sch_1')!.principal, userScope(1));
-  assert.deepEqual(repo.get('sch_1')!.payload, { note: 'look' }, 'who it acts for is not part of what it says');
-  for (const id of ['sch_1', 'sch_2']) fireSchedule(repo.get(id)!, 5, h.services);
-  const by = new Map(h.wakes.list('ag_tom').map((wake) => [wake.origin?.source, wake.principal]));
-  assert.equal(by.get('schedule:sch_1'), userScope(1));
-  assert.equal(by.get('schedule:sch_2'), COMPANY);
-});
-
-test('migration 139: rows from before have no principal and read as the company\'s', () => {
-  const db = new Db(':memory:');
-  migrate(db, { until: 138 });
-  db.run(`INSERT INTO runs (id, agent_id, trigger, status) VALUES ('run_old', 'ag_tom', 'message', 'done')`);
-  migrate(db);
-  const run = new RunRepo(db).get('run_old')!;
-  assert.equal(run.principal, undefined);
-  assert.equal(scopeOf(db, { kind: 'run', run }), COMPANY);
+test('userScopeOf: a human by record id; none without a user number', (t) => {
+  const f = fixture(t, { anna: true });
+  assert.equal(userScopeOf(f.db, 'human'), userScope(f.owner));
+  assert.equal(userScopeOf(f.db, ANNA), userScope(f.anna!));
+  assert.equal(userScopeOf(f.db, 'per_nobodynow'), undefined);
 });

@@ -1,38 +1,38 @@
-// Scope (Rebuild A step 0, 12.12.2026): which scope a row has TODAY, and for which scope a turn acts. Tags only – nothing is
-// hidden or allowed by it; step 4 turns the tag into a key. The type is shared/model/scope.ts.
-//  * scopeOf(db, row): what today's visibility already says – a piece every member's PC receives is the company's; a piece
-//    only one person's devices receive is theirs (devices/sync/access.ts, people/access.ts). A chat asks people/access.ts
-//    companyChat – the one rule – and is not copied here. undefined: fits neither (a person↔person 1:1, a group with only
-//    some humans, a stored file, settings): docs/SCOPE.md lists them – step 4's migration input.
-//  * the principal: the scope the running turn acts for. A person's line makes that person the principal (linePrincipal); a
-//    part, a wake, a reminder and a task handed on inherit the principal of the turn that made them (currentPrincipal where
-//    each is stored: wakes/queue.ts, schedules/repo.ts). Work runs inside withPrincipal at three doors – the dispatcher
-//    (agents/dispatch-runs.ts), an RPC call (rpc/server.ts) and an agent's tool call (tools/registry.ts) –, so no caller
-//    passes it along. A monitor, an event and anything unmarked run as the company.
-// Owns: scopeOf, the principal's context and its inheritance rules. Never: what a scope may see (that is the key).
+// Scope tags (Rebuild A step 0, #716, 12.12.2026): which scope a row has TODAY, where today's audience can be proven.
+// Tags only – nothing is hidden or allowed by it; step 4 turns a tag into a key. The type is shared/model/scope.ts.
+//  * scopeOf(db, row): a Scope when the row's audience is either every human of the company or exactly one human – and
+//    undefined otherwise. Never a guess: an audience that cannot be proven, a perspective that is not the owner's PC, an
+//    unknown id, a past member, a bridged outside contact: undefined (docs/SCOPE.md lists what that leaves open).
+//  * The audience is not copied here. A chat asks people/access.ts chatAccess (members, a CEO's company chats, from when), a
+//    task asks readsTask, for every human of the company; the owner ('human') reads what this PC holds. A whole chat stream
+//    needs every reader to read it from its first message: a reader who joined later, or a CEO who reads only from when it
+//    stopped being the owner's own, makes the stream's audience change over its history – unresolved.
+//  * Directory rows (agent, space, person) are the company's by design (who is in the company); who may WORK with an agent
+//    or a space (mayUseAgent, visibleAgents, maySeeSpace) stays a gate of people/access.ts and is not derived from a tag.
+//  * userScopeOf: the scope of a human by record id, for the one who stores a user's own row (e.g. a consent per user).
+// Owns: scopeOf, userScopeOf. Never: what a scope may see (that is the key), who a run acted for (0P).
 
-import { AsyncLocalStorage } from 'node:async_hooks';
-import type { ClientScope } from '../shared/api/protocol.ts';
-import { HUMAN_ID, isId } from '../shared/ids.ts';
-import type { Message } from '../shared/model/chat.ts';
-import { originChat } from '../shared/model/origin.ts';
+import { HUMAN_ID } from '../shared/ids.ts';
+import type { ConversationSettings } from '../shared/model/chat.ts';
 import { isHumanActor, OWNER_ALIAS } from '../shared/model/people.ts';
-import type { Run } from '../shared/model/runs.ts';
-import { COMPANY, isUser, parseScope, userScope, type Scope } from '../shared/model/scope.ts';
+import { COMPANY, userScope, type Scope } from '../shared/model/scope.ts';
 import type { Task } from '../shared/model/tasks.ts';
 import type { Db } from './db/database.ts';
+import { isSeat } from './devices/sync/home.ts';
 import { selfNumbers, userNumberOf } from './numbers/index.ts';
-import { companyChat } from './people/access.ts';
+import { chatAccess, readsTask } from './people/access.ts';
+
+/** What the task rule of people/access.ts needs of a task. */
+export type ScopedTask = Pick<Task, 'id' | 'parentId' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'assignedBy' | 'createdAt' | 'origin'>;
 
 /** A row whose scope is asked: by kind, with what the rule needs of it. */
 export type ScopedRow =
   | { kind: 'chat' | 'chat_notes'; id: string }
   | { kind: 'message'; conversationId: string }
-  | { kind: 'task'; task: Pick<Task, 'assigneeKind' | 'assigneeId' | 'origin'> }
+  | { kind: 'task'; task: ScopedTask }
   | { kind: 'calendar'; ownerId: string }
-  | { kind: 'run'; run: Pick<Run, 'principal'> }
-  /** Company rows by design (DESIGN §2): agents and their memory, spaces, people. docs/SCOPE.md lists the rows with no answer yet. */
-  | { kind: 'agent' | 'space' | 'person' | 'memory' };
+  /** Company directory rows: who and what is in the company (the row exists). Not a gate for working with them. */
+  | { kind: 'agent' | 'space' | 'person'; id: string };
 
 /** The scope of the human with this record id ('human' = the owner, or a per_… id); undefined when they have no user number. */
 export function userScopeOf(db: Db, ref: string): Scope | undefined {
@@ -40,100 +40,93 @@ export function userScopeOf(db: Db, ref: string): Scope | undefined {
   return n === undefined ? undefined : userScope(n);
 }
 
-/** A chat is the company's when people/access.ts says so; else its one human's; else it fits neither (undefined). */
-function chatScope(db: Db, id: string): Scope | undefined {
-  if (companyChat(db, id)) return COMPANY;
-  const humans = db.all<{ member_id: string }>(`SELECT member_id FROM members WHERE conversation_id = ? AND left_at IS NULL AND kind = 'human'`, [id]);
-  return humans.length === 1 ? userScopeOf(db, String(humans[0].member_id)) : undefined;
+/** Every human of the company: the owner and each person still in; undefined when the people cannot be read. */
+function companyHumans(db: Db): Set<string> | undefined {
+  try {
+    return new Set([HUMAN_ID, ...db.all<{ id: string }>(`SELECT id FROM people WHERE status <> 'revoked'`).map((row) => String(row.id))]);
+  } catch {
+    return undefined; // a database without the table
+  }
 }
 
-/** The scope `row` has today (mirrors people/access.ts readsTask for a task); undefined: neither the company's nor one human's. */
+/** Every human or outside member of these rooms is one of `humans` and still in – nobody who left, nobody bridged in, nobody unknown. */
+function membersKnown(db: Db, rooms: string[], humans: Set<string>): boolean {
+  const rows = db.all<{ member_id: string; kind: string; left_at: number | null }>(
+    `SELECT member_id, kind, left_at FROM members WHERE conversation_id IN (${rooms.map(() => '?').join(',')})`, rooms);
+  return rows.every((row) => row.kind === 'agent' || (row.left_at === null && humans.has(String(row.member_id))));
+}
+
+/** One human who reads it: their scope. Every human of the company: the company's. Otherwise the audience is no scope. */
+function audienceScope(db: Db, readers: Set<string>, humans: Set<string>): Scope | undefined {
+  if (readers.size === 1) return userScopeOf(db, [...readers][0]);
+  return [...humans].every((human) => readers.has(human)) ? COMPANY : undefined;
+}
+
+/** A chat's scope: the readers of its whole stream (see the header); undefined when they are not provably all or one. */
+function chatScope(db: Db, id: string): Scope | undefined {
+  if (isSeat(db, 'ever')) return undefined; // 'human' is the employee there, not the owner: the perspective is not the one this reads
+  const humans = companyHumans(db);
+  const row = db.get<{ settings: string }>('SELECT settings FROM conversations WHERE id = ?', [id]);
+  if (!humans || !row) return undefined;
+  let settings: ConversationSettings;
+  try { settings = JSON.parse(String(row.settings)) as ConversationSettings; } catch { return undefined; }
+  // An app-owned chat; a people's own chat (marked theirs until the owner joins: whether he reads it is not proven); a past, bridged or unknown member.
+  if (settings.system || settings.peopleChat || !membersKnown(db, [id], humans)) return undefined;
+  const first = db.get<{ t: number | null }>('SELECT MIN(created_at) AS t FROM messages WHERE conversation_id = ?', [id])?.t;
+  const start = first === null || first === undefined ? Infinity : Number(first);
+  const readers = new Set([HUMAN_ID]);
+  for (const human of humans) {
+    if (human === HUMAN_ID) continue;
+    const access = chatAccess(db, human, { id, settings });
+    if (!access) continue;
+    if (access.from > start) return undefined; // reads only part of the history: its audience changes over the stream
+    readers.add(human);
+  }
+  return audienceScope(db, readers, humans);
+}
+
+/** A task's scope: who readsTask (people/access.ts) – members of its room, its maker and assignee, a CEO for the company's. */
+function taskScope(db: Db, task: ScopedTask): Scope | undefined {
+  if (isSeat(db, 'ever')) return undefined;
+  const humans = companyHumans(db);
+  if (!humans) return undefined;
+  const rooms = [...new Set([task.id, task.parentId ?? task.id])];
+  if (!membersKnown(db, rooms, humans)) return undefined;
+  const named = [task.createdBy, task.assignedBy, task.assigneeKind === 'human' ? task.assigneeId : undefined];
+  if (named.some((id) => id !== undefined && isHumanActor(id) && !humans.has(id))) return undefined; // 'owner', a revoked or unknown person
+  const readers = new Set([HUMAN_ID]);
+  for (const human of humans) if (human !== HUMAN_ID && readsTask(db, human, task)) readers.add(human);
+  return audienceScope(db, readers, humans);
+}
+
+/** Whether `table` has a row with this id. */
+function exists(db: Db, table: 'agents' | 'spaces' | 'people', id: string): boolean {
+  try { return Boolean(db.get(`SELECT 1 FROM ${table} WHERE id = ?`, [id])); } catch { return false; }
+}
+
+/**
+ * The scope `row` has today where it can be proven; undefined: the audience is not provably the company or one human
+ * (docs/SCOPE.md: what it leaves open). Every kind is explicit; an unknown kind or id is undefined, never the company.
+ */
 export function scopeOf(db: Db, row: ScopedRow): Scope | undefined {
   switch (row.kind) {
     case 'chat': case 'chat_notes': return chatScope(db, row.id);
     case 'message': return chatScope(db, row.conversationId);
-    case 'task': {
-      const chat = originChat(row.task.origin);
-      if (chat) return chatScope(db, chat); // said in a chat: that chat's
-      const own = row.task.assigneeKind === 'human' && (row.task.assigneeId === undefined || row.task.assigneeId === HUMAN_ID);
-      return own ? userScopeOf(db, HUMAN_ID) : COMPANY; // the owner's own to-do is theirs; every other task the company's
-    }
+    case 'task': return taskScope(db, row.task);
     case 'calendar': {
       const { ownerId } = row;
       // Calendar is local today: 'human' means the person on this PC, not always the company's CEO.
-      const local = ownerId === HUMAN_ID ? selfNumbers(db)?.user : undefined;
-      if (local !== undefined) return userScope(local);
+      if (ownerId === HUMAN_ID) {
+        const local = selfNumbers(db)?.user;
+        return local === undefined ? undefined : userScope(local);
+      }
       if (isHumanActor(ownerId)) return userScopeOf(db, ownerId === OWNER_ALIAS ? HUMAN_ID : ownerId);
-      return isId(ownerId, 'ag') || ownerId.startsWith('room:') ? COMPANY : undefined;
+      // An agent or a room that exists: rooms are the connected calendars of 'room:<slug>' (calendar/members.ts).
+      if (exists(db, 'agents', ownerId)) return COMPANY;
+      return ownerId.startsWith('room:') && db.get('SELECT 1 FROM calendar_sources WHERE owner_id = ?', [ownerId]) ? COMPANY : undefined;
     }
-    case 'run': return row.run.principal ?? COMPANY; // a run's items take its principal's scope; a run from before is the company's
-    default: return COMPANY;
+    case 'agent': return exists(db, 'agents', row.id) ? COMPANY : undefined;
+    case 'space': return exists(db, 'spaces', row.id) ? COMPANY : undefined;
+    case 'person': return exists(db, 'people', row.id) ? COMPANY : undefined;
   }
-}
-
-interface Acting { principal: Scope; over?: true }
-const acting = new AsyncLocalStorage<Acting>();
-
-/**
- * Runs `fn` as work for `principal`; none: as it is. It holds while `fn` runs (a promise: until it settles): a timer or
- * loop started inside – a watch, a mail listener – does not carry one person's principal on.
- */
-export function withPrincipal<T>(principal: Scope | undefined, fn: () => T): T {
-  if (!principal) return fn();
-  const held: Acting = { principal };
-  let pending = false;
-  try {
-    const out = acting.run(held, fn);
-    if (!(out instanceof Promise)) return out;
-    pending = true;
-    return out.finally(() => { held.over = true; }) as T;
-  } finally {
-    if (!pending) held.over = true;
-  }
-}
-
-/** Who the code running now acts for; undefined outside any work for someone (a monitor, a timer: the company). */
-export function currentPrincipal(): Scope | undefined {
-  const held = acting.getStore();
-  return held && !held.over ? held.principal : undefined;
-}
-
-/** The principal of a run (runs.principal); undefined: none known. */
-export function runPrincipal(db: Db, runId: string): Scope | undefined {
-  try {
-    return parseScope(db.get<{ principal: string | null }>('SELECT principal FROM runs WHERE id = ?', [runId])?.principal);
-  } catch {
-    return undefined; // a tag only: a run without a readable row is nobody's in particular
-  }
-}
-
-function personScope(db: Db, ref: string): Scope | undefined {
-  try {
-    return userScopeOf(db, ref);
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Who an RPC caller is: a person on their device or in the window is that person, an agent's lease its run's principal;
- * the launch token, a linked PC and an external agent name nobody.
- */
-export function callerPrincipal(db: Db, scope: ClientScope): Scope | undefined {
-  if (scope.kind === 'agent') return runPrincipal(db, scope.runId);
-  if (scope.kind === 'person') return personScope(db, scope.personId);
-  return scope.kind === 'device' || (scope.kind === 'owner' && scope.person && !scope.agentId) ? personScope(db, HUMAN_ID) : undefined;
-}
-
-/** Who a chat line asks for: its human writer; an agent's line, the run that wrote it; undefined: whoever the code acts for. */
-export function linePrincipal(db: Db | undefined, line: Pick<Message, 'authorKind' | 'authorId' | 'runId'>): Scope | undefined {
-  if (!db) return undefined;
-  if (line.authorKind === 'human') return personScope(db, line.authorId);
-  return line.runId ? runPrincipal(db, line.runId) : undefined;
-}
-
-/** Of two principals the one that holds: a person's request beats the company's, the older beats the newer (undefined: none). */
-export function strongerPrincipal(older: Scope | undefined, newer: Scope | undefined): Scope | undefined {
-  if (older === undefined || (!isUser(older) && newer !== undefined && isUser(newer))) return newer ?? older;
-  return older;
 }

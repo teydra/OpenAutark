@@ -16,7 +16,6 @@
 import type { UiBlock } from '../blocks/catalog.ts';
 import type { Attachment } from './chat.ts';
 import type { Origin } from './origin.ts';
-import type { Scope } from './scope.ts';
 import { HUMAN_ID } from '../ids.ts';
 
 export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped';
@@ -309,8 +308,6 @@ export interface Schedule {
   active: boolean;
   pausedBy?: string; // B-044: who paused it ('human' or an agent id); only the person resumes what the person paused
   createdAt: number;
-  /** Rebuild A step 0: who it acts for when it fires – whoever made it (schedules/repo.ts insert); absent: the company. */
-  principal?: Scope;
 }
 
 // ---------------------------------------------------------------- mini-app to-dos (addition F01)

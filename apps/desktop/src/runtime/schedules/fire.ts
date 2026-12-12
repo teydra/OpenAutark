@@ -16,10 +16,8 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import type { Schedule } from '../../shared/model/tasks.ts';
 import { cleanOrigin, scheduleSource, type Origin } from '../../shared/model/origin.ts';
-import { COMPANY } from '../../shared/model/scope.ts';
 import { displayZone, dueText } from '../context/time.ts';
 import { isOneOff } from './spec.ts';
-import { withPrincipal } from '../scope.ts';
 
 /** B-054: why a schedule's wake exists – 'Reminder', or 'Schedule' for a post. */
 export function scheduleOrigin(schedule: Pick<Schedule, 'id' | 'kind' | 'title'> & { spec?: Schedule['spec'] }): Origin {
@@ -44,11 +42,6 @@ function reminderChat(schedule: Schedule, s: FireDeps): string | undefined {
 
 /** `changed` (3.4.53, a watch): what its source saw, already cleaned and quoted – it follows the note. */
 export function fireSchedule(schedule: Schedule, occurrence: number, s: FireDeps, changed?: string): void {
-  // Rebuild A step 0: what it makes (a line, a wake) is made for whoever made it; a watch is a monitor – the company's.
-  withPrincipal(schedule.spec?.watch ? COMPANY : schedule.principal ?? COMPANY, () => fire(schedule, occurrence, s, changed));
-}
-
-function fire(schedule: Schedule, occurrence: number, s: FireDeps, changed?: string): void {
   const ownerKind = schedule.ownerId === HUMAN_ID ? 'human' : 'agent';
   switch (schedule.kind) {
     case 'message': {

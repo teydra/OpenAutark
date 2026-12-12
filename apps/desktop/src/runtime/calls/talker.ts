@@ -44,7 +44,6 @@ import type { Message } from '../../shared/model/chat.ts';
 import type { Run } from '../../shared/model/runs.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { chatWakeKey } from '../chat/delivery-route.ts';
-import { linePrincipal } from '../scope.ts';
 import type { ChatOpener, KeptChat } from '../decision/engine-runner.ts';
 import { CALL_WAKE, handOver } from './call-hand-over.ts';
 import { CALL_END_MS, endVerdict } from './call-end.ts';
@@ -337,7 +336,7 @@ export class CallTalker {
     const steered = await Promise.resolve(s.dispatcher.relay?.(agentId, entry.conversationId, text, mode)).catch(() => false);
     if (steered) return;
     if (last) this.deliver(last, to);
-    try { s.wakes.wake({ agentId, reason: 'message', conversationId: entry.conversationId, note: text, coalesceKey: chatWakeKey(entry.conversationId), principal: last && linePrincipal(s.db, last) }); } catch (error) {
+    try { s.wakes.wake({ agentId, reason: 'message', conversationId: entry.conversationId, note: text, coalesceKey: chatWakeKey(entry.conversationId) }); } catch (error) {
       s.log.warn('call voice: hand-over wake failed', { conversationId: entry.conversationId, error: String(error) });
     }
     if (mode === 'now') await s.dispatcher.urgent(agentId, entry.conversationId).catch((error: unknown) => s.log.warn('call voice: urgent failed', { conversationId: entry.conversationId, error: String(error) }));

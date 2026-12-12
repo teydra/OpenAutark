@@ -36,7 +36,6 @@ import type { AgentActivity, Run, RunItem } from '../../shared/model/runs.ts';
 import type { Logger, RuntimeServices } from '../contracts.ts';
 import { allActivity } from '../chat/live.ts';
 import { withCaller } from './caller.ts';
-import { callerPrincipal, withPrincipal } from '../scope.ts';
 import { callLogOf } from '../calls/wiring.ts';
 import { callSignalFor } from './call-signal.ts';
 import { callLegKey } from './handlers/calls.ts';
@@ -229,9 +228,7 @@ export class RpcServer {
     const denial = scopeDenial(entry.rule, ctx.scope);
     if (denial === 'insecure') throw new WorkforceError('forbidden', 'Open the HTTPS address to do this.', { details: { method, needsSecure: true } });
     if (denial) throw new WorkforceError('forbidden', 'This device is not allowed to do that.', { details: { method } });
-    // Rebuild A step 0: what a call makes (a wake, a schedule) is made for the caller's person, or its run's principal.
-    const principal = callerPrincipal(this.deps.services().db, ctx.scope);
-    return await withCaller({ scope: ctx.scope }, () => withPrincipal(principal, () => entry.handler(params as never, ctx)));
+    return await withCaller({ scope: ctx.scope }, () => entry.handler(params as never, ctx));
   }
 
   private context(scope: ClientScope, topics: Set<Topic>, signal: AbortSignal): HandlerContext {

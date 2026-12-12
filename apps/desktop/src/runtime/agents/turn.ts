@@ -67,7 +67,6 @@ import { clockText, profileZone } from '../context/time.ts';
 import { postRunLine, routeLine, withMissed, type SwitchFrom } from './route-line.ts';
 import { takeNextModel, takeNextRoute } from './next-route.ts';
 import { splitTurnFailed } from './split-turn.ts'; // B-057
-import { COMPANY } from '../../shared/model/scope.ts';
 import { addCache, declinedError, isDeclined } from '../engines/shared.ts';
 import { hadTo, type AttemptResult, type RoutedTurn, type TurnOutcome, type TurnPlan, type TurnRequest } from './turn-types.ts';
 
@@ -182,7 +181,6 @@ export class TurnExecutor {
       id: request.runId, agentId: plan.agent.id, conversationId: plan.conversationId ?? plan.split?.chat, taskId: plan.task?.id,
       trigger: request.reason, deviceId: plan.agent.deviceId, ...(plan.origin ? { origin: plan.origin } : {}),
       ...(plan.split ? { splitId: plan.split.splitId } : {}), // B-057: the run of a split (runs.split_id)
-      principal: request.principal ?? COMPANY, // Rebuild A step 0
     });
     services.usage?.touch(); // 25.11.2026: an agent's turn here is "in use" for the hourly count (runtime/usage)
     const repairNotes = takeRepairNotes(services, plan.agent.id, plan.thread);

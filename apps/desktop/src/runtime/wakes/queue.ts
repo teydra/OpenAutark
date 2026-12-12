@@ -17,8 +17,6 @@ import type { Db } from '../db/database.ts';
 import type { Clock, Wake, WakeQueue, WakeRequest } from '../contracts.ts';
 import type { WakeReason } from '../../shared/model/runs.ts';
 import { cleanOrigin, mailOriginKey, type Origin } from '../../shared/model/origin.ts';
-import { parseScope, type Scope } from '../../shared/model/scope.ts';
-import { currentPrincipal, strongerPrincipal } from '../scope.ts';
 import { isRestartNote } from '../agents/restart-note.ts';
 import { strongerReason } from './rank.ts';
 
@@ -43,8 +41,6 @@ function toWake(row: Row): Wake {
   if (row.claimed_at !== null) wake.claimedAt = Number(row.claimed_at);
   const origin = originOf(row);
   if (origin) wake.origin = origin;
-  const principal = parseScope(row.principal);
-  if (principal) wake.principal = principal;
   return wake;
 }
 
@@ -109,7 +105,7 @@ export class WakeQueueImpl implements WakeQueue {
     const id = coalesceId(request.agentId, key) + (partition ? `_${hashKey(partition)}` : '');
     this.upsert(id, {
       agentId: request.agentId, reason: request.reason, conversationId: request.conversationId, taskId: request.taskId,
-      note: request.note, dueAt, createdAt: now, attempts: 0, origin, principal: request.principal ?? currentPrincipal(), // Rebuild A step 0: a wake is made for whoever the code that makes it acts for
+      note: request.note, dueAt, createdAt: now, attempts: 0, origin,
     });
     this.changed(request.agentId, dueAt);
   }
@@ -246,10 +242,10 @@ export class WakeQueueImpl implements WakeQueue {
     }
     if (!existing) {
       this.db.run(
-        `INSERT INTO wakes (id, agent_id, conversation_id, task_id, reason, note, due_at, created_at, attempts, source, source_label, mail_origin, principal)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO wakes (id, agent_id, conversation_id, task_id, reason, note, due_at, created_at, attempts, source, source_label, mail_origin)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [id, wake.agentId, wake.conversationId ?? null, wake.taskId ?? null, wake.reason, wake.note ?? null, wake.dueAt, wake.createdAt, wake.attempts,
-          wake.origin?.source ?? null, wake.origin?.label ?? null, mailJson(wake.origin), wake.principal ?? null],
+          wake.origin?.source ?? null, wake.origin?.label ?? null, mailJson(wake.origin)],
       );
       return;
     }
@@ -257,12 +253,11 @@ export class WakeQueueImpl implements WakeQueue {
     const reason = strongerReason(old.reason, wake.reason); // the one rank (wakes/rank.ts): what runs first is kept
     const note = released ? joinNotes(wake.note, old.note) : joinNotes(old.note, wake.note);
     const origin = old.origin ?? wake.origin; // the older origin wins, like the chat and the task
-    const principal = strongerPrincipal(old.principal, wake.principal);
     this.db.run(
-      `UPDATE wakes SET reason = ?, note = ?, due_at = ?, conversation_id = ?, task_id = ?, created_at = ?, attempts = ?, source = ?, source_label = ?, mail_origin = ?, principal = ?
+      `UPDATE wakes SET reason = ?, note = ?, due_at = ?, conversation_id = ?, task_id = ?, created_at = ?, attempts = ?, source = ?, source_label = ?, mail_origin = ?
        WHERE id = ?`,
       [reason, note ?? null, Math.min(old.dueAt, wake.dueAt), old.conversationId ?? wake.conversationId ?? null, old.taskId ?? wake.taskId ?? null,
-        Math.min(old.createdAt, wake.createdAt), Math.max(old.attempts, wake.attempts), origin?.source ?? null, origin?.label ?? null, mailJson(origin), principal ?? null, id],
+        Math.min(old.createdAt, wake.createdAt), Math.max(old.attempts, wake.attempts), origin?.source ?? null, origin?.label ?? null, mailJson(origin), id],
     );
   }
 
@@ -273,7 +268,7 @@ export class WakeQueueImpl implements WakeQueue {
     if (!home) { this.wakeSilently(wake, dueAt); return; } // claimed by an older build: default key
     this.upsert(home, {
       agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note,
-      dueAt, createdAt: wake.createdAt, attempts: wake.attempts, origin: wake.origin, principal: wake.principal,
+      dueAt, createdAt: wake.createdAt, attempts: wake.attempts, origin: wake.origin,
     }, true);
   }
 
@@ -281,7 +276,7 @@ export class WakeQueueImpl implements WakeQueue {
     const listeners = [...this.listeners];
     this.listeners.clear();
     try {
-      this.wake({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, dueAt, origin: wake.origin, principal: wake.principal });
+      this.wake({ agentId: wake.agentId, reason: wake.reason, conversationId: wake.conversationId, taskId: wake.taskId, note: wake.note, dueAt, origin: wake.origin });
     } finally {
       for (const listener of listeners) this.listeners.add(listener);
     }

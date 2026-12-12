@@ -15,8 +15,13 @@ test('calendar scope follows its stored owner, including the local human on a me
   const person = 'per_abcdefgh';
   const user = giveUser(db, person, 'human', 1);
   giveUser(db, 'ag_abcdefgh', 'ai', 1);
+  db.run("INSERT INTO agents (id, name, avatar, created_by, created_at, updated_at) VALUES ('ag_abcdefgh', 'Agent', '', 'human', 0, 0)");
+  db.run("INSERT INTO calendar_sources (id, owner_id, kind, label, created_at) VALUES ('src', 'room:test', 'ics', 'Test', 0)");
   const calendar = (ownerId: string) => scopeOf(db, { kind: 'calendar', ownerId });
-  assert.equal(calendar('human'), userScope(owner));
+  assert.equal(calendar('human'), undefined);
+  assert.equal(calendar('ag_unknown00'), undefined);
+  assert.equal(calendar('room:unknown'), undefined);
+  assert.equal(calendar('room:'), undefined);
   assert.equal(calendar(person), userScope(user));
   assert.equal(calendar('ag_abcdefgh'), COMPANY);
   assert.equal(calendar('room:test'), COMPANY);

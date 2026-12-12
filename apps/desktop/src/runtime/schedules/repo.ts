@@ -9,8 +9,6 @@ import { HUMAN_ID } from '../../shared/ids.ts';
 import { bool, int, json, toJson, type Db } from '../db/database.ts';
 import { nul, opt, optNumber } from '../store/rows.ts';
 import type { Schedule, ScheduleRun } from '../../shared/model/tasks.ts';
-import { parseScope } from '../../shared/model/scope.ts';
-import { currentPrincipal } from '../scope.ts';
 
 type Row = Record<string, unknown>;
 
@@ -20,19 +18,17 @@ const HISTORY_LIMIT = 30;
 const POST = `owner_id = '${HUMAN_ID}' AND kind = 'message'`;
 const WHICH: Record<Which, string> = { all: '', posts: ` AND ${POST}`, others: ` AND NOT (${POST})` };
 
-/** The payload column: the payload plus who paused the schedule and who it acts for. */
-const payloadColumn = (s: Schedule) => toJson({ ...s.payload, ...(s.pausedBy ? { pausedBy: s.pausedBy } : {}), ...(s.principal ? { principal: s.principal } : {}) });
+/** The payload column: the payload plus who paused the schedule. */
+const payloadColumn = (s: Schedule) => toJson(s.pausedBy ? { ...s.payload, pausedBy: s.pausedBy } : s.payload);
 
 export function toSchedule(row: Row): Schedule {
-  const { pausedBy, principal, ...payload } = json<Schedule['payload'] & { pausedBy?: unknown; principal?: unknown }>(row.payload, {}) ?? {};
+  const { pausedBy, ...payload } = json<Schedule['payload'] & { pausedBy?: unknown }>(row.payload, {}) ?? {};
   const schedule: Schedule = {
     id: String(row.id), ownerId: String(row.owner_id), kind: String(row.kind) as Schedule['kind'], title: String(row.title),
     spec: json<Schedule['spec']>(row.spec, {}), payload,
     runs: Number(row.runs), active: bool(row.active), createdAt: Number(row.created_at),
   };
   if (typeof pausedBy === 'string' && pausedBy) schedule.pausedBy = pausedBy;
-  const scope = parseScope(principal);
-  if (scope) schedule.principal = scope;
   const conversationId = opt<string>(row.conversation_id);
   const taskId = opt<string>(row.task_id);
   const nextAt = optNumber(row.next_at);
@@ -53,9 +49,7 @@ export class ScheduleRepo {
     return row ? toSchedule(row) : undefined;
   }
 
-  /** A schedule acts for whoever made it (Rebuild A step 0): the principal of the code that stores it. */
-  insert(made: Schedule): void {
-    const s: Schedule = { ...made, principal: made.principal ?? currentPrincipal() };
+  insert(s: Schedule): void {
     this.db.run(
       `INSERT INTO schedules (id, owner_id, conversation_id, task_id, kind, title, spec, payload, next_at, last_at, runs, active, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
