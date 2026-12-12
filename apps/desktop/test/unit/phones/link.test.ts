@@ -100,7 +100,7 @@ test('the PC\'s sync calls are answered by the phone\'s window: in-window units 
   const units = new PhoneUnits(backend, () => now);
   await link(desk, await pairedPhone(desk), unitHandlers(units));
   assert.deepEqual(await desk.links.call(PHONE_ID, 'sync.lists', { users: [], devices: [] }), { users: [], devices: [] }, 'no lists of its own');
-  assert.deepEqual(await desk.links.call(PHONE_ID, 'sync.have', { seen: {} }), { seen: {}, all: {} });
+  assert.deepEqual(await desk.links.call(PHONE_ID, 'sync.have', { seen: {} }), { seen: {}, all: {}, caps: { draftLines: true } });
   const answer = await desk.links.call(PHONE_ID, 'sync.units', {
     units: [
       { k: 'messages', id: 'msg_new', v: '1.1.7', at: now - 1000, s: { id: 'msg_new', conversation_id: 'ch_a', created_at: now - 1000, body: 'hi' } },
@@ -115,7 +115,7 @@ test('the PC\'s sync calls are answered by the phone\'s window: in-window units 
   const older = await desk.links.call(PHONE_ID, 'sync.units', { units: [{ k: 'messages', id: 'msg_new', v: '1.1.2', at: now - 5000, s: { body: 'stale', created_at: now } }] });
   assert.deepEqual((older as { seen: object }).seen, { '1.1': 8 });
   assert.equal((await units.read('messages'))[0].s?.body, 'hi', 'an older version of a unit changes nothing');
-  assert.deepEqual(await desk.links.call(PHONE_ID, 'sync.have', { seen: {} }), { seen: { '1.1': 8 }, all: {} }, 'its next link-up starts from its vector');
+  assert.deepEqual(await desk.links.call(PHONE_ID, 'sync.have', { seen: {} }), { seen: { '1.1': 8 }, all: {}, caps: { draftLines: true } }, 'its next link-up starts from its vector');
 });
 
 test('devices.call reaches the linked phone; the beat comes while nothing else goes; a reconnect ends the old link\'s calls and serves again', async (t) => {

@@ -14,6 +14,9 @@
 // (main's KeptAudio for FCMWUW6A – a WAV of what nobody heard – solved the same loss a second way; HeldAudio is the one).
 // 28.11.2026 (task_ce8270pp): a take may record from MixedMic instead – the microphone with the phone's sound – the rest
 // is the same.
+// 12.12.2026 (the bubble's draft is a task line): a take given a PieceSink hands EVERY voiced piece to it the moment it is cut –
+// before anyone hears it, heard or not – so the owner keeps it on the draft line until Send (BubbleDraft.piece); the pieces nobody
+// heard are still in held() for the old chip path of a take without a sink (the dot's hold).
 // Never: keeps audio the owner did not take over, sends a piece twice, or answers twice.
 package com.teydralab.autark.android.phoneuse;
 
@@ -21,12 +24,17 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import java.util.Locale;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.Executors;
 
 final class Dictation {
     /** The take's end (main thread, once): its text ("" when nothing was heard yet) and a line for the person, or null. */
     interface Done { void heard(String text, String problem); }
+
+    /** A voiced piece (the take's worker thread, in order, before it is heard): its WAV and its length in ms. It must store it. */
+    interface PieceSink { void keep(byte[] wav, long ms); }
 
     private static final long UPLOAD_MS = 60_000;
     /** A minute of speech heard by the PC's local model can take a while on a slow PC. */
@@ -37,6 +45,8 @@ final class Dictation {
     private final MicSource mic;
     private final Done done;
     private final Runnable full;
+    private final PieceSink pieces;
+    private final ExecutorService keeper;
     private final boolean german;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ExecutorService work = Executors.newSingleThreadExecutor((job) -> {
@@ -63,6 +73,17 @@ final class Dictation {
 
     /** The same take recording from `source` (28.11.2026: MixedMic – the microphone with the phone's sound). */
     Dictation(Context context, UseLink link, String language, Done done, Runnable full, MicSource source) {
+        this(context, link, language, done, full, source, null);
+    }
+
+    /** The same take handing every piece to `pieces` (null: none – the unheard ones come back in held()). */
+    Dictation(Context context, UseLink link, String language, Done done, Runnable full, MicSource source, PieceSink pieces) {
+        this.pieces = pieces;
+        this.keeper = pieces == null ? null : Executors.newSingleThreadExecutor((job) -> {
+            Thread thread = new Thread(job, "autark-dictation-keep");
+            thread.setDaemon(true);
+            return thread;
+        });
         this.mic = source;
         this.german = UiLang.german(context);
         this.done = done;
@@ -72,6 +93,9 @@ final class Dictation {
 
     /** The take's pieces nobody could hear (read after done: the owner keeps them with the text). */
     HeldAudio held() { return held; }
+
+    /** Whether every piece of this take went to a PieceSink (the owner keeps none of held() itself). */
+    boolean keepsPieces() { return pieces != null; }
 
     /**
      * The one hearing of a bubble piece (a worker thread): the person's plan from this phone first, then the PC (upload and
@@ -116,6 +140,7 @@ final class Dictation {
         if (count > 0) send(rest, count);
         boolean silent = !anything;
         run(() -> {
+            awaitKept(); // every piece of the take is on the disk before its owner hears the end
             String line = null;
             if (text.isEmpty() && held.isEmpty() && silent && recorded > SpokenAudio.samples(500)) {
                 line = german ? "Android gibt der Blase gerade kein Mikrofon – öffne die App und diktiere dort." : "Android gives the bubble no microphone right now – open the app and dictate there.";
@@ -124,6 +149,7 @@ final class Dictation {
             String why = line;
             main.post(() -> { if (!cancelled) done.heard(heard, why); });
             work.shutdown();
+            if (keeper != null) keeper.shutdown();
         });
     }
 
@@ -134,8 +160,27 @@ final class Dictation {
     void cancel() {
         cancelled = true;
         mic.stop();
-        synchronized (this) { finished = true; buffer = new short[0]; length = 0; }
+        short[] rest;
+        int count;
+        synchronized (this) { rest = buffer; count = length; finished = true; buffer = new short[0]; length = 0; }
+        if (pieces != null && count > 0) { // the part not cut yet is sound too: kept like any piece
+            int[] voiced = SpokenAudio.voicedSpan(rest, 0, count);
+            if (voiced != null) keep(SpokenAudio.wav(rest, voiced[0], voiced[1]));
+        }
         work.shutdownNow();
+        if (keeper != null) keeper.shutdown(); // what is queued there is still stored
+    }
+
+    /** One piece to the sink on the keeper's thread (in order; never behind a hearing, never dropped by a cancel). */
+    private void keep(byte[] wav) {
+        if (keeper == null) return;
+        try { keeper.execute(() -> pieces.keep(wav, SpokenAudio.wavMs(wav))); } catch (RejectedExecutionException shut) { /* the take ended */ }
+    }
+
+    /** The worker waits until every piece cut so far is stored (the take's end: its owner may send then). */
+    private void awaitKept() throws InterruptedException {
+        if (keeper == null) return;
+        try { keeper.submit(() -> { }).get(); } catch (ExecutionException | RejectedExecutionException done) { /* nothing queued */ }
     }
 
     /** The Mic's thread: samples into the buffer; a full piece is cut at its quietest moment and goes to the PC. */
@@ -170,6 +215,7 @@ final class Dictation {
         int[] voiced = SpokenAudio.voicedSpan(pcm, 0, count);
         if (voiced == null) return;
         byte[] wav = SpokenAudio.wav(pcm, voiced[0], voiced[1]);
+        keep(wav); // stored first, on its own thread: a take cut off or cancelled meanwhile still has its sound
         run(() -> {
             if (cancelled) return;
             held.add(wav);

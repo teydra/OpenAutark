@@ -343,8 +343,8 @@ public final class TodoTest {
         check(!panelOpen.contains("shoot()") && !panelOpen.contains("captureAtSend()"));
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
         check(sendTap.contains("captureAtSend()") && sendTap.indexOf("captureAtSend()") < sendTap.indexOf("finishDictation()"));
-        check(button.contains("put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked)")
-                && button.contains("put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked)")
+        check(button.contains("put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true)")
+                && button.contains("put(company, text, new TodoPost(), requiredPicture(picture), audio, choice, wasLocked, false)")
                 && button.contains("Nicht gesendet – kein Screenshot möglich."));
         check(button.contains("sendCapture.execute(picture)") && button.contains("service.capture(deadline, keyboardWasOurs)")
                 && service.contains("elapsedRealtime() >= deadline ||") && service.indexOf("elapsedRealtime() >= deadline ||") < service.indexOf("takeScreenshot("));
@@ -371,9 +371,9 @@ public final class TodoTest {
         // Einfach-Runde 2 point 26: a Send is an outbox entry; the outbox's tasks.addLine carries its client id (Outbox.deliver),
         // from the phone (rebuild tasks P7) – a PC from before P7 gets the same send once more without `from` (olderPcSend)
         String outboxSource = source("app/src/main/java/com/teydralab/autark/android/phoneuse/Outbox.java");
-        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked);")
-                && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, attachments)")
-                && outboxSource.contains("BubbleChat.olderPc(refused.getMessage())") && outboxSource.contains("BubbleChat.addLineAsBefore(entry.text, entry.clientId, attachments)"));
+        check(button.contains("Outbox.Entry entry = put(company, text, post, requiredPicture(picture), new ArrayList<>(), choice, wasLocked, true);")
+                && outboxSource.contains("BubbleChat.addLine(entry.text, entry.clientId, entry.taskId, attachments)")
+                && outboxSource.contains("BubbleChat.olderPc(refused.getMessage())") && outboxSource.contains("BubbleChat.addLineAsBefore(entry.text, entry.clientId, entry.taskId, attachments)"));
         // Einfach-Runde 29.11.2026: a send is a task through tasks.addLine – no chat line, no chat lookup, no quickCreate for it;
         // the toast names the task and who got it (rebuild tasks P7: its agent owner, else the assistant that sorts it)
         String sendPath = button.substring(button.indexOf("private void submit(String text,"), button.indexOf("private Outbox.Wire wire("));
@@ -559,8 +559,8 @@ public final class TodoTest {
         check(sent.contains("new File(item.path).delete()") && sent.indexOf("new File(item.path).delete()") < sent.indexOf("post.clear()"));
         // Send while audio records attaches it first; Send while dictating still waits for the words
         String sendTap = button.substring(button.indexOf("private void submit()"), button.indexOf("private void submit(String"));
-        check(sendTap.indexOf("stopAudio(true)") < sendTap.indexOf("captureAtSend()") && sendTap.contains("post.bare()") && sendTap.contains("sendAfter = picture;"));
-        check(button.contains("(words.isEmpty() && post.bare())")); // nothing goes out only when no words and no file (a kept recording is a file of the draft)
+        check(sendTap.indexOf("stopAudio(true)") < sendTap.indexOf("captureAtSend()") && sendTap.contains("draftBare()") && sendTap.contains("sendAfter = picture;"));
+        check(button.contains("(words.isEmpty() && draftBare())")); // nothing goes out only when no words and no file (a kept recording is a file of the draft)
         // one microphone at a time: dictation and the call end a recording first; collapsing attaches it
         check(button.substring(button.indexOf("private void dictate()"), button.indexOf("private void finishDictation()")).contains("stopAudio(true)"));
         check(button.substring(button.indexOf("private void collapse()"), button.indexOf("private void say(")).contains("stopAudio(true)"));
