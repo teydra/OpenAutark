@@ -102,14 +102,16 @@ test('a Google row reaches no agent by any path; another calendar\'s row and the
     assert.match(refused.text, /^No calendar entry with this id/);
   }
 
-  // a linked PC asking for its agents (busy), and for the person's page (list: their own, Google included)
+  // a linked PC asking for its agents (busy), and for the person's page (list): never the person (#716 gives no signed-in one), so no Google row
   new DevicesRepo(f.db).upsert(record('dev_a', { name: 'Other-PC' }));
   const asked = await serveAsk(s, { op: 'busy', ...range }, 'dev_a');
   assert.deepEqual(asked.busy.map((one) => one.startAt), [at(11), at(13)]);
   assert.deepEqual(asked.fixed.map((one) => one.startAt).filter((start) => start === at(9)), []);
   assert.equal(asked.entries, undefined);
   const page = await serveAsk(s, { op: 'list', ...range }, 'dev_a');
-  assert.deepEqual(page.entries?.map((entry) => entry.title), ['From Google', 'From Outlook', 'Own to-do']);
+  assert.deepEqual(page.entries?.map((entry) => entry.title), ['From Outlook', 'Own to-do']);
+  assert.doesNotMatch(JSON.stringify(page), /From Google/);
+  assert.deepEqual(page.busy.map((one) => one.startAt), [at(11), at(13)]);
 
   // the service's busy times, and the live block (the agent's own notes only)
   assert.deepEqual(s.calendar!.busy(HUMAN_ID, range.from, range.to).map((one) => one.startAt), [at(11), at(13)]);

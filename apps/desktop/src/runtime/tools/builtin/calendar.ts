@@ -19,7 +19,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type CalendarEvent, type CalendarSource, type MeetingInput, type MeetingKind, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
-import { agentEntry, agentMayRead, agentRows, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
+import { AGENT_GOOGLE_CHANGE, agentEntry, agentMayRead, agentMaySource, agentMustNotChange, agentRows, agentSource, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
 import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
 import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
@@ -118,7 +118,7 @@ const listCalendar = defineTool<{ from?: string; to?: string; who?: string | str
     });
     const untrusted = entries.some((entry) => entry.source === 'connected');
     return json({ ...span, tz: list.tz, entries, ...gaps, ...(untrusted ? { note: UNTRUSTED_NOTE } : {}),
-      ...(list.staleSources.length ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
+      ...(list.staleSources.some((sourceId) => agentMaySource(ctx.services.db, sourceId)) ? { stale: 'A connected calendar was not synced for over a day; it may miss appointments.' } : {}), ...stale });
   },
 });
 
@@ -164,8 +164,8 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
   async run(args, ctx) {
     const sources = ctx.services.calendarSources;
     if (!sources) return failure('Connected calendars are not available.');
-    const shown = (list: readonly { id: string; kind: string; label: string; status: string; visible: boolean; writable?: boolean; meetingKinds?: string[]; lastSyncAt?: number; error?: string }[]) =>
-      list.map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label, status, visible, writable: writable === true, ...(meetingKinds?.length ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
+    const shown = (list: readonly CalendarSource[]) =>
+      list.map((source) => agentSource(source)).map(({ id, kind, label, status, visible, writable, meetingKinds, lastSyncAt, error }) => ({ id, kind, label, status, visible, writable: writable === true, ...(meetingKinds?.length ? { meetingKinds } : {}), ...(lastSyncAt ? { lastSync: new Date(lastSyncAt).toISOString() } : {}), ...(error ? { error } : {}) }));
     try {
       switch (args.action) {
         case 'list': {
@@ -186,6 +186,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         }
         case 'remove':
           if (!args.sourceId) return failure('Give sourceId (action "list" shows them).');
+          if (agentMustNotChange(ctx.services.db, args.sourceId)) return failure(AGENT_GOOGLE_CHANGE); // a Google calendar is the person's own to remove
           await sources.remove(args.sourceId, HUMAN_ID);
           return json({ ok: true });
         case 'sync': return json({ ok: true, sources: shown(await sources.sync(args.sourceId, 'agent')) });
@@ -198,6 +199,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
         case 'writer': {
           if (!args.sourceId) return failure('Give sourceId of a Google calendar (action "list" shows them).');
           const pc = args.pc?.trim();
+          if (pc && agentMustNotChange(ctx.services.db, args.sourceId)) return failure(AGENT_GOOGLE_CHANGE); // choosing which PC writes into Google is the person's own step
           const status = pc ? sources.chooseWriter(args.sourceId, pc.toLowerCase() === 'this' ? undefined : pc, args.cutOff === true) : sources.writerStatus(args.sourceId);
           return json({ ok: true, writer: status.writer?.name, thisPcWrites: status.canWrite, state: status.state, ...(status.reason ? { why: status.reason } : {}), pcs: status.pcs.map((one) => ({ name: one.name, thisPc: one.self, on: one.online })) });
         }

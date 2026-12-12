@@ -16,7 +16,7 @@ import { googleFailureText } from './google-api.ts';
 import { HttpFailure } from './http.ts';
 import { ReconnectNeeded } from './oauth-account.ts';
 import type { Provider } from './provider.ts';
-import type { SourceRecord, SourcesRepo } from './repo.ts';
+import { sourceName, type SourceRecord, type SourcesRepo } from './repo.ts';
 
 const DAY_MS = 86_400_000;
 /** The longest entry the AI writes (a vacation, a fair). */
@@ -93,8 +93,8 @@ export class SourceWrites {
   /** Why the AI's entries cannot go into `record` now (undefined: they can). */
   whyNot(record: SourceRecord): string | undefined {
     const provider = this.d.providers[record.kind];
-    if (!provider) return `${record.label} is a kind of calendar this version does not know.`;
-    if (!provider.put) return `${record.label} is read only (added by link). ${CONNECT_TO_WRITE}`;
+    if (!provider) return `${sourceName(record)} is a kind of calendar this version does not know.`;
+    if (!provider.put) return `${sourceName(record)} is read only (added by link). ${CONNECT_TO_WRITE}`;
     if (record.status === 'reconnect') return record.error ?? signInExpired(record.kind); // the source's own line: an expired sign-in, or a connection that must name its account once
     return provider.cannotWrite?.(record);
   }
@@ -170,7 +170,7 @@ export class SourceWrites {
     const why = this.whyNot(record);
     if (why) throw new WorkforceError('bad_request', why);
     const provider = this.d.providers[record.kind];
-    if (!provider[op]) throw new WorkforceError('bad_request', `${record.label} cannot do that.`);
+    if (!provider[op]) throw new WorkforceError('bad_request', `${sourceName(record)} cannot do that.`);
     return provider;
   }
 

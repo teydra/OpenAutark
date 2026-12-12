@@ -15,6 +15,7 @@ import type { SourceOccurrence } from './apply.ts';
 import { firstMeetingUrl } from './ics.ts';
 import { ICS_TEXT_LIMITS } from './ics-parse.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
+import { isPeerActor } from '../rules.ts';
 
 export interface GoogleTime { date?: string; dateTime?: string; timeZone?: string }
 export interface GoogleAttendee { email?: string; self?: boolean; responseStatus?: string; comment?: string }
@@ -116,9 +117,13 @@ export function occurrenceOf(event: GoogleEvent, zone: string): SourceOccurrence
   };
 }
 
-/** Whether a local row is mirrored to Google: the app's own rows of the owner (to-do blocks and events), not mirrored ones. */
-export function mirrored(row: Pick<CalendarEvent, 'sourceId' | 'readOnly'>): boolean {
-  return row.sourceId === 'local' && !row.readOnly;
+/**
+ * Whether a local row is mirrored to Google: the app's own rows of the owner (to-do blocks and events), not mirrored ones –
+ * and not one a linked PC made (calendar.ask 'add': a peer's text must not reach the person's Google calendar; the row
+ * stays in the app's own calendar). Fail closed: a row with no known maker is not mirrored either.
+ */
+export function mirrored(row: Pick<CalendarEvent, 'sourceId' | 'readOnly' | 'createdBy'>): boolean {
+  return row.sourceId === 'local' && !row.readOnly && typeof row.createdBy === 'string' && !isPeerActor(row.createdBy);
 }
 
 /**

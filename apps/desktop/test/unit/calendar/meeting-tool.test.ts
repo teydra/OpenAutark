@@ -15,6 +15,7 @@ import type { CalendarSources } from '../../../src/runtime/contracts/calendar.ts
 import type { ToolContext, ToolDef } from '../../../src/runtime/tools/types.ts';
 import { calendarTools } from '../../../src/runtime/tools/builtin/calendar.ts';
 import { UNTRUSTED } from '../../../src/runtime/calendar/agent-view.ts';
+import { SourcesRepo } from '../../../src/runtime/calendar/sources/repo.ts';
 import { CONNECT_TO_WRITE } from '../../../src/runtime/calendar/sources/writes.ts';
 import { at, DAY, MIN, world } from './fixture.ts';
 
@@ -35,6 +36,11 @@ function setup(options: Options = {}) {
   const chat = w.chat();
   const rows = options.rows ?? [];
   const calendars = options.calendars ?? [MS, LINK];
+  // the rows' calendars are in the database too: an agent has the rows of a connected calendar it can name (agent-view.ts fails closed)
+  const known = new SourcesRepo(w.s.db);
+  for (const source of [...calendars, ...rows.map((row) => row.sourceId).filter((id) => id === 'cal_dav').map((id) => ({ ...MS, id, kind: 'caldav' as const }))]) {
+    if (source.kind !== 'google' && !known.get(source.id)) known.insert({ id: source.id, ownerId: HUMAN_ID, kind: source.kind, label: source.label, visible: true, writable: source.writable, status: 'ok', createdAt: 1 });
+  }
   const log = { put: [] as Array<{ input: MeetingInput; options?: { rowId?: string; sourceId?: string } }>, removed: [] as string[], reasons: [] as Array<string | undefined>, replied: [] as Array<{ id: string; answer: MeetingReply; comment?: string }>, caldav: [] as unknown[], ics: [] as unknown[], freeBusy: [] as string[][], signIns: 0 };
   const sources = {
     list: () => calendars,
