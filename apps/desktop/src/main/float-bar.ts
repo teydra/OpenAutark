@@ -406,7 +406,7 @@ export class FloatBar {
 
   private async send(text: string, call: boolean): Promise<void> {
     if (this.busy) return;
-    this.text = text.slice(0, LINE_TEXT_MAX);
+    this.text = text; // never cut here (12.12.2026): a line past the limit is refused by the server and its words come back into the field
     if (!this.text.trim() && !this.shots.length && !this.held.list.length) { this.note = 'Type or say what should be done.'; return; }
     this.busy = true;
     const audio = [...this.held.list]; // what goes along; a recording held while the post runs stays for the next send

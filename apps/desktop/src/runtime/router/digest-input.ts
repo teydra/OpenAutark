@@ -15,6 +15,7 @@
 // Stored secret values are masked.
 // Owns: these queries, filters and caps. Never: calls a model or writes anything.
 
+import { DRAFT_HIDDEN } from '../tasks/repo.ts';
 import type { RuntimeServices } from '../contracts.ts';
 import { HUMAN_ID } from '../../shared/ids.ts';
 import { isPersonId } from '../../shared/model/people.ts';
@@ -202,7 +203,7 @@ export function collectDigestInput(s: DigestInputDeps, since: number, now: numbe
   // ---- task changes
   const changedRows = db.all<TaskRow>(
     `SELECT id, title, status, assignee_kind, assignee_id, created_by, waiting_on, result, created_at, completed_at FROM tasks
-     WHERE (created_at > ?1 AND created_at <= ?2) OR (completed_at > ?1 AND completed_at <= ?2) OR (status = 'waiting' AND updated_at > ?1 AND updated_at <= ?2)
+     WHERE ${DRAFT_HIDDEN} AND ((created_at > ?1 AND created_at <= ?2) OR (completed_at > ?1 AND completed_at <= ?2) OR (status = 'waiting' AND updated_at > ?1 AND updated_at <= ?2))
      ORDER BY updated_at DESC LIMIT 80`, [since, through]).filter((task) => !read.hiddenTasks.has(task.id));
   const holder = (task: TaskRow): string => (task.assignee_kind === 'team' ? 'nobody yet' : nameOf(task.assignee_id));
   const changeLine = (task: TaskRow): string => {

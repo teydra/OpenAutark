@@ -99,9 +99,13 @@ function recordGoes(s: RuntimeServices, wire: Pick<Wire, 'id'>, self: Side, othe
   return ceo(other.user) && fromEmployer(s.db, agentId);
 }
 
+/** Whether the PC `to` said it knows the draft task state (caps.draftLines – an older PC never does; unknown yet: no). */
+const knowsDrafts = (s: RuntimeServices, to: Peer): boolean => new DevicesRepo(s.db).get(to.id)?.caps.draftLines === true;
+
 /** Whether `to`'s user may have this unit as this device holds it. */
 export function mayHave(s: RuntimeServices, wire: Pick<Wire, 'k' | 'id' | 's'>, self: Self, to: Peer): boolean {
   if (windowed(to.device) && !inWindow(wire.k, wire.s, s.clock.now())) return false;
+  if (wire.k === 'tasks' && wire.s?.status === 'draft' && !knowsDrafts(s, to)) return false; // a PC before 0.3.56 would store a draft as a task and show it (it gets the line at Send, as any new task)
   if (wire.k === 'users' || wire.k === 'devices') return true;
   if (wire.k === 'record') return recordGoes(s, wire, self, to, true);
   const other = beside(s, wire, self, to);

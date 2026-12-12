@@ -26,7 +26,7 @@ import {
 import type { Obj } from '../params.ts';
 import { secureScope, type HandlerContext, type HandlerTable } from '../table.ts';
 
-const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped'];
+const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped', 'draft'];
 const ASSIGNEES = ['team', 'agent', 'human'] as const;
 const PRIORITIES = [0, 1, 2] as const;
 const MAX_NOTES = 50_000;

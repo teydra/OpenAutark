@@ -26,11 +26,13 @@ import type { TaskView } from '../../shared/model/tasks.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 import { dayZone } from '../day/clock.ts';
 import { chatAccess } from '../people/access.ts';
+import { draftKey, findLine, writeDraft } from './draft.ts';
 import { quickCreate, type QuickInput } from './quick.ts';
+import { TaskRepo } from './repo.ts';
 
 type Deps = Parameters<typeof quickCreate>[0];
 /** The send as the service gets it: the files already resolved to stored attachments. */
-export type LineInput = Omit<AddLineParams, 'attachments'> & { attachments?: Attachment[] };
+export type LineInput = Omit<AddLineParams, 'attachments'> & { attachments?: Attachment[]; /** The call named no `text` (a draft write that only brings files keeps the words). */ keepText?: true };
 
 /** The person's choice among the phrases of the text, as the call carries it. */
 function choiceOf(input: Pick<LineInput, 'picked' | 'dropped'>): PhraseChoice {
@@ -54,7 +56,26 @@ function sourceOf(s: Deps, from: LineFrom | undefined, by: string): { origin?: O
 /** tasks.addLine: the text's to-dos now, each as quickCreate makes it (see the header). `view` shows a task as the caller sees it. */
 export async function addLine(s: Deps, input: LineInput, by: string, view: (task: TaskView) => TaskView = (task) => task): Promise<AddLineResult> {
   const { origin } = sourceOf(s, input.from, by);
-  const found = lineTodosOf(input.text, s.clock.now(), dayZone(s), choiceOf(input), input.slotAt);
+  if (input.draft) { // the draft line (draft.ts): one row, written again and again – no to-dos, no router, no wake
+    const written = writeDraft(s, {
+      clientId: input.clientId, ...(input.taskId ? { taskId: input.taskId } : {}), ...(input.keepText ? {} : { text: input.text }),
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}), ...(input.seq !== undefined ? { seq: input.seq } : {}),
+      ...(input.pieces !== undefined ? { pieces: input.pieces } : {}), ...(input.open !== undefined ? { open: input.open } : {}), ...(origin ? { origin } : {}),
+    }, by);
+    return { tasks: [view(written)], failed: [] };
+  }
+  // Send of a draft line (no `draft`): the row it names becomes line 0 – its words when the call brings none, its files kept, one wake.
+  const repo = new TaskRepo(s.db);
+  const draft = findLine(repo, by, input);
+  // A retried Send of a line that is sent: on another PC (which has no key to dedupe by) or without words it is answered as it
+  // stands; on the PC that made the draft, with its words, the normal path dedupes line by line and makes what is missing.
+  if (draft?.ledger.draft && draft.status !== 'draft'
+    && (repo.byClientId(draftKey(by, input.clientId))?.id !== draft.id || (!input.text.trim() && !input.attachments?.length))) {
+    return { tasks: [view(s.tasks.get(draft.id) ?? (draft as TaskView))], failed: [] };
+  }
+  const taken = draft?.status === 'draft' ? draft : undefined;
+  const text = input.text.trim() || !taken ? input.text : taken.notes;
+  const found = lineTodosOf(text, s.clock.now(), dayZone(s), choiceOf(input), input.slotAt);
   const list: LineTodo[] = found.length ? found : [{ title: '' }]; // no words: files only (or quickCreate says what is missing)
   const files = input.attachments ?? [];
   const tasks: TaskView[] = [];
@@ -65,7 +86,7 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
       text: todo.title, clientId: `${input.clientId}:${index}`,
       ...(todo.at !== undefined ? { at: todo.at } : {}), ...(todo.minutes !== undefined ? { minutes: todo.minutes } : {}),
       ...(input.quest ? { quest: input.quest } : {}),
-      ...(index === 0 && files.length ? { attachments: files } : {}), ...(origin ? { origin } : {}),
+      ...(index === 0 && files.length ? { attachments: files } : {}), ...(index === 0 && taken ? { takeDraft: taken } : {}), ...(origin ? { origin } : {}),
     };
     try {
       const made = await quickCreate(s, line, by);

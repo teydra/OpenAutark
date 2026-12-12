@@ -21,6 +21,13 @@ const STATUS_RANK = `CASE status WHEN 'open' THEN 0 WHEN 'waiting' THEN 1 WHEN '
 /** When a finished task finished (rows without completed_at fall back like the UI's finishedAt). */
 const FINISHED_AT = 'COALESCE(t.completed_at, t.updated_at)';
 const UNFINISHED_SQL = `status IN ('open', 'waiting')`;
+/**
+ * The ONE hiding rule for a draft line (12.12.2026, the Android bubble's line before Send): every read for agents already
+ * lists the states it wants (open/waiting – nothing to add there); the two reads that take every state use this: `list` with
+ * no `status` (so the Tasks page's lists, a person's reads and the done list never show a draft; asking status ['draft']
+ * shows them) and the router digest's changed-tasks read (router/digest-input.ts). A draft never wakes an agent or the router.
+ */
+export const DRAFT_HIDDEN = `status <> 'draft'`;
 /** The person's own to-dos (the owner's have no assignee id – migration 131 and toTask keep it that one way). */
 const OWNERS_TODO = `assignee_kind = 'human' AND assignee_id IS NULL`;
 
@@ -106,6 +113,7 @@ export class TaskRepo {
     if (filter.conversationId) { where.push('t.conversation_id = ?'); params.push(filter.conversationId); }
     if (filter.kind) { where.push('t.kind = ?'); params.push(filter.kind); }
     if (filter.status?.length) { where.push(`t.status IN (${filter.status.map(() => '?').join(',')})`); params.push(...filter.status); }
+    else where.push(`t.${DRAFT_HIDDEN}`);
     if (filter.assigneeKind) { where.push('t.assignee_kind = ?'); params.push(filter.assigneeKind); }
     if (filter.assigneeId) { where.push('t.assignee_id = ?'); params.push(filter.assigneeId); }
     if (filter.clientIdPrefix) { where.push('substr(t.client_id, 1, ?) = ?'); params.push(filter.clientIdPrefix.length, filter.clientIdPrefix); }

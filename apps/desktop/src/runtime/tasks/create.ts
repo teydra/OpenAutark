@@ -33,7 +33,7 @@ import { chatTitleFor } from '../chat/titles.ts';
 
 /** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
 /** `team` (a 'team' row): the composer's team label its placing is narrowed to (ledger.team). */
-export interface CreateOptions { anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string; askedFor?: string; askDetail?: string }
+export interface CreateOptions { takeDraft?: Task; anchor?: Message; clientId?: string; runtimeWidget?: boolean; team?: string; askedIn?: string; askedFor?: string; askDetail?: string }
 
 /** The creating agent's running turns (none for the person or the system; a failing lookup is none). */
 function runsOf(t: TaskServiceImpl, createdBy: string) {
@@ -68,7 +68,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const clientId = options.clientId ?? (input.clientId ? `cli:${input.clientId}` : undefined);
   if (clientId) {
     const existing = t.repo.byClientId(clientId);
-    if (existing) return t.views([existing])[0];
+    if (existing && existing.status !== 'draft') return t.views([existing])[0]; // a draft is taken over below (options.takeDraft)
   }
   const assigneeKind = input.assigneeKind ?? (input.assigneeId ? 'agent' : 'human');
   const team = assigneeKind === 'team'; // row first, owner after (task router 07.12.2026): the watcher places it (tasks/give.ts placeTask)
@@ -87,7 +87,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const now = s.clock.now();
   const armed = input.widget && assigneeKind === 'human' ? prepareWidget(input.widget, now, options.runtimeWidget ? SYSTEM_ID : input.createdBy, dayZone(s)) : undefined;
   const task: Task = {
-    id: syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
+    id: options.takeDraft?.id ?? syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
     status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
     ledger: {
       movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
@@ -99,6 +99,8 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
     },
     sort: now, rev: 0, createdAt: now, updatedAt: now,
   };
+  const draft = options.takeDraft; // Send of a draft line: the same row becomes this task (same id, time of the first word, its files)
+  if (draft) { task.rev = draft.rev + 1; task.createdAt = draft.createdAt; if (draft.ledger.draft) task.ledger.draft = draft.ledger.draft; } // the draft's own facts stay: a retried Send (any PC) finds its line by task id and clientId
   if (options.anchor) { task.conversationId = options.anchor.conversationId; task.messageId = options.anchor.id; } // the message it points to
   const spaceId = input.spaceId ?? chat?.spaceId ?? (parent ? taskSpace(s, parent) : s.org?.get(input.createdBy)?.spaceId);
   if (spaceId) task.spaceId = spaceId;
@@ -115,7 +117,7 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   if (input.dependsOn?.length) applyDepends(t.repo, task, checkDepends(t.repo, undefined, parent?.id, input.dependsOn), now);
   if (parent) task.parentId = parent.id;
   settleRing(task, undefined, now); // a time that came already counts as rung (tasks/timers.ts)
-  t.repo.insert(task, clientId);
+  if (draft) { if (!t.repo.save(task, draft.rev)) throw new WorkforceError('conflict', 'That draft changed; send it again.', { details: { taskId: draft.id } }); } else t.repo.insert(task, clientId);
   const view = t.emit(task);
   if (parent) { makeQuest(t, parent); const fresh = t.repo.get(parent.id); if (fresh) t.emit(fresh); } // its quest's to-dos changed: the page shows the new one at once
   t.life.created(task);

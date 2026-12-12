@@ -80,6 +80,13 @@ export interface AddLineParams {
    * names a draft SENDS it: its words, time and files become the line (one wake). One door – the bubble's Send is this call.
    */
   draft?: boolean;
+  /**
+   * The draft line's task id – what the first draft write answered (`tasks[0].id`). Every later write (words, an audio piece, a
+   * shot, `open`) and the Send carry it: the id travels with the synced row, so any linked PC finds the draft, while `clientId`
+   * only dedupes the first write (a PC's own key – it never syncs). An unknown id (deleted, or not synced here yet) is no draft:
+   * the call goes on by `clientId`, so words are never lost. Must match `clientId`.
+   */
+  taskId?: string;
   seq?: number;
   pieces?: number;
   open?: boolean;

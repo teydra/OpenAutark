@@ -8,7 +8,7 @@
 //              names the id in its text (a link in a report) is a mention: it keeps the file
 //              from the clean-up, but media.delete leaves the message alone.
 //   drafts     attachments of an unsent draft (the composer's uploads)
-//   tasks      a to-do's widget, its answer and evidence (result) and the notes
+//   tasks      a to-do's files (a draft line's audio pieces stand nowhere else until Send), widget, its answer and evidence (result) and the notes
 //   knowledge  a memory learned from the file (source ref) or naming it: an old version's row, or a memory file (the tree's
 //              record of what it names, knowledge/memory-blobs.ts – reading the tree here would stop the app at its size)
 //   agents     image avatars (archived agents too: they can be restored)
@@ -40,7 +40,7 @@ export const MESSAGE_LIMIT = 100;
 /** One query per kind; `?1` is the file id, `chat` the conversation the use belongs to (or NULL). Settings: see inSettings. */
 const OTHER_SQL: Record<Exclude<MediaUseKind, 'settings'>, string> = {
   draft: 'SELECT conversation_id AS chat FROM drafts WHERE instr(attachments, ?1) > 0 LIMIT 1',
-  task: 'SELECT conversation_id AS chat FROM tasks WHERE instr(widget, ?1) > 0 OR instr(result, ?1) > 0 OR instr(notes, ?1) > 0 LIMIT 1',
+  task: 'SELECT conversation_id AS chat FROM tasks WHERE instr(files, ?1) > 0 OR instr(widget, ?1) > 0 OR instr(result, ?1) > 0 OR instr(notes, ?1) > 0 LIMIT 1',
   knowledge: `SELECT NULL AS chat FROM knowledge WHERE instr(source, ?1) > 0 OR instr(body, ?1) > 0
     UNION ALL SELECT NULL AS chat FROM kv WHERE ns = '${MEMORY_BLOBS_NS}' AND instr(value, ?1) > 0 LIMIT 1`,
   avatar: 'SELECT NULL AS chat FROM agents WHERE instr(avatar, ?1) > 0 LIMIT 1',
