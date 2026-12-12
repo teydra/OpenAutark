@@ -3,7 +3,7 @@
 // phone a page's top row holds the same search) and the pages this connection may use (sections.ts). The search matches page
 // titles, every row keyword and (F20) what a page holds (settings-words.ts, loaded once the search holds text); the open page
 // stays listed while it holds hits (search-marks.ts pageHits). Enter goes to the open page's next hit, else opens the first
-// other page that matches. Konrad 08.12.2026: outside the PC's own window the list starts with "Settings of <PC>" – the
+// other page that matches. Konrad 08.12.2026: outside the PC's own window the list starts with "Settings on PC <PC>" – the
 // PC this page talks to now (system.info, the name Settings › Devices shows). Only words: there is no PC picker.
 // Owns: the page list and the search text. Never: renders page content or header markup.
 
@@ -65,7 +65,7 @@ export function SettingsNav() {
   const pc = platform === 'desktop' ? '' : systemInfo.value?.deviceName?.trim();
   return (
     <nav class="settings-nav" aria-label="Settings pages">
-      {pc && <p class="settings-nav-of">Settings of {pc}</p>}
+      {pc && <p class="settings-nav-of">Settings on PC {pc}</p>}
       <ul class="settings-nav-list">
         {matches.map((section) => (
           <li key={section.id}>
