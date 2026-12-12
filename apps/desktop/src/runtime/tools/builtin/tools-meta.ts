@@ -143,12 +143,14 @@ function modeOf(ctx: ToolContext): ModeInfo | undefined {
 }
 
 /** The calling engine (the run's live activity) – its direct offer; undefined when unknown. */
-function engineOf(ctx: ToolContext): { ownTools: boolean; via: 'mcp' | 'native' } | undefined {
+function engineOf(ctx: ToolContext): { ownTools: boolean; via: 'mcp' | 'native'; lean?: boolean } | undefined {
   try {
-    const id = ctx.services.dispatcher?.activity?.().find((entry) => entry.runId === ctx.runId)?.engine;
+    const entry = ctx.services.dispatcher?.activity?.().find((item) => item.runId === ctx.runId);
+    const id = entry?.engine;
     if (!id) return undefined;
     const caps = ctx.services.engines.get(id).caps;
-    return { ownTools: caps.ownTools, via: caps.dynamicTools ? 'native' : 'mcp' };
+    const lean = entry.local === true; // 3.4.77a: the same answer the turn's offer came from (localRuntime of its account)
+    return { ownTools: caps.ownTools, via: caps.dynamicTools ? 'native' : 'mcp', ...(lean ? { lean } : {}) };
   } catch {
     return undefined;
   }
@@ -279,8 +281,10 @@ const MORE_TOOLS_HINT = 'I can find other tools (e.g. media annotations and team
 /**
  * The prompt's shortlist from `usable` beyond the `direct` offer: one line per tool family, with a hint if more
  * tools are discoverable on demand. No duplicate search when the engine already brings one. Sorted for caching.
+ * `lean` (3.4.77a, a model on this PC – context/lean.ts): the names of each family without a purpose each (the list of a
+ * fresh Manager shrinks from 9,400 to about 2,300 characters); tools.find gives what a tool does and its arguments.
  */
-export function moreToolsSection(usable: readonly ToolSpec[], direct: ReadonlySet<string>, engine?: string): string {
+export function moreToolsSection(usable: readonly ToolSpec[], direct: ReadonlySet<string>, engine?: string, lean = false): string {
   if (!direct.has(CALL_TOOL)) return '';
   const candidates = usable.filter((spec) => !direct.has(spec.name) && !META_TOOLS.includes(spec.name) && !appTool(spec.name));
   const hasOnDemand = candidates.some((spec) => ON_DEMAND.has(spec.name));
@@ -291,13 +295,13 @@ export function moreToolsSection(usable: readonly ToolSpec[], direct: ReadonlySe
   const byFamily = new Map<string, string[]>();
   for (const spec of more) {
     const family = spec.name.split('.')[0];
-    byFamily.set(family, [...(byFamily.get(family) ?? []), `${spec.name} – ${brief(spec.description)}`]);
+    byFamily.set(family, [...(byFamily.get(family) ?? []), lean ? spec.name : `${spec.name} – ${brief(spec.description)}`]);
   }
   return [
     MORE_TOOLS_HEADER,
     ...(more.length ? [howToCall(engine)] : []),
     ...(hasOnDemand ? [MORE_TOOLS_HINT] : []),
-    ...[...byFamily.values()].map((tools) => tools.join(' · ')),
+    ...[...byFamily.values()].map((tools) => tools.join(lean ? ', ' : ' · ')),
   ].join('\n');
 }
 
