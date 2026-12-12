@@ -97,7 +97,7 @@ test('a local route reads the standard without its {{^lean}} parts; a cloud rout
     assert.ok(cloud.includes(part), `cloud keeps ${part.trim()}`);
     assert.ok(!local.includes(part), `local leaves out ${part.trim()}`);
   }
-  for (const part of ['## Getting it done', '## Writing', '## Where things are', '`<idle/>`', '<chat to="ch_…">']) assert.ok(local.includes(part), `local keeps ${part}`);
+  for (const part of ['## Getting it done', '## Writing', '## Where things are', '`<idle/>`', '<chat to="ID">']) assert.ok(local.includes(part), `local keeps ${part}`);
   assert.ok(local.includes('tools.call runs one by its name') && !cloud.includes('tools.call runs one by its name'), 'the lean line says where the deferred tools are');
   const unsure = "- Where I don't know, I say so and look it up, instead of guessing.";
   assert.ok(local.includes(unsure) && !cloud.includes(unsure), 'of How my mind works one line stays for a local model (Konrad 11.12.2026: a small model invents more)');
