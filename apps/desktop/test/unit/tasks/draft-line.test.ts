@@ -29,7 +29,7 @@ test('a draft is one hidden row: newer words replace older ones, a late older wr
   await f.add({ draft: true, clientId: 'd1', taskId: made.id, text: 'Call Anna /18:00\nabout the fair', seq: 3 });
   await f.add({ draft: true, clientId: 'd1', taskId: made.id, text: 'Call', seq: 2 });
   await f.add({ draft: true, clientId: 'd1', taskId: made.id, pieces: 2, seq: 4 });
-  const row = f.tasks.get(made.id)!;
+  const row = f.tasks.get(made.id, { drafts: true })!;
   assert.equal(row.notes, 'Call Anna /18:00\nabout the fair');
   assert.deepEqual(row.ledger.draft, { clientId: 'd1', seq: 4, pieces: 2, open: true });
   assert.equal(f.rows().length, 1);

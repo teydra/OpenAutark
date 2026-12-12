@@ -16,7 +16,7 @@
 
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Person } from '../../shared/model/people.ts';
-import { TASK_KINDS, type TaskFilter, type TaskStatus, type TaskView } from '../../shared/model/tasks.ts';
+import { TASK_KINDS, isDraft, type TaskFilter, type TaskStatus, type TaskView } from '../../shared/model/tasks.ts';
 import type { TaskPatch } from '../tasks/service.ts';
 import { formsOf } from '../secrets/capture.ts';
 import { MAX_DECLINE_REASON, declineAnswer } from '../tasks/decline.ts';
@@ -34,9 +34,13 @@ const STATUSES: readonly TaskStatus[] = ['open', 'waiting', 'done', 'dropped', '
 const MAX_NOTES = 50_000;
 const MAX_MINUTES = 24 * 60;
 
-function readable(ctx: HandlerContext, person: Person, taskId: string): TaskView {
-  const task = ctx.services.tasks.get(taskId);
-  if (!task || !readsTask(ctx.services.db, person.id, task)) notFound('Task', { taskId });
+/** A draft line (tasks/draft.ts) is its writer's own: no one else reads it – not even a CEO, who reads the company's other work. */
+const mine = (person: Person) => (task: TaskView): boolean => !isDraft(task) || task.createdBy === person.id;
+
+/** The task the person reads; `drafts`: their own draft line too (tasks.get – every other call here never takes a draft). */
+function readable(ctx: HandlerContext, person: Person, taskId: string, drafts?: true): TaskView {
+  const task = ctx.services.tasks.get(taskId, drafts ? { drafts } : undefined);
+  if (!task || !mine(person)(task) || !readsTask(ctx.services.db, person.id, task)) notFound('Task', { taskId });
   return task!;
 }
 
@@ -74,11 +78,11 @@ export function registerPersonTasks(table: HandlerTable): void {
   });
   table.addPerson('tasks.list', (params, ctx) => {
     const person = caller(ctx);
-    return ctx.services.tasks.list(filterOf(person, params)).filter((task) => readsTask(ctx.services.db, person.id, task)).map((task) => viewTaskFor(ctx.services, person.id, task));
+    return ctx.services.tasks.list(filterOf(person, params)).filter((task) => mine(person)(task) && readsTask(ctx.services.db, person.id, task)).map((task) => viewTaskFor(ctx.services, person.id, task));
   });
   table.addPerson('tasks.get', (params, ctx) => {
     const person = caller(ctx);
-    return viewTaskFor(ctx.services, person.id, readable(ctx, person, id(input(params))));
+    return viewTaskFor(ctx.services, person.id, readable(ctx, person, id(input(params)), true));
   });
   table.addPerson('tasks.create', async (params, ctx) => {
     const person = caller(ctx);
