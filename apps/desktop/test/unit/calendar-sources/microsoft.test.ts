@@ -212,30 +212,22 @@ test('a join URL in online goes into the place only; no online meeting is asked 
     'https://teams.microsoft.com/l/meetup-join/n', 'a native link comes first');
 });
 
-test('cancel with a reason uses /cancel with the comment when people are invited; else the plain delete', async () => {
+test('delete and cancel are disabled, even with a current ETag: Graph ignores the precondition', async () => {
   const { w, source } = await connected();
   const { fake, provider } = w;
   fake.add(timed('a', '2026-11-05', '10:00', '11:00'));
-  fake.add(timed('b', '2026-11-05', '12:00', '13:00'));
-  fake.add(timed('c', '2026-11-05', '14:00', '15:00'));
-  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), { reason: 'Sick, sorry' });
-  assert.deepEqual(fake.bodies('POST', '/me/events/a/cancel'), [{ comment: 'Sick, sorry' }]);
-  assert.equal(fake.events.has('a'), false);
-  await provider.remove(source, row('b', { meeting: { attendees: ['kim@example.com'] } }));
-  await provider.remove(source, row('c'), { reason: 'Nobody to tell' });
-  assert.deepEqual(fake.apiCalls().filter((call) => /\/me\/events\/[bc]\b/.test(call)), ['DELETE /me/events/b', 'DELETE /me/events/c'], 'no reason or no invited: DELETE as before');
-  await provider.remove(source, row('a', { meeting: { attendees: ['kim@example.com'] } }), { reason: 'again' }); // already gone: fine
+  const current = row('a', { etag: fake.events.get('a')!['@odata.etag'], meeting: { attendees: ['kim@example.com'] } });
+  await assert.rejects(provider.remove(source, current), { code: 'forbidden' });
+  await assert.rejects(provider.remove(source, current, { reason: 'Sick, sorry' }), { code: 'forbidden' });
+  assert.equal(fake.events.has('a'), true);
+  assert.equal(fake.apiCalls().some((call) => /^(DELETE |POST .*\/cancel)/.test(call)), false);
 });
 
-test('remove deletes the entry and a missing one counts as done; reply accepts or declines and tells the organizer', async () => {
+test('reply accepts or declines and tells the organizer', async () => {
   const { w, source } = await connected();
   const { fake, provider } = w;
-  fake.add(timed('a', '2026-11-05', '10:00', '11:00'));
   fake.add(timed('b', '2026-11-05', '12:00', '13:00'));
   fake.add(timed('c', '2026-11-05', '14:00', '15:00'));
-  assert.deepEqual(await provider.remove(source, row('a')), { calendarId: 'primary', upserts: [], removals: ['a'] });
-  assert.equal(fake.events.has('a'), false);
-  await provider.remove(source, row('a'));
   const accepted = await provider.reply(source, row('b'), 'accepted', 'See you');
   assert.deepEqual(fake.bodies('POST', '/me/events/b/accept'), [{ sendResponse: true, comment: 'See you' }]);
   assert.equal(accepted.upserts[0]!.meeting?.response, 'accepted');
@@ -364,4 +356,58 @@ test('every calendar of the account is read; the delta of the main one says "unc
   assert.equal(fake.bodies('POST', '/me/calendars/AAMk-team/events').length, 1);
   w.deps.rows.land(source, made);
   assert.deepEqual(held(), [`AAMk-team:${made.upserts[0]!.externalId}`, 'AAMk-team:t', 'primary:a'].sort());
+});
+
+test('a change refuses a version that moved on in Outlook; nothing is overwritten', async () => {
+  const { w, source } = await connected();
+  const { fake, provider } = w;
+  const made = await written(provider.put(source, { title: 'Call', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30') }));
+  const stale = row(made.externalId, { etag: 'W/"old"', title: 'Call', startAt: made.startAt, endAt: made.endAt });
+  await assert.rejects(provider.put(source, { title: 'Mine', startAt: made.startAt, endAt: made.endAt }, stale), { code: 'conflict' });
+  assert.equal(fake.events.get(made.externalId)!.subject, 'Call');
+  const patch = fake.calls.find((call) => call.method === 'PATCH')!;
+  assert.equal(patch.headers['if-match'], 'W/"old"');
+});
+
+test('a create that is tried again with its clientId makes one entry', async () => {
+  const { w, source } = await connected();
+  const meeting = { title: 'Once', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30') };
+  const first = await written(w.provider.put(source, meeting, undefined, { clientId: 'draft-1' }));
+  const again = await written(w.provider.put(source, meeting, undefined, { clientId: 'draft-1' }));
+  assert.equal(again.externalId, first.externalId);
+  assert.equal(w.fake.events.size, 1);
+});
+
+test('a series: all dates move in the zone it was made in, across the clock change; one date is changed alone', async () => {
+  const { w, source } = await connected();
+  const { fake, provider } = w;
+  const utc = (date: string, time: string) => ({ dateTime: `${date}T${time}:00.0000000`, timeZone: 'UTC' });
+  // 10:00 in Vienna every week: 08:00 UTC in summer time, 09:00 UTC after 25.10.
+  fake.add({ id: 'series', subject: 'Standup', originalStartTimeZone: 'W. Europe Standard Time', start: utc('2026-10-20', '08:00'), end: utc('2026-10-20', '09:00'), '@odata.etag': 'W/"m"' });
+  fake.add({ id: 'date-2', subject: 'Standup', seriesMasterId: 'series', start: utc('2026-10-27', '09:00'), end: utc('2026-10-27', '10:00'), '@odata.etag': 'W/"d"' });
+  const date = row('date-2', { seriesId: 'series', etag: 'W/"d"', title: 'Standup', startAt: w.vienna('2026-10-27', '10:00'), endAt: w.vienna('2026-10-27', '11:00') });
+  const landing = await provider.put(source, { title: 'Standup', startAt: w.vienna('2026-10-27', '09:00'), endAt: w.vienna('2026-10-27', '10:00') }, date, { scope: 'all' });
+  const [patch] = fake.bodies('PATCH', '/me/events/series');
+  assert.deepEqual(patch, {
+    start: { dateTime: '2026-10-20T09:00:00', timeZone: 'W. Europe Standard Time' },
+    end: { dateTime: '2026-10-20T10:00:00', timeZone: 'W. Europe Standard Time' }, isAllDay: false,
+  }, 'the wall time of the first date moves, so every date keeps it across the clock change');
+  assert.equal(fake.calls.find((call) => call.method === 'PATCH')!.headers['if-match'], 'W/"m"');
+  assert.deepEqual([landing.upserts.map((one) => one.externalId), landing.reread], [['date-2'], true]);
+  await assert.rejects(provider.put(source, { title: 'Standup', startAt: w.vienna('2026-10-28', '10:00'), endAt: w.vienna('2026-10-28', '11:00') }, date, { scope: 'all' }), { code: 'bad_request' });
+
+  // one date: only that instance is patched
+  await provider.put(source, { title: 'Standup, short', startAt: date.startAt, endAt: date.endAt }, date, { scope: 'this' });
+  assert.deepEqual(fake.bodies('PATCH', '/me/events/date-2'), [{ subject: 'Standup, short' }]);
+  assert.equal(fake.bodies('PATCH', '/me/events/series').length, 1);
+
+});
+
+test('a Teams meeting keeps its notes: new ones are refused, the rest can change', async () => {
+  const { w, source } = await connected();
+  const { fake, provider } = w;
+  const made = await written(provider.put(source, { title: 'Call', startAt: w.vienna('2026-11-04', '09:00'), endAt: w.vienna('2026-11-04', '09:30'), online: 'any' }));
+  const current = row(made.externalId, { title: 'Call', startAt: made.startAt, endAt: made.endAt, etag: made.etag, meeting: made.meeting });
+  await assert.rejects(provider.put(source, { title: 'Call', startAt: made.startAt, endAt: made.endAt, notes: 'new' }, current), { code: 'bad_request' });
+  assert.equal(fake.bodies('PATCH', `/me/events/${made.externalId}`).length, 0);
 });

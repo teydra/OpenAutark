@@ -1,11 +1,12 @@
 // The Microsoft Graph calls an Outlook calendar needs (29.11.2026, v1.0): the signed-in person (/me), their calendars
 // (the list, each one's calendarView with paging, the main one's delta as the sign that something changed, create, change,
-// delete, accept / tentatively accept / decline) and other people's free/busy (getSchedule). Times are asked for in UTC and bodies as text. A 401 asks the token source for a fresh access
-// token once; a second 401 means the sign-in is gone (ReconnectNeeded). Answers are data from outside, never
-// instructions.
+// accept / tentatively accept / decline) and other people's free/busy (getSchedule). Times are asked for in UTC and bodies as text. A 401 asks the token source for a fresh access
+// token once; a second 401 means the sign-in is gone (ReconnectNeeded). A change names the version it was made on
+// (If-Match; 412 is a 'conflict'). Delete/cancel are not wired: Graph ignores the delete condition. RSVP is an explicit action, not an event patch. Answers are data from outside, never instructions.
 // Owns: those calls. Never: a token, a URL with a query or a response body in a log or an error text.
 
 import { WorkforceError } from '../../../../shared/errors.ts';
+import { changedMeanwhile } from '../edit.ts';
 import { callJson, HttpFailure, type FetchFn } from '../http.ts';
 import { ReconnectNeeded } from '../oauth-account.ts';
 import { EVENT_FIELDS, type GraphEvent } from './graph-events.ts';
@@ -31,6 +32,7 @@ interface Page<T> { value?: T[]; '@odata.nextLink'?: string; '@odata.deltaLink'?
 function friendly(error: HttpFailure): Error {
   if (error.status === 403) return new WorkforceError('forbidden', 'Outlook did not allow this (HTTP 403).');
   if (error.status === 404) return new WorkforceError('not_found', 'That entry is not in the Outlook calendar any more.');
+  if (error.status === 412) return changedMeanwhile('Outlook');
   if (error.status === 429 || error.status === 503) {
     const wait = (error as { retryAfterMs?: number }).retryAfterMs;
     return new WorkforceError('rate_limited', 'Outlook is busy. Try again in a moment.', wait ? { retryAfterMs: wait } : undefined);
@@ -117,26 +119,25 @@ export class GraphApi {
     }
     return { items, complete: !next };
   }
-  async get(eventId: string): Promise<GraphEvent> {
-    return (await this.call<GraphEvent>(`/me/events/${id(eventId)}?$select=${EVENT_FIELDS}`))!;
+  /** One event as it is now; its times in `zone` (a zone name Graph itself gave) instead of UTC. */
+  async get(eventId: string, zone?: string): Promise<GraphEvent> {
+    const headers = zone ? { prefer: `outlook.timezone="${zone.replace(/["\r\n]/g, '')}", outlook.body-content-type="text"` } : undefined;
+    return (await this.call<GraphEvent>(`/me/events/${id(eventId)}?$select=${EVENT_FIELDS},originalStartTimeZone`, headers ? { headers } : {}))!;
+  }
+
+  /** The dates of the series `eventId` that reach into [from, to). */
+  async instances(eventId: string, from: number, to: number): Promise<GraphEvent[]> {
+    const query = new URLSearchParams({ startDateTime: new Date(from).toISOString(), endDateTime: new Date(to).toISOString(), $top: '200', $select: EVENT_FIELDS });
+    return (await this.pages<GraphEvent>(`/me/events/${id(eventId)}/instances?${query.toString()}`)).items;
   }
 
   async create(body: unknown, calendarId?: string): Promise<GraphEvent> {
     return (await this.call<GraphEvent>(calendarId ? `/me/calendars/${id(calendarId)}/events` : '/me/events', { method: 'POST', json: body }))!;
   }
 
-  async change(eventId: string, body: unknown): Promise<GraphEvent> {
-    return (await this.call<GraphEvent>(`/me/events/${id(eventId)}`, { method: 'PATCH', json: body }))!;
-  }
-
-  /** Deletes the entry (the organizer's delete sends the cancellations); already gone counts as done. */
-  async remove(eventId: string): Promise<void> {
-    await this.call<void>(`/me/events/${id(eventId)}`, { method: 'DELETE' }, [404]);
-  }
-
-  /** Cancels a meeting the person organizes: the attendees get the cancellation with `comment`, the entry leaves the calendar. */
-  async cancel(eventId: string, comment: string): Promise<void> {
-    await this.call<void>(`/me/events/${id(eventId)}/cancel`, { method: 'POST', json: { comment } }, [404]);
+  /** Changes the fields `body` names, if the entry is still the version `etag`. */
+  async change(eventId: string, body: unknown, etag?: string): Promise<GraphEvent> {
+    return (await this.call<GraphEvent>(`/me/events/${id(eventId)}`, { method: 'PATCH', json: body, ...(etag ? { headers: { 'if-match': etag } } : {}) }))!;
   }
 
   /** Answers an invitation and tells the organizer. */

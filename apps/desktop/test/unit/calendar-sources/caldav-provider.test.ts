@@ -54,7 +54,7 @@ const connect = async (fake: FakeCaldav, input: { address?: string; server?: str
   return { ...world, source, state: world.repo.state(source.id) };
 };
 
-const row = (item: { externalId: string; startAt: number; endAt: number; etag?: string; meeting?: CalendarEvent['meeting'] }) => item as unknown as CalendarEvent;
+const row = (item: { externalId: string; startAt: number; endAt: number; etag?: string; calendarId?: string; meeting?: CalendarEvent['meeting'] }) => item as unknown as CalendarEvent;
 
 test('iCloud by preset: principal on the preset host, the home on the account\'s partition host; only event calendars; the password goes to the vault', async () => {
   const fake = new FakeCaldav('icloud', { user: 'robin@icloud.com', address: 'robin@icloud.com' });
@@ -229,7 +229,7 @@ for (const style of ['icloud', 'nextcloud'] as const) {
     assert.equal(changed.meeting?.location, webex);
   });
 
-  test(`${style}: changing – GET, rewrite with SEQUENCE + 1, PUT If-Match; a change in between is a conflict; a series is refused`, async () => {
+  test(`${style}: changing – GET, rewrite with SEQUENCE + 1, PUT If-Match; a change in between is a conflict`, async () => {
     let touch: (path: string) => void = () => undefined;
     const fake = new FakeCaldav(style, { user: me, address: me });
     const { caldav, source, state } = await connect(fake, { address: me, server: `https://${fake.entry}` }, { beforePut: (path: string) => touch(path) });
@@ -262,13 +262,10 @@ for (const style of ['icloud', 'nextcloud'] as const) {
     await assert.rejects(caldav.put(source, { title: 'Again', startAt: vienna('2026-10-26', '11:00'), endAt: vienna('2026-10-26', '11:45') }, row({ ...changed })),
       { code: 'conflict', message: 'The entry changed meanwhile; read the calendar again.' });
 
-    fake.put(`${state.writeHref}series.ics`, EV.series);
-    await assert.rejects(caldav.put(source, { title: 'x', startAt: 1, endAt: 2 }, row({ externalId: 'weekly@x', startAt: 1, endAt: 2, meeting: { ref: `${state.writeHref}series.ics` } })),
-      { code: 'bad_request', message: 'This entry is part of a series; change it in the calendar app.' });
     await assert.rejects(caldav.put(source, { title: 'x', startAt: 1, endAt: 2 }, row({ externalId: 'a', startAt: 1, endAt: 2 })), { code: 'bad_request' });
   });
 
-  test(`${style}: removing – DELETE with If-Match; gone is fine; stale is a conflict; a series is refused`, async () => {
+  test(`${style}: removing – DELETE with If-Match; gone is fine; stale is a conflict`, async () => {
     const fake = new FakeCaldav(style, { user: me, address: me });
     const { caldav, source, state } = await connect(fake, { address: me, server: `https://${fake.entry}` });
     const made = entry(await caldav.put(source, { title: 'Gone soon', startAt: vienna('2026-10-26', '10:00'), endAt: vienna('2026-10-26', '10:30') }));
@@ -281,9 +278,62 @@ for (const style of ['icloud', 'nextcloud'] as const) {
     assert.equal(fake.calls.filter((item) => item.method === 'DELETE').at(-1)!.headers['if-match'], etag);
     assert.ok(!fake.resources.has(path));
     await caldav.remove(source, row({ ...made, etag })); // already gone
-    fake.put(`${state.writeHref}series.ics`, EV.series);
-    await assert.rejects(caldav.remove(source, row({ externalId: 'weekly@x', startAt: 1, endAt: 2, meeting: { ref: `${state.writeHref}series.ics` } })), { message: 'This entry is part of a series; change it in the calendar app.' });
-    assert.ok(fake.resources.has(`${state.writeHref}series.ics`));
+  });
+
+  test(`${style}: a series – one date gets an override, the whole series keeps its day, one date is an EXDATE, all of it is deleted`, async () => {
+    const fake = new FakeCaldav(style, { user: me, address: me });
+    const { caldav, source, state } = await connect(fake, { address: me, server: `https://${fake.entry}` });
+    const base = state.writeHref!;
+    const path = `${base}standup.ics`;
+    fake.put(path, crlf('BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', 'UID:standup@x', 'DTSTAMP:20261001T000000Z', 'DTSTART;TZID=Europe/Vienna:20261020T100000', 'DTEND;TZID=Europe/Vienna:20261020T104500',
+      'RRULE:FREQ=WEEKLY;UNTIL=20261110T090000Z', 'SUMMARY:Standup', 'END:VEVENT', 'END:VCALENDAR'));
+    const rows = async () => itemsOf(await caldav.read(source, RANGE)).filter((item) => item.meeting?.ref === path).sort((a, b) => a.startAt - b.startAt).map((item) => row({ ...item, calendarId: base }));
+    const text = () => fake.resources.get(path)!.text.replace(/\r\n /g, '');
+    const starts = async () => (await rows()).map((one) => one.startAt);
+    const at = (date: string, time: string) => vienna(date, time);
+    assert.deepEqual(await starts(), [at('2026-10-20', '10:00'), at('2026-10-27', '10:00')]);
+
+    // one date moves: it gets its own entry, the master stays
+    const second = (await rows())[1]!;
+    const moved = entry(await caldav.put(source, { title: 'Standup late', startAt: at('2026-10-27', '15:00'), endAt: at('2026-10-27', '15:45') }, second, { scope: 'this' }));
+    assert.equal(moved.startAt, at('2026-10-27', '15:00'));
+    assert.equal(moved.externalId, second.externalId, 'still the same date of the series');
+    assert.match(text(), /RECURRENCE-ID;TZID=Europe\/Vienna:20261027T100000\r\n/);
+    assert.match(text(), /RRULE:FREQ=WEEKLY;UNTIL=20261110T090000Z/);
+    assert.equal(fake.calls.filter((item) => item.method === 'PUT').at(-1)!.headers['if-match'], second.etag);
+
+    // all dates an hour earlier, on both sides of the clock change (25.10.); the moved one keeps its own time
+    const first = (await rows())[0]!;
+    await caldav.put(source, { title: 'Standup', startAt: at('2026-10-20', '09:00'), endAt: at('2026-10-20', '09:45') }, first, { scope: 'all' });
+    assert.match(text(), /DTSTART;TZID=Europe\/Vienna:20261020T090000\r\n/);
+    assert.match(text(), /DTEND;TZID=Europe\/Vienna:20261020T094500\r\n/);
+    assert.match(text(), /UNTIL=20261110T080000Z/, 'the end of the rule moves along');
+    assert.match(text(), /RECURRENCE-ID;TZID=Europe\/Vienna:20261027T090000\r\n/, 'the moved date still stands for that date');
+    assert.deepEqual(await starts(), [at('2026-10-20', '09:00'), at('2026-10-27', '15:00')]);
+
+    // a whole series keeps its day
+    await assert.rejects(caldav.put(source, { title: 'Standup', startAt: at('2026-10-21', '09:00'), endAt: at('2026-10-21', '09:45') }, (await rows())[0]!, { scope: 'all' }), { code: 'bad_request' });
+
+    // one date out: the rest of the series stays
+    const gone = await caldav.remove(source, (await rows())[1]!, { scope: 'this' });
+    assert.equal(gone.reread, true);
+    assert.match(text(), /EXDATE;TZID=Europe\/Vienna:20261027T090000\r\n/);
+    assert.ok(!/RECURRENCE-ID/.test(text()), 'its override is gone with it');
+    assert.deepEqual(await starts(), [at('2026-10-20', '09:00')]);
+
+    // all of it
+    await caldav.remove(source, (await rows())[0]!, { scope: 'all' });
+    assert.ok(!fake.resources.has(path));
+  });
+
+  test(`${style}: a create that is tried again with its clientId makes one entry`, async () => {
+    const fake = new FakeCaldav(style, { user: me, address: me });
+    const { caldav, source } = await connect(fake, { address: me, server: `https://${fake.entry}` });
+    const meeting = { title: 'Once', startAt: vienna('2026-10-26', '10:00'), endAt: vienna('2026-10-26', '10:30') };
+    const first = entry(await caldav.put(source, meeting, undefined, { clientId: 'draft-1' }));
+    const again = entry(await caldav.put(source, meeting, undefined, { clientId: 'draft-1' }));
+    assert.equal(again.externalId, first.externalId);
+    assert.equal(fake.resources.size, 1);
   });
 
   test(`${style}: answering an invitation – PARTSTAT on the person's ATTENDEE line, RSVP dropped; a decline leaves the calendar; no invitation is refused`, async () => {

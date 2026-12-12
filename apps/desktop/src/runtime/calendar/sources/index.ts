@@ -39,7 +39,7 @@ import { IcsCalendar } from './ics-provider.ts';
 import { isZone } from './ics-time.ts';
 import { MicrosoftCalendar } from './microsoft/index.ts';
 import type { Provider, ProviderDeps, SignInProvider } from './provider.ts';
-import { signInExpired, SourceWrites } from './writes.ts';
+import { signInExpired, SourceWrites, type PutChoice, type WriteChoice } from './writes.ts';
 import type { LoopbackServerFactory } from '../../apps/oauth/loopback.ts';
 import { publicSource, SourcesRepo, type SourceRecord } from './repo.ts';
 
@@ -126,8 +126,8 @@ export class CalendarSourcesImpl implements CalendarSources {
       },
       saved: () => this.sendLocal(),
       put: (ownerId, input, options) => this.put(ownerId, input, options),
-      remove: (rowId, reason) => this.drop(rowId, reason),
-      reply: (rowId, answer, comment) => this.answer(rowId, answer, comment),
+      remove: (rowId, reason, choice) => this.drop(rowId, reason, { ...choice, ownerId: HUMAN_ID }),
+      reply: (rowId, answer, comment, choice) => this.answer(rowId, answer, comment, { ...choice, ownerId: HUMAN_ID }),
     };
   }
 
@@ -325,21 +325,21 @@ export class CalendarSourcesImpl implements CalendarSources {
     if (kind === 'google') throw new WorkforceError('unavailable', AGENT_GOOGLE);
   }
 
-  private async put(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent> {
+  private async put(ownerId: string, input: MeetingInput, options?: PutChoice): Promise<CalendarEvent> {
     const row = await this.writes.put(ownerId, input, options);
     if (row.sourceId) this.reads.wrote(row.sourceId);
     return row;
   }
 
-  private async drop(rowId: string, reason?: string): Promise<void> {
+  private async drop(rowId: string, reason?: string, choice?: WriteChoice): Promise<void> {
     const source = this.sourceOf(rowId);
-    await this.writes.remove(rowId, reason);
+    await this.writes.remove(rowId, reason, choice);
     if (source) this.reads.wrote(source.id);
   }
 
-  private async answer(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined> {
+  private async answer(rowId: string, answer: MeetingReply, comment?: string, choice?: WriteChoice): Promise<CalendarEvent | undefined> {
     const source = this.sourceOf(rowId);
-    const row = await this.writes.reply(rowId, answer, comment);
+    const row = await this.writes.reply(rowId, answer, comment, choice);
     if (source) this.reads.wrote(source.id);
     return row;
   }

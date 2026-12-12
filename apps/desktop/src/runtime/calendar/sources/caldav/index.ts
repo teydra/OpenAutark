@@ -9,19 +9,19 @@
 // never changed or removed from here. The app password lives in the vault only.
 // Owns: the CalDAV Provider. Never: a password, a login header, an address or a response body in an error text or a log.
 
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { SYSTEM_ID, newId } from '../../../../shared/ids.ts';
 import { WorkforceError } from '../../../../shared/errors.ts';
 import type { CalendarEvent, CaldavInput, MeetingInput, MeetingReply, SourceCalendar } from '../../../../shared/model/calendar.ts';
 import type { SourceOccurrence } from '../apply.ts';
-import { stopsRead } from '../edit.ts';
+import { entryChanges, nearest, seriesMove, stopsRead } from '../edit.ts';
 import { readIcs, withJoinLink } from '../ics.ts';
 import type { CalendarStream, Landing, Provider, ProviderDeps, ProviderRead, PutOptions, ReadResult, SyncWindow, WriteOptions } from '../provider.ts';
 import type { DavObject, SourceRecord, SourceState } from '../repo.ts';
 import { secretVault, type TokenVault } from '../vault.ts';
 import { BODIES, Dav, multistatus, refusal, textAt } from './dav.ts';
 import { candidates, collections, defaultSrv, isEmail, presetServer, walk, type Found, type FoundCalendar, type SrvResolver } from './discover.ts';
-import { buildEvent, isSeries, rewriteEvent, setPartstat } from './ics-write.ts';
+import { buildEvent, changeDate, changeSeries, excludeDate, isSeries, rewriteEvent, setPartstat, type EventPatch } from './ics-write.ts';
 
 const DAY = 86_400_000;
 /** Days past the read window a read covers (so the window rolling on needs no new listing every day). */
@@ -30,7 +30,7 @@ const HORIZON_EXTRA_MS = 7 * DAY;
 const MULTIGET = 50;
 /** The request a calendar's cursor (its ctag) belongs to. */
 const QUERY = 'caldav:etags:v1';
-const SERIES = 'This entry is part of a series; change it in the calendar app.';
+const SERIES = 'This repeating entry cannot be changed here; change it in your calendar app.';
 const utc = (at: number) => new Date(at).toISOString().replace(/[-:]|\.\d{3}/g, '');
 
 export class CaldavCalendar implements Provider {
@@ -190,55 +190,90 @@ export class CaldavCalendar implements Provider {
     if (!row) {
       const calendarId = options.calendarId ?? state.writeHref;
       if (!calendarId) throw new WorkforceError('forbidden', this.cannotWrite(source)!);
-      const uid = `autark-${randomUUID()}`;
+      // a named clientId gives the UID, so a create that is tried again finds the entry it made
+      const uid = `autark-${options.clientId ? createHash('sha256').update(options.clientId).digest('hex').slice(0, 32) : randomUUID()}`;
       const ref = `${calendarId.replace(/\/?$/, '/')}${uid}.ics`;
       const text = buildEvent(input, uid, state.address, zone, now);
       const answer = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', 'if-none-match': '*' } });
+      if (answer.status === 412 && options.clientId) {
+        const made = await this.get(dav, state, ref);
+        return this.written(calendarId, made.text, input, ref, made.etag, state, zone);
+      }
       this.checkWrite(answer);
       return this.written(calendarId, text, input, ref, answer.etag, state, zone);
     }
     const ref = this.refFor(row);
     const entry = await this.get(dav, state, ref);
-    if (isSeries(entry.text)) throw new WorkforceError('bad_request', SERIES);
-    const text = rewriteEvent(entry.text, input, now, zone, state.address);
-    const answer = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', ...(entry.etag ? { 'if-match': entry.etag } : {}) } });
-    this.checkWrite(answer);
-    return this.written(row.calendarId ?? '', text, input, ref, answer.etag, state, zone);
+    const changes = entryChanges(input, row);
+    const patch: EventPatch = {
+      ...(changes.title !== undefined ? { title: changes.title } : {}), ...(changes.notes !== undefined ? { notes: changes.notes } : {}),
+      ...(changes.location !== undefined ? { location: changes.location } : {}), ...(changes.attendees ? { attendees: changes.attendees } : {}),
+    };
+    const times: EventPatch = changes.times ? { startAt: input.startAt, endAt: input.endAt, allDay: input.allDay } : {};
+    const series = isSeries(entry.text);
+    const text = !series ? rewriteEvent(entry.text, { ...patch, ...times }, now, zone, state.address)
+      : options.scope === 'all' ? changeSeries(entry.text, patch, changes.times ? seriesMove(row, input, zone, 'your calendar app') : undefined, now, zone, state.address)
+      : changeDate(entry.text, this.dateKey(row), row, { ...patch, ...times }, now, zone, state.address);
+    if (!text) throw new WorkforceError('bad_request', SERIES);
+    const etag = await this.replace(dav, state, ref, text, row.etag ?? entry.etag);
+    // one resource holds the whole series: its other dates carry the old version until they are read again
+    const one = series && options.scope !== 'all' ? row.externalId : undefined;
+    return { ...this.written(row.calendarId ?? '', text, input, ref, etag, state, zone, one), ...(series ? { reread: true } : {}) };
   }
 
-  async remove(source: SourceRecord, row: CalendarEvent, _options?: WriteOptions): Promise<Landing> {
+  /** Deletes the entry, or takes one date out of a series (an EXDATE on its master). */
+  async remove(source: SourceRecord, row: CalendarEvent, options: WriteOptions = {}): Promise<Landing> {
     const { dav, state } = await this.session(source);
     const ref = this.refFor(row);
     const gone: Landing = { calendarId: row.calendarId ?? '', upserts: [], removals: row.externalId ? [row.externalId] : [] };
-    let etag = row.etag;
+    let entry: { text: string; etag?: string };
     try {
-      const entry = await this.get(dav, state, ref);
-      if (isSeries(entry.text)) throw new WorkforceError('bad_request', SERIES);
-      etag ??= entry.etag;
+      entry = await this.get(dav, state, ref);
     } catch (error) {
       if (error instanceof WorkforceError && error.code === 'not_found') return gone; // gone already
       throw error;
     }
+    const etag = row.etag ?? entry.etag;
+    const series = isSeries(entry.text);
+    if (series && options.scope !== 'all') {
+      const text = excludeDate(entry.text, this.dateKey(row), this.d.s.clock.now(), this.d.zone());
+      if (!text) throw new WorkforceError('bad_request', SERIES);
+      await this.replace(dav, state, ref, text, etag);
+      return { ...gone, reread: true };
+    }
     const answer = await dav.send('DELETE', this.url(state, ref), { headers: etag ? { 'if-match': etag } : {} });
     if (answer.status !== 404 && answer.status !== 410) this.checkWrite(answer);
-    return gone;
+    return series && row.seriesId ? { ...gone, removals: [row.seriesId], reread: true } : gone;
   }
 
-  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, _comment?: string): Promise<Landing> {
+  async reply(source: SourceRecord, row: CalendarEvent, answer: MeetingReply, _comment?: string, options: WriteOptions = {}): Promise<Landing> {
     const { dav, state } = await this.session(source);
     const ref = this.refFor(row);
     const entry = await this.get(dav, state, ref);
+    if (options.scope === 'this' && isSeries(entry.text)) throw new WorkforceError('bad_request', 'This calendar answers a repeating invitation for all its dates.');
     const text = state.address ? setPartstat(entry.text, state.address, answer) : undefined;
     if (!text) throw new WorkforceError('bad_request', 'This entry is no invitation to the person.');
-    const put = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', ...(entry.etag ? { 'if-match': entry.etag } : {}) } });
-    this.checkWrite(put);
+    const etag = await this.replace(dav, state, ref, text, entry.etag);
     const calendarId = row.calendarId ?? '';
     const item = readIcs(text, row.startAt - DAY, row.endAt + DAY, this.d.zone(), state.address).occurrences.find((occurrence) => occurrence.externalId === row.externalId);
     if (!item) {
       if (answer === 'declined') return { calendarId, upserts: [], removals: row.externalId ? [row.externalId] : [] };
       throw new WorkforceError('unavailable', 'The answer was sent, but the entry could not be read back; read the calendar again.');
     }
-    return { calendarId, upserts: [{ ...item, ...(put.etag ? { etag: put.etag } : {}), meeting: { ...item.meeting, ref } }], removals: [], reread: true };
+    return { calendarId, upserts: [{ ...item, ...(etag ? { etag } : {}), meeting: { ...item.meeting, ref } }], removals: [], reread: true };
+  }
+
+  /** Stores `text` over the entry if it is still the version `etag` (else 'conflict'); the new version, when the server says it. */
+  private async replace(dav: Dav, state: SourceState, ref: string, text: string, etag: string | undefined): Promise<string | undefined> {
+    const answer = await dav.send('PUT', this.url(state, ref), { body: text, headers: { 'content-type': 'text/calendar; charset=utf-8', ...(etag ? { 'if-match': etag } : {}) } });
+    this.checkWrite(answer);
+    return answer.etag;
+  }
+
+  /** Which date of its series a row is. */
+  private dateKey(row: CalendarEvent): string {
+    if (!row.seriesKey) throw new WorkforceError('bad_request', SERIES);
+    return row.seriesKey;
   }
 
   /** The login and password for one source (the password comes from the vault at the last moment). */
@@ -275,9 +310,10 @@ export class CaldavCalendar implements Provider {
     throw refusal(status, 'The entry', retryAfter);
   }
 
-  /** The occurrence of the text just written, as the row will be. */
-  private written(calendarId: string, text: string, input: MeetingInput, ref: string, etag: string | undefined, state: SourceState, zone: string): Landing {
-    const item = readIcs(text, input.startAt - DAY, input.endAt + DAY, zone, state.address).occurrences[0];
+  /** The date of the text just written that was edited (`externalId`, else the one closest to the new time), as the row will be. */
+  private written(calendarId: string, text: string, input: MeetingInput, ref: string, etag: string | undefined, state: SourceState, zone: string, externalId?: string): Landing {
+    const dates = readIcs(text, input.startAt - DAY, input.endAt + DAY, zone, state.address).occurrences;
+    const item = dates.find((one) => one.externalId === externalId) ?? nearest(dates, input.startAt);
     if (!item) throw new WorkforceError('unavailable', 'The entry was saved, but could not be read back; read the calendar again.');
     return { calendarId, upserts: [{ ...item, ...(etag ? { etag } : {}), meeting: { ...item.meeting, ref } }], removals: [] };
   }

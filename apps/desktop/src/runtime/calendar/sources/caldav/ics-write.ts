@@ -1,12 +1,16 @@
 // Writing an ICS entry for a CalDAV server (29.11.2026): a new VCALENDAR with one VEVENT from a meeting input (RFC 5545
 // text escaping, 75-octet folding, CRLF), the line edits that change an existing entry in place (props replaced, SEQUENCE
-// + 1, everything else kept as the server has it) and the person's answer on their ATTENDEE line. Pure text in, text out.
-// Owns: these three writers and the series check. Never: I/O, a clock or a zone of its own, or a change to a nested
+// + 1, everything else kept as the server has it), the same for a series – one date of it (an override with its
+// RECURRENCE-ID, or an EXDATE) or all of them (the master; a new time of day moves EXDATEs and RECURRENCE-IDs along) –
+// and the person's answer on their ATTENDEE line. Pure text in, text out.
+// Owns: these writers and the series check. Never: I/O, a clock or a zone of its own, or a change to a nested
 // component (VALARM) of an entry.
 
 import type { MeetingInput, MeetingReply } from '../../../../shared/model/calendar.ts';
 import { addDays, wallOf } from '../../../../shared/text/when.ts';
-import { parseLine, unfold, type IcsProp } from '../ics-parse.ts';
+import { movedWall } from '../edit.ts';
+import { parseLine, readCalendar, unfold, type IcsProp } from '../ics-parse.ts';
+import { occurrenceKey, parseIcsTime, zoneOf } from '../ics-time.ts';
 
 const PRODID = '-//Autark//Calendar//EN';
 const ADDRESS = /^[^\s<>"',;:\\@]+@[^\s<>"',;:\\@]+$/;
@@ -88,9 +92,156 @@ function scope(text: string): { before: string[]; event: Scoped[]; after: string
 
 const join = (lines: readonly string[]) => `${lines.map(foldLine).join('\r\n')}\r\n`;
 
-/** Whether the entry is (part of) a series: an RRULE, RDATE or RECURRENCE-ID on a VEVENT. */
+/** Whether the entry is a series with its master: a VEVENT with an RRULE or RDATE (a lone exception is an entry of its own). */
 export function isSeries(text: string): boolean {
-  return unfold(text).some((line) => /^(?:RRULE|RDATE|RECURRENCE-ID)[;:]/i.test(line));
+  return unfold(text).some((line) => /^(?:RRULE|RDATE)[;:]/i.test(line));
+}
+
+/** The text's lines, each VEVENT (with what is nested in it) as one block. */
+type Segment = string | { event: string[] };
+
+function segments(text: string): Segment[] {
+  const out: Segment[] = [];
+  let block: string[] | undefined;
+  let depth = 0;
+  for (const line of unfold(text)) {
+    if (!line) continue;
+    if (!block) {
+      if (/^BEGIN:VEVENT\s*$/i.test(line)) block = [line]; else out.push(line);
+      continue;
+    }
+    block.push(line);
+    if (/^BEGIN:/i.test(line)) depth++;
+    else if (/^END:/i.test(line)) { if (depth === 0) { out.push({ event: block }); block = undefined; } else depth--; }
+  }
+  if (block) out.push(...block);
+  return out;
+}
+
+const textOf = (parts: readonly Segment[]) => join(parts.flatMap((part) => (typeof part === 'string' ? [part] : part.event)));
+
+/** A VEVENT's own property line `name` (not one of a VALARM in it). */
+function own(event: readonly string[], name: string): string | undefined {
+  let depth = 0;
+  for (const line of event.slice(1, -1)) {
+    if (/^BEGIN:/i.test(line)) depth++;
+    else if (/^END:/i.test(line)) depth--;
+    else if (depth === 0 && /^[^;:]*/.exec(line)![0].toUpperCase() === name) return line;
+  }
+  return undefined;
+}
+
+const patched = (event: readonly string[], patch: EventPatch, now: number, zone: string, me?: string): string[] =>
+  unfold(rewriteEvent(join(event), patch, now, zone, me)).filter(Boolean);
+
+/** What only the master carries: not copied onto the override of one date. */
+const MASTER_ONLY = /^(?:RRULE|RDATE|EXDATE|EXRULE|DTSTART|DTEND|DURATION|SEQUENCE)[;:]/i;
+
+/** Which date of the series a VEVENT replaces (undefined: it is the master). */
+function replaces(event: readonly string[], zone: string): string | undefined {
+  const line = own(event, 'RECURRENCE-ID');
+  const prop = line ? parseLine(line) : undefined;
+  const time = prop ? parseIcsTime(prop.value, prop.params, zone) : undefined;
+  return time ? occurrenceKey(time) : undefined;
+}
+
+const compactWall = (at: number, zone: string) => {
+  const { date, minutes } = wallOf(at, zone);
+  return `${date.replace(/-/g, '')}T${String(Math.floor(minutes / 60)).padStart(2, '0')}${String(minutes % 60).padStart(2, '0')}00`;
+};
+
+/** `name` for the date `key` of a series, written the way the master writes its DTSTART (date, UTC, a zone or floating). */
+function onSeries(name: string, master: readonly string[], key: string, zone: string): string {
+  if (key.length === 8) return `${name};VALUE=DATE:${key}`;
+  const start = parseLine(own(master, 'DTSTART') ?? '');
+  if (!start || /Z$/.test(start.value.trim())) return `${name}:${key}`;
+  const at = Date.parse(`${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6, 8)}T${key.slice(9, 11)}:${key.slice(11, 13)}:${key.slice(13, 15)}Z`);
+  const tzid = start.params.TZID;
+  return `${name}${tzid ? `;${param('TZID', tzid)}` : ''}:${compactWall(at, zoneOf(tzid, zone))}`;
+}
+
+function parsed(text: string, zone: string): { parts: Segment[]; master: { event: string[] }; zone: string } | undefined {
+  const parts = segments(text);
+  const master = parts.find((part): part is { event: string[] } => typeof part !== 'string' && !own(part.event, 'RECURRENCE-ID'));
+  return master ? { parts, master, zone: readCalendar(text, zone).zone } : undefined;
+}
+
+/** The series without its date `key`: an EXDATE on the master, and the override of that date gone. */
+export function excludeDate(text: string, key: string, now: number, zone: string): string | undefined {
+  const series = parsed(text, zone);
+  if (!series) return undefined;
+  const { parts, master } = series;
+  const exdate = onSeries('EXDATE', master.event, key, series.zone);
+  const kept = parts.filter((part) => typeof part === 'string' || part === master || replaces(part.event, series.zone) !== key);
+  const next = patched(master.event, {}, now, zone);
+  next.splice(next.length - 1, 0, exdate);
+  return textOf(kept.map((part) => (part === master ? { event: next } : part)));
+}
+
+/**
+ * The series with its date `key` changed: that date's override (made from the master when it has none) gets the patch.
+ * `date`: when the date is now.
+ */
+export function changeDate(text: string, key: string, date: { startAt: number; endAt: number; allDay?: boolean }, patch: EventPatch, now: number, zone: string, me?: string): string | undefined {
+  const series = parsed(text, zone);
+  if (!series) return undefined;
+  const { parts, master } = series;
+  const at = parts.findIndex((part) => typeof part !== 'string' && part !== master && replaces(part.event, series.zone) === key);
+  if (at >= 0) return textOf(parts.map((part, i) => (i === at ? { event: patched((part as { event: string[] }).event, patch, now, zone, me) } : part)));
+  let depth = 0;
+  const copy = master.event.filter((line) => {
+    if (/^BEGIN:/i.test(line) && !/^BEGIN:VEVENT/i.test(line)) depth++;
+    else if (/^END:/i.test(line) && !/^END:VEVENT/i.test(line)) { depth--; return true; }
+    return depth > 0 || !MASTER_ONLY.test(line);
+  });
+  copy.splice(1, 0, onSeries('RECURRENCE-ID', master.event, key, series.zone), ...timeLines(date.startAt, date.endAt, date.allDay, zone));
+  const override = { event: patched(copy, patch, now, zone, me) };
+  const after = parts.indexOf(master) + 1;
+  return textOf([...parts.slice(0, after), override, ...parts.slice(after)]);
+}
+
+/** How a whole series moves: its time of day by `minutes`, and how long each date now is. */
+export interface SeriesMove { minutes: number; length: number; days: number }
+
+/** The master with its own start moved and its new length, its EXDATEs, RDATEs and UNTIL moved along; in its own time form. */
+function movedMaster(event: readonly string[], move: SeriesMove): string[] {
+  const start = parseLine(own(event, 'DTSTART') ?? '');
+  if (!start) return [...event];
+  const value = start.value.trim();
+  const allDay = value.length === 8;
+  const first = allDay ? value : movedWall(value, move.minutes);
+  const end = allDay
+    ? addDays(`${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`, move.days).replace(/-/g, '')
+    : movedWall(first, Math.max(1, Math.round(move.length / 60_000)));
+  const shift = (line: string) => line.replace(/\d{8}T\d{6}Z?/g, (time) => movedWall(time, move.minutes));
+  let depth = 0;
+  return event.flatMap((line, i) => {
+    if (i > 0 && /^BEGIN:/i.test(line)) depth++;
+    else if (/^END:/i.test(line) && i < event.length - 1) { depth--; return [line]; }
+    if (depth > 0) return [line];
+    const name = /^[^;:]*/.exec(line)![0].toUpperCase();
+    const head = line.slice(0, line.length - (/:([^:]*)$/.exec(line)?.[1].length ?? 0));
+    if (name === 'DTSTART') return [`${head}${first}`, `${head.replace(/^DTSTART/i, 'DTEND')}${end}`];
+    if (name === 'DTEND' || name === 'DURATION') return [];
+    if (name === 'EXDATE' || name === 'RDATE') return [shift(line)];
+    if (name === 'RRULE') return [line.replace(/(UNTIL=)(\d{8}T\d{6}Z?)/i, (_, key, time) => `${key}${movedWall(time, move.minutes)}`)];
+    return [line];
+  });
+}
+
+/** The series with the patch on every date (master and overrides); `move`: a new time of day or length of the whole series. */
+export function changeSeries(text: string, patch: EventPatch, move: SeriesMove | undefined, now: number, zone: string, me?: string): string | undefined {
+  const series = parsed(text, zone);
+  if (!series) return undefined;
+  const { parts, master } = series;
+  return textOf(parts.map((part) => {
+    if (typeof part === 'string') return part;
+    const event = patched(part.event, patch, now, zone, me);
+    if (!move) return { event };
+    if (part === master) return { event: movedMaster(event, move) };
+    // an exception keeps its own time; which date it stands for moves with the series
+    return { event: event.map((line) => (/^RECURRENCE-ID[;:]/i.test(line) ? line.replace(/\d{8}T\d{6}Z?/g, (time) => movedWall(time, move.minutes)) : line)) };
+  }));
 }
 
 /** What `rewriteEvent` changes: an undefined field stays as it is; '' clears a text; the times change together (startAt and endAt). */

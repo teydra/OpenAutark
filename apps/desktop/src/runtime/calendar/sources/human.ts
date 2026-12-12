@@ -7,6 +7,7 @@
 import type { CalendarEvent, CalendarSource, MeetingInput, MeetingReply } from '../../../shared/model/calendar.ts';
 import type { CalendarSources } from '../../contracts/calendar.ts';
 import type { SyncWindow } from './provider.ts';
+import type { PutChoice, WriteChoice } from './writes.ts';
 
 export interface HumanCalendar {
   /** `viewer` has the calendar on screen at `range` (null: not on screen); `front`: the app just came to the front. */
@@ -15,9 +16,10 @@ export interface HumanCalendar {
   sync(id?: string): Promise<CalendarSource[]>;
   /** The person saved something in Autark's own calendar: it goes into Google now, not with the next read. */
   saved(): void;
-  put(ownerId: string, input: MeetingInput, options?: { rowId?: string; sourceId?: string }): Promise<CalendarEvent>;
-  remove(rowId: string, reason?: string): Promise<void>;
-  reply(rowId: string, answer: MeetingReply, comment?: string): Promise<CalendarEvent | undefined>;
+  /** A new entry, or a change of the one `choice.rowId` names ('conflict' when it moved on since `choice.rev`). */
+  put(ownerId: string, input: MeetingInput, choice?: PutChoice): Promise<CalendarEvent>;
+  remove(rowId: string, reason?: string, choice?: WriteChoice): Promise<void>;
+  reply(rowId: string, answer: MeetingReply, comment?: string, choice?: WriteChoice): Promise<CalendarEvent | undefined>;
 }
 
 /** The person's door of the sources service (undefined: not wired, or a stand-in without one). */

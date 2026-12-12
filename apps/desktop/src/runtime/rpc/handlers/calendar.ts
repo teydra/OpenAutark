@@ -8,8 +8,9 @@
 // and removed, no room (rooms are the owner's to connect), so the head of staff's free/busy sees their real appointments;
 // external agents have none. B-078 (D20): calendar.person (owner) – a person's
 // next days for their page, from their own linked PC (calendar.ask) or their rows here.
-// calendar.view and calendar.sync are the person's own (refused to every agent): they reach the person's door of the
-// connected calendars (sources/index.ts humanCalendar), the only way besides the schedule to Google's REST API. What that
+// calendar.view, calendar.sync and the changes of connected entries (calendar.write, calendar.delete, calendar.reply) are
+// the person's own (refused to every agent): they reach the person's door of the connected calendars (sources/index.ts
+// humanCalendar), the only way besides the schedule to Google's REST API. What that
 // door brought is the person's to see (calendar/agent-view.ts agentRows; Google's rule: an agent reads Google live through
 // Google's MCP, never from our cache): for an agent's session calendar.list leaves Google's rows out, calendar.move and
 // calendar.remove do not find them, calendar.person is refused (and rpc/server.ts keeps their events from it).
@@ -19,10 +20,10 @@
 import { HUMAN_ID } from '../../../shared/ids.ts';
 import { WorkforceError } from '../../../shared/errors.ts';
 import '../../../shared/api/methods-calendar.ts'; // the method shapes (module augmentation)
-import { CALENDAR_ADD_KINDS } from '../../../shared/model/calendar.ts';
+import { CALENDAR_ADD_KINDS, MEETING_LIMITS, MEETING_REPLIES, type MeetingInput } from '../../../shared/model/calendar.ts';
 import '../../contracts/calendar.ts';
 import type { CalendarService, CalendarSources } from '../../contracts/calendar.ts';
-import { bad, id, input, num, onlyKeys, optBool, optId, optNum, optOneOf, optText, text, type Obj } from '../params.ts';
+import { bad, id, input, num, oneOf, onlyKeys, optBool, optId, optNum, optOneOf, optStrings, optText, text, type Obj } from '../params.ts';
 import type { HandlerContext, HandlerTable } from '../table.ts';
 import { isPersonId, OWNER_ALIAS } from '../../../shared/model/people.ts';
 import '../../contracts/people.ts';
@@ -93,6 +94,26 @@ function icsUrl(o: Obj): string {
 }
 
 const label = (o: Obj) => optText(o, 'label', { max: 80 })?.trim() || undefined;
+
+/** A repeating entry's scope and the version the editor saw. */
+const choiceOf = (o: Obj) => {
+  const scope = optOneOf(o, 'scope', ['this', 'all'] as const);
+  const rev = optNum(o, 'rev', { min: 0 });
+  return { ...(scope ? { scope } : {}), ...(rev !== undefined ? { rev } : {}) };
+};
+
+/** An entry of a connected calendar as the person typed it (a field left out stays, an empty one is cleared). */
+function entryOf(o: Obj): MeetingInput {
+  const notes = optText(o, 'notes', { max: MEETING_LIMITS.notes, allowEmpty: true, multiline: true });
+  const location = optText(o, 'location', { max: MEETING_LIMITS.location, allowEmpty: true });
+  const attendees = optStrings(o, 'attendees', { maxItems: MEETING_LIMITS.attendees, max: MEETING_LIMITS.address });
+  const online = optText(o, 'online', { max: MEETING_LIMITS.joinUrl });
+  return {
+    title: text(o, 'title', { max: MEETING_LIMITS.title }), startAt: num(o, 'startAt', { min: 0 }), endAt: num(o, 'endAt', { min: 0 }),
+    ...(optBool(o, 'allDay') ? { allDay: true } : {}), ...(notes !== undefined ? { notes } : {}), ...(location !== undefined ? { location } : {}),
+    ...(attendees ? { attendees } : {}), ...(online ? { online } : {}),
+  };
+}
 
 export function register(table: HandlerTable): void {
   /** The connections whose calendar is on screen: one that closes takes its view with it. */
@@ -189,6 +210,48 @@ export function register(table: HandlerTable): void {
   } }, (params, ctx) => {
     const o = input(params);
     return saved(ctx, calendarOf(ctx).remove(findable(ctx, id(o)), HUMAN_ID));
+  });
+
+  table.add('calendar.write', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Owner: creates an entry in a connected calendar (sourceId, calendarId, a stable clientId), or changes the one `id` names as it was at `rev` (\'conflict\' when it changed since); `scope` \'all\': the whole series.',
+    properties: {
+      id: { type: ['string', 'null'], maxLength: 128 }, sourceId: { type: ['string', 'null'], maxLength: 128 }, calendarId: { type: ['string', 'null'], maxLength: 1024 },
+      clientId: { type: ['string', 'null'], maxLength: 100 }, scope: { type: 'string', enum: ['this', 'all', null] }, rev: { type: ['integer', 'null'], minimum: 0 },
+      title: { type: ['string', 'null'], maxLength: MEETING_LIMITS.title }, startAt: { type: ['integer', 'null'], minimum: 0 }, endAt: { type: ['integer', 'null'], minimum: 0 },
+      allDay: { type: ['boolean', 'null'] }, notes: { type: ['string', 'null'], maxLength: MEETING_LIMITS.notes }, location: { type: ['string', 'null'], maxLength: MEETING_LIMITS.location },
+      attendees: { type: ['array', 'null'], items: { type: 'string' }, maxItems: MEETING_LIMITS.attendees }, online: { type: ['string', 'null'], maxLength: MEETING_LIMITS.joinUrl },
+    },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    const rowId = optId(o, 'id');
+    const sourceId = optId(o, 'sourceId');
+    if (rowId) num(o, 'rev', { min: 0 });
+    const calendarId = optText(o, 'calendarId', { max: 1024 });
+    const clientId = optText(o, 'clientId', { max: 100 });
+    return personDoor(ctx).put(HUMAN_ID, entryOf(o), { ...choiceOf(o), ...(rowId ? { rowId } : {}), ...(sourceId ? { sourceId } : {}), ...(calendarId ? { calendarId } : {}), ...(clientId ? { clientId } : {}) });
+  });
+
+  table.add('calendar.delete', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Owner: deletes a connected calendar\'s entry as it was at `rev` (the organizer: cancels it, `reason` goes along where the calendar takes one); `scope` \'all\': the whole series.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, scope: { type: 'string', enum: ['this', 'all', null] }, rev: { type: ['integer', 'null'], minimum: 0 }, reason: { type: ['string', 'null'], maxLength: 500 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    num(o, 'rev', { min: 0 });
+    return personDoor(ctx).remove(id(o), optText(o, 'reason', { max: 500, multiline: true }), choiceOf(o));
+  });
+
+  table.add('calendar.reply', { agent: 'person', secure: true, params: {
+    type: 'object',
+    description: 'Owner: answers an invitation of a connected calendar; `scope` \'all\': every date of the series.',
+    properties: { id: { type: ['string', 'null'], maxLength: 128 }, answer: { type: 'string', enum: [...MEETING_REPLIES, null] }, scope: { type: 'string', enum: ['this', 'all', null] }, comment: { type: ['string', 'null'], maxLength: 500 } },
+    additionalProperties: false,
+  } }, (params, ctx) => {
+    const o = input(params);
+    return personDoor(ctx).reply(id(o), oneOf(o, 'answer', MEETING_REPLIES), optText(o, 'comment', { max: 500, multiline: true }), choiceOf(o));
   });
 
   // B-078 (D20): the owner opens a person's page and sees their next days (calendar/team.ts personCalendar).
