@@ -19,7 +19,7 @@ import { WorkforceError } from '../../../shared/errors.ts';
 import { DEFAULT_MINUTES, isLocalDate, LOCAL_SOURCE_ID, MEETING_LIMITS, MEETING_REPLIES, type CalendarEvent, type CalendarSource, type MeetingInput, type MeetingKind, type MeetingReply } from '../../../shared/model/calendar.ts';
 import { addDays, wallOf, wallTime } from '../../../shared/text/when.ts';
 import '../../contracts/calendar.ts';
-import { AGENT_GOOGLE_CHANGE, agentEntry, agentMayRead, agentMaySource, agentMustNotChange, agentRows, agentSource, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
+import { AGENT_GOOGLE_CHANGE, agentGoogleState, agentEntry, agentMayRead, agentMaySource, agentMustNotChange, agentRows, agentSource, spanText, turnPerson, UNTRUSTED_NOTE } from '../../calendar/agent-view.ts';
 import { addressOf, resolveMember, roomId, rooms, whoList, type Member } from '../../calendar/members.ts';
 import { freeTogether, membersBusy } from '../../calendar/team.ts';
 import { clockText, fullDateTime, profileZone } from '../../context/time.ts';
@@ -170,7 +170,7 @@ const connectCalendar = defineTool<{ action: 'list' | 'add_ics' | 'remove' | 'sy
       switch (args.action) {
         case 'list': {
           const known = rooms(ctx.services.db).map((room) => ({ id: room.id, name: room.name, sources: shown(sources.list(room.id)) }));
-          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: sources.google(), microsoft: sources.microsoft() });
+          return json({ sources: shown(sources.list(HUMAN_ID)), ...(known.length ? { rooms: known } : {}), google: agentGoogleState(sources.google()), microsoft: sources.microsoft() });
         }
         case 'add_ics': {
           if (!args.url?.trim()) return failure('Give url: the calendar\'s https ICS address.');

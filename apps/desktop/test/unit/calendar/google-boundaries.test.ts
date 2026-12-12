@@ -63,14 +63,14 @@ test('agentRows fails closed: only the app\'s own rows and known non-Google cale
   assert.deepEqual(own.map((row) => row.id).sort(), ['cev_google', 'cev_ics', 'cev_ms', 'cev_odd', w.todo.id].sort(), 'the person\'s view: every row of a calendar that is there');
   const all = [...own, w.sources.rows.calendar.get('cev_orphan')!]; // a row whose source is gone (the list does not show it; a caller could still hold it)
   assert.equal(all.length, own.length + 1);
-  assert.deepEqual(agentRows(w.s.db, all).map((row) => row.id).sort(), ['cev_ics', 'cev_ms', w.todo.id].sort(), 'Google, an unknown kind and a source that is not there stay out');
+  assert.deepEqual(agentRows(w.s.db, all).map((row) => row.id).sort(), ['cev_ms', w.todo.id].sort(), 'Google, an unknown kind and a source that is not there stay out');
   assert.deepEqual([agentMaySource(w.s.db, 'cal_ms'), agentMaySource(w.s.db, 'cal_google'), agentMaySource(w.s.db, 'cal_odd'), agentMaySource(w.s.db, 'cal_gone'), agentMaySource(w.s.db, 'local')], [true, false, false, false, true]);
   // the sources cannot be read: the app's own rows only
   const broken = { all: () => { throw new Error('db down'); }, get: () => { throw new Error('db down'); }, run: () => { throw new Error('db down'); } } as unknown as Db;
   assert.deepEqual(agentRows(broken, all).map((row) => row.id), [w.todo.id]);
   assert.equal(agentMustNotChange(broken, 'cal_ms'), true, 'a change is refused when the sources cannot be read');
   // changing: Google and an unknown kind are the person's; a link is not; an id that names nothing is the service's "not found"
-  assert.deepEqual(['cal_google', 'cal_odd', 'cal_ms', 'cal_ics', 'cal_gone'].map((id) => agentMustNotChange(w.s.db, id)), [true, true, false, false, false]);
+  assert.deepEqual(['cal_google', 'cal_odd', 'cal_ms', 'cal_ics', 'cal_gone'].map((id) => agentMustNotChange(w.s.db, id)), [true, true, false, true, false]);
 });
 
 test('an agent gets a Google calendar without its address or its error; a link and the person\'s own view keep theirs', (t) => {
@@ -82,8 +82,8 @@ test('an agent gets a Google calendar without its address or its error; a link a
   assert.equal('error' in seen, false);
   assert.doesNotMatch(JSON.stringify(seen), new RegExp(ADDRESS));
   const odd = agentSource({ kind: 'weird' as CalendarSource['kind'], label: 'Invented odd' });
-  assert.equal(odd.label, GOOGLE_AGENT_LABEL, 'a kind that is not known is named like Google');
-  assert.equal(agentSource({ kind: 'ics', label: 'Invented holidays' }).label, 'Invented holidays');
+  assert.equal(odd.label, 'Unverified calendar', 'a kind that is not known is named like Google');
+  assert.equal(agentSource({ kind: 'ics', label: 'Invented holidays' }).label, 'Unverified calendar');
 });
 
 test('a linked PC is never the person: no Google title or time in busy or list, for any link kind; its add stays out of Google', async (t) => {
@@ -100,10 +100,11 @@ test('a linked PC is never the person: no Google title or time in busy or list, 
       assert.ok(!answer.busy.some((one) => one.startAt === at(9)), `${from} ${op}: Google's time is not busy`);
       assert.ok(!answer.fixed.some((one) => one.startAt === at(9)));
       assert.ok(answer.busy.some((one) => one.startAt === at(11)), `${from} ${op}: another calendar's time still is`);
+      assert.ok(!answer.busy.some((one) => one.startAt === at(12)), 'unverified ICS time stays out');
       // an unknown source and an unknown kind: nothing either
       assert.ok(!answer.busy.some((one) => one.startAt === at(14) || one.startAt === at(15)), `${from} ${op}: no unknown source`);
       if (op === 'list' && from === 'dev_ceo') {
-        assert.deepEqual(answer.entries?.map((entry) => entry.title).sort(), ['Invented Outlook row', 'Invented link row', 'Invented own to-do'].sort());
+        assert.deepEqual(answer.entries?.map((entry) => entry.title).sort(), ['Invented Outlook row', 'Invented own to-do'].sort());
       } else assert.equal(answer.entries, undefined, `${from} ${op}: no entries`);
     }
   }
@@ -138,9 +139,12 @@ test('over RPC an agent\'s session sees no Google label and changes no Google ca
     const text = JSON.stringify(list);
     assert.doesNotMatch(text, new RegExp(`${ADDRESS}|${GOOGLE_ERROR}`), 'no address, no error text');
     assert.equal(list.find((one) => one.id === 'cal_google')?.label, GOOGLE_AGENT_LABEL);
-    assert.match(list.find((one) => one.id === 'cal_ics')?.label ?? '', /^Invented (holidays|link renamed)$/); // a link keeps its own label
+    assert.equal(list.find((one) => one.id === 'cal_ics')?.label, 'Unverified calendar');
+    assert.equal('lastSyncAt' in list.find((one) => one.id === 'cal_ics')!, false); // a link keeps its own label
     // staleness of Google is not said either (the list's staleSources)
     const view = await client.call<CalendarList>('calendar.list', w.range);
+    assert.ok(!view.staleSources.includes('cal_ics'));
+    assert.ok(!view.events.some((event) => event.id === 'cev_ics'));
     assert.ok(!view.staleSources.includes('cal_google') && !view.staleSources.includes('cal_odd') && !view.staleSources.includes('cal_gone'));
     // a change or a removal of a Google calendar (or an unknown kind): refused, nothing changed – also with an input flag claiming to be the owner
     for (const [method, params] of [['calendar.updateSource', { id: 'cal_google', label: 'Invented rename' }], ['calendar.updateSource', { id: 'cal_odd', visible: false }],
@@ -150,7 +154,7 @@ test('over RPC an agent\'s session sees no Google label and changes no Google ca
       assert.equal(refused.error?.message, AGENT_GOOGLE_CHANGE, 'it is this gate that refuses, not another');
     }
     const control = await client.request('calendar.updateSource', { id: 'cal_ics', label: 'Invented link renamed' }); // a link is not Google: this gate lets it pass
-    assert.notEqual(control.error?.message, AGENT_GOOGLE_CHANGE);
+    assert.equal(control.error?.message, AGENT_GOOGLE_CHANGE);
     for (const flag of [{ person: true }, { role: 'ceo' }, { owner: true }, { human: true }]) {
       const refused = await client.request('calendar.updateSource', { id: 'cal_google', label: 'Invented rename', ...flag });
       assert.ok(refused.error && refused.error.code !== undefined, `a flag changes nothing: ${JSON.stringify(flag)}`);
@@ -185,7 +189,7 @@ test('the agent tool calendar.connect shows no Google address or error and does 
   assert.equal(listed.error, false, listed.text);
   assert.doesNotMatch(listed.text, new RegExp(`${ADDRESS}|${GOOGLE_ERROR}`));
   assert.match(listed.text, new RegExp(GOOGLE_AGENT_LABEL));
-  assert.match(listed.text, /Invented holidays/);
+  assert.doesNotMatch(listed.text, /Invented holidays/);
   const removed = await run({ action: 'remove', sourceId: 'cal_google' });
   assert.equal(removed.error, true);
   assert.equal(removed.text, AGENT_GOOGLE_CHANGE);

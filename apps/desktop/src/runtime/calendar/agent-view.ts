@@ -49,7 +49,7 @@ export interface AgentEntry {
 const MAX_PEOPLE = 10;
 
 /** The kinds of connected calendar an agent may read rows of. Google is not one (its rows are the person's view only); a kind not named here is unknown, so it is not one either. */
-const AGENT_READABLE_KINDS: readonly CalendarSourceKind[] = ['ics', 'microsoft', 'caldav'];
+const AGENT_READABLE_KINDS: readonly CalendarSourceKind[] = ['microsoft', 'caldav'];
 
 /** What an agent's session is told a Google calendar is called: its own label is the account's address. */
 export const GOOGLE_AGENT_LABEL = 'Google calendar';
@@ -75,7 +75,7 @@ export const agentMayRead = (db: Db, row: { sourceId: string }): boolean => agen
 export const agentMaySource = (db: Db, sourceId: string): boolean => agentRows(db, [{ sourceId }]).length > 0;
 
 /** Said to an agent that asks to change or remove a Google calendar (a connected account is the person's own to change). */
-export const AGENT_GOOGLE_CHANGE = "A Google calendar is changed only by the person, in Settings › Calendar. An agent reads and writes Google through Google's Calendar MCP. Nothing was changed.";
+export const AGENT_GOOGLE_CHANGE = "This calendar is changed only by the person in Settings › Calendar. Nothing was changed.";
 
 /**
  * Whether an agent's request to change or remove connected calendar `sourceId` is refused: it is Google (or a kind this
@@ -92,9 +92,10 @@ export function agentMustNotChange(db: Db, sourceId: string): boolean {
 /** A connected calendar as an agent sees it: a Google one without its account's label (an address) and without its error text. */
 export function agentSource<T extends Pick<CalendarSource, 'kind' | 'label'>>(source: T): T {
   if (AGENT_READABLE_KINDS.includes(source.kind)) return source;
-  const masked = { ...source, label: GOOGLE_AGENT_LABEL } as T & { error?: string };
-  delete masked.error;
-  return masked;
+  // Do not expose provider-derived diagnostics, timestamps or labels for unverified sources.
+  const { kind } = source;
+  const id = (source as T & { id?: string }).id;
+  return { kind, ...(id === undefined ? {} : { id }), label: kind === 'google' ? GOOGLE_AGENT_LABEL : 'Unverified calendar' } as T;
 }
 
 /** "Sat 24 Oct 2026, 10:00–10:30" (both ends in full when they fall on different days). */
@@ -163,4 +164,9 @@ function noOutsider(db: Db | undefined, conversationId: string | undefined): boo
   } catch {
     return false;
   }
+}
+
+/** Account-level diagnostics can contain provider data; agents get only configuration flags. */
+export function agentGoogleState(state: { configured: boolean; connected: boolean }): { configured: boolean; connected: boolean } {
+  return { configured: state.configured, connected: state.connected };
 }

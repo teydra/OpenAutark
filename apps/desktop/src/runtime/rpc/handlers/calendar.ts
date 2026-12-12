@@ -35,7 +35,7 @@ import { humanCalendar, type HumanCalendar } from '../../calendar/sources/index.
 import { resolveMember, roomId } from '../../calendar/members.ts';
 import { personCalendar } from '../../calendar/team.ts';
 import { personOf } from '../actor.ts';
-import { AGENT_GOOGLE_CHANGE, agentMayRead, agentMaySource, agentMustNotChange, agentRows, agentSource } from '../../calendar/agent-view.ts';
+import { AGENT_GOOGLE_CHANGE, agentGoogleState, agentMayRead, agentMaySource, agentMustNotChange, agentRows, agentSource } from '../../calendar/agent-view.ts';
 
 const DAY_MS = 24 * 60 * 60_000;
 /** The widest window calendar.list answers (a month view plus its edges). */
@@ -302,7 +302,8 @@ export function register(table: HandlerTable): void {
     properties: {},
     additionalProperties: false,
   } }, (params, ctx) => {
-    return sourcesOf(ctx).google();
+    const state = sourcesOf(ctx).google();
+    return humanSession(ctx) ? state : agentGoogleState(state);
   });
 
   table.add('calendar.connectGoogle', { agent: 'accounts', secure: true, params: {
