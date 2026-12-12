@@ -288,6 +288,7 @@ function giveToTeam(t: TaskServiceImpl, before: Task, to: { kind: 'team'; team?:
     draft.assigneeKind = 'team';
     delete draft.assigneeId;
     draft.assignedBy = by;
+    if (isHumanActor(by) && !isHumanActor(draft.requester)) draft.requester = by; // a person who hands an agent's work on asks for it
     const givers = giversAfter(before, by);
     if (givers.length) draft.ledger = { ...draft.ledger, givers };
     if (isPaused(draft)) { draft.status = 'open'; delete draft.waitingOn; }
@@ -346,6 +347,7 @@ export function giveTask(t: TaskServiceImpl, id: string, to: Receiver, by: strin
     draft.assigneeKind = to.kind;
     if (to.kind === 'human' && !to.id) delete draft.assigneeId; else draft.assigneeId = receiver;
     draft.assignedBy = by;
+    if (isHumanActor(by) && !isHumanActor(draft.requester)) draft.requester = by; // a person who hands an agent's work on asks for it
     const givers = giversAfter(before, by);
     if (givers.length) draft.ledger = { ...draft.ledger, givers };
     if (isPaused(draft)) { draft.status = 'open'; delete draft.waitingOn; } // giving paused work moves it on

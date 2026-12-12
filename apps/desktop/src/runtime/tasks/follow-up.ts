@@ -1,5 +1,6 @@
 // A deadline on a wait is a one-shot follow-up, not an appointment or an automatic reopening. The one exception is a delayed
-// start (`opens`): nothing is awaited but the time itself, so the task opens then.
+// start (`opens`): nothing is awaited but the time itself, so the task opens then. A waiting task's look-again time is
+// waitingOn.until, with its owner's own words in waitingOn.note (tasks/wait-note.ts): one wake, not two.
 // Owns: the default deadline and the persisted one-shot delivery of dated waits. Never: ends a wait on something outside.
 import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import type { Task } from '../../shared/model/tasks.ts';
@@ -8,6 +9,7 @@ import { addDays, wallOf, wallTime } from '../../shared/text/when.ts';
 import { dayZone } from '../day/clock.ts';
 import { recoverDepends } from './depends.ts';
 import { tell } from './give.ts';
+import { holdsLook, isNoteOnce } from './wait-note.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { ownerOf } from '../../shared/model/tasks.ts';
 import { describeTask, taskRefs } from '../wakes/fresh.ts';
@@ -42,6 +44,11 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
     try {
       if (repair) recoverDepends(t, task);
       task = t.repo.get(id);
+      // a note once set before the task waited – or before one home – moves into the wait (tasks/wait-note.ts, via mutate)
+      if (repair && task && holdsLook(task) && s.scheduler?.list({ taskId: id, ownerId: task.assigneeId }).some(isNoteOnce)) {
+        t.emit(t.mutate(id, () => {}));
+        task = t.repo.get(id);
+      }
       const wait = task?.waitingOn;
       if (!task || task.status !== 'waiting' || !wait || wait.followedUp) continue;
       let at = wait.until;
@@ -68,7 +75,9 @@ export function followUpPass(t: TaskServiceImpl, here: (task: Task) => boolean, 
       const [first] = tasks;
       const single = tasks.length === 1;
       const words = 'Follow up on ' + tasks.map(describeTask).join('; '); // the person's card: its words now
-      const note = `Follow up on ${taskRefs(tasks.map((task) => ({ id: task.id, status: 'followup' as const })))}`; // an agent's wake: read again at delivery (wakes/fresh.ts)
+      const ref = (task: Task) => ({ id: task.id, status: 'followup' as const });
+      const own = tasks.flatMap((task) => (task.waitingOn?.note ? [`\n\nMy note on ${taskRefs([ref(task)])}: ${task.waitingOn.note.replace(/\n{2,}/g, '\n')}`] : [])); // one paragraph each (renderRefs)
+      const note = `Follow up on ${taskRefs(tasks.map(ref))}${own.join('')}`; // an agent's wake: read again at delivery (wakes/fresh.ts)
       // Record the delivery and the durable wake in the same SQLite transaction; a restart cannot enqueue it again.
       const marked = s.db.tx(() => {
         const changes = tasks.map((task) => t.mutate(task.id, (draft) => { draft.waitingOn = { ...draft.waitingOn!, followedUp: true }; }));

@@ -44,7 +44,7 @@ const SEAT = 'sync.seat';
 const IDS: Readonly<Record<string, readonly string[]>> = {
   conversations: ['created_by'],
   messages: ['author_id'],
-  tasks: ['created_by', 'assigned_by'],
+  tasks: ['created_by', 'assigned_by', 'requester'],
   agents: ['created_by', 'person_manager_id'], // 21.11.2026: on the person's PC their own personal manager is theirs ('human')
 };
 
@@ -301,6 +301,6 @@ export function theirMaker<T extends Unit>(db: Db, item: T, personId: string): T
   if (item.t !== 'tasks' || !item.row || db.get('SELECT 1 FROM tasks WHERE id = ?', [item.id])) return item;
   const known = (id: string) => id === HUMAN_ID || id === personId || Boolean(db.get('SELECT 1 FROM agents WHERE id = ?', [id]) ?? db.get('SELECT 1 FROM people WHERE id = ?', [id]));
   const row: Wire = { ...item.row };
-  for (const column of ['created_by', 'assigned_by']) if (typeof row[column] === 'string' && !known(row[column] as string)) row[column] = personId;
+  for (const column of ['created_by', 'assigned_by', 'requester']) if (typeof row[column] === 'string' && !known(row[column] as string)) row[column] = personId;
   return { ...item, row };
 }

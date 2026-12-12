@@ -24,6 +24,7 @@ import type { ConversationSettings } from '../../../shared/model/chat.ts';
 import type { NotesUpdated } from '../../../shared/model/notes.ts';
 import { json, type Db, type Row } from '../../db/database.ts';
 import { mayReadMessage, mayReadTask } from '../../people/access.ts';
+import { isHumanActor } from '../../../shared/model/people.ts';
 import { ConversationRepo } from '../../chat/conversation-repo.ts';
 import { isDefaultRoom, syncedRoomRow } from '../../chat/default-room.ts';
 import { MessageRepo, toMessage } from '../../chat/message-repo.ts';
@@ -41,6 +42,7 @@ import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { toTask } from '../../../shared/model/from-row.ts';
+import { requesterOf } from '../../../shared/model/tasks.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -236,6 +238,12 @@ const tasks: Table = {
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
+    // an older PC's row says no requester: ours stands (a person who gave an agent's own task on asks for it now, as in
+    // give.ts); a row new here is read with its quest
+    if (row.requester === undefined) {
+      const gave = current && task.assignedBy !== current.assignedBy && !isHumanActor(current.requester) && isHumanActor(task.assignedBy);
+      task.requester = current ? (gave ? task.assignedBy! : current.requester) : requesterOf(task, task.parentId ? repo.get(task.parentId) : undefined);
+    }
     if (current) repo.save(task, current.rev); else repo.insert(task, approvalClient(row));
     return Boolean(chat || parent);
   },

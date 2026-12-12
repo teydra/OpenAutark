@@ -143,7 +143,7 @@ test('a failing answer removes the secrets it added; a finished to-do\'s chat bl
   assert.equal(f.vault.list().length, 0, 'no orphaned copy');
 
   const owner = f.client(OWNER);
-  assert.deepEqual(await owner.call('blocks.state', ref), { state: null }, 'open while the to-do is open');
+  assert.deepEqual(await owner.call('blocks.state', ref), { state: null, taskId: todo.id }, 'open while the to-do is open; its row is named');
   await owner.call('tasks.finish', { id: todo.id, answer: { values: { user: 'ada', password: 'kept-pw' } } });
   const { state } = await owner.call<{ state: { answered?: boolean; summary?: string } }>('blocks.state', ref);
   assert.equal(state.answered, true, 'answered in the For-you list: the chat form does not invite a second entry');

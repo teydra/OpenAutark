@@ -118,7 +118,7 @@ export function mayReadMessage(db: Db, personId: string, chat: Pick<Conversation
   return Boolean(member && message.createdAt >= visibleFrom(chat, member.joinedAt));
 }
 
-type ReadableTask = Pick<Task, 'id' | 'parentId' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'assignedBy' | 'createdAt' | 'origin'>;
+type ReadableTask = Pick<Task, 'id' | 'parentId' | 'assigneeKind' | 'assigneeId' | 'createdBy' | 'assignedBy' | 'requester' | 'createdAt' | 'origin'>;
 
 /**
  * Tasks the person may read as a member (rebuild tasks P3, 30.11.2026 – a colleague reads a task by being in it): theirs,
@@ -127,7 +127,7 @@ type ReadableTask = Pick<Task, 'id' | 'parentId' | 'assigneeKind' | 'assigneeId'
  */
 export function mayReadTask(db: Db, personId: string, task: ReadableTask): boolean {
   if (task.assigneeKind === 'human' && task.assigneeId === personId) return true;
-  if (task.createdBy === personId || task.assignedBy === personId) return true;
+  if (task.createdBy === personId || task.assignedBy === personId || task.requester === personId) return true;
   return Boolean(db.get(
     'SELECT 1 FROM members WHERE conversation_id IN (?, ?) AND member_id = ? AND left_at IS NULL LIMIT 1',
     [task.id, task.parentId ?? task.id, personId],
@@ -155,12 +155,12 @@ const SAID_IN = `COALESCE(t.source, 'chat:' || t.conversation_id)`;
 /** SQL condition (alias t) for the tasks a person may read – the same rule as readsTask. */
 export function readableTasksSql(personId: string): { sql: string; params: string[] } {
   return {
-    sql: `((t.assignee_kind = 'human' AND t.assignee_id = ?) OR t.created_by = ? OR t.assigned_by = ?
+    sql: `((t.assignee_kind = 'human' AND t.assignee_id = ?) OR t.created_by = ? OR t.assigned_by = ? OR t.requester = ?
       OR EXISTS (SELECT 1 FROM members m WHERE m.conversation_id IN (t.id, COALESCE(t.parent_id, t.id)) AND m.member_id = ? AND m.left_at IS NULL)
       OR (EXISTS (SELECT 1 FROM people p WHERE p.id = ? AND p.status <> 'revoked' AND json_extract(p.scopes, '$.role') = 'ceo')
         AND CASE WHEN ${SAID_IN} LIKE 'chat:%' THEN EXISTS (SELECT 1 FROM conversations c WHERE c.id = substr(${SAID_IN}, 6) AND ${COMPANY_CHAT} AND t.created_at >= ${COMPANY_SINCE})
           ELSE NOT (t.assignee_kind = 'human' AND COALESCE(t.assignee_id, '${HUMAN_ID}') = '${HUMAN_ID}') END))`,
-    params: [personId, personId, personId, personId, personId],
+    params: [personId, personId, personId, personId, personId, personId],
   };
 }
 

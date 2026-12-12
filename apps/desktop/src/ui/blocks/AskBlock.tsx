@@ -3,6 +3,8 @@
 // chat what the block asked (the person's own line below carries what they picked, B-076).
 // 04.12.2026 (A3 rule 4): no `bare` variant – an ask away from its message is drawn by AskCard.tsx (who asks, the whole
 // question, its context), which hands this shell the block without what the card already says and words its own receipt.
+// Rebuild C (12.12.2026): a chat block with a to-do is drawn and answered from that row (its widget, its time) – the
+// message's copy only stands until the row is read.
 // Owns: submit flow (busy, error toast, receipt), the answered state per block, Snooze only
 // where a to-do stands behind the widget (blocks/snooze.ts), and beside a permission ask's answers "Switch to Trust
 // AI" (settings/trust-switch.tsx draws it, only where Secure mode alone holds the step) – behind the choice's "More"
@@ -16,7 +18,9 @@ import { TrustSwitch } from '../settings/trust-switch.tsx';
 import { toastError } from '../lib/toasts.ts';
 import { pushToast } from '../lib/toasts.ts';
 import { time } from '../lib/format.ts';
-import { askedText, noteAnswered, receiptFor, submitAnswer, submitSnooze, targetKey, useAnswered } from './ask.ts';
+import { isFinished, shownWidget } from '../../shared/model/tasks.ts';
+import { useTask } from '../tasks/task-cache.ts';
+import { askedText, noteAnswered, receiptFor, rowOf, submitAnswer, submitSnooze, targetKey, useAnswered } from './ask.ts';
 import type { AskTarget } from './ask.ts';
 import { ASK_WIDGETS } from './registry.tsx';
 import { clearDrafts } from './host.ts';
@@ -34,8 +38,14 @@ export interface AskBlockProps {
 }
 
 export function AskBlock(props: AskBlockProps) {
-  const { block, target } = props;
-  const receipt = useAnswered(target);
+  const answeredText = useAnswered(props.target);
+  const rowId = rowOf(props.target);
+  const row = useTask(rowId);
+  // The row is the ask's home: its widget and time are drawn, and the answer goes to it.
+  const fromRow = props.target.kind === 'block' && row?.widget && row.messageId === props.target.messageId ? row : undefined;
+  const block = fromRow ? shownWidget(fromRow)! : props.block;
+  const target: AskTarget = fromRow && props.target.kind === 'block' ? { ...props.target, kind: 'task', taskId: fromRow.id } : props.target;
+  const receipt = answeredText ?? (fromRow && isFinished(fromRow.status) ? fromRow.result?.summary ?? 'Answered' : undefined);
   const [busy, setBusy] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
   const key = targetKey(target);

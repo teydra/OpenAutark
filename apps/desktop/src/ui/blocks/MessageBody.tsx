@@ -3,6 +3,7 @@
 // message streams, every part except the tail keeps its identity, so only the tail re-renders.
 // A later agent or system block with the same `id` in the chat supersedes an earlier one ("Updated below").
 // The person's answer line to an ask block (kind 'answer') keeps its line breaks.
+// An ask's line (meta.ask) has its to-do's widget under its text – drawn from the row, which holds it (Rebuild C).
 // The body names its author (`data-author`), so a path clicked in it opens on that agent's home PC first (B-081).
 // Owns: part → renderer mapping, skeletons and "Couldn't display" fallbacks.
 // Never: renders raw HTML (markdown.tsx sanitizes), makes agent blocks binding, runs ```app
@@ -10,11 +11,15 @@
 
 import { memo } from 'preact/compat';
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { isFinished, shownWidget } from '../../shared/model/tasks.ts';
 import { specFor } from '../../shared/blocks/catalog.ts';
 import type { UiBlock } from '../../shared/blocks/catalog.ts';
 import { parseMessage, repairStreamingTail } from '../../shared/blocks/parse.ts';
 import type { Part } from '../../shared/blocks/parse.ts';
 import type { Message } from '../../shared/model/chat.ts';
+import { Icon } from '../lib/ui.tsx';
+import { useTask } from '../tasks/task-cache.ts';
+import { shownBlock } from './ask.ts';
 import { AppFrame } from './AppFrame.tsx';
 import { AskBlock } from './AskBlock.tsx';
 import { Boundary } from './Boundary.tsx';
@@ -150,6 +155,22 @@ const PartView = memo(PartViewInner, (a, b) => a.part === b.part
   && a.message.id === b.message.id && a.message.state === b.message.state
   && a.message.seq === b.message.seq && a.message.authorKind === b.message.authorKind);
 
+/** The widget of the to-do an ask's line names – its question and notes are the line's text; answered: one quiet word. */
+function RowAsk(props: { taskId: string; messageId: string }) {
+  const task = useTask(props.taskId);
+  if (!task?.widget || task.messageId !== props.messageId) return null; // gone, or a later line holds it now
+  if (isFinished(task.status)) {
+    return (
+      <div class="ask-receipt" role="status">
+        <Icon name="check-circle" size={16} />
+        <span>{task.status === 'dropped' ? 'Dropped' : 'Answered'}</span>
+      </div>
+    );
+  }
+  const block = shownBlock(shownWidget(task)!, { question: task.title, context: task.notes });
+  return <AskBlock block={block} target={{ kind: 'task', taskId: task.id }} authorId={task.createdBy} />;
+}
+
 // ------------------------------------------------------------------ the body
 
 export function MessageBody(props: { message: Message }) {
@@ -172,6 +193,9 @@ export function MessageBody(props: { message: Message }) {
   return (
     <div class="message-body" data-author={message.authorId}>
       {parts.map((part, i) => <PartView key={i} part={part} message={message} />)}
+      {message.meta?.ask && (message.authorKind === 'agent' || message.authorKind === 'system') && (
+        <Boundary><RowAsk taskId={message.meta.ask} messageId={message.id} /></Boundary>
+      )}
     </div>
   );
 }

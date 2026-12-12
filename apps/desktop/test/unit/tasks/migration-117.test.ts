@@ -16,6 +16,7 @@ const T = 1_790_000_000_000;
 function at116() {
   const db = new Db(':memory:');
   migrate(db, { until: 116 });
+  db.exec('ALTER TABLE tasks ADD COLUMN requester TEXT'); // today's TaskRepo writes it (migration 140)
   const chat = (id: string, title: string, space: string | null) => db.run(
     `INSERT INTO conversations (id, title, space_id, created_by, created_at, updated_at) VALUES (?, ?, ?, 'human', ?, ?)`, [id, title, space, T, T]);
   let seq = 0;
@@ -24,7 +25,7 @@ function at116() {
   const repo = new TaskRepo(db);
   /** A row as a build before 117 stored it: its chat, no space of its own (the chat's), no origin. */
   const old = (id: string, extra: Partial<Task> & { ledger?: Task['ledger'] } = {}, clientId?: string) => {
-    repo.insert({ id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human', priority: 0, ledger: {}, sort: 0, rev: 0, createdAt: T, updatedAt: T, ...extra }, clientId);
+    repo.insert({ id, kind: 'todo', title: id, notes: '', status: 'open', assigneeKind: 'agent', assigneeId: 'ag_ava', createdBy: 'human', requester: 'human', priority: 0, ledger: {}, sort: 0, rev: 0, createdAt: T, updatedAt: T, ...extra }, clientId);
     db.run('UPDATE tasks SET space_id = NULL, source = NULL, source_label = NULL WHERE id = ?', [id]);
     if (extra.origin) db.run('UPDATE tasks SET source = ?, source_label = ? WHERE id = ?', [extra.origin.source, extra.origin.label, id]);
   };

@@ -45,7 +45,7 @@ function focusOf(row: Row): Task {
   return open.find((part) => part.status === 'open') ?? open[0] ?? row.task;
 }
 
-/** The row's state: waits for the person's click on a permission card (above all – the card is the way on), running now (whose part), its wait (a part's for a task the person leads), "after <task>", a wait for an AI model, done, else open. */
+/** The row's state: waits for the person's click on a permission card (above all – the card is the way on), running now (whose part), its wait (a part's for a task the person leads), a wait for an AI model, done, else open. */
 function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): string {
   const { task } = row;
   const zone = dayZone.value;
@@ -57,8 +57,6 @@ function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): strin
   if (row.running) return `${doerName(row.who)} is on it`;
   const waiting = waitingLine(focus, agentName, now, zone);
   if (waiting) return `${waiting.replace(/^Waiting on/, 'waits on')}${whose}`;
-  const before = (focus.dependsOn ?? []).map((id) => index.get(id)).find((other) => other && other.status !== 'done' && other.status !== 'dropped');
-  if (before) return `after ${before.title}${whose}`;
   if (focus.assigneeKind === 'agent' && heldTask(focus)) return `waits for an AI model${whose}`;
   return focus.assigneeKind === 'team' ? 'Autark picks its owner' : focus === task ? 'open' : `${doerName(doerOf(focus))} has ${excerpt(focus.title, 60)}`;
 }
@@ -68,7 +66,7 @@ function stateOf(row: Row, index: ReadonlyMap<string, Task>, now: number): strin
 function RowFacts(props: { row: Row; now: number; noCreated?: boolean }) {
   const task = focusOf(props.row);
   const parts = questProgress(props.row.parts);
-  const { done, total } = planProgress(task.ledger?.plan);
+  const { done, total } = planProgress(task.ledger?.checklist);
   const age = task.status === 'done' || task.status === 'dropped' ? undefined : ageOf(task, props.now, dayZone.value);
   const created = props.noCreated ? undefined : age?.created;
   if (!parts.total && !total && !created && !age?.stuck) return null;

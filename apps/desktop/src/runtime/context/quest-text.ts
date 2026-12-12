@@ -24,6 +24,7 @@ import { stuckOf, type Stuck } from '../../shared/model/task-stuck.ts';
 import { excerpt } from '../../shared/text/chat-names.ts';
 import { giverOf, namesFor, waitWords, type NoteNames } from '../tasks/names.ts';
 import { relatedWork } from '../tasks/related.ts';
+import { pendingLook } from '../tasks/wait-note.ts';
 import { dayName, dueText, todoWhen } from './time.ts';
 import { checklistSuffix, taskAge, renderTask } from './task-text.ts';
 
@@ -99,17 +100,19 @@ export interface NextNote { at: number; ownerId: string }
 /**
  * The next running reminder about any of `ids` (a quest and its to-dos), whoever set it (27.11.2026: tasks.list who=all,
  * search and the id view printed "no next note" while a note stood on the quest – they read no note, the live head only
- * the reader's own). One reading for every view; undefined when none runs.
+ * the reader's own). One reading for every view; undefined when none runs. A waiting task's look (tasks/wait-note.ts) counts.
  */
-export function nextNoteOn(s: Partial<Pick<RuntimeServices, 'scheduler'>>, ids: readonly string[]): NextNote | undefined {
+export function nextNoteOn(s: Partial<Pick<RuntimeServices, 'scheduler' | 'tasks'>>, ids: readonly string[]): NextNote | undefined {
   let next: NextNote | undefined;
   for (const id of new Set(ids)) {
     let found: Schedule[] = [];
-    try { found = s.scheduler?.list({ taskId: id }) ?? []; } catch { found = []; }
-    for (const schedule of found) {
-      if (schedule.kind !== 'reminder' || schedule.taskId !== id || !schedule.active || schedule.nextAt === undefined) continue;
-      if (!next || schedule.nextAt < next.at) next = { at: schedule.nextAt, ownerId: schedule.ownerId };
-    }
+    let task: TaskView | undefined;
+    try { found = s.scheduler?.list({ taskId: id }) ?? []; task = s.tasks?.get(id); } catch { /* unreadable: what was found */ }
+    const times = found.filter((schedule) => schedule.kind === 'reminder' && schedule.taskId === id && schedule.active && schedule.nextAt !== undefined)
+      .map((schedule) => ({ at: schedule.nextAt!, ownerId: schedule.ownerId }));
+    const look = task ? pendingLook(task) : undefined;
+    if (look && task?.assigneeId) times.push({ at: look.at, ownerId: task.assigneeId });
+    for (const time of times) if (!next || time.at < next.at) next = time;
   }
   return next;
 }

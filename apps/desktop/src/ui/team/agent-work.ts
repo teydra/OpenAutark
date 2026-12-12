@@ -56,11 +56,11 @@ export function activeTasks<T extends Listed>(list: readonly T[], agentId: strin
   };
 }
 
-/** A plan's progress, "2 of 5 steps" ("✓ " marks a done step, tasks.update plan); undefined without a plan. */
-export function planProgress(plan: readonly string[] | undefined): string | undefined {
-  if (!plan?.length) return undefined;
-  const done = plan.filter((line) => line.startsWith('✓')).length;
-  return `${done} of ${plan.length} ${plan.length === 1 ? 'step' : 'steps'}`;
+/** A checklist's progress, "2 of 5 steps"; undefined without one. */
+export function planProgress(items: readonly { done: boolean }[] | undefined): string | undefined {
+  if (!items?.length) return undefined;
+  const done = items.filter((item) => item.done).length;
+  return `${done} of ${items.length} ${items.length === 1 ? 'step' : 'steps'}`;
 }
 
 type Placed = Pick<Task, 'id' | 'kind' | 'parentId' | 'status' | 'title'>;

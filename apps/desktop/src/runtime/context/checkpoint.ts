@@ -76,10 +76,10 @@ export function buildCheckpoint(services: RuntimeServices, input: { agentId: str
     if (piece.status === 'done') verified.push(`Piece done: ${excerpt(piece.title, 160)}${piece.result?.summary ? ` – ${excerpt(piece.result.summary, 160)}` : ''}`);
     else if (piece.status !== 'dropped') open.push(`Piece: ${excerpt(piece.title, 160)}${piece.status !== 'open' ? ` (${piece.status})` : ''}`);
   }
-  const plan = task.ledger?.plan ?? [];
-  for (const line of plan) {
-    if (line.startsWith('✓')) verified.push(`Plan done: ${excerpt(line.replace(/^✓\s*/, ''), 160)}`);
-    else open.push(`Plan: ${excerpt(line, 160)}`);
+  const items = task.ledger?.checklist ?? [];
+  for (const item of items) {
+    if (item.done) verified.push(`Plan done: ${excerpt(item.text, 160)}`);
+    else open.push(`Plan: ${excerpt(item.text, 160)}`);
   }
   if (task.result) {
     verified.push(`Result (${task.result.verification.replace(/_/g, ' ')}): ${excerpt(task.result.summary, 300)}`);
@@ -91,7 +91,7 @@ export function buildCheckpoint(services: RuntimeServices, input: { agentId: str
   if (human && human.createdAt >= task.createdAt) open.push(`Latest request in the chat: ${excerpt(human.body, 300)}`);
 
   const ledger = task.ledger ?? {};
-  const firstOpenLine = plan.find((line) => !line.startsWith('✓'));
+  const firstOpenLine = items.find((item) => !item.done)?.text;
   let next: string;
   if (done) next = task.status === 'done' ? 'Report the result and set up follow-ups.' : 'Nothing – the task was dropped.';
   else if (task.waitingOn) next = `Check whether this is resolved: ${excerpt(task.waitingOn.why, 160)}.`;

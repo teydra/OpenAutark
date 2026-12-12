@@ -7,7 +7,8 @@
 // minute per block.
 // Owns: param checks, the per-block event rate limit, block-state storage (kv 'block_state');
 // an ask block without stored state reads as answered once its to-do is finished (another
-// device, a reload), so the chat does not offer it again.
+// device, a reload), so the chat does not offer it again. blocks.state also names a block's
+// to-do (taskId): the chat then draws the widget from that row, its one home (Rebuild C).
 // Secret form fields of an answer are stored in the vault and replaced by handles first
 // (secrets/capture.ts, PM6) – refused on a connection that is not secure.
 // People have no blocks.* variant.
@@ -122,7 +123,8 @@ export function register(table: HandlerTable): void {
       kv.set(STATE_NS, key, o.state, ctx.services.clock.now());
       return { state: o.state };
     }
-    return { state: kv.get<unknown>(STATE_NS, key) ?? answeredState(ctx.services, message, blockIndex) ?? null };
+    const todo = blockTodo(ctx.services, messageId, blockIndex);
+    return { state: kv.get<unknown>(STATE_NS, key) ?? answeredState(ctx.services, message, blockIndex) ?? null, ...(todo ? { taskId: todo.id } : {}) };
   });
 
   table.add('blocks.appHtml', { agent: 'open', params: {

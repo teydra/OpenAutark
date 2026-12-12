@@ -15,7 +15,7 @@ import { openTask } from './jump.ts';
 import { recipientPeople } from './recipient-people.ts';
 
 export function PlanSummary(props: { task: Task }) {
-  const { done, total, next } = planProgress(props.task.ledger.plan);
+  const { done, total, next } = planProgress(props.task.ledger.checklist);
   if (!total) return null;
   return <span class="task-plan-summary" title={next ? `Next step: ${next}` : undefined}>☑ {done}/{total}{next ? ` · ${next}` : ''}</span>;
 }

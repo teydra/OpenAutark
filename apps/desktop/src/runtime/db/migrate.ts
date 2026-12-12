@@ -36,12 +36,13 @@ import { sql as planVoiceOn } from './migrations/134-plan-voice-on.ts';
 import { sql as agentLook } from './migrations/135-agent-look.ts';
 import { sql as creditOwner } from './migrations/137-credit-owner.ts';
 import { sql as syncUnitsLogical } from './migrations/138-sync-units-logical.ts';
+import { run as oneHomePerFact } from './migrations/140-one-home.ts';
 
 /**
  * Versions are applied in list order: keep the list in ascending version order and never edit a
  * shipped entry. Only the highest applied version is recorded (`meta.schema`), and a listed version
  * at or below a profile's recorded one is never applied there – so a new migration always takes a
- * number above the highest one used so far (138 now).
+ * number above the highest one used so far (140 now).
  */
 export interface Migration {
   version: number;
@@ -94,6 +95,7 @@ const AFTER_BASELINE: Migration[] = [
   { version: 135, name: 'agent-look', sql: agentLook }, // 09.12.2026 faces & voices: agents.look – the agent's own look line
   { version: 137, name: 'credit-owner', sql: creditOwner },
   { version: 138, name: 'sync-units-logical', sql: syncUnitsLogical }, // 23.1.110: sync_units.l – a version's logical time (stamp.ts compareVersions)
+  { version: 140, name: 'one-home', run: oneHomePerFact }, // 12.12.2026 Rebuild C step 1: task rows keep each fact once (requester, waiting_on.ids, at, checklist)
 ];
 
 export const SCHEMA_VERSION = AFTER_BASELINE[AFTER_BASELINE.length - 1].version;

@@ -6,7 +6,7 @@
 //    outage (a usage limit, no model or account) plans nothing here – Einfach-Runde 2 point 3: the turn's own wake goes
 //    back and the dispatcher's gate holds it until an account can run it (agents/dispatch-runs.ts, agents/dispatch-gate.ts);
 //  - at start (recover): the tasks and chats whose turn was cut off woken, the install receipt, and (04.12.2026, Q4) every
-//    open ask of an agent that has no line given its line, quiet (human.ts postAsk) – an ask always has one;
+//    open ask of an agent that has no line given its line, quiet (human.ts postAsk: its text, naming the row) – an ask always has one;
 //  - the person's ring: a person's to-do whose time is reached and that has not rung pushes them once – all that fall due
 //    together in ONE due notice per person (notify/due.ts; a timer rings with its own words; a day without a time at the
 //    start of that working day). Rebuild tasks P8 (30.11.2026): the ring is stored once – `ledger.ringedAt` on the synced
@@ -52,6 +52,28 @@ import { realTimers } from '../flow/timers.ts';
 const HOUR_MS = 3600_000;
 
 export type TurnInput = Parameters<OwnershipService['afterTurn']>[0];
+
+/** When an agent is woken next, and by what. */
+export interface NextWake { at: number; note: string; taskId?: string; scheduleId?: string }
+
+/**
+ * The one answer to "when is this agent woken next?": the earlier of its waiting tasks' follow-up (waitingOn.until, with its
+ * own words when it noted some) and its own reminders (schedules: repeats and notes; a watch fires on a change, not at a
+ * time). Undefined: nothing is set.
+ */
+export function nextWake(s: Pick<RuntimeServices, 'db'>, agentId: string): NextWake | undefined {
+  const wait = s.db.get<{ id: string; title: string; at: number; note: string | null }>(
+    `SELECT id, title, json_extract(waiting_on, '$.until') AS at, json_extract(waiting_on, '$.note') AS note FROM tasks
+       WHERE status = 'waiting' AND assignee_kind = 'agent' AND assignee_id = ? AND json_extract(waiting_on, '$.until') IS NOT NULL
+         AND json_extract(waiting_on, '$.followedUp') IS NULL ORDER BY at LIMIT 1`, [agentId]);
+  const note = s.db.get<{ id: string; task_id: string | null; title: string; next_at: number }>(
+    `SELECT id, task_id, title, next_at FROM schedules WHERE owner_id = ? AND kind = 'reminder' AND active = 1
+       AND next_at IS NOT NULL AND json_extract(spec, '$.watch') IS NULL ORDER BY next_at LIMIT 1`, [agentId]);
+  if (note && (!wait || Number(note.next_at) <= Number(wait.at))) {
+    return { at: Number(note.next_at), note: note.title, scheduleId: note.id, ...(note.task_id ? { taskId: note.task_id } : {}) };
+  }
+  return wait ? { at: Number(wait.at), note: wait.note ?? wait.title, taskId: wait.id } : undefined;
+}
 
 /** Why a run the start found cut off was cut: a restart unless its error says another cause (a stall, a limit). */
 function cutCause(error: string | undefined): RestartCause {

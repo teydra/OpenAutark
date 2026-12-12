@@ -124,7 +124,7 @@ export interface Methods {
   /** T11: `priority` 'important' posts it as important (B-050 K4: 'silent' posts it quietly). */
   'messages.schedule': { params: { conversationId: string; body: string; spec: ScheduleSpec; mentions?: string[]; priority?: 'normal' | 'important' | 'silent'; ultra?: boolean }; result: Schedule }; // ultra (B-057): Ultra suggested for the scheduled message
   'blocks.answer': { params: { messageId: string; blockIndex: number; answer: unknown; clientId?: string }; result: { ok: true; taskId?: string } };
-  'blocks.state': { params: { messageId: string; blockIndex: number; state?: unknown }; result: { state: unknown } };
+  'blocks.state': { params: { messageId: string; blockIndex: number; state?: unknown }; result: { state: unknown; taskId?: string } };
   /** Added by package B: raw HTML of an ```app fence, served by main at wf-sandbox://app/<messageId>/<blockIndex>. */
   'blocks.appHtml': { params: { messageId: string; blockIndex: number }; result: { html: string } };
   /**
@@ -148,7 +148,7 @@ export interface Methods {
   /** `to`: an agent id, 'human', a colleague's per_… id, 'team' (stored at once, Autark places it right after) or 'me' (default). No conversationId = a chat-free task. */
   'tasks.create': { params: Omit<CreateTaskInput, 'origin' | 'spaceId' | 'files' | 'assigneeKind' | 'assigneeId'> & { to?: string }; result: TaskView };
   /** `status` 'open': resume a paused task or reopen a finished one (a to-do of a closed quest only with its quest); `at`/`minutes` its time and `parentId` its quest (null clears). */
-  'tasks.update': { params: { id: string; rev?: number; patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'dependsOn' | 'sort' | 'private' | 'kind'>> & { at?: number | null; minutes?: number | null; parentId?: string | null; plan?: string[]; status?: 'open' } }; result: TaskView };
+  'tasks.update': { params: { id: string; rev?: number; patch: Partial<Pick<Task, 'title' | 'notes' | 'priority' | 'doneWhen' | 'sort' | 'private' | 'kind'>> & { at?: number | null; minutes?: number | null; parentId?: string | null; after?: string[]; plan?: string[]; status?: 'open' } }; result: TaskView };
   /** Gives the task to `to` (as tasks.create); the receiver hears at once, the giver hears how it ends. */
   'tasks.give': { params: { id: string; to: string; note?: string }; result: TaskView };
   /** Ends a task: done (default; a to-do with a widget is answered) or dropped. */

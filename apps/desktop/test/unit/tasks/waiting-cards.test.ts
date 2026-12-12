@@ -54,7 +54,7 @@ test('four tasks waiting on one ask to the person are one card about that ask, a
   const ask = h.tasks.create({ title: 'Approve the release notes', assigneeKind: 'human', createdBy: 'ag_tom', widget: { type: 'approve', text: 'Approve the release notes?' } as never });
   const ids = ['Build', 'Sign', 'Publish', 'Announce'].map((title, i) => {
     const owner = ['ag_tom', 'ag_tom', 'ag_lea', 'ag_mara'][i];
-    const task = h.tasks.create({ title, createdBy: owner, assigneeId: owner, dependsOn: [ask.id] });
+    const task = h.tasks.create({ title, createdBy: owner, assigneeId: owner, after: [ask.id] });
     h.tasks.update(task.id, { status: 'waiting', waitingOn: { on: 'task', ids: [ask.id], why: `${title} waits for the approval` } }, owner);
     return task.id;
   });
@@ -136,7 +136,7 @@ test('an answer leaves independent task blockers in place', () => {
   const h = setup();
   const ask = h.tasks.create({ title: 'Ready?', assigneeKind: 'human', createdBy: 'ag_tom' });
   const other = h.tasks.create({ title: 'Build', createdBy: 'ag_lea', assigneeId: 'ag_lea' });
-  const task = h.tasks.create({ title: 'Publish', createdBy: 'ag_mara', assigneeId: 'ag_mara', dependsOn: [ask.id, other.id] });
+  const task = h.tasks.create({ title: 'Publish', createdBy: 'ag_mara', assigneeId: 'ag_mara', after: [ask.id, other.id] });
   const [card] = waitingCards(h.all(), h.now());
   h.tasks.answerCard({ ids: card.taskIds }, HUMAN_ID);
   assert.equal(h.tasks.get(task.id)?.status, 'waiting');

@@ -94,8 +94,8 @@ test('questLine: a quest says how many of its to-dos are done (dropped ones left
 test('plan progress, the last ended run and the page\'s end', () => {
   assert.equal(planProgress(undefined), undefined);
   assert.equal(planProgress([]), undefined);
-  assert.equal(planProgress(['✓ read', 'write']), '1 of 2 steps');
-  assert.equal(planProgress(['write']), '0 of 1 step');
+  assert.equal(planProgress([{ text: 'read', done: true }, { text: 'write', done: false }]), '1 of 2 steps');
+  assert.equal(planProgress([{ text: 'write', done: false }]), '0 of 1 step');
   const runs: Array<Pick<Run, 'status' | 'endedAt'>> = [{ status: 'done', endedAt: 1 }, { status: 'failed', endedAt: 2 }, { status: 'running' }, { status: 'queued' }];
   assert.equal(lastEnded(runs)?.endedAt, 2, 'the newest ended one, not the live ones after it');
   assert.equal(lastEnded([{ status: 'running' }]), undefined);

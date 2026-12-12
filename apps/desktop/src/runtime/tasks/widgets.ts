@@ -16,7 +16,7 @@ export function widgetOfType(type: string, title: string, previous?: UiBlock): U
   if (previous?.id) base.id = previous.id;
   if (previous?.due) base.due = previous.due;
   switch (type as BlockType) {
-    case 'timer': return { ...base, type: 'timer', label: title, ...(previous?.at ? { at: previous.at } : {}) };
+    case 'timer': return { ...base, type: 'timer', label: title };
     case 'record': return { ...base, type: 'record', mode: typeof previous?.mode === 'string' ? previous.mode : 'audio', instructions: title };
     case 'upload': return { ...base, type: 'upload', label: title };
     case 'approve': return { ...base, type: 'approve', action: title };

@@ -191,6 +191,8 @@ export interface TaskService {
   snooze(ref: string | { messageId: string; blockIndex: number }, until: number): TaskView;
   /** A repeating to-do stops repeating and is done. */
   stopRepeating(id: string, by: string): TaskView;
+  /** A note once on the owner's waiting task is that wait's next look (tasks/wait-note.ts); null drops it. */
+  setLook(id: string, look: { at: number; note: string } | null): TaskView;
   /** Tasks an agent owns that are not finished. */
   openFor(agentId: string): TaskView[];
   /** The person's Stop: a wait on 'paused' (who stopped it); nothing runs on it until they or its owner move it on. */

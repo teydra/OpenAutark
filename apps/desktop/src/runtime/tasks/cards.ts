@@ -109,7 +109,7 @@ export function answerCard(t: TaskServiceImpl, input: CardAnswer, by: string = H
   const owners = new Map<string, Task[]>();
   for (const task of tasks) {
     if (task === ask || task.status !== 'waiting' || isPaused(task)) continue;
-    const blockers = [...new Set([...(task.waitingOn?.ids ?? []), ...(task.dependsOn ?? [])])].filter((id) => {
+    const blockers = (task.waitingOn?.ids ?? []).filter((id) => {
       if (id === ask?.id) return false;
       const other = t.repo.get(id);
       return !!other && !isFinished(other.status);

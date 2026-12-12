@@ -18,7 +18,7 @@ import { HUMAN_ID, SYSTEM_ID } from '../../shared/ids.ts';
 import { syncedId } from '../numbers/index.ts';
 import { WorkforceError } from '../../shared/errors.ts';
 import type { Message } from '../../shared/model/chat.ts';
-import type { CreateTaskInput, Task, TaskView } from '../../shared/model/tasks.ts';
+import { requesterOf, type CreateTaskInput, type Task, type TaskView } from '../../shared/model/tasks.ts';
 import { ORIGINS, chatOrigin, cleanOrigin, type Origin } from '../../shared/model/origin.ts';
 import type { TaskServiceImpl } from './service.ts';
 import { prepareWidget, settleRing } from './timers.ts';
@@ -28,7 +28,7 @@ import { checkMayGive } from '../people/task-rules.ts';
 import { taskSpace } from './space.ts';
 import { applyDepends, checkDepends } from './depends.ts';
 import { makeQuest, questFor } from './quests.ts';
-import { checklistLedger } from '../../shared/model/task-plan.ts';
+import { checklistLedger, readPlan, settleItems } from '../../shared/model/task-plan.ts';
 import { chatTitleFor } from '../chat/titles.ts';
 
 /** `anchor`: the message a to-do made from an ask block points to (tasks/human.ts) – it keeps that message's chat. */
@@ -88,9 +88,9 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   const armed = input.widget && assigneeKind === 'human' ? prepareWidget(input.widget, now, options.runtimeWidget ? SYSTEM_ID : input.createdBy, dayZone(s)) : undefined;
   const task: Task = {
     id: syncedId(s.db, 'task', now, input.createdBy), kind, title: input.title.trim(), notes: input.notes ?? '',
-    status: 'open', assigneeKind, createdBy: input.createdBy, priority: input.priority ?? 0,
+    status: 'open', assigneeKind, createdBy: input.createdBy, requester: '', priority: input.priority ?? 0, // requester: below
     ledger: {
-      movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? { plan: input.plan.map((line) => line.trim()).filter(Boolean).slice(0, 20) } : {}),
+      movedAt: now, ...(input.checklist?.length ? checklistLedger(input.checklist) : input.plan?.length ? checklistLedger(settleItems(readPlan(input.plan))) : {}),
       ...(input.item ? { item: { ...input.item } } : {}), ...(input.again ? { again: input.again } : {}),
       ...(team && options.team?.trim() ? { team: options.team.trim() } : {}),
       ...(options.askedIn ? { askedIn: options.askedIn } : {}),
@@ -112,12 +112,13 @@ export function createTask(t: TaskServiceImpl, input: CreateTaskInput & { create
   if (input.widget) task.widget = armed?.widget ?? input.widget;
   if (input.files?.length) task.files = input.files.map((file) => ({ ...file })); // a quick task's files
   if (input.waitingOn) { task.status = 'waiting'; task.waitingOn = { ...input.waitingOn, since: now }; }
-  if (input.dependsOn?.length) applyDepends(t.repo, task, checkDepends(t.repo, undefined, parent?.id, input.dependsOn), now);
+  if (input.after?.length) applyDepends(t.repo, task, checkDepends(t.repo, undefined, parent?.id, input.after), now);
   if (parent) task.parentId = parent.id;
+  task.requester = requesterOf({ ...task, assignedBy: input.assignedBy }, parent);
   settleRing(task, undefined, now); // a time that came already counts as rung (tasks/timers.ts)
   t.repo.insert(task, clientId);
   const view = t.emit(task);
   if (parent) { makeQuest(t, parent); const fresh = t.repo.get(parent.id); if (fresh) t.emit(fresh); } // its quest's to-dos changed: the page shows the new one at once
-  t.life.created(task);
+  t.life.created(task, Boolean(input.after?.length));
   return view;
 }

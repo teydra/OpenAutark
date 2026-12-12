@@ -17,6 +17,7 @@ import type { UiBlock } from '../blocks/catalog.ts';
 import type { Attachment } from './chat.ts';
 import type { Origin } from './origin.ts';
 import { HUMAN_ID } from '../ids.ts';
+import { isHumanActor } from './people.ts';
 
 export type TaskStatus = 'open' | 'waiting' | 'done' | 'dropped';
 
@@ -102,13 +103,14 @@ export interface TaskLedger {
 export interface TaskWait {
   on: 'who' | 'task' | 'outside' | 'paused';
   who?: string; // an agent id, 'human' (the owner) or a colleague's per_… id; on 'paused' who stopped it
-  ids?: string[]; // on 'task'
+  ids?: string[]; // the tasks it comes after: a wait on 'task' is on the unfinished ones; any other wait keeps them beside it (tasks/depends.ts)
   why: string;
   since: number;
   until?: number; // local follow-up instant, independent of the calendar's at
   followedUp?: boolean; // delivery recorded for this deadline
   later?: true; // the person said "Later" on its card: the card rests until `until`, then its owner follows up (P7)
   opens?: true; // a delayed start, not a follow-up: at `until` the task opens by itself and its owner is woken to do it (org/own-face.ts)
+  note?: string; // the owner's own words for the look at `until` (runtime/tasks/wait-note.ts): an agent's note once on its own waiting task
 }
 
 export interface Task {
@@ -123,11 +125,11 @@ export interface Task {
   assigneeKind: AssigneeKind;
   assigneeId?: string; // agent id or a colleague's per_… id; absent (or 'human') for the owner
   createdBy: string; // 'human', a per_… id, 'system' or an agent id
+  requester: string; // who asked for it, a person or agent id: set at creation, a person's give takes it over – "Asked by you" reads only this
   priority: 0 | 1 | 2; // 0 normal, 1 high, 2 urgent
   at?: number; // the one "when" (epoch ms): a person does it then (calendar, ring); an agent's shows on the AI lane
   minutes?: number; // how long it takes (its length on the calendar)
   doneWhen?: string; // the outcome in one line (checked once by the verifier, tasks/verification.ts)
-  dependsOn?: string[]; // the tasks this one comes after (tasks/depends.ts)
   widget?: UiBlock; // how a person answers (ask block from the catalog)
   waitingOn?: TaskWait;
   result?: TaskResult;
@@ -190,7 +192,7 @@ export interface CreateTaskInput {
   minutes?: number;
   priority?: Task['priority'];
   doneWhen?: string;
-  dependsOn?: string[];
+  after?: string[]; // the tasks it comes after: the unfinished ones stand in its wait (tasks/depends.ts)
   parentId?: string; // the quest a to-do goes into
   widget?: UiBlock;
   clientId?: string;
@@ -202,14 +204,36 @@ export const UNFINISHED: readonly TaskStatus[] = ['open', 'waiting'];
 
 export function isFinished(status: TaskStatus): boolean { return status === 'done' || status === 'dropped'; }
 
+/** The widget as a view shows it: a timer's time is the to-do's `at` (the widget keeps none). */
+export function shownWidget(task: Pick<Task, 'widget' | 'at'>): UiBlock | undefined {
+  return task.widget?.type === 'timer' && task.at !== undefined ? { ...task.widget, at: new Date(task.at).toISOString() } : task.widget;
+}
+
 /** Who gave the task: the one who last gave it its owner, else its maker ("given by"; the rule of TaskFilter.givenBy). */
 export function giverOf(task: Pick<Task, 'createdBy' | 'assignedBy'>): string {
   return task.assignedBy ?? task.createdBy;
 }
 
-/** Whether `who` asked for this task: made it or gave it. An agent passing it on changes its giver, not its asker. */
-export function askedBy(task: Pick<Task, 'createdBy' | 'assignedBy'>, who: string): boolean {
-  return task.createdBy === who || giverOf(task) === who;
+/** Whether `who` asked for this task (Task.requester): an agent passing it on changes its giver, not its asker. */
+export function askedBy(task: Pick<Task, 'requester'>, who: string): boolean {
+  return task.requester === who;
+}
+
+/**
+ * Who asked for a row (Task.requester) – a new one, or one that does not say (an older PC's, or from before migration 140):
+ * its maker when a person made it; else the person who gave it or handed it on (an agent made it on their line) – unless it
+ * is a step of what that person already asked for (`parent`: their ask, not their own to-do) or it asks them (their own
+ * to-do with an ask control: the agent asks); else its maker. So a person's asks never list an agent's sub-tasks.
+ */
+export function requesterOf(task: Pick<Task, 'createdBy' | 'assignedBy' | 'assigneeKind' | 'assigneeId' | 'widget' | 'ledger'>,
+  parent?: Pick<Task, 'requester' | 'assigneeKind' | 'assigneeId'>): string {
+  if (isHumanActor(task.createdBy)) return task.createdBy;
+  const person = [task.assignedBy, ...(task.ledger.givers ?? [])].find((id): id is string => id !== undefined && isHumanActor(id));
+  if (person === undefined) return task.createdBy;
+  const ownsIt = (row: Pick<Task, 'assigneeKind' | 'assigneeId'>) => row.assigneeKind === 'human' && (row.assigneeId ?? HUMAN_ID) === person;
+  const step = parent !== undefined && parent.requester === person && !ownsIt(parent);
+  const asksThem = ownsIt(task) && task.widget !== undefined && task.widget.type !== 'timer';
+  return step || asksThem ? task.createdBy : person;
 }
 
 /**

@@ -6,6 +6,8 @@
 // build set up among them – that still run; `all` adds the paused and ended ones (owner 21.11.2026: what no longer runs
 // reaches me only when I ask for it – shared/model/tasks.ts Schedule.active). `cancel` ends one (a new time is a
 // new note). Times in the person's zone (schedules/when.ts); my next ones stand in "## My calendar" (context/calendar.ts).
+// 12.12.2026 (one home): a note once about my own waiting task is that wait's next look, held on the task (tasks/wait-note.ts)
+// – one wake, not two; its id is the task's.
 // 04.12.2026: this tool only sets notes – the check-in after a turn that left work open comes by itself (runtime/idle), and
 // the schema refuses any other field.
 // 3.4.53 Watch (Stanislaus 10.12.2026: general abilities, no special features; Vera: one "wake me when X changes" inside
@@ -25,20 +27,23 @@ import { WHEN_SCHEMA, isoIn, ruleWords, specFromWhen, type RepeatArgs } from '..
 import { clip, defineTool, internal } from './util.ts';
 import { askForId, requireTask, turnTask } from './tasks-util.ts';
 import { WATCH_SCHEMA, watchMade, watchSpec, watchUrl, type WhenWatch } from './tasks-watch.ts';
+import { holdsLook, pendingLook, waitingLooks } from '../../tasks/wait-note.ts';
 
 /** My own schedules or those of agents I manage – never the person's. */
-function mayChange(schedule: Schedule, ctx: ToolContext): boolean {
-  return schedule.ownerId === ctx.agent.id || (schedule.ownerId !== HUMAN_ID && ctx.services.org.canManage(ctx.agent.id, schedule.ownerId));
+function mayChange(ownerId: string, ctx: ToolContext): boolean {
+  return ownerId === ctx.agent.id || (ownerId !== HUMAN_ID && ctx.services.org.canManage(ctx.agent.id, ownerId));
 }
+
+/** " · of <name>" for another's line. */
+const ofWhom = (ownerId: string, ctx: ToolContext) => (ownerId === ctx.agent.id ? '' : ` · of ${ctx.services.org.get(ownerId)?.name ?? ownerId}`);
 
 /** One schedule as a line: id, kind, rule, next time, whose, what it is about. */
 function scheduleLine(schedule: Schedule, ctx: ToolContext): string {
   const next = !schedule.active ? (schedule.pausedBy ? ' · paused' : ' · ended') : schedule.nextAt !== undefined ? ` · next ${isoIn(schedule.nextAt, schedule.spec.tz)}` : '';
-  const owner = schedule.ownerId === ctx.agent.id ? '' : ` · of ${ctx.services.org.get(schedule.ownerId)?.name ?? schedule.ownerId}`;
   const about = schedule.taskId ? ` · about ${schedule.taskId}` : '';
   const kind = schedule.spec.watch ? 'watch' : schedule.kind === 'reminder' ? 'note' : 'post';
   const url = watchUrl(schedule, ctx);
-  return `- ${schedule.id} · ${kind} · ${ruleWords(schedule.spec)}${url ? ` (${url})` : ''}${next}${owner}${about} · ${clip(schedule.payload.note ?? schedule.payload.body ?? schedule.title, 120)}`;
+  return `- ${schedule.id} · ${kind} · ${ruleWords(schedule.spec)}${url ? ` (${url})` : ''}${next}${ofWhom(schedule.ownerId, ctx)}${about} · ${clip(schedule.payload.note ?? schedule.payload.body ?? schedule.title, 120)}`;
 }
 
 /** What a new note answers: its id, rule and the next three times as the scheduler takes them. */
@@ -53,7 +58,7 @@ function made(schedule: Schedule, ctx: ToolContext): Record<string, unknown> {
 
 export const remindTool = defineTool<{ text?: string; at?: string; repeat?: RepeatArgs; when?: WhenWatch; about?: string; list?: boolean; all?: boolean; cancel?: string }>({
   name: 'tasks.remind',
-  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. With when, it wakes me at each change instead of at a time. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
+  description: 'Sends me my own note at a time, once or repeating, in the words I want to read then. With when, it wakes me at each change instead of at a time. It arrives with the quest\'s open to-dos under it. To wait until a moment: a note once, then I end my turn – it wakes me then; every "later" I promise stands as a note before I end with <idle/>. On my own waiting task, a note once is the next look of that wait (one wake; a newer one replaces it). When I leave no note for an open quest or a standalone to-do, the next morning brings it up (except standalone to-dos that are paused or waiting on another task).',
   inputSchema: {
     type: 'object',
     properties: {
@@ -74,13 +79,25 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
   async run(args, ctx) {
     const scheduler = ctx.services.scheduler;
     if (args.list) {
-      const mine = scheduler.list().filter((schedule) => mayChange(schedule, ctx) && (args.all === true || schedule.active));
-      return text(mine.length ? mine.map((schedule) => scheduleLine(schedule, ctx)).join('\n') : args.all ? 'No notes or posts.' : 'No notes or posts that still run.');
+      const mine = scheduler.list().filter((schedule) => mayChange(schedule.ownerId, ctx) && (args.all === true || schedule.active));
+      const zone = profileZone(ctx.services);
+      const lines = [
+        ...waitingLooks(ctx.services.db).filter((look) => mayChange(look.ownerId, ctx))
+          .map((look) => `- ${look.id} · note · once · next ${isoIn(look.at, zone)}${ofWhom(look.ownerId, ctx)} · waiting task · ${clip(look.note, 120)}`),
+        ...mine.map((schedule) => scheduleLine(schedule, ctx)),
+      ];
+      return text(lines.length ? lines.join('\n') : args.all ? 'No notes or posts.' : 'No notes or posts that still run.');
     }
     if (args.cancel) {
       const schedule = scheduler.get(args.cancel.trim());
+      const held = schedule ? undefined : ctx.services.tasks.get(args.cancel.trim());
+      if (held && pendingLook(held)) {
+        if (!mayChange(held.assigneeId!, ctx)) return failure('This one belongs to someone I do not manage; it stays.');
+        ctx.services.tasks.setLook(held.id, null);
+        return json({ ok: true, cancelled: held.id });
+      }
       if (!schedule) return failure('No such note.');
-      if (!mayChange(schedule, ctx)) return failure('This one belongs to someone I do not manage; it stays.');
+      if (!mayChange(schedule.ownerId, ctx)) return failure('This one belongs to someone I do not manage; it stays.');
       scheduler.remove(schedule.id);
       return json({ ok: true, cancelled: schedule.id });
     }
@@ -94,6 +111,13 @@ export const remindTool = defineTool<{ text?: string; at?: string; repeat?: Repe
     // Without `about`: the task my turn is about (turnTask); a chat line's turn tied to a task names one – or "none".
     const about = named === 'none' ? undefined : named ? requireTask(ctx, named).id : turnTask(ctx)?.id;
     if (!named && !about && ctx.taskId) return failure(askForId(ctx));
+    // A note once about my own waiting task is that wait's next look, not a second wake (tasks/wait-note.ts).
+    const waiting = !watch && args.at !== undefined && about ? ctx.services.tasks.get(about) : undefined;
+    if (waiting && holdsLook(waiting) && waiting.assigneeId === ctx.agent.id && spec.at !== undefined) {
+      const replaced = pendingLook(waiting)?.note;
+      ctx.services.tasks.setLook(waiting.id, { at: spec.at, note: args.text.trim() });
+      return json({ ok: true, noteId: waiting.id, rule: ruleWords(spec), next: [isoIn(spec.at, spec.tz)], about: waiting.id, ...(replaced ? { replaced } : {}) });
+    }
     const schedule = scheduler.create({
       ownerId: ctx.agent.id, ...(ctx.conversationId ? { conversationId: ctx.conversationId } : {}), ...(about ? { taskId: about } : {}),
       kind: 'reminder', title: clip(args.text.trim(), 60), spec, payload: { note: args.text.trim() },

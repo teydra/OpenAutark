@@ -31,7 +31,7 @@ test('the morning pass wakes an agent with eligible standalone to-dos even witho
   h.scheduler.create({ ownerId: 'ag_ida', kind: 'reminder', taskId: noted.id, title: 'Look', spec: { at: h.seven + 3_600_000 }, payload: { note: 'Look' } });
   const paused = h.todo('Paused by person');
   h.tasks.pause(paused.id, HUMAN_ID);
-  const blocked = h.todo('After the review', { dependsOn: [open.id] });
+  const blocked = h.todo('After the review', { after: [open.id] });
   const done = h.todo('Already done');
   h.tasks.finish(done.id, { status: 'done', summary: 'Finished', quiet: true }, 'ag_ida');
   const person = h.todo('The person owns this', { assigneeKind: 'human', assigneeId: HUMAN_ID });

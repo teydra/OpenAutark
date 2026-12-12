@@ -11,6 +11,7 @@ import { foldText, ftsQuery } from '../../shared/text/normalize.ts';
 import { isPaused, type Task, type TaskFilter } from '../../shared/model/tasks.ts';
 import { toTask } from '../../shared/model/from-row.ts';
 import { readableTasksSql } from '../people/access.ts';
+import { lookSql } from './wait-note.ts';
 
 type Row = Record<string, unknown>;
 
@@ -42,13 +43,13 @@ export class TaskRepo {
     this.db.run(
       `INSERT INTO tasks (id, conversation_id, message_id, parent_id, kind, title, notes, status, assignee_kind, assignee_id, created_by,
          priority, "at", minutes, done_when, widget, waiting_on, result, ledger, sort, rev,
-         client_id, created_at, updated_at, completed_at, assigned_by, private, space_id, source, source_label, depends_on, files)
+         client_id, created_at, updated_at, completed_at, assigned_by, private, space_id, source, source_label, requester, files)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [t.id, nul(t.conversationId), nul(t.messageId), nul(t.parentId), t.kind, t.title, t.notes, t.status, t.assigneeKind, nul(t.assigneeId), t.createdBy,
         t.priority, nul(t.at), nul(t.minutes), nul(t.doneWhen), t.widget ? toJson(t.widget) : null,
         t.waitingOn ? toJson(t.waitingOn) : null, t.result ? toJson(t.result) : null, toJson(t.ledger), t.sort, t.rev,
         nul(clientId), t.createdAt, t.updatedAt, nul(t.completedAt), nul(t.assignedBy), t.private ? 1 : 0,
-        ...ownValues(t), toJson(t.dependsOn ?? []), toJson(t.files ?? [])],
+        ...ownValues(t), t.requester, toJson(t.files ?? [])],
     );
     this.index(t);
   }
@@ -62,7 +63,7 @@ export class TaskRepo {
     const changes = this.db.run(
       `UPDATE tasks SET message_id = ?, parent_id = ?, kind = ?, title = ?, notes = ?, status = ?, assignee_kind = ?, assignee_id = ?,
          priority = ?, "at" = ?, minutes = ?, done_when = ?, widget = ?, waiting_on = ?, result = ?, ledger = ?,
-         sort = ?, rev = ?, updated_at = ?, completed_at = ?, assigned_by = ?, private = ?, depends_on = ?,
+         sort = ?, rev = ?, updated_at = ?, completed_at = ?, assigned_by = ?, private = ?, requester = ?,
          files = COALESCE(?, files),
          space_id = COALESCE(?, space_id),
          source = COALESCE(?, source), source_label = CASE WHEN ? IS NULL THEN source_label ELSE ? END
@@ -70,7 +71,7 @@ export class TaskRepo {
       [nul(t.messageId), nul(t.parentId), t.kind, t.title, t.notes, t.status, t.assigneeKind, nul(t.assigneeId),
         t.priority, nul(t.at), nul(t.minutes), nul(t.doneWhen), t.widget ? toJson(t.widget) : null,
         t.waitingOn ? toJson(t.waitingOn) : null, t.result ? toJson(t.result) : null, toJson(t.ledger), t.sort, t.rev,
-        t.updatedAt, nul(t.completedAt), nul(t.assignedBy), t.private ? 1 : 0, toJson(t.dependsOn ?? []), t.files?.length ? toJson(t.files) : null, nul(t.spaceId),
+        t.updatedAt, nul(t.completedAt), nul(t.assignedBy), t.private ? 1 : 0, t.requester, t.files?.length ? toJson(t.files) : null, nul(t.spaceId),
         nul(t.origin?.source), nul(t.origin?.source), nul(t.origin?.source ? t.origin.label : undefined), t.id, expectedRev],
     ).changes;
     if (changes) this.index(t);
@@ -186,25 +187,22 @@ export class TaskRepo {
            OR EXISTS (SELECT 1 FROM tasks d WHERE d.parent_id = q.id AND d.assignee_kind = 'agent' AND d.assignee_id = ? AND d.${UNFINISHED_SQL}))
          AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.owner_id = ? AND s.kind = 'reminder' AND s.active = 1
            AND (s.task_id = q.id OR s.task_id IN (SELECT d.id FROM tasks d WHERE d.parent_id = q.id)))
+         AND NOT EXISTS (SELECT 1 FROM tasks w WHERE (w.id = q.id OR w.parent_id = q.id) AND w.assignee_id = ? AND ${lookSql('w')})
        ORDER BY q.priority DESC, q.created_at LIMIT 50`,
-      [agentId, agentId, agentId],
+      [agentId, agentId, agentId, agentId],
     ).map(toTask);
   }
 
-  /** An agent's unfinished to-dos outside a quest, with neither a reminder nor a pause or dependency wait. */
+  /** An agent's unfinished to-dos outside a quest, with neither a reminder (or a waiting task's look) nor a pause or dependency wait. */
   todosWithoutNote(agentId: string): Task[] {
     return this.db.all<Row>(
       `SELECT t.* FROM tasks t WHERE t.kind = 'todo' AND t.parent_id IS NULL AND t.${UNFINISHED_SQL}
          AND t.assignee_kind = 'agent' AND t.assignee_id = ?
          AND NOT EXISTS (SELECT 1 FROM schedules s WHERE s.owner_id = ? AND s.kind = 'reminder' AND s.active = 1 AND s.task_id = t.id)
+         AND NOT ${lookSql('t')}
        ORDER BY t.priority DESC, t.created_at`,
       [agentId, agentId],
     ).map(toTask).filter((todo) => !isPaused(todo) && todo.waitingOn?.on !== 'task');
-  }
-
-  /** The unfinished tasks that come after `id` (tasks/depends.ts). */
-  dependents(id: string): Task[] {
-    return this.db.all<Row>(`SELECT * FROM tasks WHERE depends_on LIKE ? AND ${UNFINISHED_SQL}`, [`%"${id}"%`]).map(toTask);
   }
 
   byStatus(status: Task['status']): Task[] {
