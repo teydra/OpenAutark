@@ -1,6 +1,6 @@
 // One chat: the chat header (ChatHeader.tsx) as one row over the whole view, under it the chat column
-// (the chat's area when open – ChatArea.tsx, its tabs –, message list, the important-question strip – AskStrip.tsx,
-// B-078 –, the live bar of who works for the chat – LiveBar.tsx –, under it the card of a step held for the person's
+// (the chat's area when open – ChatArea.tsx, its tabs –, message list,
+// the live bar of who works for the chat – LiveBar.tsx –, under it the card of a step held for the person's
 // "Allow once" – HeldStep.tsx –, composer) and the optional details panel –
 // content below the header row, so opening either moves no header cell. Shows the lines this device holds at once
 // (lib/store.ts – in a phone app its local store, pwa/local-page.ts), loads the newest page on open (not in a phone app) and marks the chat read
@@ -26,7 +26,6 @@ import { toastError } from '../lib/toasts.ts';
 import { ChatHeader, chatLead } from './ChatHeader.tsx';
 import { MessageList } from './MessageList.tsx';
 import { Composer } from './Composer.tsx';
-import { AskStrip } from './AskStrip.tsx';
 import { LiveBar } from './LiveBar.tsx';
 import { HeldStep } from './HeldStep.tsx';
 import { ChatArea } from './ChatArea.tsx';
@@ -115,7 +114,6 @@ export function ChatView(props: { conversationId: string; embedded?: boolean }) 
           {area && <ChatArea chat={chat} />}
           {!embedded && <MeetingBar conversationId={conversationId} />}
           <MessageList conversationId={conversationId} loading={loading.value && !list.value.length} start={start.value ?? null} />
-          <AskStrip conversationId={conversationId} />
           <LiveBar chat={chat} />
           <HeldStep conversationId={conversationId} />
           <Composer chat={chat} />

@@ -1,8 +1,7 @@
 // A typed reply answers the ask (B-078 D9): when the person writes a text line as a reply (replyTo) to an agent's
 // message that open to-dos of theirs are anchored to – its important ask blocks, a task given to the person – the one to-do the
 // line answers (answeredTodo: one ask per reply, never two with the same text) is done with their text ({text}). Their line is the answer: no receipt is posted and nobody is woken
-// here (the line itself reaches the agent through the chat like any line). The AskStrip's buttons put an option
-// into the composer as such a reply, so a sent strip answer lands here too.
+// here (the line itself reaches the agent through the chat like any line).
 // Wired through the bus in tasks/service.ts (message.created), not in the chat service.
 // Owns: that rule. Never: answers on a side remark (only a direct reply to that very message), a reminder (timer), a
 // mini-app's to-do (its app hands back its data), the host's bound to-dos or another person's to-do.
@@ -46,7 +45,7 @@ function answerLabels(widget: Task['widget']): string[] {
 
 /**
  * The one to-do a reply answers: the only one anchored there; with several, the one whose quick answer the line is
- * (a tie goes to the newest important one – the one the AskStrip shows). Free text to a message with several asks
+ * (a tie goes to the newest important one). Free text to a message with several asks
  * answers none: the line reaches the asking agent, who sorts it out.
  */
 export function answeredTodo(todos: readonly Task[], text: string): Task | undefined {

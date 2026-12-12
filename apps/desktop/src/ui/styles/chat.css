@@ -243,8 +243,6 @@ button.author-name:hover { text-decoration: underline; text-underline-offset: 2p
 /* 04.12.2026: a task's room starts with its start message (TaskStart.tsx, a message like any other); the person's own
    open to-do's tool stands under it at the column's width (tasks-detail.css .todo-tool) */
 .task-start-tool { margin: calc(var(--msg-gap) * -0.5) 0 var(--msg-gap); }
-/* the ask strip in a task's room: "· 2 more" asks of the task wait after this one (AskStrip.tsx) */
-.ask-strip-more { flex: none; color: var(--muted); }
 /* Owner 24.11.2026: ticks of an own message (Receipt.tsx) – a clock on its way, one tick sent, two delivered */
 .receipt { display: inline-flex; align-items: center; gap: 4px; flex: none; color: var(--muted); }
 .receipt svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
