@@ -75,6 +75,9 @@ export async function addLine(s: Deps, input: LineInput, by: string, view: (task
   }
   // Its row is not here: the draft was written through another PC and has not synced yet. The line is made under the draft's id (one task when that row arrives).
   const id = draft ? undefined : namedId(s, by, input);
+  // A Send that carries nothing (the words and every piece are in the row on the other PC) cannot make the line yet: not a refusal for
+  // good (the phone keeps the entry and asks again once the row has synced here – then it is the draft's words and files).
+  if (id && !input.text.trim() && !input.attachments?.length) throw new WorkforceError('unavailable', 'The draft has not reached this PC yet.', { retryAfterMs: 5000 });
   const taken = draft?.status === 'draft' ? draft : undefined;
   const text = input.text.trim() || !taken ? input.text : taken.notes;
   const found = lineTodosOf(text, s.clock.now(), dayZone(s), choiceOf(input), input.slotAt);

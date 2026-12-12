@@ -42,6 +42,7 @@ import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { toTask } from '../../../shared/model/from-row.ts';
+import type { Task } from '../../../shared/model/tasks.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -249,6 +250,14 @@ const tasks: Table = {
       }
       repo.save({ ...task, ...(files.length ? { files } : {}) }, current.rev); // the sent line replaces the draft row
       return files.length > (task.files?.length ?? 0) ? 'kept' : Boolean(chat || parent);
+    }
+    if (task.status === 'draft') { // two draft rows of one id (a write through a PC that had not synced it, draft.ts writeDraft): the higher text version's words, every file of both
+      const mine = current.ledger.draft;
+      const words = (mine?.seq ?? 0) > (task.ledger.draft?.seq ?? 0) ? current : task; // a tie is the version order's: what came won it
+      const merged: Task = { ...task, title: words.title, notes: words.notes, ...(files.length ? { files } : {}), ledger: { ...task.ledger, ...(words.ledger.draft ? { draft: words.ledger.draft } : {}) } };
+      repo.save(merged, current.rev);
+      const same = merged.notes === task.notes && merged.title === task.title && files.length === (task.files?.length ?? 0) && JSON.stringify(merged.ledger.draft) === JSON.stringify(task.ledger.draft);
+      return same ? Boolean(chat || parent) : 'kept'; // what is here differs from what came: it goes back, so every PC ends with the same row
     }
     repo.save(task, current.rev);
     return Boolean(chat || parent);

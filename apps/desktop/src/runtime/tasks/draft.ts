@@ -4,7 +4,7 @@
 // its own facts in ledger.draft (shared/model/tasks.ts DraftMeta). It has no room, no owner to place and wakes nobody; every
 // read for agents leaves it out (repo.ts DRAFT_HIDDEN). The line's key is the one line 0 of its Send has (`qt:<by>:<clientId>:0`),
 // so Send – the same call without `draft` (quick.ts) – takes this row over: same id, same files, one wake. A Send through a PC
-// that has no row yet makes the line under the draft's id (namedId); the sync then lets the sent row win over the draft row (tables.ts tasks).
+// that has no row yet makes the line under the draft's id (namedId) – a draft write through such a PC the same, so no second draft row forks; the sync then lets the sent row win over the draft row (tables.ts tasks).
 // Owns: writing and reading that row. Never: wakes, places or posts anything, or deletes a file.
 
 import { excerpt } from '../../shared/text/chat-names.ts';
@@ -76,9 +76,11 @@ const titleOf = (text: string, files: readonly Attachment[]): string => excerpt(
 /**
  * Writes the draft line `input.clientId` of `by`: made at the first write, changed after. On a line that was sent already
  * only files are still added (a late audio piece: its writer deletes its copy once this answers), words and state stay.
- * An older `seq` changes no words and no counters – only files it brings are added.
+ * A write naming a `taskId` this PC has no row of yet makes the row under that id (namedId); two draft rows of one id merge in the sync (tables.ts tasks).
+ * An older `seq` changes no words and no counters – only files it brings are added. A row that never got words (made from
+ * files alone) claims no `seq`, so it never outranks the words another PC has.
  */
-export function writeDraft(s: Pick<RuntimeServices, 'db' | 'clock' | 'tasks'>, input: DraftWrite, by: string): TaskView {
+export function writeDraft(s: Pick<RuntimeServices, 'db' | 'clock' | 'tasks'> & Partial<Pick<RuntimeServices, 'numbers'>>, input: DraftWrite, by: string): TaskView {
   const repo = new TaskRepo(s.db);
   const key = draftKey(by, input.clientId);
   const emit = (task: Task): TaskView => (s.tasks as unknown as { emit(task: Task): TaskView }).emit(task);
@@ -98,7 +100,7 @@ export function writeDraft(s: Pick<RuntimeServices, 'db' | 'clock' | 'tasks'>, i
   const pieces = (newer ? input.pieces : undefined) ?? prev?.pieces;
   const open = (newer ? input.open : undefined) ?? prev?.open;
   const meta: DraftMeta = {
-    clientId: input.clientId, seq: Math.max(newer ? input.seq ?? 0 : 0, prev?.seq ?? 0),
+    clientId: input.clientId, seq: Math.max(newer && (input.text !== undefined || row?.notes) ? input.seq ?? 0 : 0, prev?.seq ?? 0), // the version of the words: a row without any claims none
     ...(pieces !== undefined ? { pieces } : {}), ...(open !== undefined ? { open } : {}),
   };
   if (row) {
@@ -107,7 +109,7 @@ export function writeDraft(s: Pick<RuntimeServices, 'db' | 'clock' | 'tasks'>, i
     return emit(next);
   }
   const task: Task = {
-    id: syncedId(s.db, 'task', now, by), kind: 'todo', title: titleOf(text, files), notes: text, status: 'draft',
+    id: namedId(s, by, input) ?? syncedId(s.db, 'task', now, by), kind: 'todo', title: titleOf(text, files), notes: text, status: 'draft',
     assigneeKind: 'human', ...(isPersonId(by) ? { assigneeId: by } : {}), createdBy: by, priority: 0,
     ledger: { movedAt: now, draft: meta }, sort: now, rev: 0, createdAt: now, updatedAt: now,
     origin: input.origin ?? { ...ORIGINS.phone }, ...(files.length ? { files } : {}),
