@@ -9,6 +9,7 @@ here before it ships (the release check looks for it).
 Calls with several AIs: the turns now decide who speaks. An AI that was picked or asked to speak does so when the one before has been heard; AIs you name in one sentence answer one after another, each once; an AI that was not picked, named or waiting does not cut in; a waiting request is not dropped when you speak on – it is checked again; names still work when speech recognition spells them a little differently; and the box that shows who speaks next is no longer cut off in a small window. Nothing from an older version has to be repaired.
 
 ## 0.3.55
+Linux: the one-line install (wget -qO- … | bash) now installs the .deb on Ubuntu, Debian, Mint and their relatives, and the AppImage only on other Linux (AUTARK_FORMAT=appimage asks for the AppImage anywhere). An Autark installed earlier from the AppImage keeps working and stays in place; running the line then installs the .deb next to it, and the app menu starts the package. Nothing from an older version has to be repaired.
 Calls: in a call with several AIs, they now take turns by default – one speaks at a time. A profile that set calls.floor.mode itself keeps its choice. If the small model that decides the turns cannot run (no usable model, or paid use is off), the call goes on as before for the rest of that call: the first AI keeps speaking, and an AI you name by name still comes in; the log says so once. Nothing from an older version has to be repaired.
 
 ## 0.3.54
