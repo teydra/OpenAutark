@@ -16,6 +16,7 @@ import { writeDraft } from '../../../src/runtime/tasks/draft.ts';
 import type { AddLineResult } from '../../../src/shared/model/task-center.ts';
 import type { TaskView } from '../../../src/shared/model/tasks.ts';
 import { TestClient } from '../rpc/s1-helpers.ts';
+import { pid } from './draft-id.ts';
 import { peopleRig } from '../people/rig.ts';
 import { link, makePc, Net, settle } from '../devices/sync-net.ts';
 
@@ -29,7 +30,7 @@ async function rig(t: { after: (fn: () => void) => void }) {
   t.after(r.cleanup);
   const services = r.services as RuntimeServices;
   services.runs = { item: () => undefined } as never;
-  const draft = (clientId: string, by = HUMAN_ID) => writeDraft(services, { clientId, text: WORDS, seq: 1 }, by).id;
+  const draft = (clientId: string, by = HUMAN_ID) => writeDraft(services, { clientId, taskId: pid(clientId), text: WORDS, seq: 1 }, by).id;
   const id = draft('dr1');
   const chat = r.chats.create({ agentIds: ['ag_research'], createdBy: HUMAN_ID });
   const ctx: ToolContext = { agent: services.org.get('ag_research')!, runId: 'run_1', conversationId: chat.id, mode: 'general', services, signal: new AbortController().signal, status: () => {} };
@@ -124,7 +125,7 @@ test('a person of the organisation reads only their own draft – another collea
   const boss = await r.join('Boss');
   await r.owner.call('people.save', { id: boss.person.id, role: 'ceo' });
   const ceo = new TestClient(r.server, { ...(r.service.authenticate(boss.token) as PersonScope), secure: true });
-  const own = (await anna.client.call<AddLineResult>('tasks.addLine', { draft: true, clientId: 'anna-1', text: 'my private note', from: 'phone' })).tasks[0];
+  const own = (await anna.client.call<AddLineResult>('tasks.addLine', { draft: true, clientId: 'anna-1', taskId: pid('anna1'), text: 'my private note', from: 'phone' })).tasks[0];
   assert.equal(own.status, 'draft');
   assert.equal((await anna.client.call<TaskView>('tasks.get', { id: own.id })).id, own.id, 'her own');
   assert.deepEqual((await anna.client.call<TaskView[]>('tasks.list', { status: ['draft'] })).map((task) => task.id), [own.id]);
@@ -144,7 +145,7 @@ test('the sync still shows a synced draft: the receiving PC emits task.upserted 
   const b = makePc(net, 'dev_b');
   link(a, b);
   await settle();
-  const id = (await addLine(a.h.services as Parameters<typeof addLine>[0], { draft: true, clientId: 'd1', text: 'half a thought' }, 'human')).tasks[0].id;
+  const id = (await addLine(a.h.services as Parameters<typeof addLine>[0], { draft: true, clientId: 'd1', taskId: pid('d1'), text: 'half a thought' }, 'human')).tasks[0].id;
   await settle();
   assert.equal(b.h.tasks.get(id), undefined, 'an agent on that PC reads nothing of it');
   assert.equal(b.h.tasks.get(id, { drafts: true })?.status, 'draft');

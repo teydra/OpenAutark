@@ -42,7 +42,8 @@ import { personPlan } from './plan-peers.ts';
 import '../../contracts/people.ts';
 import { SYSTEM_ID } from '../../../shared/ids.ts';
 import { toTask } from '../../../shared/model/from-row.ts';
-import type { Task } from '../../../shared/model/tasks.ts';
+import { compareRank } from '../../../shared/model/task-rank.ts';
+import type { Attachment } from '../../../shared/model/chat.ts';
 
 /** A row as it travels: column → JSON value. */
 export type Wire = Record<string, unknown>;
@@ -71,11 +72,12 @@ export interface Table {
   /** Whether an employee's PC gets the row (absent: never). */
   employee?(row: Wire, personId: string, db: Db): boolean;
   /**
-   * A part that merges on its own and is never a row edit (the owner's read cursor): `strip` leaves it out of what is
-   * compared and stamped, `part` is what of it travels, `take` merges it from every incoming row, winning or not
-   * (true when something moved here).
+   * A part that merges from every incoming row instead of being won by the newer one: `take` (true when something moved here).
+   * With `strip` and `part` it is no row edit either (the owner's read cursor: `strip` leaves it out of what is compared and
+   * stamped, `part` is what of it travels on its own); with `take` alone (a draft's files) it stays in the row, so a change of
+   * it is stamped and travels, and a PC that held the other state merges it in and sends the union back ('kept').
    */
-  merged?: { strip(row: Wire): Wire; part(row: Wire): unknown; take(row: Wire, ctx: Apply): boolean };
+  merged?: { strip?(row: Wire): Wire; part?(row: Wire): unknown; take(row: Wire, ctx: Apply): boolean };
 }
 
 const columns = new WeakMap<Db, Map<string, Set<string>>>();
@@ -114,7 +116,7 @@ export function readRow(s: RuntimeServices, table: Table, id: string, self: stri
 
 /** What is compared of a row: everything but its soft columns. */
 export function compared(table: Table, row: Wire): Wire {
-  const out = table.merged ? table.merged.strip(row) : { ...row };
+  const out = table.merged?.strip ? table.merged.strip(row) : { ...row };
   for (const column of table.soft ?? []) delete out[column];
   return out;
 }
@@ -229,38 +231,49 @@ const agents: Table = {
 /** Umzug 21.11.2026 (PCSEC H2): a security request's to-do keeps its client id apr:<id> on every PC, so an answer there finds it. */
 const approvalClient = (row: Wire): string | undefined => (typeof row.client_id === 'string' && row.client_id.startsWith('apr:') && row.created_by === SYSTEM_ID ? row.client_id : undefined);
 
+/** The files a task row carries on the wire (column `files`: JSON text). */
+const filesOfWire = (row: Wire): Attachment[] => {
+  const value = typeof row.files === 'string' ? json<unknown>(row.files, []) : row.files;
+  return Array.isArray(value) ? (value as Attachment[]).filter((file) => file && typeof file.fileId === 'string') : [];
+};
+
+/**
+ * A draft's files merge from every incoming row (draft.ts: pieces and shots come from the phone through whichever PC it reaches),
+ * never won by the newer row: `take` adds the files of an incoming row to the one here – each fileId once, what is here first.
+ * It runs for every incoming row of a draft or of a line that was a draft (the tasks write below), so no piece is dropped by the
+ * order of two states; the union is a change here, so it goes back to the PC that sent the row ('kept').
+ */
+const draftFiles: NonNullable<Table['merged']> = {
+  take: (row, { s }) => {
+    const repo = new TaskRepo(s.db);
+    const current = repo.get(String(row.id));
+    if (!current) return false;
+    const files = mergeFiles(current.files, filesOfWire(row));
+    if (files.length === (current.files?.length ?? 0)) return false;
+    return repo.save({ ...current, files, rev: current.rev + 1 }, current.rev);
+  },
+};
+
 const tasks: Table = {
   name: 'tasks', soft: ['updated_at', 'client_id'], // client_id: no change on its own (a PC before this one never sends it)
   view: (row) => { if (!approvalClient(row)) delete row.client_id; return row; }, // every other client id stays here
-  write: (row, { s }) => {
+  merged: draftFiles,
+  write: (row, ctx) => {
+    const { s } = ctx;
     const repo = new TaskRepo(s.db);
     const chat = row.conversation_id && !exists(s.db, 'conversations', row.conversation_id);
     const parent = row.parent_id && !exists(s.db, 'tasks', row.parent_id);
     const task = toTask({ ...row, ...(chat ? { conversation_id: null } : {}), ...(parent ? { parent_id: null } : {}) });
     const current = repo.get(task.id);
     if (!current) { repo.insert(task, approvalClient(row)); return Boolean(chat || parent); }
-    // A line is sent once (tasks/draft.ts): a draft state never takes the place of a sent row of the same id, and a sent row
-    // always takes the place of a draft one – whatever the versions or revs, so every PC ends with the sent line: the draft row
-    // of a Send made through another PC arrives after it. The files of both stay (each fileId once, mergeFiles).
-    const files = mergeFiles(current.files, task.files);
-    if ((task.status === 'draft') !== (current.status === 'draft')) {
-      if (task.status === 'draft') { // the sent line stays; the draft's files join it, and what is here goes back (the sender's draft state is not it)
-        if (files.length > (current.files?.length ?? 0)) repo.save({ ...current, files, rev: current.rev + 1 }, current.rev);
-        return 'kept';
-      }
-      repo.save({ ...task, ...(files.length ? { files } : {}) }, current.rev); // the sent line replaces the draft row
-      return files.length > (task.files?.length ?? 0) ? 'kept' : Boolean(chat || parent);
-    }
-    if (task.status === 'draft') { // two draft rows of one id (a write through a PC that had not synced it, draft.ts writeDraft): the higher text version's words, every file of both
-      const mine = current.ledger.draft;
-      const words = (mine?.seq ?? 0) > (task.ledger.draft?.seq ?? 0) ? current : task; // a tie is the version order's: what came won it
-      const merged: Task = { ...task, title: words.title, notes: words.notes, ...(files.length ? { files } : {}), ledger: { ...task.ledger, ...(words.ledger.draft ? { draft: words.ledger.draft } : {}) } };
-      repo.save(merged, current.rev);
-      const same = merged.notes === task.notes && merged.title === task.title && files.length === (task.files?.length ?? 0) && JSON.stringify(merged.ledger.draft) === JSON.stringify(task.ledger.draft);
-      return same ? Boolean(chat || parent) : 'kept'; // what is here differs from what came: it goes back, so every PC ends with the same row
-    }
+    // One ordering of two states of one id (shared/model/task-rank.ts, the phone page's unit store reads the same): a sent line
+    // beats a draft, whatever the versions or revs – the draft row of a Send made through another PC arrives after it –, two
+    // drafts go by the phone's text version, the same rank is the version order's (it let this one in). What is here and
+    // outranks it goes back; a draft's files of either side join the line (draftFiles above), nothing is dropped.
+    const draftish = task.status === 'draft' || current.status === 'draft';
+    if (compareRank(task, current) < 0) { if (draftish) draftFiles.take(row, ctx); return 'kept'; }
     repo.save(task, current.rev);
-    return Boolean(chat || parent);
+    return draftish && draftFiles.take({ id: current.id, files: JSON.stringify(current.files ?? []) }, ctx) ? 'kept' : Boolean(chat || parent);
   },
   drop: (id, { s }) => {
     const repo = new TaskRepo(s.db);

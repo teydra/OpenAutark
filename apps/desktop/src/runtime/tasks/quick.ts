@@ -30,12 +30,12 @@ import { TaskRepo } from './repo.ts';
 import { threadOf } from './thread.ts';
 import { restNotes } from './todo-draft.ts';
 
-type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log' | 'numbers'>>;
+type Deps = Pick<RuntimeServices, 'db' | 'clock' | 'chats' | 'tasks' | 'org' | 'wakes'> & Partial<Pick<RuntimeServices, 'settings' | 'people' | 'log' | 'numbers' | 'bus'>>;
 /** The line as the service gets it: the files already resolved to stored attachments; origin (runtime only, tasks/line.ts): where it came from. */
-export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin; /** The draft line this is the Send of (draft.ts): its row becomes the task. */ takeDraft?: Task; /** The Send names a draft's task id that this PC has no row of yet (draft.ts namedId): the task is made under that id. */ named?: { id: string; clientId: string } };
+export type QuickInput = Omit<QuickTaskParams, 'attachments'> & { attachments?: Attachment[]; origin?: Origin; /** The draft line this is the Send of (draft.ts): its row becomes the task. */ takeDraft?: Task; /** The Send names a draft's task id that this PC has no row of yet (the draft was written through another PC): the task is made under that id. */ named?: { id: string; clientId: string } };
 type CreatingTasks = {
   create(input: CreateTaskInput & { createdBy: string }, options?: CreateOptions): TaskView;
-  createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions & { team?: string }): Promise<TaskView>;
+  createToNow(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options?: CreateOptions & { team?: string }): TaskView;
 };
 type Line = { title: string; notes: string; attachments: Attachment[]; clientId?: string; takeDraft?: Task; named?: { id: string; clientId: string } };
 
@@ -56,6 +56,11 @@ export function defaultReceiver(s: Pick<RuntimeServices, 'org' | 'db' | 'chats'>
 
 /** One line of tasks.addLine as a task now – the router's to place or their own (see the header). */
 export async function quickCreate(s: Deps, input: QuickInput, by: string): Promise<QuickTaskResult> {
+  return quickCreateNow(s, input, by);
+}
+
+/** quickCreate without a wait: every step is a write on this PC's database, so a send of several lines runs it in one transaction (tasks/line.ts). */
+export function quickCreateNow(s: Deps, input: QuickInput, by: string): QuickTaskResult {
   const text = input.text.trim();
   const draft = input.takeDraft; // this send is a draft line's Send (tasks/draft.ts): its row becomes the task, its files stay on it
   const attachments = draft ? mergeFiles(draft.files, input.attachments) : input.attachments ?? [];
@@ -64,15 +69,15 @@ export async function quickCreate(s: Deps, input: QuickInput, by: string): Promi
   const clientId = input.clientId ? `qt:${by}:${input.clientId}` : undefined;
   const named = draft ? undefined : input.named;
   const found = clientId && !draft ? new TaskRepo(s.db).byClientId(clientId) : undefined;
-  if (found && found.status !== 'draft') return { task: s.tasks.get(found.id) ?? (found as TaskView) };
-  const taking = draft ?? found; // a draft found by its key (line.ts found it already; any other caller of quickCreate with the draft's key takes it too)
+  if (found) return { task: s.tasks.get(found.id) ?? (found as TaskView) };
+  const taking = draft; // a draft has no client key: it is found by its id only (line.ts), never by a clientId
   const title = excerpt(text.split(/\r?\n/)[0].trim() || attachments[0]?.name || 'Files', 120);
   const line: Line = { title, notes: text ? restNotes(text, title) : '', attachments, ...(clientId ? { clientId } : {}), ...(taking ? { takeDraft: taking } : {}), ...(named ? { named } : {}) };
   const onlyMe = !aiHelps(s);
   // A time the person confirmed (a phrase they used, a calendar slot) puts the line on their own calendar: theirs.
   const target = !onlyMe && input.at === undefined ? defaultReceiver(s, by) : undefined;
   if (target) {
-    const task = await handOver(s, { ...input, target }, line, by);
+    const task = handOver(s, { ...input, target }, line, by);
     firstLine(s, task.id, text, attachments, by);
     return { task: s.tasks.get(task.id) ?? task };
   }
@@ -109,7 +114,7 @@ function firstLine(s: Deps, taskId: string, text: string, attachments: Attachmen
 }
 
 /** "team": the router places the line (tasks/give.ts) – no time of its own: a line with one stays the person's. */
-async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }, line: Line, by: string): Promise<TaskView> {
+function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }, line: Line, by: string): TaskView {
   const tasks = s.tasks as unknown as CreatingTasks;
   const options = { ...(line.clientId ? { clientId: line.clientId } : {}), ...(line.takeDraft ? { takeDraft: line.takeDraft } : {}), ...(line.named ? { named: line.named } : {}) };
   if (input.spaceId && !s.org.spaces().some((space) => space.id === input.spaceId)) throw new WorkforceError('not_found', 'Space not found.', { details: { spaceId: input.spaceId } });
@@ -118,5 +123,5 @@ async function handOver(s: Deps, input: QuickInput & { target: QuickTaskTarget }
     ...(input.priority !== undefined ? { priority: input.priority } : {}), ...(input.quest ? { parentId: input.quest } : {}),
     ...(input.spaceId ? { spaceId: input.spaceId } : {}), ...(line.attachments.length ? { files: line.attachments } : {}),
   };
-  return tasks.createTo(own, 'team', { ...options, team: input.target.id });
+  return tasks.createToNow(own, 'team', { ...options, team: input.target.id });
 }

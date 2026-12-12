@@ -132,6 +132,11 @@ export class TaskServiceImpl implements TaskService {
    * the work needs from its first turn on (for "team": the caller's, once placed).
    */
   async createTo(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { team?: string; route?: GiveInput['route'] } = {}): Promise<TaskView> {
+    return this.createToNow(input, to, options);
+  }
+
+  /** createTo without a wait (it never waited): a send of several lines runs it in one transaction (tasks/line.ts). */
+  createToNow(input: Omit<CreateTaskInput, 'assigneeKind' | 'assigneeId'> & { createdBy: string }, to: string, options: CreateOptions & { team?: string; route?: GiveInput['route'] } = {}): TaskView {
     const receiver = receiverOf(to, input.createdBy);
     if (receiver.kind === 'team') {
       const view = this.create({ ...input, assigneeKind: 'team' }, options);

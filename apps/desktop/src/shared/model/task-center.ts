@@ -73,18 +73,18 @@ export interface AddLineParams {
   /** Where the line comes from (see LineFrom); none: typed. */
   from?: LineFrom;
   /**
-   * 12.12.2026: write the line as a DRAFT (runtime/tasks/draft.ts) – no router, no wake, no thread; every call with the same
-   * clientId updates the one row. `text` null/absent keeps the words, `attachments` are added (a fileId once), `seq` is the
-   * writer's text version (an older one is ignored), `pieces` how many audio pieces it holds in all, `open` whether its bubble
-   * is open. A write to a line that was sent already changes nothing and answers it. Without `draft`, a call whose clientId
-   * names a draft SENDS it: its words, time and files become the line (one wake). One door – the bubble's Send is this call.
+   * 12.12.2026: write the line as a DRAFT (runtime/tasks/draft.ts) – no router, no wake, no thread: ONE row under `taskId`, written
+   * again and again. `text` absent keeps the words, `attachments` are added (a fileId once), `seq` is the writer's text version
+   * (an older one never replaces newer words), `pieces` how many audio pieces it holds in all, `open` whether its bubble is open.
+   * A write to a line that was sent already adds only the files it brings and answers the line (its status and every file it
+   * holds). Without `draft`, a call with the draft's `taskId` SENDS it: its words, time and files become the line (one wake).
+   * One door – the bubble's Send is this call.
    */
   draft?: boolean;
   /**
-   * The draft line's task id – what the first draft write answered (`tasks[0].id`). Every later write (words, an audio piece, a
-   * shot, `open`) and the Send carry it: the id travels with the synced row, so any linked PC finds the draft, while `clientId`
-   * only dedupes the first write (a PC's own key – it never syncs). An unknown id (deleted, or not synced here yet) is no draft:
-   * the call goes on by `clientId`, so words are never lost. Must match `clientId`.
+   * The draft line's task id, made by the phone at its first keystroke (`task_` + 24 characters of a-z0-9) and sent with every write
+   * and the Send – any linked PC takes the draft under it (it makes the row when it has none, nothing forks) and sends it from
+   * any PC once. A draft write needs it; an id of another shape is a bad request. `clientId` only dedupes the Send's lines.
    */
   taskId?: string;
   seq?: number;

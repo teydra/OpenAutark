@@ -9,6 +9,7 @@ import { fileUses } from '../../../src/runtime/files/references.ts';
 import { LINE_TEXT_MAX, type AddLineResult } from '../../../src/shared/model/task-center.ts';
 import { isInterruptedDraft, DRAFT_IDLE_MS, type TaskView } from '../../../src/shared/model/tasks.ts';
 import { agent } from '../chat/harness.ts';
+import { pid } from './draft-id.ts';
 import { OWNER, TestClient, rpcFixture } from '../rpc/s1-helpers.ts';
 
 function setup() {
@@ -24,8 +25,9 @@ test('a draft is one hidden row: newer words replace older ones, a late older wr
   const f = setup();
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
-  const made = (await f.add({ draft: true, clientId: 'd1', text: 'Call Anna', seq: 1, open: true, from: 'phone' })).tasks[0];
+  const made = (await f.add({ draft: true, clientId: 'd1', taskId: pid('d1'), text: 'Call Anna', seq: 1, open: true, from: 'phone' })).tasks[0];
   assert.equal(made.status, 'draft');
+  assert.equal(made.id, pid('d1'), 'the row lives under the id the phone made');
   await f.add({ draft: true, clientId: 'd1', taskId: made.id, text: 'Call Anna /18:00\nabout the fair', seq: 3 });
   await f.add({ draft: true, clientId: 'd1', taskId: made.id, text: 'Call', seq: 2 });
   await f.add({ draft: true, clientId: 'd1', taskId: made.id, pieces: 2, seq: 4 });
@@ -48,7 +50,7 @@ test('Send turns the draft row into the line: same id, its words, its 25 audio p
   const f = setup();
   t.after(f.cleanup);
   f.org.add(agent('ag_ava', 'Ava'));
-  const id = (await f.add({ draft: true, clientId: 'd2', text: 'Fix the header', from: 'phone' })).tasks[0].id;
+  const id = (await f.add({ draft: true, clientId: 'd2', taskId: pid('d2'), text: 'Fix the header', from: 'phone' })).tasks[0].id;
   for (let n = 1; n <= 25; n++) await f.add({ draft: true, clientId: 'd2', taskId: id, attachments: [await f.upload(`piece-${n}.m4a`)] });
   const shot = await f.upload('shot.jpg');
   const sent = await f.add({ clientId: 'd2', taskId: id, from: 'phone', attachments: [shot] }); // no words: the row's
@@ -71,11 +73,13 @@ test('Send turns the draft row into the line: same id, its words, its 25 audio p
 test('a piece that arrives after Send still lands on the line; the words stay as sent', async (t) => {
   const f = setup();
   t.after(f.cleanup);
-  const id = (await f.add({ draft: true, clientId: 'd3', text: 'Water the plants' })).tasks[0].id;
+  const id = (await f.add({ draft: true, clientId: 'd3', taskId: pid('d3'), text: 'Water the plants' })).tasks[0].id;
   await f.add({ clientId: 'd3', taskId: id });
   const late = await f.upload('late.m4a');
   const answer = await f.add({ draft: true, clientId: 'd3', taskId: id, text: 'other words', attachments: [late] });
   assert.equal(answer.tasks[0].id, id);
+  assert.equal(answer.tasks[0].status, 'open', 'the answer says the line is sent');
+  assert.deepEqual(answer.tasks[0].files!.map((file) => file.name), ['late.m4a'], 'and lists the file it stored: the phone releases its copy only then');
   assert.deepEqual(f.tasks.get(id)!.files!.map((file) => file.name), ['late.m4a']);
   assert.equal(f.tasks.get(id)!.title, 'Water the plants');
   assert.equal(f.rows().length, 1);
@@ -85,14 +89,58 @@ test('a draft\'s audio piece counts as used before and after Send; deleting a dr
   const f = setup();
   t.after(f.cleanup);
   const piece = await f.upload('piece.m4a');
-  const id = (await f.add({ draft: true, clientId: 'd4', text: 'a note', attachments: [piece] })).tasks[0].id;
+  const id = (await f.add({ draft: true, clientId: 'd4', taskId: pid('d4'), text: 'a note', attachments: [piece] })).tasks[0].id;
   const used = () => fileUses(f.db, piece.fileId).other.includes('task');
   assert.ok(used());
   await f.add({ clientId: 'd4', taskId: id });
   assert.ok(used());
-  const other = (await f.add({ draft: true, clientId: 'd5', text: 'gone' })).tasks[0].id;
+  const other = (await f.add({ draft: true, clientId: 'd5', taskId: pid('d5'), text: 'gone' })).tasks[0].id;
   const wakes = f.wakeRows().length;
   await f.owner.call('tasks.delete', { id: other });
   assert.equal(f.rows().some((row) => row.id === other), false);
   assert.equal(f.wakeRows().length, wakes);
+});
+
+test('a draft write needs the id the phone made: another shape, or a real task\'s id, is refused', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  await assert.rejects(f.add({ draft: true, clientId: 'x1', text: 'no id' }), /task id the phone made/);
+  await assert.rejects(f.add({ draft: true, clientId: 'x1', taskId: 'task_short', text: 'short id' }), /task id the phone made/);
+  await assert.rejects(f.add({ draft: true, clientId: 'x1', taskId: pid('x1').toUpperCase(), text: 'upper case' }), /task id the phone made/);
+  const real = f.tasks.create({ title: 'a real task', assigneeKind: 'human', createdBy: 'human' });
+  await assert.rejects(f.add({ draft: true, clientId: 'x2', taskId: real.id, text: 'takes over a task' }), /task id the phone made/);
+  assert.equal(f.rows().length, 1, 'no row was made');
+});
+
+test('a Send that fails on its second line is no Send: the draft stays whole, no line is made, nobody is woken, the windows hear the draft again', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  f.org.add(agent('ag_ava', 'Ava'));
+  const id = (await f.add({ draft: true, clientId: 's1', taskId: pid('s1'), text: 'first line\nsecond line', seq: 2, attachments: [await f.upload('p.m4a')] })).tasks[0].id;
+  const real = f.tasks.create.bind(f.tasks);
+  let made = 0;
+  (f.tasks as { create: typeof f.tasks.create }).create = (...args) => { if (++made === 2) throw new Error('second line failed'); return real(...args); };
+  const wakes = f.wakeRows().length;
+  await assert.rejects(f.add({ clientId: 's1', taskId: id, from: 'phone' }), /Something went wrong/);
+  (f.tasks as { create: typeof f.tasks.create }).create = real;
+  const row = f.tasks.get(id, { drafts: true })!;
+  assert.deepEqual([row.status, row.notes, row.files!.length, f.rows().length, f.wakeRows().length], ['draft', 'first line\nsecond line', 1, 1, wakes]);
+  assert.equal(f.of('task.upserted').filter((task) => task.id === id).at(-1)!.status, 'draft', 'the window shows the draft, not the half-made line');
+  const sent = await f.add({ clientId: 's1', taskId: id, from: 'phone' }); // the phone sends again: now it stands
+  assert.equal(sent.tasks.length, 2);
+  assert.deepEqual([sent.tasks[0].id, f.rows().length], [id, 2]);
+});
+
+test('a Send that carries more files answers with every stored file; a retried Send adds nothing twice and keeps the words', async (t) => {
+  const f = setup();
+  t.after(f.cleanup);
+  f.org.add(agent('ag_ava', 'Ava'));
+  const first = await f.upload('first.m4a');
+  const id = (await f.add({ draft: true, clientId: 's2', taskId: pid('s2'), text: 'Call Anna', attachments: [first] })).tasks[0].id;
+  const shot = await f.upload('shot.jpg');
+  await f.add({ clientId: 's2', taskId: id, from: 'phone' });
+  const answer = await f.add({ clientId: 's2', taskId: id, text: 'changed words', from: 'phone', attachments: [shot, first] });
+  assert.deepEqual(answer.tasks[0].files!.map((file) => file.name), ['first.m4a', 'shot.jpg']);
+  assert.equal(answer.tasks[0].title, 'Call Anna', 'a retried Send never rewrites the line');
+  assert.equal(f.rows().length, 1);
 });

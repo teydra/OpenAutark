@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addLine } from '../../../src/runtime/tasks/line.ts';
 import { HAVE_METHOD } from '../../../src/runtime/devices/sync/engine.ts';
+import { pid } from '../tasks/draft-id.ts';
 import { link, makePc, Net, settle, type Pc } from './sync-net.ts';
 
 /** A peer as 0.3.57 and older are: its sync.have answer says nothing about what it knows. */
@@ -28,7 +29,7 @@ test('a PC before 0.3.58 gets no draft row and keeps syncing; it gets the line a
   link(a, now);
   await settle();
 
-  const id = (await write(a, { draft: true, clientId: 'd1', text: 'half a thought' })).tasks[0].id;
+  const id = (await write(a, { draft: true, clientId: 'd1', taskId: pid('d1'), text: 'half a thought' })).tasks[0].id;
   const chat = a.h.chats.create({ agentIds: [], createdBy: 'human' });
   a.h.chats.send({ conversationId: chat.id, authorId: 'human', body: 'after the draft' });
   await settle();
@@ -48,7 +49,7 @@ test('a draft made through PC A and sent through PC B is one task on both', asyn
   link(a, b);
   await settle();
 
-  const id = (await write(a, { draft: true, clientId: 'd2', text: 'ask the printer' })).tasks[0].id;
+  const id = (await write(a, { draft: true, clientId: 'd2', taskId: pid('d2'), text: 'ask the printer' })).tasks[0].id;
   await settle();
   const sent = await write(b, { clientId: 'd2', taskId: id, text: 'ask the printer about Friday' });
   assert.deepEqual(sent.tasks.map((task) => task.id), [id]);
@@ -67,7 +68,7 @@ test('a phone gets the draft row when it says it knows drafts, an older one does
   link(a, phone);
   link(a, stale);
   await settle();
-  const id = (await write(a, { draft: true, clientId: 'd3', text: 'on the way' })).tasks[0].id;
+  const id = (await write(a, { draft: true, clientId: 'd3', taskId: pid('d3'), text: 'on the way' })).tasks[0].id;
   await settle();
   assert.deepEqual(rows(phone), [[id, 'draft']]);
   assert.deepEqual(rows(stale), []);
@@ -97,7 +98,7 @@ async function meet(net: Net, a: Pc, b: Pc): Promise<void> {
 
 test('draft written through A, sent through B before the row synced: one task on both, all pieces, no draft card', async () => {
   const { net, a, b } = await apartPair();
-  const id = (await write(a, { draft: true, clientId: 'g1', text: 'ask the printer', attachments: [piece(1), piece(2)] })).tasks[0].id;
+  const id = (await write(a, { draft: true, clientId: 'g1', taskId: pid('g1'), text: 'ask the printer', attachments: [piece(1), piece(2)] })).tasks[0].id;
   const sent = await write(b, { clientId: 'g1', taskId: id, text: 'ask the printer about Friday', attachments: [piece(3)] });
   assert.deepEqual(sent.tasks.map((task) => task.id), [id], 'B makes the line under the draft\'s id');
   assert.deepEqual(rows(b), [[id, 'open']]);
@@ -112,7 +113,7 @@ test('draft written through A, sent through B before the row synced: one task on
 
 test('a late draft write of a sent line (newer than the Send) does not bring the draft back, on either PC', async () => {
   const { net, a, b } = await apartPair();
-  const id = (await write(a, { draft: true, clientId: 'g2', text: 'first words', attachments: [piece(1)] })).tasks[0].id;
+  const id = (await write(a, { draft: true, clientId: 'g2', taskId: pid('g2'), text: 'first words', attachments: [piece(1)] })).tasks[0].id;
   await write(b, { clientId: 'g2', taskId: id, text: 'first words, sent' });
   await write(a, { draft: true, clientId: 'g2', taskId: id, text: 'first words and more', seq: 5, attachments: [piece(2)] }); // A's bubble wrote again; its version is the newer
   await meet(net, a, b);
@@ -130,7 +131,7 @@ const wordsOf = (pc: Pc) => pc.h.db.all<{ id: string; status: string; notes: str
 for (const order of ['C writes last', 'A writes last'] as const) {
   test(`a draft written through A and again through C before the row synced is one draft row with the newer words and all pieces (${order})`, async () => {
     const { net, a, b: c } = await apartPair();
-    const first = { draft: true, clientId: 'g3' } as const;
+    const first = { draft: true, clientId: 'g3', taskId: pid('g3') } as const;
     const id = (await write(a, { ...first, text: 'ask the printer', seq: 1, attachments: [piece(1)] })).tasks[0].id;
     if (order === 'A writes last') await write(a, { ...first, taskId: id, text: 'ask the printer', seq: 1, attachments: [piece(1), piece(4)] });
     const viaC = await write(c, { ...first, taskId: id, text: 'ask the printer about Friday', seq: 2, attachments: [piece(2)] });
@@ -149,7 +150,7 @@ for (const order of ['C writes last', 'A writes last'] as const) {
 // cannot go along (the other PC refuses a file it does not hold). A Send with nothing at all therefore waits (not a refusal for good).
 test('a Send with no words and no new files through a PC without the draft row waits; asked again after the sync it is the draft\'s words and pieces', async () => {
   const { net, a, b } = await apartPair();
-  const id = (await write(a, { draft: true, clientId: 'g4', text: 'spoken and typed on A', attachments: [piece(1)] })).tasks[0].id;
+  const id = (await write(a, { draft: true, clientId: 'g4', taskId: pid('g4'), text: 'spoken and typed on A', attachments: [piece(1)] })).tasks[0].id;
   await assert.rejects(write(b, { clientId: 'g4', taskId: id, text: '' }), (error: { code?: string }) => error.code === 'unavailable');
   assert.deepEqual(rows(b), [], 'nothing made, nothing lost');
   await meet(net, a, b);
@@ -166,9 +167,45 @@ test('a Send with no words and no new files through a PC without the draft row w
 // text version, so it never takes the words away from the PC that has them.
 test('a piece attached through C before the row synced leaves the words written through A', async () => {
   const { net, a, b: c } = await apartPair();
-  const first = { draft: true, clientId: 'g5' } as const;
+  const first = { draft: true, clientId: 'g5', taskId: pid('g5') } as const;
   const id = (await write(a, { ...first, text: 'order the flyers', seq: 7, attachments: [piece(1)] })).tasks[0].id;
   await write(c, { ...first, taskId: id, keepText: true, text: '', seq: 7, attachments: [piece(2)] });
   await meet(net, a, c);
   for (const pc of [a, c]) assert.deepEqual(wordsOf(pc), [{ id, status: 'draft', notes: 'order the flyers', files: [piece(1).fileId, piece(2).fileId].sort() }], pc.id);
 });
+
+// The same words with other pieces on two PCs that never met: nothing but the files differs, and they still meet (a draft's files
+// merge from every incoming row, tables.ts draftFiles) – on both PCs, and so at Send through either.
+test('the same words with other pieces written through A and through C: every piece on both, one task at Send', async () => {
+  const { net, a, b: c } = await apartPair();
+  const first = { draft: true, clientId: 'g6', taskId: pid('g6'), text: 'order the flyers', seq: 3 } as const;
+  const id = (await write(a, { ...first, attachments: [piece(1)] })).tasks[0].id;
+  await write(c, { ...first, attachments: [piece(2)] });
+  await meet(net, a, c);
+  const all = [piece(1).fileId, piece(2).fileId].sort();
+  for (const pc of [a, c]) assert.deepEqual(wordsOf(pc), [{ id, status: 'draft', notes: 'order the flyers', files: all }], pc.id);
+  await write(c, { clientId: 'g6', taskId: id, text: 'order the flyers' });
+  await settle();
+  for (const pc of [a, c]) assert.deepEqual(ids(pc), [{ id, status: 'open', files: all }], pc.id);
+});
+
+// The bubble reaches whichever PC is nearest: words and pieces go to A, then more words and a piece to B, and Send goes to B.
+for (const synced of [true, false]) {
+  test(`draft written through A, more words through B, Send through B: one task with all words and all files, on both PCs (${synced ? 'synced between the writes' : 'the PCs apart'})`, async () => {
+    const { net, a, b } = await apartPair();
+    if (synced) net.together(a, b);
+    const first = { draft: true, clientId: 'g7', taskId: pid('g7') } as const;
+    const id = (await write(a, { ...first, text: 'ask the printer', seq: 1, attachments: [piece(1)] })).tasks[0].id;
+    if (synced) await settle();
+    await write(b, { ...first, text: 'ask the printer about Friday', seq: 2, attachments: [piece(1), piece(2)] });
+    if (synced) await settle();
+    const sent = await write(b, { clientId: 'g7', taskId: id, text: 'ask the printer about Friday, and the price', attachments: [piece(3)] });
+    assert.equal(sent.tasks.length, 1);
+    await meet(net, a, b);
+    const all = [1, 2, 3].map((n) => piece(n).fileId).sort();
+    for (const pc of [a, b]) {
+      assert.deepEqual(ids(pc), [{ id, status: 'open', files: all }], pc.id);
+      assert.equal(pc.h.db.get<{ title: string }>('SELECT title FROM tasks')!.title, 'ask the printer about Friday, and the price', pc.id);
+    }
+  });
+}

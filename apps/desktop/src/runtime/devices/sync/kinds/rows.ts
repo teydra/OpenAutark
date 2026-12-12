@@ -75,7 +75,7 @@ function readsKind(s: RuntimeServices): Kind {
     name: 'reads',
     read: (id) => {
       const row = readRow(s, chats, id, selfId(s.db));
-      const part = row ? (merged.part(row) as unknown[]) : [];
+      const part = row ? (merged.part!(row) as unknown[]) : [];
       return part.length ? { reads: part } : undefined;
     },
     has: (id) => Boolean(s.db.get('SELECT 1 FROM conversations WHERE id = ?', [id])),

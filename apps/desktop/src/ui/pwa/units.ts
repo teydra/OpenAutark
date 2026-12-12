@@ -17,6 +17,7 @@
 // unit, or reads a token.
 
 import { compareVersions, isStamp, parseStamp, sourceOf, type Stamp } from '../../shared/stamp.ts';
+import { compareRank } from '../../shared/model/task-rank.ts';
 import { inWindow } from '../../shared/window.ts';
 import { idbDelete, idbEntries, idbGet, idbSet } from './idb.ts';
 
@@ -48,6 +49,9 @@ const valid = (raw: unknown): raw is UnitWire => {
   return Boolean(unit) && typeof unit.k === 'string' && /^[a-z_.-]{1,40}$/.test(unit.k) && typeof unit.id === 'string' && unit.id.length > 0 && unit.id.length <= 300
     && isStamp(unit.v) && Number.isFinite(unit.at) && (unit.s === null || (typeof unit.s === 'object' && !Array.isArray(unit.s)));
 };
+
+/** The order of the unit held and the one that came (negative: the one held is older): a task row by its rank first – a sent line beats a draft, drafts go by their text version (shared/model/task-rank.ts) –, then the version order. */
+const order = (here: Held, raw: UnitWire): number => (raw.k === 'tasks' && here.s && raw.s ? compareRank(here.s, raw.s) : 0) || compareVersions(here, raw);
 
 /** A vector as it came over the link: well-formed sources with whole counters only. */
 function vectorOf(value: unknown): Vector {
@@ -109,7 +113,7 @@ export class PhoneUnits {
         const key = `${UNIT}${raw.k}/${raw.id}`;
         try {
           const here = await this.backend.get(key) as Held | undefined;
-          if (here && compareVersions(here, raw) >= 0) continue; // the same or a newer version is here
+          if (here && order(here, raw) >= 0) continue; // the same or a newer version is here
           if (!inWindow(raw.k, raw.s, now)) { if (here) { await this.backend.delete(key); changed.push({ k: raw.k, id: raw.id, s: null }); } continue; }
           await this.backend.set(key, { v: raw.v, at: raw.at, ...(typeof raw.l === 'number' ? { l: raw.l } : {}), s: raw.s } satisfies Held);
           if (raw.s || here?.s) changed.push({ k: raw.k, id: raw.id, s: raw.s });
