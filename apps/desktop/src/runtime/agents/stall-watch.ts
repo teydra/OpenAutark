@@ -22,7 +22,7 @@
 // once it streams, the usual idle time applies. Nothing here cools an account (details.stalled, accounts/failure.ts).
 // 11.12.2026 (23.1.108 D, Vera's review of #643): the same wait is told to the person – after STALL_LOCAL_SAY_MS of silence the run's note
 // becomes localWaitLine (minutes counted, refreshed each minute: deps.onWait → the run's note, as the memory queue's longWaitLine does) and
-// 'Working' again with the first sign of life. The one home of those words and of the knowledge "a local model is still waiting for its
+// onWait(undefined) with the first sign of life – the wait is over, the caller writes its own plain note. The one home of those words and of the knowledge "a local model is still waiting for its
 // answer"; every live line (chat header, LiveBar, WorkNow, phone) reads the note.
 // Owns: the timing, the calls in flight and the cut. Never: decides failover, or cuts a turn the
 // dispatcher or the person already stopped (their abort wins: the parent signal).
@@ -55,13 +55,13 @@ export interface StallWatchDeps {
   toolMs?: number;
   /** The attempt's model runs on this PC (the caller's localRuntime(account), engines/provider-outage.ts): it gets STALL_LOCAL_WAIT_MS while it has not answered yet. */
   local?: boolean;
-  /** 11.12.2026: the run's note – localWaitLine each minute while a local model waits past STALL_LOCAL_SAY_MS, and 'Working' when it answers (turn-attempt.ts: its status). */
-  onWait?: (note: string) => void;
+  /** 11.12.2026: the run's note – localWaitLine each minute while a local model waits past STALL_LOCAL_SAY_MS, and undefined when it answers – the wait is over, the caller writes its plain note (turn-attempt.ts: its status). */
+  onWait?: (note: string | undefined) => void;
 }
 
 /** 11.12.2026 (23.1.108 D): the run's note while a model on this PC has not answered for `minutes` – that it works, for how long and why. */
 export function localWaitLine(minutes: number): string {
-  return `Still working · ${minutes} min – local models are slow`;
+  return `Still working · ${minutes} min – local models can be slow`;
 }
 
 /** 09.12.2026: the one plain line the person reads when a turn was cut for silence ("The model stopped answering (nothing for 10 minutes)."). */
@@ -247,13 +247,13 @@ export class StallWatch {
     this.armSay(60_000 - (quiet % 60_000));
   }
 
-  /** The first sign of life ends the minutes line: the run's note is the plain one again until the engine says more. */
+  /** The first sign of life ends the minutes line: the caller's plain note comes back until the engine says more. */
   private unsay(): void {
     if (this.sayHandle !== undefined) (this.deps.timers ?? realTimers).clear(this.sayHandle);
     this.sayHandle = undefined;
     if (!this.said) return;
     this.said = false;
-    try { this.deps.onWait?.('Working'); } catch { /* cosmetic */ }
+    try { this.deps.onWait?.(undefined); } catch { /* cosmetic */ }
   }
 
   private cutOverlong(): void {
