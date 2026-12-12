@@ -50,7 +50,7 @@ import { categoryLabel, resolveCategory } from './categories.ts';
 import { effectivePolicy } from './policies.ts';
 import { PIN_TEXT, pinProblem, resolvePin, routeOrder, settingsPin } from './pins.ts';
 import { BY_REQUEST, MODEL_REQUESTED, UNWEIGHED_TEXT, effortSource, modelAsked, startEffortBy } from './previous.ts';
-import { NO_MODEL_MESSAGE, askedMiss, cannotRun, missWhy, nothingFits } from './unfit.ts';
+import { NO_MODEL_MESSAGE, askedMiss, cannotRun, hasLiveAccount, missWhy, nothingFits } from './unfit.ts';
 import { buildPool, type PoolEntry } from './pool.ts';
 import { fastest, helperDefault, noteHelperRoute } from './helper-default.ts';
 import { workPlanOf } from './preference.ts';
@@ -179,6 +179,12 @@ export class RouterImpl implements Router {
     let failedPrice: number | undefined; // B-080: the list price of the first pin that cannot run now
     const tryPin = (pin: { modelId: string; source: keyof typeof PIN_TEXT; self?: true }, banded: boolean, only?: ReadonlySet<string>): RouteDecision | undefined => {
       const pinned = resolvePin(models, pin.modelId, order);
+      // 11.12.2026 (#620 leftover, Sara on 0.3.53): a pin none of whose accounts is switched on (all off, or removed) is no pin: normal
+      // routing, and no "pinned model unavailable" for the chat's card to keep saying "<model> did not run" in every new chat
+      if (pinned && !hasLiveAccount(s, pinned)) {
+        s.log.info('start model has no account switched on - normal routing', { agentId: request.agent.id, pin: pin.modelId, source: pin.source }); // nothing is replaced unseen (turn.ts)
+        return undefined;
+      }
       let why = pinned ? unusable(pinned) : 'unavailable';
       if (!why && (banded || pin.self) && pinned && !inBand(pinned)) why = 'policy';
       const usable = pinned && !why ? (pin.self ? candidates.runs(pinned)?.accounts ?? [] : accountsFor(pinned)) : [];

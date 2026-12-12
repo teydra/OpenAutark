@@ -9,7 +9,7 @@ import type { Agent } from '../../shared/model/org.ts';
 import { Icon, Popover } from '../lib/ui.tsx';
 import { confirm } from '../lib/dialog.tsx';
 import { models, updateSettings } from '../lib/store.ts';
-import { isChatModel } from '../lib/model-fit.ts';
+import { biggerModels, isChatModel } from '../lib/model-fit.ts';
 import { AUTO } from '../lib/route-preview.ts';
 import { rpc } from '../lib/rpc.ts';
 import { go } from '../lib/router.ts';
@@ -51,12 +51,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
     try { await rpc.call('models.setPolicy', switchRequest(agentId, agent.modelPolicy, model, when)); } catch (error) { toastError(error, 'Could not save the model'); }
   };
   // Some local models don't report a limit. Keep them selectable, after models known to fit.
-  const chat = models.value.filter((model) => {
-    if (!required && model.id === pin) return true;
-    const limit = model.caps.contextTokens;
-    const runs = !can || can.runs.includes(model.id) || can.paid.includes(model.id);
-    return model.available && isChatModel(model) && (!required || (runs && model.id !== rejected && model.caps.tools !== false && (limit === undefined || limit >= required)));
-  });
+  const chat = required ? biggerModels(models.value, required, rejected, can) : models.value.filter((model) => model.id === pin || (model.available && isChatModel(model)));
   if (required) chat.sort((a, b) => Number(a.caps.contextTokens === undefined) - Number(b.caps.contextTokens === undefined));
   const name = (id: string) => models.value.find((model) => model.id === id)?.name ?? id;
   return (
@@ -76,7 +71,7 @@ export function AgentModelPicker(props: { agent: Agent; label: string; title?: s
               <>
                 <p class="menu-title">No connected model is big enough</p>
                 <button type="button" class="menu-item" role="menuitem" onClick={() => { show(false); go.settings('models'); }}>
-                  <span class="menu-label"><span>Add a model</span></span>
+                  <span class="menu-label"><span>Add a bigger model</span></span>
                 </button>
               </>
             )}

@@ -62,6 +62,21 @@ test('3.4.60 the start model cannot run at all (paused account): the router\'s r
   assert.equal(own[0].meta.modelMissed, 'Claude Sonnet 5.5: no account of it can run now (paused until 12:59)');
 });
 
+// 3.4.238 (#620 leftover, Sara on 0.3.53): the card said only the fixed line of a refused request; the provider's own words were
+// logged (`said`) and nowhere else. One wording now (accounts/failure.ts failureWhy), a limit keeps the words it has.
+test('3.4.238 the picked model\'s refusal: the card carries what the provider said, once', async () => {
+  // a 404 that says the model is not there for this account (engines/http/common.ts goneError): it fails over, and its words come with it
+  const refused: EngineTurnResult = { text: '', stop: 'error', error: { code: 'unavailable', message: 'This model is not available for this account. Another model takes over.', details: { modelGone: true, refused: 404, providerSaid: 'models/gemini-4-argon is no longer available to new users' } } };
+  const { own } = await turn(refused);
+  assert.equal(own[0].meta.modelMissed, 'claude-opus-5-5: This model is not available for this account. Another model takes over. The provider said: “models/gemini-4-argon is no longer available to new users”');
+});
+
+test('3.4.238 the picked model is rate limited (HTTP 429): the card says the limit and what the provider said, not "could not reach"', async () => {
+  const limited: EngineTurnResult = { text: '', stop: 'error', error: { code: 'rate_limited', message: 'The usage limit of this account was reached.', details: { refused: 429, providerSaid: 'Number of request tokens has exceeded your per-minute rate limit' } } };
+  const { own } = await turn(limited);
+  assert.equal(own[0].meta.modelMissed, 'claude-opus-5-5: The usage limit of this account was reached. The provider said: “Number of request tokens has exceeded your per-minute rate limit”');
+});
+
 test('3.4.60 a model that was itself too small stays "too small" – no missed choice', async () => {
   const { own } = await turn(undefined, 'the agent\'s start model · chat');
   assert.equal(own[0].meta.modelContextRequired, 49621);

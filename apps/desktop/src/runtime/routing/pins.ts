@@ -8,7 +8,7 @@
 // state beyond the settings, accounts and catalog list it is given.
 
 import type { RouteRequest, RuntimeServices } from '../contracts.ts';
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import { servesModel, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import type { RoutingSettings } from '../../shared/model/system.ts';
 import { SYSTEM_ID } from '../../shared/ids.ts';
 import { chosenFor, isProviderChoice } from '../../shared/model/models-uses.ts';
@@ -67,7 +67,7 @@ export function routeOrder(s: Pick<RuntimeServices, 'accounts' | 'settings' | 'c
       const candidates = runnableAccounts(s, model);
       const usable = withinPlan(s.settings, candidates, now, model.model, !candidates.some((a) => a.prepaidOnly) || !(plansExhausted?.() ?? false));
       const own = usable.length ? usable : s.accounts.list()
-        .filter((account) => account.enabled && account.provider === model.provider && (!model.accounts.length || model.accounts.includes(account.id)));
+        .filter((account) => servesModel(account, model));
       const [account] = [...own].sort((a, b) => compareAccounts(a, b, now, model.model));
       return { behind: usable.length ? 0 : 1, account };
     } catch { return { behind: 1 }; /* accounts that cannot be read: the catalog order */ }

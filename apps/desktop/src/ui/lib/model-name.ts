@@ -7,7 +7,7 @@
 // the catalog's copies of one provider model id across accounts and engines), Autark picks the account.
 // Owns: the catalog lookups and the picker rows. Never: loads the catalog (the store's loadModels does).
 
-import type { Account, ModelInfo } from '../../shared/model/providers.ts';
+import { servesModel, type Account, type ModelInfo } from '../../shared/model/providers.ts';
 import { blockedUntil, inOverage } from '../../shared/model/account-order.ts';
 import { accountCharge } from '../../shared/model/charge.ts';
 import { quotaResetAt } from '../../shared/model/plan-quota.ts';
@@ -38,6 +38,17 @@ export function nameWithSource(name: string, id: string | undefined): string {
 /** 23.1.47: the model a pick names – a stored pick is the provider model id; an older chat's full catalog id reads as its model. */
 export function pickedModel(id: string, list: readonly ModelInfo[] = models.value): string {
   return list.find((model) => model.id === id)?.model ?? id;
+}
+
+/**
+ * 11.12.2026: the agent's start model (ModelPolicy.pin) as the composer chip may name it: only while some account serves it – the
+ * router's own rule (shared servesModel; a pin none of whose accounts is on is plain routing there). Else undefined = "Auto".
+ * The catalog's copy is found by id or model id; a pin by a looser name reads as Auto here, never as a model that does not run.
+ */
+export function startModelId(pin: string | undefined, list: readonly ModelInfo[], accountList: readonly Account[]): string | undefined {
+  if (!pin || pin === 'auto') return undefined;
+  const served = list.some((model) => (model.id === pin || model.model === pin) && accountList.some((account) => servesModel(account, model)));
+  return served ? pin : undefined;
 }
 
 /** One row of the composer's model picker: a model once, whichever accounts and engines run it. */

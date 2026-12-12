@@ -52,6 +52,9 @@ export function endpointFor(account: Pick<Account, 'provider' | 'baseUrl'>): str
   if (!(url.protocol === 'https:' || (url.protocol === 'http:' && loopback)) || (local && !loopback) || url.username || url.password || url.search || url.hash) {
     throw new Error(local ? 'Local connections must use a loopback address without credentials in the URL.' : 'Use an HTTPS server URL without credentials, query parameters or fragments.');
   }
+  // 11.12.2026 (#620 leftover, Sara on 0.3.53): a server on this PC named by its root ("http://127.0.0.1:11434") answers its API under /v1 – Ollama,
+  // LM Studio, llama.cpp and vLLM alike – so the root reads as root + /v1 (here for every caller; connect.ts stores it that way). A URL with a path is left as typed.
+  if (local && url.pathname === '/') url.pathname = '/v1';
   return url.href.replace(/\/+$/, '');
 }
 
@@ -211,11 +214,12 @@ export async function refusal(response: Response, local?: LocalServer, key?: str
     const hinted = limitFromText(text);
     data.retryAfterMs = retryAfter(response) ?? hinted.retryAfterMs;
     if (hinted.details) data.details = hinted.details;
+    return withSaid(data, response.status, text, key); // 11.12.2026 (#620 leftover): a limit carries what the provider said (per minute, per day, a spend cap …), read by failure.ts failureWhy and the log line's `said`
   }
   return data;
 }
 
-/** `details.refused` = the HTTP status and `details.providerSaid` = the provider's error message (redacted, cut) – read by turn.ts's log line, never shown in a chat. */
+/** `details.refused` = the HTTP status and `details.providerSaid` = the provider's error message (redacted, cut) – read by failure.ts (failureWhy, providerQuote: the "chosen model did not run" card and the account test) and turn.ts's log line (`said`). */
 function withSaid(data: WorkforceErrorData, status: number, body: string, key: string | undefined): WorkforceErrorData {
   const said = providerSaid(body, key);
   return { ...data, details: { ...data.details, refused: status, ...(said ? { providerSaid: said } : {}) } };

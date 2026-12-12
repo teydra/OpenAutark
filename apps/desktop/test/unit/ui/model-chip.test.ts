@@ -22,7 +22,7 @@ const chip = read('chat/composer/ModelChip.tsx');
 
 test('23.1.47: Auto is a visible choice – first row, the word alone (no routed model beside it), checked while nothing is suggested', () => {
   assert.equal(AUTO, 'Auto');
-  assert.match(chip, /aria-checked=\{!chosen\} onClick=\{\(\) => pick\('auto'\)\}>\s*<span class="menu-label"><span>\{AUTO\}<\/span><\/span>\s*\{!chosen && <Icon name="check"/);
+  assert.match(chip, /aria-checked=\{!suggested\} onClick=\{\(\) => pick\('auto'\)\}>\s*<span class="menu-label"><span>\{AUTO\}<\/span><\/span>\s*\{start && <span class="menu-hint">Start model: \{shortName\(start\)\}<\/span>\}\s*\{!suggested && <Icon name="check"/);
   assert.doesNotMatch(chip, /now`|useRoutePreview|routedName/, 'Auto is not "some model now"');
 });
 
